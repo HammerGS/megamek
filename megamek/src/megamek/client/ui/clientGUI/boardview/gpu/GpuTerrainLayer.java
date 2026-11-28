@@ -313,7 +313,16 @@ final class GpuTerrainLayer {
               GpuTerrain.Layer layer) {
             ModelBuilder model = new ModelBuilder();
             model.begin();
-            var mesh = buffer.builder.end();
+            // Where buffers copy to buffers (the rule GpuBufferStore keeps), the vertices live on the GPU only and its
+            // parts keep their boxes, from the builder's own arrays, which ending it empties but leaves as they are.
+            var uploaded = GpuIndirectInstances.fullContext() ? new GpuUploadedMesh(buffer.builder.getAttributes(),
+                  buffer.builder.getNumVertices(), buffer.builder.getNumIndices()) : null;
+            float[] vertices = buffer.builder.vertexArray();
+            short[] indices = buffer.builder.indexArray();
+            var mesh = uploaded == null ? buffer.builder.end() : buffer.builder.end(uploaded);
+            if (uploaded != null) {
+                for (Part part : buffer.parts) { uploaded.keepBox(part.mesh(), vertices, indices); }
+            }
             model.manage(mesh);
             for (Part part : buffer.parts) { model.part(part.mesh(), part.material()); }
             destination.add(new ModelInstance(model.end()));

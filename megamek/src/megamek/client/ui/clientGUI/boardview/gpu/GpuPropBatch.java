@@ -121,7 +121,9 @@ final class GpuPropBatch implements Disposable {
      * A page's merge, a source range at a time. Chunk caches already contain world-space vertices: each range's
      * referenced vertices are appended as they are and its indices renumbered, into meshes of up to 65536 vertices with
      * one part per run of a material. A frame continues it for its share of time only (GpuMeshPage.advance). A range
-     * placed by a transform (a chunk's props, #cache) is appended in world space.
+     * placed by a transform (a chunk's props, #cache) is appended in world space. A merge with a source on the GPU
+     * only (GpuUploadedMesh) assembles its meshes in a GL buffer: such a range in place is copied there buffer to
+     * buffer, bounded by its kept box, and the others are written there; its meshes keep no memory copy either.
      */
     static final class Merge implements Disposable {
         final Array<Renderable> merged = new Array<>();
@@ -139,10 +141,36 @@ final class GpuPropBatch implements Disposable {
         private Renderable combined;
         // The next source range, and the first part of the mesh being filled.
         private int next, first;
+        // A source keeps its vertices on the GPU only: the mesh being filled is the GL buffer assembly (of
+        // assemblyBytes), holding assembled vertices.
+        private final boolean onGpu;
+        private int assembly, assemblyBytes, assembled;
 
         Merge(Array<Renderable> source) {
             ordered = new Array<>(source);
             new ModelCache.Sorter().sort(null, ordered);
+            boolean gpu = false;
+            for (Renderable part : ordered) { gpu |= part.meshPart.mesh instanceof GpuUploadedMesh; }
+            onGpu = gpu;
+        }
+
+        /** The vertices in the mesh being filled. */
+        private int filled(int stride) { return onGpu ? assembled : vertices.size / stride; }
+
+        /** The assembly for the current layout: 65536 vertices. */
+        private int assembly() {
+            int bytes = 65536 * attributes.vertexSize;
+            if (assembly != 0 && assemblyBytes != bytes) { releaseAssembly(); }
+            if (assembly == 0) {
+                assembly = GpuUploadedMesh.buffer(bytes);
+                assemblyBytes = bytes;
+            }
+            return assembly;
+        }
+
+        private void releaseAssembly() {
+            if (assembly != 0) { GpuUploadedMesh.delete(assembly); }
+            assembly = 0;
         }
 
         /** Merges at least one range, and more until the deadline (System.nanoTime); true once all are merged. */
@@ -151,6 +179,7 @@ final class GpuPropBatch implements Disposable {
                 do {
                     if (next == ordered.size) {
                         flush();
+                        releaseAssembly();
                         return true;
                     }
                     append(ordered.get(next++));
@@ -164,9 +193,19 @@ final class GpuPropBatch implements Disposable {
 
         private void append(Renderable value) {
             Mesh mesh = value.meshPart.mesh;
-            // Only the referenced vertex span, reusing scratch buffers instead of retaining whole chunk arrays.
-            copyVertices(mesh, value.meshPart.offset, value.meshPart.size, points, indices);
-            int stride = mesh.getVertexSize() / Float.BYTES, span = points.size / stride;
+            boolean placed = !Arrays.equals(value.worldTransform.val, IDENTITY);
+            // A range on the GPU only, in place, is copied buffer to buffer: only its indices are read.
+            boolean copied = onGpu && !placed && mesh instanceof GpuUploadedMesh;
+            int stride = mesh.getVertexSize() / Float.BYTES, span, start = 0;
+            if (copied) {
+                long range = copyIndices(mesh, value.meshPart.offset, value.meshPart.size, indices);
+                start = (int) (range >>> 32);
+                span = (int) range - start + 1;
+            } else {
+                // Only the referenced vertex span, reusing scratch buffers instead of retaining whole chunk arrays.
+                copyVertices(mesh, value.meshPart.offset, value.meshPart.size, points, indices);
+                span = points.size / stride;
+            }
             // A sparse range's span can hold many vertices it does not reference: append only those it does.
             int[] index = renumbered.setSize(span);
             Arrays.fill(index, 0, span, -1);
@@ -176,7 +215,7 @@ final class GpuPropBatch implements Disposable {
                 if (index[vertex] < 0) { index[vertex] = 0; referenced++; }
             }
             if (attributes == null || !attributes.equals(mesh.getVertexAttributes())
-                  || vertices.size / stride + referenced > 65536) {
+                  || filled(stride) + referenced > 65536) {
                 flush();
                 attributes = mesh.getVertexAttributes();
                 material = null;
@@ -192,11 +231,31 @@ final class GpuPropBatch implements Disposable {
                 bounds.inf();
             }
             int position = attributes.findByUsage(VertexAttributes.Usage.Position).offset / Float.BYTES;
-            boolean placed = !Arrays.equals(value.worldTransform.val, IDENTITY);
+            if (copied) {
+                // Each run of referenced vertices copied buffer to buffer; the range's bounds are its kept box.
+                int size = attributes.vertexSize, source = ((GpuUploadedMesh) mesh).vertexBuffer(), target = assembly();
+                for (int vertex = 0, slot = assembled; vertex < span; ) {
+                    if (index[vertex] < 0) {
+                        vertex++;
+                        continue;
+                    }
+                    int run = vertex;
+                    while (run < span && index[run] >= 0) {
+                        index[run] = slot + run - vertex;
+                        run++;
+                    }
+                    GpuUploadedMesh.copy(source, (long) (start + vertex) * size, target, (long) slot * size,
+                          (long) (run - vertex) * size);
+                    slot += run - vertex;
+                    assembled = slot;
+                    vertex = run;
+                }
+                mesh.extendBoundingBox(bounds, value.meshPart.offset, value.meshPart.size, null);
+            }
             // Its normals, tangents and binormals turn with it, as MeshBuilder turns them.
             if (placed) { turn.set(value.worldTransform).inv().transpose(); }
             int[] turned = placed ? directions(attributes) : new int[0];
-            for (int vertex = 0, slot = vertices.size / stride; vertex < span; vertex++) {
+            for (int vertex = 0, slot = filled(stride); !copied && vertex < span; vertex++) {
                 if (index[vertex] < 0) { continue; }
                 index[vertex] = slot++;
                 int at = vertices.size + position;
@@ -216,6 +275,13 @@ final class GpuPropBatch implements Disposable {
                     }
                 }
                 bounds.ext(added[at], added[at + 1], added[at + 2]);
+            }
+            if (onGpu && !copied) {
+                // Held in memory (or placed): its appended vertices are written to the assembly.
+                GpuUploadedMesh.write(assembly(), (long) assembled * attributes.vertexSize, vertices.items, 0,
+                      vertices.size);
+                assembled += vertices.size / stride;
+                vertices.clear();
             }
             int offset = elements.size;
             short[] added = elements.ensureCapacity(indices.size);
@@ -244,14 +310,22 @@ final class GpuPropBatch implements Disposable {
         /** The parts from first on share one new mesh of the appended vertices and indices. */
         private void flush() {
             if (elements.size > 0) {
-                int count = vertices.size / (attributes.vertexSize / Float.BYTES);
-                Mesh mesh = new Mesh(true, count, elements.size, attributes);
-                mesh.setVertices(vertices.items, 0, vertices.size);
+                Mesh mesh;
+                if (onGpu) {
+                    var uploaded = new GpuUploadedMesh(attributes, assembled, elements.size);
+                    uploaded.setVertices(assembly, assembled);
+                    mesh = uploaded;
+                } else {
+                    int count = vertices.size / (attributes.vertexSize / Float.BYTES);
+                    mesh = new Mesh(true, count, elements.size, attributes);
+                    mesh.setVertices(vertices.items, 0, vertices.size);
+                }
                 mesh.setIndices(elements.items, 0, elements.size);
                 for (int i = first; i < merged.size; i++) { merged.get(i).meshPart.mesh = mesh; }
             }
             vertices.clear();
             elements.clear();
+            assembled = 0;
             first = merged.size;
         }
 
@@ -259,11 +333,20 @@ final class GpuPropBatch implements Disposable {
         public void dispose() {
             disposeMeshes(merged);
             ranges.clear();
+            releaseAssembly();
         }
     }
 
-    /** Read only an indexed range's CPU vertex span; neither operation reads back from the GPU. */
+    /** An indexed range's vertex span: its vertices into {@code points}, its indices local to them. */
     static void copyVertices(Mesh mesh, int offset, int count, FloatArray points, ShortArray indices) {
+        long span = copyIndices(mesh, offset, count, indices);
+        int first = (int) (span >>> 32), stride = mesh.getVertexSize() / Float.BYTES;
+        int floats = ((int) span - first + 1) * stride;
+        mesh.getVertices(first * stride, floats, points.setSize(floats), 0);
+    }
+
+    /** An indexed range's indices, local to its first vertex; its first vertex (high half) and last (low half). */
+    static long copyIndices(Mesh mesh, int offset, int count, ShortArray indices) {
         short[] selected = indices.setSize(count);
         mesh.getIndices(offset, count, selected, 0);
         int first = 65535, last = 0;
@@ -272,10 +355,8 @@ final class GpuPropBatch implements Disposable {
             first = Math.min(first, vertex);
             last = Math.max(last, vertex);
         }
-        int stride = mesh.getVertexSize() / Float.BYTES;
-        int floats = (last - first + 1) * stride;
-        mesh.getVertices(first * stride, floats, points.setSize(floats), 0);
         for (int i = 0; i < count; i++) { selected[i] = (short) (Short.toUnsignedInt(selected[i]) - first); }
+        return (long) first << 32 | last;
     }
 
     /** Counts completed page merges, which source replacement causes, never visibility changes. */
