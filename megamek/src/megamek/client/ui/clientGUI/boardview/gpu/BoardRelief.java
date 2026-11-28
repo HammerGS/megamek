@@ -36,6 +36,11 @@ import megamek.common.board.Coords;
 final class BoardRelief {
     /** Canonical cliff rows; coarser render meshes select subsets without changing their positions. */
     private static final float[] ROWS = { 0f, .11f, .31f, .55f, .78f, .935f };
+    /**
+     * How finely a top splits its curved triangles at each detail (TerrainLod order), in metres: near full's metre on
+     * screen at each level's own zoom, as each coarser level shows a hex three to four times smaller.
+     */
+    private static final float[] TOP_SPLIT = { 1, 3, 3, 12 };
     private static final int[] CORNER_DX = { 2, 1, -1, -2, -1, 1 };
     private static final int[] CORNER_DY = { 0, 1, 1, 0, -1, -1 };
     private static final float EPSILON = .0005f;
@@ -1705,10 +1710,20 @@ final class BoardRelief {
         return edgePoint(edge, corner(self, e).key == edge.a.key ? t : 1 - t, z);
     }
 
+    /**
+     * Whether a natural cliff keeps full detail's columns and rows here: at medium detail, so the switch from full
+     * keeps its relief's masses; not one a ground portal opens under, whose cut follows today's samples.
+     */
+    private boolean fullCliff(Edge edge) {
+        return detail == TerrainLod.MEDIUM && edge.profiled && edge.upper != null && edge.lower != null
+              && wall(edge.upper, edge.lower) && portals.computeIfAbsent(edge.lower.coords(),
+                    key -> BoardTunnel.entrances(scene, scene.tile(key))).isEmpty();
+    }
+
     /** Canonical sample count of an edge: cliffs need finer columns than open ground. */
     private int samples(Edge edge) {
         if (edge.simpleConcrete || edge.flatRoad) { return 1; }
-        int steps = edge.fixedSampling ? TerrainLod.FULL.steps : detail.steps;
+        int steps = edge.fixedSampling || fullCliff(edge) ? TerrainLod.FULL.steps : detail.steps;
         // Level land needs one shared segment, including across detail levels and at the board's cut edge.
         // Curved cliff and water contacts retain the samples needed by their actual outline.
         if (!edge.profiled && flatDry(edge.a) && flatDry(edge.b)) { return 1; }
@@ -3607,7 +3622,7 @@ final class BoardRelief {
         Vector3 held = splits.getOrDefault(key, UNSPLIT);
         if (held != UNSPLIT) { return held; }
         Vector3 middle = null;
-        float spacing = metres(detail.dressing ? 1 : 2);
+        float spacing = metres(TOP_SPLIT[detail.ordinal()]);
         if (a.dst2(b) > spacing * spacing) {
             Vector3 p = new Vector3(a).lerp(b, .5f);
             Shade sample = groundShade(p), sa = shades.get(a), sb = shades.get(b);
@@ -5251,7 +5266,7 @@ final class BoardRelief {
         // A coarse natural cliff draws only every stride-th row of its interior columns (see canonicalWall); the rows
         // between lie on those faces, so they are interpolated rather than sculpted.
         int stride = contour.isEmpty() && edge.lower != null && !edge.lower.liquid() && edge.upper.family() != CONCRETE
-              && edge.lower.family() != CONCRETE ? detail.rowStride : 1;
+              && edge.lower.family() != CONCRETE && !fullCliff(edge) ? detail.rowStride : 1;
         for (int i = 0; i < columns.length; i++) {
             float t = columns[i];
             // Match the top's integer-first sampling exactly. 1 - (i / count) rounds differently
@@ -5440,7 +5455,7 @@ final class BoardRelief {
         // Interior columns skip rows and stitch to the complete corners without overlapping skirts.
         // Water contact solves against this canonical grid. Board sections also retain its rows: a coarse
         // interior stitched across a curved corner column can fold the artificial cut inward.
-        int stride = edge.lower == null || edge.lower.liquid() ? 1 : detail.rowStride;
+        int stride = edge.lower == null || edge.lower.liquid() || fullCliff(edge) ? 1 : detail.rowStride;
         int leftStride = simpleConcreteCorner(corner(self, e)) ? last : 1;
         int rightStride = simpleConcreteCorner(corner(self, e + 1)) ? last : 1;
         for (int i = 0; i < columns; i++) {
