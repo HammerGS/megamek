@@ -220,8 +220,11 @@ final class BoardRoadGrade {
         return known.orElse(null);
     }
 
-    /** Each dry hex's emitted road surface by its coordinates, per scene snapshot as the grades (BoardSurface#road). */
-    static Map<Coords, List<BoardSurface.Face>> roads(BoardScene scene) {
+    /**
+     * Each dry hex's emitted road surface and the walls its mesh hangs by its coordinates, per scene snapshot as the
+     * grades (BoardSurface#roadMesh).
+     */
+    static Map<Coords, BoardSurface.RoadMesh> roads(BoardScene scene) {
         return Cache.of(scene).roads;
     }
 
@@ -232,7 +235,7 @@ final class BoardRoadGrade {
      * stands on it, so every scene of one ground shares them, and they last as long as that ground does.
      */
     record Cache(float scale, float level, Map<Long, Optional<BoardRoadGrade>> grades,
-          Map<Coords, List<BoardSurface.Face>> roads) {
+          Map<Coords, BoardSurface.RoadMesh> roads) {
         Cache() {
             this(BoardGeometry.hexScale(), BoardGeometry.level(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
         }

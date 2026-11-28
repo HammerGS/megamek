@@ -3131,8 +3131,10 @@ final class BoardSurface {
         var cut = roadCut(scene, tile);
         if (cut == null) { return; }
         BoardRoadCut.WallBuilder wall = cutFaces(retainingWalls);
-        List<Face> road = new ArrayList<>();
-        cut.mesh(road, wall);
+        // The road's mesh is the scene's, meshed once for every level (#roadMesh); its walls take this relief's shade.
+        RoadMesh mesh = roadMesh(scene, tile);
+        List<Face> road = new ArrayList<>(mesh.faces());
+        for (RoadWall w : mesh.walls()) { wall.wall(w.topA(), w.lowA(), w.topB(), w.lowB(), w.facingX(), w.facingY()); }
         if (wet) {
             // Water is a layer over the same road ground, which only takes the bed's material under it.
             road.replaceAll(face -> new Face(face.a(), face.b(), face.c(), Finish.BED, face.landEdge()));
@@ -3194,15 +3196,31 @@ final class BoardSurface {
         return around;
     }
 
-    /** The road surface a dry hex emits (#reserveRoads), for sampling only; empty where it emits none. */
+    /** The road surface a dry hex emits (#reserveRoads), for sampling; empty where it emits none. */
     static List<Face> road(BoardScene scene, BoardScene.Tile tile) {
-        if (tile == null) { return List.of(); }
+        return tile == null ? List.of() : roadMesh(scene, tile).faces();
+    }
+
+    /** A road surface as BoardRoadCut#mesh makes it, and the walls it hangs on the way (its WallBuilder's calls). */
+    record RoadMesh(List<Face> faces, List<RoadWall> walls) {
+        static final RoadMesh NONE = new RoadMesh(List.of(), List.of());
+    }
+
+    /** One BoardRoadCut.WallBuilder call: a run of wall between two tops and their lows, facing (facingX, facingY). */
+    record RoadWall(Vector3 topA, Vector3 lowA, Vector3 topB, Vector3 lowB, float facingX, float facingY) { }
+
+    /**
+     * A hex's road mesh, once per scene snapshot as its grades (BoardRoadGrade#roads): every build of the hex, at any
+     * level, takes it, and its neighbours sample it (#roadAround). Nothing moves its vertices after.
+     */
+    static RoadMesh roadMesh(BoardScene scene, BoardScene.Tile tile) {
         return BoardRoadGrade.roads(scene).computeIfAbsent(tile.coords(), coords -> {
             var cut = roadCut(scene, tile);
-            if (cut == null) { return List.of(); }
+            if (cut == null) { return RoadMesh.NONE; }
             List<Face> road = new ArrayList<>();
-            cut.mesh(road, (topA, lowA, topB, lowB, fx, fy) -> { });
-            return List.copyOf(road);
+            List<RoadWall> walls = new ArrayList<>();
+            cut.mesh(road, (topA, lowA, topB, lowB, fx, fy) -> walls.add(new RoadWall(topA, lowA, topB, lowB, fx, fy)));
+            return new RoadMesh(List.copyOf(road), List.copyOf(walls));
         });
     }
 

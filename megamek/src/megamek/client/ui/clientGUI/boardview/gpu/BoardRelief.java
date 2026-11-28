@@ -352,6 +352,9 @@ final class BoardRelief {
         this(scene, tile, ramps, TerrainLod.FULL);
     }
 
+    /** The detail this relief samples at. */
+    TerrainLod detail() { return detail; }
+
     BoardRelief(BoardScene scene, BoardScene.Tile tile, int ramps, TerrainLod detail) {
         this.scene = scene;
         this.tile = tile;
