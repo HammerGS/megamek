@@ -1711,6 +1711,8 @@ final class GpuTerrain implements Disposable {
         private final boolean structure;
         /** Height-only industrial cover has neither occupiable storeys nor building cutaways. */
         private final boolean industrial;
+        /** A generated industrial plant: merged with its chunk's others and drawn from the pools (#plantCache). */
+        boolean cachedPlant;
         /** Cosmetic cover, including instanced fungi; excluded from wireframe fill and lines. */
         private boolean scatter;
         /** An interior floor of a structure that stands open ({@link ConnectedKit#open}): it draws without an occupant. */
@@ -2933,7 +2935,7 @@ final class GpuTerrain implements Disposable {
          */
         boolean packs(Prop prop) {
             return !loose(prop) && prop.building == null && !prop.floors
-                  && !(unpacked.contains(prop.coords()) && TerrainFalls.structure(prop));
+                  && !(unpacked.contains(prop.coords()) && TerrainFalls.structure(prop)) && !prop.cachedPlant;
         }
 
         /**
@@ -3006,6 +3008,8 @@ final class GpuTerrain implements Disposable {
 
         /** Those of them standing, among the shared parts (#cacheProps). */
         Array<Renderable> shellParts = new Array<>();
+        /** The merge of its plants it draws, owned by the terrain (GpuTerrain#plantCaches). */
+        PlantCache plantCache;
 
         /** Placed objects are never packed: {@link #cacheDecorations} draws them. Nor are structures about to fall. */
         private void cacheProps(Array<Renderable> destination, boolean omitFaded) {
@@ -4488,9 +4492,13 @@ final class GpuTerrain implements Disposable {
         Set<Model> liveRoutes = new HashSet<>();
         List<Chunk> kept = new ArrayList<>(chunks);
         kept.addAll(detailCache.values());
+        retainPlantCaches(kept);
         // The meshes the kept chunks' instanced lists may draw again: their parts stay placed in the pools.
         Set<Mesh> placed = new HashSet<>();
         for (Chunk chunk : kept) {
+            if (chunk.plantCache != null) {
+                for (Renderable part : chunk.plantCache.parts()) { placed.add(part.meshPart.mesh); }
+            }
             for (var layer : List.of(chunk.sharedShadows, chunk.sharedProps, chunk.leavingProps,
                   chunk.decorationRenderables, chunk.outlineProps, chunk.fadeParts)) {
                 for (Renderable part : layer) { placed.add(part.meshPart.mesh); }
@@ -6068,6 +6076,7 @@ final class GpuTerrain implements Disposable {
                         || feature.asset().startsWith("buildings/"),
                   false, feature.kind() == BoardScene.FeatureKind.INDUSTRIAL);
             prop.editorBounds = editorBounds;
+            prop.cachedPlant = generatedIndustrial;
             prop.nearBounds = nearBounds;
             prop.parts = feature.parts();
             BoardGroundCut.showParts(instance, prop.parts);
@@ -10685,6 +10694,7 @@ final class GpuTerrain implements Disposable {
             // Its modules' list is written only when the chunk replaces its snapshot; panning only culls it.
             if (visible && packed) {
                 indirect.add(GpuIndirectInstances.Pass.COLOUR, indirectShared(chunk));
+                addPlants(GpuIndirectInstances.Pass.COLOUR, chunk);
                 addLeaving(chunk);
             }
             if (visible && !packed) { renderRetainedProps(chunk, batch, environment, false); }
@@ -11269,6 +11279,65 @@ final class GpuTerrain implements Disposable {
         return result;
     }
 
+    /**
+     * A chunk's generated industrial plants merged in world space and their list, without keys: nothing hides them per
+     * hex. Drawn from GpuIndirectInstances' pools with the plain programs (the instanced ones cost the Iris about 3 ns
+     * more a triangle); the pools hold their geometry once, where packing it into the chunk's caches and the prop pages
+     * held it twice more (Valencia: about 520 MB on the GPU, 2.4 GB of private bytes).
+     */
+    record PlantCache(Array<Renderable> parts, GpuIndirectInstances.Instances list) { }
+
+    /** A plant of a merge: its model and transform, the same in a chunk's coarse, fine and rebuilt versions. */
+    private record PlantPlace(Model model, String transform) { }
+
+    /** The plant merges the chunks draw, by their plants: shared by the versions of a chunk. */
+    private final Map<List<PlantPlace>, PlantCache> plantCaches = new HashMap<>();
+
+    /** The chunk's plant merge to {@code pass}, made (or found) the first time the chunk draws it. */
+    private void addPlants(GpuIndirectInstances.Pass pass, Chunk chunk) {
+        if (chunk.plantCache == null) { chunk.plantCache = plantCache(chunk); }
+        if (chunk.plantCache.list() != null) { indirect.add(pass, chunk.plantCache.list()); }
+    }
+
+    /**
+     * The merge of the chunk's plants, keyed by them; a new one is written into the pools at once, which copy its
+     * geometry, and its libGDX meshes are released then (the commit keeps the ranges placed while a kept chunk draws
+     * the merge).
+     */
+    private PlantCache plantCache(Chunk chunk) {
+        List<PlantPlace> key = new ArrayList<>();
+        List<ModelInstance> instances = new ArrayList<>();
+        for (Prop prop : chunk.cutaways) {
+            if (!prop.cachedPlant) { continue; }
+            key.add(new PlantPlace(prop.instance.model, Arrays.toString(prop.instance.transform.val)));
+            instances.add(prop.instance);
+        }
+        return plantCaches.computeIfAbsent(key, ignored -> {
+            Array<Renderable> parts = new Array<>();
+            if (instances.isEmpty()) { return new PlantCache(parts, null); }
+            GpuPropBatch.cache(parts, builder -> builder.addAll(instances));
+            Chunk.opaqueMaterials(parts);
+            GpuIndirectInstances.Instances list = indirect.list(null, parts, 0, parts, null, null, true);
+            java.util.Set<Mesh> meshes = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Renderable part : parts) { meshes.add(part.meshPart.mesh); }
+            meshes.forEach(Mesh::dispose);
+            return new PlantCache(parts, list);
+        });
+    }
+
+    /**
+     * At a commit: the plant merges no kept chunk draws are released (their pool ranges go with the commit's retain).
+     */
+    private void retainPlantCaches(List<Chunk> kept) {
+        java.util.Set<PlantCache> live = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Chunk chunk : kept) { if (chunk.plantCache != null) { live.add(chunk.plantCache); } }
+        plantCaches.values().removeIf(cache -> {
+            if (live.contains(cache)) { return false; }
+            GpuIndirectInstances.release(cache.list());
+            return true;
+        });
+    }
+
     /** The chunk's building parts (sharedProps) as a GPU-driven snapshot. */
     private GpuIndirectInstances.Instances indirectShared(Chunk chunk) {
         return chunk.indirectShared = indirect.list(chunk.indirectShared, chunk.sharedProps, 0,
@@ -11567,6 +11636,7 @@ final class GpuTerrain implements Disposable {
                         // By list, written once a snapshot: part by part, a city's modules took most of a shadow
                         // redraw and of every frame's depth pass.
                         indirect.add(indirectPass, wholeShadows ? indirectShadows(chunk) : indirectShared(chunk));
+                        addPlants(indirectPass, chunk);
                     }
                     if (!includeScatter) { translucentGeometry(chunk, pass, false); }
                 }

@@ -35,7 +35,9 @@ final class GpuBufferStore {
     int take(int size) {
         int at = fit(size);
         if (at >= 0) { return at; }
-        int grown = Math.max(Math.max(capacity * 2, capacity + size), 4096);
+        // Doubling left Valencia's pools half empty after the load (748 MB for 495 MB of plants); a quarter at a time
+        // costs a few more copies while it fills.
+        int grown = Math.max(capacity + Math.max(capacity / 4, size), 4096);
         int bigger = GL15C.glGenBuffers();
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, bigger);
         if (kept) {
