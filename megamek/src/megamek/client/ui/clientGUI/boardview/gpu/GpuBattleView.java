@@ -912,7 +912,8 @@ class GpuBattleView extends ApplicationAdapter {
         terrain.setAtmosphere(atmosphere.lighting());
         atmosphere.configureClouds(terrain, scene);
         // The temporary close-up only discovers programs. Baking pages for it would evict the user's view.
-        terrain.setMaterialCache(tuning.terrainCache() && warmUp != WarmUp.CLOSE);
+        terrain.setMaterialCache(tuning.terrainCache());
+        terrain.pauseMaterialCache(warmUp == WarmUp.CLOSE);
         terrain.setMaterialCacheDebug(tuning.terrainCacheDebug());
         terrain.setGravity(atmosphereSettings.gravity());
         terrain.setVacuum(atmosphereSettings.pressure().isVacuum());

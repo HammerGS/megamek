@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -29,7 +28,7 @@ class GpuMaterialCacheSmokeTest {
     @Test
     void cacheWarmupCannotHoldACompleteMapBehindTheLoadingScreen() {
         UiTestStage.onGl(GpuBoardWindow.configuration(false), () -> {
-            var cache = new GpuMaterialCache(() -> new GpuMaterialCache.Budget(64L << 20, "Test", false));
+            var cache = new GpuMaterialCache(() -> new GpuMaterialCache.Budget(64L << 20, "Test"));
             try {
                 var bounds = new BoundingBox(new Vector3(0, 0, 0), new Vector3(96, 96, 1));
                 var camera = new OrthographicCamera(512, 512);
@@ -57,11 +56,11 @@ class GpuMaterialCacheSmokeTest {
     }
 
     @Test
-    void aSmallBudgetCompletesRegionsAndRecoversAfterSustainedMemoryHeadroom() {
+    void aSmallBudgetCompletesRegionsAndHoldsItsPoolInPlay() {
         var configuration = GpuBoardWindow.configuration(false);
         configuration.setWindowedMode(512, 512);
         UiTestStage.onGl(configuration, () -> {
-            var budget = new AtomicReference<>(new GpuMaterialCache.Budget(12L << 20, "Driver memory budget", true));
+            var budget = new AtomicReference<>(new GpuMaterialCache.Budget(12L << 20, "Driver memory budget"));
             var reads = new AtomicInteger();
             var cache = new GpuMaterialCache(() -> { reads.incrementAndGet(); return budget.get(); });
             try {
@@ -96,53 +95,35 @@ class GpuMaterialCacheSmokeTest {
                 assertEquals(partial, cache.status(), "Settled partial coverage neither churns nor claims completeness");
                 assertEquals(1, reads.get(), "No driver polling each frame");
 
-                budget.set(new GpuMaterialCache.Budget(64L << 20, "Driver memory budget", true));
+                // The pool is sized at the load and held in play: a driver budget that rises later allocates nothing
+                // and asks the driver nothing, however long the view lacks pages; the rest of it draws direct.
+                budget.set(new GpuMaterialCache.Budget(64L << 20, "Driver memory budget"));
                 GL30 original = Gdx.gl30;
-                var refused = new AtomicInteger();
-                var allocationError = new AtomicBoolean();
+                var allocations = new AtomicInteger();
                 try (var watched = new GpuGlWatch((proxy, method, args) -> {
-                    // A missing higher mip can leave the base attachment complete: allocation errors must be checked.
-                    if (method.getName().equals("glTexImage3D") && (int) args[1] == 1
-                          && (int) args[5] > partial.pages().capacity()) {
-                        refused.incrementAndGet();
-                        allocationError.set(true);
-                        return null;
-                    }
-                    if (method.getName().equals("glGetError") && allocationError.getAndSet(false)) {
-                        return GL20.GL_OUT_OF_MEMORY;
-                    }
+                    if (method.getName().equals("glTexImage3D")) { allocations.incrementAndGet(); }
                     return method.invoke(original, args);
                 })) {
-                    for (int i = 0; i < 400 && refused.get() == 0; i++) { frame.run(); }
-                    assertTrue(refused.get() > 0, "The driver must refuse an attempted growth");
-                    int attempts = refused.get();
-                    for (int i = 0; i < 100; i++) {
+                    for (int i = 0; i < 700; i++) {
                         frame.run();
-                        assertEquals(partial.pages().capacity(), cache.status().pages().capacity());
-                        assertTrue(cache.status().cachedTopChunks() >= partial.cachedTopChunks(),
-                              "Failed growth must retain the readable cache and a working frame");
+                        assertEquals(partial, cache.status(), "A pool fixed in play neither grows nor churns");
                     }
-                    assertEquals(attempts, refused.get(), "Failed growth backs off until the next memory recheck");
                 }
-                for (int i = 0; i < 400; i++) {
-                    frame.run();
-                    assertTrue(cache.status().cachedTopChunks() >= partial.cachedTopChunks(),
-                          "Growing storage must never lose the settled view's readable chunks");
-                }
-                assertTrue(cache.complete(), cache.report());
-                assertTrue(cache.status().pages().capacity() > partial.pages().capacity());
-                assertTrue(cache.status().pages().capacity() <= 24, "Growth follows this view, not all available VRAM");
-                int settledReads = reads.get();
-                var complete = cache.status();
-                for (int i = 0; i < 400; i++) { frame.run(); }
-                assertEquals(complete, cache.status());
-                assertEquals(settledReads, reads.get(), "A covered view does not keep reallocating or polling");
+                assertEquals(0, allocations.get(), "No storage is allocated in play");
+                assertEquals(1, reads.get(), "Nor is the driver asked again");
+                // The next load asks again and sizes the pool for this view; a settled render-resolution reduction
+                // then releases what the smaller view no longer needs.
+                cache.allocate(true, false);
+                for (int i = 0; i < 100; i++) { frame.run(); }
+                assertEquals(2, reads.get(), "A load asks the driver again");
+                var loaded = cache.status();
+                assertTrue(loaded.pages().capacity() > partial.pages().capacity(),
+                      "The risen budget sizes the next load");
                 float scale = BoardCamera.renderScale;
                 try {
                     BoardCamera.renderScale = scale / 2;
                     for (int i = 0; i < 100; i++) { frame.run(); }
-                    assertTrue(cache.complete(), cache.report());
-                    assertTrue(cache.status().pages().capacity() < complete.pages().capacity(),
+                    assertTrue(cache.status().pages().capacity() < loaded.pages().capacity(),
                           "A settled render-resolution reduction can release excess storage");
                 } finally { BoardCamera.renderScale = scale; }
                 assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -290,7 +271,7 @@ class GpuMaterialCacheSmokeTest {
     }
 
     @Test
-    void cacheStatusSurvivesStillFramesAndDisablingRetainsStorage() {
+    void cacheStatusSurvivesStillFramesAndDisablingFreesStorage() {
         UiTestStage.onGl(GpuBoardWindow.configuration(false), () -> {
             var cache = new GpuMaterialCache();
             try {
@@ -321,20 +302,23 @@ class GpuMaterialCacheSmokeTest {
                 cache.end();
                 assertEquals(ready, cache.status(), "An unchanged frame reuses the completed plan's counts");
 
+                // Off draws direct and frees the pages; on allocates them again from the render size, and the view
+                // fills over the next frames, as after a load.
                 cache.setEnabled(false);
                 cache.begin(camera, true, true, tops);
                 cache.chunk(0, bounds, true, 0);
                 cache.end();
                 assertFalse(cache.complete());
                 assertEquals("Disabled - direct rendering", cache.status().state());
-                assertEquals(ready.allocatedBytes(), cache.status().allocatedBytes());
-                cache.invalidate(bounds);
-                assertTrue(cache.status().pages().stale() > 0, "Disabled cache still tracks terrain invalidation");
+                assertEquals(0, cache.status().pages().capacity(), "Off frees the pages");
+                assertTrue(cache.status().allocatedBytes() < ready.allocatedBytes());
 
                 cache.setEnabled(true);
-                cache.begin(camera, true, true, tops);
-                cache.chunk(0, bounds, true, 0);
-                cache.end();
+                for (int frame = 0; frame < 100 && !cache.complete(); frame++) {
+                    cache.begin(camera, true, true, tops);
+                    cache.chunk(0, bounds, true, 0);
+                    cache.end();
+                }
                 assertTrue(cache.complete(), cache.report());
                 assertEquals("Ready", cache.status().state());
                 assertEquals(ready.allocatedBytes(), cache.status().allocatedBytes());

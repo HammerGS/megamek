@@ -3405,6 +3405,9 @@ final class GpuTerrain implements Disposable {
         materialCache.setEnabled(enabled);
     }
 
+    /** The loading stage's close-up probe: the cache fills nothing meanwhile, keeping its pages (#pause there). */
+    void pauseMaterialCache(boolean paused) { materialCache.pause(paused); }
+
     void setMaterialCacheDebug(boolean enabled) { materialCache.setDebug(enabled); }
 
     GpuMaterialCache.Status materialCacheStatus() { return materialCache.status(); }
