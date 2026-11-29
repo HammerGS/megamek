@@ -2212,7 +2212,8 @@ public class MapMenu extends JPopupMenu {
         int weaponNum = gui.getUnitDisplayState().getSelectedWeaponNum();
         Mounted<?> mounted = myEntity.getEquipment(weaponNum);
 
-        if ((mounted != null) && mounted.hasModes()) {
+        // A single mode leaves nothing to switch to: the menu would only list the mode the weapon is already in.
+        if ((mounted != null) && mounted.hasModes() && (mounted.getModesCount() > 1)) {
             for (int pos = 0; pos < mounted.getModesCount(); pos++) {
                 menu.add(createModeJMenuItem(mounted, pos));
             }
@@ -2232,9 +2233,9 @@ public class MapMenu extends JPopupMenu {
         // The starred entry is the mode the equipment is already in, so it is described as a state; the rest
         // are changes the player can pick, and read as instructions.
         if (mode.equals(mounted.curMode())) {
-            item.setText("* " + mode.getStateName(mounted.getType()));
+            item.setText("* " + named(mode.getStateName(mounted.getType()), mode));
         } else {
-            item.setText(mode.getActionName(mounted.getType()));
+            item.setText(named(mode.getActionName(mounted.getType()), mode));
         }
         item.setActionCommand(Integer.toString(position));
         item.addActionListener(evt -> {
@@ -2249,6 +2250,11 @@ public class MapMenu extends JPopupMenu {
             }
         });
         return item;
+    }
+
+    /** A mode's label, or "Normal" for the unnamed standard mode, whose label is blank. */
+    private static String named(String label, EquipmentMode mode) {
+        return label.isBlank() ? mode.getDisplayableName(true) : label;
     }
 
     private JMenuItem createPunchJMenuItem() {
