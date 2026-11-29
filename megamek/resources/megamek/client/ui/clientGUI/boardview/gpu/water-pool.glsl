@@ -43,7 +43,41 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // What units stir (GpuWaterWake), one read: their churn is the water's own agitation, their foam its own
     // whitecaps below, so a unit's foam frays, laces and fades as all foam does.
     vec4 wake = texture(u_waterWake, rest * u_waterWakeMap.xy + u_waterWakeMap.zw) * effects;
-    agitation = max(agitation, smoothstep(0.1, 0.6, wake.g));
+    // Near a unit (the wake map's alpha), its true cross-section at the water (GpuWaterCut) shapes its waterline
+    // and the foam and churn it piles and sheds; the wake map keeps what it leaves behind. The cut blurred over
+    // the near field (a coarser mip) says how near the body a point lies; the direction from the unit's centre
+    // stands for the outline's normal.
+    float cutLine = 0.0, cutFoam = 0.0, cutChurn = 0.0, cutNear = 0.0;
+    bool cut = false;
+    if (wake.a > 0.0) {
+        // The first tile that holds the point: every tile draws every unit within it.
+        int i = -1;
+        vec2 t = vec2(0.0);
+        for (int k = 0; k < 12; k++) {
+            if (k >= u_waterCutCount) break;
+            vec2 at = (rest - u_waterCuts[k].xy) * u_waterCuts[k].z;
+            if (min(at.x, at.y) > 0.0 && max(at.x, at.y) < 1.0) { i = k; t = at; break; }
+        }
+        // A tile whose cut is empty (its coarsest mip, a texel a tile, reads zero) keeps the wake map's waterline.
+        vec2 cell = vec2(float(i % 4), float(i / 4));
+        if (i >= 0 && textureLod(u_waterCut, (cell + 0.5) * 0.25, 7.0).a > 0.0) {
+            cut = true;
+            vec2 uv = (cell + t) * 0.25;
+            cutNear = textureLod(u_waterCut, uv, u_waterCutWinds[i].w).a;
+            vec2 normal = normalize(t - 0.5 + 1e-5);
+            vec4 flow = u_waterCutFlows[i];
+            float facing = dot(normal, flow.xy), ahead = max(-facing, 0.0);
+            float shed = max(max(facing, 0.0), 1.0 - abs(facing)) * flow.w;
+            float windward = max(-dot(normal, u_waterCutWinds[i].xy), 0.0);
+            float reach = smoothstep(0.0, 0.35, cutNear);
+            cutFoam = reach * max(max(ahead * ahead * flow.z, shed), pow(windward, 1.5) * u_waterCutWinds[i].z);
+            cutChurn = reach * shed;
+            cutLine = textureLod(u_waterCut, uv, u_waterCuts[i].w).a;
+        }
+    }
+    // Near the body the cut's foam and churn stand in for the wake map's, which only an ellipse shapes.
+    float coarse = 1.0 - smoothstep(0.05, 0.35, cutNear);
+    agitation = max(agitation, smoothstep(0.1, 0.6, max(wake.g * coarse, cutChurn)));
 
     // Broad noise, slow enough never to shear an advected pattern: G staggers the flow's restarts, B gathers
     // rapids foam into clusters a hex or two across, R varies the deep water's tone and the surf along a bank.
@@ -225,7 +259,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // threshold widens and thin foam fades instead of hardening into solid patches.
     float lace = texture(u_surfaceNoise, vec3(crossing * position * 2.3 + 0.53, WATER_DETAIL)).b;
     // A unit's foam is lace that never closes (capped below the solid core); its waterline is drawn nearly solid.
-    whitecaps = max(whitecaps, max(min(max(wake.r - 0.08, 0.0) * 1.4, 0.95), smoothstep(0.15, 0.5, wake.a) * 1.3));
+    whitecaps = max(whitecaps, max(min(max(max(wake.r * coarse, cutFoam) - 0.08, 0.0) * 1.4, 0.95),
+          (cut ? smoothstep(0.03, 0.3, cutLine) : smoothstep(0.15, 0.5, wake.a)) * 1.3));
     float laceEdge = mix(.8, .12, u_rainDetail);
     float whitecap = smoothstep(1.0 - .65 * whitecaps, 1.0 - .65 * whitecaps + laceEdge, mix(grainy, lace, .6))
           * smoothstep(0.0, .35, whitecaps) * mix(.55, 1.0, u_rainDetail);

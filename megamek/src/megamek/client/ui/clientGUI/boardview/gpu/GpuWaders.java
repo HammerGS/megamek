@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +27,15 @@ final class GpuWaders {
     /** The fastest the water sees a unit wade, metres per second: movement playback is time-compressed. */
     private static final float MAX_WADE_METRES = 8;
 
-    /** Per unit: centre x and y and its footprint's mean radius, in world units. */
-    final float[] bodies = new float[MAX * 3];
-    /** Per unit: velocity x and y, then the current at the unit x and y, in world units per second. */
-    final float[] motion = new float[MAX * 4];
+    /** Per unit: centre x and y, its footprint's mean radius and the drawn water's height, in world units. */
+    final float[] bodies = new float[MAX * 4];
+    /** Per unit: its model, whose cut at the water GpuWaterCut draws. */
+    final ModelInstance[] instances = new ModelInstance[MAX];
+    /**
+     * Per unit: the direction the water runs past it (the current less its own motion), x and y, how hard it piles
+     * on the face it presses on (by its dynamic head) and how hard it sheds from the sides and stern, 0 to 1.
+     */
+    final float[] flows = new float[MAX * 4];
     /** Per unit: its footprint, an ellipse: half-axes along its first and second axis, and the first's direction. */
     final float[] shapes = new float[MAX * 4];
     int count;
@@ -73,16 +79,21 @@ final class GpuWaders {
             // Playback is time-compressed: the water sees at most a fast wade.
             float speed = (float) Math.hypot(vx, vy), cap = BoardRelief.metres(MAX_WADE_METRES);
             float[] shape = footprint(units.get(i));
-            bodies[count * 3] = x;
-            bodies[count * 3 + 1] = y;
-            bodies[count * 3 + 2] = (float) Math.sqrt(shape[0] * shape[1]);
-            motion[count * 4] = speed > cap ? vx * cap / speed : vx;
-            motion[count * 4 + 1] = speed > cap ? vy * cap / speed : vy;
-            motion[count * 4 + 2] = cx;
-            motion[count * 4 + 3] = cy;
+            bodies[count * 4] = x;
+            bodies[count * 4 + 1] = y;
+            bodies[count * 4 + 2] = (float) Math.sqrt(shape[0] * shape[1]);
+            bodies[count * 4 + 3] = BoardGeometry.waterZ(tile);
+            instances[count] = units.get(i);
             System.arraycopy(shape, 0, shapes, count * 4, 4);
+            float ux = cx - (speed > cap ? vx * cap / speed : vx), uy = cy - (speed > cap ? vy * cap / speed : vy);
+            float flow = (float) Math.hypot(ux, uy), flowMetres = flow / BoardRelief.metres(1);
+            flows[count * 4] = flow > 1e-4f ? ux / flow : 0;
+            flows[count * 4 + 1] = flow > 1e-4f ? uy / flow : 0;
+            flows[count * 4 + 2] = GpuWaterWake.smooth(.02f, .2f, flowMetres * flowMetres / (2 * 9.81f));
+            flows[count * 4 + 3] = GpuWaterWake.smooth(.2f, 1.5f, flowMetres);
             count++;
         }
+        Arrays.fill(instances, count, MAX, null);
         previous.clear();
         previous.putAll(next);
     }

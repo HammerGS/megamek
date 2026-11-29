@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -118,6 +119,10 @@ final class GpuTerrain implements Disposable {
     private final GpuWaterExposure waterExposure = new GpuWaterExposure();
     /** What units stir in the water, read by the water once (u_waterWake). */
     private final GpuWaterWake waterWake = new GpuWaterWake();
+    /** The units' cross-sections at the water, which the water reads near them. */
+    private final GpuWaterCut waterCut = new GpuWaterCut();
+    /** Whether #animate moved the water and found its waders this frame. */
+    private boolean waterAnimated;
     /** The nearest wave of this frame; the scene's depth keeps the beds and units beneath it. */
     private final GpuWaterDepth waterDepth = new GpuWaterDepth();
     private final GpuCutoutFade cutoutFade = new GpuCutoutFade();
@@ -464,6 +469,11 @@ final class GpuTerrain implements Disposable {
                 private final int waterExposureMapUniform = register("u_waterExposureMap");
                 private final int waterWakeUniform = register("u_waterWake");
                 private final int waterWakeMapUniform = register("u_waterWakeMap");
+                private final int waterCutUniform = register("u_waterCut");
+                private final int waterCutCountUniform = register("u_waterCutCount");
+                private final int waterCutsUniform = register("u_waterCuts");
+                private final int waterCutFlowsUniform = register("u_waterCutFlows");
+                private final int waterCutWindsUniform = register("u_waterCutWinds");
                 private final int waterOceanScaleUniform = register("u_waterOceanScale");
                 private final int levelUniform = register("u_levelHeight");
                 private final int sculptMetreUniform = register("u_metre");
@@ -505,6 +515,7 @@ final class GpuTerrain implements Disposable {
                 private int waterShapeUnit = -1;
                 private int waterExposureUnit = -1;
                 private int waterWakeUnit = -1;
+                private int waterCutUnit = -1;
                 private int waterNearestUnit = -1;
                 private long globalsPass = -1;
                 private final long instances = instanceMask(renderable);
@@ -629,6 +640,13 @@ final class GpuTerrain implements Disposable {
                           waterExposure.mapping[2], waterExposure.mapping[3]);
                     set(waterWakeMapUniform, waterWake.mapping[0], waterWake.mapping[1], waterWake.mapping[2],
                           waterWake.mapping[3]);
+                    // Tile i is wader i's: the flow past it is the waders' own.
+                    set(waterCutCountUniform, waterCut.count);
+                    if (waterCut.count > 0 && has(waterCutsUniform)) {
+                        program.setUniform4fv(loc(waterCutsUniform), waterCut.tiles, 0, waterCut.count * 4);
+                        program.setUniform4fv(loc(waterCutFlowsUniform), waders.flows, 0, waterCut.count * 4);
+                        program.setUniform4fv(loc(waterCutWindsUniform), waterCut.winds, 0, waterCut.count * 4);
+                    }
                     set(wavePixelsUniform, BoardGeometry.width() * Math.abs(camera.projection.val[Matrix4.M11])
                           * Gdx.graphics.getBackBufferHeight() * BoardCamera.renderScale * .5f);
                     float waveStart = Math.max(8, TerrainLod.tuning().threshold(2) * 1.1f);
@@ -772,6 +790,9 @@ final class GpuTerrain implements Disposable {
                     }
                     if (has(waterWakeUniform)) {
                         waterWakeUnit = bindShared(waterWakeUniform, waterWake.texture(), waterWakeUnit);
+                    }
+                    if (has(waterCutUniform)) {
+                        waterCutUnit = bindShared(waterCutUniform, waterCut.texture(), waterCutUnit);
                     }
                     if (has(waterNearestUniform) && waterDepth.texture() != null) {
                         waterNearestUnit = bindShared(waterNearestUniform, waterDepth.texture(), waterNearestUnit);
@@ -8648,7 +8669,8 @@ final class GpuTerrain implements Disposable {
         if (lava) { lavaOcean.update(clock, wind, gravity); }
         else if (!lava && lavaOcean.texture() != null) { lavaOcean.reset(); }
         boolean water = proceduralWater && chunks.stream().anyMatch(chunk -> chunk.ground.waterField != null);
-        if (water && waterEffects) {
+        waterAnimated = water && waterEffects;
+        if (waterAnimated) {
             if (wavesDue()) { ocean.update(clock, wind, gravity); }
             waders.update(coverScene, currents, units, units.stream().map(this::unitBounds).toList(), delta);
             waterWake.update(coverScene, currents, waders, wind.z, wind.x, wind.y, clock, delta);
@@ -9311,6 +9333,19 @@ final class GpuTerrain implements Disposable {
 
     /** How far the moving elevator platform at {@code coords} stands from its after height; 0 where none moves. */
     float liftOffset(Coords coords) { return lifts == null ? 0 : lifts.offset(coords); }
+
+    /**
+     * Draws the cut of the units in the water (GpuWaterCut) after #animate found them. {@code draw} draws units for
+     * a camera into the bound target (GpuUnitVisibility#renderCut); null for none (the Tactical View's icons have
+     * nothing under the water), and the water draws the wake map's waterline.
+     */
+    void renderWaterCut(BiConsumer<Camera, List<ModelInstance>> draw) {
+        if (!waterAnimated || draw == null) {
+            waterCut.count = 0;
+            return;
+        }
+        waterCut.render(waders, wind.z, wind.x, wind.y, clock, draw);
+    }
 
     /**
      * Display only: world units a unit afloat at {@code position} rides above its rest on the swell now. Two analytic
@@ -12088,6 +12123,7 @@ final class GpuTerrain implements Disposable {
         ocean.dispose();
         waterExposure.dispose();
         waterWake.dispose();
+        waterCut.dispose();
         lavaOcean.dispose();
         featureTriangles.clear();
         featureGrids.clear();

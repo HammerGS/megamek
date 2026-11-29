@@ -1158,6 +1158,9 @@ class GpuBattleView extends ApplicationAdapter {
         renderStage("geometry shadows");
         // The Tactical View's icons cast nothing.
         terrain.renderShadows(boardCamera.camera, boardCamera.tactical() ? List.of() : units);
+        renderStage("water cut");
+        // The units in the water cut at its surface (their outline programs); the Tactical View's icons are not.
+        terrain.renderWaterCut(boardCamera.tactical() ? null : unitVisibility::renderCut);
         renderStage("cloud transmission");
         atmosphere.prepareClouds(terrain, scene, Gdx.graphics.getDeltaTime());
         // The opaque terrain: its preparation and gather, its depth pre-pass (GpuTerrain.depthPrepass), then its colour.

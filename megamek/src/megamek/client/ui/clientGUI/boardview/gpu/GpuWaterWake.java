@@ -16,13 +16,15 @@ import megamek.common.board.Coords;
 
 /**
  * The water units stir, as one small world-space map over the board that the water shader reads once (u_waterWake):
- * foam coverage in red, churn in green, the calm of a unit's lee in blue and its waterline in alpha (both this
- * frame's alone). Each frame the map fades and drifts with the surface current, then every unit in the water
- * (GpuWaders) leaves its marks on it: a thin band where the water meets its footprint, foam piled on the face the
- * water presses on (the relative flow's, or the wind's), and churn and foam shed from its sides and stern. So a unit's
- * trail is what it has left behind, drifting and fading, also once it has stepped out; the water draws that foam as
- * its own whitecaps and the churn as its own agitation (water-pool.glsl). Built on the CPU over the region the units
- * touch and uploaded as that region; no texture read back, no program of its own. Render thread only.
+ * foam coverage in red, churn in green, the calm of a unit's lee in blue and, in alpha, where a unit's cut tile lies
+ * (GpuWaterCut, 0.1) and its waterline band round its footprint, which the water draws where the cut has nothing
+ * (the Tactical View's icons; both this frame's alone). Each frame the map fades and drifts with the surface
+ * current, then every unit in the water (GpuWaders) leaves its marks on it (near the body the water draws its cut's
+ * instead): foam piled on the face the water presses on (the relative flow's, or the wind's), and churn and foam
+ * shed from its sides and stern. So a unit's trail is what it has left behind, drifting and fading, also once it has
+ * stepped out; the water draws that foam as its own whitecaps and the churn as its own agitation (water-pool.glsl).
+ * Built on the CPU over the region the units touch and uploaded as that region; no texture read back, no program of
+ * its own. Render thread only.
  */
 final class GpuWaterWake implements Disposable {
     /** Texels along the board's longer side, and the finest texel in metres. */
@@ -67,10 +69,10 @@ final class GpuWaterWake implements Disposable {
         int ax1 = empty ? -1 : x1, ay1 = empty ? -1 : y1;
         for (int i = 0; i < waders.count; i++) {
             float reach = Math.max(waders.shapes[i * 4], waders.shapes[i * 4 + 1]) * 2.5f;
-            ax0 = Math.min(ax0, column(waders.bodies[i * 3] - reach));
-            ax1 = Math.max(ax1, column(waders.bodies[i * 3] + reach));
-            ay0 = Math.min(ay0, row(waders.bodies[i * 3 + 1] - reach));
-            ay1 = Math.max(ay1, row(waders.bodies[i * 3 + 1] + reach));
+            ax0 = Math.min(ax0, column(waders.bodies[i * 4] - reach));
+            ax1 = Math.max(ax1, column(waders.bodies[i * 4] + reach));
+            ay0 = Math.min(ay0, row(waders.bodies[i * 4 + 1] - reach));
+            ay1 = Math.max(ay1, row(waders.bodies[i * 4 + 1] + reach));
         }
         ax0 = Math.max(ax0, 0);
         ay0 = Math.max(ay0, 0);
@@ -78,7 +80,7 @@ final class GpuWaterWake implements Disposable {
         ay1 = Math.min(ay1, height - 1);
         if (ax0 > ax1 || ay0 > ay1) { return; }
         fadeAndDrift(ax0, ay0, ax1, ay1, delta);
-        // The lee and the waterline are this frame's alone.
+        // The lee and the cut tiles are this frame's alone.
         for (int y = ay0; y <= ay1; y++) {
             Arrays.fill(lee, y * width + ax0, y * width + ax1 + 1, 0);
             Arrays.fill(line, y * width + ax0, y * width + ax1 + 1, 0);
@@ -144,24 +146,17 @@ final class GpuWaterWake implements Disposable {
     private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
     /**
-     * One unit's marks, in its footprint's frame (GpuWaders): the waterline, the pile on the face the water presses on
-     * by its dynamic head, churn and foam shed from the sides and stern as the flow separates, surf on the windward
-     * face, and the lee.
+     * One unit's marks, in its footprint's frame (GpuWaders): its cut tile, the pile on the face the water presses on,
+     * churn and foam shed from the sides and stern as the flow separates, surf on the windward face, and the lee.
      */
     private void mark(GpuWaders waders, int i, float wind, float windX, float windY, float clock) {
-        float cx = waders.bodies[i * 3], cy = waders.bodies[i * 3 + 1], radius = waders.bodies[i * 3 + 2];
+        float cx = waders.bodies[i * 4], cy = waders.bodies[i * 4 + 1], radius = waders.bodies[i * 4 + 2];
         float a = Math.max(waders.shapes[i * 4], 1e-3f), b = Math.max(waders.shapes[i * 4 + 1], 1e-3f);
         float axisX = waders.shapes[i * 4 + 2], axisY = waders.shapes[i * 4 + 3];
-        // The water's flow past the unit: the current less the unit's own motion.
-        float ux = waders.motion[i * 4 + 2] - waders.motion[i * 4];
-        float uy = waders.motion[i * 4 + 3] - waders.motion[i * 4 + 1];
-        float speed = (float) Math.hypot(ux, uy), speedMetres = speed / BoardRelief.metres(1);
-        float sx = speed > 1e-4f ? ux / speed : 0, sy = speed > 1e-4f ? uy / speed : 0;
-        float head = speedMetres * speedMetres / (2 * 9.81f);
-        float flowing = smooth(.2f, 1.5f, speedMetres), piled = smooth(.02f, .2f, head);
-        float windy = smooth(.05f, .3f, wind);
-        float surf = windy * (.6f + .4f * (float) Math.sin(clock * 1.3f + i * 2.1f));
-        // The waterline: a thin band just outside the footprint, where a token's edge stands and round a model's legs.
+        float sx = waders.flows[i * 4], sy = waders.flows[i * 4 + 1];
+        float piled = waders.flows[i * 4 + 2], flowing = waders.flows[i * 4 + 3];
+        float windy = smooth(.05f, .3f, wind), surf = surf(wind, clock, i), half = GpuWaterCut.half(waders, i);
+        // The waterline where the cut has nothing: a thin band just outside the footprint (v11d's).
         float waterline = .15f * radius, rim = .08f * radius + .5f * texel;
         // The lee: downwind of the unit, as wide as it across the wind, widening and filling in over 2.5 radii.
         float acrossWindX = -windY, acrossWindY = windX;
@@ -175,6 +170,7 @@ final class GpuWaterWake implements Disposable {
                 int t = y * width + x;
                 if (!water(t)) { continue; }
                 float dx = originX + (x + .5f) * texel - cx, dy = originY + (y + .5f) * texel - cy;
+                if (Math.abs(dx) < half && Math.abs(dy) < half) { line[t] = Math.max(line[t], .1f); }
                 float qx = dx * axisX + dy * axisY, qy = -dx * axisY + dy * axisX;
                 float gx = qx / (a * a), gy = qy / (b * b), g = (float) Math.hypot(gx, gy);
                 float stretch = (float) Math.hypot(qx / a, qy / b);
@@ -204,7 +200,12 @@ final class GpuWaterWake implements Disposable {
         }
     }
 
-    private static float smooth(float edge0, float edge1, float x) {
+    /** The surf the wind raises on wader {@code i}'s windward face now, 0 to 1. */
+    static float surf(float wind, float clock, int i) {
+        return smooth(.05f, .3f, wind) * (.6f + .4f * (float) Math.sin(clock * 1.3f + i * 2.1f));
+    }
+
+    static float smooth(float edge0, float edge1, float x) {
         float t = Math.clamp((x - edge0) / (edge1 - edge0), 0, 1);
         return t * t * (3 - 2 * t);
     }

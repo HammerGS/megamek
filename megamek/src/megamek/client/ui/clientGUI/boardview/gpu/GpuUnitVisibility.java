@@ -24,6 +24,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
 
@@ -43,6 +44,8 @@ final class GpuUnitVisibility implements Disposable {
     private Texture buildingDepth;
     private FrameBuffer buildings;
     private boolean depthCurrent;
+    /** The units' presentation colours, kept while renderCut draws them white. */
+    private final Array<Color> cutColours = new Array<>();
 
     GpuUnitVisibility() {
         shader = GpuShaderManager.program(() -> GpuAtmosphere.shader("unit-visibility.frag"), next -> shader = next);
@@ -87,6 +90,58 @@ final class GpuUnitVisibility implements Disposable {
         Gdx.gl.glColorMask(false, false, false, false);
         drawUnits(camera, units);
         Gdx.gl.glColorMask(true, true, true, true);
+    }
+
+    /**
+     * The units' cut at the camera's near plane into the bound target, whose stencil the caller cleared and
+     * scissored (GpuWaterCut). Every face below the plane counts in the stencil, an entry (a front face) -1 and an
+     * exit (a back face) +1, whatever lies nearer: once with the winding as it is, once reversed, so these programs'
+     * back-face culling keeps the back faces; a double-sided part counts twice. A point of the plane inside a unit
+     * counts more exits than entries, also inside overlapping parts. Then every face draws colour where the count is
+     * not zero: white, each unit's presentation colour (its team colour, the alpha its hex's height) set white for
+     * the pass and restored after.
+     */
+    void renderCut(Camera camera, List<ModelInstance> units) {
+        GL20 gl = Gdx.gl;
+        gl.glEnable(GL20.GL_STENCIL_TEST);
+        try {
+            gl.glColorMask(false, false, false, false);
+            gl.glStencilFunc(GL20.GL_ALWAYS, 0, 0xff);
+            for (int face : new int[] { GL20.GL_CCW, GL20.GL_CW }) {
+                // A front face of the winding as drawn is an entry; with the winding reversed, an exit.
+                int entry = face == GL20.GL_CCW ? GL20.GL_FRONT : GL20.GL_BACK;
+                int exit = face == GL20.GL_CCW ? GL20.GL_BACK : GL20.GL_FRONT;
+                gl.glFrontFace(face);
+                gl.glStencilOpSeparate(entry, GL20.GL_KEEP, GL20.GL_DECR_WRAP, GL20.GL_DECR_WRAP);
+                gl.glStencilOpSeparate(exit, GL20.GL_KEEP, GL20.GL_INCR_WRAP, GL20.GL_INCR_WRAP);
+                drawUnits(camera, units);
+            }
+            gl.glFrontFace(GL20.GL_CCW);
+            gl.glColorMask(true, true, true, true);
+            gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+            gl.glStencilFunc(GL20.GL_NOTEQUAL, 0, 0xff);
+            gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
+            while (cutColours.size < units.size()) { cutColours.add(new Color()); }
+            for (int i = 0; i < units.size(); i++) {
+                if (units.get(i).userData instanceof Color colour) {
+                    cutColours.get(i).set(colour);
+                    colour.set(Color.WHITE);
+                }
+            }
+            try {
+                drawUnits(camera, units);
+                gl.glFrontFace(GL20.GL_CW);
+                drawUnits(camera, units);
+            } finally {
+                for (int i = 0; i < units.size(); i++) {
+                    if (units.get(i).userData instanceof Color colour) { colour.set(cutColours.get(i)); }
+                }
+            }
+        } finally {
+            gl.glFrontFace(GL20.GL_CCW);
+            gl.glColorMask(true, true, true, true);
+            gl.glDisable(GL20.GL_STENCIL_TEST);
+        }
     }
 
     private void drawUnits(Camera camera, List<ModelInstance> units) {

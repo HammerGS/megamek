@@ -593,15 +593,20 @@ class GpuWaterShaderSmokeTest {
             // on the waders and marked into the wake map with no time passing.
             float radius = BoardGeometry.width() * .2f;
             for (int i = 0; i < 2; i++) {
-                Vector3 center = BoardGeometry.center(new Coords(5 + i, 4 + i), 0);
-                waders.bodies[i * 3] = center.x;
-                waders.bodies[i * 3 + 1] = center.y;
-                waders.bodies[i * 3 + 2] = radius;
+                var coords = new Coords(5 + i, 4 + i);
+                Vector3 center = BoardGeometry.center(coords, 0);
+                waders.bodies[i * 4] = center.x;
+                waders.bodies[i * 4 + 1] = center.y;
+                waders.bodies[i * 4 + 2] = radius;
+                waders.bodies[i * 4 + 3] = BoardGeometry.waterZ(scene.tile(coords));
                 waders.shapes[i * 4] = radius;
                 waders.shapes[i * 4 + 1] = radius;
                 waders.shapes[i * 4 + 2] = 1;
             }
-            waders.motion[5] = BoardRelief.metres(3);
+            // The second unit wades north at 3 m/s: the water runs past it southwards, piling and shedding.
+            waders.flows[5] = -1;
+            waders.flows[6] = 1;
+            waders.flows[7] = 1;
             String read = "vec4 wake = texture(u_waterWake, rest * u_waterWakeMap.xy + u_waterWakeMap.zw) * effects;";
             String source = GpuShaderSource.read("water-pool.glsl");
             String edited = source.replace(read, "vec4 wake = vec4(0.0);");
@@ -621,11 +626,14 @@ class GpuWaterShaderSmokeTest {
                 for (int warmup = 0; warmup < 4; warmup++) { parityPixels(output, terrain, camera, true); }
                 byte[] empty = parityPixels(output, terrain, camera, true);
                 waders.count = 1;
-                waders.motion[0] = 0;
+                Arrays.fill(waders.flows, 0, 4, 0);
                 wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] standing = parityPixels(output, terrain, camera, true);
                 assertVisibleDifference(empty, standing, "A standing unit draws its waterline");
-                waders.motion[0] = BoardRelief.metres(3);
+                // It wades east at 3 m/s.
+                waders.flows[0] = -1;
+                waders.flows[2] = 1;
+                waders.flows[3] = 1;
                 wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] moving = parityPixels(output, terrain, camera, true);
                 assertVisibleDifference(standing, moving, "A moving unit piles and sheds foam");
