@@ -36,7 +36,7 @@ class GpuWaterWavesTest {
                 assertTrue(cross(face) > 0, "Surface triangles must face up");
                 vertices.addAll(List.of(face.a(), face.b(), face.c()));
             }
-            if (lod != TerrainLod.DISTANT) {
+            if (!lod.distant()) {
                 for (int edge = 0; edge < 6; edge++) {
                     for (Vector3 p : surface.waterBoundary(edge)) {
                         assertTrue(vertices.stream().anyMatch(v -> v.epsilonEquals(p, .0001f)),

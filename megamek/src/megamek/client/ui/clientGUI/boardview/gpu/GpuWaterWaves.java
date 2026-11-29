@@ -42,7 +42,7 @@ final class GpuWaterWaves {
         for (Vector3 point : boundary) { points.add(point.x, point.y); }
         float[] hull = new ConvexHull().computePolygon(points, false).toArray();
         boolean convex = Math.abs(Math.abs(hullArea(hull)) - area) <= Math.max(.01, area * .0001);
-        if (lod == TerrainLod.DISTANT) {
+        if (lod.distant()) {
             if (!convex) { return source; }
             // Displacement fades before this LOD's refinement threshold, including its hysteresis. Edge samples cannot
             // affect its flat silhouette, so a distant open hex needs four triangles rather than seventy. The hull

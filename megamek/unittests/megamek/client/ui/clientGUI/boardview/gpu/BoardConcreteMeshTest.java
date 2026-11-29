@@ -99,6 +99,10 @@ class BoardConcreteMeshTest {
             BoardSurface surface = new BoardSurface(scene, scene.tile(new Coords(0, 10)), lod);
             var panels = surface.walls(scene, BoardGeometry.floor(scene)).stream()
                   .filter(face -> face.landEdge() == 4).toList();
+            if (lod == TerrainLod.FAR) {
+                assertTrue(panels.isEmpty(), "Far hexes in one chunk share their corners: no wall between them");
+                continue;
+            }
             assertTrue(panels.size() >= 2, "The two-level concrete drop beside 0112 is present");
             for (var face : panels) {
                 Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
@@ -151,6 +155,7 @@ class BoardConcreteMeshTest {
         BoardScene scene = commCenter();
         for (Coords at : List.of(new Coords(6, 2), new Coords(8, 13))) {
             for (TerrainLod lod : TerrainLod.values()) {
+                if (lod == TerrainLod.FAR) { continue; } // FAR has no poured joins: no walls within a chunk
                 var surface = new BoardSurface(scene, scene.tile(at), lod);
                 var walls = surface.walls(scene, BoardGeometry.floor(scene));
                 assertTrue(walls.size() >= 2);
@@ -167,6 +172,7 @@ class BoardConcreteMeshTest {
     void commCenterSlopeEndsInFlatCutFaces() throws Exception {
         BoardScene scene = commCenter();
         for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR's board cut is one wall to the floor, no slope end
             var surface = new BoardSurface(scene, scene.tile(new Coords(0, 14)), lod);
             List<Vector3> normals = new ArrayList<>();
             for (var face : surface.walls(scene, BoardGeometry.floor(scene))) {
@@ -214,6 +220,7 @@ class BoardConcreteMeshTest {
         BoardScene scene = scene(at -> at.getX() >= 8 ? levels : 0, false, 63);
         BoardConcrete outline = BoardConcrete.of(scene);
         for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR corners stand at the mean ground, without fitted panels
             for (Coords at : List.of(new Coords(2, 2), new Coords(7, 4), new Coords(8, 4))) {
                 BoardSurface surface = new BoardSurface(scene, scene.tile(at), lod);
                 assertEquals(6, surface.faces.size(), "One center fan, including across chunk boundaries: " + lod);
@@ -301,6 +308,7 @@ class BoardConcreteMeshTest {
             BoardScene scene = scene(at -> at.getX() >= 8 ? levels : 0, false);
             Coords at = new Coords(8, 4);
             for (TerrainLod lod : TerrainLod.values()) {
+                if (lod == TerrainLod.FAR) { continue; } // FAR: corners at the mean ground; its walls only skirts
                 BoardSurface surface = new BoardSurface(scene, scene.tile(at), lod);
                 var walls = surface.walls(scene, BoardGeometry.floor(scene));
                 assertEquals(4, walls.size(), "Two planar slopes need two triangles each: " + lod);

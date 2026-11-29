@@ -4907,7 +4907,7 @@ final class GpuTerrain implements Disposable {
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
             check.run();
             BoardSurface surface = surfaces.get(tile.coords());
-            if (surface.relief.sculpted() || BoardGeometry.tuning().stepsBetweenTops()) {
+            if (!surface.farHex() && (surface.relief.sculpted() || BoardGeometry.tuning().stepsBetweenTops())) {
                 surface.walls(scene, floor, surfaces);
             }
             progress.advance();
@@ -5133,6 +5133,8 @@ final class GpuTerrain implements Disposable {
                       mineralGround.triangles(), false, tile));
             }
             for (BoardRoad shared : surface == null ? List.<BoardRoad>of() : painting(scene, surface.tile, columns)) {
+                // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
+                if (lod == TerrainLod.FAR && !shared.coords().equals(tile.coords())) { continue; }
                 var source = scene.tile(shared.coords());
                 var paint = paints.computeIfAbsent(source.coords(), at -> roadPaint(scene, source, shared, lod, columns));
                 for (var coat : paint.coats()) {
@@ -5236,6 +5238,7 @@ final class GpuTerrain implements Disposable {
     /** Natural walls share their completed mesh with picking; unsculpted walls follow their straight sides. */
     static Map<BoardSurface.Side, List<BoardSurface.Face>> prepareWalls(BoardScene scene, BoardSurface surface,
           float floor, Map<Coords, BoardSurface> surfaces) {
+        if (surface.farHex()) { return surface.farWalls(scene, floor); }
         Map<BoardSurface.Side, List<BoardSurface.Face>> result = new LinkedHashMap<>();
         Set<Integer> natural = new HashSet<>();
         for (BoardSurface.Side side : surface.sides(scene, floor, surfaces)) {
@@ -5250,7 +5253,16 @@ final class GpuTerrain implements Disposable {
                 result.put(side, surface.relief.walls(List.of(side), surfaces));
             }
         }
+        // Where a far hex may meet it, the DISTANT hex's skirts (BoardSurface#distantSkirts).
+        result.putAll(surface.distantSkirts(scene));
         return result;
+    }
+
+    /** GpuSurfaceBlend#prepare at its full spacing; the far level's fans keep their triangles (its #spacing). */
+    private static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blend(TerrainLod lod, BoardScene scene,
+          BoardScene.Tile tile, List<BoardSurface.Face> faces, Function<Vector3, MeshPartBuilder.VertexInfo> vertices) {
+        return GpuSurfaceBlend.prepare(scene, tile, faces, vertices,
+              GpuSurfaceBlend.spacing(lod == TerrainLod.FAR ? lod : TerrainLod.FULL));
     }
 
     /** Collect the existing approach faces for concrete and leave the remaining terrain on its native material. */
@@ -5327,6 +5339,7 @@ final class GpuTerrain implements Disposable {
         }
         List<BoardSurface.Face> smoothTop = new ArrayList<>();
         List<BoardSurface.Face> outcrops = new ArrayList<>();
+        List<BoardSurface.Face> banks = new ArrayList<>();
         List<BoardSurface.Face> bridgeSupports = new ArrayList<>();
         boolean sculpted = surface.relief.sculpted();
         Material magma = tile.liquid().volcanic() ? GpuMagmaShader.material(assets,
@@ -5376,6 +5389,18 @@ final class GpuTerrain implements Disposable {
             }
             // Flat road hexes keep their ground path, but their rocks use the same geology as sculpted hexes.
             if (magma == null && face.finish() == BoardSurface.Finish.OUTCROP) { outcrops.add(face); continue; }
+            // A far water hex's bed fan and shore band (TerrainLod#FAR) are shaded as today's sculpted beds and shores
+            // are: wet, by their depth.
+            if (magma == null && surface.farHex()
+                  && (face.finish() == BoardSurface.Finish.BED || face.finish() == BoardSurface.Finish.SHORE)) {
+                outcrops.add(face);
+                continue;
+            }
+            // A far bank band (BoardSurface#farBanks) is drawn as today's natural walls are.
+            if (surface.farHex() && face.finish() == BoardSurface.Finish.CAP) {
+                banks.add(face);
+                continue;
+            }
             // The physical family mapping on the retained road/approach/body geometry; volcanic ground its magma.
             smoothTop.add(face);
         }
@@ -5384,15 +5409,20 @@ final class GpuTerrain implements Disposable {
             solid.addTriangles(sculptMaterial(group.getKey()),
                   mesh -> sculptedFaces(mesh, surface, group.getValue(), shore, scene, surfaces));
         }
+        if (!banks.isEmpty()) {
+            blended(solid, blend(lod, scene, tile, banks,
+                  p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null,
+                  chunk.ground.lavaField);
+        }
         if (!sculpted && !smoothTop.isEmpty()) {
             Map<Vector3, Vector3> normals = wallNormals(smoothTop);
-            blended(solid, GpuSurfaceBlend.prepare(scene, tile, smoothTop,
+            blended(solid, blend(lod, scene, tile, smoothTop,
                   p -> vertex(p, normals.get(p), 99, 99,
                         new Color(1, (tile.elevation() + 64) / 255f, 0, 1))), scene, tile, chunk.ground.lavaField);
         }
         if (!sculpted && !surface.retainingWalls.isEmpty()) {
             var walls = collectBridgeSupports(surface, surface.retainingWalls, bridgeSupports);
-            blended(solid, GpuSurfaceBlend.prepare(scene, tile, walls,
+            blended(solid, blend(lod, scene, tile, walls,
                   p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null, chunk.ground.lavaField);
             for (var face : surface.retainingWalls) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
         }
@@ -5431,7 +5461,7 @@ final class GpuTerrain implements Disposable {
             BoardSurface.Side side = wall.getKey();
             if (BoardFeatures.shaft(tile)) { continue; }
             if (magma != null) {
-                blended(solid, GpuSurfaceBlend.prepare(scene, tile, wall.getValue(),
+                blended(solid, blend(lod, scene, tile, wall.getValue(),
                       p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null, chunk.ground.lavaField);
                 for (var face : wall.getValue()) {
                     chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c());
@@ -5442,7 +5472,7 @@ final class GpuTerrain implements Disposable {
             var wallFaces = collectBridgeSupports(surface, wall.getValue(), bridgeSupports);
             if (wallFaces.isEmpty()) { continue; }
             if (surface.relief.naturalEdge(side.edge())) {
-                blended(solid, GpuSurfaceBlend.prepare(scene, tile, wallFaces,
+                blended(solid, blend(lod, scene, tile, wallFaces,
                       p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null, chunk.ground.lavaField);
                 continue;
             }

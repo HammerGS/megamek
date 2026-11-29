@@ -8,19 +8,33 @@ enum TerrainLod {
     FULL(6, 1, true),
     MEDIUM(3, 2, true),
     COARSE(2, 3, false),
-    DISTANT(1, 6, false);
+    DISTANT(1, 6, false),
+    /**
+     * The whole-board level (the user, 2026-11-15: a 50x700 or 255x255 board seen whole): every hex a 6-triangle fan at
+     * its level from its tile alone, straight walls where the level changes and, on the chunk's edge, walls reaching a
+     * level further down (BoardSurface#farWalls), water a fan at its surface. Chosen by the hex's size on screen alone
+     * ({@link Tuning#farPixels}), the same at every preset; never with the height field.
+     */
+    FAR(1, 6, false);
 
     static final int CHUNK_SIZE = 8;
     private static final TerrainLod[] LEVELS = values();
-    record Tuning(int fullPixels, int mediumPixels, float coarsePixels) {
+    /** {@code farPixels}: FAR below this many px a hex on screen, whatever the detail scale; 0 never. */
+    record Tuning(int fullPixels, int mediumPixels, float coarsePixels, float farPixels) {
         Tuning {
-            if (mediumPixels < 1 || fullPixels < mediumPixels || !(coarsePixels > 0 && coarsePixels <= mediumPixels)) {
+            if (mediumPixels < 1 || fullPixels < mediumPixels || !(coarsePixels > 0 && coarsePixels <= mediumPixels)
+                  || !(farPixels >= 0)) {
                 throw new IllegalArgumentException("Invalid terrain detail");
             }
         }
 
-        /** DISTANT below a quarter of MEDIUM's threshold. */
-        Tuning(int fullPixels, int mediumPixels) { this(fullPixels, mediumPixels, mediumPixels * .25f); }
+        /** No far level. */
+        Tuning(int fullPixels, int mediumPixels, float coarsePixels) {
+            this(fullPixels, mediumPixels, coarsePixels, 0);
+        }
+
+        /** DISTANT below a quarter of MEDIUM's threshold, FAR below {@link #FAR_PIXELS} on screen. */
+        Tuning(int fullPixels, int mediumPixels) { this(fullPixels, mediumPixels, mediumPixels * .25f, FAR_PIXELS); }
 
         float threshold(int level) {
             return switch (level) {
@@ -30,6 +44,11 @@ enum TerrainLod {
             };
         }
     }
+    /**
+     * The far level's size: below it a hex is drawn as its tile's fan (#FAR), at every preset. A whole 50x700 board at
+     * 4K is about 6 px a hex.
+     */
+    static final float FAR_PIXELS = 8;
     static final Tuning DEFAULTS = new Tuning(64, 24);
     /**
      * The height field's sizes in px a hex (TerrainField; the user's choice, the same at every preset; kept adjustable
@@ -79,12 +98,17 @@ enum TerrainLod {
      * taken at {@code detailScale} times the hex's size ({@link BoardSwitch#DETAIL_SCALE}).
      */
     static TerrainLod select(float pixels, TerrainLod current, float detailScale) {
+        // The far level by the hex's size on screen alone, with the same hysteresis.
+        if (pixels < tuning.farPixels() * (current == null ? 1 : current == FAR ? 1.1f : .9f)) { return FAR; }
         pixels = detailPixels(pixels, detailScale);
-        int level = current == null ? 3 : current.ordinal();
+        int level = current == null ? 3 : Math.min(current.ordinal(), 3);
         while (level > 0 && pixels >= tuning.threshold(level - 1) * (current == null ? 1 : 1.1f)) { level--; }
         while (level < 3 && pixels < tuning.threshold(level) * .9f) { level++; }
         return LEVELS[level];
     }
+
+    /** Whether this level is DISTANT or coarser: no planting, coarse road wear, the water's hull. */
+    boolean distant() { return compareTo(DISTANT) >= 0; }
 
     /** A hex's size in pixels as the detail is chosen by it: over the detail scale, which the height field ignores. */
     static float detailPixels(float pixels, float detailScale) { return TerrainField.ON ? pixels : pixels / detailScale; }

@@ -41,7 +41,7 @@ final class ChunkField {
             case FULL -> new ChunkField(board, TerrainLod.MEDIUM, floor);
             case MEDIUM -> new ChunkField(board, TerrainLod.COARSE, floor);
             case COARSE -> new ChunkField(board, TerrainLod.DISTANT, floor);
-            case DISTANT -> null;
+            case DISTANT, FAR -> null;
         };
     }
 
@@ -51,7 +51,7 @@ final class ChunkField {
      * edge keep COARSE's samples (Builder#wide, #keeps).
      */
     static int segments(TerrainLod lod) {
-        return switch (lod) { case FULL -> 8; case MEDIUM -> 4; case COARSE -> 2; case DISTANT -> 1; };
+        return switch (lod) { case FULL -> 8; case MEDIUM -> 4; case COARSE -> 2; case DISTANT, FAR -> 1; };
     }
 
     /** The level-set grid over the chunk holding h, with a hex's margin. */

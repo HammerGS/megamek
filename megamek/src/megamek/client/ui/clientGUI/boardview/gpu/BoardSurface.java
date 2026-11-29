@@ -6,6 +6,7 @@ import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -446,6 +447,8 @@ final class BoardSurface {
      * on it starts at the bed rather than at the hex's own top.
      */
     private int openMouths;
+    /** Whether the far level built this hex (#farTop): its walls are #farWalls. */
+    private boolean farHex;
     /** Whether this water is a canal ({@link BoardRelief#canalHex}): a lined channel of one width. */
     private boolean canal;
     /** A canal deck's ramps, which cut into its concrete. */
@@ -521,6 +524,7 @@ final class BoardSurface {
         tile = scene.tile(geometry.coords());
         boardCutEdges = boardEdges(scene, tile);
         lod = geometry.lod();
+        farHex = far(tile, lod, null);
         ramps = geometry.ramps();
         center = BoardGeometry.center(tile.coords(), tile.elevation());
         for (int edge = 0; edge < 6; edge++) { corners[edge] = BoardGeometry.corner(tile.coords(), tile.elevation(), edge); }
@@ -590,6 +594,7 @@ final class BoardSurface {
           ChunkField.Block block) {
         scene = scene.groundScene();
         tile = scene.tile(tile.coords());
+        if (lod == TerrainLod.FAR && keepsDistant(scene, tile)) { lod = TerrainLod.DISTANT; }
         this.lod = lod;
         this.columns = columns;
         this.scene = scene;
@@ -616,6 +621,11 @@ final class BoardSurface {
                 fan(corners, solid, tile.frozen() ? Finish.ICE : Finish.BED);
             } else if (!reservedTop()) { fan(corners, center.z, Finish.TOP); }
             edgeTopography.addAll(faces);
+            return;
+        }
+        farHex = far(tile, lod, block);
+        if (farHex) {
+            farTop();
             return;
         }
         if (tile.backdrop().present()) {
@@ -667,6 +677,404 @@ final class BoardSurface {
             rough.addAll(faces.subList(roughStart, faces.size()));
         }
         if (gradedWater) { waterSupport = new GpuBiomeVegetation.Support(waterFaces); }
+    }
+
+    /**
+     * The far level's hex (TerrainLod#FAR), from its tile alone: its ground a fan at its level; water a fan at its
+     * surface above a bed fan, or ice.
+     */
+    private void farTop() {
+        float surface = BoardGeometry.waterZ(tile);
+        if (tile.liquid().present()) {
+            // Where the water runs on, as #river has it: a mouth. Its waterline the hex's outline at the surface,
+            // straight (the water's fields read it, #waterBoundary).
+            for (int e = 0; e < 6; e++) {
+                BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+                if (next == null || tile.joins(next, BoardGeometry.edgeDirection(e))) { openMouths |= 1 << e; }
+            }
+            Vector3[] hex = farOutline(surface), outline = farOutline(surface);
+            // Today's channel: a corner between two banks stands in toward the middle; one beside a mouth moves along
+            // the mouth's edge, as the next hex moves it, so the two waters still meet there. Only a raised bank does:
+            // beside land at the water's level the water reaches the edge, over its bed rising to the shore.
+            Vector3 middle = new Vector3(center.x, center.y, surface);
+            boolean[] bank = new boolean[6];
+            for (int e = 0; e < 6; e++) {
+                BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+                boolean beach = next != null && !next.liquid().present() && !next.backdrop().present()
+                      && farZ(next) < surface + .5f * BoardGeometry.level();
+                bank[e] = (openMouths & 1 << e) == 0 && !beach;
+            }
+            for (int k = 0; k < 6; k++) {
+                boolean before = bank[(k + 5) % 6], after = bank[k];
+                if (before && after) {
+                    outline[k].lerp(middle, FAR_SHORE);
+                } else if (before) {
+                    outline[k].lerp(hex[(k + 1) % 6], FAR_MOUTH);
+                } else if (after) {
+                    outline[k].lerp(hex[(k + 5) % 6], FAR_MOUTH);
+                }
+            }
+            waterline = new Vector3[6 * SHORE_SEGMENTS];
+            for (int i = 0; i < waterline.length; i++) {
+                int k = i / SHORE_SEGMENTS;
+                float t = i % SHORE_SEGMENTS / (float) SHORE_SEGMENTS;
+                waterline[i] = new Vector3(outline[k]).lerp(outline[(k + 1) % 6], t);
+            }
+            crestLine = waterline.clone();
+            if (!tile.frozen()) {
+                fan(outline, surface, Finish.TOP);
+                waterFaces.addAll(faces);
+                faces.clear();
+                farFalls(outline, surface);
+                farCut(surface);
+                // Today's shore band between the water and the hex's edge, at the waterline, over the bed.
+                for (int e = 0; e < 6; e++) {
+                    if (bank[e]) { quad(hex[e], hex[(e + 1) % 6], outline[(e + 1) % 6], outline[e], Finish.SHORE); }
+                }
+            }
+        }
+        // The ground: its centre at its own level, each corner at the mean of the hexes meeting there; natural land
+        // with today's bank band along its steps.
+        Finish ground = !tile.liquid().present() ? Finish.TOP : tile.frozen() ? Finish.ICE : Finish.BED;
+        float[] drops = tile.liquid().present() || !natural() ? null : farDrops();
+        if (drops == null) { fan(farCorners(scene), farZ(tile), ground); } else { farBanks(farCorners(scene), drops); }
+        // A water hex's bed and shore shade as today's wet ground: their vertices carry the water's optics.
+        if (tile.liquid().present() && !tile.frozen()) {
+            for (Face face : faces) {
+                if (face.finish() != Finish.BED && face.finish() != Finish.SHORE) { continue; }
+                Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+                for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
+                    relief.fieldShade(p, new BoardRelief.Shade(normal, BoardRelief.Kind.GROUND, 1, tile.groundLevel(),
+                          99, 99, .3f));
+                }
+            }
+        }
+        edgeTopography.addAll(faces);
+    }
+
+    /**
+     * The far hex's corners (#farTop): each at the mean ground (#farZ) of the hexes on the board meeting there; where
+     * water and land meet, at the waterline (the highest there): the land slopes down to it as a bank, and the bed
+     * rises to it, a shallow fringe, as today's shores do.
+     */
+    private Vector3[] farCorners(BoardScene scene) {
+        Vector3[] result = new Vector3[6];
+        for (int k = 0; k < 6; k++) {
+            float sum = 0, shore = Float.NEGATIVE_INFINITY;
+            int count = 0;
+            boolean land = false;
+            // Corner k is shared with the hexes across edges k - 1 and k.
+            for (int e : new int[] { -1, (k + 5) % 6, k }) {
+                BoardScene.Tile hex = e < 0 ? tile
+                      : scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+                if (hex == null || hex.backdrop().present()) { continue; }
+                sum += farZ(hex);
+                count++;
+                if (hex.liquid().present() && !hex.frozen()) { shore = Math.max(shore, BoardGeometry.waterZ(hex)); }
+                else { land = true; }
+            }
+            float z = land && shore > Float.NEGATIVE_INFINITY ? shore : sum / count;
+            result[k] = new Vector3(corners[k].x, corners[k].y, z);
+        }
+        return result;
+    }
+
+    /** Whether the far level built this hex (#farTop). */
+    boolean farHex() { return farHex; }
+
+    /**
+     * A far water hex's falls (#farTop): on each mouth whose next water lies lower, a straight crest along the
+     * water's outline there (#crests) and a fall from it to the next water's surface (#waterfalls), which today's
+     * waterfall drawing takes: its sheet, back and spray.
+     */
+    private void farFalls(Vector3[] outline, float surface) {
+        for (int e = 0; e < 6; e++) {
+            BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+            if ((openMouths & 1 << e) == 0 || next == null || !next.liquid().present() || next.frozen()) { continue; }
+            float low = BoardGeometry.waterZ(next);
+            if (low > surface - .05f * BoardGeometry.level()) { continue; }
+            Vector3 a = new Vector3(outline[e]), b = new Vector3(outline[(e + 1) % 6]);
+            Vector3 along = new Vector3(b).sub(a);
+            along.z = 0;
+            along.nor();
+            // Level and away from the pool: the way the water falls.
+            Vector3 out = new Vector3(along.y, -along.x, 0);
+            crests[e] = new Crest(a, b, along, new Vector3(along), new Vector3(a), out, 0, surface);
+            waterfalls.add(new Side(new Vector3(a), new Vector3(b), low, low, e));
+        }
+    }
+
+    /**
+     * A far water hex's cut face where the board's edge cuts through it (#farTop): from its far bed corners up to its
+     * surface, as #cut draws today's.
+     */
+    private void farCut(float surface) {
+        Vector3[] bed = farCorners(scene);
+        for (int e = 0; e < 6; e++) {
+            BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+            if (next != null && !next.backdrop().present()) { continue; }
+            Vector3 a = bed[e], b = bed[(e + 1) % 6];
+            if (a.z >= surface && b.z >= surface) { continue; }
+            Vector3 topA = new Vector3(a.x, a.y, surface), topB = new Vector3(b.x, b.y, surface);
+            cutFaces.add(new Face(new Vector3(a), new Vector3(b), topB, Finish.TOP, e));
+            cutFaces.add(new Face(new Vector3(a), new Vector3(topB), topA, Finish.TOP, e));
+        }
+    }
+
+    /**
+     * Whether the far level builds this hex (#farTop): not an aerospace cell nor an ultra sublevel's cap, which keep
+     * their flat planes as at every level, nor the height field's.
+     */
+    private static boolean far(BoardScene.Tile tile, TerrainLod lod, ChunkField.Block block) {
+        return lod == TerrainLod.FAR && block == null && !tile.backdrop().present() && !tile.ultraSublevel();
+    }
+
+    /**
+     * Whether a hex keeps DISTANT's geometry at the far level: a bridge's span and the hexes round it, the ground its
+     * arch (BoardNaturalBridge) or its deck and abutments (BoardBridgeFooting) are built to meet.
+     */
+    static boolean keepsDistant(BoardScene scene, BoardScene.Tile tile) {
+        if (BoardBridge.feature(tile) != null) { return true; }
+        for (int d = 0; d < 6; d++) {
+            if (BoardBridge.feature(scene.tile(tile.coords().translated(d))) != null) { return true; }
+        }
+        return false;
+    }
+
+    /** The share of the way to its centre a far bank band reaches in from its edge (#farBanks): 3 m. */
+    private static final float FAR_BANK = .2f;
+    /**
+     * A far bank band's lighting normal's height by the levels it steps, 1, 2, 3 or more (#farBanks): today's bank
+     * faces' (CAP) on Ocoee.
+     */
+    private static final float[] FAR_BANK_NORMAL = { .93f, .69f, .31f };
+
+    /**
+     * Per edge, how far a far natural land hex's ground falls to the next land hex's (#farBanks), or to the next
+     * water's surface, negative where it rises; 0 where they stand within half a level, beside an ultra sublevel, and
+     * off the board. Null where no edge steps.
+     */
+    private float[] farDrops() {
+        float[] drops = null;
+        for (int e = 0; e < 6; e++) {
+            BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+            if (next == null || next.backdrop().present() || next.ultraSublevel()) { continue; }
+            boolean water = next.liquid().present() && !next.frozen();
+            float drop = farZ(tile) - (water ? BoardGeometry.waterZ(next) : farZ(next));
+            if (Math.abs(drop) < .5f * BoardGeometry.level() || water && drop < 0) { continue; }
+            if (drops == null) { drops = new float[6]; }
+            drops[e] = drop;
+        }
+        return drops;
+    }
+
+    /**
+     * A far land hex's fan (#farTop) with today's bank band along each edge that steps (#farDrops): a strip from the
+     * edge #FAR_BANK of the way in, in the fan's plane, its faces CAP and shaded as today's bank faces are
+     * (BoardRelief#bankShade): the higher hex's strip the bank's crest half, the lower's its foot half. A radial line
+     * beside a strip carries its inner point on both sides, so no T-junction opens.
+     */
+    private void farBanks(Vector3[] top, float[] drops) {
+        Vector3 middle = new Vector3(center.x, center.y, farZ(tile));
+        Vector3[] inner = new Vector3[6];
+        for (int k = 0; k < 6; k++) { inner[k] = new Vector3(top[k]).lerp(middle, FAR_BANK); }
+        int from = faces.size();
+        for (int k = 0; k < 6; k++) {
+            int next = (k + 1) % 6;
+            boolean a = drops[k] != 0 || drops[(k + 5) % 6] != 0, b = drops[k] != 0 || drops[next] != 0;
+            if (a && b) {
+                triangle(middle, inner[k], inner[next], Finish.TOP);
+                quad(inner[k], top[k], top[next], inner[next], drops[k] != 0 ? Finish.CAP : Finish.TOP, k);
+            } else if (a) {
+                triangle(middle, inner[k], top[next], Finish.TOP);
+                triangle(inner[k], top[k], top[next], Finish.TOP);
+            } else if (b) {
+                triangle(middle, top[k], inner[next], Finish.TOP);
+                triangle(inner[next], top[k], top[next], Finish.TOP);
+            } else {
+                triangle(middle, top[k], top[next], Finish.TOP);
+            }
+        }
+        float apothem = edgeDistance(center, 0), level = BoardGeometry.level();
+        for (Face face : faces.subList(from, faces.size())) {
+            if (face.finish() != Finish.CAP) { continue; }
+            int e = face.landEdge();
+            float drop = Math.abs(drops[e]);
+            // Lit as today's bank faces, facing the lower hex.
+            Vector3 out = new Vector3(corners[e]).add(corners[(e + 1) % 6]).scl(.5f).sub(center);
+            out.z = 0;
+            out.nor().scl(Math.signum(drops[e]));
+            float up = FAR_BANK_NORMAL[Math.clamp(Math.round(drop / level), 1, 3) - 1];
+            Vector3 normal = out.scl((float) Math.sqrt(1 - up * up)).add(0, 0, up);
+            for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
+                // 0 at the edge, 1 on the strip's inner line: the crest on the higher side, the foot on the lower.
+                float in = Math.min(1, edgeDistance(p, e) / (apothem * FAR_BANK));
+                float depth = drop * (drops[e] > 0 ? 1 - in : 1 + in) * .5f;
+                relief.bankShade(p, normal, drop, depth);
+            }
+        }
+    }
+
+    /** A far hex's ground (#farTop): its ground's level, a water hex's bed, a frozen one's ice. */
+    private static float farZ(BoardScene.Tile tile) {
+        if (!tile.liquid().present()) { return BoardGeometry.center(tile.coords(), tile.groundLevel()).z; }
+        return tile.frozen() ? BoardGeometry.surfaceZ(tile) : BoardGeometry.groundZ(tile);
+    }
+
+    /** The share of the way to its centre a far water hex's corner between two banks stands in (#farTop). */
+    private static final float FAR_SHORE = .4f;
+    /** The share of a far water hex's mouth edge each of its ends stands in along it (#farTop). */
+    private static final float FAR_MOUTH = .2f;
+
+    /** The hex's corners at height z. */
+    private Vector3[] farOutline(float z) {
+        Vector3[] outline = new Vector3[6];
+        for (int k = 0; k < 6; k++) { outline[k] = new Vector3(corners[k].x, corners[k].y, z); }
+        return outline;
+    }
+
+    /**
+     * The far level's walls (TerrainLod#FAR): two far hexes share their corners, so none stands between them. A
+     * board's edge stands down to the floor, a pit's side down to its cap. Where the next hex may be DISTANT (the next
+     * chunk's, or one that keeps DISTANT, #keepsDistant), a skirt hangs from the edge to #skirtLow, and the DISTANT hex
+     * hangs its own (#distantSkirts): whichever ground stands higher there, its skirt closes the gap. Both stay below
+     * the ground where two far hexes meet.
+     */
+    Map<Side, List<Face>> farWalls(BoardScene scene, float floor) {
+        Map<Side, List<Face>> result = new LinkedHashMap<>();
+        Vector3[] top = farCorners(scene);
+        for (int e = 0; e < 6; e++) {
+            BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+            if (next != null && next.backdrop().present()) { next = null; }
+            Vector3 a = new Vector3(top[e]), b = new Vector3(top[(e + 1) % 6]);
+            if (next == null) {
+                Side side = new Side(a, b, floor, floor, e);
+                result.put(side, relief.straightWall(side));
+                continue;
+            }
+            if (next.ultraSublevel()) {
+                // An ultra sublevel keeps its flat cap at every level: its pit's side stands down to it here.
+                Side pit = new Side(a, b, farZ(next), farZ(next), e);
+                result.put(pit, relief.straightWall(pit));
+                continue;
+            }
+            if (TerrainLod.sameChunk(tile.coords(), next.coords()) && !keepsDistant(scene, next)) { continue; }
+            float low = skirtLow(scene, e, Math.min(a.z, b.z));
+            Side skirt = new Side(a, b, low, low, e);
+            List<Face> faces = new ArrayList<>(relief.straightWall(skirt));
+            // The next hex lower than the edge, or land beside this water: the skirt's flare (#flare) under its bank.
+            boolean shore = tile.liquid().present() && !next.liquid().present();
+            if (shore || farZ(next) < Math.max(a.z, b.z)) { flare(next, e, a, b, low, faces); }
+            result.put(skirt, faces);
+        }
+        return result;
+    }
+
+    /**
+     * A far skirt's flare on edge e (a to b) toward a next hex lower than it, or toward land beside this water,
+     * whose bank at DISTANT reaches into the land hex (#farWalls): from a hair below the edge out to the next hex's
+     * radial lines #FAR_BANK of the way to its centre, at the next hex's level but at least that hair under its fan's
+     * plane there, and a skirt dropping from its outer side to {@code low}. It lies inside the next hex's fan
+     * triangle on this edge, under its fan where two far chunks meet; where a DISTANT hex's ground starts behind
+     * today's bank, it covers that bank seen from above, shaded as the band's foot half (#farBanks). Its faces go into
+     * {@code faces}.
+     */
+    private void flare(BoardScene.Tile next, int e, Vector3 a, Vector3 b, float low, List<Face> faces) {
+        float level = BoardGeometry.level(), hair = .01f * level, own = farZ(next);
+        Vector3 middle = BoardGeometry.center(next.coords(), 0);
+        Vector3 ia = new Vector3(a.x, a.y, a.z - hair), ib = new Vector3(b.x, b.y, b.z - hair);
+        Vector3 fa = new Vector3(a).lerp(new Vector3(middle.x, middle.y, own), FAR_BANK);
+        Vector3 fb = new Vector3(b).lerp(new Vector3(middle.x, middle.y, own), FAR_BANK);
+        fa.z = Math.min(own, fa.z) - hair;
+        fb.z = Math.min(own, fb.z) - hair;
+        Face first = new Face(new Vector3(ib), new Vector3(ia), new Vector3(fa), Finish.CAP, e);
+        Face second = new Face(new Vector3(ib), new Vector3(fa), new Vector3(fb), Finish.CAP, e);
+        // Lit as the band's foot half, facing the lower hex: from half the step at the edge to its foot outside.
+        float drop = Math.max(0, Math.max(farZ(tile), Math.max(a.z, b.z)) - own);
+        float up = FAR_BANK_NORMAL[Math.clamp(Math.round(drop / level), 1, 3) - 1];
+        Vector3 out = new Vector3(middle).sub(center);
+        out.z = 0;
+        Vector3 normal = out.nor().scl((float) Math.sqrt(1 - up * up)).add(0, 0, up);
+        for (Face face : List.of(first, second)) {
+            for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
+                boolean edge = p.epsilonEquals(ia, .0001f) || p.epsilonEquals(ib, .0001f);
+                relief.bankShade(p, normal, drop, edge ? drop * .5f : drop);
+            }
+            faces.add(face);
+        }
+        faces.addAll(relief.straightWall(new Side(fa, fb, low, low, e)));
+    }
+
+    /**
+     * A skirt's foot on edge e (#farWalls, #distantSkirts): a level below {@code top} and the lowest ground of the
+     * hexes meeting the edge's two corners, so the next hex's ground, falling to a third hex at a corner, stays closed
+     * over a step of any height.
+     */
+    private float skirtLow(BoardScene scene, int e, float top) {
+        float low = top;
+        for (int d : new int[] { -1, e, (e + 5) % 6, (e + 1) % 6 }) {
+            BoardScene.Tile hex = d < 0 ? tile : scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(d)));
+            if (hex != null && !hex.backdrop().present()) { low = Math.min(low, farZ(hex)); }
+        }
+        return low - BoardGeometry.level();
+    }
+
+    /** The ground a DISTANT skirt hangs from (#distantSkirts), scatter cover too; not rocks, dressing, dug ground. */
+    private static final Set<Finish> SKIRTED = EnumSet.of(Finish.TOP, Finish.RIM, Finish.CAP, Finish.BANK, Finish.BED,
+          Finish.SHORE, Finish.ICE);
+
+    /**
+     * A DISTANT hex's skirts where a far hex may meet it (#farWalls): on its edges to the next chunk and, where it
+     * keeps DISTANT (#keepsDistant), to the hexes beside it that do not. Each hangs from its ground's outline (the
+     * edges of one ground face) within a metre of the edge, so also where a corner's round draws the ground back from
+     * it, a hair inside, to #skirtLow, facing out: below the ground where the next hex meets it as today. Drawn, not
+     * picked: nothing above the ground reaches it.
+     */
+    Map<Side, List<Face>> distantSkirts(BoardScene scene) {
+        Map<Side, List<Face>> result = new LinkedHashMap<>();
+        if (lod != TerrainLod.DISTANT || columns || tile.backdrop().present()) { return result; }
+        boolean kept = keepsDistant(scene, tile);
+        float reach = BoardRelief.metres(1);
+        Map<Outline, Integer> uses = new HashMap<>();
+        for (Face face : faces) {
+            if (!SKIRTED.contains(face.finish())) { continue; }
+            Vector3[] v = { face.a(), face.b(), face.c() };
+            for (int k = 0; k < 3; k++) { uses.merge(Outline.of(v[k], v[(k + 1) % 3]), 1, Integer::sum); }
+        }
+        for (int e = 0; e < 6; e++) {
+            BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
+            if (next == null || next.backdrop().present() || next.ultraSublevel()) { continue; }
+            boolean border = !TerrainLod.sameChunk(tile.coords(), next.coords());
+            if (!border && (!kept || keepsDistant(scene, next))) { continue; }
+            Vector3 a = corners[e], b = corners[(e + 1) % 6];
+            // A hair inside, straight in from the edge: as long as the ground's outline on it.
+            Vector3 in = new Vector3(center).sub(a).add(center).sub(b).scl(.5f);
+            in.z = 0;
+            in.nor().scl(BoardRelief.metres(.1f));
+            for (var outline : uses.entrySet()) {
+                Vector3 u = outline.getKey().a(), w = outline.getKey().b();
+                if (outline.getValue() != 1) { continue; }
+                if (edgeDistance(u, a, b) > reach || edgeDistance(w, a, b) > reach) { continue; }
+                if (along(a, b, u) > along(a, b, w)) {
+                    Vector3 swap = u;
+                    u = w;
+                    w = swap;
+                }
+                Vector3 hu = new Vector3(u).add(in), hw = new Vector3(w).add(in);
+                float low = skirtLow(scene, e, Math.min(u.z, w.z));
+                Side side = new Side(hu, hw, low, low, e);
+                result.put(side, relief.straightWall(side));
+            }
+        }
+        return result;
+    }
+
+    /** A ground face's edge, its ends in one order whichever face it was read from (#distantSkirts). */
+    private record Outline(Vector3 a, Vector3 b) {
+        static Outline of(Vector3 u, Vector3 w) {
+            boolean first = u.x < w.x || u.x == w.x && (u.y < w.y || u.y == w.y && u.z <= w.z);
+            return first ? new Outline(u, w) : new Outline(w, u);
+        }
     }
 
     /** A height-field hex's faces from its block: tops here, step faces and walls for walls(); shading into the relief. */
@@ -3982,6 +4390,16 @@ final class BoardSurface {
 
     /** Neighbours must have completed construction; only their immutable edge topography is borrowed. */
     List<Face> walls(BoardScene scene, float floor, Map<Coords, BoardSurface> neighbors) {
+        if (farHex) {
+            // The far level's own walls, the ones it draws (#farWalls): picking meets what is drawn.
+            if (wallFaces == null || wallFloor != floor) {
+                List<Face> far = new ArrayList<>();
+                farWalls(scene, floor).values().forEach(far::addAll);
+                wallFaces = far;
+                wallFloor = floor;
+            }
+            return wallFaces;
+        }
         if (wallFaces == null || wallFloor != floor) {
             if (columns || BoardFeatures.shaft(tile)) {
                 wallFaces = straightWalls(sides(scene, floor, neighbors));
@@ -4103,7 +4521,8 @@ final class BoardSurface {
             if (!columns && neighbor != null && neighbor.liquid().present() && !tile.liquid().present()
                   && neighbor.elevation() == tile.elevation() && relief.sculpted()) { continue; }
             BoardSurface adjacent = neighbor == null ? null : neighbors.get(neighbor.coords());
-            if (neighbor != null && (adjacent == null || columns && !adjacent.columns)) {
+            // A far neighbour (this hex keeps DISTANT, #keepsDistant): met as a DISTANT chunk's edge meets it.
+            if (neighbor != null && (adjacent == null || columns && !adjacent.columns || adjacent.farHex)) {
                 adjacent = columns ? columns(scene, neighbor, lod) : new BoardSurface(scene, neighbor, false, lod);
             }
             // The basin owns the submerged cliff. The upper column stops at its rim instead of drawing

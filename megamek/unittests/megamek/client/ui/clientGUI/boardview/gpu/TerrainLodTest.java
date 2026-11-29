@@ -97,7 +97,9 @@ class TerrainLodTest {
             BoardScenes.tune(true);
             Coords land = new Coords(7, 3);
             var scene = waterScene(land);
-            for (TerrainLod lod : TerrainLod.values()) {
+            // The sculpted levels share their walls' vertices across a chunk's edge; the far level meets them with
+            // its skirts (BoardSurface#farWalls) instead.
+            for (TerrainLod lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
                 var upper = new BoardSurface(scene, scene.tile(land), lod);
                 var walls = upper.walls(scene, BoardGeometry.floor(scene));
                 for (int direction = 0; direction < 6; direction++) {
@@ -208,13 +210,36 @@ class TerrainLodTest {
             assertEquals(TerrainLod.FULL, TerrainLod.select(200, null, 1));
             assertEquals(TerrainLod.MEDIUM, TerrainLod.select(40, null, 1));
             assertEquals(TerrainLod.COARSE, TerrainLod.select(10, null, 1));
-            assertEquals(TerrainLod.DISTANT, TerrainLod.select(3, null, 1));
+            // Below the far level's size on screen a hex is FAR (farLevelBySizeOnScreenAtEveryScale).
+            assertEquals(TerrainLod.FAR, TerrainLod.select(3, null, 1));
             assertEquals(TerrainLod.FULL, TerrainLod.select(60, TerrainLod.FULL, 1));
             assertEquals(TerrainLod.MEDIUM, TerrainLod.select(68, TerrainLod.MEDIUM, 1));
             assertEquals(TerrainLod.FULL, TerrainLod.select(72, TerrainLod.MEDIUM, 1));
             assertEquals(TerrainLod.MEDIUM, TerrainLod.select(55, TerrainLod.FULL, 1));
             assertEquals(TerrainLod.FULL, TerrainLod.select(200, TerrainLod.DISTANT, 1));
-            assertEquals(TerrainLod.DISTANT, TerrainLod.select(3, TerrainLod.FULL, 1));
+            assertEquals(TerrainLod.FAR, TerrainLod.select(3, TerrainLod.FULL, 1));
+            assertEquals(TerrainLod.FULL, TerrainLod.select(200, TerrainLod.FAR, 1));
+        } finally {
+            TerrainLod.tune(installed);
+        }
+    }
+
+    @Test
+    void farLevelBySizeOnScreenAtEveryScale() {
+        TerrainLod.Tuning installed = TerrainLod.tuning();
+        TerrainLod.tune(TerrainLod.DEFAULTS);
+        try {
+            float far = TerrainLod.DEFAULTS.farPixels();
+            // Below the far size on screen, whatever the detail scale (a preset's DETAIL_SCALE).
+            assertEquals(TerrainLod.FAR, TerrainLod.select(far - 1, null, 1));
+            assertEquals(TerrainLod.FAR, TerrainLod.select(far - 1, null, 3));
+            // Above it the detail scale chooses as before: DISTANT at Medium's scale.
+            assertEquals(TerrainLod.DISTANT, TerrainLod.select(far + 2, null, 3));
+            // The other levels' hysteresis: kept up to 1.1 times its size, entered below .9 times.
+            assertEquals(TerrainLod.FAR, TerrainLod.select(far * 1.05f, TerrainLod.FAR, 3));
+            assertEquals(TerrainLod.DISTANT, TerrainLod.select(far * 1.15f, TerrainLod.FAR, 3));
+            assertEquals(TerrainLod.DISTANT, TerrainLod.select(far * .95f, TerrainLod.DISTANT, 3));
+            assertEquals(TerrainLod.FAR, TerrainLod.select(far * .85f, TerrainLod.DISTANT, 3));
         } finally {
             TerrainLod.tune(installed);
         }
@@ -235,6 +260,8 @@ class TerrainLodTest {
             assertEquals(TerrainLod.MEDIUM, TerrainLod.select(35, TerrainLod.FULL, 1));
             assertEquals(TerrainLod.FULL, TerrainLod.select(200, TerrainLod.DISTANT, 1));
             assertEquals(TerrainLod.DISTANT, TerrainLod.select(10, TerrainLod.FULL, 1));
+            // The height field's sizes have no far level.
+            assertEquals(TerrainLod.DISTANT, TerrainLod.select(1, null, 1));
         } finally {
             TerrainLod.tune(installed);
         }

@@ -203,6 +203,8 @@ class GpuBiomeSmokeTest {
                             case MEDIUM -> new TerrainLod.Tuning(100_000, 1);
                             case COARSE -> new TerrainLod.Tuning(100_000, 1000);
                             case DISTANT -> new TerrainLod.Tuning(100_000, 100_000);
+                            // FAR below 100 000 px
+                            case FAR -> new TerrainLod.Tuning(100_000, 100_000, 25_000, 100_000);
                         });
                         settle(terrain, plants, frame, camera, marsh);
                         assertEquals(lod, GpuTestSupport.field(((List<?>) GpuTestSupport.field(terrain, "chunks")).getFirst(), "lod"));

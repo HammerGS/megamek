@@ -38,9 +38,10 @@ final class BoardRelief {
     private static final float[] ROWS = { 0f, .11f, .31f, .55f, .78f, .935f };
     /**
      * How finely a top splits its curved triangles at each detail (TerrainLod order), in metres: near full's metre on
-     * screen at each level's own zoom, as each coarser level shows a hex three to four times smaller.
+     * screen at each level's own zoom, as each coarser level shows a hex three to four times smaller. FAR as DISTANT
+     * (its fans are never split, BoardSurface#farTop).
      */
-    private static final float[] TOP_SPLIT = { 1, 3, 3, 12 };
+    private static final float[] TOP_SPLIT = { 1, 3, 3, 12, 12 };
     private static final int[] CORNER_DX = { 2, 1, -1, -2, -1, 1 };
     private static final int[] CORNER_DY = { 0, 1, 1, 0, -1, -1 };
     private static final float EPSILON = .0005f;
@@ -364,7 +365,7 @@ final class BoardRelief {
         self = site(scene, tile, ramps);
         sites.put(tile.coords(), self);
         // Roads are natural ground here; their carriageways reserve it afterwards (BoardRoadCut).
-        sculpted = !tile.ultraSublevel() && self.sculpted();
+        sculpted = detail != TerrainLod.FAR && !tile.ultraSublevel() && self.sculpted();
     }
 
     /**
@@ -5106,17 +5107,19 @@ final class BoardRelief {
                 for (BoardSurface.Side side : entry.getValue()) { straightWall(side, result); }
             }
         }
-        result.replaceAll(face -> {
-            int e = face.landEdge();
-            boolean concrete = self.family() == CONCRETE;
-            if (!concrete && neighbor(self, e) != null) { return face; }
-            Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
-            Vector3 a = coast.corner(self.coords(), e), b = coast.corner(self.coords(), e + 1);
-            float projection = (float) Math.atan2(a.x - b.x, b.y - a.y);
-            return new BoardSurface.Face(wallVertex(face.a(), normal, projection), wallVertex(face.b(), normal, projection),
-                  wallVertex(face.c(), normal, projection), face.finish(), e);
-        });
+        result.replaceAll(this::framed);
         return result;
+    }
+
+    /** A poured face and the board's cut: its own normal and the fixed texture frame of its hex edge (#wallVertex). */
+    private BoardSurface.Face framed(BoardSurface.Face face) {
+        int e = face.landEdge();
+        if (self.family() != CONCRETE && neighbor(self, e) != null) { return face; }
+        Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+        Vector3 a = coast.corner(self.coords(), e), b = coast.corner(self.coords(), e + 1);
+        float projection = (float) Math.atan2(a.x - b.x, b.y - a.y);
+        return new BoardSurface.Face(wallVertex(face.a(), normal, projection), wallVertex(face.b(), normal, projection),
+              wallVertex(face.c(), normal, projection), face.finish(), e);
     }
 
     /** Poured faces and the board's cut keep their own normals and a fixed texture frame, separate from the ground. */
@@ -5185,6 +5188,31 @@ final class BoardRelief {
                   self.family() == CONCRETE && self.road() ? 0 : prominence(rim - foot),
                   Math.max(0, p.z - foot) / m, Math.max(0, rim - p.z) / m, bed(p, self.family())));
         });
+    }
+
+    /**
+     * The far level's wall on a side (TerrainLod#FAR, BoardSurface#farWalls): one quad from its top down to its low
+     * ends, facing out across the side's edge from a to b, shaded as today's straight walls (#shadeWall), the board's
+     * cut in its fixed texture frame (#framed).
+     */
+    List<BoardSurface.Face> straightWall(BoardSurface.Side side) {
+        List<BoardSurface.Face> result = new ArrayList<>();
+        Vector3 a = side.a(), b = side.b();
+        addQuad(result, a, new Vector3(a.x, a.y, side.lowA()), new Vector3(b.x, b.y, side.lowB()), b,
+              BoardSurface.Finish.WALL, side.edge());
+        shadeWall(side, result, 0);
+        result.replaceAll(this::framed);
+        return result;
+    }
+
+    /**
+     * A far bank band's vertex (BoardSurface#farBanks), shaded as today's bank faces are (#shadeWall): {@code depth}
+     * below the crest of a step {@code drop} high, lit by {@code normal}.
+     */
+    void bankShade(Vector3 p, Vector3 normal, float drop, float depth) {
+        float m = metres(1);
+        shades.put(p, new Shade(normal, Kind.CLIFF, 1, prominence(drop), Math.max(0, drop - depth) / m,
+              Math.max(0, depth) / m, bed(p, self.family())));
     }
 
     /** A vertical face cut where a reserved carriageway meets ground at another height, facing (fx, fy), the lower side. */

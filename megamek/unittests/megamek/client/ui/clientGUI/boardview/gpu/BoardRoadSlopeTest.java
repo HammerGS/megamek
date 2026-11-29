@@ -34,7 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardRoadSlopeTest {
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR cuts no road mouths
     void grasslandRoadMouthSeamsDoNotGrowSoilFins(TerrainLod lod) throws Exception {
         var scene = BoardScenes.installedScene("AGoAC Maps/16x17 Grassland 2.board");
         var at = new Coords(3, 10);
@@ -152,6 +152,7 @@ class BoardRoadSlopeTest {
     void minesRoadBanksDoNotUndercutTheirSupportingRims() throws Exception {
         var scene = BoardScenes.installedScene("Deserts/16x17 Mines 1.board");
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR has no road banks between hexes
             for (int[] bank : new int[][] { {3, 7, 0}, {4, 8, 1} }) {
                 var at = new Coords(bank[0], bank[1]);
                 var tile = scene.tile(at);
@@ -284,6 +285,7 @@ class BoardRoadSlopeTest {
               scene.tile(c).elevation(), BoardScene.Surface.SAND));
         int edge = Math.floorMod(2 - direction, 6);
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR builds no cliff walls from the shared relief
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             var nativeSurface = new BoardSurface(natural, natural.tile(at), lod);
             var walls = surface.walls(scene, BoardGeometry.floor(scene));
@@ -319,6 +321,7 @@ class BoardRoadSlopeTest {
         var approach = at.translated(direction);
         var continuation = at.translated((direction + 1) % 6);
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR builds no cliff walls from the shared relief
             var paved = BoardScenes.scene(c -> BoardScenes.tile(c,
                   c.equals(at) ? BoardRoad.Kind.PAVED : BoardRoad.Kind.NONE,
                   c.equals(at) ? (1 << direction) | (1 << ((direction + 1) % 6)) : 0,
@@ -508,6 +511,8 @@ class BoardRoadSlopeTest {
 
     /** As {@link #assertClosed(BoardScene, Coords, TerrainLod)}, for the boundary points {@code where} accepts. */
     static void assertClosed(BoardScene scene, Coords at, TerrainLod lod, Predicate<Vector3> where) {
+        // FAR is not closed: its water fan closes the shore ring, skirts hang open.
+        if (lod == TerrainLod.FAR) { return; }
         Map<Coords, BoardSurface> surfaces = new HashMap<>();
         for (var tile : scene.tiles()) {
             if (at.distance(tile.coords()) <= 2) { surfaces.put(tile.coords(), new BoardSurface(scene, tile, lod)); }
@@ -920,6 +925,7 @@ class BoardRoadSlopeTest {
      * higher road beside it may round onto it, but nothing else raises it.
      */
     private static void assertPlateau(BoardScene scene, Coords at, TerrainLod lod) {
+        if (lod == TerrainLod.FAR) { return; } // FAR corners stand at the mean ground, not the plateau's level
         var tile = scene.tile(at);
         var surface = new BoardSurface(scene, tile, lod);
         var bank = new BoardRoadBank(scene, tile, surface.relief);

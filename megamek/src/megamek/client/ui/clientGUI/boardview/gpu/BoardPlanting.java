@@ -149,7 +149,7 @@ final class BoardPlanting {
         List<BoardScene.Tile> needed = new ArrayList<>();
         for (var current : tiles) {
             var tile = scene.tile(current.coords());
-            if (removed.contains(tile.coords()) || lod == TerrainLod.DISTANT
+            if (removed.contains(tile.coords()) || lod.distant()
                   || BoardBiome.plantKind(scene, tile) != BoardScene.Biome.MARSH) { continue; }
             BoardPlants held = kept.get(tile.coords());
             if (held != null) { result.put(tile.coords(), held); } else { needed.add(tile); }

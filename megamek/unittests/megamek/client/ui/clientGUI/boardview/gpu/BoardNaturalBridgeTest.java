@@ -137,7 +137,9 @@ class BoardNaturalBridgeTest {
         var below = BoardGeometry.center(BoardScenes.CENTER, 2);
         for (var lod : TerrainLod.values()) {
             var shape = BoardNaturalBridge.build(scene, tile, deck, lod, new HashMap<>());
-            assertTrue(shape.facets().size() < previous, "Each LOD must reduce submitted geometry");
+            // FAR builds the span as DISTANT does: no smaller.
+            assertTrue(lod == TerrainLod.FAR ? shape.facets().size() <= previous : shape.facets().size() < previous,
+                  "Each LOD must reduce submitted geometry");
             previous = shape.facets().size();
             assertEquals(100, shape.hit(new Ray(new Vector3(center).add(0, 0, 10), new Vector3(0, 0, -1))), .001f);
             assertEquals(Float.POSITIVE_INFINITY,

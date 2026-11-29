@@ -322,7 +322,7 @@ class BoardCliffTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void minesCliffColumnsDoNotFoldAcrossTheNarrowedCorner(TerrainLod detail) {
         var scene = BoardScenes.scene(new File("data/boards/Deserts/16x17 Mines 1.board"));
         var at = new Coords(12, 3);
@@ -345,7 +345,7 @@ class BoardCliffTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void domeVentCliffsRoundAboveTheDescendingLavaWithoutMovingItsContacts(TerrainLod lod) {
         BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
         for (Coords at : List.of(new Coords(12, 11), new Coords(13, 11))) {
@@ -401,7 +401,7 @@ class BoardCliffTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void boxCanyonKeepsContinuousRidgeConnections(TerrainLod lod) {
         BoardScenes.withTransitions(true, () -> {
             var scene = BoardScenes.scene(new File("data/boards/Map Pack Savannahs/16x17 Box Canyon (Savannah).board"));
@@ -424,7 +424,7 @@ class BoardCliffTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void dryCliffsKeepRidgesAcrossMaterialsAndDirections(TerrainLod lod) {
         BoardScenes.withTransitions(true, () -> {
             Coords start = new Coords(3, 3);
@@ -476,7 +476,7 @@ class BoardCliffTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void boxCanyonNarrowNeckStaysSharedWithoutFolding(TerrainLod detail) {
         var scene = BoardScenes.scene(new File("data/boards/Map Pack Savannahs/16x17 Box Canyon (Savannah).board"));
         var north = new BoardSurface(scene, scene.tile(new Coords(14, 13)), detail).relief;
@@ -497,7 +497,7 @@ class BoardCliffTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR's fans slope
     void boxCanyonKeepsCliffLightingNearTheRim(TerrainLod detail) {
         var scene = BoardScenes.scene(new File("data/boards/Map Pack Savannahs/16x17 Box Canyon (Savannah).board"));
         for (Coords at : List.of(new Coords(13, 1), new Coords(12, 1), new Coords(11, 12), new Coords(14, 13),

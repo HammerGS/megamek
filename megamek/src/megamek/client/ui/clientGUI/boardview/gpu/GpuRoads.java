@@ -1047,7 +1047,7 @@ final class GpuRoads {
      */
     static int maskDensity(Patch patch, TerrainLod lod) {
         if (!(asphalt(patch) && patch.fade() != null && patch.fade().wheels())) { return 4; }
-        return lod == TerrainLod.COARSE || lod == TerrainLod.DISTANT ? 1 : WEAR_DENSITY;
+        return lod == TerrainLod.COARSE || lod.distant() ? 1 : WEAR_DENSITY;
     }
 
     /** The paved wear field's mask density at full and medium detail: 2, as the user saw no difference from 4 (memory step 2). */

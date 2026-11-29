@@ -762,7 +762,11 @@ class BoardConcreteShoreTest {
                         assertEquals(0, distance(a, b, p), .002f, "The submerged wall stays on the quay's edge: " + lod);
                     }
                 }
-                assertTrue(walls > 0, "Concrete owns a full underwater wall");
+                if (lod == TerrainLod.FAR) {
+                    assertEquals(0, walls, "Far water and land meet at shared corners: no quay wall");
+                } else {
+                    assertTrue(walls > 0, "Concrete owns a full underwater wall");
+                }
                 assertUnfolded(water, "Quay bed " + lod);
             }
         }
@@ -993,6 +997,7 @@ class BoardConcreteShoreTest {
     void seaportQuayPanelsStayClosedAndFaceTheWater(String path) throws Exception {
         BoardScene scene = BoardScenes.capturedScene(path);
         for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR has no quays; its chunk-edge skirts hang below the water
             Map<BoardScenes.Segment, Integer> joined = new HashMap<>();
             Map<Coords, List<BoardSurface.Face>> quays = new HashMap<>();
             for (var tile : scene.tiles()) {

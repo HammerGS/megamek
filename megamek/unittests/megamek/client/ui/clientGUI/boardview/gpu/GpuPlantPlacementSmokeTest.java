@@ -88,6 +88,8 @@ class GpuPlantPlacementSmokeTest {
             @Override
             public void create() {
                 var terrain = new GpuTerrain();
+                // Terrain edits are the editor's: in a game a height change uproots the hex's plants (BoardPlanting).
+                terrain.setEditable(true);
                 var frame = new GpuReviewFrame(new BoardAtmosphere.Settings(13, 0, 0,
                       BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0));
                 try {
@@ -105,7 +107,7 @@ class GpuPlantPlacementSmokeTest {
                             camera.center(BoardGeometry.center(AT, elevation));
                             var lods = new HashSet<String>();
                             List<String> original = null;
-                            for (float zoom : new float[] { .08f, 1, 3, 12, 48, .08f }) {
+                            for (float zoom : new float[] { .08f, 1, 3, 6, 12, 48, .08f }) {
                                 camera.camera.zoom = zoom;
                                 camera.camera.update();
                                 GpuReviewFrame.settle(terrain, null, scene, camera);
@@ -128,7 +130,8 @@ class GpuPlantPlacementSmokeTest {
                                     captured = true;
                                 }
                             }
-                            assertEquals(TerrainLod.values().length, lods.size(), "Exercise every terrain LOD: " + lods);
+                            // At detail scale 1, DISTANT is drawn only between COARSE and FAR chunks (#restrict).
+                            assertEquals(TerrainLod.values().length - 1, lods.size(), "Exercise every LOD: " + lods);
                             assertNotEquals(previous, original, "A changed terrain height must update root support");
                             previous = original;
                         }

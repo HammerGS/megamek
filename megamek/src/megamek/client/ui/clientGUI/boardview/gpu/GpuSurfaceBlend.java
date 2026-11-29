@@ -168,6 +168,8 @@ final class GpuSurfaceBlend extends Attribute {
 
     /** Broad cover changes span several metres; texture height and noise provide the fine contact detail. */
     static float spacing(TerrainLod detail) {
+        // A far fan's triangle is never split: its whole hex is one cover's sampling.
+        if (detail == TerrainLod.FAR) { return BoardRelief.metres(60); }
         return BoardRelief.metres(detail == TerrainLod.DISTANT ? 8 : detail == TerrainLod.COARSE ? 4 : 3);
     }
 

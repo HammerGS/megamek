@@ -188,7 +188,7 @@ class BoardBridgeSlopeTest {
                             if (t < .5f || roadLevel == 0) {
                                 assertEquals(expected + lift, BridgeScenes.height(shape, p, false), roadLevel == 0 ? BridgeScenes.EASED : .015f,
                                       "Solid approach: " + lod);
-                            } else {
+                            } else if (lod != TerrainLod.FAR) { // FAR: the edge at its mean corner, not the inset
                                 assertEquals(expected, road.height(p.x, p.y), .015f, "Road inset: " + lod + " x=" + x
                                       + " roadLevel=" + roadLevel + " t=" + t + " lateral=" + lateral);
                             }

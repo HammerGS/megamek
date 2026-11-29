@@ -44,6 +44,7 @@ class BoardRiverTest {
                         assertTrue(normal.z >= -.001f * normal.len(), "No folded bank top: " + at + ", " + lod);
                     }
                 }
+                if (lod == TerrainLod.FAR) { continue; } // FAR has no shore outline or sculpted bank to share
                 BoardSurface water = surfaces.get(bridge), land = surfaces.get(peninsula);
                 List<Vector3> bank = water.waterBoundary(5);
                 Vector3 first = bank.getFirst(), last = bank.getLast();
@@ -787,6 +788,7 @@ class BoardRiverTest {
                 assertTrue(scene.tile(coords.translated(BoardGeometry.edgeDirection(wetEdge))).liquid().present());
                 assertFalse(scene.tile(coords.translated(BoardGeometry.edgeDirection(dryEdge))).liquid().present());
                 for (TerrainLod lod : TerrainLod.values()) {
+                    if (lod == TerrainLod.FAR) { continue; } // FAR draws no bank slopes between hexes
                     Map<Coords, BoardSurface> surfaces = new HashMap<>();
                     surfaces.put(coords, new BoardSurface(scene, scene.tile(coords), lod));
                     for (int direction = 0; direction < 6; direction++) {

@@ -148,7 +148,14 @@ final class GpuPropBatch implements Disposable {
 
         Merge(Array<Renderable> source) {
             ordered = new Array<>(source);
-            new ModelCache.Sorter().sort(null, ordered);
+            // Level tops (GpuFamilyPrograms.flat) compare equal to their material, so the sort alone would leave them
+            // interleaved with it chunk by chunk, a run each: after it, each forms one run.
+            ModelCache.Sorter sorter = new ModelCache.Sorter();
+            ordered.sort((a, b) -> {
+                int order = sorter.compare(a, b);
+                return order != 0 ? order
+                      : Boolean.compare(GpuFamilyPrograms.isFlat(a.material), GpuFamilyPrograms.isFlat(b.material));
+            });
             boolean gpu = false;
             for (Renderable part : ordered) { gpu |= part.meshPart.mesh instanceof GpuUploadedMesh; }
             onGpu = gpu;

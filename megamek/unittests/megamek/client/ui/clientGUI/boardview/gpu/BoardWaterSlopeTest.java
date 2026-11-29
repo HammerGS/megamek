@@ -58,7 +58,7 @@ class BoardWaterSlopeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR has no bank walls
     void descendingDomeVentBanksMeetBothEndsOfTheirWalls(TerrainLod lod) {
         BoardScene lava = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         for (BoardScene scene : List.of(lava, BoardWaterfallTest.withWater(lava))) {
@@ -372,7 +372,7 @@ class BoardWaterSlopeTest {
         BoardScene scene = scene(Map.of(high, 1, low, 0), Map.of(high, 2, low, 2));
         for (TerrainLod lod : TerrainLod.values()) {
             BoardSurface surface = new BoardSurface(scene, scene.tile(high), lod);
-            assertTrue(surface.waterGeometry().graded());
+            assertEquals(lod != TerrainLod.FAR, surface.waterGeometry().graded()); // FAR: a flat fan at the surface
             BoardSurface copied = surface.waterGeometry().surface(scene);
             for (var face : surface.waterFaces) {
                 for (Vector3 point : List.of(face.a(), face.b(), face.c(),
