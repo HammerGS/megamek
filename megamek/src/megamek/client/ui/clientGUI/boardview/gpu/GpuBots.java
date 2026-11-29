@@ -28,6 +28,7 @@ import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.BotSetupForm.Personality;
 import megamek.client.lobby.BotSetupForm.Presets;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBotOrders.Path;
 import megamek.client.ui.dialogs.BotCommands.MoveOrderCommands;
 import megamek.common.Player;
@@ -151,6 +152,13 @@ final class GpuBots {
           int boardId, WaypointOrder order, boolean last) {
         Waypoint {
             units = List.copyOf(units);
+        }
+
+        /** Whether a drag carries this waypoint's flag on the board: an objective on its hex, named for its units. */
+        boolean flaggedBy(BoardMarker marker) {
+            String named = label + " ";
+            return marker.kind() == BoardMarker.Kind.OBJECTIVE && hex.equals(marker.coords())
+                  && marker.label().startsWith(named) && marker.label().substring(named.length()).contains(name);
         }
 
         /** Whether the bot takes more than plain waypoints: holds, facings, phase lines and leaving the board. */

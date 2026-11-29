@@ -3616,6 +3616,14 @@ class GpuBattleView extends ApplicationAdapter {
             return pickSelection(x, y).coords();
         }
 
+        /** The point of the surface a unit can stand on under the pointer, or null off the board. */
+        private Vector3 boardPoint(int x, int y) {
+            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var floor = terrain == null ? null : terrain.walkableHit(scene, ray);
+            return floor == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance()));
+        }
+
         /** The nearest rendered unit under the pointer, including units outlined through scenery. */
         private BoardScene.Unit pickUnit(float x, float y) {
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
@@ -3662,6 +3670,9 @@ class GpuBattleView extends ApplicationAdapter {
                 onTerrain = false;
             } else {
                 for (var entry : markers.locatedInstances().entrySet()) {
+                    if (markers.carries(entry.getKey())) {
+                        continue;
+                    }
                     float distance = unitPicking.distance(entry.getValue(), ray);
                     if (distance < nearest) {
                         nearest = distance;
@@ -3782,9 +3793,13 @@ class GpuBattleView extends ApplicationAdapter {
                 return true;
             }
             if (waypointGrab != null) {
-                // A waypoint's drag: the hover ring marks the hex the release moves it to.
+                // A waypoint's drag: the flag follows the pointer over the board, and the hover ring marks the hex the
+                // release moves it to. Off the board it waits on its hex.
                 dragged = true;
-                Coords at = ui.hit(x, y) ? null : pick(x, y);
+                Vector3 point = ui.hit(x, y) || scene == null ? null : boardPoint(x, y);
+                GpuBots.Waypoint grabbed = waypointGrab;
+                markers.carry(grabbed::flaggedBy, point);
+                Coords at = point == null ? null : pick(x, y);
                 waypointTo = at;
                 hovered = at;
                 source.setHover(at);
@@ -3936,6 +3951,7 @@ class GpuBattleView extends ApplicationAdapter {
             placingAim = null;
             waypointGrab = null;
             waypointTo = null;
+            markers.drop();
             marquee = false;
             editorGrab = null; editorHexGrab = null; rotationGrab = null;
             clearElevationScroll();

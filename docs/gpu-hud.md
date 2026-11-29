@@ -427,8 +427,11 @@ The pick shows in a chip on the dock, in the hint line's place: its instructions
 Cancel buttons, whose tooltips name their keys. Done waits for the first hex.
 
 With the Bot orders overlay on and no pick or plan running, a left press on an allied bot's waypoint flag grabs it
-(`GpuHud.waypointFlag`): a drag past the threshold moves it to the hex it is released on (`GpuHud.moveWaypoint`),
-with the Hand cursor and hover ring as its preview; a release without a drag opens the waypoint popover.
+(`GpuHud.waypointFlag`): a drag past the threshold moves it to the hex it is released on (`GpuHud.moveWaypoint`).
+During the drag the flag follows the pointer over the board (`GpuMarkers.carry`, picked by
+`GpuBots.Waypoint.flaggedBy`; it leaves picking, so the hex under the pointer is the drop hex), with the Hand cursor
+and the hover ring on the drop hex; off the board or over a panel it waits on its hex. A release without a drag opens
+the waypoint popover.
 
 `GpuHud.select` is the one selection rule for clicks, rows, cards and menus. An own unit that can act now in the
 local MOVEMENT, FIRING, TARGETING, OFFBOARD or PHYSICAL turn is selected through that phase's command. Outside the

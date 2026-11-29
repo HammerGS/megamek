@@ -47,6 +47,7 @@ import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.Tactic;
 import megamek.client.lobby.BotSetupForm.Personality;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.design.DesignTokens;
@@ -537,14 +538,27 @@ class GpuBotSheetSmokeTest {
                 assertEquals("Turns pass", until.getText().toString());
                 UiStepper turns = popover.findActor("waypoint-turns");
                 assertEquals(GpuWaypointPopover.DEFAULT_HOLD_TURNS, turns.value());
+                float width = popover.getWidth();
+                float untilWidth = until.getWidth();
                 click(turns.up());
+                click(turns.up());
+                click(turns.down());
                 UiHexSides facing = popover.findActor("waypoint-facing");
                 draw(hud, frame, preferences);
+                assertEquals(untilWidth, until.getWidth(), "the stepper never squeezes the Until list");
+                assertEquals(mode.getWidth(), until.getParent().getWidth(), "the segments fill the row");
                 press(hud, facing, 2);
                 draw(hud, frame, preferences);
                 Label facingName = popover.findActor("waypoint-facing-name");
                 assertEquals(Messages.getString("BotCommandPanel.Orders.facing.2"), facingName.getText().toString());
-                assertFalse(((UiFilterChip) popover.findActor("waypoint-auto")).isChecked());
+                press(hud, facing, UiHexSides.CENTRE);
+                draw(hud, frame, preferences);
+                assertEquals(Messages.getString("BotCommandPanel.Orders.facing.autoShort"),
+                      facingName.getText().toString(), "the hex's centre leaves the facing to the bot");
+                assertEquals(0, facing.selected());
+                press(hud, facing, 2);
+                draw(hud, frame, preferences);
+                assertEquals(width, popover.getWidth(), "no change resizes the popover");
                 UiTestStage.assertTexts(popover);
                 harness.capture("hud-waypoint-hold").dispose();
 
@@ -562,7 +576,7 @@ class GpuBotSheetSmokeTest {
 
                 @SuppressWarnings("unchecked")
                 ArgumentCaptor<UnaryOperator<WaypointOrder>> edits = ArgumentCaptor.forClass(UnaryOperator.class);
-                verify(orders, times(4)).editWaypoint(eq(lance), eq(21), eq(0), eq(first), edits.capture());
+                verify(orders, times(8)).editWaypoint(eq(lance), eq(21), eq(0), eq(first), edits.capture());
                 WaypointOrder sent = WaypointOrder.PASS_THROUGH;
                 for (UnaryOperator<WaypointOrder> edit : edits.getAllValues()) {
                     sent = edit.apply(sent);
@@ -580,6 +594,14 @@ class GpuBotSheetSmokeTest {
                 GpuBots.Waypoint grabbed = hud.waypointFlag(first);
                 assertNotNull(grabbed);
                 assertNull(hud.waypointFlag(new Coords(3, 3)));
+                // The drag carries the flag the board shows for that waypoint, and no other.
+                String flagLabel = grabbed.label() + " " + grabbed.name();
+                assertTrue(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.OBJECTIVE, first, 0, 0, flagLabel)));
+                assertFalse(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.OBJECTIVE, new Coords(3, 3), 0, 0,
+                      flagLabel)));
+                assertFalse(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.OBJECTIVE, first, 0, 0,
+                      grabbed.label() + "x " + grabbed.name())));
+                assertFalse(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.PLAYER_NOTE, first, 0, 0, flagLabel)));
                 hud.moveWaypoint(grabbed, new Coords(10, 10));
                 hud.moveWaypoint(grabbed, first);
                 verify(orders).moveWaypoint(CASPAR_BOT, lance, 21, 0, first, new Coords(10, 10));
@@ -597,7 +619,7 @@ class GpuBotSheetSmokeTest {
                 click(ending);
                 draw(hud, frame, preferences);
                 assertTrue(visible(popover, "waypoint-facing"));
-                verify(orders, times(5)).editWaypoint(eq(lance), eq(21), anyInt(), any(), edits.capture());
+                verify(orders, times(9)).editWaypoint(eq(lance), eq(21), anyInt(), any(), edits.capture());
                 assertFalse(edits.getValue().apply(end).isExitBoard());
                 UiTestStage.assertTexts(popover);
                 harness.capture("hud-waypoint-last").dispose();
@@ -611,12 +633,12 @@ class GpuBotSheetSmokeTest {
         });
     }
 
-    /** Presses the middle of {@code facing}'s side {@code side} (0 is north, then clockwise). */
+    /** Presses the middle of {@code facing}'s side {@code side} (0 is north, then clockwise), or its centre. */
     private static void press(GpuHud hud, UiHexSides facing, int side) {
         List<Vector2> points = new ArrayList<>();
         for (float y = 0; y < facing.getHeight(); y += 2) {
             for (float x = 0; x < facing.getWidth(); x += 2) {
-                if (facing.sideAt(x, y) == side) {
+                if (facing.partAt(x, y) == side) {
                     points.add(new Vector2(x, y));
                 }
             }

@@ -1297,7 +1297,7 @@ final class GpuCommandDock implements GpuHud.Component {
             GpuSetupTile shown = travelTiles.get(tile.id());
             if (shown != null) {
                 shown.show(tile);
-                shown.button().setDisabled(source == null);
+                shown.button().setDisabled(source == null || tile.isLocked());
             }
         }
         foot("", GpuBotDock.note(target));

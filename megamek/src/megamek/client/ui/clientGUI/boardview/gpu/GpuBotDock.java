@@ -149,8 +149,8 @@ final class GpuBotDock {
     }
 
     /**
-     * The travel row (CASPAR): a lance's formation and, while it has one, its spacing, pace and what it does under
-     * fire; then the path to each waypoint, which a unit alone has too. Princess has none.
+     * The travel row (CASPAR): a lance's formation, its spacing, pace and what it does under fire, which wait on a
+     * formation; then the path to each waypoint, which a unit alone has too. Princess has none.
      */
     static List<GpuDeploySetup.Tile> travel(Target target, GpuHudState state) {
         if (!target.caspar()) {
@@ -160,18 +160,17 @@ final class GpuBotDock {
         GpuBots.Travel travel = travelOf(target);
         if (travel != null && target.units().size() > 1) {
             tiles.add(tile(FORMATION, List.of(travel.shape() == null ? text("formationNone")
-                  : text("formationLed", shapeName(travel.shape()), unitName(travel.leader(), state))), 0));
-            if (travel.shape() != null) {
-                List<String> spacings = new ArrayList<>();
-                for (int hexes = FormationOrder.MINIMUM_SPACING; hexes <= FormationOrder.MAXIMUM_SPACING; hexes++) {
-                    spacings.add(text("hexes", hexes));
-                }
-                tiles.add(tile(SPACING, spacings, travel.spacing() - FormationOrder.MINIMUM_SPACING));
-                tiles.add(tile(PACE, names(FormationPace.values(), "BotCommandPanel.Formations.pace."),
-                      travel.pace().ordinal()));
-                tiles.add(tile(UNDER_FIRE, names(ContactRule.values(), "BotCommandPanel.Formations.contact."),
-                      travel.underFire().ordinal()));
+                  : text("formationLed", shapeName(travel.shape()), unitName(travel.leader(), state))), 0, ""));
+            String locked = travel.shape() == null ? text("needsFormation") : "";
+            List<String> spacings = new ArrayList<>();
+            for (int hexes = FormationOrder.MINIMUM_SPACING; hexes <= FormationOrder.MAXIMUM_SPACING; hexes++) {
+                spacings.add(text("hexes", hexes));
             }
+            tiles.add(tile(SPACING, spacings, travel.spacing() - FormationOrder.MINIMUM_SPACING, locked));
+            tiles.add(tile(PACE, names(FormationPace.values(), "BotCommandPanel.Formations.pace."),
+                  travel.pace().ordinal(), locked));
+            tiles.add(tile(UNDER_FIRE, names(ContactRule.values(), "BotCommandPanel.Formations.contact."),
+                  travel.underFire().ordinal(), locked));
         }
         GpuBots.Order order = target.wholeLance() ? null : target.bot().orders().get(target.unitId());
         GpuBotOrders.Path path = travel != null ? travel.path() : order == null ? null : order.path();
@@ -180,7 +179,7 @@ final class GpuBotDock {
             for (GpuBotOrders.Path each : GpuBotOrders.Path.values()) {
                 paths.add(text("path." + each.name()));
             }
-            tiles.add(tile(PATH, paths, path.ordinal()));
+            tiles.add(tile(PATH, paths, path.ordinal(), ""));
         }
         return tiles;
     }
@@ -193,7 +192,7 @@ final class GpuBotDock {
           GpuHudState state) {
         GpuDeploySetup.Tile tile = travel(target, state).stream().filter(each -> each.id().equals(id)).findFirst()
               .orElse(null);
-        if (tile == null) {
+        if (tile == null || tile.isLocked()) {
             return;
         }
         int botId = target.bot().id();
@@ -241,9 +240,9 @@ final class GpuBotDock {
         return target.wholeLance() && target.lance() != null ? target.lance().travel() : null;
     }
 
-    private static GpuDeploySetup.Tile tile(String id, List<String> values, int selected) {
+    private static GpuDeploySetup.Tile tile(String id, List<String> values, int selected, String locked) {
         return new GpuDeploySetup.Tile(id, text("travel." + id), values, selected, selected,
-              GpuDeploySetup.Kind.PICK, 0, "");
+              GpuDeploySetup.Kind.PICK, 0, "", locked);
     }
 
     private static List<String> names(Enum<?>[] values, String prefix) {

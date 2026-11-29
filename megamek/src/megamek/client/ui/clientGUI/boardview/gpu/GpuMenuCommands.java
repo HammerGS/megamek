@@ -68,6 +68,10 @@ final class GpuMenuCommands {
             path.add(key);
             List<BoardScene.Command> children = item instanceof JMenu group
                   ? capture(group.getPopupMenu(), refresh, current, path) : List.of();
+            if (item instanceof JMenu group && children.isEmpty() && group.getMenuComponentCount() > 0) {
+                // Everything in it is Swing-only
+                continue;
+            }
             result.add(describe(String.join("/", path), item, false, children, () -> {
                 if (!current.getAsBoolean()) {
                     return;

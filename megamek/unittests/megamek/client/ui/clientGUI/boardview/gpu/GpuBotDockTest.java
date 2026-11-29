@@ -83,7 +83,7 @@ class GpuBotDockTest {
     }
 
     @Test
-    void onlyALanceTakesAFormationAndItsSettingsFollowFromIt() {
+    void onlyALanceTakesAFormationAndItsSettingsWaitOnIt() {
         GpuBots.Travel none = new GpuBots.Travel(null, 1, 2, FormationPace.WALK, ContactRule.TURN_AND_FIRE,
               GpuBotOrders.Path.TURN_BY_TURN);
         GpuBots.Lance lance = new GpuBots.Lance(5, "Fire lance", List.of(1, 2), 1, "", none);
@@ -91,13 +91,18 @@ class GpuBotDockTest {
               2, new GpuBots.Order(5, "Route", true, false, 0, false, false, GpuBotOrders.Path.COVERED)));
         GpuHudState state = mock(GpuHudState.class);
         GpuBotDock.Target whole = new GpuBotDock.Target(bot, lance, lance.units(), Entity.NONE);
-        assertEquals(List.of(GpuBotDock.FORMATION, GpuBotDock.PATH), travelIds(whole, state));
+        List<String> travel = List.of(GpuBotDock.FORMATION, GpuBotDock.SPACING, GpuBotDock.PACE,
+              GpuBotDock.UNDER_FIRE, GpuBotDock.PATH);
+        assertEquals(travel, travelIds(whole, state));
+        assertEquals(List.of(false, true, true, true, false),
+              GpuBotDock.travel(whole, state).stream().map(GpuDeploySetup.Tile::isLocked).toList(),
+              "spacing, pace and under fire wait on a formation");
 
         GpuBots.Lance wedge = new GpuBots.Lance(5, "Fire lance", List.of(1, 2), 1, "",
               none.withShape(FormationShape.WEDGE));
         whole = new GpuBotDock.Target(bot(AIType.CASPAR, wedge, bot.orders()), wedge, wedge.units(), Entity.NONE);
-        assertEquals(List.of(GpuBotDock.FORMATION, GpuBotDock.SPACING, GpuBotDock.PACE, GpuBotDock.UNDER_FIRE,
-              GpuBotDock.PATH), travelIds(whole, state));
+        assertEquals(travel, travelIds(whole, state));
+        assertTrue(GpuBotDock.travel(whole, state).stream().noneMatch(GpuDeploySetup.Tile::isLocked));
         GpuDeploySetup.Tile spacing = GpuBotDock.travel(whole, state).get(1);
         assertEquals(6, spacing.values().size());
         assertEquals(1, spacing.selected());

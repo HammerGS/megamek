@@ -662,10 +662,15 @@ public class MapMenu extends JPopupMenu {
         JMenu prioritizeTargetUnitMenu = new JMenu(Messages.getString("Bot.commands.priority"));
         JMenu ignoreTargetMenu = new JMenu(Messages.getString("Bot.commands.ignore"));
         JMenu behaviorMenu = createBehaviorMenu(bot);
+        // The native board's bot sheet and dock give these orders; it takes only the artillery from here.
+        prioritizeTargetUnitMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
+        ignoreTargetMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
+        behaviorMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
 
         // the same orders as the Bot Commands panel's Orders button, with this hex as the route; CASPAR bots only
         if (OrderEligibility.takesUnitOrders(client.getGame(), bot)) {
             JMenu ordersMenu = new JMenu(Messages.getString("BotCommandPanel.Orders.title"));
+            ordersMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
             new BotOrdersMenuBuilder(client, (orderDescription, singleHex, onPicked) -> onPicked.accept(
                   coords.getBoardNum()), (botPlayer, orderText) -> gui.addToast(ToastLevel.SUCCESS,
                   Messages.getString("BotCommandPanel.toast.orderSent", botPlayer.getName(), orderText)))
@@ -677,6 +682,7 @@ public class MapMenu extends JPopupMenu {
         }
 
         JMenu targetHexMenu = createTargetHexMenuItem(bot);
+        targetHexMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
         menu.add(targetHexMenu);
         if (botHasArtillery(bot)) {
             menu.add(createArtilleryMenu(bot));

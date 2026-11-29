@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.graphics.Camera;
@@ -102,6 +103,9 @@ final class GpuMarkers implements Disposable {
     private List<BoardMarker> previousMarkers = List.of();
     private Map<Coords, List<BoardMarker>> groups = Map.of();
     private float clock;
+    /** The markers a drag carries, which stand alone at {@code carriedAt} (a world point) instead of on their hex. */
+    private Predicate<BoardMarker> carried = marker -> false;
+    private Vector3 carriedAt;
 
     /** Full games prepare these during loading; map-only views skip the shared tactical artwork entirely. */
     void prepareModels() {
@@ -173,11 +177,34 @@ final class GpuMarkers implements Disposable {
         }
     }
 
+    /**
+     * A drag carries the markers {@code which} picks: they stand alone on the board point {@code at}, out of their hex's
+     * group and out of picking, until {@link #drop}. A null point leaves them on their hex.
+     */
+    void carry(Predicate<BoardMarker> which, Vector3 at) {
+        carried = which;
+        carriedAt = at == null ? null : new Vector3(at);
+    }
+
+    void drop() {
+        carried = marker -> false;
+        carriedAt = null;
+    }
+
+    /** Whether a drag carries {@code marker} off its hex. */
+    boolean carries(BoardMarker marker) {
+        return carriedAt != null && carried.test(marker);
+    }
+
     /** Called after unit poses, movement and hover have been applied, using only this frame's rendered geometry. */
     void update(Collection<ModelInstance> units, Camera camera) {
         labelAnchors.clear();
         List<BoundingBox> bounds = groups.isEmpty() ? List.of() : units.stream().map(UnitBounds::world).toList();
-        for (List<BoardMarker> group : groups.values()) {
+        for (List<BoardMarker> all : groups.values()) {
+            List<BoardMarker> group = carriedAt == null ? all : all.stream().filter(marker -> !carries(marker)).toList();
+            if (group.isEmpty()) {
+                continue;
+            }
             Coords coords = group.getFirst().coords();
             int count = group.size();
             BoundingBox occupied = occupiedBounds(coords, bounds);
@@ -185,19 +212,26 @@ final class GpuMarkers implements Disposable {
             float elevation = (float) group.stream().mapToDouble(BoardMarker::elevation).max().orElse(0);
             Vector3 base = locationSupport(coords, elevation, occupied);
             for (int index = 0; index < group.size(); index++) {
-                BoardMarker marker = group.get(index);
-                ModelInstance instance = locations.computeIfAbsent(marker, key -> {
-                    ModelInstance created = new ModelInstance(model(key.kind()).instance.model);
-                    tint(created, key.rgb());
-                    return created;
-                });
-                Vector3 support = new Vector3(base).add(groupOffset(camera, index, count, occupied.isValid()));
-                transform(instance.transform, camera, support, clock, size,
-                      BoardGeometry.level() * CLEARANCE_LEVELS);
-                sizes.put(marker, size);
-                labelAnchors.put(marker, anchor(instance, camera, size));
+                stand(group.get(index), camera, new Vector3(base).add(groupOffset(camera, index, count,
+                      occupied.isValid())), size);
             }
         }
+        if (carriedAt != null) {
+            float size = markerSize(camera, 1, false);
+            groups.values().stream().flatMap(List::stream).filter(this::carries)
+                  .forEach(marker -> stand(marker, camera, carriedAt, size));
+        }
+    }
+
+    private void stand(BoardMarker marker, Camera camera, Vector3 support, float size) {
+        ModelInstance instance = locations.computeIfAbsent(marker, key -> {
+            ModelInstance created = new ModelInstance(model(key.kind()).instance.model);
+            tint(created, key.rgb());
+            return created;
+        });
+        transform(instance.transform, camera, support, clock, size, BoardGeometry.level() * CLEARANCE_LEVELS);
+        sizes.put(marker, size);
+        labelAnchors.put(marker, anchor(instance, camera, size));
     }
 
     static float markerSize(Camera camera, int count, boolean occupied) {

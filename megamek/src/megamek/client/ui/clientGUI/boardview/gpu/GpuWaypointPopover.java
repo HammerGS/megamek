@@ -13,7 +13,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFilterChip;
 import megamek.client.ui.gdx.UiHexSides;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMenuList;
@@ -52,7 +51,7 @@ final class GpuWaypointPopover implements GpuHud.Component {
     private final UiStepper turns;
     private final UiHexSides facing;
     private final Label facingName;
-    private final UiFilterChip auto;
+    private final Label untilLabel;
     private final UiButton remove;
     private final Table untilRow = new Table();
     private final Table facingRow = new Table();
@@ -79,13 +78,13 @@ final class GpuWaypointPopover implements GpuHud.Component {
 
         mode = ui.tokenSegmented(true, Messages.getString("BotCommandPanel.MoveOrder.then.PASS"),
               Messages.getString("BotCommandPanel.MoveOrder.then.HOLD"));
-        mode.setName("waypoint-mode");
+        mode.stretch().setName("waypoint-mode");
         UiKit.onChange(mode, () -> edit(mode.getSelectedIndex() == 0
               ? o -> o.withHold(HoldMode.PASS, 0).withPhaseLine(null)
               : o -> o.withHold(HoldMode.HOLD, DEFAULT_HOLD_TURNS).withPhaseLine(null)));
         end = ui.tokenSegmented(true, Messages.getString("BotCommandPanel.MoveOrder.then.STAY"),
               Messages.getString("BotCommandPanel.MoveOrder.then.EXIT"));
-        end.setName("waypoint-end");
+        end.stretch().setName("waypoint-end");
         UiKit.onChange(end, () -> edit(o -> o.withExitBoard(end.getSelectedIndex() == 1)));
 
         until = ui.select("", false, true);
@@ -94,28 +93,28 @@ final class GpuWaypointPopover implements GpuHud.Component {
         turns = ui.stepper(DEFAULT_HOLD_TURNS, 1, MAXIMUM_TURNS);
         turns.setName("waypoint-turns");
         UiKit.onChange(turns, () -> edit(o -> o.withHold(o.getHoldMode(), turns.value())));
-        untilRow.left();
-        untilRow.add(ui.typeLabel(text("GpuBoard.hud.waypoint.until"), "small", "text.secondary"))
-              .padRight(space("sm"));
-        untilRow.add(until).growX().minWidth(0);
+        untilLabel = ui.typeLabel(text("GpuBoard.hud.waypoint.until"), "small", "text.secondary");
 
+        String autoName = Messages.getString("BotCommandPanel.Orders.facing.autoShort");
         facing = new UiHexSides(ui, 0, side -> edit(o -> o.withFacing(
-              o.getFacing() == side ? UnitOrders.FACING_AUTO : side))).style(UiTheme.TOKEN);
+              o.getFacing() == side ? UnitOrders.FACING_AUTO : side))).style(UiTheme.TOKEN)
+              .centre(autoName, () -> edit(o -> o.withFacing(UnitOrders.FACING_AUTO)));
         facing.setName("waypoint-facing");
-        facingName = ui.typeLabel("", "body", "text.primary");
+        facingName = ui.typeLabel(autoName, "body", "text.primary");
         facingName.setName("waypoint-facing-name");
-        auto = ui.filterChip(Messages.getString("BotCommandPanel.Orders.facing.autoShort"));
-        auto.setName("waypoint-auto");
-        // The sides choose a facing; the chip only leaves it to the bot.
-        UiKit.onChange(auto, () -> edit(o -> o.withFacing(UnitOrders.FACING_AUTO)));
+        // As wide as the widest name, so choosing a side never resizes the popover
+        float nameWidth = facingName.getPrefWidth();
+        for (int side = 0; side < 6; side++) {
+            facingName.setText(Messages.getString("BotCommandPanel.Orders.facing." + side));
+            nameWidth = Math.max(nameWidth, facingName.getPrefWidth());
+        }
         Table facingText = new Table();
         facingText.left().defaults().left();
         facingText.add(ui.caption(Messages.getString("BotCommandPanel.Orders.facing"), true)).row();
-        facingText.add(facingName).padTop(space("xxs"));
+        facingText.add(facingName).width(nameWidth).padTop(space("xxs"));
         facingRow.left();
         facingRow.add(facing).size(FACING_WIDTH, FACING_HEIGHT);
         facingRow.add(facingText).growX().padLeft(space("sm"));
-        facingRow.add(auto).padLeft(space("sm"));
 
         remove = ui.button("button-quiet-compact", "delete", text("GpuBoard.hud.waypoint.remove"), null);
         remove.setName("waypoint-remove");
@@ -128,7 +127,9 @@ final class GpuWaypointPopover implements GpuHud.Component {
         footer.add(ui.typeLabel(text("GpuBoard.hud.waypoint.drag"), "small", "text.secondary")).expandX().left();
         footer.add(remove);
 
-        content.pad(space("md")).top().left().defaults().left().growX();
+        // One width for every state, so a change never resizes the popover under the pointer
+        float width = Math.max(facingRow.getPrefWidth(), footer.getPrefWidth());
+        content.pad(space("md")).top().left().defaults().left().width(width).fillX();
         popover.content(content);
     }
 
@@ -223,10 +224,10 @@ final class GpuWaypointPopover implements GpuHud.Component {
                 boolean hold = held(order);
                 if (shown.last()) {
                     end.select(order.isExitBoard() ? 1 : 0);
-                    content.add(end).fill(false, false).row();
+                    content.add(end).row();
                 } else {
                     mode.select(hold ? 1 : 0);
-                    content.add(mode).fill(false, false).row();
+                    content.add(mode).row();
                     if (hold) {
                         untilRow();
                         content.add(untilRow).padTop(space("sm")).row();
@@ -237,7 +238,6 @@ final class GpuWaypointPopover implements GpuHud.Component {
                     facing.selected(side == UnitOrders.FACING_AUTO ? 0 : 1 << side);
                     facingName.setText(Messages.getString(side == UnitOrders.FACING_AUTO
                           ? "BotCommandPanel.Orders.facing.autoShort" : "BotCommandPanel.Orders.facing." + side));
-                    auto.setChecked(side == UnitOrders.FACING_AUTO);
                     content.add(facingRow).padTop(space("sm")).row();
                 }
             }
@@ -258,9 +258,11 @@ final class GpuWaypointPopover implements GpuHud.Component {
         boolean assemble = line == null && order.getHoldMode() == HoldMode.ASSEMBLE;
         until.setText(line != null ? PhaseLine.display(line)
               : text(assemble ? "GpuBoard.hud.waypoint.formsUp" : "GpuBoard.hud.waypoint.turns"));
-        if (untilRow.getCell(turns) != null) {
-            untilRow.removeActor(turns);
-        }
+        // Rebuilt whole: removing an actor leaves its cell behind, and each refresh would add another
+        untilRow.clearChildren();
+        untilRow.left();
+        untilRow.add(untilLabel).padRight(space("sm"));
+        untilRow.add(until).growX().minWidth(0);
         if (line == null) {
             turns.value(order.getHoldTurns());
             untilRow.add(turns).padLeft(space("sm"));
