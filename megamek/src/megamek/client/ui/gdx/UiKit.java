@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -31,6 +32,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
+import com.badlogic.gdx.scenes.scene2d.ui.Tooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
@@ -184,19 +186,153 @@ public final class UiKit {
         return tip(actor, false);
     }
 
-    /** A tooltip as {@link #tip(Actor)}; with {@code token}, the Token v0 tooltip card ({@link UiTheme#TOKEN}). */
+    /**
+     * A tooltip as {@link #tip(Actor)}; with {@code token}, the Token v0 tooltip card ({@link UiTheme#TOKEN}). While the
+     * pointed button or label is cut ({@link #cutText}), its whole text leads the tooltip's own.
+     */
     public TextTooltip tip(Actor actor, boolean token) {
-        TextTooltip tip = new TextTooltip("", skin, token ? UiTheme.TOKEN : "hud");
+        TextTooltip tip = new TextTooltip("", skin, token ? UiTheme.TOKEN : "hud") {
+            private String base = "";
+            private String merged;
+
+            @Override
+            public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
+                if (!entering(event, pointer, fromActor)) {
+                    super.enter(event, x, y, pointer, fromActor);
+                    return;
+                }
+                String current = getActor().getText().toString();
+                if (!current.equals(merged)) {
+                    base = current;
+                }
+                String cut = cutText(actor, event.getTarget());
+                merged = cut == null ? null : base.isEmpty() ? cut : cut + "\n" + base;
+                if (!getActor().textEquals(merged == null ? base : merged)) {
+                    getActor().setText(merged == null ? base : merged);
+                }
+                super.enter(event, x, y, pointer, fromActor);
+            }
+        };
         if (token) {
             fitTokenTip(tip);
         }
         actor.addListener(tip);
+        hideWithActor(tip, actor);
+        return tip;
+    }
+
+    /**
+     * Gives every button and label on {@code stage} whose text is cut a tooltip with its whole text: as the pointer
+     * enters one without a tooltip of its own or of an ancestor, a "hud" tooltip joins it that shows only while the text
+     * stays cut. A tooltip made by {@link #tip(Actor)} adds the cut text itself.
+     */
+    public void cutTips(Stage stage) {
+        stage.addCaptureListener(new InputListener() {
+            @Override
+            public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
+                if (pointer != -1) {
+                    return;
+                }
+                Actor owner = null;
+                for (Actor actor = event.getTarget(); actor != null; actor = actor.getParent()) {
+                    if (hasTooltip(actor)) {
+                        return;
+                    }
+                    if (actor instanceof Button) {
+                        owner = actor;
+                    }
+                }
+                if (owner == null && event.getTarget() instanceof Label) {
+                    owner = event.getTarget();
+                }
+                if (owner != null && cutText(owner, event.getTarget()) != null) {
+                    Actor shown = owner;
+                    TextTooltip tip = new TextTooltip("", skin, "hud") {
+                        @Override
+                        public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
+                            String cut = entering(event, pointer, fromActor) ? cutText(shown, event.getTarget()) : null;
+                            if (cut != null) {
+                                getActor().setText(cut);
+                                super.enter(event, x, y, pointer, fromActor);
+                            }
+                        }
+                    };
+                    owner.addListener(tip);
+                    hideWithActor(tip, owner);
+                }
+            }
+        });
+    }
+
+    /** Whether a tooltip's enter shows it: the mouse comes in from outside its actor (libGDX's Tooltip.enter). */
+    private static boolean entering(InputEvent event, int pointer, Actor fromActor) {
+        return pointer == -1 && (fromActor == null || !fromActor.isDescendantOf(event.getListenerActor()));
+    }
+
+    private static boolean hasTooltip(Actor actor) {
+        for (var listener : actor.getListeners()) {
+            if (listener instanceof Tooltip<?>) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The whole text of what the pointer at {@code target} points at within {@code owner} while it is cut: the cut
+     * labels of the outermost button on the way up to {@code owner}, joined, else {@code target} itself when it is a cut
+     * label; null with nothing cut.
+     */
+    static String cutText(Actor owner, Actor target) {
+        Actor button = null;
+        for (Actor actor = target; actor != null; actor = actor.getParent()) {
+            if (actor instanceof Button) {
+                button = actor;
+            }
+            if (actor == owner) {
+                break;
+            }
+        }
+        List<String> texts = new ArrayList<>();
+        if (button != null) {
+            collectCut(button, texts);
+        } else if (target instanceof Label label && isCut(label)) {
+            texts.add(label.getText().toString());
+        }
+        return texts.isEmpty() ? null : String.join(" \u00b7 ", texts);
+    }
+
+    private static void collectCut(Actor actor, List<String> texts) {
+        if (!actor.isVisible()) {
+            return;
+        }
+        if (actor instanceof Label label) {
+            if (isCut(label)) {
+                texts.add(label.getText().toString());
+            }
+        } else if (actor instanceof Group group) {
+            for (Actor child : group.getChildren()) {
+                collectCut(child, texts);
+            }
+        }
+    }
+
+    /** Whether the label's ellipsis cuts its text: what it lays out is narrower than its whole text. */
+    static boolean isCut(Label label) {
+        if (label.getWrap() || !label.isVisible() || label.getText().length() == 0) {
+            return false;
+        }
+        Drawable background = label.getStyle().background;
+        float padding = background == null ? 0 : background.getLeftWidth() + background.getRightWidth();
+        return label.getGlyphLayout().width + 0.5f < label.getPrefWidth() - padding;
+    }
+
+    private static void hideWithActor(TextTooltip tip, Actor actor) {
         tip.getActor().addAction(Actions.forever(Actions.run(() -> {
             if (!actor.ascendantsVisible()) {
                 tip.hide();
             }
         })));
-        return tip;
     }
 
     /**

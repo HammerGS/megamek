@@ -95,6 +95,7 @@ final class GpuMarkers implements Disposable {
     private final GpuTextures<BoardMarker.Kind> textures = new GpuTextures<>(true, true);
     private final Map<BoardMarker.Kind, GpuUnitModel> models = new EnumMap<>(BoardMarker.Kind.class);
     private final Map<BoardMarker, ModelInstance> locations = new LinkedHashMap<>();
+    private final Map<BoardMarker, Float> sizes = new HashMap<>();
     private final GpuTextures<String> labelTextures = new GpuTextures<>();
     private final Map<String, BoardScene.Pixels> labelImages = new HashMap<>();
     private final Map<BoardMarker, Vector3> labelAnchors = new LinkedHashMap<>();
@@ -160,6 +161,7 @@ final class GpuMarkers implements Disposable {
         clock = (clock + seconds) % SPIN_PERIOD_SECONDS;
         if (!previousMarkers.equals(markers)) {
             locations.keySet().retainAll(Set.copyOf(markers));
+            sizes.keySet().retainAll(locations.keySet());
             Set<String> labels = markers.stream().map(BoardMarker::label).filter(label -> !label.isBlank())
                   .collect(Collectors.toSet());
             labelImages.keySet().retainAll(labels);
@@ -192,6 +194,7 @@ final class GpuMarkers implements Disposable {
                 Vector3 support = new Vector3(base).add(groupOffset(camera, index, count, occupied.isValid()));
                 transform(instance.transform, camera, support, clock, size,
                       BoardGeometry.level() * CLEARANCE_LEVELS);
+                sizes.put(marker, size);
                 labelAnchors.put(marker, anchor(instance, camera, size));
             }
         }
@@ -282,19 +285,41 @@ final class GpuMarkers implements Disposable {
         return locations;
     }
 
+    /**
+     * The screen areas the symbols cover, for labels to keep clear of. A spinning symbol counts as its face turned to the
+     * camera, so labels near it hold still instead of following its edge.
+     */
     List<Rectangle> labelObstacles(Camera camera) {
         List<Rectangle> result = new ArrayList<>();
-        for (ModelInstance instance : locations.values()) {
-            var bounds = UnitBounds.world(instance);
+        boolean flat = flat(camera);
+        Vector3 right = new Vector3(camera.direction.x, camera.direction.y, 0).crs(Vector3.Z).nor();
+        for (var entry : locations.entrySet()) {
+            ModelInstance instance = entry.getValue();
+            List<Vector3> corners = new ArrayList<>(8);
+            if (flat || !sizes.containsKey(entry.getKey())) {
+                var bounds = UnitBounds.world(instance);
+                for (int corner = 0; corner < 8; corner++) {
+                    corners.add(new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
+                          (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
+                          (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
+                }
+            } else {
+                float half = sizes.get(entry.getKey()) / 2;
+                Vector3 center = new Vector3(0, 0, 0.5f).mul(instance.transform);
+                for (int corner = 0; corner < 4; corner++) {
+                    corners.add(new Vector3(center).mulAdd(right, (corner & 1) == 0 ? -half : half)
+                          .add(0, 0, (corner & 2) == 0 ? -half : half));
+                }
+            }
+            BoundingBox bounds = new BoundingBox().inf();
+            corners.forEach(bounds::ext);
             if (!camera.frustum.boundsInFrustum(bounds)) {
                 continue;
             }
             float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
             float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
-            for (int corner = 0; corner < 8; corner++) {
-                Vector3 point = camera.project(new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
-                      (corner & 2) == 0 ? bounds.min.y : bounds.max.y, (corner & 4) == 0 ? bounds.min.z : bounds.max.z),
-                      0, 0, camera.viewportWidth, camera.viewportHeight);
+            for (Vector3 corner : corners) {
+                Vector3 point = camera.project(corner, 0, 0, camera.viewportWidth, camera.viewportHeight);
                 minX = Math.min(minX, point.x);
                 minY = Math.min(minY, point.y);
                 maxX = Math.max(maxX, point.x);
@@ -597,6 +622,7 @@ final class GpuMarkers implements Disposable {
     @Override
     public void dispose() {
         locations.clear();
+        sizes.clear();
         labelAnchors.clear();
         labelImages.clear();
         labelTextures.dispose();

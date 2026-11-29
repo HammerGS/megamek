@@ -95,6 +95,7 @@ final class GpuMapHud implements GpuBoardHud {
         files = new UiFileDialog(ui);
         state = new GpuHudState(history);
         stage = new Stage(new ScreenViewport(), batch);
+        ui.cutTips(stage);
         north = source.isEditor() ? new GpuEditorNorth(ui) : null;
         designer = source.isEditor() ? new GpuBuildingDesigner(ui) : null;
         if (north != null) {

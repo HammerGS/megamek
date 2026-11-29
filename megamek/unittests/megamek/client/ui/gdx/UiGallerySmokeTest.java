@@ -140,6 +140,60 @@ class UiGallerySmokeTest {
     }
 
     @Test
+    void aCutCaptionShowsWholeInItsTooltipAndLeadsTheButtonsOwnTip() {
+        UiTestStage.run(ui -> {
+            UiKit kit = ui.kit;
+            kit.cutTips(ui.stage);
+            UiButton cut = kit.button("hud", null, "Engage the nearest enemy unit", null);
+            UiButton tipped = kit.button("hud", null, "Withdraw to the northern edge", null);
+            UiButton whole = kit.button("hud", null, "Hold", null);
+            for (UiButton button : List.of(cut, tipped, whole)) {
+                button.getLabel().setEllipsis(true);
+                button.getCell(button.getLabel()).minWidth(0);
+            }
+            kit.tip(tipped).getActor().setText("Ctrl+W");
+            Table root = new Table();
+            root.add(cut).width(90).padRight(20);
+            root.add(tipped).width(90).padRight(20);
+            root.add(whole).width(90);
+            place(ui.window, root, 100, 100);
+            ui.draw();
+            assertTrue(UiKit.isCut(cut.getLabel()) && UiKit.isCut(tipped.getLabel()));
+            assertFalse(UiKit.isCut(whole.getLabel()));
+
+            move(ui, new Vector2(0, 0));
+            move(ui, center(cut));
+            assertEquals("ENGAGE THE NEAREST ENEMY UNIT", tipText(cut), "A cut caption gets its whole text");
+            move(ui, center(tipped));
+            assertEquals("WITHDRAW TO THE NORTHERN EDGE\nCtrl+W", tipText(tipped),
+                  "The whole caption leads the button's own tip");
+            move(ui, center(whole));
+            assertEquals("", tipText(whole), "A caption that fits gets no tooltip");
+
+            tipped.getLabel().setText("Go");
+            ui.draw();
+            move(ui, new Vector2(0, 0));
+            move(ui, center(tipped));
+            assertEquals("Ctrl+W", tipText(tipped), "The tip returns to its own text once nothing is cut");
+        });
+    }
+
+    private static Vector2 center(Actor actor) {
+        return actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
+    }
+
+    /** The text of the actor's last tooltip, or "" without one. */
+    private static String tipText(Actor actor) {
+        String text = "";
+        for (var listener : actor.getListeners()) {
+            if (listener instanceof TextTooltip tip) {
+                text = tip.getActor().getText().toString();
+            }
+        }
+        return text;
+    }
+
+    @Test
     void checkboxFlipsOnAClickWithOneChangeAndItsViewTicksItWithout() {
         UiTestStage.run(ui -> {
             UiKit.Checkbox box = ui.kit.checkbox("An option", false);

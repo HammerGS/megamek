@@ -799,6 +799,10 @@ too, so screen readers and other look and feels still get it.
 box (`surface.popover`, a `border.control` edge, a `radius.md` corner, padded `sm` by `md`), wrapping at 280. The info
 card and the shortcut chip aren't there yet: hud-v3's tooltips are plain text.
 
+**Cut text.** `UiKit.cutTips(stage)` (on the battle HUD, the map editor, the lobby, the start screen and the UI library)
+gives a button or label whose ellipsis cuts its text a tooltip with the whole text, while it stays cut; a `UiKit.tip`
+tooltip puts it on the first line, over its own text. No control asks for it.
+
 ## Scrollbars
 
 Scroll bars stay quiet until they're needed: no track or arrow buttons of their own, so a bar sits on the content it

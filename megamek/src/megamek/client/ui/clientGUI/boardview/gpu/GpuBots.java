@@ -87,14 +87,17 @@ final class GpuBots {
 
     /**
      * An allied bot unit's orders: its lance's force, the line they show, whether it {@code follows} its lance's leader
-     * in formation and whether it is that {@code leader}.
+     * in formation and whether it is that {@code leader}, how many {@code waypoints} its route or waypoints have, whether
+     * it holds its position ({@code held}, CASPAR) and whether it has any orders at all.
      */
-    record Order(int forceId, String text, boolean follows, boolean leader) { }
+    record Order(int forceId, String text, boolean follows, boolean leader, int waypoints, boolean held,
+          boolean any) { }
 
     /**
      * One bot. {@code allied}: not an enemy of the local player (else a game master commands it). {@code behavior} is
-     * null until the bot reports its settings. {@code units}, {@code tag}, {@code enemies} and {@code enemyPlayers} are
-     * captured only while the sheet is open (0, false and empty otherwise). {@code sending} lists the controls whose
+     * null until the bot reports its settings. {@code units}, {@code tag} and {@code enemies} are captured only while
+     * the sheet is open (0, false and empty otherwise), {@code enemyPlayers} also for an allied bot, whose blood feuds
+     * the Bot orders overlay tags. {@code sending} lists the controls whose
      * command waits for the bot's report; {@code noReply} says the last one timed out. {@code lances} and
      * {@code orders} (by unit id) are captured for allied bots only, for the forces panel and the lower-left card.
      */
@@ -338,6 +341,7 @@ final class GpuBots {
         boolean tag = false;
         List<Enemy> enemies = List.of();
         List<EnemyPlayer> enemyPlayers = List.of();
+        boolean allied = !local.isEnemyOf(bot);
         if (sheetOpen) {
             enemies = new ArrayList<>();
             for (Entity entity : game.getEntitiesVector()) {
@@ -352,6 +356,8 @@ final class GpuBots {
             }
             enemies.sort(Comparator.comparingInt(Enemy::ownerId).thenComparing(Enemy::name)
                   .thenComparingInt(Enemy::id));
+        }
+        if (sheetOpen || allied) {
             enemyPlayers = game.getPlayersList().stream()
                   .filter(player -> player.isEnemyOf(bot) && !player.isObserver())
                   .sorted(Comparator.comparingInt(Player::getId))
@@ -360,7 +366,6 @@ final class GpuBots {
                   .toList();
         }
         AIType type = game.getBotTypes().getOrDefault(bot.getName(), AIType.PRINCESS);
-        boolean allied = !local.isEnemyOf(bot);
         List<Lance> lances = new ArrayList<>();
         Map<Integer, Order> orders = new HashMap<>();
         if (allied) {
@@ -403,19 +408,28 @@ final class GpuBots {
             for (Entity member : members) {
                 String text;
                 boolean follows = false;
+                int waypoints;
+                boolean held = false;
+                boolean any;
                 if (type == AIType.CASPAR) {
                     UnitOrders unitOrders = member.getUnitOrders();
                     text = GpuOrderText.caspar(status, unitOrders, LanceRoles.effectiveRole(member), round);
                     follows = member.getId() != lead && unitOrders.getFormation()
                           .map(formation -> formation.getLeaderId() == lead).orElse(false);
+                    waypoints = unitOrders.getRoute().size();
+                    held = unitOrders.isPaused();
+                    any = !unitOrders.isEmpty();
                 } else {
                     text = GpuOrderText.princess(status, member.getId());
+                    waypoints = status.waypointsOf(member.getId()).size();
+                    any = waypoints > 0;
                 }
                 if (member.getId() == leaderId) {
                     leaderText = text;
                 }
                 texts.add(text);
-                orders.put(member.getId(), new Order(forceId, text, follows, member.getId() == leaderId));
+                orders.put(member.getId(), new Order(forceId, text, follows, member.getId() == leaderId, waypoints,
+                      held, any));
             }
             String lanceText = leaderText != null ? leaderText
                   : texts.size() == 1 ? texts.iterator().next() : GpuOrderText.mixed();

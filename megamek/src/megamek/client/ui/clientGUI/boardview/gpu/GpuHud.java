@@ -280,6 +280,7 @@ final class GpuHud implements GpuBoardHud {
                 return super.touchDown(screenX, screenY, pointer, button);
             }
         };
+        kit.ui.cutTips(stage);
         // The prototype's stacking, bottom to top, with the native modal above everything.
         Group labels = layer();
         Group panels = layer();
@@ -384,7 +385,7 @@ final class GpuHud implements GpuBoardHud {
         // Side panels cover the hint line; it stays centred on the dock at its full width.
         hintSlot = slot(labels, hint.actor());
         panelSlots.add(hintSlot);
-        // Where the window has no room for the hint line, a pick's chip stands on the dock with Done and Cancel.
+        // A hex pick's chip stands on the dock with Done and Cancel, in the hint line's place.
         pickSlot = panel(panels, hint.chip());
         dockSlot = panel(panels, dock.actor()).bottom().fillX();
         // The chat hangs under the utility bar's Chat button, over the right column.
@@ -1459,8 +1460,10 @@ final class GpuHud implements GpuBoardHud {
         // In deployment the dock carries Deploy, Clear and the placed unit's height, with the same pair over the
         // placed unit as a shortcut.
         dockSlot.setVisible(!initiative);
-        hintSlot.setVisible(!covered && !m.narrow());
-        pickSlot.setVisible(!covered && m.narrow() && picking(inputs));
+        // A hex pick shows in its chip, with Done and Cancel, in the hint line's place.
+        boolean picking = picking(inputs);
+        hintSlot.setVisible(!covered && !m.narrow() && !picking);
+        pickSlot.setVisible(!covered && picking);
         initiativeSlot.setVisible(!covered);
         forcesSlot.setVisible(!covered && !staging);
         boolean sheet = GpuRecordSheet.open(state) && !covered;
