@@ -927,10 +927,6 @@ class GpuHudInputTest {
         assertEquals(GpuHudState.Dialog.BOTS, hud.state.dialog, "the bot sheet the pick runs from stays open");
         hud.state.dialog = GpuHudState.Dialog.NONE;
         verifyNoInteractions(moves);
-        assertEquals(List.of(UiKit.text("GpuBoard.hud.mouse.leftClick"), pick.instructions() + " · " + pick.status(),
-              "", UiKit.text("BotCommandPanel.HexPicker.done"), "", UiKit.text("BotCommandPanel.HexPicker.cancel")),
-              GpuHintLine.items(new GpuHud.Inputs(GpuHudFixtures.frame(moving, picking), GpuHud.HudView.EMPTY, null, GpuHudFixtures.preferences(),
-                    GpuHud.Metrics.of(1920, 1080), List.of())), "the pick's line; this test's keys have no text");
     }
 
     /**
@@ -960,13 +956,12 @@ class GpuHudInputTest {
     }
 
     /**
-     * Where the window has no room for the hint line (W <= 1350), a pick shows in its chip on the dock: its
-     * instructions, the picked hexes once there are some, and its Done and Cancel buttons, which end the pick with and
-     * without the order. A panel of the middle area (the LOS card) ends above the chip, as above the dock. In a wider
-     * window the hint line shows the pick and the chip is hidden, and without a pick there is no chip.
+     * A pick shows in its chip on the dock, in the hint line's place: its instructions, the picked hexes once there
+     * are some, and its Done and Cancel buttons, which end the pick with and without the order; Done waits for a hex.
+     * A panel of the middle area (the LOS card) ends above the chip, as above the dock. Without a pick there is no chip.
      */
     @Test
-    void aPickShowsItsChipWithDoneAndCancelWhereTheHintLineIsHidden() {
+    void aPickShowsItsChipWithDoneAndCancelInTheHintLinesPlace() {
         GpuPlayers players = mock(GpuPlayers.class);
         when(source.players()).thenReturn(players);
         GpuPlayers.Pick pick = new GpuPlayers.Pick("Click hexes on the board: Strategic Target",
@@ -981,7 +976,7 @@ class GpuHudInputTest {
 
         hud.resize(1280, 720, 1);
         update(moving, picking, null);
-        assertTrue(shown(chip), "the pick's chip in a window without the hint line");
+        assertTrue(shown(chip), "the pick's chip in a narrow window");
         assertFalse(shown(hint));
         assertEquals(List.of(pick.instructions(), pick.status()), Stream.of("pick-instructions", "pick-status")
               .map(name -> hud.stage.getRoot().<Label>findActor(name).getText().toString()).toList());
@@ -995,11 +990,12 @@ class GpuHudInputTest {
               GpuFirePreview.Snapshot.NONE, GpuChat.Snapshot.EMPTY, GpuToasts.Snapshot.EMPTY,
               RulerModel.Snapshot.NONE, new GpuPlayers.Snapshot(List.of(), null, started)), null);
         assertNull(hud.stage.getRoot().findActor("pick-status"), "no picked hexes, no second line");
+        assertTrue(hud.stage.getRoot().<UiButton>findActor("pick-done").isDisabled(), "no hexes, nothing to send");
 
         hud.resize(1920, 1080, 1);
         update(moving, picking, null);
-        assertFalse(shown(chip), "the hint line shows the pick");
-        assertTrue(shown(hint));
+        assertTrue(shown(chip), "the chip takes the hint line's place in every window");
+        assertFalse(shown(hint));
         hud.resize(1280, 720, 1);
         update(moving, GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of(STEP)), GpuPhysicalOptions.Snapshot.EMPTY), null);
         assertFalse(shown(chip), "no pick, no chip");
