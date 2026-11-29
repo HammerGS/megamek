@@ -32,6 +32,7 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -363,8 +364,8 @@ class GpuBotSheetSmokeTest {
 
     /**
      * Step 3 of the bot orders: the dock gives orders to the selected allied CASPAR lance, all its units at once, then to
-     * one of its units alone; the foot names the units an order applies to, and More holds the exit edges, formations
-     * and priority.
+     * one of its units alone; the head names who takes the orders, the foot warns a follower about its formation, and
+     * More holds the exit edges, formations and priority.
      */
     @Test
     void theDockOrdersTheSelectedLanceThenOneOfItsUnits() {
@@ -391,9 +392,9 @@ class GpuBotSheetSmokeTest {
                 hud.state.selectLance(CASPAR_BOT, FIRE_LANCE);
                 draw(hud, frame, preferences);
                 Table dock = hud.stage.getRoot().findActor("command-dock");
-                assertEquals("ORDERS FOR FIRE LANCE \u00b7 3", text(dock, "dock-title"));
+                assertEquals("ORDERS FOR FIRE LANCE", text(dock, "dock-title"));
                 assertEquals("Sent at once", text(dock, "dock-span"));
-                assertEquals("Applies to all 3 units of Fire lance", text(dock, "dock-foot-bold"));
+                assertEquals("", text(dock, "dock-foot"));
                 assertNotNull(dock.findActor("dock-bot-hold"));
                 assertNotNull(dock.findActor("dock-bot-retreat"));
                 assertNull(dock.findActor("dock-bot-rejoin"), "a lance has no lance to rejoin");
@@ -415,6 +416,11 @@ class GpuBotSheetSmokeTest {
                 assertTrue(drawer.isVisible());
                 assertNotNull(hud.stage.getRoot().findActor("dock-more-dock.bot.exit.NORTH"));
                 assertNotNull(hud.stage.getRoot().findActor("dock-more-dock.bot.priority.IMPERATIVE"));
+                // A caption the drawer cuts shows whole in its tooltip; one it doesn't cut has none.
+                UiButton imperative = hud.stage.getRoot().findActor("dock-more-dock.bot.priority.IMPERATIVE");
+                assertTrue(imperative.getLabel().getWidth() < imperative.getLabel().getPrefWidth(), "cut caption");
+                assertEquals(imperative.getLabel().getText().toString(), hover(imperative));
+                assertEquals("", hover(hud.stage.getRoot().findActor("dock-more-dock.bot.exit.NORTH")));
                 click(hud.stage.getRoot().findActor("dock-more-dock.bot.formation.WEDGE"));
                 verify(orders).formation(CASPAR_BOT, lance, FormationShape.WEDGE);
                 draw(hud, frame, preferences);
@@ -423,8 +429,7 @@ class GpuBotSheetSmokeTest {
                 hud.state.inspected = 22;
                 draw(hud, frame, preferences);
                 assertEquals(UiTheme.upper("Orders for " + chassis(22)), text(dock, "dock-title"));
-                assertEquals("Applies to " + chassis(22) + " only", text(dock, "dock-foot-bold"));
-                assertEquals(" \u00b7 Move to takes it out of Fire lance's formation", text(dock, "dock-foot"));
+                assertEquals("Move to takes it out of Fire lance's formation", text(dock, "dock-foot"));
                 UiButton rejoin = dock.findActor("dock-bot-rejoin");
                 assertNotNull(rejoin);
                 assertTrue(rejoin.isDisabled(), "a follower is in its lance's formation already");
@@ -550,6 +555,21 @@ class GpuBotSheetSmokeTest {
     private static String text(Table root, String name) {
         Label label = root.findActor(name);
         return label.getText().toString();
+    }
+
+    /** The text the actor's tooltip shows on hover, then hides it again. */
+    private static String hover(Actor actor) {
+        for (var listener : actor.getListeners()) {
+            if (listener instanceof TextTooltip tip) {
+                com.badlogic.gdx.scenes.scene2d.InputEvent event = new com.badlogic.gdx.scenes.scene2d.InputEvent();
+                event.setListenerActor(actor);
+                tip.enter(event, 1, 1, -1, null);
+                String shown = tip.getActor().getText().toString();
+                tip.hide();
+                return shown;
+            }
+        }
+        return null;
     }
 
     private static boolean visible(Table root, String name) {

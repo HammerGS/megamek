@@ -539,6 +539,7 @@ final class GpuCommandDock implements GpuHud.Component {
         if (text != null) {
             button.getLabel().setEllipsis(true);
             button.getCell(button.getLabel()).minWidth(0);
+            ui.cutTip(button, button.getLabel(), null);
         }
         for (Label detail : button.details) {
             detail.setEllipsis(true);
@@ -1256,7 +1257,8 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /**
      * Orders for the selected allied bot lance or unit (BOT_ORDERS): the head names it, the option row holds the bot's
-     * actions, Move to and Add waypoint pick hexes on the board, and the foot says which units an order applies to.
+     * actions, Move to and Add waypoint pick hexes on the board, and the foot warns when a follower would leave its
+     * formation.
      */
     private void showBotOrders() {
         GpuBotDock.Target target = botTarget();
@@ -1269,8 +1271,7 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         main(text("GpuBoard.hud.dock.bot.moveTo"), source != null);
         secondary(text("GpuBoard.hud.dock.bot.addWaypoint"), source != null);
-        String note = GpuBotDock.note(target);
-        foot(GpuBotDock.scope(target, state), note.isEmpty() ? "" : SEPARATOR + note);
+        foot("", GpuBotDock.note(target));
     }
 
     /** The selected allied bot lance or inspected allied bot unit, or null. */

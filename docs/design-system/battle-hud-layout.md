@@ -108,8 +108,8 @@ Allied bots' forces and orders are shown, read-only, in zones 6 and 1:
   lance selection.
 
 The dock gives orders to the selection (its bot-orders variant, shown while an allied bot's lance or unit is selected
-and no replay runs). Its head names the lance or unit; its foot says what the orders change: the whole lance, or one
-unit (a unit that follows its lance leaves it).
+and no replay runs). Its head names the lance or unit the orders go to. Its foot stays empty, except for a unit that
+follows its lance: there it warns that Move to takes the unit out of the formation.
 
 - **Move to…** and **Add waypoint…** start a board pick; the pick ends like the strategic hex pick.
 - **CASPAR:** Hold (Resume once every unit holds), Retreat, and Rejoin lance for a single unit that left its lance.

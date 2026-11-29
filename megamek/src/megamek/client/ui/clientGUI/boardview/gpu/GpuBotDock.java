@@ -155,22 +155,15 @@ final class GpuBotDock {
         orders.addWaypoints(target.bot().id(), target.units(), text("pickWaypoints", name(target, state)));
     }
 
-    /** The head: "Orders for Fire lance · 4" or "Orders for Archer". */
+    /** The head: "Orders for Fire lance" or "Orders for Archer". */
     static String head(Target target, GpuHudState state) {
-        return target.wholeLance() ? text("headLance", target.lance().name(), target.units().size())
-              : text("headUnit", name(target, state));
+        return text("head", name(target, state));
     }
 
-    /** The foot's bold part: the units an order applies to. */
-    static String scope(Target target, GpuHudState state) {
-        return target.wholeLance() ? text("scopeLance", target.units().size(), target.lance().name())
-              : text("scopeUnit", name(target, state));
-    }
-
-    /** The foot's note: a lance's units take orders alone; a follower leaves its formation on a new route. */
+    /** The foot: a follower leaves its formation on a new route; empty otherwise. */
     static String note(Target target) {
         if (target.wholeLance()) {
-            return text("noteLance");
+            return "";
         }
         GpuBots.Order order = target.bot().orders().get(target.unitId());
         return order != null && order.follows() && target.lance() != null

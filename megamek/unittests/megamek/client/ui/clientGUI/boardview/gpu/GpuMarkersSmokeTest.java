@@ -23,6 +23,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
@@ -424,6 +425,21 @@ class GpuMarkersSmokeTest {
                       markers.outlinedInstances().size());
                 for (var entry : markers.locatedInstances().entrySet()) {
                     assertEquals(entry.getKey().rgb(), Color.rgb888((Color) entry.getValue().userData));
+                }
+                if (!top) {
+                    // A spinning symbol keeps one obstacle all turn, so the labels near it hold still.
+                    List<Rectangle> before = markers.labelObstacles(camera.camera);
+                    markers.beginFrame(symbols, GpuMarkers.SPIN_PERIOD_SECONDS / 4);
+                    markers.update(List.of(), camera.camera);
+                    List<Rectangle> after = markers.labelObstacles(camera.camera);
+                    assertEquals(before.size(), after.size());
+                    for (int index = 0; index < before.size(); index++) {
+                        Rectangle was = before.get(index);
+                        Rectangle is = after.get(index);
+                        assertTrue(Math.abs(was.x - is.x) < 0.01f && Math.abs(was.y - is.y) < 0.01f
+                              && Math.abs(was.width - is.width) < 0.01f && Math.abs(was.height - is.height) < 0.01f,
+                              was + " moved to " + is);
+                    }
                 }
                 draw(gallery, terrain, markers, null, atmosphere, visibility, batch, camera, 0.75f, captures);
                 text.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, camera.camera.viewportWidth,

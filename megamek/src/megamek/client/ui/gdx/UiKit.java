@@ -191,12 +191,40 @@ public final class UiKit {
             fitTokenTip(tip);
         }
         actor.addListener(tip);
+        hideWithActor(tip, actor);
+        return tip;
+    }
+
+    /**
+     * A tooltip that shows {@code label}'s whole text while its ellipsis cuts it, followed by {@code extra} (a shortcut,
+     * say) when given; with nothing to show it stays hidden. Add it before any other tooltip on {@code actor}: the last
+     * one entered shows.
+     */
+    public TextTooltip cutTip(Actor actor, Label label, String extra) {
+        TextTooltip tip = new TextTooltip("", skin, "hud") {
+            @Override
+            public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
+                boolean cut = label.getWidth() + 0.5f < label.getPrefWidth();
+                String more = extra == null ? "" : extra;
+                String text = !cut ? more : more.isEmpty() ? label.getText().toString()
+                      : label.getText() + " \u00b7 " + more;
+                if (!text.isEmpty()) {
+                    getActor().setText(text);
+                    super.enter(event, x, y, pointer, fromActor);
+                }
+            }
+        };
+        actor.addListener(tip);
+        hideWithActor(tip, actor);
+        return tip;
+    }
+
+    private static void hideWithActor(TextTooltip tip, Actor actor) {
         tip.getActor().addAction(Actions.forever(Actions.run(() -> {
             if (!actor.ascendantsVisible()) {
                 tip.hide();
             }
         })));
-        return tip;
     }
 
     /**
