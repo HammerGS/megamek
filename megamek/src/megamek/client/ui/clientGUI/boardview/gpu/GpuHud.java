@@ -280,6 +280,7 @@ final class GpuHud implements GpuBoardHud {
                 return super.touchDown(screenX, screenY, pointer, button);
             }
         };
+        kit.ui.cutTips(stage);
         // The prototype's stacking, bottom to top, with the native modal above everything.
         Group labels = layer();
         Group panels = layer();

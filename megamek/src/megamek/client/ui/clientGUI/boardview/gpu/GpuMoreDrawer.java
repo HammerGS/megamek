@@ -281,7 +281,9 @@ final class GpuMoreDrawer {
             button.setName("dock-more-" + command.id());
             button.getLabel().setEllipsis(true);
             button.getCell(button.getLabel()).minWidth(0);
-            ui.cutTip(button, button.getLabel(), command.shortcut());
+            if (command.shortcut() != null && !command.shortcut().isEmpty()) {
+                ui.tip(button).getActor().setText(command.shortcut());
+            }
             onChange(button, () -> choose(id));
             place(button, index, BUTTON, setup.isEmpty() ? 0 : SECTION);
         }

@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import com.badlogic.gdx.Gdx;
@@ -34,6 +35,8 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.bot.AIType;
+import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -41,6 +44,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.game.BotStatus;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Tag;
@@ -504,6 +508,55 @@ class GpuNameplatesSmokeTest {
             assertTrue(wolf.getZIndex() > crab.getZIndex(), "The hovered unit's tag is drawn last");
             plates.update(hud, moving, none, heads, false, Entity.NONE);
             assertTrue(wolf.getZIndex() < crab.getZIndex(), "The order returns to the units'");
+            plates.dispose();
+        });
+    }
+
+    @Test
+    void theBotOrdersOverlayTagsTheUnitsAnAlliedBotSinglesOut() {
+        GpuHudTestStage.run(hud -> {
+            int opponent = 4;
+            List<UnitStatus> roster = new ArrayList<>(GpuHudFixtures.status().units());
+            UnitStatus master = roster.get(BATTLEMASTER - 1);
+            roster.set(BATTLEMASTER - 1, new UnitStatus(master.id(), master.side(), false, master.name(),
+                  master.chassis(), master.model(), master.tons(), master.weightClass(), master.formation(),
+                  master.pilot(), master.gunnery(), master.piloting(), master.armor(), master.structure(),
+                  master.heat(), master.heatRgb(), master.heatCapacity(), master.walk(), master.run(), master.jump(),
+                  master.moved(), master.mpUsed(), master.hexesMoved(), master.facing(), master.tmm(),
+                  master.canActNow(), master.pending(), master.done(), master.destroyed(), master.damageLevel(),
+                  master.destroyedLocations(), master.heatEffects(), master.position(), master.boardId(),
+                  master.icon(), master.statusWords(), master.weightClassIndex(), master.declaredAttacks(), opponent,
+                  master.statusTiles()));
+            GpuBattleStatus.Snapshot moving = status(GpuHudFixtures.status(), GamePhase.MOVEMENT, true, ATLAS,
+                  roster);
+            GpuBots.Behavior behavior = new GpuBots.Behavior(null, null, Map.of(), CardinalEdge.NONE,
+                  Map.of(TIMBER_WOLF, 1, KING_CRAB, 4), Set.of(ENEMY_LOCUST));
+            GpuBots.BotRow bot = new GpuBots.BotRow(12, "Allied bot", AIType.PRINCESS, 0xFF82E2CE, true, 0, false,
+                  behavior, BotStatus.NONE, List.of(), List.of(new GpuBots.EnemyPlayer(opponent, "Opponent", 0, true)),
+                  Set.of(), false);
+            GpuHudData orders = panels(GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY)
+                  .withBots(new GpuBots.Snapshot(List.of(bot), List.of(), Map.of()));
+            Map<Integer, Vector2> heads = grid(roster);
+            Plates plates = new Plates(hud);
+
+            plates.update(hud, moving, orders, heads, false, Entity.NONE);
+            Map<Integer, List<String>> expected = pips(roster);
+            expected.put(ATLAS, List.of("Atlas", ""));
+            expected.put(CONTACT, CONTACT_TAG);
+            expected.put(TIMBER_WOLF, List.of("Timber Wolf", "Highest priority"));
+            expected.put(KING_CRAB, List.of("King Crab", "Low priority"));
+            expected.put(BATTLEMASTER, List.of("BattleMaster", "Blood feud"));
+            expected.put(ENEMY_LOCUST, List.of("Locust", "Ignored"));
+            assertEquals(expected, plates.markers(roster), "The overlay tags the bot's priority, ignored and feud");
+
+            plates.preferences = GpuHudFixtures.with(GpuHudFixtures.preferences(), Map.of("overlays",
+                  new GpuBoardSource.UiPreferences.Overlays(true, true, true, true, true, false, true, false, false,
+                        false)));
+            plates.update(hud, moving, orders, heads, false, Entity.NONE);
+            expected = pips(roster);
+            expected.put(ATLAS, List.of("Atlas", ""));
+            expected.put(CONTACT, CONTACT_TAG);
+            assertEquals(expected, plates.markers(roster), "Without the overlay the tags go");
             plates.dispose();
         });
     }

@@ -539,7 +539,6 @@ final class GpuCommandDock implements GpuHud.Component {
         if (text != null) {
             button.getLabel().setEllipsis(true);
             button.getCell(button.getLabel()).minWidth(0);
-            ui.cutTip(button, button.getLabel(), null);
         }
         for (Label detail : button.details) {
             detail.setEllipsis(true);

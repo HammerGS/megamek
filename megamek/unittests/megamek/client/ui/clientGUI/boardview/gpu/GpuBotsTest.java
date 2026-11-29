@@ -100,8 +100,10 @@ class GpuBotsTest {
             Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
             GpuBots.BotRow closed = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3);
             assertEquals(0, closed.units());
-            assertTrue(closed.enemies().isEmpty() && closed.enemyPlayers().isEmpty(),
-                  "nothing is listed while the sheet is closed");
+            assertTrue(closed.enemies().isEmpty(), "no enemy unit is listed while the sheet is closed");
+            assertEquals(List.of("Opponent false", "Enemy bot false"), closed.enemyPlayers().stream()
+                  .map(player -> player.name() + " " + player.dishonored()).toList(),
+                  "an allied bot's enemy players stay listed for the overlay's blood feud tags");
             GpuBots.Behavior behavior = closed.behavior();
             assertEquals(Personality.BALANCED, behavior.personality(), "the settings match the Balanced preset");
             assertEquals(CombatPosture.AUTO, behavior.posture());

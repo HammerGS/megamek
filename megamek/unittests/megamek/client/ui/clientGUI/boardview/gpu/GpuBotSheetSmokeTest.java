@@ -557,19 +557,21 @@ class GpuBotSheetSmokeTest {
         return label.getText().toString();
     }
 
-    /** The text the actor's tooltip shows on hover, then hides it again. */
+    /** The text the actor's tooltip shows as the pointer enters it, or "" without one; then the pointer leaves. */
     private static String hover(Actor actor) {
+        com.badlogic.gdx.scenes.scene2d.InputEvent event = new com.badlogic.gdx.scenes.scene2d.InputEvent();
+        event.setType(com.badlogic.gdx.scenes.scene2d.InputEvent.Type.enter);
+        event.setStage(actor.getStage());
+        event.setPointer(-1);
+        actor.fire(event);
+        String shown = "";
         for (var listener : actor.getListeners()) {
             if (listener instanceof TextTooltip tip) {
-                com.badlogic.gdx.scenes.scene2d.InputEvent event = new com.badlogic.gdx.scenes.scene2d.InputEvent();
-                event.setListenerActor(actor);
-                tip.enter(event, 1, 1, -1, null);
-                String shown = tip.getActor().getText().toString();
+                shown = tip.getActor().getText().toString();
                 tip.hide();
-                return shown;
             }
         }
-        return null;
+        return shown;
     }
 
     private static boolean visible(Table root, String name) {

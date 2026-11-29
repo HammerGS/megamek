@@ -118,7 +118,9 @@ follows its lance: there it warns that Move to takes the unit out of the formati
 - **Princess:** Remove last and Clear waypoints.
 
 The **Bot orders** overlay (Overlays panel, Units group, on by default) draws allied bots' orders on the board:
-CASPAR's routes, Princess's waypoints and trails, and Princess's strategic hexes as flags in the bot's color. Enemy
+CASPAR's routes, Princess's waypoints and trails, and Princess's strategic hexes as flags in the bot's color. It also
+tags the units an allied bot singles out, on their nameplates after the status words: "Highest priority" (its target
+priority), "Ignored", and "Blood feud" on every unit of a player the bot holds a feud against. Enemy
 bots' orders are never drawn.
 
 ## Known issues from the tester screenshots
