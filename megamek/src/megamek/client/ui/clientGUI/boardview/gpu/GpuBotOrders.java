@@ -6,10 +6,12 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.BehaviorChange;
@@ -31,13 +33,16 @@ import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.equipment.GunEmplacement;
+import megamek.common.game.BotStatus;
 import megamek.common.game.Game;
 import megamek.common.orders.FormationOrder;
-import megamek.common.orders.FormationShape;
 import megamek.common.orders.OrderPriority;
+import megamek.common.orders.RouteStyle;
 import megamek.common.orders.UnitOrderAction;
 import megamek.common.orders.UnitOrderRequest;
 import megamek.common.orders.UnitOrders;
+import megamek.common.orders.WaypointOrder;
+import megamek.common.orders.WaypointOrder.RoutePlan;
 import megamek.common.units.BuildingEntity;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
@@ -58,6 +63,52 @@ final class GpuBotOrders {
 
         /** Orders for CASPAR units, applied by the server in this order. */
         void units(List<UnitOrderRequest> orders);
+    }
+
+    /**
+     * How a CASPAR unit finds its way to each waypoint: turn by turn as it sees best, or planned once for the leg in a
+     * style. The dock's Path choice; a route's first waypoint the player set carries it.
+     */
+    enum Path {
+        TURN_BY_TURN(RoutePlan.NONE, RouteStyle.FASTEST),
+        FASTEST(RoutePlan.PLAN_LEG, RouteStyle.FASTEST),
+        BALANCED(RoutePlan.PLAN_LEG, RouteStyle.BALANCED),
+        COVERED(RoutePlan.PLAN_LEG, RouteStyle.COVERED);
+
+        private final RoutePlan plan;
+        private final RouteStyle style;
+
+        Path(RoutePlan plan, RouteStyle style) {
+            this.plan = plan;
+            this.style = style;
+        }
+
+        /** The path of a waypoint the player set; a planned turning point carries none. */
+        static Path of(WaypointOrder order) {
+            if (order.getRoutePlan() != RoutePlan.PLAN_LEG) {
+                return TURN_BY_TURN;
+            }
+            return switch (order.getRouteStyle()) {
+                case FASTEST -> FASTEST;
+                case BALANCED -> BALANCED;
+                case COVERED -> COVERED;
+            };
+        }
+
+        /** The path of the first waypoint of {@code orders}' route the player set, or null without one. */
+        static Path of(UnitOrders orders) {
+            return orders.getWaypointOrders().stream().filter(order -> !order.isPlannedTurn()).findFirst()
+                  .map(Path::of).orElse(null);
+        }
+
+        /** The route's orders with this path to each waypoint; turning points stay turning points. */
+        List<WaypointOrder> applied(List<WaypointOrder> orders) {
+            return MoveOrderCommands.withRoutePlan(orders, plan == RoutePlan.PLAN_LEG, style);
+        }
+
+        WaypointOrder applied(WaypointOrder order) {
+            return applied(List.of(order)).get(0);
+        }
     }
 
     private final GpuBoardSource source;
@@ -336,9 +387,85 @@ final class GpuBotOrders {
               .map(unitId -> UnitOrderRequest.edge(unitId, UnitOrderAction.EXIT_BY_EDGE, edge)).toList()));
     }
 
-    /** Puts a CASPAR lance in {@code shape}, its first unit leading, or takes it out of formation with null. */
-    void formation(int botId, List<Integer> unitIds, FormationShape shape) {
-        source.command(() -> sender.units(formationOrders(source.currentView().game, unitIds, shape)));
+    /** Puts a CASPAR lance in the formation {@code travel} sets, or takes it out of formation without a shape. */
+    void travel(int botId, List<Integer> unitIds, GpuBots.Travel travel) {
+        source.command(() -> send(travelOrders(source.currentView().game, unitIds, travel)));
+    }
+
+    /** The path CASPAR units take to each waypoint of their route, and of the next one they get. */
+    void path(int botId, List<Integer> unitIds, Path path) {
+        source.command(() -> {
+            bots.choosePath(unitIds, path);
+            send(pathOrders(source.currentView().game, unitIds, path));
+        });
+    }
+
+    private void send(List<UnitOrderRequest> orders) {
+        if (!orders.isEmpty()) {
+            sender.units(orders);
+        }
+    }
+
+    /**
+     * Changes the waypoint at {@code hex}, the {@code index}th of the route {@code guideId} leads, for every unit
+     * following that route ({@code unitIds}); the route is read again first, and nothing goes when the waypoint is gone.
+     */
+    void editWaypoint(List<Integer> unitIds, int guideId, int index, Coords hex, UnaryOperator<WaypointOrder> edit) {
+        source.command(() -> onRoute(guideId, index, hex, (orders, at) -> {
+            WaypointOrder edited = edit.apply(orders.getWaypointOrder(at));
+            return edited.equals(orders.getWaypointOrder(at)) ? List.of()
+                  : waypointEdit(unitIds, orders, at, edited);
+        }));
+    }
+
+    /** Moves that waypoint to {@code to}. A Princess unit gets its waypoints again with it moved. */
+    void moveWaypoint(int botId, List<Integer> unitIds, int guideId, int index, Coords hex, Coords to) {
+        source.command(() -> {
+            if (caspar(botId)) {
+                onRoute(guideId, index, hex, (orders, at) -> waypointMove(unitIds, orders, at, to));
+            } else {
+                princessWaypoints(botId, unitIds, index, hex, waypoints -> waypoints.set(index, to));
+            }
+        });
+    }
+
+    /** Takes that waypoint off the route, or off a Princess unit's waypoints. */
+    void removeWaypoint(int botId, List<Integer> unitIds, int guideId, int index, Coords hex) {
+        source.command(() -> {
+            if (caspar(botId)) {
+                onRoute(guideId, index, hex, (orders, at) -> waypointRemove(unitIds, orders, at));
+            } else {
+                princessWaypoints(botId, unitIds, index, hex, waypoints -> waypoints.remove(index));
+            }
+        });
+    }
+
+    /** EDT: sends what {@code edit} makes of the guide's route at the waypoint, when it is still at {@code hex}. */
+    private void onRoute(int guideId, int index, Coords hex,
+          BiFunction<UnitOrders, Integer, List<UnitOrderRequest>> edit) {
+        Entity guide = source.currentView().game.getEntity(guideId);
+        if (guide == null) {
+            return;
+        }
+        UnitOrders orders = guide.getUnitOrders();
+        int at = waypointAt(orders.getRoute(), index, hex);
+        if (at >= 0) {
+            send(edit.apply(orders, at));
+        }
+    }
+
+    /** EDT: each Princess unit's waypoints, changed by {@code edit} while the waypoint is still at {@code hex}. */
+    private void princessWaypoints(int botId, List<Integer> unitIds, int index, Coords hex,
+          Consumer<List<Coords>> edit) {
+        BotStatus status = source.currentView().game.getBotStatus(botId);
+        for (int unitId : unitIds) {
+            List<Coords> waypoints = new ArrayList<>(status.waypointsOf(unitId));
+            if (index < waypoints.size() && waypoints.get(index).equals(hex)) {
+                edit.accept(waypoints);
+                sender.order(botId, waypoints.isEmpty() ? new BotOrder.ClearWaypoints(unitId)
+                      : new BotOrder.SetWaypoints(unitId, waypoints));
+            }
+        }
     }
 
     void routePriority(int botId, List<Integer> unitIds, OrderPriority priority) {
@@ -374,7 +501,7 @@ final class GpuBotOrders {
             return;
         }
         if (caspar(botId)) {
-            sender.units(routeOrders(source.currentView().game, unitIds, hexes, add));
+            sender.units(routeOrders(source.currentView().game, unitIds, hexes, add, bots::path));
         } else {
             for (int unitId : unitIds) {
                 sender.order(botId, add ? new BotOrder.AddWaypoints(unitId, hexes)
@@ -384,41 +511,155 @@ final class GpuBotOrders {
     }
 
     /**
-     * A new route, or hexes added to it, for each unit. A unit that follows a leader outside {@code unitIds} leaves
-     * that formation first, so it goes where it was sent rather than back to its leader; a lance keeps its own.
+     * A new route, or hexes added to it, for each unit, each new waypoint passed through on the unit's path
+     * ({@code paths}). A unit that follows a leader outside {@code unitIds} leaves that formation first, so it goes
+     * where it was sent rather than back to its leader; a lance keeps its own. Added hexes take over leaving the board
+     * from the route's old end.
      */
-    static List<UnitOrderRequest> routeOrders(Game game, List<Integer> unitIds, List<Coords> hexes, boolean add) {
+    static List<UnitOrderRequest> routeOrders(Game game, List<Integer> unitIds, List<Coords> hexes, boolean add,
+          Function<Entity, Path> paths) {
         List<UnitOrderRequest> orders = new ArrayList<>();
         for (int unitId : unitIds) {
             Entity unit = game.getEntity(unitId);
-            boolean followsOther = unit != null && unit.getUnitOrders().getFormation()
+            UnitOrders current = unit == null ? UnitOrders.NONE : unit.getUnitOrders();
+            boolean followsOther = current.getFormation()
                   .map(formation -> !unitIds.contains(formation.getLeaderId())).orElse(false);
             if (followsOther && !add) {
                 orders.add(UnitOrderRequest.of(unitId, UnitOrderAction.FORMATION_OFF));
             }
-            orders.add(add ? new UnitOrderRequest(unitId, UnitOrderAction.ADD, hexes, List.of(),
-                  OffBoardDirection.NONE, UnitOrders.FACING_AUTO, UnitOrders.FACING_AUTO, null, null, null)
-                  : UnitOrderRequest.route(unitId, hexes, List.of(), null));
+            Path path = unit == null ? Path.TURN_BY_TURN : paths.apply(unit);
+            List<WaypointOrder> added = new ArrayList<>();
+            hexes.forEach(hex -> added.add(path.applied(WaypointOrder.PASS_THROUGH)));
+            List<WaypointOrder> kept = current.getWaypointOrders();
+            if (!add) {
+                orders.add(UnitOrderRequest.route(unitId, hexes, added, null));
+            } else if (!kept.isEmpty() && kept.get(kept.size() - 1).isExitBoard()) {
+                kept.set(kept.size() - 1, kept.get(kept.size() - 1).withExitBoard(false));
+                added.set(added.size() - 1, added.get(added.size() - 1).withExitBoard(true));
+                List<Coords> route = new ArrayList<>(current.getRoute());
+                route.addAll(hexes);
+                kept.addAll(added);
+                orders.add(edit(unitId, route, kept));
+            } else {
+                orders.add(new UnitOrderRequest(unitId, UnitOrderAction.ADD, hexes, added, OffBoardDirection.NONE,
+                      UnitOrders.FACING_AUTO, UnitOrders.FACING_AUTO, null, null, null));
+            }
         }
         return orders;
     }
 
-    /** A lance's formation as the lobby's Bot formation menu sets it (MoveOrderCommands), or Formation off. */
-    static List<UnitOrderRequest> formationOrders(Game game, List<Integer> unitIds, FormationShape shape) {
-        if (shape == null) {
+    /**
+     * A lance's formation as the dock's travel row sets it, every unit keeping together: the leader in slot 0, the
+     * rest after it in lance order. Without a shape, the lance leaves formation; one unit makes none.
+     */
+    static List<UnitOrderRequest> travelOrders(Game game, List<Integer> unitIds, GpuBots.Travel travel) {
+        if (travel.shape() == null) {
             return each(unitIds, UnitOrderAction.FORMATION_OFF);
         }
-        List<Entity> units = unitIds.stream().map(game::getEntity).filter(Objects::nonNull).toList();
+        List<Integer> units = unitIds.stream().filter(unitId -> game.getEntity(unitId) != null).toList();
         if (units.size() < 2) {
             return List.of();
         }
-        List<FormationOrder> formations = MoveOrderCommands.lobbyFormation(units, shape);
+        int leader = units.contains(travel.leader()) ? travel.leader() : units.get(0);
+        int spacing = Math.max(FormationOrder.MINIMUM_SPACING,
+              Math.min(FormationOrder.MAXIMUM_SPACING, travel.spacing()));
         List<UnitOrderRequest> orders = new ArrayList<>();
-        for (int i = 0; i < units.size(); i++) {
-            orders.add(UnitOrderRequest.formation(units.get(i).getId(), formations.get(i)));
+        orders.add(UnitOrderRequest.formation(leader, new FormationOrder(travel.shape(), leader, spacing, 0,
+              travel.pace(), travel.underFire(), true)));
+        int slot = 1;
+        for (int unitId : units) {
+            if (unitId != leader) {
+                orders.add(UnitOrderRequest.formation(unitId, new FormationOrder(travel.shape(), leader, spacing,
+                      slot++, travel.pace(), travel.underFire(), true)));
+            }
         }
         return orders;
     }
+
+    /** Each unit's route with {@code path} to every waypoint; units without a route take it with their next. */
+    static List<UnitOrderRequest> pathOrders(Game game, List<Integer> unitIds, Path path) {
+        List<UnitOrderRequest> orders = new ArrayList<>();
+        for (int unitId : unitIds) {
+            Entity unit = game.getEntity(unitId);
+            if (unit != null && unit.getUnitOrders().hasRoute()) {
+                UnitOrders current = unit.getUnitOrders();
+                orders.add(edit(unitId, current.getRoute(), path.applied(current.getWaypointOrders())));
+            }
+        }
+        return orders;
+    }
+
+    /** The route {@code orders} with the waypoint at {@code index} changed to {@code edited}, for each unit. */
+    static List<UnitOrderRequest> waypointEdit(List<Integer> unitIds, UnitOrders orders, int index,
+          WaypointOrder edited) {
+        List<WaypointOrder> waypoints = orders.getWaypointOrders();
+        waypoints.set(index, edited);
+        return edits(unitIds, orders.getRoute(), waypoints);
+    }
+
+    /**
+     * The route with the waypoint at {@code index} moved to {@code to}, for each unit. The turning points the bot
+     * planned on the way to it and on from it go, so it plans those legs again.
+     */
+    static List<UnitOrderRequest> waypointMove(List<Integer> unitIds, UnitOrders orders, int index, Coords to) {
+        List<Coords> route = new ArrayList<>(orders.getRoute());
+        List<WaypointOrder> waypoints = orders.getWaypointOrders();
+        route.set(index, to);
+        dropTurnsAround(route, waypoints, index);
+        return edits(unitIds, route, waypoints);
+    }
+
+    /**
+     * The route without the waypoint at {@code index}, nor the turning points planned to it and on from it, for each
+     * unit. Leaving the board passes to the new last waypoint.
+     */
+    static List<UnitOrderRequest> waypointRemove(List<Integer> unitIds, UnitOrders orders, int index) {
+        List<Coords> route = new ArrayList<>(orders.getRoute());
+        List<WaypointOrder> waypoints = orders.getWaypointOrders();
+        boolean exits = index == route.size() - 1 && waypoints.get(index).isExitBoard();
+        int at = dropTurnsAround(route, waypoints, index);
+        route.remove(at);
+        waypoints.remove(at);
+        if (exits && !waypoints.isEmpty()) {
+            waypoints.set(waypoints.size() - 1, waypoints.get(waypoints.size() - 1).withExitBoard(true));
+        }
+        return edits(unitIds, route, waypoints);
+    }
+
+    /**
+     * The index of the waypoint the player opened at {@code index} on {@code hex}: there while it still is, else that
+     * hex's first place on the route, or -1 once it is gone.
+     */
+    static int waypointAt(List<Coords> route, int index, Coords hex) {
+        return index >= 0 && index < route.size() && route.get(index).equals(hex) ? index : route.indexOf(hex);
+    }
+
+    /** Takes the planned turning points just before and after {@code index} off; the waypoint's index after. */
+    private static int dropTurnsAround(List<Coords> route, List<WaypointOrder> waypoints, int index) {
+        int after = index + 1;
+        while (after < waypoints.size() && waypoints.get(after).isPlannedTurn()) {
+            route.remove(after);
+            waypoints.remove(after);
+        }
+        int at = index;
+        while (at > 0 && waypoints.get(at - 1).isPlannedTurn()) {
+            route.remove(at - 1);
+            waypoints.remove(at - 1);
+            at--;
+        }
+        return at;
+    }
+
+    private static List<UnitOrderRequest> edits(List<Integer> unitIds, List<Coords> route,
+          List<WaypointOrder> waypoints) {
+        return unitIds.stream().map(unitId -> edit(unitId, route, waypoints)).toList();
+    }
+
+    private static UnitOrderRequest edit(int unitId, List<Coords> route, List<WaypointOrder> waypoints) {
+        return new UnitOrderRequest(unitId, UnitOrderAction.EDIT_ROUTE, route, waypoints, OffBoardDirection.NONE,
+              UnitOrders.FACING_AUTO, UnitOrders.FACING_AUTO, null, null, null);
+    }
+
 
     /** The orders that put the unit back in the formation of {@code leaderId}, as MegaMek's Join formation does. */
     static List<UnitOrderRequest> rejoinOrders(Game game, int unitId, int leaderId) {

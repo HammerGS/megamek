@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.Input;
@@ -81,6 +82,7 @@ class GpuContextMenuSmokeTest {
         final GpuFireOrders fire = mock(GpuFireOrders.class);
         final GpuMovePlan moves = mock(GpuMovePlan.class);
         final GpuLosResult los = mock(GpuLosResult.class);
+        final GpuBotOrders botOrders = mock(GpuBotOrders.class);
         final GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
         final List<Integer> selected = new ArrayList<>();
         final GpuContextMenu menu;
@@ -89,10 +91,15 @@ class GpuContextMenuSmokeTest {
         GpuBoardSource.Frame frame;
 
         Menu(GpuHudTestStage hud) {
+            this(hud, hex -> null);
+        }
+
+        Menu(GpuHudTestStage hud, Function<Coords, GpuBots.Waypoint> waypoints) {
             when(source.fire()).thenReturn(fire);
             when(source.moves()).thenReturn(moves);
             when(source.los()).thenReturn(los);
-            menu = new GpuContextMenu(hud.kit, source, state, selected::add);
+            when(source.botOrders()).thenReturn(botOrders);
+            menu = new GpuContextMenu(hud.kit, source, state, selected::add, waypoints);
             root = (Table) menu.actor();
             root.setBounds(0, 0, hud.width(), hud.height());
             hud.window.addActor(root);
@@ -297,6 +304,32 @@ class GpuContextMenuSmokeTest {
             menu.menu.open(HEX, Entity.NONE, 700, 600);
             menu.update(hud, frame(firing(), fire(true)));
             assertFalse(menu.popover.isVisible(), "Changing phase closes the old turn's context menu");
+        });
+    }
+
+    @Test
+    void aHexWithABotWaypointOffersToRemoveIt() {
+        GpuHudTestStage.run(hud -> {
+            GpuBots.Waypoint flag = new GpuBots.Waypoint(5, List.of(21, 22), 21, "Recon", 2, "3", HEX, 0, null,
+                  false);
+            Menu menu = new Menu(hud, hex -> HEX.equals(hex) ? flag : null)
+                  .update(hud, frame(MOVEMENT, GpuMovePlan.Snapshot.EMPTY));
+            menu.menu.open(HEX, Entity.NONE, 700, 600);
+            menu.capture(hud, HEX, Entity.NONE, List.of(unitCommand(MapMenu.UnitActionType.CENTER_HEX, Entity.NONE,
+                  "Center camera here", true, HEX)));
+            List<String> lines = lines(menu.popover);
+            assertEquals(List.of("Center camera here", "---",
+                        Messages.getString("BotCommandPanel.Waypoint.remove")),
+                  lines.subList(lines.size() - 3, lines.size()));
+            click(hud, menu.item(Messages.getString("BotCommandPanel.Waypoint.remove")));
+            verify(menu.botOrders).removeWaypoint(5, List.of(21, 22), 21, 2, HEX);
+            assertFalse(menu.popover.isVisible());
+
+            Coords other = new Coords(3, 3);
+            menu.menu.open(other, Entity.NONE, 700, 600);
+            menu.capture(hud, other, Entity.NONE, List.of(unitCommand(MapMenu.UnitActionType.CENTER_HEX,
+                  Entity.NONE, "Center camera here", true, other)));
+            assertNull(find(menu.popover, Messages.getString("BotCommandPanel.Waypoint.remove")));
         });
     }
 

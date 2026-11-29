@@ -120,6 +120,8 @@ public class MapMenu extends JPopupMenu {
 
     /** Identifies common unit actions without requiring renderers to parse translated labels. */
     public static final String UNIT_ACTION_PROPERTY = "megamek.mapMenu.unitAction";
+    /** Marks a menu the native board's menus leave out, because they offer it natively. */
+    public static final String SWING_ONLY_PROPERTY = "megamek.mapMenu.swingOnly";
 
     public enum UnitActionType {
         SELECT, VIEW, READOUT, TARGET, INSPECT_SENSOR, CENTER_UNIT, CENTER_HEX, LINE_OF_SIGHT,
@@ -604,7 +606,7 @@ public class MapMenu extends JPopupMenu {
 
     /**
      * Adds a menu for each bot route on the player's side with a waypoint on this hex, to change the waypoint's facing
-     * and hold, remove it, or open the route in the Move Order editor.
+     * and hold, remove it, or open the route in the Move Order editor. The native board edits waypoints itself.
      */
     private void addWaypointMenus() {
         boolean isFirst = true;
@@ -614,6 +616,7 @@ public class MapMenu extends JPopupMenu {
             if (isFirst && (getComponentCount() > 0)) {
                 addSeparator();
             }
+            waypointMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
             add(waypointMenu);
             isFirst = false;
         }

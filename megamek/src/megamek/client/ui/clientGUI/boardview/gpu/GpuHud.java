@@ -174,6 +174,8 @@ final class GpuHud implements GpuBoardHud {
     private final GpuDeployHeight deployHeight;
     private final GpuHudKit kit;
     private final GpuContextMenu contextMenu;
+    /** The popover of an allied bot's waypoint, which a click on its flag opens. */
+    private final GpuWaypointPopover waypoint;
     private final GpuLosPanel losPanel;
     /** The board labels draw the leaders to the target cards as the cards placed themselves this frame. */
     private final GpuBoardLabels boardLabels;
@@ -294,7 +296,8 @@ final class GpuHud implements GpuBoardHud {
         Group toastLayer = layer();
         Group modalLayer = layer();
         // First: the components with unit menus and select lists open this one.
-        contextMenu = new GpuContextMenu(kit, source, state, this::select);
+        contextMenu = new GpuContextMenu(kit, source, state, this::select, this::waypointFlag);
+        waypoint = new GpuWaypointPopover(kit, source);
         GpuNameplates nameplates = new GpuNameplates(kit, source, state);
         deployHeight = new GpuDeployHeight(source);
         GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight);
@@ -347,7 +350,7 @@ final class GpuHud implements GpuBoardHud {
               initiativeCard, conditionsCard, forces, unitCard, otherUnitCard, recordSheet, utilities,
               hint,
               minimap, overlays,
-              contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, hexTip, aim,
+              contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, waypoint, hexTip, aim,
               toasts, modal, arrivalCues, incomingCues, damageNumbers));
 
         // The Tactical View's north mark first: the prototype draws it on the board, under the labels (G4). Then the
@@ -365,6 +368,7 @@ final class GpuHud implements GpuBoardHud {
               slot(popover, unitCard.overlay()),
               slot(popover, otherUnitCard.overlay()),
               slot(popover, recordSheet.overlay()),
+              slot(popover, waypoint.actor()),
               slot(popover, contextMenu.actor()), slot(popover, dock.confirmation().actor())));
         // Text over the board: it counts as a panel for the labels' placement, but presses pass through it.
         phaseSlot = slot(panels, phaseHeader.actor()).top().fillX();
@@ -977,10 +981,11 @@ final class GpuHud implements GpuBoardHud {
         // Help, Menu or Players dialog and the tuning panel's choice list: the dialog's step closes it with them.
         boolean inDialog = focus != null && state.dialog != GpuHudState.Dialog.NONE && focus.isDescendantOf(dialogs);
         if (focus != null && !inDialog && !focus.isDescendantOf(contextMenu.actor())
+              && !focus.isDescendantOf(waypoint.actor())
               && !focus.isDescendantOf(dock.drawer().actor())
               && !focus.isDescendantOf(recordSheet.overlay())) {
             stage.setKeyboardFocus(null);
-        } else if (contextMenu.back() || dock.drawer().close()) {
+        } else if (contextMenu.back() || waypoint.back() || dock.drawer().close()) {
             return true;
         } else if (picking(inputs)) {
             // A pick runs beside an open sheet (the bot sheet's strategic hexes): Esc cancels it before the sheet.
@@ -1184,6 +1189,7 @@ final class GpuHud implements GpuBoardHud {
         if (inputs != null && inputs.dialog() == null) {
             stage.setKeyboardFocus(null);
             contextMenu.cancel();
+            waypoint.cancel();
         }
     }
 
@@ -1193,7 +1199,8 @@ final class GpuHud implements GpuBoardHud {
      * ({@code pointedZ}; NaN on a unit, or in the Tactical View). A right click opens the context menu and never
      * changes orders; Alt opens the native LOS ruler at the pointed height, and a plain left
      * click ends a measurement waiting for its second point with that measurement's modifier;
-     * while a bot order picks hexes, a left click picks one, as the Legacy 2D board's click does. Any other left
+     * while a bot order picks hexes, a left click picks one, as the Legacy 2D board's click does. A left click that takes
+     * no unit, on an allied bot's waypoint flag the Bot orders overlay shows, opens its popover. Any other left
      * click takes the unit {@link #clickedUnit} gives.
      */
     void boardClick(Coords coords, int unitId, int button, int modifiers, int x, int y, float pointedZ) {
@@ -1219,8 +1226,40 @@ final class GpuHud implements GpuBoardHud {
         } else if (button == Input.Buttons.LEFT && picking(inputs)) {
             source.click(coords, false, clickModifiers);
         } else if (button == Input.Buttons.LEFT) {
-            leftClick(coords, GpuHudState.unit(inputs.frame().status(), clickedUnit(coords, unitId)), modifiers,
-                  pointedZ, doubleClick);
+            int clicked = clickedUnit(coords, unitId);
+            GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;
+            if (flag != null) {
+                Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+                GpuBots.BotRow bot = inputs.frame().panels().bots().bots().stream()
+                      .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
+                waypoint.open(flag, bot.phaseLines(), point.x, point.y);
+            } else {
+                leftClick(coords, GpuHudState.unit(inputs.frame().status(), clicked), modifiers, pointedZ,
+                      doubleClick);
+            }
+        }
+    }
+
+    /**
+     * The allied bot's waypoint whose flag a left click on {@code coords} edits, or a left drag from it moves: while the
+     * Bot orders overlay shows the flags, outside the local movement plan, whose clicks plot the move. Null for none.
+     */
+    GpuBots.Waypoint waypointFlag(Coords coords) {
+        if (inputs == null || inputs.dialog() != null || coords == null || inputs.frame().scene() == null) {
+            return null;
+        }
+        GpuBots.Snapshot bots = inputs.frame().panels().bots();
+        if (bots == null || !inputs.preferences().overlays().botOrders() || planning(inputs) || picking(inputs)) {
+            return null;
+        }
+        return bots.waypointAt(coords, inputs.frame().scene().boardId());
+    }
+
+    /** The end of a drag from {@code flag}'s waypoint: the units go by {@code to} instead. */
+    void moveWaypoint(GpuBots.Waypoint flag, Coords to) {
+        if (to != null && !to.equals(flag.hex())) {
+            waypoint.cancel();
+            source.botOrders().moveWaypoint(flag.botId(), flag.units(), flag.guideId(), flag.index(), flag.hex(), to);
         }
     }
 

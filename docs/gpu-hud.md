@@ -426,6 +426,10 @@ click on the board, in any phase and on a unit too, picks that hex for the order
 The pick shows in a chip on the dock, in the hint line's place: its instructions, the picked hexes, and Done and
 Cancel buttons, whose tooltips name their keys. Done waits for the first hex.
 
+With the Bot orders overlay on and no pick or plan running, a left press on an allied bot's waypoint flag grabs it
+(`GpuHud.waypointFlag`): a drag past the threshold moves it to the hex it is released on (`GpuHud.moveWaypoint`),
+with the Hand cursor and hover ring as its preview; a release without a drag opens the waypoint popover.
+
 `GpuHud.select` is the one selection rule for clicks, rows, cards and menus. An own unit that can act now in the
 local MOVEMENT, FIRING, TARGETING, OFFBOARD or PHYSICAL turn is selected through that phase's command. Outside the
 local turn an own unit becomes the focus. In the local DEPLOYMENT turn an own unit that cannot deploy now (it waits for
@@ -968,6 +972,7 @@ inspector is created only when requested with the Legacy 2D board and renders th
 | Turn details overlay | the dock's Steps tooltip |
 | Prompts and choice lists | the modal dialog (1.6) |
 | Bot orders' hex picker dialog | the pick's chip on the dock with Done and Cancel; the board's clicks, the Done key and Esc (2.1, 2.3, 4) |
+| Bot route editor (`BotMoveOrderDialog`) and the map menu's waypoint submenus | the dock's travel row; the waypoint popover (`GpuWaypointPopover`) a flag's click opens; a flag's drag; the hex menu's Remove waypoint. `MapMenu.SWING_ONLY_PROPERTY` leaves the submenus out of the captured menus |
 | Off-board target arrows (`OffBoardTargetOverlay`) | the dock's off-board targets in the local TARGETING turn (3); several units beyond one edge are the modal's choice |
 
 - `ClientGUI` keeps the minimap, player list, rounds in the air, force display, bot commands and Unit Display windows

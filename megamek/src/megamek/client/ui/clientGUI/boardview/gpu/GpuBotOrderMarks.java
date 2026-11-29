@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
@@ -68,13 +69,8 @@ final class GpuBotOrderMarks {
               .sorted(Comparator.comparingInt(Player::getId)).toList();
         for (Player bot : bots) {
             BotStatus report = status.apply(bot.getId());
-            Map<List<Coords>, List<Entity>> routes = new LinkedHashMap<>();
-            for (Entity unit : sorted) {
-                List<Coords> route = report.waypointsOf(unit.getId());
-                if (!route.isEmpty() && unit.getOwnerId() == bot.getId() && unit.getBoardId() == board.getBoardId()) {
-                    routes.computeIfAbsent(route, key -> new ArrayList<>()).add(unit);
-                }
-            }
+            Map<List<Coords>, List<Entity>> routes = princessRoutes(sorted, report, bot.getId(),
+                  unit -> unit.getBoardId() == board.getBoardId());
             for (Map.Entry<List<Coords>, List<Entity>> route : routes.entrySet()) {
                 route(route.getKey(), route.getValue(), BotRouteSpriteHandler.routeColor(colorIndex++), board, dots,
                       flags);
@@ -88,11 +84,37 @@ final class GpuBotOrderMarks {
         return dots.isEmpty() && flags.isEmpty() ? Marks.EMPTY : new Marks(dots, flags);
     }
 
+    /**
+     * The Princess bot's units sent along the same waypoints, by those waypoints, in unit order.
+     *
+     * @param sorted every unit in the game, in id order
+     * @param report the bot's last report
+     * @param botId  the bot
+     * @param taken  which of the bot's units count
+     */
+    static Map<List<Coords>, List<Entity>> princessRoutes(List<Entity> sorted, BotStatus report, int botId,
+          Predicate<Entity> taken) {
+        Map<List<Coords>, List<Entity>> routes = new LinkedHashMap<>();
+        for (Entity unit : sorted) {
+            List<Coords> route = report.waypointsOf(unit.getId());
+            if (!route.isEmpty() && unit.getOwnerId() == botId && taken.test(unit)) {
+                routes.computeIfAbsent(route, key -> new ArrayList<>()).add(unit);
+            }
+        }
+        return routes;
+    }
+
+    /** Who follows a Princess route: the unit's name, else the first unit's model and how many others follow it. */
+    static String label(List<Entity> units) {
+        Entity guide = units.get(0);
+        return units.size() == 1 ? guide.getShortName() : model(guide) + " +" + (units.size() - 1);
+    }
+
     /** One shared route: a flag on each waypoint, and dots from the lead unit through the waypoints. */
     private static void route(List<Coords> route, List<Entity> units, Color color, Board board,
           List<TacticalMark.RouteDot> dots, List<TacticalMark.Flag> flags) {
         Entity guide = units.get(0);
-        String label = units.size() == 1 ? guide.getShortName() : model(guide) + " +" + (units.size() - 1);
+        String label = label(units);
         List<Coords> points = new ArrayList<>();
         if (guide.getPosition() != null && guide.isDeployed()) {
             points.add(guide.getPosition());

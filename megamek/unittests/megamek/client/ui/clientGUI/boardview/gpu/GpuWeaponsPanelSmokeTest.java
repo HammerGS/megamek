@@ -99,7 +99,7 @@ class GpuWeaponsPanelSmokeTest {
 
         Column(GpuHudTestStage hud, GpuBoardSource source) {
             this.source = source;
-            menu = new GpuContextMenu(hud.kit, source, state, id -> { });
+            menu = new GpuContextMenu(hud.kit, source, state, id -> { }, hex -> null);
             weapons = new GpuWeaponsPanel(hud.kit, source, state, menu);
             solution = new GpuSolutionCard(hud.kit, source, state);
             weaponsSlot = slot(hud, weapons.actor());

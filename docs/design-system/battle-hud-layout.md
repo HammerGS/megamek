@@ -115,7 +115,23 @@ follows its lance: there it warns that Move to takes the unit out of the formati
 - **CASPAR:** Hold (Resume once every unit holds), Retreat, and Rejoin lance for a single unit that left its lance.
   More holds Resume, Clear orders, Remove last waypoint, the four exit edges, the formations (whole lance only) and
   the priority.
+- **Travel row (CASPAR lance):** the formation and its leader, then, while it has a shape, the spacing (1 to 6 hexes),
+  the pace (Walk or Run) and what the lance does under fire. The lance always keeps together. The route's path
+  (direct, or planned around danger) follows.
 - **Princess:** Remove last and Clear waypoints.
+
+With the Bot orders overlay on, each waypoint flag on the board can be clicked and dragged:
+
+- **Click** opens the waypoint popover at the flag: its header names the waypoint and hex. A CASPAR waypoint offers
+  Pass or Hold; Hold waits until a number of turns pass, a phase line is reached (an existing one, or the next new
+  name), or the lance forms up, and has a facing. The last waypoint offers Stay (with a facing) or Exit the board.
+  Its foot says "Drag to move" beside Remove. A Princess waypoint has only Remove.
+- **Drag** moves the waypoint to the hex it is dropped on.
+- **Right-click** on the hex adds *Remove waypoint* to the hex menu. MegaMek's Swing waypoint submenus and route editor
+  are left out of the native menus.
+
+The Orders band reads the route as the player set it: "Route to 1206 · 3 waypoints · Wedge · Walk", leaving out the
+turns a planned path adds, and "Route off the board at …" when the last waypoint exits.
 
 The **Bot orders** overlay (Overlays panel, Units group, on by default) draws allied bots' orders on the board:
 CASPAR's routes, Princess's waypoints and trails, and Princess's strategic hexes as flags in the bot's color. It also
