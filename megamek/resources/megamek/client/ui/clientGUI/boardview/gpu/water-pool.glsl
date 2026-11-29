@@ -40,6 +40,10 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
           * (1.0 - smoothstep(.12, .65, depth)) * mix(.45, 1.0, mixture.x);
     vec2 current = waterSurfaceCurrent(field) * effects;
     float agitation = (falling ? v_color.a : v_color.r) * effects;
+    // What units stir (GpuWaterWake), one read: their churn is the water's own agitation, their foam its own
+    // whitecaps below, so a unit's foam frays, laces and fades as all foam does.
+    vec4 wake = texture(u_waterWake, rest * u_waterWakeMap.xy + u_waterWakeMap.zw) * effects;
+    agitation = max(agitation, smoothstep(0.1, 0.6, wake.g));
 
     // Broad noise, slow enough never to shear an advected pattern: G staggers the flow's restarts, B gathers
     // rapids foam into clusters a hex or two across, R varies the deep water's tone and the surf along a bank.
@@ -101,6 +105,10 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec3 minimum = mix(vec3(0.0, .08, .2) * openWater, vec3(0.0, 0.0, level), flowing);
     vec3 lit = max(energy, minimum * (smoothstep(0.0, .01, shore) * waterWindShare(field))) * effects;
     lit.yz *= mix(.75, 1.25, gust);
+    // In a unit's lee the wind's chop and ripples die down (the wake map's blue, the same read).
+    float leeCalm = 1.0 - 0.85 * wake.b;
+    lit.yz *= leeCalm;
+    energy.yz *= leeCalm;
     vec4 swell = vec4(0.0), chop = vec4(0.0), ripple = vec4(0.0);
     // The fine slope shapes reflections and glitter; the broad one, swell and some chop, shapes how the waves
     // are lit, so the big crests read from a tactical height instead of drowning in ripples.
@@ -187,7 +195,6 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float wash = cos(swellMarch) * swellWash * fetch + cos(march) * surfEnergy;
     slope += seaward * (wash * 0.2 * nearBank * effects * (1.0 - wetShore * .9));
 
-    float wading = waterUnitWakes(v_cloudPosition.xy, noise, effects, slope);
     WaterImpact landing = waterFallImpacts(position, shore, noise, phase, vec2(weightA, weightB), effects, slope);
     float boil = landing.boil, bubbles = landing.bubbles, impact = landing.foam;
     vec3 normal = normalize(surfaceNormal + vec3(-slope, 0.0));
@@ -217,6 +224,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Dense where the crest folds, fraying into lace as the foam thins. Seen from afar the lace averages out, so the
     // threshold widens and thin foam fades instead of hardening into solid patches.
     float lace = texture(u_surfaceNoise, vec3(crossing * position * 2.3 + 0.53, WATER_DETAIL)).b;
+    // A unit's foam is lace that never closes (capped below the solid core); its waterline is drawn nearly solid.
+    whitecaps = max(whitecaps, max(min(max(wake.r - 0.08, 0.0) * 1.4, 0.95), smoothstep(0.15, 0.5, wake.a) * 1.3));
     float laceEdge = mix(.8, .12, u_rainDetail);
     float whitecap = smoothstep(1.0 - .65 * whitecaps, 1.0 - .65 * whitecaps + laceEdge, mix(grainy, lace, .6))
           * smoothstep(0.0, .35, whitecaps) * mix(.55, 1.0, u_rainDetail);
@@ -225,9 +234,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float threshold = 0.70 - 0.16 * agitation + 0.16 * (0.5 - broad.b);
     float rapids = smoothstep(threshold, threshold + 0.18, rapidDetail.b * 0.8 + small.b * 0.2 + 0.5)
           * smoothstep(0.05, 0.3, agitation);
-    // The foam round a unit breaks up like any other: dense where the water piles up, in drifts further out.
-    float stirred = smoothstep(1.0 - 1.25 * wading, 1.15 - 1.25 * wading, grainy);
-    float foam = clamp(max(max(max(contact * .6, surf * .9) * surfEnergy, max(whitecap, stirred)),
+    float foam = clamp(max(max(max(contact * .6, surf * .9) * surfEnergy, whitecap),
           max(rapids, impact)) * churn, 0.0, 1.0);
     // A thin wash over sand is mostly clear, with only a trace of foam. Use the actual water column so the
     // effect fades around emerging bars and rocks instead of painting the old hex-shaped shoreline white.

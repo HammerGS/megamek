@@ -116,6 +116,8 @@ final class GpuTerrain implements Disposable {
     /** Wind waves for every open water surface, advanced once per frame. */
     private final GpuOcean ocean = new GpuOcean();
     private final GpuWaterExposure waterExposure = new GpuWaterExposure();
+    /** What units stir in the water, read by the water once (u_waterWake). */
+    private final GpuWaterWake waterWake = new GpuWaterWake();
     /** The nearest wave of this frame; the scene's depth keeps the beds and units beneath it. */
     private final GpuWaterDepth waterDepth = new GpuWaterDepth();
     private final GpuCutoutFade cutoutFade = new GpuCutoutFade();
@@ -460,10 +462,9 @@ final class GpuTerrain implements Disposable {
                 private final int waterExposureUniform = register("u_waterExposure");
                 private final int waterNearestUniform = register("u_waterNearest");
                 private final int waterExposureMapUniform = register("u_waterExposureMap");
+                private final int waterWakeUniform = register("u_waterWake");
+                private final int waterWakeMapUniform = register("u_waterWakeMap");
                 private final int waterOceanScaleUniform = register("u_waterOceanScale");
-                private final int waderCountUniform = register("u_waderCount");
-                private final int wadersUniform = register("u_waders");
-                private final int waderMotionUniform = register("u_waderMotion");
                 private final int levelUniform = register("u_levelHeight");
                 private final int sculptMetreUniform = register("u_metre");
                 private final int waterLineUniform = register("u_waterLine");
@@ -503,6 +504,7 @@ final class GpuTerrain implements Disposable {
                 private int magmaOceanUnit = -1;
                 private int waterShapeUnit = -1;
                 private int waterExposureUnit = -1;
+                private int waterWakeUnit = -1;
                 private int waterNearestUnit = -1;
                 private long globalsPass = -1;
                 private final long instances = instanceMask(renderable);
@@ -625,6 +627,8 @@ final class GpuTerrain implements Disposable {
                     set(waterLineUniform, BoardGeometry.hexScale());
                     set(waterExposureMapUniform, waterExposure.mapping[0], waterExposure.mapping[1],
                           waterExposure.mapping[2], waterExposure.mapping[3]);
+                    set(waterWakeMapUniform, waterWake.mapping[0], waterWake.mapping[1], waterWake.mapping[2],
+                          waterWake.mapping[3]);
                     set(wavePixelsUniform, BoardGeometry.width() * Math.abs(camera.projection.val[Matrix4.M11])
                           * Gdx.graphics.getBackBufferHeight() * BoardCamera.renderScale * .5f);
                     float waveStart = Math.max(8, TerrainLod.tuning().threshold(2) * 1.1f);
@@ -708,11 +712,6 @@ final class GpuTerrain implements Disposable {
                         // Without the wave simulation the water keeps its static ripples alone.
                         if (ocean.texture() == null) { set(waterOceanScaleUniform, 0f, 0f, 0f); }
                         else { set(waterOceanScaleUniform, GpuOcean.scale(0), GpuOcean.scale(1), GpuOcean.scale(2)); }
-                        set(waderCountUniform, waders.count);
-                        if (waders.count > 0 && has(wadersUniform) && has(waderMotionUniform)) {
-                            program.setUniform4fv(loc(wadersUniform), waders.bodies, 0, waders.count * 4);
-                            program.setUniform4fv(loc(waderMotionUniform), waders.motion, 0, waders.count * 4);
-                        }
                     }
                     // Orthographic projected size is shared by every part in this pass.
                     if (camera.projection.val[Matrix4.M33] != 0) { setDetailUniforms(); }
@@ -770,6 +769,9 @@ final class GpuTerrain implements Disposable {
                     }
                     if (has(waterExposureUniform)) {
                         waterExposureUnit = bindShared(waterExposureUniform, waterExposure.texture(), waterExposureUnit);
+                    }
+                    if (has(waterWakeUniform)) {
+                        waterWakeUnit = bindShared(waterWakeUniform, waterWake.texture(), waterWakeUnit);
                     }
                     if (has(waterNearestUniform) && waterDepth.texture() != null) {
                         waterNearestUnit = bindShared(waterNearestUniform, waterDepth.texture(), waterNearestUnit);
@@ -8648,7 +8650,8 @@ final class GpuTerrain implements Disposable {
         boolean water = proceduralWater && chunks.stream().anyMatch(chunk -> chunk.ground.waterField != null);
         if (water && waterEffects) {
             if (wavesDue()) { ocean.update(clock, wind, gravity); }
-            waders.update(coverScene, units, units.stream().map(this::unitBounds).toList(), delta);
+            waders.update(coverScene, currents, units, units.stream().map(this::unitBounds).toList(), delta);
+            waterWake.update(coverScene, currents, waders, wind.z, wind.x, wind.y, clock, delta);
         } else if (!water && ocean.texture() != null) { ocean.reset(); }
         List<BoundingBox> occupied = hasCutaways && buildingOpacity < 1
               ? units.stream().map(this::unitBounds).toList() : List.of();
@@ -9308,6 +9311,26 @@ final class GpuTerrain implements Disposable {
 
     /** How far the moving elevator platform at {@code coords} stands from its after height; 0 where none moves. */
     float liftOffset(Coords coords) { return lifts == null ? 0 : lifts.offset(coords); }
+
+    /**
+     * Display only: world units a unit afloat at {@code position} rides above its rest on the swell now. Two analytic
+     * sines, the residual 8 s swell and the wind sea's peak (GpuOcean#sea), travel with the wind; their height grows
+     * from 0.12 m in calm air with the square of the wind (0.28 m in a moderate gale). Afloat means its base lies
+     * within 2 m of the drawn water of an open-water tile; ground units on the bottom lie a level or more below and
+     * keep still.
+     */
+    float bob(BoardScene scene, Vector3 position) {
+        BoardScene.Tile tile = BoardGeometry.tile(scene, position.x, position.y);
+        if (tile == null || !proceduralWater || !waterEffects || !tile.liquid().present() || tile.liquid().molten()
+              || tile.frozen() || Math.abs(position.z - BoardGeometry.waterZ(tile)) > BoardRelief.metres(2)) {
+            return 0;
+        }
+        float swell = MathUtils.PI2 / 8, sea = GpuOcean.sea(wind.z, gravity)[0];
+        float along = (position.x * wind.x + position.y * wind.y) / BoardRelief.metres(1);
+        float height = .12f + wind.z * wind.z;
+        return BoardRelief.metres(height * (.6f * MathUtils.sin(swell * swell / gravity * along - swell * clock)
+              + .4f * MathUtils.sin(sea * sea / gravity * along - sea * clock + 1.3f)));
+    }
 
     /**
      * The raised Solaris elevators a scene change moves, between the heights of their before and after tiles. Each
@@ -12064,6 +12087,7 @@ final class GpuTerrain implements Disposable {
         sectionFade.dispose();
         ocean.dispose();
         waterExposure.dispose();
+        waterWake.dispose();
         lavaOcean.dispose();
         featureTriangles.clear();
         featureGrids.clear();

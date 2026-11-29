@@ -586,19 +586,26 @@ class GpuWaterShaderSmokeTest {
             Field field = GpuTerrain.class.getDeclaredField("waders");
             field.setAccessible(true);
             var waders = (GpuWaders) field.get(terrain);
-            // Fixed render snapshots isolate the shader's response from unit geometry and animation.
+            field = GpuTerrain.class.getDeclaredField("waterWake");
+            field.setAccessible(true);
+            var wake = (GpuWaterWake) field.get(terrain);
+            // Fixed render snapshots isolate the water's response from unit geometry and animation: two units are set
+            // on the waders and marked into the wake map with no time passing.
+            float radius = BoardGeometry.width() * .2f;
             for (int i = 0; i < 2; i++) {
-                var coords = new Coords(5 + i, 4 + i);
-                Vector3 center = BoardGeometry.center(coords, 0);
-                waders.bodies[i * 4] = center.x;
-                waders.bodies[i * 4 + 1] = center.y;
-                waders.bodies[i * 4 + 2] = BoardGeometry.width() * .12f;
-                waders.bodies[i * 4 + 3] = BoardGeometry.waterZ(scene.tile(coords));
+                Vector3 center = BoardGeometry.center(new Coords(5 + i, 4 + i), 0);
+                waders.bodies[i * 3] = center.x;
+                waders.bodies[i * 3 + 1] = center.y;
+                waders.bodies[i * 3 + 2] = radius;
+                waders.shapes[i * 4] = radius;
+                waders.shapes[i * 4 + 1] = radius;
+                waders.shapes[i * 4 + 2] = 1;
             }
-            waders.motion[5] = 8;
-            String source = GpuShaderSource.read("water-interactions.glsl");
-            String edited = source.replace("return wading * effects;", "return 0.0;");
-            assertFalse(source.equals(edited), "The draft must change the wake's foam output");
+            waders.motion[5] = BoardRelief.metres(3);
+            String read = "vec4 wake = texture(u_waterWake, rest * u_waterWakeMap.xy + u_waterWakeMap.zw) * effects;";
+            String source = GpuShaderSource.read("water-pool.glsl");
+            String edited = source.replace(read, "vec4 wake = vec4(0.0);");
+            assertFalse(source.equals(edited), "The draft must remove the water's read of what units stir");
             for (boolean perspective : new boolean[] { false, true }) {
                 var camera = new BoardCamera();
                 camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
@@ -607,36 +614,40 @@ class GpuWaterShaderSmokeTest {
                 camera.fit(scene);
                 camera.camera.zoom *= .55f;
                 camera.center(BoardGeometry.center(new Coords(5, 4), 0));
+                // Long enough for every mark to fade away.
                 waders.count = 0;
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 1000);
                 // The water pages coalesce their chunks after two stable frames; references come from the paged state.
                 for (int warmup = 0; warmup < 4; warmup++) { parityPixels(output, terrain, camera, true); }
                 byte[] empty = parityPixels(output, terrain, camera, true);
                 waders.count = 1;
                 waders.motion[0] = 0;
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] standing = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(empty, standing, "A standing unit produces a collar and ripples");
-                waders.motion[0] = 8;
+                assertVisibleDifference(empty, standing, "A standing unit draws its waterline");
+                waders.motion[0] = BoardRelief.metres(3);
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] moving = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(standing, moving, "Unit motion adds a trailing wake");
+                assertVisibleDifference(standing, moving, "A moving unit piles and sheds foam");
                 waders.count = 2;
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] multiple = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(moving, multiple, "Both unit interactions contribute");
+                assertVisibleDifference(moving, multiple, "Both units stir the water");
                 String view = perspective ? "perspective" : "ortho";
                 savePixels(multiple, "water-unit-wakes-" + view);
 
-                var result = manager.apply(Map.of("water-interactions.glsl", edited));
+                var result = manager.apply(Map.of("water-pool.glsl", edited));
                 assertTrue(result.success(), result.message());
-                assertTrue(result.updated() > 0, "The shared helper reloads live water programs");
+                assertTrue(result.updated() > 0, "The shared pool reloads live water programs");
                 byte[] changed = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(multiple, changed, "Editing the helper changes unit foam");
-                assertFalse(manager.apply(Map.of("water-interactions.glsl", "unfinished water edit")).success());
+                assertVisibleDifference(multiple, changed, "Editing the pool changes unit foam");
+                assertFalse(manager.apply(Map.of("water-pool.glsl", "unfinished water edit")).success());
                 assertParity(changed, parityPixels(output, terrain, camera, true), parityPixels(output, terrain, camera, true),
                       "interaction-rejected-" + view);
-                waders.count = 0;
+                // Without its read of the wake map the water is as it is without units.
                 assertParity(empty, parityPixels(output, terrain, camera, true), parityPixels(output, terrain, camera, true),
                       "interaction-empty-" + view);
                 assertTrue(manager.apply(Map.of()).success());
-                waders.count = 2;
                 assertParity(multiple, parityPixels(output, terrain, camera, true), parityPixels(output, terrain, camera, true),
                       "interaction-restored-" + view);
             }

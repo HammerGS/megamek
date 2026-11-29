@@ -64,6 +64,7 @@ import megamek.common.board.BridgeConstruction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.Flare;
+import megamek.common.equipment.MiscType;
 import megamek.common.event.GameAttackResolvedEvent;
 import megamek.common.event.GameListenerAdapter;
 import megamek.common.event.board.BoardEvent;
@@ -2485,7 +2486,7 @@ final class GpuBoardSource implements BoardSource {
               ? unitWaypoint(entity, coords, facing)
               : footprint.size() > 1 && UnitFootprint.terrainSupported(entity.getMovementMode())
                     ? new BoardScene.Waypoint(coords, UnitFootprint.support(board, coords, footprint, elevation), facing)
-                    : waypoint(coords, sensor ? 0 : elevation, facing);
+                    : waypoint(coords, sensor ? 0 : elevation + afloat(entity, coords, elevation), facing);
         if (!sensor) {
             location = location.withAeroState(aeroState(entity, entity.getElevation(), airborne))
                   .withProneCause(proneCause(entity))
@@ -2514,6 +2515,35 @@ final class GpuBoardSource implements BoardSource {
     private BoardScene.Waypoint waypoint(Coords coords, float relativeElevation, int facing) {
         Hex hex = board == null ? null : board.getHex(coords);
         return new BoardScene.Waypoint(coords, relativeElevation + (hex == null ? 0 : hex.getLevel()), facing);
+    }
+
+    /** Metres a floating hull lies under the drawn water, a hover skirt rides above it, a surfaced UMU lies under. */
+    private static final float DRAFT_METRES = .6f, HOVER_METRES = .4f, SURFACED_METRES = 1.5f;
+
+    /**
+     * Levels to add to a unit's displayed elevation on open water, display only. The game keeps a floating, hovering
+     * or surfaced unit at elevation 0, the hex's level, but the water is drawn one hexScale under that level
+     * (BoardGeometry#waterZ); this sets the unit in the drawn water instead of on an invisible plane above it.
+     */
+    private float afloat(Entity entity, Coords coords, float elevation) {
+        Hex hex = board == null ? null : board.getHex(coords);
+        if (hex == null || elevation != 0 || hex.depth() <= 0 || hex.containsTerrain(Terrains.ICE)
+              || airborne(entity)) {
+            return 0;
+        }
+        EntityMovementMode mode = entity.getMovementMode();
+        float metres;
+        if (mode == EntityMovementMode.HOVER) {
+            metres = HOVER_METRES;
+        } else if (mode == EntityMovementMode.NAVAL || mode == EntityMovementMode.HYDROFOIL
+              || mode == EntityMovementMode.WIGE || entity.hasWorkingMisc(MiscType.F_FULLY_AMPHIBIOUS)) {
+            metres = -DRAFT_METRES;
+        } else if (mode.isSubmarine() || mode.isUMUInfantry()) {
+            metres = -SURFACED_METRES;
+        } else {
+            return 0;
+        }
+        return (BoardRelief.metres(metres) - BoardGeometry.hexScale()) / BoardGeometry.level();
     }
 
     /**
@@ -2546,7 +2576,7 @@ final class GpuBoardSource implements BoardSource {
         if (form != null && form.altitude() > 0) { flightAltitude = form.altitude(); }
         BoardScene.Waypoint point = aero && elevation >= Aero.AERO_EFFECTIVE_ELEVATION && flightAltitude > 0
               ? waypoint(coords, flightAltitude, facing)
-              : waypoint(coords, elevation, facing);
+              : waypoint(coords, elevation + afloat(entity, coords, elevation), facing);
         // A real path elevation describes the displayed step; the final Entity may already have landed/taken off.
         return point.withAeroState(aeroState(aero, elevation, false)).withForm(form);
     }
