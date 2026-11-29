@@ -137,7 +137,10 @@ The Orders band reads the route as the player set it: "Route to 1206 · 3 waypoi
 turns a planned path adds, and "Route off the board at …" when the last waypoint exits.
 
 The **Bot orders** overlay (Overlays panel, Units group, on by default) draws allied bots' orders on the board:
-CASPAR's routes, Princess's waypoints and trails, and Princess's strategic hexes as flags in the bot's color. It also
+CASPAR's routes, Princess's waypoints, and Princess's strategic hexes as flags in the bot's color. Each route is a
+dashed line in its lance's color, from the lead unit through its flags, with a chevron every few dashes pointing the
+way it goes and a dot on each turn the bot planned. Selecting a lance, or one of its units, brings its route forward
+and fades the others. It also
 tags the units an allied bot singles out, on their nameplates after the status words: "Highest priority" (its target
 priority), "Ignored", and "Blood feud" on every unit of a player the bot holds a feud against. Enemy
 bots' orders are never drawn.

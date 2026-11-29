@@ -42,7 +42,9 @@ Sections: [1 Architecture](#1-architecture) · [2 Input](#2-input-routing) · [3
   like. Sprite handlers, dialogs and the movement display publish them (`addMarks`/`removeMarks`); the state makes the
   path, C3, fly-over, vector and LOS marks itself. `BoardTacticalMarks` draws them on the 3D board's hexes, the state
   makes the Legacy 2D sprites from them, and both boards share their look (`TacticalStyle`) and glyphs
-  (`TacticalGlyphs`).
+  (`TacticalGlyphs`). The 3D board leaves out the route dots: allied bots' routes reach the overlay as lines
+  (`BotRouteSpriteHandler.routeLines`, `GpuHudData.botRoutes`), and `GpuBoardOverlay` drapes them over the ground as
+  dashes and chevrons in the lance's color, the selected lance's at full strength.
 - In 3D, work under way shows as the board editor's blue ghosts of what it builds (`GpuEditorPreview.work`): a bridge
   being built, a fortified hex's sandbags, a cleared rubble path, a trench being dug. What marks set on the ground is
   scenery of its hex in the scene, which no hex stores (`GpuBoardSource.markedTiles`): a dug-in platoon's trench

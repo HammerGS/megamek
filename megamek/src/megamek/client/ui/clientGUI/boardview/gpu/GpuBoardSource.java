@@ -1877,7 +1877,7 @@ final class GpuBoardSource implements BoardSource {
               firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
-              markers, tacticalMarks.capture(view, ownSteps, botOrders.dots()).withRuler(rulerSnapshot.ruler()),
+              markers, tacticalMarks.capture(view, ownSteps).withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,
@@ -1901,7 +1901,7 @@ final class GpuBoardSource implements BoardSource {
               preview.capture(view.getLocalPlayer(), activeTurn, focus == Entity.NONE ? actorId : focus, path,
                     this::visible, this::sensorContact),
               chat.capture(), toasts.capture(), rulerSnapshot, players.capture(),
-              ownCard == card ? record : ownUnitRecord.capture(ownCard), bots.capture());
+              ownCard == card ? record : ownUnitRecord.capture(ownCard), bots.capture(), botOrders.routes());
         if (!nextPanels.equals(panels)) {
             panels = nextPanels;
         }

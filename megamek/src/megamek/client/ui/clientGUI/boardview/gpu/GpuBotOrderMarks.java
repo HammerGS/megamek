@@ -4,39 +4,36 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.Predicate;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
-import megamek.client.ui.clientGUI.boardview.TacticalStyle;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
-import megamek.common.orders.RouteGroups;
 import megamek.common.units.Entity;
 
 /**
- * EDT: the orders allied Princess bots report ({@link BotStatus}) as board marks, for the bot orders overlay. Units
- * sent along the same waypoints share a flag per waypoint and a trail of dots, in the banner colours after the
- * CASPAR routes {@link BotRouteSpriteHandler} draws; a bot's strategic hexes carry a flag in its own colour. Princess
- * reports arrive without a game event, so the marks are read with each capture rather than kept as sprites.
+ * EDT: the allied bots' routes on one board, for the bot orders overlay: the CASPAR routes {@link BotRouteSpriteHandler}
+ * works out, then the orders allied Princess bots report ({@link BotStatus}). Units sent along the same Princess
+ * waypoints share a flag per waypoint and a route line, in the banner colours after the CASPAR routes; a bot's
+ * strategic hexes carry a flag in its own colour. Princess reports arrive without a game event, so the marks are read
+ * with each capture rather than kept as sprites.
  */
 final class GpuBotOrderMarks {
-    /** The marks of one board: the trails' dots and the flags. */
-    record Marks(List<TacticalMark.RouteDot> dots, List<TacticalMark.Flag> flags) {
+    /** The marks of one board: every allied bot's route line, and the Princess flags (CASPAR's are client marks). */
+    record Marks(List<BotRouteSpriteHandler.RouteLine> routes, List<TacticalMark.Flag> flags) {
         static final Marks EMPTY = new Marks(List.of(), List.of());
 
         Marks {
-            dots = List.copyOf(dots);
+            routes = List.copyOf(routes);
             flags = List.copyOf(flags);
         }
     }
@@ -50,7 +47,7 @@ final class GpuBotOrderMarks {
      * @param board   the board shown
      * @param status  each bot's last report, by player id
      *
-     * @return the allied Princess bots' waypoints and strategic hexes on {@code board}
+     * @return the allied bots' routes on {@code board}, and the Princess bots' waypoints and strategic hexes there
      */
     static Marks capture(List<Entity> units, List<Player> players, @Nullable Player viewer, Board board,
           IntFunction<BotStatus> status) {
@@ -61,8 +58,10 @@ final class GpuBotOrderMarks {
         sorted.sort(Comparator.comparingInt(Entity::getId));
         Map<Integer, Entity> byId = new LinkedHashMap<>();
         sorted.forEach(unit -> byId.put(unit.getId(), unit));
-        int colorIndex = RouteGroups.visibleTo(sorted, viewer).size();
-        List<TacticalMark.RouteDot> dots = new ArrayList<>();
+        List<BotRouteSpriteHandler.RouteLine> caspar = BotRouteSpriteHandler.routeLines(sorted, viewer);
+        int colorIndex = caspar.size();
+        List<BotRouteSpriteHandler.RouteLine> lines = new ArrayList<>();
+        caspar.stream().filter(line -> line.boardId() == board.getBoardId()).forEach(lines::add);
         List<TacticalMark.Flag> flags = new ArrayList<>();
         List<Player> bots = players.stream()
               .filter(player -> player.isBot() && player.getId() != viewer.getId() && !viewer.isEnemyOf(player))
@@ -72,8 +71,7 @@ final class GpuBotOrderMarks {
             Map<List<Coords>, List<Entity>> routes = princessRoutes(sorted, report, bot.getId(),
                   unit -> unit.getBoardId() == board.getBoardId());
             for (Map.Entry<List<Coords>, List<Entity>> route : routes.entrySet()) {
-                route(route.getKey(), route.getValue(), BotRouteSpriteHandler.routeColor(colorIndex++), board, dots,
-                      flags);
+                route(route.getKey(), route.getValue(), colorIndex++, board, lines, flags);
             }
             String strategic = Messages.getString("GpuBoard.hud.botOrders.strategic");
             report.strategicHexes().stream().filter(board::contains)
@@ -81,7 +79,7 @@ final class GpuBotOrderMarks {
                   .forEach(hex -> flags.add(new TacticalMark.Flag(hex, bot.getColour().getColour(), strategic, null,
                         TacticalMark.Flag.NO_FACING)));
         }
-        return dots.isEmpty() && flags.isEmpty() ? Marks.EMPTY : new Marks(dots, flags);
+        return lines.isEmpty() && flags.isEmpty() ? Marks.EMPTY : new Marks(lines, flags);
     }
 
     /**
@@ -110,24 +108,20 @@ final class GpuBotOrderMarks {
         return units.size() == 1 ? guide.getShortName() : model(guide) + " +" + (units.size() - 1);
     }
 
-    /** One shared route: a flag on each waypoint, and dots from the lead unit through the waypoints. */
-    private static void route(List<Coords> route, List<Entity> units, Color color, Board board,
-          List<TacticalMark.RouteDot> dots, List<TacticalMark.Flag> flags) {
+    /** One shared route: a flag on each waypoint, and a line from the lead unit through the waypoints. */
+    private static void route(List<Coords> route, List<Entity> units, int colorIndex, Board board,
+          List<BotRouteSpriteHandler.RouteLine> lines, List<TacticalMark.Flag> flags) {
         Entity guide = units.get(0);
         String label = label(units);
+        Color color = BotRouteSpriteHandler.routeColor(colorIndex);
+        boolean fromUnit = guide.getPosition() != null && guide.isDeployed();
         List<Coords> points = new ArrayList<>();
-        if (guide.getPosition() != null && guide.isDeployed()) {
+        if (fromUnit) {
             points.add(guide.getPosition());
         }
         points.addAll(route);
-        Set<Coords> marked = new HashSet<>(points);
-        for (int index = 1; index < points.size(); index++) {
-            for (Coords hex : BotRouteSpriteHandler.stepsBetween(points.get(index - 1), points.get(index))) {
-                if (board.contains(hex) && marked.add(hex)) {
-                    dots.add(new TacticalMark.RouteDot(hex, color, TacticalStyle.ROUTE_TRAIL_DIAMETER));
-                }
-            }
-        }
+        lines.add(new BotRouteSpriteHandler.RouteLine(board.getBoardId(), colorIndex,
+              units.stream().map(Entity::getId).toList(), points, fromUnit, List.of()));
         for (int step = 0; step < route.size(); step++) {
             if (board.contains(route.get(step))) {
                 flags.add(new TacticalMark.Flag(route.get(step), color, label, String.valueOf(step + 1),

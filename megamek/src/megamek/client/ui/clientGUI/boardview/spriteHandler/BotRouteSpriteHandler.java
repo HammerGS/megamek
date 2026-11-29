@@ -154,6 +154,60 @@ public class BotRouteSpriteHandler extends BoardViewSpriteHandler implements IPr
     record TrailDot(Coords hex, int boardId, int colorIndex) {}
 
     /**
+     * The way one route group goes, for a board that draws routes as lines.
+     *
+     * @param boardId    the board the route is on
+     * @param colorIndex the group's place in unit order, which picks its banner color
+     * @param unitIds    the units following the route
+     * @param points     the lead unit's hex while it is deployed, then the waypoints in order
+     * @param fromUnit   {@code true} when the first point is the lead unit's hex
+     * @param turns      the turning points the bot planned on its way, which have no flag
+     */
+    public record RouteLine(int boardId, int colorIndex, List<Integer> unitIds, List<Coords> points,
+          boolean fromUnit, List<Coords> turns) {
+        public RouteLine {
+            unitIds = List.copyOf(unitIds);
+            points = List.copyOf(points);
+            turns = List.copyOf(turns);
+        }
+
+        /** The banner color {@link #colorIndex} picks. */
+        public Color color() {
+            return routeColor(colorIndex);
+        }
+    }
+
+    /**
+     * The routes the viewer may see, in the colours {@link #routeFlags} gives them.
+     *
+     * @param units  every unit in the game, in id order
+     * @param viewer the player at this client, or {@code null} for none
+     */
+    public static List<RouteLine> routeLines(List<Entity> units, @Nullable Player viewer) {
+        List<RouteLine> lines = new ArrayList<>();
+        int colorIndex = 0;
+        for (RouteGroups.RouteGroup group : RouteGroups.visibleTo(units, viewer)) {
+            Entity guide = group.guide();
+            UnitOrders orders = guide.getUnitOrders();
+            List<Coords> route = orders.getRoute();
+            boolean fromUnit = (guide.getPosition() != null) && guide.isDeployed();
+            List<Coords> points = new ArrayList<>();
+            if (fromUnit) {
+                points.add(guide.getPosition());
+            }
+            points.addAll(route);
+            List<Coords> turns = new ArrayList<>();
+            for (int step = 0; step < route.size(); step++) {
+                if (orders.getWaypointOrder(step).isPlannedTurn()) {
+                    turns.add(route.get(step));
+                }
+            }
+            lines.add(new RouteLine(guide.getBoardId(), colorIndex++, group.unitIds(), points, fromUnit, turns));
+        }
+        return lines;
+    }
+
+    /**
      * Works out the dots between the points of each route the viewer may see: every hex a straight line crosses from
      * the lead unit to its first waypoint, and from each waypoint to the next, the points themselves left out
      * (HammerGS, 2026-10-03).
@@ -165,23 +219,16 @@ public class BotRouteSpriteHandler extends BoardViewSpriteHandler implements IPr
      */
     static List<TrailDot> routeTrails(List<Entity> units, @Nullable Player viewer) {
         List<TrailDot> dots = new ArrayList<>();
-        int colorIndex = 0;
-        for (RouteGroups.RouteGroup group : RouteGroups.visibleTo(units, viewer)) {
-            Entity guide = group.guide();
-            List<Coords> points = new ArrayList<>();
-            if ((guide.getPosition() != null) && guide.isDeployed()) {
-                points.add(guide.getPosition());
-            }
-            points.addAll(guide.getUnitOrders().getRoute());
+        for (RouteLine line : routeLines(units, viewer)) {
+            List<Coords> points = line.points();
             Set<Coords> marked = new HashSet<>(points);
             for (int index = 1; index < points.size(); index++) {
                 for (Coords hex : stepsBetween(points.get(index - 1), points.get(index))) {
                     if (marked.add(hex)) {
-                        dots.add(new TrailDot(hex, guide.getBoardId(), colorIndex));
+                        dots.add(new TrailDot(hex, line.boardId(), line.colorIndex()));
                     }
                 }
             }
-            colorIndex++;
         }
         return dots;
     }
