@@ -211,9 +211,9 @@ class GpuWaterShaderSmokeTest {
             terrain.setWind(BoardAtmosphere.Effects.NONE);
             GpuEnvironmentLighting.required(terrain.environment()).cloudShadow = cloud;
             String source = GpuShaderSource.read("water-lighting.glsl");
-            String point = ": pointReflectance(normal, light, view, roughness, vec3(.02037));";
+            String point = "= pointReflectance(normal, light, view, roughness, vec3(.02037));";
             assertEquals(1, source.split(java.util.regex.Pattern.quote(point), -1).length - 1);
-            String noPoint = source.replace(point, ": vec3(0.0);");
+            String noPoint = source.replace(point, "= vec3(0.0);");
             for (boolean falls : new boolean[] { false, true }) {
                 BoardScene scene = parityScene(falls);
                 terrain.setAtmosphere(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS));

@@ -6,6 +6,7 @@ struct WaterLighting {
     vec3 sunlight;
     vec3 ambient;
     vec3 ground;
+    float sky; // The share of the sky the relief leaves open over the level surface (skyVisibility).
 };
 
 // Capture full position derivatives before coverage rejection: a fall's height also moves its reflected cloud ray.
@@ -16,9 +17,9 @@ vec3 waterPositionDx = vec3(0.0), waterPositionDy = vec3(0.0);
 // This is a presentation choice, not a physical limit on water reflectance; perspective keeps the physical lobe.
 const float WATER_ORTHOGRAPHIC_GLARE = .45;
 vec3 waterDirectReflection(vec3 normal, vec3 light, vec3 view, float roughness) {
-    // Still water keeps direct reflection, using the point-source lobe instead of the finite-source filter.
-    vec3 reflected = u_waterEffects > 0.0 ? surfaceReflectance(normal, light, view, roughness, vec3(.02037))
-          : pointReflectance(normal, light, view, roughness, vec3(.02037));
+    // The point-source lobe, with or without water effects: the water's lobe is never narrower than a roughness of
+    // 0.16, to which the sun's quarter of a degree adds nothing for a finite-source filter to show.
+    vec3 reflected = pointReflectance(normal, light, view, roughness, vec3(.02037));
     if (u_perspective < .5) {
         float ceiling = WATER_ORTHOGRAPHIC_GLARE * max(light.z, 0.0);
         float knee = ceiling * .5;
@@ -52,7 +53,9 @@ vec3 waterLocalLighting(inout WaterLighting illumination, vec3 normal, vec3 view
     return glint;
 }
 
-vec3 waterEnvironmentReflection(vec3 normal, vec3 view, float roughness, WaterLighting illumination) {
+// The sky mirrored by a facet whose Fresnel albedo and whose open share of the sky (skyVisibility) the caller has.
+vec3 waterEnvironmentReflection(vec3 normal, vec3 view, float roughness, WaterLighting illumination, float albedo,
+      float sky) {
     if (dot(normal, view) <= 0.0) return vec3(0.0);
     roughness = clamp(roughness, MIN_ROUGHNESS, 1.0);
     vec3 reflected = reflect(-view, normal);
@@ -98,12 +101,21 @@ vec3 waterEnvironmentReflection(vec3 normal, vec3 view, float roughness, WaterLi
 #ifdef lightingFlag
     // The relief hides the reflected sky as it hides the sky (skyReflection): a pool in a canyon or a street mirrors
     // the walls' shade there, not the open sky.
-    float visible = skyVisibility(v_cloudPosition, reflected);
-    if (visible < 1.0) {
-        radiance = mix(hiddenSky(reflected, illumination.ground, GROUND_ALBEDO, radiance), radiance, visible);
+    if (sky < 1.0) {
+        radiance = mix(hiddenSky(reflected, illumination.ground, GROUND_ALBEDO, radiance), radiance, sky);
     }
 #endif
-    return radiance * specularAlbedo(max(0.0, dot(normal, view)), roughness, vec3(.02037));
+    return radiance * albedo;
+}
+
+// A facet at any tilt (a fall's sheet): its own albedo, and the sky the relief leaves open towards what it mirrors.
+vec3 waterEnvironmentReflection(vec3 normal, vec3 view, float roughness, WaterLighting illumination) {
+    float sky = 1.0;
+#ifdef lightingFlag
+    sky = skyVisibility(v_cloudPosition, reflect(-view, normal));
+#endif
+    return waterEnvironmentReflection(normal, view, roughness, illumination,
+          specularAlbedo(max(0.0, dot(normal, view)), clamp(roughness, MIN_ROUGHNESS, 1.0), vec3(.02037)).r, sky);
 }
 
 vec3 waterTint(vec4 mixture) {
@@ -131,10 +143,27 @@ WaterLighting waterLighting(bool local) {
     vec3 lightNormal = vec3(0.0, 0.0, 1.0);
     vec3 albedo = vec3(1.0);
     vec3 sunlight = vec3(0.0);
+    float sky = 1.0;
 #ifdef lightingFlag
-    // This is incident irradiance for a scattering volume, before any particular surface BRDF/Fresnel split.
+    // This is incident irradiance for a scattering volume, before any particular surface BRDF/Fresnel split: the sky
+    // light as skyLight gives it, keeping the sky visibility it reads for the pool's reflection, and the sun as
+    // incidentLighting gives it, but through one bilinear shadow comparison a map (shadowSingle, as Medium's ice):
+    // on water a wider filter shows nothing more.
     vec3 direct = vec3(0.0), sheen = vec3(0.0);
-    incidentLighting(lightNormal, local, ambient, direct);
+    vec3 levelGround = environmentGround(GROUND_ALBEDO);
+    vec3 open = environmentRadiance(lightNormal, 1.0, levelGround, surfaceAmbient(vec3(0.0, 0.0, 1.0)));
+    sky = skyVisibility(v_cloudPosition, lightNormal);
+    ambient = mix(hiddenSky(lightNormal, levelGround, GROUND_ALBEDO, open), open, sky);
+    if (local) ambient += lavaIrradiance(v_cloudPosition, lightNormal);
+#if numDirectionalLights > 0
+    for (int i = 0; i < numDirectionalLights; i++) {
+        direct += u_dirLights[i].color * crystalTransmission(v_cloudPosition)
+              * max(0.0, dot(lightNormal, -u_dirLights[i].direction));
+    }
+#endif
+#ifdef shadowMapFlag
+    direct *= shadowVisibility(shadowSingle(v_cloudPosition));
+#endif
     albedo *= ambient + direct;
 #if numDirectionalLights > 0
     // Shadowed, cloud-filtered sunlight arriving along the sun direction, for the reflected glints.
@@ -151,7 +180,7 @@ WaterLighting waterLighting(bool local) {
 #ifdef lightingFlag
     ground = environmentGround(GROUND_ALBEDO);
 #endif
-    return WaterLighting(light, whiteLight, sunlight, ambient, ground);
+    return WaterLighting(light, whiteLight, sunlight, ambient, ground, sky);
 }
 
 WaterLighting waterLighting() { return waterLighting(true); }

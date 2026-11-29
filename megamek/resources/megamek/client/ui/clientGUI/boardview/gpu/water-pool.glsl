@@ -196,17 +196,23 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Banks: a crisp line where the water touches, never thinner than a pixel so it holds still from afar; the
     // surf washing up and back over a band that pulses with each wave, and the foam it leaves trailing in drifts.
     float pixel = fwidth(shore);
-    float contact = smoothstep(0.0, 0.003 + pixel, shore)
-          * (1.0 - smoothstep(0.006 + pixel, 0.016 + 2.0 * pixel, shore + noise * 0.012));
-    // Foam covers the water densely at the bank and breaks into drifts further out; the band pulses with each
-    // wave, varies along the bank and swells again where a roller breaks. Beside running water it holds steady and
-    // only its grain drifts downstream: no wind-drifted pattern may travel along a river's bank.
-    float bankGust = mix(gust, 0.5, flowing);
-    float surge = mix(0.5 + 0.5 * sin(u_rainTime * 1.1 + broad.r * 13.0 + gust * 6.0), 0.5, flowing);
-    float width = mix(0.045, 0.11, bankGust) * (0.6 + 0.4 * surge) * (0.7 + 0.6 * broad.b) * mix(0.45, 1.0, fetch);
     float grainy = noise + 0.5;
-    float coverage = exp(-shore / width) + 0.4 * smoothstep(0.55, 0.95, sin(march)) * nearBank * surfEnergy;
-    float surf = smoothstep(1.0 - coverage, 1.2 - coverage, grainy) * smoothstep(0.0, 0.003, shore);
+    // Both are weighted by the arriving surf below: where none arrives (calm air, running water, open water away from
+    // a bank) neither is computed.
+    float contact = 0.0, surf = 0.0;
+    if (surfEnergy > 0.0) {
+        contact = smoothstep(0.0, 0.003 + pixel, shore)
+              * (1.0 - smoothstep(0.006 + pixel, 0.016 + 2.0 * pixel, shore + noise * 0.012));
+        // Foam covers the water densely at the bank and breaks into drifts further out; the band pulses with each
+        // wave, varies along the bank and swells again where a roller breaks. Beside running water it holds steady
+        // and only its grain drifts downstream: no wind-drifted pattern may travel along a river's bank.
+        float bankGust = mix(gust, 0.5, flowing);
+        float surge = mix(0.5 + 0.5 * sin(u_rainTime * 1.1 + broad.r * 13.0 + gust * 6.0), 0.5, flowing);
+        float width = mix(0.045, 0.11, bankGust) * (0.6 + 0.4 * surge) * (0.7 + 0.6 * broad.b)
+              * mix(0.45, 1.0, fetch);
+        float coverage = exp(-shore / width) + 0.4 * smoothstep(0.55, 0.95, sin(march)) * nearBank * surfEnergy;
+        surf = smoothstep(1.0 - coverage, 1.2 - coverage, grainy) * smoothstep(0.0, 0.003, shore);
+    }
     // Whitecaps where the simulated crests fold over; the simulation drags their foam out into downwind streaks.
     // Dense where the crest folds, fraying into lace as the foam thins. Seen from afar the lace averages out, so the
     // threshold widens and thin foam fades instead of hardening into solid patches.
@@ -245,7 +251,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec3 localGlint = waterLocalLighting(illumination, normal, view, roughness, falling, sheet, sheetRoughness,
           sheetGlint);
     float fresnel = specularAlbedo(facing, roughness, vec3(.02037)).r;
-    vec3 reflection = waterEnvironmentReflection(normal, view, roughness, illumination);
+    // The pool's facets stay near level: their mirror takes the Fresnel term above and the level surface's sky.
+    vec3 reflection = waterEnvironmentReflection(normal, view, roughness, illumination, fresnel, illumination.sky);
     vec3 glint = vec3(0.0);
     vec3 glow = vec3(0.0);
     vec3 facets = illumination.light;
