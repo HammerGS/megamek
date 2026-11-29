@@ -11,7 +11,8 @@ inserted into a larger program, so editing a helper can affect several materials
 | --- | --- |
 | `terrain-normal.frag`, `terrain-sculpt.frag` | Ground materials; `GpuTerrain` assembles the programs and their material helpers. |
 | `terrain-road.frag` | Road masks/markings; `GpuTerrain` with `GpuRoads`. |
-| `terrain-projection.glsl`, `terrain-materials.glsl`, `terrain-concrete.glsl` | World projection, common surface sampling/blending and concrete finish. |
+| `terrain-projection.glsl`, `terrain-materials.glsl`, `terrain-concrete.glsl` | World projection, the material code both ground paths share (projections, wear and weathering, translated and packed reads, cover weights, lava beside ground) and concrete finish. |
+| `ground-material.glsl`, `old-ground-material.glsl` | The natural ground's material, one file per path and never both in a program (`GpuShaderSource#terrainLighting`): the compact ground (every family from the `BoardMaterials` table, `GroundFamilies`) with `-Dmegamek.gpu.compactGround` or the height field, else the older per-family evaluators. Each implements the three entries `terrain-sculpt.frag`'s `main` calls (`groundPathFields`, `groundPathMaterial`, and `groundPathCovers`, the one blend call site, for walls too). |
 | `terrain-biome.glsl`, `terrain-biome-mask.glsl`, `terrain-meadow.glsl` | Ground response to fields, wetlands and meadow growth. |
 | `terrain-foliage.frag`, `terrain-vegetation.frag` | Tree/plant surface shading; programs configured by `GpuTerrain`. |
 | `terrain-grass.glsl`, `terrain-biome-vegetation.glsl`, `terrain-vegetation-wind.glsl` | Instanced blade/crop shapes and shared wind; `GpuGroundCover` and `GpuBiomeVegetation` inject the vertex helpers. |
@@ -233,7 +234,7 @@ A board's plant searches run on the pool (`BoardTiles.search`), and before a win
 with the Swing thread free (`BoardTiles.searchAhead`): The Trainjob's capture holds that thread for
 about 2 s instead of 8–11 s, and every plant lands where it did.
 
-Once the board shows, sculpted ground draws with family programs (`GpuFamilyPrograms`): the
+On an integrated GPU, once the board shows, sculpted ground draws with family programs (`GpuFamilyPrograms`): the
 same source with the draw's surface families as constants (`SCULPT_FAMILY`,
 `COVER_FAMILIES`), so the compiler keeps only those families' material paths. The
 generic program of the same flags stays every draw's fallback and draws the same pixels; a
@@ -292,7 +293,12 @@ states; once a terrain holds 64, a third configuration draws with the generic pr
 1080p on Iris Xe that is about 6.5 ms slower fitted and 16 ms at the middle distance (step 4's
 family-program timings). A shader-editor change recompiles
 the family programs with the other variants, on the render thread.
-`-Dmegamek.gpu.familyPrograms=false` draws with the generic programs only.
+A discrete GPU draws with the generic programs only. `GpuGlsl#integrated` tells the two apart from the vendor and
+renderer strings: Intel but its Arc A- and B-series, Apple, and AMD's APU graphics are integrated; NVIDIA and the rest
+are not. Only two cards were timed: on Iris Xe family programs shorten frames by 21-28 % at an equal warm load (on); on
+an RTX 4070 they saved 0.4-1.8 ms on 1.8-9.9 ms frames for about 10 s more warm load and 1.4-2.5 s hitches in play
+(off). AMD, Apple and Arc follow the rule without a timing. The Steam Deck ("AMD Custom GPU") is off, the user's
+choice. `-Dmegamek.gpu.familyPrograms=true|false` decides instead.
 
 The depth pre-pass (`GpuTerrain.renderPrepass`) draws the trees' depth before the opaque colour pass: leaves and
 impostors with their own alpha test, after which `terrain-foliage.frag` returns under `depthPrepassFlag`, trunks
@@ -372,8 +378,16 @@ coarser level keeps the top left texel of every two by two of the one above (`sh
 gaps stay gaps; `GpuShadowLight.levels` writes them once a map revision, at High only (the Shadows choice changes
 only the map's resolution). Widths are per map axis
 (`shadowTexels`), as the fit stretches the square map's texels along one. Both look the shadow up out along the face's
-normal (`shadowLookup`), so a face lit at a grazing angle never shadows itself, and a face turned from the sun that
-neither scatters nor transmits light reads none. The three-texel tent reads six by six texels, nine blocks of two by
+normal (`shadowLookup`), so a face lit at a grazing angle never shadows itself, and 1.5 texels toward the sun along its
+ray, so relief finer than a texel (a cliff's concave foot, scree) does not shadow the ground it stands on: both scale
+with the texel, so a coarser map only softens shadows and adds none. A face turned from the sun that neither scatters
+nor transmits light reads none. The shadow texture holds two maps (`GpuTerrainShadows`): the near map round the
+view's focus in its lower half and the outer map round it in its upper half. Each lookup works in one map's own
+coordinates (`shadowLayer`, `shadowMatrix`) and only its comparisons move into that map's half, held half a texel of
+the level read inside it (`shadowAtlas`); a receiver takes the near map well inside it, the outer map outside it, and
+both across the near map's outer twentieth (`shadowNear`). Both maps' derivatives are taken in uniform control flow,
+each map's comparisons only where the receiver takes it (`sculptShadowLayer`, `modelVisibilityLayer`). Where a lookup
+read the vertex stage's `v_shadowMapUv`, it reads the position (`shadowFixed`, `shadowSingle`). The three-texel tent reads six by six texels, nine blocks of two by
 two: the centre and its four edges lit, against the highest depth any tent compares there, is lit (the corners, a fifth
 of its weight, unseen); all nine shadowed against the lowest is the umbra, exactly, without the tent. When the frame's
 widest penumbra (a caster at most the casters' slab away) passes three texels, the coarse level whose blocks span it must

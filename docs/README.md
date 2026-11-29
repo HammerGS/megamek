@@ -1,8 +1,7 @@
 # Developer docs
 
 MegaMek's shared game model and server own rules and resolved state. Clients
-present that state and submit orders. This checkout includes a native libGDX board
-alongside the Legacy 2D Swing view.
+present that state and submit orders. The board is a native libGDX board.
 
 Start with [Codebase](codebase.md) for the application and action flow.
 For native work, read [GPU board](gpu-board.md), then use the
@@ -20,7 +19,7 @@ The feature guides explain the implementation boundaries and asset contracts.
 | [UI and controls](controls-and-interaction.md) | Phase commands, input routing, native panels and tactical overlays. |
 | [Overlays and occlusion](gpu-overlays.md) | Tactical geometry, field of view, point markers, labels, cutaways and see-through outlines. |
 | [Attack controls](gpu-attack-controls.md) | Weapon/target selection, pending orders, range walls and attack arrows. |
-| [Map editor](3d-board-editor.md) | The 3D board editor: session, tools, gestures, undo, 2D Preview, native files and legacy conversion. |
+| [Map editor](3d-board-editor.md) | The 3D board editor: session, tools, gestures, undo, native files and legacy conversion. |
 | [Map markers](map-editor-3d.md) | Shared hex-marker placement and the editor's hidden-terrain annotations. |
 
 ## Terrain and rendering

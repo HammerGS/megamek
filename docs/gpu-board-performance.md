@@ -12,19 +12,26 @@ landscapes in the main renderer's top and isometric views and times settled
 terrain frames separately from loading and whole-game FPS.
 Older dated reports below apply to their recorded revisions and fixtures.
 
-## Quality: Low, Medium and High (2026-11-05)
+## Quality: presets of switches
 
-Display → Quality chooses the level; `BOARD_QUALITY` defaults to Medium and a saved choice stays. Each level is a row of
-the `BoardQuality` table and code reads its columns, never which level it is: whatever else comes to differ between levels
-gets a column there. Quality leaves the render resolution to its own slider. Low and Medium share their programs, so a
-switch between them links nothing; a switch to or from High rebuilds the shaders behind the loading stage. High's shaders
-are unchanged: `mediumQualityFlag` is off, and the only edits in its path rearrange the same arithmetic.
+Every quality-dependent feature is a switch (`BoardSwitch`: label, range, its value in Low, Medium and High, and how a
+change applies: a define behind the loading stage, a program choice, a rebuild, or live). A set of values is a
+`BoardSwitches`; Display → Quality picks a preset, which sets the switches shown below it, and any other set is Custom.
+The preset is derived from the values. `BOARD_QUALITY` stores the preset (default Medium), `BOARD_QUALITY_SWITCHES` the
+set picking Custom restores; a choice saved before the switches migrates (a High of before keeps the player's five
+options, a Low or Medium of before keeps its level and takes "High with those options" as its Custom set). A view's
+terrain holds its set (`GpuTerrain.setSwitches`) and hands it on; builds read the set their request captured
+(`TerrainSettings`). `-Dmegamek.gpu.switches=MEDIUM` (or `HIGH;AMBIENT_OCCLUSION=1`, ...) is the set of every view and
+of a terrain given none in that JVM, for tests. Quality leaves the render resolution to its own slider. Low and Medium
+share their programs, so a switch between them links nothing; a change of a define or program switch rebuilds the
+shaders behind the loading stage. High's shaders are unchanged: `mediumQualityFlag` (`CHEAPER_SHADING`) is off.
 
-Low is Medium without the meadow's grass and rims, and with 75% of a field's plants, each wider by the root of that; the
-Grass blades option keeps its choice, disabled. Medium, against High:
+Today's values: High has every shading switch of before on except high shadows, tessellation and AO (the former
+options' defaults); Medium and Low have cheaper shading and the relief pre-pass on, detail scale 3, terrain filtering
+x2, half-rate waves; Medium draws 60% of the meadow's blades, Low none and 75% of a field's plants, each survivor wider
+by the root of that (the Grass blades option keeps its choice, disabled). Medium, against High:
 
-- **Options off, choices kept:** high shadows, specular anti-aliasing, parallax, tessellation and AO
-  (`BoardDisplaySettings`). Their controls are disabled; High brings the player's choices back.
+- **Switches off:** high shadows, specular anti-aliasing, parallax, tessellation and AO.
 - **Light:** no environment table reads (analytic split sum, mobile GGX, fallback sky at .9), reflection reusing the
   face's sky unless wet or metallic, one bilinear sun shadow comparison, thin tissue's far side lit by the ground.
   These pay together: reverted one at a time each looks free, reverted as a set they cost about 1 ms of 9.
@@ -200,19 +207,24 @@ where needed; complete coverage retains merged draws. Camera motion and changing
 cache coverage do not rebuild buffers or mutate the original materials. Unmerged,
 oversized and replacement sources use the same material selection.
 
-The initial allocation still uses the render-size estimate. Later growth follows
-observed demand plus 25% for prefetch and eight rebuild slots, retaining capacity
-across camera movements at the same render size. A driver-limited shortfall lasting
-300 unchanged, settled frames triggers a fresh memory query. The query credits the
-current arrays before taking half the available pool. Growth must be at least 25%
-(or eight slots), or sufficient to fit the view; a changed allocation target must
-then persist for 30 frames. Fixed configured/default budgets do not grow through
-this reassessment. Temporary decreases do not evict a useful allocation; a settled
-render-resolution change can resize it. Display reports the reason for capacity:
-driver/configured/default memory budget, array limit, board extent or view estimate.
+The page pool is sized once a load, behind the loading stage: the render-size
+estimate of the tops, twice that on a board with charted walls (a close view on
+Kozice Valley asks for 1.9 to 3.4 times its tops' pages in walls), or the starting
+view's demand plus 25% for prefetch and eight rebuild slots where that is larger;
+at most the memory budget (half the driver's free memory when the pool is
+allocated), the board's extent and the array limit. It never grows in play: a view
+asking for more pages than the pool holds evicts the least recently needed and
+draws the rest directly, as the cache looks with Display's checkbox off. Only a
+settled render-resolution change (30 frames) resizes it. Display reports the reason
+for capacity: driver/configured/default memory budget, array limit, board extent or
+view estimate. Measured 2026-11-28 (NVIDIA, 1920x1080): 619 MiB where the pool was
+sized from three shares (926 MiB); every standard view of Large Mountain 2, Kozice
+Valley, CanalCity2 and Valencia fits it (the largest, Kozice at 200 px a hex, 527
+pages) with ground GPU time unchanged.
 
-The native regression fixture exercises limited coverage and recovery from a
-controlled low driver budget. The mesh-page fixture compares mixed-material pixels
+The native regression fixture exercises limited coverage under a controlled low
+driver budget, and a pool that holds when that budget rises later. The mesh-page
+fixture compares mixed-material pixels
 against unmerged draws, checks merged draw counts at full coverage, then replaces
 and hides sources and checks that coverage changes never rebuild geometry.
 
@@ -1078,6 +1090,19 @@ quality. Chunk refinement preserves shared boundaries so neighboring detail
 levels meet. The bounded detail cache can retain a previous chunk representation
 for a return to its scale.
 
+Below 8 px a hex on screen, at every preset (`TerrainLod.FAR_PIXELS`), the ground
+is drawn at the far level, `TerrainLod.FAR` (`BoardSurface#farTop`): each hex a
+six-triangle fan at its level, its corners at the mean ground of the hexes meeting
+there. Where the ground steps half a level or more, a 3 m bank band is shaded as
+the natural walls are. Water is a fan at its surface with today's falls and
+board-edge cut, reaching the hex's edge except at a raised bank. Skirts hang from
+chunk edges, flared under a lower next hex, and from DISTANT hexes beside far
+ones, so the levels meet without cracks. FAR only borders FAR or DISTANT chunks,
+and a bridge's span and the hexes around it keep DISTANT. On the 50x700 Ocoee
+board a 4K view at 7 px a hex draws 0.39 million ground triangles instead of 7.6
+million; seen whole at Medium, 1080p, frames drop from 84 to 36 ms on Iris Xe and
+from 35 to 29 ms on the RTX 4070 Laptop, and the board loads in half the time.
+
 `BoardSurface` and the finished tactical/support surface remain the basis for
 picking, unit contact and vegetation placement. Rendering may simplify parts such
 as a water bed within an error bound; it must not replace the canonical support
@@ -1113,26 +1138,88 @@ a 1080p window. A chunk replacement adds 3-6 ms there, the shadow map
 
 ## Building far levels
 
-The six standard building kits draw a closed outer hull below 80 pixels a hex (`TreeLod.PROPS`; the kit README's
-"Far level", `tools/buildings/far_levels.py`). Triangles of a hex of four storeys and a roof, lone and in a straight
-run (`work/city-lod/h/src/.../ZzKitHexStats.java`):
+Every bays kit but the placeholders draws a closed outer hull below 80 pixels a hex (`TreeLod.PROPS`; the kit README's
+"Far level", `tools/buildings/far_levels.py`): the six standard building kits, the four hangars, the light fortress and
+the civic, Utopia, frontier, imperial and heritage looks. Triangles of a hex of four storeys and a roof, lone / in a
+straight run / inside a block, every variant (`work/gpu-driven/profile/hsrc/.../ZzKitHexStats.java`,
+`<asset>@<variant>`; a hangar-class building's vaulted roof after the semicolon; "far before" is the kit's farthest
+level before the hulls):
 
-| Kit | Near | Far before | Far now |
+| Kit, variants | Near | Far before | Far now |
 | --- | --- | --- | --- |
-| hard (Square) | 8,116 / 5,415 (7,456 / 5,430) | 6,656 / 4,475 (6,156 / 4,490) | 457 / 317 (301 / 327) |
-| medium (Square) | 11,246 / 7,652 (10,388 / 7,622) | 10,578 / 7,119 (9,686 / 7,089) | 457 / 319 (301 / 329) |
-| heavy (Square) | 5,963 / 4,162 (5,309 / 4,070) | 5,837 / 3,953 (5,163 / 3,897) | 457 / 318 (301 / 328) |
-| civilian timber, masonry | 11,085 / 11,212, 13,013 / 13,068 | 9,019 / 8,777, 5,389 / 5,396 | 440 / 431, 432 / 401 |
-| Castle Brian terraces, exoskeleton | 7,482 / 8,682, 8,193 / 8,813 | 5,488 / 6,461, 6,494 / 6,725 | 488 / 427, 444 / 427 |
-| light (Square) | 24,732 / 20,651 (20,196 / 19,972) | 924 / 988 (740 / 1,012) | 423 / 264 (266 / 268) |
+| standard hard | 8,116 / 5,415 / 221 | 6,656 / 4,475 / 221 | 657 / 447 / 103 |
+| standard medium | 11,246 / 7,652 / 254 | 10,578 / 7,119 / 227 | 710 / 503 / 115 |
+| standard heavy | 5,963 / 4,162 / 274 | 5,837 / 3,953 / 245 | 633 / 436 / 119 |
+| standard civilian timber, masonry | 11,085, 13,013 / 11,212, 13,068 / 290, 307 | 9,019, 5,389 / 8,777, 5,396 / 193, 244 | 515, 565 / 467, 530 / 153, 133 |
+| Castle Brian terraces, exoskeleton | 7,482, 8,193 / 8,682, 8,813 / 610, 411 | 5,488, 6,494 / 6,461, 6,725 / 586, 286 | 873, 660 / 825, 679 / 113, 109 |
+| standard light | 24,732 / 20,651 / 120 | 924 / 988 / 120 | 585 / 360 / 60 |
+| civic galleries, ribbons, offices | 4,280-7,177 / 3,175-4,799 / 322 | 4,156-5,397 / 2,968-3,648 / 256 | 688-727 / 449-490 / 114 |
+| civic hangar | 4,479 / 3,323 / 322; 4,311 / 3,108 / 896 | 4,204 / 3,084 / 256; 4,023 / 2,852 / 536 | 639 / 426 / 114; 738 / 542 / 536 |
+| Utopia terraces, bands | 18,928, 12,488 / 11,034, 6,889 / 650 | 10,782, 9,117 / 5,969, 4,878 / 457 | 1,998, 1,518 / 735, 597 / 138 |
+| Utopia hangar | 11,394 / 6,809 / 650; 9,563 / 5,675 / 896 | 7,254 / 4,463 / 457; 6,659 / 3,919 / 536 | 1,629 / 622 / 138; 1,768 / 714 / 536 |
+| frontier habitat, medical, industrial, greenhouse | 5,740-7,937 / 4,700-7,422 / 1,063-1,169 | 4,961-6,676 / 4,364-5,973 / 1,062-1,166 | 744-810 / 801-938 / 818-841 |
+| frontier hangar | 4,962 / 4,288 / 1,039; 5,031 / 3,920 / 776 | 4,438 / 3,991 / 1,035; 4,510 / 3,626 / 776 | 774 / 839 / 785; 1,000 / 828 / 776 |
+| imperial offices, tower, habitat, commercial, medical, industrial, pavilion, residence | 4,564-6,496 / 2,750-3,796 / 299-309 | 4,129-5,771 / 2,303-3,240 / 273-303 | 793-880 / 436-550 / 110-120 |
+| imperial hangar | 3,693 / 2,449 / 309; 3,756 / 2,484 / 896 | 3,672 / 2,403 / 303; 3,592 / 2,252 / 536 | 753 / 434 / 110; 940 / 582 / 536 |
+| heritage habitat, tower, offices, commercial, medical | 9,060-10,284 / 4,995-6,562 / 439 | 6,678-7,388 / 3,967-4,267 / 420 | 919-1,086 / 609-738 / 149 |
+| heritage industrial, armoury | 8,301, 8,534 / 4,486, 5,363 / 404 | 5,928, 6,042 / 2,877, 3,538 / 357 | 779, 944 / 457, 574 / 147 |
+| heritage hangar | 6,487 / 2,919 / 404; 6,722 / 2,963 / 896 | 5,686 / 2,722 / 357; 5,816 / 2,621 / 536 | 777 / 490 / 147; 1,011 / 629 / 536 |
+| hangar-light default, alternative | 1,785, 2,835 / 1,386, 1,941 / 211; 1,889, 2,939 / 1,527, 2,082 / 896 | 1,609, 2,627 / 1,266, 1,810 / 211; 1,647, 2,666 / 1,235, 1,779 / 536 | 516, 499 / 379, 363 / 117; 647, 630 / 492, 476 / 536 |
+| hangar-medium default, alternative | 2,007, 3,339 / 1,520, 2,257 / 254; 2,022, 3,354 / 1,590, 2,327 / 896 | 1,782, 3,018 / 1,353, 2,030 / 227; 1,780, 3,016 / 1,298, 1,975 / 536 | 585, 641 / 409, 437 / 115; 712, 768 / 524, 552 / 536 |
+| hangar-heavy default, alternative | 1,932, 3,095 / 1,538, 2,204 / 274; 1,769, 2,933 / 1,460, 2,126 / 896 | 1,828, 3,056 / 1,447, 2,161 / 245; 1,587, 2,815 / 1,206, 1,920 / 536 | 567, 560 / 407, 395 / 119; 694, 688 / 518, 506 / 536 |
+| hangar-hard default, alternative | 2,076, 2,105 / 1,542, 1,438 / 197; 2,062, 2,091 / 1,612, 1,509 / 896 | 1,867, 1,584 / 1,399, 1,145 / 196; 1,817, 1,535 / 1,318, 1,065 / 536 | 590, 584 / 390, 378 / 96; 713, 707 / 516, 504 / 536 |
+| fortress-light | 21,060 / 13,400 / 120 | 660 / 736 / 120 | 738 / 542 / 60 |
 
-Castle Brian had a third level below 24 pixels (terraces 4,130 / 4,606); it now has two, as the others.
+Castle Brian had a third level below 24 pixels (terraces 4,130 / 4,606); it now has two, as the others. The light
+fortress's hand-made far level was 28 of 255 lighter by day over the pixels the switch changes.
+
+A vaulted roof is the kit's own (`BayKit.Vault`, three facets a side past the near level, with its ribs): an inside hex
+under one draws 536 triangles there, as before. Utopia's lone and run hexes stay the costliest: three facets a rounded
+corner, and its terraces' faces (4.4 out of the wall line) backed on the wall line. A frontier hex inside a block keeps
+most of its cost: what it draws there is the kit's own module geometry (closed modules' sides, joint fills, seams and
+their pockets), which `BayKit` lays at every level. Every roof edge piece carries a lid (two triangles before the kit's
+cuts).
+
+A lit window pane of a wall or roof edge piece stands on its far face as geometry in its own near material, 0.05 out
+of it and shrunk to what the iso views see of it, and the atlas has no glow there (`far_levels.py`, `panes`). A baked
+glow does not match the near windows: their emission clips to a pale yellow-white, while the atlas's glow, filtered
+and weighted by how much of the window the views see, stayed orange (civic offices 188 156 85 far against 254 250 171
+near, at 0.64 of the brightness) and spread over frames and mullions. Triangles of glowing materials in a far hex, lone
+/ run (the panes and the glass fittings a far level keeps): civic offices 61 / 37, Utopia terraces 257 / 71, frontier
+habitat 92 / 108, imperial residence 122 / 86, heritage offices 120 / 121, the hangars 18 to 36, the light fortress
+166 / 92, standard medium 107 / 82, heavy 60 / 38, hard 92 / 66, civilian timber 51 / 48, Castle Brian terraces
+144 / 161. The standard light kit's windows are its emission map (the window atlas) and stay baked. The far atlas's
+albedo is sharpened (an unsharp mask, `SHARPEN`), and `ModelTextures` samples it with 8x anisotropic filtering where the
+driver offers `GL_EXT_texture_filter_anisotropic`.
+
+The switch, one case a kit (`work/far-kits`, `measure.sh`): a live dissolve at the switch zoom captured every 1/60 s
+(`ZzLookPopSmokeTest -Dpop.dissolve`, four iso directions and straight above, hour pinned), its settled near and far
+frames compared. Lit window pixels at night (a channel above 140, red 20 over blue), far against near: 0.88 to 1.20 in
+number and 0.95 to 1.00 in mean brightness; their mean colour within 2 of 255 a channel for eight kits, 3 to 7 lower
+for three hangars, civilian and Castle Brian, 9 to 13 for standard hard. Two differ: the standard light kit's baked
+windows (1.59 and 0.91, 223 200 118 far against 238 221 135) and the hard hangar's few lit pixels (289 near: lamps and
+aviation lights, which have no pane; 1.66 and 0.82). View by view (`litplace.py`) the iso views' count runs 0.82 to
+1.25 and 76 to 100% of the far lit pixels lie within 3 pixels of a near one, but on three kits: civic offices (up to
+1.63, 59 to 81%: a flat pane stays lit where the near fins hide the glass as the view turns), standard hard (up to
+1.45, 47 to 68%: glass behind grilles) and the light fortress (56 to 66%). By day the far level's sharpness over the buildings (gradient
+energy, far against near) is 0.84 to 1.16, the frontier habitat's 0.62 and the light hangar's 0.77 (5x5 local contrast
+0.82 to 1.06); the mean colour moves -5.9 (Utopia) to +5.8 (light hangar) of 255. The biggest blob changing by more
+than 24 of 255 at a hard switch is 288 (light fortress) to 10,827 (Utopia) pixels by day and 111 to 3,556 at night;
+between two frames of the dissolve it is 1 to 6 pixels, day and night. Before the panes (2026-11-14) probe rays from
+the eight iso directions and straight down, every 0.5 unit, met a back face first on 0 to 2,052 rays a case of the ten
+bays kits at the far level (the largest in Utopia's hangar vault, `BayKit`'s own geometry), none straight down; the
+heritage armoury's battlements 24,692, against 64,623 at its near level. The far surface lay 0.5 or more behind the
+near one on 0.07 to 7.97% of the rays, 10.7 to 13.3% on Utopia. Under a cold program cache each kit links 0 to 2
+programs after loading across near, far, near, far and a fall at the far zoom, all `GPU terrain / model cloud shadow`
+(deferred), which the heritage kit's assets at HEAD link too; every fall starts and takes.
 
 On the 48x48 city (`unofficial/VictorMorson/48x48.board`, 915 building hexes), fitted to a 1080p screen (29 pixels a
-hex), the building kits draw 233,747 triangles instead of 4,827,103, all props 976,350 instead of 5,569,706
-(`work/city-lod/shots/census-fin-{a,b}`); at 166 pixels a hex and closer every building draws its near level, as
-before. GPU frame time, median ms, of the standing profile (`ZzStandingProfileTest`: 1920x1080, Medium, terrain cache
-off, hour pinned, 600 warm-up frames; runs alternating before, after, after, before):
+hex), the building kits draw 354,157 triangles, all props 1,096,760 (`ZzLodCensusSmokeTest`,
+`work/gpu-driven/profile/out/census-f8`); with the far levels before the hulls 4,827,103 and 5,569,706
+(`work/city-lod/shots/census-fin-a`). At 166 pixels a hex and closer every building draws its near level, as before.
+GPU frame time, median ms, of the standing profile with the first hulls (233,747 triangles there, before the panes,
+lids and stretched corners; `ZzStandingProfileTest`: 1920x1080, Medium, terrain cache off, hour pinned, 600 warm-up
+frames; runs alternating before, after, after, before):
 
 | View (pixels a hex column) | NVIDIA before | NVIDIA after | Iris Xe before | Iris Xe after |
 | --- | --- | --- | --- | --- |
@@ -1143,19 +1230,16 @@ off, hour pinned, 600 warm-up frames; runs alternating before, after, after, bef
 The close view draws the near level and does not change. The frame interval (median of a phase) is noisy on both cards:
 on the Iris overview 12.8 to 19.9 ms before and 12.2 to 16.1 ms after, on NVIDIA 5.0 to 15.0 ms in every view either way.
 
-The switch at 80 pixels is not invisible, measured at its largest (a hex 88 pixels wide, both levels forced, four iso
-directions and straight above, day and night, hour pinned; `work/city-lod/pop_table.py`): the biggest connected blob of
-pixels changing by more than 24 of 255 is 98 to 8,920 pixels in the iso views and 28 to 1,695 straight above, against at
-most 4 between two frames of one level (one case 71). The near level's relief, its sun shadows in recesses and its
-aliased edges become a softer, lighter flat face; the mean colour of the changed pixels moves -6.6 to +8.0 of 255 by day
-and -4.5 to +7.8 at night, Castle Brian's +12.7 to +15.4 at night. Matching alone cannot remove this, so the switch
-dissolves.
+Matching alone cannot remove the switch: the near level's relief, its sun shadows in recesses and its aliased edges
+become a flat face, so the switch dissolves.
 
 In the live view a kit structure that changes level dissolves into it over `TreeLod.DISSOLVE` (0.25 s of the terrain
 clock) from the frame its chunk's lists first draw the new level: it draws at both, which keep complementary pixels of
 one screen pattern (`level-dissolve.glsl`, the trees' too), its cutouts' fading texels with it. Meanwhile its chunk's kit
 parts draw in groups whose programs discard (`GpuIndirectInstances`), which parts at rest never pay. Shadows, a faded
-building (a unit inside), captures, previews and the wireframe view switch at once. A pass draws its groups in an order
+building (a unit inside), captures, previews and the wireframe view switch at once. An authored building with levels
+dissolves the same way in its chunk's placed objects' list (`GpuTerrain.Chunk#dissolveObjects`), its shadows from the
+level it takes at rest; one with blended glass switches at once. A pass draws its groups in an order
 of their contents (`GpuIndirectInstances#drawOrder`), so coplanar faces keep their tie winners through a dissolve and
 when a group is made again. Read frame by frame at 30 frames a second through the switch, both ways, with the views and
 rule above (`work/gpu-driven/profile/hsrc/.../ZzDissolvePopTest.java`): the biggest blob between two frames is 2 to 7
@@ -1177,6 +1261,40 @@ of 6-15 ms (median) on NVIDIA and 20-64 frames of 24-42 ms on the Iris. The firs
 frame of about 480 ms on the Iris, spread or not (GPU time, not traced). Captures, previews, the wireframe and the
 frames under the loading stage still switch at once.
 
+## Lunar buildings' far levels
+
+The Lunar Base (`Alien Worlds/32x17 Lunar Base.board2`: 21 glass-dome, 29 biodome and 48 habitat hexes). A dome share
+(`BoardMultiHexBuilding`) has three levels (gpu-board.md, "Multi-hex domes"); triangles a share, without its glass
+(42 a glass dome's, 24 a biodome's, one level; `work/far-domes/.../ZzDomeStats`):
+
+| Design | Near | Far before (one level) | 80-24 pixels a hex | Below 24 |
+| --- | --- | --- | --- | --- |
+| glass dome | 9,525 | 8,926 | 2,049 | 996 |
+| biodome | 9,093 | 8,861 | 1,857 | 915 |
+
+The near level's vertices are unchanged (digests of every share's near level and glass). Of its 463,729 triangles,
+310,181 were fasteners and trim plates. The first far level keeps the struts whole and the facades' relief as lines:
+those were its largest pops. The lunar habitat kit (`HabitatKit`) draws, a hex of four storeys and the roof, Angled lone /
+in a run / inside a block, 3,976 / 1,092 / 180 triangles near and 1,104 / 468 / 90 far (its far level before: 3,304 /
+648 / 180); Square 2,932 / 1,172 / 332 and 882 / 564 / 196. Its far round fittings are eight-sided (44 triangles, near
+68); far corners in half the segments made the night switch worse (a 123-pixel blob down a corner, its lit window
+bands shifting) and are not used.
+
+The board's props (`ZzLodCensusSmokeTest`, 1080p), near zoom unchanged:
+
+| Zoom (pixels a hex) | Domes before | Domes now | Habitats before | Habitats now | All props before | All props now |
+| --- | --- | --- | --- | --- | --- | --- |
+| fitted (62.5) | 444,411 | 96,885 | 35,077 | 20,303 | 495,934 | 133,634 |
+| far (9.8) | 444,411 | 47,461 | 35,077 | 20,303 | 491,554 | 79,830 |
+
+Shares draw packed and switch at once; the habitat kit dissolves. Each switch at its largest (a hex 88 or 26.4 pixels
+wide, both levels forced, four iso directions and straight above, day and night, hour pinned;
+`work/far-domes/tools/pop_table.py`, the rule of "Building far levels"): at 80 pixels the biggest blob is 89 pixels by
+day and 50 at night (on the habitat kit's pier pieces and a hangar's rooftop objects; the largest seen on a dome share,
+a podium pier's edges, 41), against 0 between two frames of one level (the habitat kit's far level before: 214 and 189,
+its joint piers vanishing); at 24 pixels 40. No program links after loading at either switch. Under a cold program cache
+a dome's fall links two programs ("model cloud shadow instanced", deferred), as it does without the far levels.
+
 ## Opaque drawing and pages
 
 | Owner | What it combines or reuses |
@@ -1187,8 +1305,8 @@ frames under the loading stage still switch at once.
 | `GpuTerrainPages`, `GpuMeshPage` | Small ranges from nearby chunks in persistent page buffers. |
 | `GpuIndirectInstances` | Every instanced draw of the board (building parts, placed objects, trees, fades, outlines, falling pieces): each part's geometry once in a pool of its vertex layout, every placement in one board-wide instance buffer, written only when a snapshot changes; a pass regroups its visible instances part by part (a compute pass) only when its visible snapshots change, and draws one multi-draw indirect per material, layout and mirror. The view's passes cull each instance on the GPU where the camera sees a drawn chunk only in part; the shadow map's always. A part no list holds stays placed until the scene commit, so zooming across levels and back places nothing. On OpenGL 4.1 the same pools and lists draw a command at a time. 48x48 city, 1080p Medium: see ROADMAP A1 for the measured numbers per stage (render() on the RTX 4070 62-78 ms before stage 1, 5-6 ms now in every view; Iris Xe close view 87-93 ms CPU before, about 10 ms now). |
 | `GpuTreeInstances`, `GpuInstancedMesh` | Trees: each chunk's stand keeps its trees per species by size; each tree takes the level its own projected diameter asks (`Stand.detail`), and its lists (`GpuTreeInstances.list`, drawn by `GpuIndirectInstances`) hold each species and level's run, written again only when a run changes (a dissolve changes it twice: when it begins and when its old level drops the tree). In the live view a tree that changes level dissolves into it over `TreeLod.DISSOLVE` (0.25 s of the terrain clock): meanwhile it draws at both levels, which keep complementary pixels of one screen pattern (`level-dissolve.glsl`, and the depth twin alike), and holds the level it takes, so a reversed or continued zoom starts the next dissolve only after this one (larger trees wait for it too, as none takes a coarser level than a smaller one). Captures and previews, whose clock stands still between frames, and the wireframe view switch at once; the shadow map keeps its own levels without a dissolve. `GpuInstancedMesh` draws ground cover's runs, the hex grid and labels and biome vegetation. |
-| `TerrainLod` | Ground sampling per level, chosen by projected hex size (64/24/6 px) with hysteresis. `BoardRelief` already emits six-triangle fans for ordinary planar hex tops at every LOD. Shaped cliff/coast boundaries retain their shared samples; concave outlines use polygon triangulation. Rounded cliff tops refine interior shading samples at the same playing height, so the six-triangle budget applies to ordinary tops without those rims. Dressing, slopes and walls have separate geometry costs. The earlier 573-face flat-ground measurement predates this implementation and is not a current cost or a pending optimization. Measure the installed scene before changing sample counts or thresholds. |
-| `TreeLod` | Four plant levels by projected diameter (80/48/24 px, 10% hysteresis): the near mesh, two decimated meshes and, below 24 px, an impostor: one quad (2 triangles) turned toward each pass's own camera (colour, depth, shadow), each pixel showing the nearest of 32 renders of the far mesh it replaces (8 directions at 10, 35.26, 60 and 90 degrees above the horizon, `impostor-frames.glsl`): its unlit colour, and its surface's normal and depth, with which each texel is lit and takes its shadow at that surface (`mm-data/tools/prepare_tree_lods.py -- impostors`). The quad is alpha-tested, so it shadows and picks like the meshes; each texel writes its surface's depth, and the quad itself takes the depth of its plant's front (`impostorFrontZ`) with conservative depth (`depth_greater` from GLSL 4.20), so the early depth test stays on. Against the earlier crossed cards (12 triangles), measured on the Iris Xe at Medium before texels wrote their own depth (2026-11-08, cards/frames/frames/cards): every tree and city view within its run-to-run spread, e.g. far forest 16.9 vs 16.8 ms. Far and middle views were primitive-bound (halving the window changed frame time little), so fewer triangles, not cheaper shading, is what pays there. A tree-only vertex shader without the scene shader's per-vertex light loops, shadow projection and fog was tried and measured identical (the driver already discards that unused work), so trees keep the shared vertex shader. |
+| `TerrainLod` | Ground sampling per level, chosen by projected hex size (64/24/6 px; FAR below 8 px at every preset) with hysteresis. `BoardRelief` already emits six-triangle fans for ordinary planar hex tops at every LOD. Shaped cliff/coast boundaries retain their shared samples; concave outlines use polygon triangulation. Rounded cliff tops refine interior shading samples at the same playing height, so the six-triangle budget applies to ordinary tops without those rims. Dressing, slopes and walls have separate geometry costs. The earlier 573-face flat-ground measurement predates this implementation and is not a current cost or a pending optimization. Measure the installed scene before changing sample counts or thresholds. |
+| `TreeLod` | Five tree levels by projected diameter (80/48/24/4 px, 10% hysteresis): the near mesh, two decimated meshes, below 24 px an impostor and below 4 px none. There the ground takes the crowns' colour (`GpuCanopy`, `terrain-canopy.glsl`): per hex the crowns' mean colour and the share of the hex they cover, read once a species from its own impostor's top-view frames and summed over the hex's standing trees, kept as one texel a hex in the local lights' texture between the falls' slots and the hex table (which stays its last rows), and mixed into the sculpted ground's albedo between hex centres. The tint comes in from twice that size down to it, by the standing trees' mean diameter, so a tree dissolves over ground already tinted; the trees' shadows go at the same size. Only a board with woods compiles it (`canopyFlag`, a feature of the lighting key as biomes are). The impostor: one quad (2 triangles) turned toward each pass's own camera (colour, depth, shadow), each pixel showing the nearest of 32 renders of the far mesh it replaces (8 directions at 10, 35.26, 60 and 90 degrees above the horizon, `impostor-frames.glsl`): its unlit colour, and its surface's normal and depth, with which each texel is lit and takes its shadow at that surface (`mm-data/tools/prepare_tree_lods.py -- impostors`). The quad is alpha-tested, so it shadows and picks like the meshes; each texel writes its surface's depth, and the quad itself takes the depth of its plant's front (`impostorFrontZ`) with conservative depth (`depth_greater` from GLSL 4.20), so the early depth test stays on. Against the earlier crossed cards (12 triangles), measured on the Iris Xe at Medium before texels wrote their own depth (2026-11-08, cards/frames/frames/cards): every tree and city view within its run-to-run spread, e.g. far forest 16.9 vs 16.8 ms. Far and middle views were primitive-bound (halving the window changed frame time little), so fewer triangles, not cheaper shading, is what pays there. A tree-only vertex shader without the scene shader's per-vertex light loops, shadow projection and fog was tried and measured identical (the driver already discards that unused work), so trees keep the shared vertex shader. |
 | `GpuTerrainDepth` | Depth-only ranges borrowing finished chunk meshes and materials. |
 
 Pages receive the source ranges from invisible chunks as well as visible ones.
@@ -1618,9 +1736,9 @@ editor's objects into prop pages stays rejected):
     removed those caches once placed objects left the pages ("Small packed caches
     removed", below).
   - Shadows: the shadow pass applies the rule whenever it redraws; a crossing alone
-    does not redraw it, as for tree levels and scatter. A forced redraw would drop
-    the cached board-wide shadow map on every zoom-out to the overview, which the
-    `GpuTerrainShadows.render` comments record at 220–530 ms on the Iris Xe. Hidden objects are
+    does not redraw it, as for tree levels and scatter. A forced redraw would redraw
+    the shadow maps on every crossing; at the overview they hold the whole board, whose
+    redraw took 220–530 ms on the Iris Xe. Hidden objects are
     at most about 3 px, and so are the shadows that wait for the next redraw.
 - **One GPU mesh per recolourable model.** The editor drew a mesh copy per colour set
   (`GpuAssets.model(name, colours)`), so 18 car colours were 18 instanced draws per
@@ -1701,9 +1819,15 @@ turn, scales, mirror and slot colours as instance data (`GpuTreeInstances`), gat
 per pass from the chunk's object parts (`Chunk.cacheDecorations`, `addDecorations`).
 Parts whose pose the instance data cannot hold (tilted, sheared, unevenly stretched) or
 whose material has no instanced shader draw one by one. Everything else that was packed
-stays packed: buildings' non-modular props, industrial structures, layout scenery rows,
-scatter, bridges and routes. The user decided this after a benchmark of the two
-strategies (b13-scope item 6; it replaces b9-decisions D9).
+stays packed: buildings' non-modular props, industrial structures other than generated
+plants, layout scenery rows, scatter, bridges and routes. The user decided this after a
+benchmark of the two strategies (b13-scope item 6; it replaces b9-decisions D9).
+Generated industrial plants (`BoardIndustrial`) are merged per chunk in world space and
+drawn from `GpuIndirectInstances`' pools with the plain model programs
+(`GpuTerrain#plantCache`): their geometry is held once, not again in the chunk caches
+and the prop pages (Valencia, High: GPU memory -521 MB, private bytes -2.4 GB), and on
+the Iris Xe they cost the GPU what packed plants did (the instanced programs cost it
+about 3 ns more a triangle).
 
 What went: the `editableObjects` flag, its setter and `GpuBattleView`'s call; the
 `assets.decoration` branch for placed objects and its per-level variant (the CPU colour
@@ -2937,8 +3061,7 @@ needs to preserve those physical boundaries rather than memoize another copy of 
 ### 2026-11-11: 4K urbanruins and the 48x48 orbital report
 
 The user's second screenshot is `unofficial/VictorMorson/48x48.board`, not urbanruins. Both screenshots use
-Medium at 3840 × 2259 and 100% render scale. The disabled High shadow selection does not enable High shadows:
-`BoardQuality.MEDIUM.costlyOptions` remains false. These runs retain Medium and native resolution; benchmark
+Medium at 3840 × 2259 and 100% render scale. Medium's `HIGH_SHADOWS` switch is off. These runs retain Medium and native resolution; benchmark
 vsync is disabled, and the laptop GPU is shared with the user's other activity.
 
 The initial fresh-match harness accidentally selected urbanruins regardless of its board argument. Runs named

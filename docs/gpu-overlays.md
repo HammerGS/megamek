@@ -55,7 +55,7 @@ and later scene changes wait for the appropriate visual checkpoint. Manual ruler
 LOS cursors and commands can remain live. A delayed visual scene must not become
 an alternate source of game state or visibility.
 
-Field-of-view classification is shared with the Legacy 2D painter. The GPU uses
+The GPU uses
 one texel per hex and applies the chosen grayscale, dimmed or fog-of-war style.
 The atmosphere composite reconstructs the visible surface from the existing scene
 depth and applies the mask there. Shading follows terrain slopes, cliffs and props;
@@ -83,7 +83,7 @@ exception for their own decorative relief. Camera changes reuse the uploaded gly
 
 One method decides a hex's labels: `BoardHexText.capture(..., coordinates, types, printed)`, with View > Hex Types
 (`GUIPreferences.SHOW_HEX_TYPES`, off by default; Swing and 3D View menus right after Hex Coords, and the Overlays
-panel's Type row) as its `types` parameter. Legacy 2D, Classic, Enhanced and the Tactical View follow the setting
+panel's Type row) as its `types` parameter. Classic, Enhanced and the Tactical View follow the setting
 through the coordinates' refresh path. The lines stack down to the bottom edge (the last line on the edge, each
 centred, a line wider than the hex in a smaller font), top to bottom in the official map sheets' order and wording:
 the height line (`LEVEL n`, below level 0 `SUBLEVEL n`, an ultra sublevel `ULTRA` / `SUBLEVEL`), `DEPTH n`, the
@@ -106,8 +106,8 @@ no large depth number, and the roof chip shows `CF n` alone while the structure 
 ground, which the top view shows; off, the chip stays `CF n ▲h`. The chip drops its ▲h when a captured line already
 ends with it, so the tile's own labels decide, not the live setting: a tile still holding the other setting's capture
 (until the next refresh after a toggle, a hex just exposed by a pan, a scene held during playback) shows the height
-once too. The lines' ▲ comes from `BoardView1.hexType.structure` (`MEDIUM▲5`, no space), the chip's from `BoardView1.tacticalCfHeight` (`CF 150 ▲1`); Legacy 2D and the
-saved image draw it in AWT's Sans Serif (Dialog's fallback font has the glyph), the 3D board in the HUD font, as the
+once too. The lines' ▲ comes from `BoardView1.hexType.structure` (`MEDIUM▲5`, no space), the chip's from `BoardView1.tacticalCfHeight` (`CF 150 ▲1`); the
+saved image draws it in AWT's Sans Serif (Dialog's fallback font has the glyph), the 3D board in the HUD font, as the
 chip did. The 3D board settles every hex's lines (`BoardHexText.settled`): the ground lines end on the edge, and a
 roof's HEIGHT, which it lays on the roof, takes the slot above them (drawn there only without a roof); so does the
 roof's structure line. The same rule moves the lines down where a view drops one: the Tactical View's DEPTH or roof
@@ -118,11 +118,10 @@ raised by the depth, as its deck keeps its level. In vacuum with gravity the fro
 `RAPIDS`, `TORRENT`, magma and `HAZ. LIQUID` lines; only the vegetation, `SNOW`, `DEEP SNOW`, `BLACK ICE`, `SWAMP` and
 `QUICKSAND` lines go.
 Every label is drawn on an outline in every view (`BoardHexText.outline`: white around dark text, black around light
-text): Legacy 2D and the saved image (`BoardHexText.draw`) draw the text eight times in the outline
+text): the saved image (`BoardHexText.draw`) draws the text eight times in the outline
 colour in a ring around it (`BoardHexText.outlineOffsets`), then the text. `GpuHexText` draws a bordered font under
-the plain font instead. Legacy 2D, which draws its labels on every paint,
-spends about four to five times as long on them (a scratch benchmark of 400 hexes: about 6 ms instead of 1.5 ms; a
-`StringDrawer` stroke took 60 to 125 ms). `GpuHexText` builds the meshes one label at a time in one reused font cache
+the plain font instead.
+`GpuHexText` builds the meshes one label at a time in one reused font cache
 and appends each label to its chunk: a font cache grows its arrays to the exact size at every text it adds, so the
 former cache per chunk copied them over and over, and with the outline a rebuild of the whole 48x48 board (coordinates
 on) took 0.3 to 2 s on the Iris Xe; now 36 to 86 ms, 8 to 30 ms without the outline (Types off and on, 3D and Tactical

@@ -25,15 +25,20 @@ described in `data/models/buildings/README.md`. A structure asset names its file
 `buildings/fuel_tanks/fuel_tank_light` is `data/models/buildings/fuel_tanks/fuel_tank_light.glb`. A fuel tank's kit follows
 its weight (`TilesetScenery.genericFuelTank`), as a generic building's does; the Classic model tileset has no entry for it.
 
-A kit's level of detail follows a hex's larger side on screen (`TreeLod.prop`: the near level above 80 pixels, the
-next below). The six standard building kits draw a closed outer hull there (`tools/buildings/far_levels.py`, the
-kit README's "Far level"): each wall piece one face on its storey's outer plane, a roof edge three faces, a fitting one
-box (a sparse one, such as a washing line, keeps its near mesh), all on the kit's 512-pixel far atlas, which carries the tint mask (`GpuColorTexture.paintLevels` keeps its painted
-share in the mip levels), the lit windows' night glow and the faces' normals. Their JSON's `hull` leaves out the roof
-body past the near level (`BayKit`); every level seats its roof at the same height (`GeneratedKit.seated`). On the 48x48
-city fitted to a 1080p screen this is 260 to 490 triangles a hex instead of 900 to 10,600. The switch at 80 pixels is
-not invisible: relief, sun shadows and aliased edges of the near level become a softer flat face (see
-`docs/gpu-board-performance.md`, "Building far levels").
+A kit's level of detail follows a hex's width on screen (`GpuTerrain.Prop#detail`, `TreeLod.prop`: the near level above
+80 pixels, the next below), whatever its own bounds, so every hex of every kit building switches at one zoom. Every bays kit but the placeholders (the standard building, hangar and light fortress kits, and the civic,
+Utopia, frontier, imperial and heritage looks) draws a closed outer hull there (`tools/buildings/far_levels.py`, the kit
+README's "Far level"): each wall piece one face on its storey's outer face (sloped where the storey is battered), a roof
+edge a profile of up to three faces round its section (an eave's or a mansard's slope) and a face towards the roof, a
+turret or a spire a loft of octagonal frusta, a fitting a box or such a loft (or its near mesh where that is fewer
+triangles), all on the kit's 512-pixel far atlas, which carries the tint mask (`GpuColorTexture.paintLevels` keeps its
+painted share in the mip levels), a sharpened albedo and the faces' normals, and which `ModelTextures` samples with
+anisotropic filtering; each lit window pane stands on its face as geometry in its own near material, so it lights as
+it does near. Their JSON's `hull` leaves out the roof body past the near level (`BayKit`); every level seats its roof
+at the same height (`GeneratedKit.seated`). A lone far hex of four storeys of the standard kits draws 515 to 873
+triangles instead of 5,963 to 24,732; every kit's hexes are in `docs/gpu-board-performance.md`, "Building far levels".
+The switch at 80 pixels is not invisible: relief, sun shadows and aliased edges of the near level become a flat face,
+so it dissolves (same section).
 
 Every kit may carry connection pieces (`data/models/buildings/README.md`). The hex's own exits pick them
 (`ConnectedKit.reach`): a connected side runs the structure's whole height, lowered to the top of a neighbour of the

@@ -38,7 +38,8 @@ All levels share a ground origin and a 30-unit authored height. The existing
 `GpuTreeInstances` and `TreeLod` select the meshes at 80/48/24 framebuffer pixels
 with 10% hysteresis, including the colour, depth and shadow passes, and below
 24 px the impostor (`-lod3`, 2 triangles) described in
-[gpu-board-performance.md](gpu-board-performance.md). The atlas is
+[gpu-board-performance.md](gpu-board-performance.md); below 4 px a tree draws
+nothing and the ground takes its crown's colour. The atlas is
 shared across parts and LODs through the existing texture cache.
 
 Assets live in the sibling `mm-data` repository:
