@@ -40,6 +40,8 @@ import java.util.Map;
 
 import megamek.common.TechConstants;
 import megamek.common.bays.CargoBay;
+import megamek.common.bays.CrewQuartersCargoBay;
+import megamek.common.bays.SteerageQuartersCargoBay;
 import megamek.common.board.CubeCoords;
 import megamek.common.enums.BuildingType;
 import megamek.common.equipment.EquipmentType;
@@ -72,6 +74,48 @@ class BuildingMobileConstructionTest {
 
     private List<String> issues(AbstractBuildingEntity unit) {
         return new TestBuilding(unit, new TestXMLOption(), "").constructionIssues();
+    }
+
+    private static List<CubeCoords> row(int hexes) {
+        return java.util.stream.IntStream.range(0, hexes).mapToObj(q -> new CubeCoords(q, 0, -q)).toList();
+    }
+
+    private static double installed(AbstractBuildingEntity unit) {
+        return unit.getInternalBuilding().getOriginalCoordsList().stream()
+              .mapToDouble(hex -> BuildingConstruction.installedWeightInHex(unit, hex)).sum();
+    }
+
+    @Test void systemWeightsRoundUpOnlyPastTheirExactValue() {
+        // TO:AUE p. 79: Nicholai's 20-hex, 14-level Hangar's naval motive system is 168 t (20 x 14 x 2.0 x 0.3).
+        var hangar = new MobileStructure(BuildingType.MEDIUM, IBuilding.HANGAR);
+        hangar.configureConstruction(BuildingType.MEDIUM, IBuilding.HANGAR, 14, 20, 0, row(20));
+        hangar.setMovementMode(EntityMovementMode.NAVAL);
+        assertEquals(168, hangar.getMotiveSystemWeight());
+        // A submersible fusion Fortress of 18 hexes and 10 levels at 4 MP: 18 x 10 x 4 x 2.2 = 1,584 t, 88 t a hex.
+        var fortress = new MobileStructure(BuildingType.HARDENED, IBuilding.FORTRESS);
+        fortress.configureConstruction(BuildingType.HARDENED, IBuilding.FORTRESS, 10, 150, 0, row(18));
+        fortress.setMovementMode(EntityMovementMode.SUBMARINE);
+        fortress.setPowerSystem(StructureEngine.FUSION);
+        fortress.setMaximumMP(4);
+        assertEquals(1584, fortress.getPowerSystemWeight());
+        assertEquals(88 + 35, fortress.systemWeightInHex(CubeCoords.ZERO));
+    }
+
+    @Test void aMobileStructuresOwnPersonnelLiveInFreeQuartersAndPassengersPay() {
+        // TO:AUE p. 84: needed crew quarters come free; quarters for passengers weigh as usual.
+        var mobile = mobile();
+        mobile.setPowerSystem(StructureEngine.FUSION);
+        mobile.setCrewCount(10);
+        double baseline = installed(mobile);
+        var crewQuarters = new CrewQuartersCargoBay(70, 0);
+        mobile.addTransporter(crewQuarters);
+        assertEquals(baseline, installed(mobile), 1e-6, "Ten crew in ten crew quarters");
+        mobile.addTransporter(new SteerageQuartersCargoBay(25, 0));
+        assertEquals(baseline + 25, installed(mobile), 1e-6, "Five steerage berths beyond the crew house passengers");
+        var building = new BuildingEntity(BuildingType.MEDIUM, IBuilding.FORTRESS);
+        building.configureConstruction(BuildingType.MEDIUM, IBuilding.FORTRESS, 4, 40, 0, List.of(CubeCoords.ZERO));
+        building.setCrewCount(10);
+        assertEquals(1, BuildingConstruction.chargedShare(building, crewQuarters), "A static building pays for its quarters");
     }
 
     @Test void mobileAmplifiersRoundHalfTonsWhileStaticBuildingsRoundTenths() throws Exception {

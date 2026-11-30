@@ -369,8 +369,13 @@ public class MobileStructure extends AbstractBuildingEntity {
         operatingRange = kilometers;
     }
 
+    /** Up to the next whole ton (TO:AUE p. 79), so that a product such as 180 x 4 x 2.2 is not taken past its value. */
+    private static double wholeTons(double tons) {
+        return Math.ceil(tons - 1e-9);
+    }
+
     public double getPowerSystemWeight() {
-        return Math.ceil(getInternalBuilding().getOriginalCoordsList().size()
+        return wholeTons(getInternalBuilding().getOriginalCoordsList().size()
               * getInternalBuilding().getBuildingHeight() * getMaximumMP()
               * powerSystem.mobilePowerMultiplier(getMovementMode(), isClan()));
     }
@@ -384,7 +389,7 @@ public class MobileStructure extends AbstractBuildingEntity {
             default -> 0;
         };
         double structureMultiplier = getBldgClass() == HANGAR ? .3 : getBldgClass() == STANDARD ? .5 : 1;
-        return Math.ceil(getInternalBuilding().getOriginalCoordsList().size()
+        return wholeTons(getInternalBuilding().getOriginalCoordsList().size()
               * getInternalBuilding().getBuildingHeight() * multiplier * structureMultiplier);
     }
 
@@ -430,8 +435,8 @@ public class MobileStructure extends AbstractBuildingEntity {
         double sealing = getMovementMode() != EntityMovementMode.SUBMARINE && hasEnvironmentalSealing()
               ? Math.ceil(getOInternal(0) * getInternalBuilding().getBuildingHeight() / 10.0) : 0;
         // TO:AUE pp.79–80: each system is spread uniformly and rounded separately to the next half ton.
-        return Math.ceil(getPowerSystemWeight() / count * 2) / 2
-              + Math.ceil(getMotiveSystemWeight() / count * 2) / 2 + fuelWeightInHex(hex) + sealing;
+        return wholeTons(getPowerSystemWeight() / count * 2) / 2
+              + wholeTons(getMotiveSystemWeight() / count * 2) / 2 + fuelWeightInHex(hex) + sealing;
     }
 
     @Override
