@@ -20,6 +20,7 @@ import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.glutils.GLOnlyTextureData;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.BufferUtils;
@@ -36,14 +37,27 @@ import com.badlogic.gdx.utils.ScreenUtils;
 final class GpuCutoutFade implements Disposable {
     private final IntBuffer query = BufferUtils.newIntBuffer(16);
     private final Vector3 corner = new Vector3();
-    private final Mesh quad = GpuAtmosphere.screenQuad();
     private final GpuWaterDepth glassDepth = new GpuWaterDepth();
+    /** Whose resolve program and quad it draws with: its own, or those of the view it borrows them from. */
+    private final GpuCutoutFade owner;
+    private final Mesh quad;
     private ShaderProgram program;
     private int framebuffer;
     private Texture colour, opticalDepth;
 
     GpuCutoutFade() {
+        owner = this;
+        quad = GpuAtmosphere.screenQuad();
         program = GpuShaderManager.program(() -> GpuAtmosphere.shader("cutout-fade.frag"), next -> program = next);
+    }
+
+    /**
+     * Targets of its own, for a view whose size differs from {@code owner}'s, and {@code owner}'s resolve program and
+     * quad, read through it (a reloaded program follows) and disposed only by it: nothing more links.
+     */
+    GpuCutoutFade(GpuCutoutFade owner) {
+        this.owner = owner;
+        quad = null;
     }
 
     /** Whether this cutout's faded texels blend after its solid ones (GpuModelMaterial#fade). */
@@ -67,9 +81,14 @@ final class GpuCutoutFade implements Disposable {
     /**
      * Faded texels and glass in their true order, pixel by pixel: {@code fades} draws those behind the nearest glass, the
      * glass goes over them, and {@code fades} draws those in front of it. The nearest glass's depth has a target of its own,
-     * as the water's has, so the scene's depth keeps what lies beneath; only the frames that show glass pay for this.
+     * as the water's has, so the scene's depth keeps what lies beneath; only the frames that show glass and faded
+     * texels pay for this. With {@code fades} null, nothing fades: the glass draws once.
      */
     void renderWithGlass(ModelBatch batch, Camera camera, Environment environment, List<ModelInstance> panes, Runnable fades) {
+        if (fades == null) {
+            if (!panes.isEmpty()) { draw(batch, camera, environment, panes); }
+            return;
+        }
         if (panes.isEmpty()) {
             fades.run();
             return;
@@ -119,15 +138,52 @@ final class GpuCutoutFade implements Disposable {
             batch.render(part);
             any = true;
         }
-        if (any) { flush(batch, camera, bounds); }
+        if (any) { flush(batch, camera, bounds, null); }
         else { batch.end(); }
+    }
+
+    /** {@code area} ({@link #cover}) holding no part of the view yet. */
+    static float[] none(float[] area) {
+        area[0] = area[1] = Float.POSITIVE_INFINITY;
+        area[2] = area[3] = Float.NEGATIVE_INFINITY;
+        return area;
+    }
+
+    /** {@code area} ({@link #cover}) as the whole view. */
+    static void whole(float[] area) {
+        area[0] = area[1] = -1;
+        area[2] = area[3] = 1;
+    }
+
+    /**
+     * Extends {@code area}, a part of the view in normalised device coordinates (least x and y, then greatest), by
+     * where {@code box} lies in it; to the whole view where a corner lies at or behind the eye.
+     */
+    static void cover(float[] area, Camera camera, BoundingBox box) {
+        float[] m = camera.combined.val;
+        for (int index = 0; index < 8; index++) {
+            float x = (index & 1) == 0 ? box.min.x : box.max.x, y = (index & 2) == 0 ? box.min.y : box.max.y,
+                  z = (index & 4) == 0 ? box.min.z : box.max.z;
+            float w = m[Matrix4.M30] * x + m[Matrix4.M31] * y + m[Matrix4.M32] * z + m[Matrix4.M33];
+            if (!(w > 1e-6f)) {
+                whole(area);
+                return;
+            }
+            float across = (m[Matrix4.M00] * x + m[Matrix4.M01] * y + m[Matrix4.M02] * z + m[Matrix4.M03]) / w;
+            float up = (m[Matrix4.M10] * x + m[Matrix4.M11] * y + m[Matrix4.M12] * z + m[Matrix4.M13]) / w;
+            area[0] = Math.min(area[0], across);
+            area[1] = Math.min(area[1], up);
+            area[2] = Math.max(area[2], across);
+            area[3] = Math.max(area[3], up);
+        }
     }
 
     /**
      * Ends the batch, whose gathered parts are faded texels within these bounds, and lays them over the bound scene. The
-     * window's depth cannot be shared, so nothing shows when the window is bound.
+     * window's depth cannot be shared, so nothing shows when the window is bound. Within {@code area} ({@link #cover};
+     * null for the whole view), where they all lie, alone the sums are cleared and laid over the scene.
      */
-    void flush(ModelBatch batch, Camera camera, BoundingBox bounds) {
+    void flush(ModelBatch batch, Camera camera, BoundingBox bounds, float[] area) {
         // Weight falls with depth over what is in view: nearer layers lead, within what a half float can hold.
         float near = 1, far = 0;
         for (int index = 0; index < 8; index++) {
@@ -139,7 +195,7 @@ final class GpuCutoutFade implements Disposable {
         }
         GpuModelMaterial.fadeDepth[0] = near;
         GpuModelMaterial.fadeDepth[1] = Math.min(.2f * (camera.far - camera.near) / BoardRelief.metres(1), 20 / Math.max(far - near, 1e-6f));
-        int scene = begin();
+        int scene = begin(area);
         if (scene < 0) { Gdx.gl.glColorMask(false, false, false, false); }
         try {
             batch.end();
@@ -150,10 +206,10 @@ final class GpuCutoutFade implements Disposable {
     }
 
     /**
-     * Binds the sums cleared, for the additive draws, and returns the framebuffer that was bound, for {@link #end}; -1,
-     * with nothing bound, when that has no depth to share.
+     * Binds the sums cleared within {@code area} ({@link #flush}), for the additive draws, and returns the framebuffer
+     * that was bound, for {@link #end}; -1, with nothing bound, when that has no depth to share.
      */
-    int begin() {
+    int begin(float[] area) {
         query.clear();
         Gdx.gl.glGetIntegerv(GL20.GL_FRAMEBUFFER_BINDING, query);
         int scene = query.get(0);
@@ -167,7 +223,8 @@ final class GpuCutoutFade implements Disposable {
               GL20.GL_DEPTH_ATTACHMENT, GL20.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
         query.clear();
         Gdx.gl.glGetIntegerv(GL20.GL_VIEWPORT, query);
-        int width = query.get(0) + query.get(2), height = query.get(1) + query.get(3);
+        int left = query.get(0), bottom = query.get(1), across = query.get(2), up = query.get(3);
+        int width = left + across, height = bottom + up;
         // The largest scene seen: a window that shrinks keeps its targets.
         if (colour == null || colour.getWidth() < width || colour.getHeight() < height) {
             create(colour == null ? width : Math.max(width, colour.getWidth()), colour == null ? height : Math.max(height, colour.getHeight()));
@@ -183,23 +240,55 @@ final class GpuCutoutFade implements Disposable {
             Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene);
             throw new IllegalStateException("GPU cutout fade target is incomplete");
         }
+        if (area != null && area[0] <= area[2] && area[1] <= area[3]) {
+            keepTo((int) Math.floor(left + (area[0] + 1) * .5f * across) - 1,
+                  (int) Math.floor(bottom + (area[1] + 1) * .5f * up) - 1,
+                  (int) Math.ceil(left + (area[2] + 1) * .5f * across) + 1,
+                  (int) Math.ceil(bottom + (area[3] + 1) * .5f * up) + 1);
+        }
         ScreenUtils.clear(0, 0, 0, 0, false);
         return scene;
     }
 
-    /** Lays the sums over the scene, which is bound again. */
+    /** The scissor found before a flush kept to its area: whether it was on, then its box (x, y, width, height). */
+    private final IntBuffer outerScissor = BufferUtils.newIntBuffer(16);
+    private boolean outerScissorOn, scissored;
+
+    /** Draws only from x0, y0 up to x1, y1 (window pixels), within any scissor already on, until {@link #end}. */
+    private void keepTo(int x0, int y0, int x1, int y1) {
+        outerScissorOn = Gdx.gl.glIsEnabled(GL20.GL_SCISSOR_TEST);
+        outerScissor.clear();
+        Gdx.gl.glGetIntegerv(GL20.GL_SCISSOR_BOX, outerScissor);
+        if (outerScissorOn) {
+            x0 = Math.max(x0, outerScissor.get(0));
+            y0 = Math.max(y0, outerScissor.get(1));
+            x1 = Math.min(x1, outerScissor.get(0) + outerScissor.get(2));
+            y1 = Math.min(y1, outerScissor.get(1) + outerScissor.get(3));
+        }
+        Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+        Gdx.gl.glScissor(x0, y0, Math.max(x1 - x0, 0), Math.max(y1 - y0, 0));
+        scissored = true;
+    }
+
+    /** Lays the sums over the scene, which is bound again, and gives back the scissor the flush found. */
     void end(int scene) {
         Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene);
         GpuAtmosphere.screenState();
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        program.bind();
+        ShaderProgram resolve = owner.program;
+        resolve.bind();
         opticalDepth.bind(1);
-        program.setUniformi("u_fadeOpticalDepth", 1);
+        resolve.setUniformi("u_fadeOpticalDepth", 1);
         colour.bind(0);
-        program.setUniformi("u_fadeColour", 0);
-        quad.render(program, GL20.GL_TRIANGLES);
+        resolve.setUniformi("u_fadeColour", 0);
+        owner.quad.render(resolve, GL20.GL_TRIANGLES);
         Gdx.gl.glDisable(GL20.GL_BLEND);
+        if (scissored) {
+            Gdx.gl.glScissor(outerScissor.get(0), outerScissor.get(1), outerScissor.get(2), outerScissor.get(3));
+            if (!outerScissorOn) { Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST); }
+            scissored = false;
+        }
     }
 
     private void create(int width, int height) {
@@ -237,7 +326,9 @@ final class GpuCutoutFade implements Disposable {
     public void dispose() {
         disposeTargets();
         glassDepth.dispose();
-        quad.dispose();
-        program.dispose();
+        if (owner == this) {
+            quad.dispose();
+            GpuShaderManager.dispose(program);
+        }
     }
 }

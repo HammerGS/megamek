@@ -102,6 +102,14 @@ class GpuCutoutFadeSmokeTest {
         assertEquals(1, draw(.5f, List.of(new Layer(1, 0, .5f, .7f)))[2], .002f, "A fade behind a solid texel");
         assertEquals(.5f, draw(.5f, List.of(new Layer(1, 0, .5f, .3f)))[2], .005f, "A fade before a solid texel");
 
+        // Kept to an area, a flush clears and lays the sums there alone: inside it the layers compose as before, and
+        // outside it the scene shows alone, whatever an earlier flush left in the sums there.
+        assertEquals(.5f, draw(1, List.of(half), new float[] { -1, -1, .5f, .5f })[2], .005f,
+              "A layer inside the area");
+        draw(1, List.of(half));
+        assertEquals(1, draw(1, List.of(), new float[] { .5f, .5f, 1, 1 })[2], .002f,
+              "Outside the area, the scene alone");
+
         // Glass at depth .5 splits them: each pass draws only the layers on its side of it.
         Gdx.gl.glClearDepthf(.5f);
         scene.begin();
@@ -120,13 +128,16 @@ class GpuCutoutFadeSmokeTest {
     }
 
     /** A blue background whose depth is {@code solid}, then these layers; the resulting pixel. */
-    private float[] draw(float solid, List<Layer> order) {
+    private float[] draw(float solid, List<Layer> order) { return draw(solid, order, null); }
+
+    /** {@link #draw}, the flush kept to {@code area} (GpuCutoutFade#cover; null: the whole view). */
+    private float[] draw(float solid, List<Layer> order, float[] area) {
         scene.begin();
         Gdx.gl.glDepthMask(true);
         Gdx.gl.glClearDepthf(solid);
         ScreenUtils.clear(0, 0, 1, 1, true);
         Gdx.gl.glClearDepthf(1);
-        int bound = fade.begin();
+        int bound = fade.begin(area);
         assertTrue(bound > 0, "The scene shares its depth");
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE);

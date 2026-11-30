@@ -126,9 +126,17 @@ final class GpuTerrain implements Disposable {
     /** The nearest wave of this frame; the scene's depth keeps the beds and units beneath it. */
     private final GpuWaterDepth waterDepth = new GpuWaterDepth();
     private final GpuCutoutFade cutoutFade = new GpuCutoutFade();
-    /** The editor's side view, whose size differs from the board's: one glass target between them would be rebuilt twice a frame. */
-    private final GpuCutoutFade sectionFade = new GpuCutoutFade();
+    /**
+     * The editor's side view, whose size differs from the board's: one glass target between them would be rebuilt twice
+     * a frame. It borrows the board's resolve program.
+     */
+    private final GpuCutoutFade sectionFade = new GpuCutoutFade(cutoutFade);
     private final BoundingBox fadeBounds = new BoundingBox();
+    /** Where this frame's faded texels can lie in the view (GpuCutoutFade#cover): only there are their sums laid. */
+    private final float[] fadeArea = new float[4];
+    private final BoundingBox fadeReach = new BoundingBox();
+    /** This frame's faded texels to draw (#gatherFades), once, or once on each side of the glass. */
+    private final Array<Renderable> fadesGathered = new Array<>();
     /** The shared FFT engine with a viscous lava spectrum, independent of wind. */
     private final GpuOcean lavaOcean = new GpuOcean(true);
     /** Units standing partly in open water, which the water laps against. */
@@ -1038,6 +1046,13 @@ final class GpuTerrain implements Disposable {
 
         /** This flush's renderables in submission order, until end() flushes them. */
         Array<Renderable> gathered() { return renderables; }
+
+        /** Moves this flush's renderables into {@code into}, to be submitted again: end() then draws none of them. */
+        void take(Array<Renderable> into) {
+            into.clear();
+            into.addAll(renderables);
+            renderables.clear();
+        }
     }
 
     private final ModelBatch depthBatch = new ModelBatch(GpuShaderManager.provider("Shadows", () ->
@@ -11061,30 +11076,44 @@ final class GpuTerrain implements Disposable {
         for (Chunk chunk : chunks) {
             if (!chunk.glass.isEmpty() && camera.frustum.boundsInFrustum(chunk.bounds)) { panes.addAll(chunk.glass); }
         }
-        cutoutFade.renderWithGlass(batch, camera, environment, panes, () -> renderFades(camera));
+        // The faded texels, gathered once: each side of the glass draws them, and with none the glass draws alone.
+        gatherFades(camera);
+        cutoutFade.renderWithGlass(batch, camera, environment, panes, fadesGathered.isEmpty() ? null : () -> {
+            batch.begin(camera);
+            for (Renderable fade : fadesGathered) { batch.render(fade); }
+            cutoutFade.flush(batch, camera, fadeBounds, fadeArea);
+        });
         renderSceneryEffects(camera);
     }
 
-    /** The faded texels of cutouts, plants and fences alike, over the finished scene (GpuCutoutFade), as #render draws the solid ones. */
-    private void renderFades(Camera camera) {
+    /**
+     * The faded texels of cutouts, plants and fences alike (GpuCutoutFade), as #render draws the solid ones, gathered
+     * into fadesGathered with their bounds (fadeBounds) and where in the view they can lie (fadeArea).
+     */
+    private void gatherFades(Camera camera) {
         boolean terrain = !installedColumns;
         batch.begin(camera);
         indirect.begin(GpuIndirectInstances.Pass.FADE);
         fadeBounds.inf();
+        GpuCutoutFade.none(fadeArea);
         for (Chunk chunk : chunks) {
             boolean visible = camera.frustum.boundsInFrustum(chunk.bounds);
             boolean standVisible = terrain && !scatterHidden && visible && chunk.standVisible;
+            boolean fading = false;
             if (terrain) {
                 if (visible) {
                     indirect.add(GpuIndirectInstances.Pass.FADE,
                           chunk.standFades = standList(chunk.standFades, chunk.stand, -1, true));
+                    fading = chunk.standFades.count() > 0;
                 }
                 if (standVisible) {
                     indirect.add(GpuIndirectInstances.Pass.FADE,
                           chunk.scatterFades = standList(chunk.scatterFades, chunk.scatterStand, -1, true));
+                    fading |= chunk.scatterFades.count() > 0;
                 }
             }
             if (!visible) { continue; }
+            // The weights' depth range spans every chunk in view, fading or not.
             fadeBounds.ext(chunk.bounds);
             java.util.BitSet shown = new java.util.BitSet();
             for (int i = 0; i < chunk.fadeParts.size; i++) {
@@ -11097,12 +11126,22 @@ final class GpuTerrain implements Disposable {
                     part.shader = null;
                     part.environment = environment;
                     batch.render(part);
+                    fading = true;
                 } else {
                     shown.set(i);
                 }
             }
             if (!shown.isEmpty()) {
                 indirect.add(GpuIndirectInstances.Pass.FADE, fadeList(chunk), fadeSelection(chunk, shown));
+                fading = true;
+            }
+            if (fading) {
+                // A plant's lower levels reach past its near level's box, which chunk.bounds holds: a scatter bush's
+                // by up to half its size, a tree's by under a tenth. A hex each way holds them.
+                float reach = BoardGeometry.width();
+                fadeReach.min.set(chunk.bounds.min).sub(reach, reach, reach);
+                fadeReach.max.set(chunk.bounds.max).add(reach, reach, reach);
+                GpuCutoutFade.cover(fadeArea, camera, fadeReach);
             }
         }
         renderIndirect(GpuIndirectInstances.Pass.FADE, batch, environment);
@@ -11112,9 +11151,13 @@ final class GpuTerrain implements Disposable {
             destruction.addFades();
             renderIndirect(GpuIndirectInstances.Pass.FALL_FADE, batch, environment);
             fadeBounds.ext(destruction.bounds(new BoundingBox()));
+            // Their texels fall with them, away from where they stood.
+            GpuCutoutFade.whole(fadeArea);
         }
-        if (batch.gathered().isEmpty()) { batch.end(); }
-        else { cutoutFade.flush(batch, camera, fadeBounds); }
+        // Standing trees lean in a blast's wind beyond their chunk's bounds (tree-instances.glsl, swayBegin).
+        if (shockCount > 0) { GpuCutoutFade.whole(fadeArea); }
+        batch.take(fadesGathered);
+        batch.end();
     }
 
     private void renderSceneryEffects(Camera camera) {
