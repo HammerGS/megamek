@@ -42,8 +42,11 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
+import jakarta.annotation.Nullable;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -52,7 +55,7 @@ import megamek.logging.MMLogger;
 /**
  * The board overlay: the route and its ghost, the front arc or the displayed weapon's arc and the
  * physical-attack neighbours as world meshes, with the plotted route's {@link GpuRoutePulse}
- * over them; and the marks of the units and the target hexes (side rings,
+ * over them; the allied bots' routes, dashed in their banner colours with chevrons the way they go; and the marks of the units and the target hexes (side rings,
  * glows, the other targets' rings, the hovered unit's ring), drawn every frame
  * where the units stand, level as selection bands, so that the pointer lays no mark on the terrain
  * again. MegaMek's own movement envelope belongs to the tactical capture (GpuTactical), the displayed weapon's range
@@ -111,6 +114,16 @@ final class GpuBoardOverlay implements Disposable {
     /** The index of each band in a record weapon's ranges (RangeType). */
     private static final int SHORT = 1;
     private static final int LONG = 3;
+    /**
+     * The bot routes' strength: all of them while no allied bot lance or unit is selected, else the selection's at
+     * full strength and the others faded.
+     */
+    private static final float ROUTE_SHOWN = .85f;
+    private static final float ROUTE_FADED = .55f;
+    /** Every this many dashes of a bot route, from the third, is a chevron pointing the way it goes. */
+    private static final int ROUTE_CHEVRON_EVERY = 5;
+    /** The selected bot route's pulse, against the plotted route's. */
+    private static final float ROUTE_PULSE_SHARE = .7f;
 
     /**
      * The deploying unit's weapon reach (deployment's Ranges and Damage overlays): the hex it stands on or would be
@@ -144,6 +157,17 @@ final class GpuBoardOverlay implements Disposable {
     /** The reach and view the reach mesh shows. */
     private Reach reachShown;
     private boolean reachTactical;
+    /** The allied bots' routes, a mesh of their own: a new selection rebuilds only them. */
+    private ModelInstance botRoutes;
+    /** What the route mesh shows: the routes, the selected units, the view and the terrain and geometry. */
+    private List<BotRouteSpriteHandler.RouteLine> routesShown = List.of();
+    private GpuBotOrderMarks.Roles rolesShown = GpuBotOrderMarks.Roles.EMPTY;
+    private Set<Integer> routesSelected = Set.of();
+    /** The names the selected lances' role marks carry, by hex. */
+    private List<HexTag> botTags = List.of();
+    private boolean routesTactical;
+    private Object routesTiles;
+    private int routesRevision;
     /** Each hex's fill draped over its surface, the centre then the six corners; kept while the terrain is. */
     private final Map<Coords, Vector3[]> fills = new HashMap<>();
     /** The terrain (by identity) and board geometry the fills lie on. */
@@ -196,6 +220,8 @@ final class GpuBoardOverlay implements Disposable {
     private float[] ghostOpacity;
     /** The plotted route's pulse, drawn over the route each frame; the meshes above never change for it. */
     private final GpuRoutePulse pulse = new GpuRoutePulse();
+    /** The selected bot route's pulse, quieter, and still while the player plots a route of their own. */
+    private final GpuRoutePulse routePulse = new GpuRoutePulse(ROUTE_PULSE_SHARE);
 
     /**
      * A band of a mark, level as selection bands: its outer edge {@code inset} hex radii inside the hex
@@ -233,13 +259,15 @@ final class GpuBoardOverlay implements Disposable {
      * Shows the frame's overlay. The marks are worked out again only when what they show changed: the scene's units,
      * the status, the presented units, the fire or physical snapshot or the view state; the meshes are rebuilt only
      * when what they draw changed: the scene's units or terrain, the movement, fire or physical snapshot, the movement
-     * colours or the view state. {@code view} gives the Tactical View flag and the hovered unit; {@code state} the
-     * inspected unit and the presented units (C.6). Called once a frame, it also moves the route's pulse on by the
+     * colours or the view state; the bot routes' mesh when they, the selected bot lance or unit, the view or the
+     * terrain changed. {@code view} gives the Tactical View flag and the hovered unit; {@code state} the
+     * inspected unit, the presented units (C.6) and the selected bot units. Called once a frame, it also moves the route's pulse on by the
      * frame's time.
      */
     void update(GpuBoardSource.Frame captured, GpuHud.HudView view, GpuBoardSource.UiPreferences preferences,
           GpuHudState state) {
         pulse.advance(Gdx.graphics.getDeltaTime());
+        routePulse.advance(Gdx.graphics.getDeltaTime());
         // As the HUD presents it: no route or orders while the player cleared the selection in the turn.
         GpuBoardSource.Frame frame = state.presented(captured);
         GpuHudData panels = frame.panels();
@@ -269,6 +297,9 @@ final class GpuBoardOverlay implements Disposable {
             marks();
         }
         updateReach();
+        GpuBotDock.Target selected = GpuBotDock.target(state);
+        updateBotRoutes(panels.botRoutes(), panels.botRoles(),
+              selected == null ? Set.of() : Set.copyOf(selected.units()));
         if (sameMeshes) {
             return;
         }
@@ -299,6 +330,11 @@ final class GpuBoardOverlay implements Disposable {
     /** The plotted route's pulse. */
     GpuRoutePulse pulse() {
         return pulse;
+    }
+
+    /** The selected bot route's pulse. */
+    GpuRoutePulse routePulse() {
+        return routePulse;
     }
 
     /**
@@ -647,6 +683,7 @@ final class GpuBoardOverlay implements Disposable {
     void prepare() {
         GpuUnitShader.prepareUnlit(batch, material(true), MeshBuilder.createAttributes(VERTICES));
         batch.getShaderProvider().getShader(pulse.prepare());
+        routePulse.prepare();
     }
 
     /**
@@ -660,12 +697,19 @@ final class GpuBoardOverlay implements Disposable {
         if (reachOverlay != null) {
             batch.render(reachOverlay);
         }
+        if (botRoutes != null) {
+            batch.render(botRoutes);
+        }
         if (overlay != null) {
             batch.render(overlay);
         }
         Renderable pulsing = pulse.renderable(camera);
         if (pulsing != null) {
             batch.render(pulsing);
+        }
+        Renderable ordered = mover == null ? routePulse.renderable(camera) : null;
+        if (ordered != null) {
+            batch.render(ordered);
         }
         if (movementMarkers != null) {
             batch.render(movementMarkers);
@@ -937,6 +981,198 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
+    /** A name the board shows beside a hex. */
+    record HexTag(Coords hex, String text) { }
+
+    /** The names the selected lances' role marks carry: where a convoy leaves, and each escort place. */
+    List<HexTag> botTags() {
+        return botTags;
+    }
+
+    /**
+     * Rebuilds the bot routes' mesh when the routes, the roles' marks, the selected units, the view, the terrain or
+     * geometry changed, and hands the first selected route to its pulse.
+     */
+    private void updateBotRoutes(List<BotRouteSpriteHandler.RouteLine> routes, GpuBotOrderMarks.Roles roles,
+          Set<Integer> selected) {
+        Object tiles = scene == null ? null : scene.tiles();
+        int geometry = BoardGeometry.revision();
+        if (routes.equals(routesShown) && roles.equals(rolesShown) && selected.equals(routesSelected)
+              && tactical == routesTactical && tiles == routesTiles && geometry == routesRevision) {
+            return;
+        }
+        routesShown = routes;
+        rolesShown = roles;
+        routesSelected = selected;
+        routesTactical = tactical;
+        routesTiles = tiles;
+        routesRevision = geometry;
+        botTags = List.of();
+        routePulse.begin(tactical, BoardGeometry.WIDTH / 2);
+        if (botRoutes != null) {
+            botRoutes.model.dispose();
+            botRoutes = null;
+        }
+        if (scene == null || routes.isEmpty() && roles.isEmpty()) {
+            return;
+        }
+        radius = BoardGeometry.WIDTH / 2;
+        Sink sink = new Sink(material(tactical));
+        boolean pulsing = false;
+        for (BotRouteSpriteHandler.RouteLine route : routes) {
+            if (route.boardId() == scene.boardId()) {
+                boolean chosen = route.unitIds().stream().anyMatch(selected::contains);
+                float strength = selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
+                botRoute(sink, route, strength, chosen, chosen && !pulsing ? routePulse : null);
+                pulsing |= chosen;
+            }
+        }
+        List<HexTag> tags = new ArrayList<>();
+        for (GpuBotOrderMarks.Leave leave : roles.leaves()) {
+            boolean chosen = leave.unitIds().stream().anyMatch(selected::contains);
+            float strength = selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
+            if (leave(sink, leave, strength, chosen) && chosen) {
+                tags.add(new HexTag(leave.exit(), Messages.getString("GpuBoard.hud.botOrders.leaves")));
+            }
+        }
+        for (GpuBotOrderMarks.Place place : roles.places()) {
+            boolean chosen = selected.contains(place.place().unitId());
+            float strength = selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
+            if (escortPlace(sink, place, strength, chosen) && chosen) {
+                tags.add(new HexTag(place.place().from(),
+                      Messages.getString("BotCommandPanel.Role.position." + place.place().position().name())));
+            }
+        }
+        botTags = List.copyOf(tags);
+        botRoutes = sink.end();
+    }
+
+    /**
+     * A convoy's way off the board after its route, as its route is drawn: from its last flag to the edge hex it
+     * leaves by, then an arrowhead past the edge. False when the board does not show the hex.
+     */
+    private boolean leave(Sink sink, GpuBotOrderMarks.Leave leave, float strength, boolean selected) {
+        BoardScene.Tile fromTile = scene.tile(leave.from());
+        BoardScene.Tile exitTile = scene.tile(leave.exit());
+        if (fromTile == null || exitTile == null) {
+            return false;
+        }
+        Color color = alpha(rgb(BotRouteSpriteHandler.routeColor(leave.colorIndex()).getRGB()), strength);
+        float halfWidth = tactical ? (selected ? 2.2f : 1.5f) * PIXEL : selected ? .055f : .04f;
+        Vector3 from = on(fromTile, BoardGeometry.center(leave.from(), 0), .07f);
+        Vector3 exit = on(exitTile, BoardGeometry.center(leave.exit(), 0), .07f);
+        Vector3 off = switch (leave.edge()) {
+            case NORTH -> new Vector3(0, 1, 0);
+            case EAST -> new Vector3(1, 0, 0);
+            case SOUTH -> new Vector3(0, -1, 0);
+            default -> new Vector3(-1, 0, 0);
+        };
+        Vector3 edge = new Vector3(exit).mulAdd(off, .7f * radius);
+        float travelled = 0;
+        float length = from.dst(exit) / radius;
+        if (length > .001f) {
+            dashes(sink, from, exit, true, 0, length, .5f, length, halfWidth, color, null, true);
+            travelled = length;
+        }
+        dashes(sink, exit, edge, true, travelled, .7f, length > .001f ? 0 : .3f, .7f, halfWidth, color, null,
+              false);
+        float arm = tactical ? 9 * PIXEL : .26f;
+        Vector3 ahead = new Vector3(off).scl(radius);
+        Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
+        Vector3 tip = point(edge, ahead, arm, across, 0);
+        for (float side : new float[] { arm * .9f, -arm * .9f }) {
+            segment(sink, point(edge, ahead, 0, across, side), tip, halfWidth * 1.3f, color);
+        }
+        return true;
+    }
+
+    /**
+     * One escort's place round its convoy: its hex tinted and ringed in the escort's colour, and a thin tether to it
+     * from the escort. False when the board does not show the hex.
+     */
+    private boolean escortPlace(Sink sink, GpuBotOrderMarks.Place place, float strength, boolean selected) {
+        Coords hex = place.place().hex();
+        BoardScene.Tile tile = scene.tile(hex);
+        Vector3[] fill = fill(hex);
+        if (tile == null || fill == null) {
+            return false;
+        }
+        Color color = alpha(rgb(place.rgb()), strength);
+        sink.fan(fill, alpha(rgb(place.rgb()), (selected ? .16f : .1f) * strength));
+        if (tactical) {
+            ring(sink, tile, (selected ? 2.2f : 1.5f) * PIXEL, .06f, 0, color);
+        } else {
+            ring(sink, tile, selected ? .07f : .05f, .06f, .03f, color);
+        }
+        Coords escort = place.place().from();
+        BoardScene.Tile escortTile = scene.tile(escort);
+        if (escortTile == null || escort.equals(hex)) {
+            return true;
+        }
+        Vector3 from = on(escortTile, BoardGeometry.center(escort, 0), .07f);
+        Vector3 to = on(tile, BoardGeometry.center(hex, 0), .07f);
+        float length = from.dst(to) / radius;
+        float halfWidth = tactical ? PIXEL : .02f;
+        float start = .5f / length;
+        float end = 1 - .8f / length;
+        int steps = Math.max(1, MathUtils.ceil(length / .25f));
+        for (int step = 0; step < steps; step++) {
+            float a = MathUtils.lerp(start, end, step / (float) steps);
+            float b = MathUtils.lerp(start, end, (step + 1) / (float) steps);
+            if (b > a) {
+                segment(sink, above(from, to, a, true), above(from, to, b, true), halfWidth, color);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * One bot route over the ground, from its lead unit through its waypoints, in the movement route's dashes and its
+     * banner colour: every few dashes a chevron pointing the way it goes, and a disc on each turning point the bot
+     * planned. The line stops short of the unit and of each flag; the selected route's is wider. {@code lit}, when not
+     * null, pulses along it.
+     */
+    private void botRoute(Sink sink, BotRouteSpriteHandler.RouteLine route, float strength, boolean selected,
+          @Nullable GpuRoutePulse lit) {
+        Color color = alpha(rgb(route.color().getRGB()), strength);
+        float halfWidth = tactical ? (selected ? 2.2f : 1.5f) * PIXEL : selected ? .055f : .04f;
+        List<Coords> points = route.points();
+        List<Vector3> at = new ArrayList<>();
+        for (Coords coords : points) {
+            BoardScene.Tile tile = scene.tile(coords);
+            at.add(tile == null ? null : on(tile, BoardGeometry.center(coords, 0), .07f));
+        }
+        float travelled = 0;
+        int hexes = 0;
+        for (int i = 1; i < at.size(); i++) {
+            Vector3 a = at.get(i - 1);
+            Vector3 b = at.get(i);
+            if (a == null || b == null) {
+                continue;
+            }
+            float length = a.dst(b) / radius;
+            if (length < .001f) {
+                continue;
+            }
+            if (lit != null) {
+                trace(lit, a, b, false, true, travelled, length, color);
+            }
+            float start = i == 1 && route.fromUnit() ? .6f : .3f;
+            dashes(sink, a, b, true, travelled, length, start, length - .5f, halfWidth, color, lit, true);
+            travelled += length;
+            hexes += points.get(i - 1).distance(points.get(i));
+        }
+        for (Coords turn : route.turns()) {
+            BoardScene.Tile tile = scene.tile(turn);
+            if (tile != null) {
+                disc(sink, on(tile, BoardGeometry.center(turn, 0), .07f), tactical ? 4 * PIXEL : .085f, 16, color);
+            }
+        }
+        Vector3 last = at.isEmpty() ? null : at.getLast();
+        if (lit != null && travelled > 0 && last != null) {
+            lit.arrive(List.of(route.unitIds(), points), hexes, last, rgb(route.color().getRGB()));
+        }
+    }
     /**
      * The Damage overlay: each hex in reach, but the unit's own, tinted from pale amber to red and more opaque by the
      * unit's expected damage at its distance against the most it deals anywhere; a hex it would not see stays clear.
@@ -1211,22 +1447,12 @@ final class GpuBoardOverlay implements Disposable {
             float length = a.dst(b) / radius;
             boolean jump = !tactical && bands.get(i) == GpuMovePlan.Band.JUMP;
             boolean draped = tactical || onGround(points.get(i - 1)) && onGround(points.get(i));
-            if (pulsing) {
-                trace(a, b, jump, draped, travelled, length, color);
+            GpuRoutePulse lit = pulsing ? pulse : null;
+            if (lit != null) {
+                trace(lit, a, b, jump, draped, travelled, length, color);
             }
             if (tactical) {
-                // flat.js:44: one 3-pixel line dashed 7 on, 5 off along the whole route.
-                float period = 12 * PIXEL;
-                for (float start = (float) Math.floor(travelled / period) * period; start < travelled + length;
-                      start += period) {
-                    float from = Math.max(start, travelled);
-                    float to = Math.min(start + 7 * PIXEL, travelled + length);
-                    if (to > from) {
-                        dash(sink, above(a, b, (from - travelled) / length, draped),
-                              above(a, b, (to - travelled) / length, draped),
-                              1.5f * PIXEL, (from + to) / 2, color, pulsing);
-                    }
-                }
+                dashes(sink, a, b, draped, travelled, length, 0, length, 1.5f * PIXEL, color, lit, false);
             } else if (jump) {
                 for (int j = 1; j <= 14; j++) {
                     float t = j / 15f;
@@ -1237,11 +1463,7 @@ final class GpuBoardOverlay implements Disposable {
                     }
                 }
             } else {
-                for (float d = .12f; d < length - .1f; d += .42f) {
-                    dash(sink, above(a, b, d / length, draped),
-                          above(a, b, Math.min(1, (d + .24f) / length), draped), .04f,
-                          travelled + d + .12f, color, pulsing);
-                }
+                dashes(sink, a, b, draped, travelled, length, .12f, length - .1f, .04f, color, lit, false);
             }
             if (pulsing && !tactical) {
                 // The step's disc at its hex's centre, drawn below.
@@ -1316,12 +1538,57 @@ final class GpuBoardOverlay implements Disposable {
         return lerp(a, b, t).add(0, 0, MathUtils.sin(MathUtils.PI * t) * 1.2f * radius);
     }
 
-    /** A dash of the route, {@code distance} hex radii along it; the pulse lights it as it passes. */
+    /**
+     * A route's dashes along one leg from {@code a} to {@code b}, {@code length} hex radii long and {@code travelled}
+     * radii along the route: in the Tactical View one line dashed 7 pixels on, 5 off along the whole route (flat.js:44),
+     * in 3D dashes .24 radii long every .42 from the leg's start. They start at {@code start} radii into the leg, none
+     * starts at {@code end} or later, and none runs past the leg. With {@code chevrons} every
+     * {@link #ROUTE_CHEVRON_EVERY}th from the third is a chevron pointing toward {@code b}. {@code lit}, when not null,
+     * lights each as its head passes.
+     */
+    private void dashes(Sink sink, Vector3 a, Vector3 b, boolean draped, float travelled, float length, float start,
+          float end, float halfWidth, Color color, @Nullable GpuRoutePulse lit, boolean chevrons) {
+        float on = tactical ? 7 * PIXEL : .24f;
+        float period = tactical ? 12 * PIXEL : .42f;
+        float first = tactical ? (float) Math.floor((travelled + start) / period) * period - travelled : start;
+        int index = 0;
+        for (float d = first; d < end; d += period) {
+            float from = Math.max(d, start);
+            float to = Math.min(d + on, tactical ? end : length);
+            if (to <= from) {
+                continue;
+            }
+            if (chevrons && index++ % ROUTE_CHEVRON_EVERY == 2) {
+                chevron(sink, a, b, draped, (from + to) / 2 / length, travelled + (from + to) / 2, halfWidth, color,
+                      lit);
+            } else {
+                dash(sink, above(a, b, from / length, draped), above(a, b, to / length, draped), halfWidth,
+                      travelled + (from + to) / 2, color, lit);
+            }
+        }
+    }
+
+    /** A chevron at {@code t} of the leg from {@code a} to {@code b}, pointing toward {@code b}. */
+    private void chevron(Sink sink, Vector3 a, Vector3 b, boolean draped, float t, float distance, float halfWidth,
+          Color color, @Nullable GpuRoutePulse lit) {
+        float arm = tactical ? 7 * PIXEL : .2f;
+        Vector3 ahead = new Vector3(b.x - a.x, b.y - a.y, 0).nor().scl(radius);
+        Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
+        Vector3 middle = lerp(a, b, t);
+        Vector3 tip = point(middle, ahead, arm / 2, across, 0);
+        Vector3 tipAt = above(tip, tip, 0, draped);
+        for (float side : new float[] { arm * .8f, -arm * .8f }) {
+            Vector3 wing = point(middle, ahead, -arm / 2, across, side);
+            dash(sink, above(wing, wing, 0, draped), tipAt, halfWidth, distance, color, lit);
+        }
+    }
+
+    /** A dash of a route, {@code distance} hex radii along it; {@code lit}, when not null, lights it as it passes. */
     private void dash(Sink sink, Vector3 from, Vector3 to, float halfWidth, float distance, Color color,
-          boolean pulsing) {
+          @Nullable GpuRoutePulse lit) {
         segment(sink, from, to, halfWidth, color);
-        if (pulsing) {
-            pulse.mark(from, to, halfWidth, distance, color);
+        if (lit != null) {
+            lit.mark(from, to, halfWidth, distance, color);
         }
     }
 
@@ -1329,14 +1596,15 @@ final class GpuBoardOverlay implements Disposable {
      * Hands the pulse the route's line from {@code a} to {@code b} as the route is drawn, kept over the ground or along
      * the jump's arc, from {@code from} hex radii along the route.
      */
-    private void trace(Vector3 a, Vector3 b, boolean jump, boolean draped, float from, float length, Color color) {
+    private void trace(GpuRoutePulse lit, Vector3 a, Vector3 b, boolean jump, boolean draped, float from, float length,
+          Color color) {
         int steps = jump ? 24 : Math.max(1, MathUtils.ceil(length / .25f));
         for (int step = 0; step <= steps; step++) {
             float t = step / (float) steps;
             Vector3 point = jump ? arc(a, b, t) : above(a, b, t, draped);
             float ground = draped ? UnitLandingSupports.surface(scene, point.x, point.y, surfaces)
                   : lerp(a, b, t).z - .07f * radius;
-            pulse.point(point, Float.isFinite(ground) ? ground : point.z - .07f * radius, from + t * length, color);
+            lit.point(point, Float.isFinite(ground) ? ground : point.z - .07f * radius, from + t * length, color);
         }
     }
 
@@ -1551,11 +1819,16 @@ final class GpuBoardOverlay implements Disposable {
             reachOverlay.model.dispose();
             reachOverlay = null;
         }
+        if (botRoutes != null) {
+            botRoutes.model.dispose();
+            botRoutes = null;
+        }
         fills.clear();
         // The ghost owns no GL object: its meshes and textures are the shown model's.
         ghost = null;
         ghostSource = null;
         pulse.dispose();
+        routePulse.dispose();
         batch.dispose();
         ghostBatch.dispose();
         ghostBlend.dispose();

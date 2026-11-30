@@ -4,18 +4,21 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
+import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
+import megamek.common.OffBoardDirection;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
 import megamek.common.orders.EdgeOrder;
-import megamek.common.orders.FormationOrder;
 import megamek.common.orders.LanceRole;
 import megamek.common.orders.UnitOrders;
+import megamek.common.orders.WaypointOrder;
 
 /**
  * The one line the HUD shows for an allied bot unit's or lance's orders. A Princess unit has the waypoints its player
- * gave it; a CASPAR unit has its {@link UnitOrders}: a fight off its route, a hold, a route, an edge order, then its
- * formation and lance role. A bot told to hold all its units says so over either.
+ * gave it; a CASPAR unit has its {@link UnitOrders}: a fight off its route, a hold, a route (its player's waypoints,
+ * not the turns a route plan adds), an edge order, then its formation and pace and lance role. A bot told to hold all
+ * its units says so over either.
  */
 final class GpuOrderText {
     /** How many waypoints a Princess unit's line names before it trails off. */
@@ -37,9 +40,10 @@ final class GpuOrderText {
     }
 
     /**
-     * A CASPAR unit in {@code round}: what it does now, then its formation and its lance role ({@code null} for none).
+     * A CASPAR unit in {@code round}: what it does now, then its formation and its lance role ({@code null} for none):
+     * the edge a convoy leaves by, or the lance an escort guards ({@code convoyName}, {@code null} when unknown).
      */
-    static String caspar(BotStatus status, UnitOrders orders, LanceRole role, int round) {
+    static String caspar(BotStatus status, UnitOrders orders, LanceRole role, @Nullable String convoyName, int round) {
         if (status.holdingPosition()) {
             return text("GpuBoard.hud.orders.holding");
         }
@@ -48,10 +52,18 @@ final class GpuOrderText {
         if (now != null) {
             parts.add(now);
         }
-        orders.getFormation().map(FormationOrder::getShape)
-              .ifPresent(shape -> parts.add(Messages.getString("BotCommandPanel.Formations.shape." + shape.name())));
-        if (role != null) {
+        orders.getFormation().ifPresent(formation -> {
+            parts.add(Messages.getString("BotCommandPanel.Formations.shape." + formation.getShape().name()));
+            parts.add(Messages.getString("BotCommandPanel.Formations.pace." + formation.getPace().name()));
+        });
+        if (role != null && role.isEscort() && convoyName != null) {
+            parts.add(text("BotCommandPanel.Role.tag.escort", convoyName));
+        } else if (role != null) {
             parts.add(Messages.getString("BotCommandPanel.Role." + role.getKind().name()));
+            if (role.isConvoy() && !role.isWaitingAtRouteEnd() && role.getExitEdge() != null
+                  && role.getExitEdge() != OffBoardDirection.NONE) {
+                parts.add(Messages.getString("GpuBoard.hud.orders.leaves." + role.getExitEdge().name()));
+            }
         }
         return parts.isEmpty() ? text("GpuBoard.hud.orders.none") : String.join(" \u00b7 ", parts);
     }
@@ -73,7 +85,10 @@ final class GpuOrderText {
         }
         if (orders.hasRoute()) {
             List<Coords> route = orders.getRoute();
-            return text("GpuBoard.hud.orders.route", route.get(route.size() - 1).getBoardNum(), route.size());
+            List<WaypointOrder> waypoints = orders.getWaypointOrders();
+            long set = waypoints.stream().filter(waypoint -> !waypoint.isPlannedTurn()).count();
+            return text(waypoints.getLast().isExitBoard() ? "GpuBoard.hud.orders.routeExit"
+                  : "GpuBoard.hud.orders.route", route.getLast().getBoardNum(), set);
         }
         if (orders.getEdgeOrder() != EdgeOrder.NONE) {
             return text("GpuBoard.hud.orders.edge." + orders.getEdgeOrder().name(),

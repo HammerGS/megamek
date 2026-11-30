@@ -5,7 +5,6 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Shape;
-import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
@@ -63,13 +62,11 @@ final class BoardTacticalMarks {
     private BoardTactical overlays = BoardTactical.EMPTY;
     private BoardTactical previous = BoardTactical.EMPTY;
 
-    /** The markings now, without the path's own steps when the move plan draws its route; equal captures keep one. */
+    /**
+     * The markings now, without the path's own steps when the move plan draws its route, and without the bot routes'
+     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one.
+     */
     BoardTactical capture(BoardClientState view, boolean planner) {
-        return capture(view, planner, List.of());
-    }
-
-    /** As {@link #capture(BoardClientState, boolean)}, with the allied bots' trail dots the client state lacks. */
-    BoardTactical capture(BoardClientState view, boolean planner, List<? extends TacticalMark> botOrders) {
         Board board = view.getBoard();
         Game game = view.getGame();
         List<TacticalMark> marks = view.getMarks();
@@ -104,8 +101,8 @@ final class BoardTacticalMarks {
                 BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                       local -> hexes(local, view.getStrafingCoords(), hex -> ring(hex, Color.YELLOW, 3)));
             }
-            marks(graphics, view, marks.stream().filter(mark -> !isArea(mark)).toList());
-            marks(graphics, view, botOrders);
+            marks(graphics, view, marks.stream()
+                  .filter(mark -> !isArea(mark) && !(mark instanceof TacticalMark.RouteDot)).toList());
             if (!planner) { marks(graphics, view, view.getPathSteps()); }
             marks(graphics, view, view.getFlightPath());
             BoardTactical captured = graphics.snapshot();
@@ -444,14 +441,15 @@ final class BoardTacticalMarks {
     }
 
     /**
-     * Each published mark in the client's order. Routes stay live and objective control zones are held through
-     * playback; the rest hide while units move. Weapon ranges are GpuFireControl's; the markers are native markers.
+     * Each published mark in the client's order. Line-of-sight ends stay live and objective control zones are held
+     * through playback; the rest hide while units move. Weapon ranges are GpuFireControl's; the markers are native
+     * markers.
      */
     private static void marks(BoardTacticalGraphics graphics, BoardClientState view,
           List<? extends TacticalMark> marks) {
         for (TacticalMark mark : marks) {
             BoardTactical.Playback playback =
-                  mark instanceof TacticalMark.RouteDot || mark instanceof TacticalMark.LosEnd ? BoardTactical.Playback.LIVE
+                  mark instanceof TacticalMark.LosEnd ? BoardTactical.Playback.LIVE
                   : mark instanceof TacticalMark.ControlZone ? BoardTactical.Playback.HOLD_DURING_PLAYBACK
                   : BoardTactical.Playback.HIDE_DURING_MOVEMENT;
             BoardTacticalGraphics.draw(graphics, playback, local -> mark(local, view, mark));
@@ -466,15 +464,6 @@ final class BoardTacticalMarks {
                   TacticalStyle.CONTROL_ZONE_BAND_WIDTH, null);
             case TacticalMark.Envelope envelope -> envelope(graphics, envelope);
             case TacticalMark.FacingModifier modifier -> modifier(graphics, modifier);
-            case TacticalMark.RouteDot dot -> hexes(graphics, List.of(dot.coords()), hex -> {
-                double diameter = dot.diameter();
-                Shape shape = new Ellipse2D.Double(-diameter / 2, -diameter / 2, diameter, diameter);
-                hex.setColor(dot.color());
-                hex.fill(shape);
-                hex.setColor(TacticalStyle.ROUTE_OUTLINE_COLOR);
-                hex.setStroke(TacticalStyle.ROUTE_OUTLINE_STROKE);
-                hex.draw(shape);
-            });
             case TacticalMark.HexText text -> hexes(graphics, List.of(text.coords()), hex -> glyphs(hex,
                   box -> TacticalGlyphs.paintHexText(box, text.text(), text.color(), HexTileset.HEX_W,
                         HexTileset.HEX_H, 1)));

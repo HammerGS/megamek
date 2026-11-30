@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -313,6 +314,22 @@ class GpuMarkersSmokeTest {
                 float roof = origin.z - (float) Math.sqrt(hit.distance());
                 assertTrue(UnitBounds.world(coin).min.z > roof, "The whole coin must clear the actual roof/deck mesh");
             }
+            // A drag carries a symbol off its hex to a board point, out of its hex's group, until it drops.
+            BoardMarker carriedMarker = scene.markers().getFirst();
+            Vector3 point = BoardGeometry.center(carriedMarker.coords(), 0).add(BoardGeometry.height() * 3, 0, 0);
+            markers.carry(carriedMarker::equals, point);
+            markers.update(List.of(), camera.camera);
+            assertTrue(markers.carries(carriedMarker));
+            Vector3 carriedAt = markers.locatedInstances().get(carriedMarker).transform.getTranslation(new Vector3());
+            assertEquals(point.x, carriedAt.x, BoardGeometry.height() * .3f, "The carried symbol stands on the point");
+            assertEquals(point.y, carriedAt.y, BoardGeometry.height() * .3f, "The carried symbol stands on the point");
+            markers.drop();
+            markers.update(List.of(), camera.camera);
+            assertFalse(markers.carries(carriedMarker));
+            Vector3 home = BoardGeometry.center(carriedMarker.coords(), 0);
+            Vector3 dropped = markers.locatedInstances().get(carriedMarker).transform.getTranslation(new Vector3());
+            assertTrue(Math.hypot(dropped.x - home.x, dropped.y - home.y) < BoardGeometry.height(),
+                  "A dropped symbol returns to its hex");
             for (boolean top : new boolean[] { false, true }) {
                 camera.setIsometric(!top);
                 camera.orbit(60, 0);

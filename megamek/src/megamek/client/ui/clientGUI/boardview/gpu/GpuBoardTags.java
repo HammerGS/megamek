@@ -14,24 +14,27 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 
 /**
- * The Damage overlay's numbers: the expected damage of the unit the overlay shows on each tinted hex, centred on the
- * hex on a small plate, so the board says how much rather than only where.
+ * Short text on small plates over the board's hexes: the Damage overlay's expected damage centred on each tinted hex,
+ * so the board says how much rather than only where, and the names of the bot role marks beside their hexes.
  */
-final class GpuDamageNumbers implements GpuHud.Component {
-    /** A hex's expected damage and where its centre lies in stage units (y up). */
-    record HexDamage(Vector2 at, int value) { }
+final class GpuBoardTags implements GpuHud.Component {
+    /**
+     * A plate's text and where it lies in stage units (y up): centred on {@code at}, or {@code beside} it, its left
+     * edge there.
+     */
+    record Tag(Vector2 at, String text, boolean beside) { }
 
-    /** At most this many numbers show; the board view leaves out hexes too small on the screen for one. */
+    /** At most this many plates show; the board view leaves out hexes too small on the screen for one. */
     private static final int MOST = 400;
 
     private final UiKit ui;
     private final Group root = new Group();
     private final List<Plate> plates = new ArrayList<>();
-    private List<HexDamage> numbers = List.of();
+    private List<Tag> tags = List.of();
 
-    GpuDamageNumbers(GpuHudKit kit) {
+    GpuBoardTags(GpuHudKit kit) {
         ui = kit.ui;
-        root.setName("damage-numbers");
+        root.setName("board-tags");
         root.setTransform(false);
         root.setTouchable(Touchable.disabled);
     }
@@ -41,23 +44,23 @@ final class GpuDamageNumbers implements GpuHud.Component {
         return root;
     }
 
-    /** This frame's numbers, from the board view. */
-    void numbers(List<HexDamage> numbers) {
-        this.numbers = numbers;
+    /** This frame's tags, from the board view. */
+    void tags(List<Tag> tags) {
+        this.tags = tags;
     }
 
     @Override
     public void update(GpuHud.Inputs inputs) {
         boolean hidden = inputs.dialog() != null || inputs.view().playbackBusy();
         int shown = 0;
-        for (HexDamage number : hidden ? List.<HexDamage>of() : numbers) {
+        for (Tag tag : hidden ? List.<Tag>of() : tags) {
             if (shown == MOST) {
                 break;
             }
             if (shown == plates.size()) {
                 plates.add(new Plate());
             }
-            plates.get(shown++).show(number);
+            plates.get(shown++).show(tag);
         }
         for (int index = shown; index < plates.size(); index++) {
             plates.get(index).table.setVisible(false);
@@ -67,7 +70,7 @@ final class GpuDamageNumbers implements GpuHud.Component {
     private final class Plate {
         private final Table table = new Table();
         private final Label label = ui.label("", "hud-medium", 12, UiTheme.TEXT);
-        private int value = -1;
+        private String text;
 
         Plate() {
             table.setBackground(ui.skin.getDrawable("tip"));
@@ -76,13 +79,14 @@ final class GpuDamageNumbers implements GpuHud.Component {
             root.addActor(table);
         }
 
-        void show(HexDamage number) {
-            if (number.value() != value) {
-                value = number.value();
-                label.setText(Integer.toString(value));
+        void show(Tag tag) {
+            if (!tag.text().equals(text)) {
+                text = tag.text();
+                label.setText(text);
                 table.pack();
             }
-            table.setPosition(number.at().x - table.getWidth() / 2, number.at().y - table.getHeight() / 2);
+            float x = tag.beside() ? tag.at().x : tag.at().x - table.getWidth() / 2;
+            table.setPosition(x, tag.at().y - table.getHeight() / 2);
             table.setVisible(true);
         }
     }

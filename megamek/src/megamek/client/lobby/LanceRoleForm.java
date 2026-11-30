@@ -29,6 +29,48 @@ public final class LanceRoleForm {
         ESCORT
     }
 
+    /**
+     * What an escort does on contact, as one choice: the escort's {@link LanceRole.Contact} and, when it breaks off to
+     * fight, how far it leaves ({@link LanceRole.LeaveToFight}). How far it leaves means nothing otherwise, and
+     * breaking off without leaving is holding.
+     */
+    public enum OnContact {
+        SCREEN,
+        HOLD,
+        FIGHT_BRIEFLY,
+        HUNT;
+
+        /** The choice an escort's contact and leave make. */
+        public static OnContact of(LanceRole.Contact contact, LanceRole.LeaveToFight leave) {
+            return switch (contact) {
+                case SCREEN -> SCREEN;
+                case STAY -> HOLD;
+                case BREAK_AND_FIGHT -> switch (leave) {
+                    case NEVER -> HOLD;
+                    case BRIEFLY -> FIGHT_BRIEFLY;
+                    case HUNT -> HUNT;
+                };
+            };
+        }
+
+        public LanceRole.Contact contact() {
+            return switch (this) {
+                case SCREEN -> LanceRole.Contact.SCREEN;
+                case HOLD -> LanceRole.Contact.STAY;
+                case FIGHT_BRIEFLY, HUNT -> LanceRole.Contact.BREAK_AND_FIGHT;
+            };
+        }
+
+        /** How far it leaves to fight; {@code kept} where that does not matter. */
+        public LanceRole.LeaveToFight leave(LanceRole.LeaveToFight kept) {
+            return switch (this) {
+                case SCREEN, HOLD -> kept;
+                case FIGHT_BRIEFLY -> LanceRole.LeaveToFight.BRIEFLY;
+                case HUNT -> LanceRole.LeaveToFight.HUNT;
+            };
+        }
+    }
+
     /** The exit edges a convoy can leave by, in the card's order. */
     public static final List<OffBoardDirection> EDGES = List.of(OffBoardDirection.NORTH, OffBoardDirection.EAST,
           OffBoardDirection.SOUTH, OffBoardDirection.WEST);
@@ -202,6 +244,28 @@ public final class LanceRoleForm {
         return contact == LanceRole.Contact.BREAK_AND_FIGHT;
     }
 
+    public OnContact onContact() {
+        return OnContact.of(contact, leave);
+    }
+
+    public void onContact(OnContact onContact) {
+        contact = onContact.contact();
+        leave = onContact.leave(leave);
+    }
+
+    public String onContactHint() {
+        return onContactHint(onContact());
+    }
+
+    public static String onContactHint(OnContact onContact) {
+        return hint(switch (onContact) {
+            case SCREEN -> "contact.SCREEN";
+            case HOLD -> "contact.STAY";
+            case FIGHT_BRIEFLY -> "leave.BRIEFLY";
+            case HUNT -> "leave.HUNT";
+        });
+    }
+
     public LanceRole.WhenConvoyGone gone() {
         return gone;
     }
@@ -250,8 +314,9 @@ public final class LanceRoleForm {
               + Messages.getString("BotCommandPanel.Role.summary.escort", distance.getNearest(),
               distance.getFurthest(), guarded.name(), String.join(", ", places),
               Messages.getString("BotCommandPanel.Role.summary.movement." + LanceRole.Movement.IN_STEP.name())) + ' '
-              + Messages.getString("BotCommandPanel.Role.summary.contact." + contact.name()) + ' '
-              + Messages.getString("BotCommandPanel.Role.summary.leave." + leave.name(), LanceRole.BRIEF_CHASE_HEXES)
+              + Messages.getString("BotCommandPanel.Role.summary.contact." + contact.name())
+              + (leaveApplies() ? ' ' + Messages.getString("BotCommandPanel.Role.summary.leave." + leave.name(),
+              LanceRole.BRIEF_CHASE_HEXES) : "")
               + ' ' + Messages.getString("BotCommandPanel.Role.summary.gone." + gone.name())
               + (guarded.isConvoy() ? "" : ' ' + Messages.getString("BotCommandPanel.Role.summary.becomesConvoy",
               guarded.name(), edgeName(guarded.newExitEdge())));
@@ -303,6 +368,10 @@ public final class LanceRoleForm {
 
     public static String contactName(LanceRole.Contact contact) {
         return Messages.getString("BotCommandPanel.Role.contact." + contact.name());
+    }
+
+    public static String onContactName(OnContact onContact) {
+        return Messages.getString("BotCommandPanel.Role.onContact." + onContact.name());
     }
 
     public static String leaveName(LanceRole.LeaveToFight leave) {

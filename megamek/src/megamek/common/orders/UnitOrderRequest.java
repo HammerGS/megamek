@@ -102,4 +102,10 @@ public record UnitOrderRequest(int unitId, UnitOrderAction action, List<Coords> 
         return new UnitOrderRequest(unitId, UnitOrderAction.FORMATION, List.of(), List.of(), OffBoardDirection.NONE,
               UnitOrders.FACING_AUTO, UnitOrders.FACING_AUTO, null, formation, null);
     }
+
+    /** {@link UnitOrderAction#SET_ROLE}: the lance role, or {@code null} for none. */
+    public static UnitOrderRequest role(int unitId, @Nullable LanceRole role) {
+        return new UnitOrderRequest(unitId, UnitOrderAction.SET_ROLE, List.of(), List.of(), OffBoardDirection.NONE,
+              UnitOrders.FACING_AUTO, UnitOrders.FACING_AUTO, null, null, role);
+    }
 }

@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -13,10 +14,12 @@ import java.util.function.IntFunction;
 
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
+import megamek.common.OffBoardDirection;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
+import megamek.common.orders.LanceRole;
 import megamek.common.orders.UnitOrders;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
@@ -29,7 +32,7 @@ class GpuBotOrderMarksTest {
     private final Player enemy = player(3, 2, true);
 
     @Test
-    void unitsSentAlongTheSameWaypointsShareOneFlagPerWaypointAndATrail() {
+    void unitsSentAlongTheSameWaypointsShareOneFlagPerWaypointAndALine() {
         Entity warhammer = unit(21, ally, new Coords(2, 2), "WHM-6R");
         Entity panther = unit(22, ally, new Coords(2, 3), "PNT-9R");
         List<Coords> route = List.of(new Coords(2, 5), new Coords(4, 6));
@@ -42,9 +45,13 @@ class GpuBotOrderMarksTest {
         assertEquals("WHM-6R +1", marks.flags().get(0).label(), "the lowest id leads; the others are counted");
         assertEquals("2", marks.flags().get(1).progress());
         assertEquals(BotRouteSpriteHandler.routeColor(0), marks.flags().get(0).color());
-        assertEquals(List.of(new Coords(2, 3), new Coords(2, 4), new Coords(3, 5)),
-              marks.dots().stream().map(TacticalMark.RouteDot::coords).toList(),
-              "the trail runs from the lead unit, the flagged hexes and the unit's own left out");
+        BotRouteSpriteHandler.RouteLine line = marks.routes().get(0);
+        assertEquals(1, marks.routes().size());
+        assertEquals(List.of(new Coords(2, 2), new Coords(2, 5), new Coords(4, 6)), line.points(),
+              "the line runs from the lead unit through the waypoints");
+        assertEquals(List.of(21, 22), line.unitIds());
+        assertTrue(line.fromUnit());
+        assertEquals(0, line.colorIndex());
     }
 
     @Test
@@ -59,7 +66,7 @@ class GpuBotOrderMarksTest {
         assertEquals(1, marks.flags().size(), "off the board, and the enemy's, are left out");
         assertEquals(new Coords(9, 9), marks.flags().get(0).coords());
         assertEquals(ally.getColour().getColour(), marks.flags().get(0).color());
-        assertEquals(List.of(), marks.dots());
+        assertEquals(List.of(), marks.routes());
     }
 
     @Test
@@ -67,6 +74,48 @@ class GpuBotOrderMarksTest {
         assertSame(GpuBotOrderMarks.Marks.EMPTY, GpuBotOrderMarks.capture(List.of(), List.of(viewer, ally), null, board,
               id -> new BotStatus(false, Set.of(), Set.of(new Coords(1, 1)))));
         assertSame(GpuBotOrderMarks.Marks.EMPTY, capture(List.of(), id -> BotStatus.NONE));
+    }
+
+    @Test
+    void aLeavingConvoyGoesOnToItsEdgeAndEachEscortShowsItsPlace() {
+        Entity convoy = unit(41, ally, new Coords(8, 12), "HTR-2");
+        when(convoy.getForceId()).thenReturn(7);
+        when(convoy.getLanceRole()).thenReturn(LanceRole.convoy(OffBoardDirection.NORTH));
+        when(convoy.getUnitOrders()).thenReturn(UnitOrders.NONE.withRoute(List.of(new Coords(8, 6))));
+        LanceRole guard = LanceRole.defaultEscort(7);
+        Entity escort = unit(42, ally, new Coords(4, 12), "WVR-6R");
+        when(escort.getForceId()).thenReturn(8);
+        when(escort.getLanceRole()).thenReturn(guard);
+        Entity second = unit(43, ally, new Coords(12, 12), "JVN-10N");
+        when(second.getForceId()).thenReturn(8);
+        when(second.getLanceRole()).thenReturn(guard);
+
+        GpuBotOrderMarks.Roles roles = GpuBotOrderMarks.roles(List.of(convoy, escort, second), viewer, board);
+
+        GpuBotOrderMarks.Leave leave = roles.leaves().get(0);
+        assertEquals(1, roles.leaves().size());
+        assertEquals(new Coords(8, 6), leave.from(), "it goes on from its last waypoint");
+        assertEquals(0, leave.exit().getY(), "to its edge");
+        assertEquals(6, leave.from().distance(leave.exit()), "by its nearest hex");
+        assertEquals(OffBoardDirection.NORTH, leave.edge());
+        assertEquals(List.of(41), leave.unitIds());
+        assertTrue(guard.getPositions().size() > 2, "more places than escorts");
+        assertEquals(List.of(42, 43), roles.places().stream().map(place -> place.place().unitId()).sorted().toList(),
+              "only the places an escort is given");
+        assertEquals(2, roles.places().stream().map(place -> place.place().position()).distinct().count());
+        assertTrue(roles.places().stream().allMatch(place -> place.place().from().equals(
+              place.place().unitId() == 42 ? new Coords(4, 12) : new Coords(12, 12))
+              && place.rgb() == ally.getColour().getColour().getRGB()));
+    }
+
+    @Test
+    void aConvoyThatWaitsOrAlreadyExitsAddsNoWayOff() {
+        Entity convoy = unit(41, ally, new Coords(8, 12), "HTR-2");
+        when(convoy.getForceId()).thenReturn(7);
+        when(convoy.getLanceRole()).thenReturn(LanceRole.convoy(OffBoardDirection.NORTH, true));
+        when(convoy.getUnitOrders()).thenReturn(UnitOrders.NONE.withRoute(List.of(new Coords(8, 6))));
+
+        assertSame(GpuBotOrderMarks.Roles.EMPTY, GpuBotOrderMarks.roles(List.of(convoy), viewer, board));
     }
 
     private GpuBotOrderMarks.Marks capture(List<Entity> units, IntFunction<BotStatus> status) {

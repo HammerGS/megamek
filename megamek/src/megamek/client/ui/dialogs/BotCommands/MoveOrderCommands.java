@@ -137,9 +137,21 @@ public final class MoveOrderCommands {
      * @return the formation commands, or empty
      */
     public static List<String> convoyColumnCommands(List<Entity> units, @Nullable LanceRole role) {
-        List<String> commands = new ArrayList<>();
+        return texts(convoyColumnOrders(units, role));
+    }
+
+    /**
+     * The orders {@link #convoyColumnCommands} sends, for a sender of typed orders.
+     *
+     * @param units the units ordered, the first leading
+     * @param role  the role being given
+     *
+     * @return the formation orders, or empty
+     */
+    public static List<UnitOrderRequest> convoyColumnOrders(List<Entity> units, @Nullable LanceRole role) {
+        List<UnitOrderRequest> orders = new ArrayList<>();
         if ((role == null) || !role.isConvoy() || (units.size() < 2)) {
-            return commands;
+            return orders;
         }
         List<Integer> unitIds = new ArrayList<>();
         boolean isAnyInFormation = false;
@@ -148,7 +160,7 @@ public final class MoveOrderCommands {
             unitIds.add(unit.getId());
         }
         if (!isAnyInFormation) {
-            return columnCommands(unitIds);
+            return columnOrders(unitIds);
         }
         for (Entity unit : units) {
             Optional<FormationOrder> formation = unit.getUnitOrders().getFormation();
@@ -156,12 +168,12 @@ public final class MoveOrderCommands {
                   && (formation.get().getContactRule() == CONVOY_CONTACT);
             if (formation.isPresent() && !isConvoyPaced) {
                 FormationOrder order = formation.get();
-                commands.add(formationCommand(unit.getId(), order.getLeaderId(), order.getSlot(),
-                      order.getShape().name(), order.getSpacing(), CONVOY_PACE.name(), CONVOY_CONTACT.name(),
-                      order.isKeepTogether()));
+                orders.add(UnitOrderRequest.formation(unit.getId(), new FormationOrder(order.getShape(),
+                      order.getLeaderId(), order.getSpacing(), order.getSlot(), CONVOY_PACE, CONVOY_CONTACT,
+                      order.isKeepTogether())));
             }
         }
-        return commands;
+        return orders;
     }
 
     /**
@@ -279,13 +291,17 @@ public final class MoveOrderCommands {
      * @return the commands that put them in a Column that runs and pushes through fire
      */
     static List<String> columnCommands(List<Integer> unitIds) {
-        List<String> commands = new ArrayList<>();
+        return texts(columnOrders(unitIds));
+    }
+
+    private static List<UnitOrderRequest> columnOrders(List<Integer> unitIds) {
+        List<UnitOrderRequest> orders = new ArrayList<>();
         int slot = 0;
         for (int unitId : unitIds) {
-            commands.add(formationCommand(unitId, unitIds.get(0), slot++, FormationShape.COLUMN.name(),
-                  FormationOrder.DEFAULT_SPACING, CONVOY_PACE.name(), CONVOY_CONTACT.name(), true));
+            orders.add(UnitOrderRequest.formation(unitId, new FormationOrder(FormationShape.COLUMN, unitIds.get(0),
+                  FormationOrder.DEFAULT_SPACING, slot++, CONVOY_PACE, CONVOY_CONTACT, true)));
         }
-        return commands;
+        return orders;
     }
 
     /**
@@ -313,6 +329,11 @@ public final class MoveOrderCommands {
      * @return the commands to send, in order
      */
     public static List<String> makeConvoyCommands(List<Entity> units, OffBoardDirection edge) {
+        return texts(makeConvoyOrders(units, edge));
+    }
+
+    /** The orders {@link #makeConvoyCommands} sends, for a sender of typed orders. */
+    public static List<UnitOrderRequest> makeConvoyOrders(List<Entity> units, OffBoardDirection edge) {
         List<Entity> botUnits = new ArrayList<>();
         for (Entity unit : units) {
             if ((unit.getOwner() != null) && unit.getOwner().isBot()) {
@@ -320,9 +341,9 @@ public final class MoveOrderCommands {
             }
         }
         LanceRole convoy = LanceRole.convoy(edge);
-        List<String> commands = new ArrayList<>(roleCommands(botUnits, convoy));
-        commands.addAll(convoyColumnCommands(botUnits, convoy));
-        return commands;
+        List<UnitOrderRequest> orders = new ArrayList<>(roleOrders(botUnits, convoy));
+        orders.addAll(convoyColumnOrders(botUnits, convoy));
+        return orders;
     }
 
     /**
@@ -332,7 +353,7 @@ public final class MoveOrderCommands {
      *
      * @return the same orders, each set to have the way to it planned in that style, or not
      */
-    static List<WaypointOrder> withRoutePlan(List<WaypointOrder> waypointOrders, boolean isPlanning,
+    public static List<WaypointOrder> withRoutePlan(List<WaypointOrder> waypointOrders, boolean isPlanning,
           RouteStyle style) {
         List<WaypointOrder> marked = new ArrayList<>();
         for (WaypointOrder order : waypointOrders) {
@@ -357,20 +378,38 @@ public final class MoveOrderCommands {
      * @return the commands to send, in order
      */
     public static List<String> roleCommands(List<Entity> units, @Nullable LanceRole role) {
-        List<String> commands = new ArrayList<>();
+        return texts(roleOrders(units, role));
+    }
+
+    /** The orders {@link #roleCommands} sends, for a sender of typed orders. */
+    public static List<UnitOrderRequest> roleOrders(List<Entity> units, @Nullable LanceRole role) {
+        List<UnitOrderRequest> orders = new ArrayList<>();
         for (Entity unit : units) {
             LanceRole current = LanceRoles.effectiveRole(unit);
             if (!Objects.equals(current, role)) {
-                commands.add(UnitOrderCommand.commandText(unit.getId(), UnitOrderAction.SET_ROLE,
-                      UnitOrderCommand.roleArgument(role)));
+                orders.add(UnitOrderRequest.role(unit.getId(), role));
                 boolean isLeavingConvoy = (current != null) && current.isConvoy()
                       && ((role == null) || !role.isConvoy());
-                UnitOrders orders = unit.getUnitOrders();
-                if (isLeavingConvoy && orders.isPaused() && !orders.hasRoute()) {
+                UnitOrders unitOrders = unit.getUnitOrders();
+                if (isLeavingConvoy && unitOrders.isPaused() && !unitOrders.hasRoute()) {
                     // a convoy cleared holds paused for new orders; no longer a convoy, it is released
-                    commands.add(UnitOrderCommand.commandText(unit.getId(), UnitOrderAction.RESUME));
+                    orders.add(UnitOrderRequest.of(unit.getId(), UnitOrderAction.RESUME));
                 }
             }
+        }
+        return orders;
+    }
+
+    /** The chat commands of typed role, resume and formation orders. */
+    private static List<String> texts(List<UnitOrderRequest> orders) {
+        List<String> commands = new ArrayList<>();
+        for (UnitOrderRequest order : orders) {
+            commands.add(switch (order.action()) {
+                case SET_ROLE -> UnitOrderCommand.commandText(order.unitId(), UnitOrderAction.SET_ROLE,
+                      UnitOrderCommand.roleArgument(order.role()));
+                case FORMATION -> formationCommand(order.unitId(), order.formation());
+                default -> UnitOrderCommand.commandText(order.unitId(), order.action());
+            });
         }
         return commands;
     }

@@ -128,6 +128,16 @@ final class GpuRoutePulse implements Disposable {
     private final Vector3 right = new Vector3();
     private final Vector3 up = new Vector3();
     private float push;
+    /** This pulse's share of the tuned intensity. */
+    private final float share;
+
+    GpuRoutePulse() {
+        this(1);
+    }
+
+    GpuRoutePulse(float share) {
+        this.share = share;
+    }
 
     /** A new build of the overlay: no route until {@link #arrive} names one. */
     void begin(boolean tactical, float radius) {
@@ -277,7 +287,7 @@ final class GpuRoutePulse implements Disposable {
         if (!tactical) {
             face(camera);
         }
-        float strength = Math.min(intensity, 2);
+        float strength = Math.min(intensity, 2) * share;
         float travel = travel();
         float length = length();
         if (clock < travel) {
