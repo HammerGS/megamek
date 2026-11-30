@@ -156,8 +156,6 @@ final class GpuTreeInstances {
         // trees changed splits first, which counts among the runs: the revision read after it is the one written.
         if (level < 0) { stand.trees.keySet().forEach(stand::levels); }
         int revision = level < 0 ? stand.runs : stand.contents * TreeLod.LEVELS + level;
-        // A fade list is written again when the levels that fade change (TreeLod#fades).
-        if (fades) { revision = revision * TreeLod.Fades.values().length + TreeLod.fades.ordinal(); }
         if (GpuIndirectInstances.holds(current, stand, revision)) { return current; }
         List<Renderable[]> parts = new ArrayList<>();
         List<FloatArray> runs = new ArrayList<>();
@@ -173,7 +171,7 @@ final class GpuTreeInstances {
         for (String name : stand.trees.keySet()) {
             for (int lod = 0; lod < TreeLod.LEVELS; lod++) {
                 FloatArray run = level < 0 ? stand.levels(name)[lod] : lod == level ? stand.trees.get(name) : null;
-                if (run == null || run.size == 0 || fades && !TreeLod.fades(name, lod)) { continue; }
+                if (run == null || run.size == 0 || fades && lod >= TreeLod.FADE_LEVELS) { continue; }
                 Renderable[] drawn = standParts(name, lod, fades);
                 if (drawn.length == 0) { continue; }
                 parts.add(drawn);

@@ -38,31 +38,12 @@ final class TreeLod {
     /** Medium quality's relief joins the depth pre-pass while a hex is narrower than this on screen (GpuTerrain.twin). */
     static final float[] PREPASS_RELIEF = { 96 };
     static final int LEVELS = PIXELS.length + 1;
-
     /**
-     * TEMPORARY, the user's test of the fade pass (2026-11-30): which levels of a stand's plants draw their cutouts'
-     * faded texels (GpuCutoutFade). Chosen live in the GPU Tuning dialog; the losing choices and this go after.
+     * The levels of a stand's plants whose cutouts draw their faded texels (GpuCutoutFade): the near one alone, a
+     * tree's from 80 px across and a scatter plant's from 20 px. Smaller, their soft edges show too little for a pass
+     * of their own (the user's choice, 2026-12-01).
      */
-    enum Fades {
-        TODAY("Today: every level", Integer.MAX_VALUE, Integer.MAX_VALUE),
-        A("a: trees from 48 px, scatter from 20 px", 2, 1),
-        B("b: trees from 80 px, scatter from 20 px", 1, 1);
-
-        private final String label;
-        private final int trees, scatter;
-
-        Fades(String label, int trees, int scatter) {
-            this.label = label;
-            this.trees = trees;
-            this.scatter = scatter;
-        }
-
-        @Override
-        public String toString() { return label; }
-    }
-
-    /** The fade levels chosen (render thread). */
-    static Fades fades = Fades.TODAY;
+    static final int FADE_LEVELS = 1;
     /** Seconds a tree takes to dissolve from one level into the next (GpuTreeInstances.Stand#detail). */
     static final float DISSOLVE = .25f;
     static final float HYSTERESIS = 0.1f;
@@ -96,11 +77,6 @@ final class TreeLod {
     }
 
     /** The thresholds a stand's species takes: a scatter plant's (its file under {@code scatter/}) or a tree's. */
-    /** Whether a stand species' cutouts at this level draw their faded texels ({@link #fades}). */
-    static boolean fades(String species, int level) {
-        return level < (pixels(species) == SCATTER ? fades.scatter : fades.trees);
-    }
-
     static float[] pixels(String species) {
         return species.startsWith("scatter/") ? SCATTER : PIXELS;
     }
