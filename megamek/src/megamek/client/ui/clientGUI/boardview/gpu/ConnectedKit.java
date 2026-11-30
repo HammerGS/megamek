@@ -352,9 +352,9 @@ final class ConnectedKit {
     }
 
     /**
-     * How many levels from its ground the structure of {@code tile}, {@code height} levels high, connects towards each
-     * board direction: 0 where it does not open there ({@link #opens}), else its whole height, lowered by a neighbour of
-     * the same structure terrain (building or fuel tank) that connects back ({@link #arm}).
+     * How many levels from its foot ({@link #foot}) the structure of {@code tile}, {@code height} levels high, connects
+     * towards each board direction: 0 where it does not open there ({@link #opens}), else its whole height, lowered by a
+     * neighbour of the same structure terrain (building or fuel tank) that connects back ({@link #arm}).
      */
     static int[] reach(BoardScene scene, BoardScene.Tile tile, int height) {
         int[] result = new int[6];
@@ -380,7 +380,7 @@ final class ConnectedKit {
             var neighbor = scene.neighbor(tile, direction);
             if (neighbor == null || neighbor.elevation() != tile.elevation() || !alike(tile.cover(), neighbor.cover())) { continue; }
             around[direction] = neighbor;
-            result[direction] = Math.max(1, neighbor.cover().height());
+            result[direction] = Math.max(1, neighbor.cover().height()) - foot(tile);
         }
         for (int direction = 0; direction < 6; direction++) {
             var a = around[direction];
@@ -486,11 +486,26 @@ final class ConnectedKit {
     static int arm(BoardScene.Tile tile, int height, BoardScene.Tile neighbor, int neighborHeight) {
         // No overlapping vertical span means a terrain step separates the structures; do not invent a bridge.
         return overlaps(tile, height, neighbor, neighborHeight)
-              ? Math.min(height, neighbor.elevation() - tile.elevation() + neighborHeight) : height;
+              ? Math.min(height, neighbor.elevation() + neighborHeight - tile.elevation() - foot(tile)) : height;
     }
 
     private static boolean overlaps(BoardScene.Tile tile, int height, BoardScene.Tile neighbor, int neighborHeight) {
-        return neighbor.elevation() - tile.elevation() + neighborHeight > 0 && neighbor.elevation() < tile.elevation() + height;
+        int bottom = tile.elevation() + foot(tile);
+        return neighbor.elevation() + neighborHeight > bottom && neighbor.elevation() + foot(neighbor) < bottom + height;
+    }
+
+    /**
+     * The levels from {@code tile}'s ground up to the foot of the structure on it, whose levels its kit counts from: a
+     * mobile structure's body stands on what it moves on, in the air or in the water ({@link BoardFeatures#mobile}),
+     * the cover's height still its roof; every other structure stands on the ground.
+     */
+    static int foot(BoardScene.Tile tile) {
+        for (var feature : tile.features()) {
+            if (feature.asset().equals(BoardFeatures.MOBILE_STRUCTURE)) {
+                return Math.max(1, tile.cover().height()) - Math.round(feature.height());
+            }
+        }
+        return 0;
     }
 
     /**
