@@ -352,6 +352,15 @@ class GpuBoardOverlaySmokeTest {
                 overlay.update(frame(scene, GpuHudFixtures.status(), routed), view(false, null, Entity.NONE),
                       preferences(), state);
                 assertTrue(shown == field.get(overlay), "an unchanged route keeps its mesh");
+                assertEquals(0, overlay.routePulse().length(), "no selection, no pulse");
+                var select = GpuBoardOverlay.class.getDeclaredMethod("updateBotRoutes", List.class, Set.class);
+                select.setAccessible(true);
+                select.invoke(overlay, List.of(route), Set.of(ATLAS));
+                assertTrue(overlay.routePulse().length() > from.distance(to), "the selected route pulses to its waypoint");
+                overlay.routePulse().advance(.1f);
+                assertTrue(overlay.routePulse().head() > 0, "the pulse runs along it");
+                select.invoke(overlay, List.of(route), Set.of());
+                assertEquals(0, overlay.routePulse().length(), "it stops with the selection");
                 overlay.update(frame(scene, GpuHudFixtures.status(), routed), view(true, null, Entity.NONE),
                       preferences(), state);
                 ModelInstance tactical = (ModelInstance) field.get(overlay);
