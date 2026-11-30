@@ -296,7 +296,7 @@ class GpuPropBatchSmokeTest {
         } else {
             aggregate.begin();
             Set<Source> shown = new HashSet<>(visible);
-            for (Source source : sources) { aggregate.add(source, source.page(), shown.contains(source)); }
+            for (Source source : sources) { aggregate.add(source.parts(), source.page(), shown.contains(source)); }
             // No wall clock: a settled page merges within the frame.
             aggregate.advance(Long.MAX_VALUE);
             aggregate.render(batch, environment);

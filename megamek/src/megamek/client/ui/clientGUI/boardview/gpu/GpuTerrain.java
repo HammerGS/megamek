@@ -1548,10 +1548,14 @@ final class GpuTerrain implements Disposable {
      * its twin, whose depth spares the shading of what lies hidden; closer, little does.
      */
     private boolean reliefFar;
-    /** The last pre-pass's twin draws, and the lists it reuses. */
+    /**
+     * The last pre-pass's twin draws, and the lists it reuses: the twins in their first part's order, each twin's parts
+     * in gathered order (the same index in prepassGroups), and the empty lists kept for the next pre-pass.
+     */
     private int prepassDraws;
-    private final Array<Renderable> prepassParts = new Array<>();
-    private final Array<Shader> prepassOrder = new Array<>();
+    private final Array<Shader> prepassDrawn = new Array<>();
+    private final Array<Array<Renderable>> prepassGroups = new Array<>();
+    private final Map<Shader, Array<Renderable>> prepassGroupOf = new IdentityHashMap<>();
     private boolean terrainMaterialsReady;
     private GpuGlsl.Preparation terrainMaterialPreparation;
     /** Sculpt and blend ground switches to programs with constant families once those have compiled. */
@@ -2567,6 +2571,8 @@ final class GpuTerrain implements Disposable {
         /** The faded texels of its props that stand in no tree stand, as fences, and whose prop each is. */
         final Array<Renderable> fadeParts = new Array<>();
         final Array<Prop> fadeOwners = new Array<>();
+        /** Which of {@link #fadeParts} the GPU-driven path draws: an instanceable placement and program (#addFades). */
+        final java.util.BitSet fadeInstanced = new java.util.BitSet();
         /** Each of {@link #fadeParts}' dissolve start (NaN at rest) where a kit's dissolve between levels holds some (#addFades). */
         FloatArray fadeDissolves;
         final Array<Renderable> routeRenderables = new Array<>();
@@ -2849,6 +2855,7 @@ final class GpuTerrain implements Disposable {
             translucentOwners.clear();
             fadeParts.clear();
             fadeOwners.clear();
+            fadeInstanced.clear();
             decorationRenderables.clear();
             decorationsRevision++;
             looseDecorations.clear();
@@ -2940,6 +2947,7 @@ final class GpuTerrain implements Disposable {
                 part.material = GpuCutoutFade.fadeMaterial(part.material);
                 if (GpuTreeInstances.instanceable(part.worldTransform) && instancedShader(part.material)) {
                     culling(level.model, part.material, false, false);
+                    fadeInstanced.set(fadeParts.size);
                 }
                 fadeParts.add(part);
                 fadeOwners.add(prop);
@@ -4029,6 +4037,15 @@ final class GpuTerrain implements Disposable {
     private record Wanted(int index, TerrainLod lod, float score, float distance) { }
 
     /**
+     * The view #inView and #chunkPixels last took (#takeView): its frame, its camera's key, each chunk's bounds,
+     * whether each chunk lies in its frustum, and each one's hex size where taken.
+     */
+    private final float[] viewKey = new float[43], viewKept = new float[43];
+    private float[] viewBoxes = new float[0], viewPixels = new float[0];
+    private final java.util.BitSet viewIn = new java.util.BitSet(), viewSized = new java.util.BitSet();
+    private long viewFrame = Long.MIN_VALUE;
+
+    /**
      * The chunks in the frustum whose detail is not the one their projected size wants, none of them in flight. A camera
      * job whose level a zoom has passed turns stale and frees its chunk for the wanted level.
      */
@@ -4051,11 +4068,12 @@ final class GpuTerrain implements Disposable {
                 }
                 if (!job.stale().get()) { started.add(job.index()); }
             }
+            java.util.BitSet inView = inView(camera);
             for (int i = 0; i < chunks.size(); i++) {
                 Chunk chunk = chunks.get(i);
                 // The field's restriction may move a chunk out of view too (its neighbour's border is in view).
-                if (started.contains(i) || !TerrainField.ON && !camera.frustum.boundsInFrustum(chunk.bounds)) { continue; }
-                float pixels = hexPixels(camera, chunk.bounds);
+                if (started.contains(i) || !TerrainField.ON && !inView.get(i)) { continue; }
+                float pixels = chunkPixels(camera, i);
                 TerrainLod lod = targets[i];
                 if (lod == chunk.lod) { continue; }
                 chunk.bounds.getCenter(centre);
@@ -4075,11 +4093,12 @@ final class GpuTerrain implements Disposable {
      */
     private TerrainLod[] targets(Camera camera) {
         TerrainLod[] installed = new TerrainLod[chunks.size()], targets = new TerrainLod[chunks.size()];
+        java.util.BitSet inView = inView(camera);
         for (int i = 0; i < chunks.size(); i++) {
             Chunk chunk = chunks.get(i);
             installed[i] = chunk.lod;
-            targets[i] = !camera.frustum.boundsInFrustum(chunk.bounds) ? chunk.lod
-                  : TerrainLod.select(hexPixels(camera, chunk.bounds), chunk.lod, switches.get(BoardSwitch.DETAIL_SCALE));
+            targets[i] = !inView.get(i) ? chunk.lod
+                  : TerrainLod.select(chunkPixels(camera, i), chunk.lod, switches.get(BoardSwitch.DETAIL_SCALE));
         }
         if (TerrainField.ON) {
             int rows = (coverScene.height() + CHUNK_SIZE - 1) / CHUNK_SIZE;
@@ -4091,6 +4110,64 @@ final class GpuTerrain implements Disposable {
             }
         }
         return targets;
+    }
+
+    /**
+     * The chunks in {@code camera}'s frustum, as a frame's loops ask of them: tested once a frame, and again within it
+     * only where the camera or a chunk's bounds changed since the last ask (#takeView). Valid until the next ask.
+     */
+    private java.util.BitSet inView(Camera camera) {
+        takeView(camera);
+        return viewIn;
+    }
+
+    /**
+     * A chunk's projected hex size (hexPixels) in the view of the last #inView, which {@code camera} asked: taken again
+     * only as that test is.
+     */
+    private float chunkPixels(Camera camera, int index) {
+        if (!viewSized.get(index)) {
+            viewPixels[index] = hexPixels(camera, chunks.get(index).bounds);
+            viewSized.set(index);
+        }
+        return viewPixels[index];
+    }
+
+    /**
+     * Brings #inView's tests and #chunkPixels' sizes to {@code camera}: all again in a new frame (an edit's gesture, an
+     * install or a scale change lands between frames) or where the camera's matrices, position, direction, near plane,
+     * height, pixel scale or the hex size changed; otherwise each chunk whose bounds changed since the last ask.
+     */
+    private void takeView(Camera camera) {
+        long frame = Gdx.graphics == null ? -1 : Gdx.graphics.getFrameId();
+        float[] key = viewKey;
+        System.arraycopy(camera.projection.val, 0, key, 0, 16);
+        System.arraycopy(camera.view.val, 0, key, 16, 16);
+        key[32] = camera.position.x; key[33] = camera.position.y; key[34] = camera.position.z;
+        key[35] = camera.direction.x; key[36] = camera.direction.y; key[37] = camera.direction.z;
+        key[38] = camera.near; key[39] = camera.viewportHeight; key[40] = BoardCamera.scenePixelScale();
+        key[41] = BoardCamera.pixelsPerUnit(camera); key[42] = BoardGeometry.width();
+        int count = chunks.size();
+        boolean same = frame == viewFrame && Arrays.equals(key, viewKept) && viewBoxes.length == count * 6;
+        if (!same) {
+            viewFrame = frame;
+            System.arraycopy(key, 0, viewKept, 0, key.length);
+            if (viewBoxes.length != count * 6) { viewBoxes = new float[count * 6]; viewPixels = new float[count]; }
+            viewSized.clear();
+        }
+        for (int i = 0; i < count; i++) {
+            BoundingBox box = chunks.get(i).bounds;
+            float[] kept = viewBoxes;
+            int at = i * 6;
+            if (same && box.min.x == kept[at] && box.min.y == kept[at + 1] && box.min.z == kept[at + 2]
+                  && box.max.x == kept[at + 3] && box.max.y == kept[at + 4] && box.max.z == kept[at + 5]) {
+                continue;
+            }
+            viewSized.clear(i);
+            kept[at] = box.min.x; kept[at + 1] = box.min.y; kept[at + 2] = box.min.z;
+            kept[at + 3] = box.max.x; kept[at + 4] = box.max.y; kept[at + 5] = box.max.z;
+            viewIn.set(i, camera.frustum.boundsInFrustum(box));
+        }
     }
 
     /**
@@ -10774,9 +10851,10 @@ final class GpuTerrain implements Disposable {
         propBatch.begin();
         terrainPages.begin(camera);
         topPages.begin(camera);
+        java.util.BitSet inView = inView(camera);
         for (int chunkIndex = 0; chunkIndex < chunks.size(); chunkIndex++) {
             Chunk chunk = chunks.get(chunkIndex);
-            boolean visible = camera.frustum.boundsInFrustum(chunk.bounds);
+            boolean visible = inView.get(chunkIndex);
             chunk.viewed = visible;
             boolean scatterVisible = terrain && !scatterHidden && visible && chunk.scatterVisible;
             boolean standVisible = terrain && !scatterHidden && visible && chunk.standVisible;
@@ -10790,7 +10868,7 @@ final class GpuTerrain implements Disposable {
             int propPage = propPage(chunkIndex);
             // Hover/occupancy changes only this chunk's presentation, not its static page membership.
             // Keep the complete opaque source cached and draw the opened chunk separately.
-            propBatch.add(chunk.shadowProps, propPage, visible && packed && chunk.faded.isEmpty());
+            propBatch.add(chunk.shadowPropRenderables, propPage, visible && packed && chunk.faded.isEmpty());
             if (visible && packed && !chunk.faded.isEmpty()) { propBatch.addDynamic(chunk.solidProps); }
             propBatch.add(chunk.scatterRenderables, propPage, scatterVisible);
             propBatch.add(chunk.routeRenderables, propPage, visible && packed);
@@ -10860,9 +10938,10 @@ final class GpuTerrain implements Disposable {
             surfaceScars.render(camera, batch, environment, coverScene.height(), this::scarShown, pageDeadline);
         }
         paintPages.begin(camera);
+        inView = inView(camera);
         for (int chunkIndex = 0; chunkIndex < chunks.size(); chunkIndex++) {
             Chunk chunk = chunks.get(chunkIndex);
-            boolean visible = camera.frustum.boundsInFrustum(chunk.bounds);
+            boolean visible = inView.get(chunkIndex);
             if (visible) {
                 // Classic terrain sprites use the same transparent pass as placed paint.
                 Array<Renderable> overlays = hidden(chunk).overlays();
@@ -10893,35 +10972,42 @@ final class GpuTerrain implements Disposable {
               && !environmentLighting.has(BoardSwitch.RELIEF_PREPASS)) {
             return false;
         }
+        // One walk sorts the parts to their twins.
         for (Renderable part : batch.gathered()) {
             Shader twin = twin(part.shader, part.material);
-            if (twin != null) {
-                prepassParts.add(part);
-                prepassOrder.add(twin);
+            if (twin == null) { continue; }
+            Array<Renderable> group = prepassGroupOf.get(twin);
+            if (group == null) {
+                if (prepassGroups.size == prepassDrawn.size) { prepassGroups.add(new Array<>()); }
+                group = prepassGroups.get(prepassDrawn.size);
+                prepassDrawn.add(twin);
+                prepassGroupOf.put(twin, group);
             }
+            group.add(part);
         }
-        if (prepassParts.isEmpty()) { return false; }
+        if (prepassDrawn.isEmpty()) { return false; }
         RenderContext context = batch.getRenderContext();
         Gdx.gl.glColorMask(false, false, false, false);
         try {
             // Twin by twin, each in gathered order: few program switches, and depth alone does not depend on order.
-            for (int first = 0; first < prepassParts.size; first++) {
-                Shader twin = prepassOrder.get(first);
-                if (twin == null) { continue; }
+            for (int twinIndex = 0; twinIndex < prepassDrawn.size; twinIndex++) {
+                Shader twin = prepassDrawn.get(twinIndex);
+                Array<Renderable> group = prepassGroups.get(twinIndex);
                 twin.begin(camera, context);
                 try {
-                    for (int i = first; i < prepassParts.size; i++) {
-                        if (prepassOrder.get(i) != twin) { continue; }
-                        twin.render(prepassParts.get(i));
-                        prepassOrder.set(i, null);
+                    for (int i = 0; i < group.size; i++) {
+                        twin.render(group.get(i));
                         prepassDraws++;
                     }
                 } finally { twin.end(); }
             }
         } finally {
             Gdx.gl.glColorMask(true, true, true, true);
-            prepassParts.clear();
-            prepassOrder.clear();
+            for (int twinIndex = 0; twinIndex < prepassDrawn.size; twinIndex++) {
+                prepassGroups.get(twinIndex).clear();
+            }
+            prepassDrawn.clear();
+            prepassGroupOf.clear();
         }
         return true;
     }
@@ -11015,8 +11101,10 @@ final class GpuTerrain implements Disposable {
             // The water goes on beyond the board: a view through it that leaves the board meets a board-edge section's
             // far side, which covers the sky there before the faded features and the water blend over it.
             batch.begin(camera);
-            for (Chunk chunk : chunks) {
-                if (!camera.frustum.boundsInFrustum(chunk.bounds)) { continue; }
+            java.util.BitSet inView = inView(camera);
+            for (int index = 0; index < chunks.size(); index++) {
+                Chunk chunk = chunks.get(index);
+                if (!inView.get(index)) { continue; }
                 for (Renderable part : chunk.ground.beyondRenderables) {
                     part.shader = null; part.environment = environment; batch.render(part);
                 }
@@ -11026,9 +11114,10 @@ final class GpuTerrain implements Disposable {
         waterPages.begin();
         int pageRows = (chunkRows + GpuWaterPages.CHUNKS_PER_PAGE - 1) / GpuWaterPages.CHUNKS_PER_PAGE;
         batch.begin(camera);
+        java.util.BitSet inView = inView(camera);
         for (int index = 0; index < chunks.size(); index++) {
             Chunk chunk = chunks.get(index);
-            boolean visible = camera.frustum.boundsInFrustum(chunk.bounds);
+            boolean visible = inView.get(index);
             int page = index / chunkRows / GpuWaterPages.CHUNKS_PER_PAGE * pageRows
                   + index % chunkRows / GpuWaterPages.CHUNKS_PER_PAGE;
             waterPages.add(chunk.ground.waterRenderables, page, visible, waterVisible());
@@ -11073,8 +11162,10 @@ final class GpuTerrain implements Disposable {
      */
     private void renderOverWater(Camera camera) {
         List<ModelInstance> panes = new ArrayList<>();
-        for (Chunk chunk : chunks) {
-            if (!chunk.glass.isEmpty() && camera.frustum.boundsInFrustum(chunk.bounds)) { panes.addAll(chunk.glass); }
+        java.util.BitSet inView = inView(camera);
+        for (int index = 0; index < chunks.size(); index++) {
+            Chunk chunk = chunks.get(index);
+            if (!chunk.glass.isEmpty() && inView.get(index)) { panes.addAll(chunk.glass); }
         }
         // The faded texels, gathered once: each side of the glass draws them, and with none the glass draws alone.
         gatherFades(camera);
@@ -11096,8 +11187,10 @@ final class GpuTerrain implements Disposable {
         indirect.begin(GpuIndirectInstances.Pass.FADE);
         fadeBounds.inf();
         GpuCutoutFade.none(fadeArea);
-        for (Chunk chunk : chunks) {
-            boolean visible = camera.frustum.boundsInFrustum(chunk.bounds);
+        java.util.BitSet inView = inView(camera);
+        for (int index = 0; index < chunks.size(); index++) {
+            Chunk chunk = chunks.get(index);
+            boolean visible = inView.get(index);
             boolean standVisible = terrain && !scatterHidden && visible && chunk.standVisible;
             boolean fading = false;
             if (terrain) {
@@ -11122,7 +11215,7 @@ final class GpuTerrain implements Disposable {
                 if (!drawn(owner, false) || chunk.faded.contains(owner) && buildingOpacity == 0
                       || owner.scatter && !standVisible) { continue; }
                 Renderable part = chunk.fadeParts.get(i);
-                if (!GpuTreeInstances.instanceable(part.worldTransform) || !instancedShader(part.material)) {
+                if (!chunk.fadeInstanced.get(i)) {
                     part.shader = null;
                     part.environment = environment;
                     batch.render(part);
@@ -11391,7 +11484,7 @@ final class GpuTerrain implements Disposable {
         FloatArray dissolves = chunk.fadeDissolves == null ? null : new FloatArray();
         for (int i = 0; i < chunk.fadeParts.size; i++) {
             Renderable part = chunk.fadeParts.get(i);
-            if (GpuTreeInstances.instanceable(part.worldTransform) && instancedShader(part.material)) {
+            if (chunk.fadeInstanced.get(i)) {
                 parts.add(part);
                 chunk.fadeListParts.add(i);
                 if (dissolves != null) { dissolves.add(chunk.fadeDissolves.get(i)); }

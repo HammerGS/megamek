@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.GL20;
@@ -41,8 +42,8 @@ import com.badlogic.gdx.utils.ShortArray;
 final class GpuPropBatch implements Disposable {
     static final int CHUNKS_PER_PAGE = GpuMeshPage.CHUNKS_PER_PAGE;
     private static final float[] IDENTITY = new Matrix4().val;
+    private static final BiPredicate<GpuMeshPage, Renderable> JOINS = (page, part) -> eligible(part);
     private final Map<Integer, GpuMeshPage> pages = new HashMap<>();
-    private final Array<Renderable> source = new Array<>();
     private final Array<Renderable> separate = new Array<>();
     private boolean enabled = true;
     private long rebuilds;
@@ -50,16 +51,8 @@ final class GpuPropBatch implements Disposable {
     void setEnabled(boolean value) { enabled = value; }
 
     void begin() {
-        source.clear();
         separate.clear();
         if (enabled) { pages.values().forEach(GpuMeshPage::begin); }
-    }
-
-    void add(RenderableProvider props, int pageId, boolean visible) {
-        // Chunk caches supply persistent renderables and do not need a temporary renderable pool.
-        source.clear();
-        props.getRenderables(source, null);
-        add(source, pageId, visible);
     }
 
     /** Cutaway caches change with the hovered floor; draw them without replacing a whole static page. */
@@ -67,13 +60,13 @@ final class GpuPropBatch implements Disposable {
         props.getRenderables(separate, null);
     }
 
+    /** A chunk cache's persistent renderables: a page takes them from its first eligible part on. */
     void add(Array<Renderable> parts, int pageId, boolean visible) {
+        if (parts.isEmpty()) { return; }
+        GpuMeshPage page = enabled ? pages.get(pageId) : null;
         for (Renderable value : parts) {
-            if (enabled && eligible(value)) {
-                pages.computeIfAbsent(pageId, key -> new GpuMeshPage()).add(value, visible);
-            } else if (visible) {
-                separate.add(value);
-            }
+            if (enabled && page == null && eligible(value)) { pages.put(pageId, page = new GpuMeshPage()); }
+            if (!(page != null && page.offer(value, visible, JOINS)) && visible) { separate.add(value); }
         }
     }
 
@@ -423,7 +416,6 @@ final class GpuPropBatch implements Disposable {
     public void dispose() {
         pages.values().forEach(GpuMeshPage::dispose);
         pages.clear();
-        source.clear();
         separate.clear();
     }
 }

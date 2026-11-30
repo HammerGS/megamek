@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import com.badlogic.gdx.graphics.Camera;
@@ -34,6 +35,7 @@ final class GpuTerrainPages implements Disposable {
     private final Map<Renderable, Integer> regions = new IdentityHashMap<>();
     // Copies of parts drawn in another material this frame (render with materials): sources are never changed.
     private final GpuRenderableCopies copies = new GpuRenderableCopies();
+    private final BiPredicate<GpuMeshPage, Renderable> joins = this::joins;
     private boolean enabled = true, active;
     private long rebuilds;
 
@@ -61,20 +63,21 @@ final class GpuTerrainPages implements Disposable {
         if (!active && !visible) { return; }
         GpuMeshPage page = active ? pages.computeIfAbsent(pageId, ignored -> new GpuMeshPage()) : null;
         for (Renderable part : parts) {
-            part.shader = null;
-            part.environment = null;
             // An empty part (a paint draw whose decal found no receiving face here) draws nothing and copies nothing.
             if (part.meshPart.size == 0) { continue; }
             if (region >= 0 && visible) { regions.put(part, region); }
-            if (active && part.meshPart.mesh.getNumIndices() > 0 && part.meshPart.size % 3 == 0
-                  && part.meshPart.size <= MAX_PART_INDICES
-                  && page.indices + part.meshPart.size <= MAX_PAGE_INDICES && eligible.test(part)) {
-                page.add(part, visible);
-            } else if (visible) {
+            if (!(active && page.offer(part, visible, joins)) && visible) {
                 separate.add(part);
                 separateRegions.add(region >= 0 ? region : pageId);
             }
         }
+    }
+
+    /** Whether a part goes into the page, filled as far as it: small indexed triangles while the page has room. */
+    private boolean joins(GpuMeshPage page, Renderable part) {
+        return part.meshPart.mesh.getNumIndices() > 0 && part.meshPart.size % 3 == 0
+              && part.meshPart.size <= MAX_PART_INDICES
+              && page.indices + part.meshPart.size <= MAX_PAGE_INDICES && eligible.test(part);
     }
 
     /** The material a source region draws in this frame (the ground material cache's twin, GpuMaterialCache). */
