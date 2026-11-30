@@ -13,6 +13,9 @@ import java.util.Set;
 
 import megamek.client.bot.AIType;
 import megamek.common.game.BotStatus;
+import megamek.common.orders.ContactRule;
+import megamek.common.orders.FormationPace;
+import megamek.common.orders.FormationShape;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 
@@ -80,19 +83,45 @@ class GpuBotDockTest {
     }
 
     @Test
-    void onlyALanceTakesAFormation() {
-        GpuBots.Lance lance = new GpuBots.Lance(5, "Fire lance", List.of(1, 2), 1, "");
+    void onlyALanceTakesAFormationAndItsSettingsWaitOnIt() {
+        GpuBots.Travel none = new GpuBots.Travel(null, 1, 2, FormationPace.WALK, ContactRule.TURN_AND_FIRE,
+              GpuBotOrders.Path.TURN_BY_TURN);
+        GpuBots.Lance lance = new GpuBots.Lance(5, "Fire lance", List.of(1, 2), 1, "", none);
         GpuBots.BotRow bot = bot(AIType.CASPAR, lance, Map.of(1, order(false, true, 0, false),
-              2, order(true, false, 0, false)));
-        List<String> lanceItems = GpuBotDock.more(new GpuBotDock.Target(bot, lance, lance.units(), Entity.NONE),
-              null).stream().map(BoardScene.Command::id).toList();
-        List<String> unitItems = GpuBotDock.more(new GpuBotDock.Target(bot, lance, List.of(2), 2), null).stream()
-              .map(BoardScene.Command::id).toList();
-        assertTrue(lanceItems.contains("dock.bot.formation.WEDGE"));
-        assertTrue(lanceItems.contains("dock.bot.formation.off"));
-        assertFalse(unitItems.contains("dock.bot.formation.WEDGE"));
-        assertTrue(unitItems.contains("dock.bot.exit.NORTH"));
-        assertTrue(unitItems.contains("dock.bot.priority.IMPERATIVE"));
+              2, new GpuBots.Order(5, "Route", true, false, 0, false, false, GpuBotOrders.Path.COVERED)));
+        GpuHudState state = mock(GpuHudState.class);
+        GpuBotDock.Target whole = new GpuBotDock.Target(bot, lance, lance.units(), Entity.NONE);
+        List<String> travel = List.of(GpuBotDock.FORMATION, GpuBotDock.SPACING, GpuBotDock.PACE,
+              GpuBotDock.UNDER_FIRE, GpuBotDock.PATH);
+        assertEquals(travel, travelIds(whole, state));
+        assertEquals(List.of(false, true, true, true, false),
+              GpuBotDock.travel(whole, state).stream().map(GpuDeploySetup.Tile::isLocked).toList(),
+              "spacing, pace and under fire wait on a formation");
+
+        GpuBots.Lance wedge = new GpuBots.Lance(5, "Fire lance", List.of(1, 2), 1, "",
+              none.withShape(FormationShape.WEDGE));
+        whole = new GpuBotDock.Target(bot(AIType.CASPAR, wedge, bot.orders()), wedge, wedge.units(), Entity.NONE);
+        assertEquals(travel, travelIds(whole, state));
+        assertTrue(GpuBotDock.travel(whole, state).stream().noneMatch(GpuDeploySetup.Tile::isLocked));
+        GpuDeploySetup.Tile spacing = GpuBotDock.travel(whole, state).get(1);
+        assertEquals(6, spacing.values().size());
+        assertEquals(1, spacing.selected());
+
+        // A unit alone keeps only its path; Princess has none of it.
+        List<GpuDeploySetup.Tile> unit = GpuBotDock.travel(new GpuBotDock.Target(bot, lance, List.of(2), 2), state);
+        assertEquals(List.of(GpuBotDock.PATH), unit.stream().map(GpuDeploySetup.Tile::id).toList());
+        assertEquals(GpuBotOrders.Path.COVERED.ordinal(), unit.get(0).selected());
+        GpuBots.BotRow princess = bot(AIType.PRINCESS, lance, bot.orders());
+        assertTrue(travelIds(new GpuBotDock.Target(princess, lance, lance.units(), Entity.NONE), state).isEmpty());
+
+        List<String> lanceItems = GpuBotDock.more(whole, null).stream().map(BoardScene.Command::id).toList();
+        assertFalse(lanceItems.contains("dock.bot.formation.WEDGE"), "the formation left More for the travel row");
+        assertTrue(lanceItems.contains("dock.bot.exit.NORTH"));
+        assertTrue(lanceItems.contains("dock.bot.priority.IMPERATIVE"));
+    }
+
+    private static List<String> travelIds(GpuBotDock.Target target, GpuHudState state) {
+        return GpuBotDock.travel(target, state).stream().map(GpuDeploySetup.Tile::id).toList();
     }
 
     private static List<String> ids(GpuBotDock.Target target) {

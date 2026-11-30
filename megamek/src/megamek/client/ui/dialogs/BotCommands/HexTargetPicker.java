@@ -71,7 +71,7 @@ import megamek.common.util.Distractable;
  * Done/Cancel; clicking a selected hex again deselects it. While picking, the current phase display is told to ignore
  * events so the same clicks do not also drive unit movement or firing. Picking ends automatically if the game phase
  * changes. Over the GPU battle window, its HUD shows the instructions and status instead of the control dialog and
- * ends the pick with its Done and Cancel keys.
+ * the click toasts, and ends the pick with its Done and Cancel keys.
  *
  * @author HammerGS
  */
@@ -97,6 +97,8 @@ public class HexTargetPicker implements BoardHexPick {
     private GameListenerAdapter phaseChangeListener;
     private Distractable suppressedDisplay;
     private boolean finished = false;
+    // the GPU HUD's pick bar counts the hexes itself, so a toast for each click would only cover it
+    private boolean inHud;
 
     /**
      * Creates a hex target picker.
@@ -152,7 +154,8 @@ public class HexTargetPicker implements BoardHexPick {
         };
         clientGUI.getClient().getGame().addGameListener(phaseChangeListener);
 
-        if (!megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.drawsDialogsFor(clientGUI)) {
+        inHud = megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.drawsDialogsFor(clientGUI);
+        if (!inHud) {
             createControlDialog();
         }
     }
@@ -195,8 +198,10 @@ public class HexTargetPicker implements BoardHexPick {
             TacticalMark highlight = pickedHexes.remove(coords);
             boardView.removeMarks(List.of(highlight));
             renumber();
-            clientGUI.addToast(ToastLevel.INFO, Messages.getString("BotCommandPanel.HexPicker.hexRemoved",
-                  coords.getBoardNum()));
+            if (!inHud) {
+                clientGUI.addToast(ToastLevel.INFO, Messages.getString("BotCommandPanel.HexPicker.hexRemoved",
+                      coords.getBoardNum()));
+            }
             updateStatus();
             return;
         }
@@ -209,8 +214,10 @@ public class HexTargetPicker implements BoardHexPick {
         pickedHexes.put(coords, highlight);
         boardView.addMarks(List.of(highlight));
         renumber();
-        clientGUI.addToast(ToastLevel.INFO, Messages.getString("BotCommandPanel.HexPicker.hexAdded",
-              coords.getBoardNum(), pickedHexes.size()));
+        if (!inHud) {
+            clientGUI.addToast(ToastLevel.INFO, Messages.getString("BotCommandPanel.HexPicker.hexAdded",
+                  coords.getBoardNum(), pickedHexes.size()));
+        }
         if (singleHex) {
             finish(true);
         } else {

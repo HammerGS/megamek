@@ -207,10 +207,14 @@ public final class UiKit {
                 }
                 String cut = cutText(actor, event.getTarget());
                 merged = cut == null ? null : base.isEmpty() ? cut : cut + "\n" + base;
-                if (!getActor().textEquals(merged == null ? base : merged)) {
-                    getActor().setText(merged == null ? base : merged);
+                String shown = merged == null ? base : merged;
+                if (!getActor().textEquals(shown)) {
+                    getActor().setText(shown);
                 }
-                super.enter(event, x, y, pointer, fromActor);
+                // Nothing to say: no empty card
+                if (!shown.isEmpty()) {
+                    super.enter(event, x, y, pointer, fromActor);
+                }
             }
         };
         if (token) {

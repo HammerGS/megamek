@@ -115,10 +115,33 @@ follows its lance: there it warns that Move to takes the unit out of the formati
 - **CASPAR:** Hold (Resume once every unit holds), Retreat, and Rejoin lance for a single unit that left its lance.
   More holds Resume, Clear orders, Remove last waypoint, the four exit edges, the formations (whole lance only) and
   the priority.
+- **Travel row (CASPAR lance):** the formation and its leader, the spacing (1 to 6 hexes), the pace (Walk or Run) and
+  what the lance does under fire. The last three always show, locked with "Needs a formation" while the formation is
+  None. The lance always keeps together. The route's path (direct, or planned around danger) follows.
 - **Princess:** Remove last and Clear waypoints.
 
+With the Bot orders overlay on, each waypoint flag on the board can be clicked and dragged:
+
+- **Click** opens the waypoint popover at the flag: its header names the waypoint and hex. A CASPAR waypoint offers
+  Pass or Hold; Hold waits until a number of turns pass, a phase line is reached (an existing one, or the next new
+  name), or the lance forms up, and has a facing. The facing picker is a hex: a side picks that facing, its centre
+  picks Auto. The last waypoint offers Stay (with a facing) or Exit the board. The segmented choices span the
+  popover, which keeps one width whatever is chosen. Its foot says "Drag to move" beside Remove. A Princess waypoint
+  has only Remove.
+- **Drag** carries the flag with the pointer, the hover ring marking the hex under it, and drops the waypoint there.
+- **Right-click** on the hex adds *Remove waypoint* to the hex menu. MegaMek's Swing bot submenus (targets, ignored
+  units, behavior, orders, waypoints, strategic hexes) and route editor are left out of the native menus; only
+  Artillery remains until it is native.
+
+The Orders band reads the route as the player set it: "Route to 1206 · 3 waypoints · Wedge · Walk", leaving out the
+turns a planned path adds, and "Route off the board at …" when the last waypoint exits.
+
 The **Bot orders** overlay (Overlays panel, Units group, on by default) draws allied bots' orders on the board:
-CASPAR's routes, Princess's waypoints and trails, and Princess's strategic hexes as flags in the bot's color. It also
+CASPAR's routes, Princess's waypoints, and Princess's strategic hexes as flags in the bot's color. Each route is a
+dashed line in its lance's color, from the lead unit through its flags, with a chevron every few dashes pointing the
+way it goes and a dot on each turn the bot planned; its dashes are the movement route's. Selecting a lance, or one of
+its units, brings its route forward: wider, pulsing like the movement route but quieter, and the others faded. The
+pulse waits while the player plots a move. It also
 tags the units an allied bot singles out, on their nameplates after the status words: "Highest priority" (its target
 priority), "Ignored", and "Blood feud" on every unit of a player the bot holds a feud against. Enemy
 bots' orders are never drawn.

@@ -8,14 +8,15 @@ import megamek.client.ui.Messages;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
 import megamek.common.orders.EdgeOrder;
-import megamek.common.orders.FormationOrder;
 import megamek.common.orders.LanceRole;
 import megamek.common.orders.UnitOrders;
+import megamek.common.orders.WaypointOrder;
 
 /**
  * The one line the HUD shows for an allied bot unit's or lance's orders. A Princess unit has the waypoints its player
- * gave it; a CASPAR unit has its {@link UnitOrders}: a fight off its route, a hold, a route, an edge order, then its
- * formation and lance role. A bot told to hold all its units says so over either.
+ * gave it; a CASPAR unit has its {@link UnitOrders}: a fight off its route, a hold, a route (its player's waypoints,
+ * not the turns a route plan adds), an edge order, then its formation and pace and lance role. A bot told to hold all
+ * its units says so over either.
  */
 final class GpuOrderText {
     /** How many waypoints a Princess unit's line names before it trails off. */
@@ -48,8 +49,10 @@ final class GpuOrderText {
         if (now != null) {
             parts.add(now);
         }
-        orders.getFormation().map(FormationOrder::getShape)
-              .ifPresent(shape -> parts.add(Messages.getString("BotCommandPanel.Formations.shape." + shape.name())));
+        orders.getFormation().ifPresent(formation -> {
+            parts.add(Messages.getString("BotCommandPanel.Formations.shape." + formation.getShape().name()));
+            parts.add(Messages.getString("BotCommandPanel.Formations.pace." + formation.getPace().name()));
+        });
         if (role != null) {
             parts.add(Messages.getString("BotCommandPanel.Role." + role.getKind().name()));
         }
@@ -73,7 +76,10 @@ final class GpuOrderText {
         }
         if (orders.hasRoute()) {
             List<Coords> route = orders.getRoute();
-            return text("GpuBoard.hud.orders.route", route.get(route.size() - 1).getBoardNum(), route.size());
+            List<WaypointOrder> waypoints = orders.getWaypointOrders();
+            long set = waypoints.stream().filter(waypoint -> !waypoint.isPlannedTurn()).count();
+            return text(waypoints.getLast().isExitBoard() ? "GpuBoard.hud.orders.routeExit"
+                  : "GpuBoard.hud.orders.route", route.getLast().getBoardNum(), set);
         }
         if (orders.getEdgeOrder() != EdgeOrder.NONE) {
             return text("GpuBoard.hud.orders.edge." + orders.getEdgeOrder().name(),

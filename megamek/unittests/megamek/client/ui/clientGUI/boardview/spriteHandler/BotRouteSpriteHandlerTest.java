@@ -233,6 +233,23 @@ class BotRouteSpriteHandlerTest {
     }
 
     @Test
+    void aRouteLineRunsFromTheDeployedLeaderThroughItsWaypointsAndMarksPlannedTurns() {
+        WaypointOrder turn = WaypointOrder.PASS_THROUGH.withRoutePlan(WaypointOrder.RoutePlan.TURN_POINT);
+        BipedMek leader = unit(1, "GHR-5H", ourBot, UnitOrders.NONE.withRoute(List.of(FIRST_WAYPOINT, SECOND_WAYPOINT),
+              List.of(turn, WaypointOrder.PASS_THROUGH)));
+        leader.setDeployed(true);
+        leader.setPosition(Coords.parseHexNumber("1630"));
+        unit(2, "CN9-A", ourBot, UnitOrders.NONE.withRoute(List.of(SECOND_WAYPOINT)));
+
+        List<BotRouteSpriteHandler.RouteLine> lines = BotRouteSpriteHandler.routeLines(units, human);
+
+        assertEquals(new BotRouteSpriteHandler.RouteLine(0, 0, List.of(1),
+              List.of(Coords.parseHexNumber("1630"), FIRST_WAYPOINT, SECOND_WAYPOINT), true,
+              List.of(FIRST_WAYPOINT)), lines.get(0));
+        assertEquals(new BotRouteSpriteHandler.RouteLine(0, 1, List.of(2), List.of(SECOND_WAYPOINT), false,
+              List.of()), lines.get(1), "an undeployed unit's line starts at its first waypoint");
+    }
+    @Test
     void aRouteAlongTheEdgeBetweenTwoColumnsReadsAsOneLine() {
         // HammerGS's playtest, 2026-10-04: a convoy at 0222 heading for 0103 drew two columns of dots side by side
         Coords from = Coords.parseHexNumber("0222");

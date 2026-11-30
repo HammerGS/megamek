@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -215,23 +216,23 @@ class GpuOverlayCaptureTest {
         try (GpuBoardFixture fixture = GpuBoardFixture.create(board())) {
             SwingUtilities.invokeAndWait(() -> {
                 fixture.game.getBoard().setEmbeddedBoard(41, RETAINED);
-                var dot = new TacticalMark.RouteDot(new Coords(3, 3), Color.MAGENTA, 15);
-                fixture.view.addMarks(List.of(dot));
+                var end = new TacticalMark.LosEnd(new Coords(3, 3));
+                fixture.view.addMarks(List.of(end));
                 var marks = new BoardTacticalMarks();
                 BoardTactical shown = marks.capture(fixture.view, false);
-                assertEquals(BoardTactical.Playback.LIVE, fill(shown, Color.MAGENTA).playback());
+                assertEquals(BoardTactical.Playback.LIVE, fill(shown, Color.RED).playback());
                 assertSame(shown, marks.capture(fixture.view, false),
                       "New but equal live commands must also reuse the complete snapshot");
-                fixture.view.removeMarks(List.of(dot));
+                fixture.view.removeMarks(List.of(end));
                 BoardTactical hidden = marks.capture(fixture.view, false);
-                assertFalse(hidden.fills().stream().anyMatch(fill -> fill.argb() == Color.MAGENTA.getRGB()));
+                assertFalse(hidden.fills().stream().anyMatch(fill -> fill.argb() == Color.RED.getRGB()));
                 assertSame(fillAt(shown, RETAINED), fillAt(hidden, RETAINED));
                 assertFresh(fixture.view, hidden);
-                fixture.view.addMarks(List.of(new TacticalMark.RouteDot(new Coords(3, 3), Color.ORANGE, 15)));
-                BoardTactical recolored = marks.capture(fixture.view, false);
-                assertEquals(BoardTactical.Playback.LIVE, fill(recolored, Color.ORANGE).playback());
-                assertFalse(recolored.fills().stream().anyMatch(fill -> fill.argb() == Color.MAGENTA.getRGB()));
-                assertFresh(fixture.view, recolored);
+                fixture.view.addMarks(List.of(new TacticalMark.LosEnd(new Coords(5, 5))));
+                BoardTactical moved = marks.capture(fixture.view, false);
+                assertEquals(BoardTactical.Playback.LIVE, fill(moved, Color.RED).playback());
+                assertNotSame(shown, moved);
+                assertFresh(fixture.view, moved);
             });
         }
     }

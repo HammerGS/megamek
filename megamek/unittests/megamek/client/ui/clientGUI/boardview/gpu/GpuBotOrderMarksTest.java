@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -29,7 +30,7 @@ class GpuBotOrderMarksTest {
     private final Player enemy = player(3, 2, true);
 
     @Test
-    void unitsSentAlongTheSameWaypointsShareOneFlagPerWaypointAndATrail() {
+    void unitsSentAlongTheSameWaypointsShareOneFlagPerWaypointAndALine() {
         Entity warhammer = unit(21, ally, new Coords(2, 2), "WHM-6R");
         Entity panther = unit(22, ally, new Coords(2, 3), "PNT-9R");
         List<Coords> route = List.of(new Coords(2, 5), new Coords(4, 6));
@@ -42,9 +43,13 @@ class GpuBotOrderMarksTest {
         assertEquals("WHM-6R +1", marks.flags().get(0).label(), "the lowest id leads; the others are counted");
         assertEquals("2", marks.flags().get(1).progress());
         assertEquals(BotRouteSpriteHandler.routeColor(0), marks.flags().get(0).color());
-        assertEquals(List.of(new Coords(2, 3), new Coords(2, 4), new Coords(3, 5)),
-              marks.dots().stream().map(TacticalMark.RouteDot::coords).toList(),
-              "the trail runs from the lead unit, the flagged hexes and the unit's own left out");
+        BotRouteSpriteHandler.RouteLine line = marks.routes().get(0);
+        assertEquals(1, marks.routes().size());
+        assertEquals(List.of(new Coords(2, 2), new Coords(2, 5), new Coords(4, 6)), line.points(),
+              "the line runs from the lead unit through the waypoints");
+        assertEquals(List.of(21, 22), line.unitIds());
+        assertTrue(line.fromUnit());
+        assertEquals(0, line.colorIndex());
     }
 
     @Test
@@ -59,7 +64,7 @@ class GpuBotOrderMarksTest {
         assertEquals(1, marks.flags().size(), "off the board, and the enemy's, are left out");
         assertEquals(new Coords(9, 9), marks.flags().get(0).coords());
         assertEquals(ally.getColour().getColour(), marks.flags().get(0).color());
-        assertEquals(List.of(), marks.dots());
+        assertEquals(List.of(), marks.routes());
     }
 
     @Test

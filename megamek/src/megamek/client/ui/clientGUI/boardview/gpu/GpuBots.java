@@ -28,14 +28,25 @@ import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.BotSetupForm.Personality;
 import megamek.client.lobby.BotSetupForm.Presets;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBotOrders.Path;
+import megamek.client.ui.dialogs.BotCommands.MoveOrderCommands;
 import megamek.common.Player;
+import megamek.common.board.Coords;
 import megamek.common.equipment.GunEmplacement;
 import megamek.common.force.Force;
 import megamek.common.game.BotStatus;
 import megamek.common.game.Game;
+import megamek.common.orders.ContactRule;
 import megamek.common.orders.FormationOrder;
+import megamek.common.orders.FormationPace;
+import megamek.common.orders.FormationShape;
 import megamek.common.orders.LanceRoles;
+import megamek.common.orders.NavPoint;
+import megamek.common.orders.PhaseLine;
+import megamek.common.orders.RouteGroups;
 import megamek.common.orders.UnitOrders;
+import megamek.common.orders.WaypointOrder;
 import megamek.common.units.BuildingEntity;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
@@ -76,22 +87,85 @@ final class GpuBots {
 
     /**
      * A lance of an allied bot: its force ({@link Force#NO_FORCE} for the units in none), name, units in id order, the
-     * formation leader among them (-1 for none) and the line its orders show: the leader's, the one every unit shares,
-     * else {@link GpuOrderText#mixed()}.
+     * formation leader among them (-1 for none), the line its orders show: the leader's, the one every unit shares,
+     * else {@link GpuOrderText#mixed()}; and how a CASPAR lance travels (null for Princess).
      */
-    record Lance(int forceId, String name, List<Integer> units, int leaderId, String orders) {
+    record Lance(int forceId, String name, List<Integer> units, int leaderId, String orders, Travel travel) {
         Lance {
             units = List.copyOf(units);
         }
+
+        Lance(int forceId, String name, List<Integer> units, int leaderId, String orders) {
+            this(forceId, name, units, leaderId, orders, null);
+        }
+    }
+
+    /**
+     * How a CASPAR lance travels, as the dock's travel row sets it: its formation's {@code shape} (null for none), the
+     * {@code leader}, the {@code spacing} in hexes, the {@code pace} and what it does {@code underFire}, then the path
+     * its units take to each waypoint. Without a formation, the rest are what a new one starts with.
+     */
+    record Travel(FormationShape shape, int leader, int spacing, FormationPace pace, ContactRule underFire,
+          GpuBotOrders.Path path) {
+        Travel withShape(FormationShape newShape) {
+            return new Travel(newShape, leader, spacing, pace, underFire, path);
+        }
+
+        Travel withLeader(int newLeader) {
+            return new Travel(shape, newLeader, spacing, pace, underFire, path);
+        }
+
+        Travel withSpacing(int newSpacing) {
+            return new Travel(shape, leader, newSpacing, pace, underFire, path);
+        }
+
+        Travel withPace(FormationPace newPace) {
+            return new Travel(shape, leader, spacing, newPace, underFire, path);
+        }
+
+        Travel withUnderFire(ContactRule newUnderFire) {
+            return new Travel(shape, leader, spacing, pace, newUnderFire, path);
+        }
+
     }
 
     /**
      * An allied bot unit's orders: its lance's force, the line they show, whether it {@code follows} its lance's leader
      * in formation and whether it is that {@code leader}, how many {@code waypoints} its route or waypoints have, whether
-     * it holds its position ({@code held}, CASPAR) and whether it has any orders at all.
+     * it holds its position ({@code held}, CASPAR), whether it has any orders at all and the {@code path} it takes to
+     * its waypoints (CASPAR, else null).
      */
     record Order(int forceId, String text, boolean follows, boolean leader, int waypoints, boolean held,
-          boolean any) { }
+          boolean any, GpuBotOrders.Path path) {
+        Order(int forceId, String text, boolean follows, boolean leader, int waypoints, boolean held, boolean any) {
+            this(forceId, text, follows, leader, waypoints, held, any, null);
+        }
+    }
+
+    /**
+     * A waypoint the player set on an allied bot's route, as its flag on the board shows it: the bot, the units on the
+     * route and the one whose route they follow ({@code guideId}), the route's {@code label}, the waypoint's place on
+     * it ({@code index}) and its flag's {@code name}, its hex and board, what the units do there ({@code order};
+     * CASPAR, else null) and whether it ends the route.
+     */
+    record Waypoint(int botId, List<Integer> units, int guideId, String label, int index, String name, Coords hex,
+          int boardId, WaypointOrder order, boolean last) {
+        Waypoint {
+            units = List.copyOf(units);
+        }
+
+        /** Whether a drag carries this waypoint's flag on the board: an objective on its hex, named for its units. */
+        boolean flaggedBy(BoardMarker marker) {
+            String named = label + " ";
+            return marker.kind() == BoardMarker.Kind.OBJECTIVE && hex.equals(marker.coords())
+                  && marker.label().startsWith(named) && marker.label().substring(named.length()).contains(name);
+        }
+
+        /** Whether the bot takes more than plain waypoints: holds, facings, phase lines and leaving the board. */
+        boolean caspar() {
+            return order != null;
+        }
+    }
 
     /**
      * One bot. {@code allied}: not an enemy of the local player (else a game master commands it). {@code behavior} is
@@ -99,17 +173,28 @@ final class GpuBots {
      * the sheet is open (0, false and empty otherwise), {@code enemyPlayers} also for an allied bot, whose blood feuds
      * the Bot orders overlay tags. {@code sending} lists the controls whose
      * command waits for the bot's report; {@code noReply} says the last one timed out. {@code lances} and
-     * {@code orders} (by unit id) are captured for allied bots only, for the forces panel and the lower-left card.
+     * {@code orders} (by unit id) are captured for allied bots only, for the forces panel and the lower-left card, as
+     * are the {@code waypoints} of the bot's routes and the {@code phaseLines} on its side's routes (CASPAR).
      */
     record BotRow(int id, String name, AIType type, int rgb, boolean allied, int units, boolean tag,
           Behavior behavior, BotStatus status, List<Enemy> enemies, List<EnemyPlayer> enemyPlayers,
-          Set<Control> sending, boolean noReply, List<Lance> lances, Map<Integer, Order> orders) {
+          Set<Control> sending, boolean noReply, List<Lance> lances, Map<Integer, Order> orders,
+          List<Waypoint> waypoints, List<String> phaseLines) {
         BotRow {
             enemies = List.copyOf(enemies);
             enemyPlayers = List.copyOf(enemyPlayers);
             sending = sending.isEmpty() ? Set.of() : Set.copyOf(sending);
             lances = List.copyOf(lances);
             orders = Map.copyOf(orders);
+            waypoints = List.copyOf(waypoints);
+            phaseLines = List.copyOf(phaseLines);
+        }
+
+        BotRow(int id, String name, AIType type, int rgb, boolean allied, int units, boolean tag,
+              Behavior behavior, BotStatus status, List<Enemy> enemies, List<EnemyPlayer> enemyPlayers,
+              Set<Control> sending, boolean noReply, List<Lance> lances, Map<Integer, Order> orders) {
+            this(id, name, type, rgb, allied, units, tag, behavior, status, enemies, enemyPlayers, sending, noReply,
+                  lances, orders, List.of(), List.of());
         }
 
         BotRow(int id, String name, AIType type, int rgb, boolean allied, int units, boolean tag,
@@ -158,6 +243,13 @@ final class GpuBots {
             return bots.stream().filter(row -> row.allied() && row.orders().containsKey(unitId)).findFirst()
                   .orElse(null);
         }
+
+        /** The first allied bot's waypoint on the hex of that board, or null. */
+        Waypoint waypointAt(Coords hex, int boardId) {
+            return bots.stream().flatMap(row -> row.waypoints().stream())
+                  .filter(waypoint -> waypoint.boardId() == boardId && waypoint.hex().equals(hex)).findFirst()
+                  .orElse(null);
+        }
     }
 
     /**
@@ -196,6 +288,8 @@ final class GpuBots {
     // The personality each reported settings instance matches; reports replace the instances, so this stays small.
     private final Map<BehaviorSettings, Optional<Personality>> matched = new IdentityHashMap<>();
     private Snapshot snapshot = Snapshot.EMPTY;
+    // EDT: the path chosen for each unit while it had no route, for the route it gets next.
+    private final Map<Integer, Path> paths = new HashMap<>();
 
     GpuBots(GpuBoardSource source) {
         this(source, Presets::factory, System::nanoTime);
@@ -368,16 +462,65 @@ final class GpuBots {
         AIType type = game.getBotTypes().getOrDefault(bot.getName(), AIType.PRINCESS);
         List<Lance> lances = new ArrayList<>();
         Map<Integer, Order> orders = new HashMap<>();
+        List<Waypoint> waypoints = new ArrayList<>();
+        List<String> phaseLines = List.of();
         if (allied) {
             forces(game, id, type, status, lances, orders);
+            waypoints(game, local, id, type, status, waypoints);
+            if (type == AIType.CASPAR) {
+                phaseLines = PhaseLine.namesInUse(game.getEntitiesVector(), bot);
+            }
         }
         return new BotRow(id, bot.getName(), type, bot.getColour().getColour().getRGB(), allied,
               units, tag, behavior, status, enemies, enemyPlayers,
-              asked == null ? Set.of() : asked.controls, asked == null && unanswered.containsKey(id), lances, orders);
+              asked == null ? Set.of() : asked.controls, asked == null && unanswered.containsKey(id), lances, orders,
+              waypoints, phaseLines);
+    }
+
+    /**
+     * The waypoints the player set on the allied bot's routes, route by route as the board flags them; a waypoint the
+     * CASPAR bot planned on its way is not the player's to edit.
+     */
+    private static void waypoints(Game game, Player local, int botId, AIType type, BotStatus status,
+          List<Waypoint> waypoints) {
+        List<Entity> sorted = new ArrayList<>(game.getEntitiesVector());
+        sorted.sort(Comparator.comparingInt(Entity::getId));
+        if (type == AIType.CASPAR) {
+            for (RouteGroups.RouteGroup group : RouteGroups.visibleTo(sorted, local)) {
+                Entity guide = group.guide();
+                if (guide.getOwnerId() != botId) {
+                    continue;
+                }
+                List<Coords> route = guide.getUnitOrders().getRoute();
+                for (int step = 0; step < route.size(); step++) {
+                    WaypointOrder order = guide.getUnitOrders().getWaypointOrder(step);
+                    if (order.isPlannedTurn()) {
+                        continue;
+                    }
+                    int nav = order.getNavNumber();
+                    String name = nav == NavPoint.UNNAMED ? String.valueOf(step + 1) : NavPoint.name(nav);
+                    waypoints.add(new Waypoint(botId, group.unitIds(), guide.getId(), group.label(), step, name,
+                          route.get(step), guide.getBoardId(), order, step == route.size() - 1));
+                }
+            }
+            return;
+        }
+        for (Map.Entry<List<Coords>, List<Entity>> route
+              : GpuBotOrderMarks.princessRoutes(sorted, status, botId, unit -> true).entrySet()) {
+            List<Coords> hexes = route.getKey();
+            List<Entity> units = route.getValue();
+            Entity guide = units.get(0);
+            List<Integer> ids = units.stream().map(Entity::getId).toList();
+            for (int step = 0; step < hexes.size(); step++) {
+                waypoints.add(new Waypoint(botId, ids, guide.getId(), GpuBotOrderMarks.label(units), step,
+                      String.valueOf(step + 1), hexes.get(step), guide.getBoardId(), null,
+                      step == hexes.size() - 1));
+            }
+        }
     }
 
     /** The allied bot's units by lance, in order of first appearance, and each unit's orders. */
-    private static void forces(Game game, int botId, AIType type, BotStatus status, List<Lance> lances,
+    private void forces(Game game, int botId, AIType type, BotStatus status, List<Lance> lances,
           Map<Integer, Order> orders) {
         Map<Integer, List<Entity>> byForce = new LinkedHashMap<>();
         for (Entity entity : game.getEntitiesVector()) {
@@ -411,6 +554,7 @@ final class GpuBots {
                 int waypoints;
                 boolean held = false;
                 boolean any;
+                Path path = null;
                 if (type == AIType.CASPAR) {
                     UnitOrders unitOrders = member.getUnitOrders();
                     text = GpuOrderText.caspar(status, unitOrders, LanceRoles.effectiveRole(member), round);
@@ -419,6 +563,7 @@ final class GpuBots {
                     waypoints = unitOrders.getRoute().size();
                     held = unitOrders.isPaused();
                     any = !unitOrders.isEmpty();
+                    path = path(member);
                 } else {
                     text = GpuOrderText.princess(status, member.getId());
                     waypoints = status.waypointsOf(member.getId()).size();
@@ -429,15 +574,48 @@ final class GpuBots {
                 }
                 texts.add(text);
                 orders.put(member.getId(), new Order(forceId, text, follows, member.getId() == leaderId, waypoints,
-                      held, any));
+                      held, any, path));
             }
             String lanceText = leaderText != null ? leaderText
                   : texts.size() == 1 ? texts.iterator().next() : GpuOrderText.mixed();
             Force force = game.getForces().getForce(forceId);
             String name = force == null || force.getName() == null || force.getName().isBlank()
                   ? Messages.getString("GpuBoard.hud.forces.unassigned") : force.getName();
-            lances.add(new Lance(forceId, name, members.stream().map(Entity::getId).toList(), leaderId, lanceText));
+            lances.add(new Lance(forceId, name, members.stream().map(Entity::getId).toList(), leaderId, lanceText,
+                  type == AIType.CASPAR ? travel(members, leaderId) : null));
         }
+    }
+
+    /**
+     * EDT: how a CASPAR lance travels: its leader's formation, else what the lobby's formation would start it with
+     * (the first unit leading); and the path its leader's route takes, else the one last chosen for it.
+     */
+    private Travel travel(List<Entity> members, int leaderId) {
+        Entity leader = members.stream().filter(member -> member.getId() == leaderId).findFirst()
+              .orElse(members.get(0));
+        Path path = path(leader);
+        Optional<FormationOrder> formation = leader.getUnitOrders().getFormation();
+        if (leaderId >= 0 && formation.isPresent()) {
+            FormationOrder order = formation.get();
+            return new Travel(order.getShape(), leaderId, order.getSpacing(), order.getPace(),
+                  order.getContactRule(), path);
+        }
+        FormationOrder start = MoveOrderCommands.lobbyFormation(members, FormationShape.WEDGE).get(0);
+        return new Travel(null, leader.getId(), start.getSpacing(), start.getPace(), start.getContactRule(), path);
+    }
+
+    /**
+     * EDT: the path {@code unit} takes to its waypoints: its route's, else the one last chosen for it while it had
+     * none, else turn by turn.
+     */
+    Path path(Entity unit) {
+        Path routed = Path.of(unit.getUnitOrders());
+        return routed != null ? routed : paths.getOrDefault(unit.getId(), Path.TURN_BY_TURN);
+    }
+
+    /** EDT: the path chosen for units without a route, which their next route takes. */
+    void choosePath(List<Integer> unitIds, Path path) {
+        unitIds.forEach(unitId -> paths.put(unitId, path));
     }
 
     private Behavior behavior(BehaviorSettings settings, Pending asked,

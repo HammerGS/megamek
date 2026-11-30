@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
@@ -51,6 +52,8 @@ final class GpuContextMenu implements GpuHud.Component {
     private final GpuBoardSource source;
     private final GpuHudState state;
     private final IntConsumer select;
+    /** The bot route waypoint flag the board shows in a hex, or null ({@link GpuHud#waypointFlag}). */
+    private final Function<Coords, GpuBots.Waypoint> waypoints;
     private final Table root = new Table();
     private final UiPopover popover;
     /** The submenus by depth, from 1, made the first time a menu opens that deep; each lies beside its item. */
@@ -78,11 +81,13 @@ final class GpuContextMenu implements GpuHud.Component {
      * {@code select} selects or inspects a unit ({@link GpuHud#select}). Both "Center camera" items go through the
      * client's centre request, which the board view frames with the HUD's camera width.
      */
-    GpuContextMenu(GpuHudKit kit, GpuBoardSource source, GpuHudState state, IntConsumer select) {
+    GpuContextMenu(GpuHudKit kit, GpuBoardSource source, GpuHudState state, IntConsumer select,
+          Function<Coords, GpuBots.Waypoint> waypoints) {
         ui = kit.ui;
         this.source = source;
         this.state = state;
         this.select = select;
+        this.waypoints = waypoints;
         root.setName("context-menu");
         popover = new UiPopover(ui);
         popover.setName("context-menu-popover");
@@ -200,8 +205,8 @@ final class GpuContextMenu implements GpuHud.Component {
     }
 
     /**
-     * The complete shared board menu. Wait for the capture before offering any
-     * actions, so late-arriving shared entries cannot replace an actionable row under the pointer.
+     * The complete shared board menu, then removing the bot route waypoint in the hex. Wait for the capture before
+     * offering any actions, so late-arriving shared entries cannot replace an actionable row under the pointer.
      */
     private UiMenuList boardItems() {
         UiMenuList list = new UiMenuList(ui);
@@ -211,6 +216,17 @@ final class GpuContextMenu implements GpuHud.Component {
             return list;
         }
         sections(list, mapActions());
+        GpuBots.Waypoint flag = waypoints.apply(hex);
+        if (flag != null) {
+            if (list.hasChildren()) {
+                list.separator();
+            }
+            item(list, text("BotCommandPanel.Waypoint.remove"), null, true, () -> {
+                cancel();
+                source.botOrders().removeWaypoint(flag.botId(), flag.units(), flag.guideId(), flag.index(),
+                      flag.hex());
+            });
+        }
         return list;
     }
 
@@ -511,6 +527,18 @@ final class GpuContextMenu implements GpuHud.Component {
             item(list, choices.get(index), null, index == selected, true, () -> choose.accept(choice));
         }
         popover.header(title, detail).content(list).openedFrom(face);
+        popover.showAbove(face, 0);
+    }
+
+    /**
+     * A dock tile's commands above it, as More lists them: a check mark on the chosen ones, and a group opens its
+     * commands beside its item.
+     */
+    void commands(Actor face, String title, List<BoardScene.Command> commands) {
+        cancel();
+        UiMenuList list = new UiMenuList(ui);
+        commands(popover, list, commands, false);
+        popover.header(title, null).content(list).openedFrom(face);
         popover.showAbove(face, 0);
     }
 

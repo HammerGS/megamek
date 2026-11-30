@@ -332,7 +332,7 @@ public final class MoveOrderCommands {
      *
      * @return the same orders, each set to have the way to it planned in that style, or not
      */
-    static List<WaypointOrder> withRoutePlan(List<WaypointOrder> waypointOrders, boolean isPlanning,
+    public static List<WaypointOrder> withRoutePlan(List<WaypointOrder> waypointOrders, boolean isPlanning,
           RouteStyle style) {
         List<WaypointOrder> marked = new ArrayList<>();
         for (WaypointOrder order : waypointOrders) {

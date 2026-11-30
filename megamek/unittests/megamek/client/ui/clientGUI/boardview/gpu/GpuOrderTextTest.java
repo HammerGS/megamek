@@ -18,6 +18,8 @@ import megamek.common.orders.FormationPace;
 import megamek.common.orders.FormationShape;
 import megamek.common.orders.LanceRole;
 import megamek.common.orders.UnitOrders;
+import megamek.common.orders.WaypointOrder;
+import megamek.common.orders.WaypointOrder.RoutePlan;
 import org.junit.jupiter.api.Test;
 
 /** The one-line orders the HUD shows for allied bot units. */
@@ -50,8 +52,9 @@ class GpuOrderTextTest {
         UnitOrders route = UnitOrders.NONE.withRoute(List.of(new Coords(5, 5), new Coords(11, 5)))
               .withFormation(new FormationOrder(FormationShape.WEDGE, 1, 2, 0, FormationPace.WALK,
                     ContactRule.HOLD));
-        assertEquals("Route to 1206 \u00b7 2 waypoints \u00b7 Wedge", GpuOrderText.caspar(FREE, route, null, 1));
-        assertEquals("Route to 1206 \u00b7 2 waypoints \u00b7 Wedge \u00b7 Convoy",
+        assertEquals("Route to 1206 \u00b7 2 waypoints \u00b7 Wedge \u00b7 Walk",
+              GpuOrderText.caspar(FREE, route, null, 1));
+        assertEquals("Route to 1206 \u00b7 2 waypoints \u00b7 Wedge \u00b7 Walk \u00b7 Convoy",
               GpuOrderText.caspar(FREE, route, LanceRole.convoy(OffBoardDirection.NORTH), 1));
 
         assertEquals("Fighting off its route",
@@ -60,5 +63,16 @@ class GpuOrderTextTest {
               null, 1));
         assertEquals("Leaving by the North edge", GpuOrderText.caspar(FREE,
               UnitOrders.NONE.withEdgeOrder(EdgeOrder.EXIT_BY, OffBoardDirection.NORTH), null, 1));
+    }
+
+    @Test
+    void aRouteCountsThePlayersWaypointsAndSaysWhenItLeavesTheBoard() {
+        WaypointOrder leg = WaypointOrder.PASS_THROUGH.withRoutePlan(RoutePlan.PLAN_LEG);
+        UnitOrders planned = UnitOrders.NONE.withRoute(List.of(new Coords(1, 1), new Coords(3, 3), new Coords(5, 5)),
+              List.of(leg, leg.withRoutePlan(RoutePlan.TURN_POINT), leg));
+        assertEquals("Route to 0606 \u00b7 2 waypoints", GpuOrderText.caspar(FREE, planned, null, 1));
+        UnitOrders exit = UnitOrders.NONE.withRoute(List.of(new Coords(11, 0)),
+              List.of(WaypointOrder.PASS_THROUGH.withExitBoard(true)));
+        assertEquals("Route off the board at 1201 \u00b7 1 waypoint", GpuOrderText.caspar(FREE, exit, null, 1));
     }
 }

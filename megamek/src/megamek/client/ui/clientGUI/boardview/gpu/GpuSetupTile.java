@@ -24,7 +24,6 @@ import megamek.client.ui.gdx.UiTheme;
 final class GpuSetupTile {
     /** The tile's height: a caption over its value. */
     static final float HEIGHT = 50;
-    private static final String SEPARATOR = " \u00B7 ";
 
     private final UiKit ui;
     private final UiButton button;
@@ -82,9 +81,8 @@ final class GpuSetupTile {
         if (tile.isLocked() && !tile.changed()) {
             value.setColor(UiTheme.MUTED);
         }
-        String detail = tile.isLocked() ? tile.locked() : tile.tip();
-        // A narrow tile clips long captions and values; the tip names both in full.
-        tip.getActor().setText(tile.caption() + SEPARATOR + value(tile) + (detail.isEmpty() ? "" : "\n" + detail));
+        // A cut caption or value leads the tip in full (UiKit.tip); a tile with neither shows none.
+        tip.getActor().setText(tile.isLocked() ? tile.locked() : tile.tip());
     }
 
     /** A tile's value as it reads: the active count of the heat sinks' step, else the state's name. */

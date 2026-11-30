@@ -81,7 +81,8 @@ final class GpuCommandDock implements GpuHud.Component {
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
           boolean stop, boolean legend, boolean steps, boolean back, boolean context,
-          boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup) { }
+          boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
+          List<String> travel) { }
 
     /**
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
@@ -201,6 +202,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private final Cell<Table> headCell;
     private final Cell<Actor> row1Cell;
     private final Cell<Actor> row2Cell;
+    /** A bot lance's travel row (BOT_ORDERS), under the action rows. */
+    private final Table travelRow = new Table();
+    private final Cell<Actor> travelCell;
+    private final Map<String, GpuSetupTile> travelTiles = new LinkedHashMap<>();
     private final UiButton main;
     private final UiButton secondary;
     private final UiButton more;
@@ -529,6 +534,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         row2Cell = root.add((Actor) null).growX();
         root.row();
+        travelCell = root.add((Actor) null).growX();
+        root.row();
         root.add(foot).growX().minHeight(26);
     }
 
@@ -613,7 +620,8 @@ final class GpuCommandDock implements GpuHud.Component {
               planned ? panels.move().traits().forms().stream().map(GpuMovePlan.Form::label).toList()
                     : (variant == Variant.GENERIC || entry) && startForms() != null ? startForms().labels()
                     : List.of(),
-              setup == null ? List.of() : setup.tiles().stream().map(GpuDeploySetup.Tile::id).toList());
+              setup == null ? List.of() : setup.tiles().stream().map(GpuDeploySetup.Tile::id).toList(),
+              variant == Variant.BOT_ORDERS ? botTravel().stream().map(GpuDeploySetup.Tile::id).toList() : List.of());
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
@@ -917,6 +925,21 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         row1Cell.setActor(row1.getCells().isEmpty() ? null : row1).padBottom(row1.getCells().isEmpty() ? 0 : GAP);
         row2Cell.setActor(row2.getCells().isEmpty() ? null : row2);
+        // A bot lance's travel row: a tile per setting, set once for the whole route.
+        travelRow.clearChildren();
+        travelTiles.clear();
+        travelRow.defaults().padLeft(GAP);
+        for (String id : shape.travel()) {
+            GpuSetupTile tile = new GpuSetupTile(ui, "dock-bot-travel-" + id, face -> chooseTravel(id, face));
+            travelTiles.put(id, tile);
+            // Each tile takes its value's width and a share of the rest, so "Wedge · Atlas" reads whole beside "Walk".
+            travelRow.add(tile.button()).growX().minWidth(0).height(GpuSetupTile.HEIGHT);
+        }
+        if (travelRow.getCells().notEmpty()) {
+            travelRow.getCells().first().padLeft(0);
+        }
+        travelCell.setActor(travelRow.getCells().isEmpty() ? null : travelRow)
+              .padTop(travelRow.getCells().isEmpty() ? 0 : GAP);
 
         foot.clearChildren();
         footRight.clearChildren();
@@ -1270,7 +1293,28 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         main(text("GpuBoard.hud.dock.bot.moveTo"), source != null);
         secondary(text("GpuBoard.hud.dock.bot.addWaypoint"), source != null);
+        for (GpuDeploySetup.Tile tile : botTravel()) {
+            GpuSetupTile shown = travelTiles.get(tile.id());
+            if (shown != null) {
+                shown.show(tile);
+                shown.button().setDisabled(source == null || tile.isLocked());
+            }
+        }
         foot("", GpuBotDock.note(target));
+    }
+
+    /** The shown target's travel tiles, empty without one. */
+    private List<GpuDeploySetup.Tile> botTravel() {
+        GpuBotDock.Target target = botTarget();
+        return target == null ? List.of() : GpuBotDock.travel(target, state);
+    }
+
+    /** A travel tile's click: its choices above it. */
+    private void chooseTravel(String id, Actor face) {
+        GpuBotDock.Target target = botTarget();
+        if (target != null && source != null) {
+            GpuBotDock.chooseTravel(target, id, face, menu, source.botOrders(), state);
+        }
     }
 
     /** The selected allied bot lance or inspected allied bot unit, or null. */

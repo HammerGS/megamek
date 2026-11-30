@@ -42,7 +42,10 @@ Sections: [1 Architecture](#1-architecture) · [2 Input](#2-input-routing) · [3
   like. Sprite handlers, dialogs and the movement display publish them (`addMarks`/`removeMarks`); the state makes the
   path, C3, fly-over, vector and LOS marks itself. `BoardTacticalMarks` draws them on the 3D board's hexes, the state
   makes the Legacy 2D sprites from them, and both boards share their look (`TacticalStyle`) and glyphs
-  (`TacticalGlyphs`).
+  (`TacticalGlyphs`). The 3D board leaves out the route dots: allied bots' routes reach the overlay as lines
+  (`BotRouteSpriteHandler.routeLines`, `GpuHudData.botRoutes`), and `GpuBoardOverlay` drapes them over the ground as
+  the movement route's dashes (`GpuBoardOverlay.dashes`) with chevrons in the lance's color, the selected lance's wider,
+  at full strength and pulsing (a second, quieter `GpuRoutePulse`, still while the player plots a move).
 - In 3D, work under way shows as the board editor's blue ghosts of what it builds (`GpuEditorPreview.work`): a bridge
   being built, a fortified hex's sandbags, a cleared rubble path, a trench being dug. What marks set on the ground is
   scenery of its hex in the scene, which no hex stores (`GpuBoardSource.markedTiles`): a dug-in platoon's trench
@@ -425,6 +428,13 @@ While a bot order picks target hexes (Players: Strategic Target, waypoints, fire
 click on the board, in any phase and on a unit too, picks that hex for the order, as on the Legacy 2D board (`click`).
 The pick shows in a chip on the dock, in the hint line's place: its instructions, the picked hexes, and Done and
 Cancel buttons, whose tooltips name their keys. Done waits for the first hex.
+
+With the Bot orders overlay on and no pick or plan running, a left press on an allied bot's waypoint flag grabs it
+(`GpuHud.waypointFlag`): a drag past the threshold moves it to the hex it is released on (`GpuHud.moveWaypoint`).
+During the drag the flag follows the pointer over the board (`GpuMarkers.carry`, picked by
+`GpuBots.Waypoint.flaggedBy`; it leaves picking, so the hex under the pointer is the drop hex), with the Hand cursor
+and the hover ring on the drop hex; off the board or over a panel it waits on its hex. A release without a drag opens
+the waypoint popover.
 
 `GpuHud.select` is the one selection rule for clicks, rows, cards and menus. An own unit that can act now in the
 local MOVEMENT, FIRING, TARGETING, OFFBOARD or PHYSICAL turn is selected through that phase's command. Outside the
@@ -968,6 +978,7 @@ inspector is created only when requested with the Legacy 2D board and renders th
 | Turn details overlay | the dock's Steps tooltip |
 | Prompts and choice lists | the modal dialog (1.6) |
 | Bot orders' hex picker dialog | the pick's chip on the dock with Done and Cancel; the board's clicks, the Done key and Esc (2.1, 2.3, 4) |
+| Bot route editor (`BotMoveOrderDialog`) and the map menu's waypoint submenus | the dock's travel row; the waypoint popover (`GpuWaypointPopover`) a flag's click opens; a flag's drag; the hex menu's Remove waypoint. `MapMenu.SWING_ONLY_PROPERTY` leaves the submenus out of the captured menus |
 | Off-board target arrows (`OffBoardTargetOverlay`) | the dock's off-board targets in the local TARGETING turn (3); several units beyond one edge are the modal's choice |
 
 - `ClientGUI` keeps the minimap, player list, rounds in the air, force display, bot commands and Unit Display windows
