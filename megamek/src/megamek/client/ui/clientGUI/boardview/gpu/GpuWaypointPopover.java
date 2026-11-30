@@ -222,9 +222,13 @@ final class GpuWaypointPopover implements GpuHud.Component {
             content.clearChildren();
             if (order != null) {
                 boolean hold = held(order);
+                boolean stays = shown.convoyEnd() ? shown.role().isWaitingAtRouteEnd() : !order.isExitBoard();
                 if (shown.last()) {
-                    end.select(order.isExitBoard() ? 1 : 0);
-                    content.add(end).row();
+                    // a convoy's role says whether it leaves or waits
+                    if (!shown.convoyEnd()) {
+                        end.select(order.isExitBoard() ? 1 : 0);
+                        content.add(end).row();
+                    }
                 } else {
                     mode.select(hold ? 1 : 0);
                     content.add(mode).row();
@@ -233,7 +237,7 @@ final class GpuWaypointPopover implements GpuHud.Component {
                         content.add(untilRow).padTop(space("sm")).row();
                     }
                 }
-                if (hold || shown.last() && !order.isExitBoard()) {
+                if (hold || shown.last() && stays) {
                     int side = order.getFacing();
                     facing.selected(side == UnitOrders.FACING_AUTO ? 0 : 1 << side);
                     facingName.setText(Messages.getString(side == UnitOrders.FACING_AUTO

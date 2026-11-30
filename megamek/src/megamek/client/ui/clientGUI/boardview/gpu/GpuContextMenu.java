@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
@@ -520,13 +521,36 @@ final class GpuContextMenu implements GpuHud.Component {
      * at {@code selected}; choosing one calls {@code choose} with its index.
      */
     void choices(Actor face, String title, String detail, List<String> choices, int selected, IntConsumer choose) {
+        choices(face, title, detail, choices, index -> null, selected, choose);
+    }
+
+    /**
+     * The tile's choices as {@link #choices(Actor, String, String, List, int, IntConsumer)}, in groups: {@code heading}
+     * gives the caption that starts a group before a choice's index, or null.
+     */
+    void choices(Actor face, String title, String detail, List<String> choices, IntFunction<String> heading,
+          int selected, IntConsumer choose) {
         cancel();
         UiMenuList list = new UiMenuList(ui);
         for (int index = 0; index < choices.size(); index++) {
             int choice = index;
+            String group = heading.apply(index);
+            if (group != null) {
+                list.heading(group);
+            }
             item(list, choices.get(index), null, index == selected, true, () -> choose.accept(choice));
         }
         popover.header(title, detail).content(list).openedFrom(face);
+        popover.showAbove(face, 0);
+    }
+
+    /** A dock tile's own controls above it, which {@code content} makes; the popover stays open as they change. */
+    void panel(Actor face, String title, Function<UiKit, Actor> content) {
+        cancel();
+        Table padded = new Table();
+        padded.pad(6, 12, 8, 12);
+        padded.add(content.apply(ui));
+        popover.header(title, null).content(padded).openedFrom(face);
         popover.showAbove(face, 0);
     }
 

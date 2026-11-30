@@ -31,6 +31,7 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBotOrders.Path;
 import megamek.client.ui.dialogs.BotCommands.MoveOrderCommands;
+import megamek.common.OffBoardDirection;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.equipment.GunEmplacement;
@@ -41,6 +42,7 @@ import megamek.common.orders.ContactRule;
 import megamek.common.orders.FormationOrder;
 import megamek.common.orders.FormationPace;
 import megamek.common.orders.FormationShape;
+import megamek.common.orders.LanceRole;
 import megamek.common.orders.LanceRoles;
 import megamek.common.orders.NavPoint;
 import megamek.common.orders.PhaseLine;
@@ -88,15 +90,35 @@ final class GpuBots {
     /**
      * A lance of an allied bot: its force ({@link Force#NO_FORCE} for the units in none), name, units in id order, the
      * formation leader among them (-1 for none), the line its orders show: the leader's, the one every unit shares,
-     * else {@link GpuOrderText#mixed()}; and how a CASPAR lance travels (null for Princess).
+     * else {@link GpuOrderText#mixed()}; how a CASPAR lance travels and its role (both null for Princess).
      */
-    record Lance(int forceId, String name, List<Integer> units, int leaderId, String orders, Travel travel) {
+    record Lance(int forceId, String name, List<Integer> units, int leaderId, String orders, Travel travel,
+          Role role) {
         Lance {
             units = List.copyOf(units);
         }
 
+        Lance(int forceId, String name, List<Integer> units, int leaderId, String orders, Travel travel) {
+            this(forceId, name, units, leaderId, orders, travel, null);
+        }
+
         Lance(int forceId, String name, List<Integer> units, int leaderId, String orders) {
-            this(forceId, name, units, leaderId, orders, null);
+            this(forceId, name, units, leaderId, orders, null, null);
+        }
+
+        /** The lance's role, or null for none and for a lance that takes none. */
+        LanceRole current() {
+            return role == null ? null : role.current();
+        }
+    }
+
+    /**
+     * A CASPAR lance's role as the dock sets it: the role it has ({@code current}, null for none), the lances it can
+     * escort and the edge it would leave by as a new convoy.
+     */
+    record Role(LanceRole current, List<LanceRoles.ConvoyChoice> convoys, OffBoardDirection exitEdge) {
+        Role {
+            convoys = List.copyOf(convoys);
         }
     }
 
@@ -146,12 +168,23 @@ final class GpuBots {
      * A waypoint the player set on an allied bot's route, as its flag on the board shows it: the bot, the units on the
      * route and the one whose route they follow ({@code guideId}), the route's {@code label}, the waypoint's place on
      * it ({@code index}) and its flag's {@code name}, its hex and board, what the units do there ({@code order};
-     * CASPAR, else null) and whether it ends the route.
+     * CASPAR, else null), whether it ends the route and the units' {@code role} (CASPAR, null for none), which ends a
+     * convoy's route.
      */
     record Waypoint(int botId, List<Integer> units, int guideId, String label, int index, String name, Coords hex,
-          int boardId, WaypointOrder order, boolean last) {
+          int boardId, WaypointOrder order, boolean last, LanceRole role) {
         Waypoint {
             units = List.copyOf(units);
+        }
+
+        Waypoint(int botId, List<Integer> units, int guideId, String label, int index, String name, Coords hex,
+              int boardId, WaypointOrder order, boolean last) {
+            this(botId, units, guideId, label, index, name, hex, boardId, order, last, null);
+        }
+
+        /** Whether the route ends here for a convoy, whose role sets what it does at the end. */
+        boolean convoyEnd() {
+            return last && role != null && role.isConvoy();
         }
 
         /** Whether a drag carries this waypoint's flag on the board: an objective on its hex, named for its units. */
@@ -492,6 +525,7 @@ final class GpuBots {
                     continue;
                 }
                 List<Coords> route = guide.getUnitOrders().getRoute();
+                LanceRole role = LanceRoles.effectiveRole(guide);
                 for (int step = 0; step < route.size(); step++) {
                     WaypointOrder order = guide.getUnitOrders().getWaypointOrder(step);
                     if (order.isPlannedTurn()) {
@@ -500,7 +534,7 @@ final class GpuBots {
                     int nav = order.getNavNumber();
                     String name = nav == NavPoint.UNNAMED ? String.valueOf(step + 1) : NavPoint.name(nav);
                     waypoints.add(new Waypoint(botId, group.unitIds(), guide.getId(), group.label(), step, name,
-                          route.get(step), guide.getBoardId(), order, step == route.size() - 1));
+                          route.get(step), guide.getBoardId(), order, step == route.size() - 1, role));
                 }
             }
             return;
@@ -557,7 +591,8 @@ final class GpuBots {
                 Path path = null;
                 if (type == AIType.CASPAR) {
                     UnitOrders unitOrders = member.getUnitOrders();
-                    text = GpuOrderText.caspar(status, unitOrders, LanceRoles.effectiveRole(member), round);
+                    LanceRole memberRole = LanceRoles.effectiveRole(member);
+                    text = GpuOrderText.caspar(status, unitOrders, memberRole, convoyName(member, memberRole), round);
                     follows = member.getId() != lead && unitOrders.getFormation()
                           .map(formation -> formation.getLeaderId() == lead).orElse(false);
                     waypoints = unitOrders.getRoute().size();
@@ -582,8 +617,17 @@ final class GpuBots {
             String name = force == null || force.getName() == null || force.getName().isBlank()
                   ? Messages.getString("GpuBoard.hud.forces.unassigned") : force.getName();
             lances.add(new Lance(forceId, name, members.stream().map(Entity::getId).toList(), leaderId, lanceText,
-                  type == AIType.CASPAR ? travel(members, leaderId) : null));
+                  type == AIType.CASPAR ? travel(members, leaderId) : null,
+                  type == AIType.CASPAR && forceId != Force.NO_FORCE ? role(game, members, forceId) : null));
         }
+    }
+
+    /** EDT: a CASPAR lance's role, the lances it can escort and the edge it would leave by as a new convoy. */
+    private static Role role(Game game, List<Entity> members, int forceId) {
+        Player owner = members.get(0).getOwner();
+        List<LanceRoles.ConvoyChoice> convoys = owner == null ? List.of()
+              : LanceRoles.convoyChoices(game, owner, forceId);
+        return new Role(LanceRoles.roleOf(members), convoys, LanceRoles.defaultExitEdge(members.get(0)));
     }
 
     /**
@@ -602,6 +646,15 @@ final class GpuBots {
         }
         FormationOrder start = MoveOrderCommands.lobbyFormation(members, FormationShape.WEDGE).get(0);
         return new Travel(null, leader.getId(), start.getSpacing(), start.getPace(), start.getContactRule(), path);
+    }
+
+    /** The name of the lance {@code unit} escorts as {@code role}; null for none or one not in the game. */
+    private static String convoyName(Entity unit, LanceRole role) {
+        if (role == null || !role.isEscort() || unit.getGame() == null) {
+            return null;
+        }
+        Force convoy = unit.getGame().getForces().getForce(role.getConvoyForceId());
+        return convoy == null ? null : convoy.getName();
     }
 
     /**

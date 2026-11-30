@@ -2,17 +2,23 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import megamek.client.bot.AIType;
+import megamek.client.lobby.LanceRoleForm;
 import megamek.client.ui.Messages;
 import megamek.common.OffBoardDirection;
 import megamek.common.orders.ContactRule;
 import megamek.common.orders.FormationOrder;
 import megamek.common.orders.FormationPace;
 import megamek.common.orders.FormationShape;
+import megamek.common.orders.LanceRole;
+import megamek.common.orders.LanceRoles;
 import megamek.common.orders.OrderPriority;
 import megamek.common.units.Entity;
 
@@ -34,9 +40,17 @@ final class GpuBotDock {
     static final String PACE = "pace";
     static final String UNDER_FIRE = "underFire";
     static final String PATH = "path";
+    /** A convoy's tile in place of Path, and an escort's tiles in place of the travel row. */
+    static final String END = "end";
+    static final String ESCORTING = "escorting";
+    static final String PLACES = "places";
+    static final String DISTANCE = "distance";
+    static final String ON_CONTACT = "onContact";
+    static final String GONE = "gone";
 
     private static final OffBoardDirection[] EDGES = { OffBoardDirection.NORTH, OffBoardDirection.EAST,
           OffBoardDirection.SOUTH, OffBoardDirection.WEST };
+    private static final String SEPARATOR = " · ";
 
     private GpuBotDock() { }
 
@@ -64,6 +78,13 @@ final class GpuBotDock {
 
     /** An option row action: its id, caption and whether it can be used now. */
     record Action(String id, String label, boolean enabled, Runnable run) { }
+
+    /** A segment of the head's role switch: its caption, whether it is the role, and why it can't be chosen. */
+    record RoleOption(String label, boolean pressed, String locked) {
+        boolean enabled() {
+            return locked.isEmpty();
+        }
+    }
 
     /** The selected allied bot lance or the inspected allied bot unit, or null. */
     static Target target(GpuHudState state) {
@@ -149,12 +170,18 @@ final class GpuBotDock {
     }
 
     /**
-     * The travel row (CASPAR): a lance's formation, its spacing, pace and what it does under fire, which wait on a
-     * formation; then the path to each waypoint, which a unit alone has too. Princess has none.
+     * The travel tiles in their rows (CASPAR): a lance's formation, its spacing, pace and what it does under fire, which
+     * wait on a formation; then the path to each waypoint, which a unit alone has too. A convoy shows what it does at
+     * the end instead of the path; an escort shows whom it guards and how instead of all of them. A unit in a lance with
+     * a role shows the role's tiles locked. Princess has none.
      */
-    static List<GpuDeploySetup.Tile> travel(Target target, GpuHudState state) {
+    static List<List<GpuDeploySetup.Tile>> travelRows(Target target, GpuHudState state) {
         if (!target.caspar()) {
             return List.of();
+        }
+        LanceRole role = target.lance() == null ? null : target.lance().current();
+        if (role != null && role.isEscort()) {
+            return escortRows(target);
         }
         List<GpuDeploySetup.Tile> tiles = new ArrayList<>();
         GpuBots.Travel travel = travelOf(target);
@@ -172,21 +199,72 @@ final class GpuBotDock {
             tiles.add(tile(UNDER_FIRE, names(ContactRule.values(), "BotCommandPanel.Formations.contact."),
                   travel.underFire().ordinal(), locked));
         }
+        boolean convoy = role != null && role.isConvoy();
+        String lanceSets = convoy ? roleLocked(target) : "";
         GpuBots.Order order = target.wholeLance() ? null : target.bot().orders().get(target.unitId());
         GpuBotOrders.Path path = travel != null ? travel.path() : order == null ? null : order.path();
-        if (path != null) {
+        // A convoy always takes the fastest way, so its lance has no path to choose
+        if (path != null && !(convoy && target.wholeLance())) {
             List<String> paths = new ArrayList<>();
             for (GpuBotOrders.Path each : GpuBotOrders.Path.values()) {
                 paths.add(text("path." + each.name()));
             }
-            tiles.add(tile(PATH, paths, path.ordinal(), ""));
+            tiles.add(tile(PATH, paths, path.ordinal(), lanceSets));
         }
-        return tiles;
+        if (convoy) {
+            List<String> ends = new ArrayList<>();
+            for (OffBoardDirection edge : LanceRoleForm.EDGES) {
+                ends.add(text("end." + edge.name()));
+            }
+            ends.add(text("end.wait"));
+            int edge = Math.max(0, LanceRoleForm.EDGES.indexOf(role.getExitEdge()));
+            tiles.add(tile(END, ends, role.isWaitingAtRouteEnd() ? LanceRoleForm.EDGES.size() : edge, lanceSets));
+        }
+        return tiles.isEmpty() ? List.of() : List.of(tiles);
     }
 
     /**
-     * A travel tile's click: the formation's shapes and leader, or the tile's choices, above it. Each choice goes out
-     * at once.
+     * An escort's tiles: whom it guards and where it keeps round them, then how far out, what it does on contact and
+     * when the convoy is gone. A unit shows the first row, locked. Without its convoy only a new one can be picked.
+     */
+    private static List<List<GpuDeploySetup.Tile>> escortRows(Target target) {
+        LanceRoleForm form = form(target);
+        boolean guarded = guardedIndex(target) >= 0;
+        String locked = roleLocked(target);
+        String lost = locked.isEmpty() && !guarded ? text("convoyGone") : locked;
+        List<String> convoys = new ArrayList<>(form.convoys().stream().map(LanceRoles.ConvoyChoice::name).toList());
+        if (!guarded) {
+            convoys.add(text("convoyGone"));
+        }
+        List<String> places = new ArrayList<>();
+        for (LanceRole.Position position : LanceRole.Position.values()) {
+            if (form.holds(position)) {
+                places.add(LanceRoleForm.positionName(position));
+            }
+        }
+        List<GpuDeploySetup.Tile> first = List.of(
+              tile(ESCORTING, convoys, guarded ? form.convoy() : convoys.size() - 1, locked),
+              tile(PLACES, List.of(String.join(SEPARATOR, places)), 0, lost));
+        if (!target.wholeLance()) {
+            return List.of(first);
+        }
+        return List.of(first, List.of(
+              tile(DISTANCE, names(LanceRole.Distance.values(), LanceRoleForm::distanceName),
+                    form.distance().ordinal(), lost),
+              tile(ON_CONTACT, names(LanceRoleForm.OnContact.values(), LanceRoleForm::onContactName),
+                    form.onContact().ordinal(), lost),
+              tile(GONE, names(LanceRole.WhenConvoyGone.values(), LanceRoleForm::goneName), form.gone().ordinal(),
+                    lost)));
+    }
+
+    /** The travel tiles of every row, in order. */
+    static List<GpuDeploySetup.Tile> travel(Target target, GpuHudState state) {
+        return travelRows(target, state).stream().flatMap(List::stream).toList();
+    }
+
+    /**
+     * A travel tile's click: the formation's shapes and leader, the places round the convoy, or the tile's choices,
+     * above it. Each choice goes out at once.
      */
     static void chooseTravel(Target target, String id, Actor face, GpuContextMenu menu, GpuBotOrders orders,
           GpuHudState state) {
@@ -208,8 +286,147 @@ final class GpuBotDock {
                   index -> orders.travel(botId, units, travel.withUnderFire(ContactRule.values()[index])));
             case PATH -> menu.choices(face, tile.caption(), null, tile.values(), tile.selected(),
                   index -> orders.path(botId, units, GpuBotOrders.Path.values()[index]));
+            case END -> menu.choices(face, tile.caption(), null, tile.values(), tile.selected(),
+                  index -> editRole(target, orders, form -> {
+                      form.waits(index >= LanceRoleForm.EDGES.size());
+                      if (!form.waits()) {
+                          form.exitEdge(LanceRoleForm.EDGES.get(index));
+                      }
+                  }));
+            case ESCORTING -> chooseConvoy(target, face, menu, orders, tile.values(), tile.selected());
+            case PLACES -> {
+                LanceRoleForm form = form(target);
+                menu.panel(face, tile.caption(),
+                      kit -> LobbyBotOrderViews.formation(kit, form, () -> sendRole(target, form, orders), true));
+            }
+            case DISTANCE -> menu.choices(face, tile.caption(), null, tile.values(), tile.selected(),
+                  index -> editRole(target, orders, form -> form.distance(LanceRole.Distance.values()[index])));
+            case ON_CONTACT -> menu.choices(face, tile.caption(), null, tile.values(), tile.selected(),
+                  index -> editRole(target, orders,
+                        form -> form.onContact(LanceRoleForm.OnContact.values()[index])));
+            case GONE -> menu.choices(face, tile.caption(), null, tile.values(), tile.selected(),
+                  index -> editRole(target, orders, form -> form.gone(LanceRole.WhenConvoyGone.values()[index])));
             default -> { }
         }
+    }
+
+    /** The Escorting list's group captions: the convoys first, then the lances that become one when picked. */
+    private static String escortHeading(List<LanceRoles.ConvoyChoice> convoys, int index) {
+        if (index >= convoys.size()) {
+            return null;
+        }
+        boolean convoy = convoys.get(index).isConvoy();
+        if (index == 0) {
+            return text(convoy ? "convoys" : "becomesConvoy");
+        }
+        return !convoy && convoys.get(index - 1).isConvoy() ? text("becomesConvoy") : null;
+    }
+
+    /**
+     * The head's role switch for a CASPAR lance and its units: None, Convoy and Escort, the role pressed. A unit's
+     * switch shows its lance's role, locked; Escort needs another lance to guard. Empty for anything else.
+     */
+    static List<RoleOption> roles(Target target) {
+        GpuBots.Role role = roleOf(target);
+        if (role == null) {
+            return List.of();
+        }
+        LanceRoleForm.Choice current = form(target).choice();
+        String locked = roleLocked(target);
+        List<RoleOption> options = new ArrayList<>();
+        for (LanceRoleForm.Choice choice : LanceRoleForm.Choice.values()) {
+            boolean noConvoy = choice == LanceRoleForm.Choice.ESCORT && role.convoys().isEmpty() && choice != current;
+            options.add(new RoleOption(LanceRoleForm.choiceName(choice), choice == current,
+                  noConvoy && locked.isEmpty() ? Messages.getString("BotCommandPanel.Role.escort.noConvoy") : locked));
+        }
+        return options;
+    }
+
+    /**
+     * A click on the role switch's segment {@code index}: the lance takes that role, a convoy leaving by the edge
+     * opposite where it deployed unless it had one set before. Escort first asks which lance to guard, above
+     * {@code face}, since guarding a lance that is not a convoy makes it one; nothing changes until one is picked.
+     */
+    static void chooseRole(Target target, int index, GpuBotOrders orders, Actor face, GpuContextMenu menu) {
+        List<RoleOption> options = roles(target);
+        if (index < 0 || index >= options.size() || !options.get(index).enabled() || options.get(index).pressed()) {
+            return;
+        }
+        LanceRoleForm.Choice choice = LanceRoleForm.Choice.values()[index];
+        if (choice == LanceRoleForm.Choice.ESCORT) {
+            List<String> convoys = roleOf(target).convoys().stream().map(LanceRoles.ConvoyChoice::name).toList();
+            chooseConvoy(target, face, menu, orders, convoys, -1);
+            return;
+        }
+        editRole(target, orders, form -> form.choice(choice));
+    }
+
+    /** The lances an escort can guard, above {@code face}: the one picked is guarded at once. */
+    private static void chooseConvoy(Target target, Actor face, GpuContextMenu menu, GpuBotOrders orders,
+          List<String> names, int selected) {
+        List<LanceRoles.ConvoyChoice> convoys = roleOf(target).convoys();
+        menu.choices(face, text("travel." + ESCORTING), null, names, index -> escortHeading(convoys, index), selected,
+              index -> {
+                  if (index < convoys.size()) {
+                      editRole(target, orders, form -> {
+                          form.choice(LanceRoleForm.Choice.ESCORT);
+                          form.convoy(index);
+                      });
+                  }
+              });
+    }
+
+    /** Sends the target lance's role as {@code edit} changes it. */
+    private static void editRole(Target target, GpuBotOrders orders, Consumer<LanceRoleForm> edit) {
+        LanceRoleForm form = form(target);
+        edit.accept(form);
+        sendRole(target, form, orders);
+    }
+
+    private static void sendRole(Target target, LanceRoleForm form, GpuBotOrders orders) {
+        if (form.complete()) {
+            orders.role(target.bot().id(), target.lance().units(), form.role(), form.lanceToMakeConvoy());
+        }
+    }
+
+    /** The target lance's role as the lobby's role card holds it. */
+    private static LanceRoleForm form(Target target) {
+        GpuBots.Role role = roleOf(target);
+        return new LanceRoleForm(target.lance().name(), role.convoys(), role.exitEdge(), role.current());
+    }
+
+    /** The target's lance role choices, or null for Princess and a unit outside a lance. */
+    private static GpuBots.Role roleOf(Target target) {
+        return target.caspar() && target.lance() != null ? target.lance().role() : null;
+    }
+
+    /** The index of the lance an escort guards among the lances it can guard; -1 when it is gone or none. */
+    private static int guardedIndex(Target target) {
+        GpuBots.Role role = roleOf(target);
+        LanceRole current = role == null ? null : role.current();
+        if (current == null || !current.isEscort()) {
+            return -1;
+        }
+        for (int index = 0; index < role.convoys().size(); index++) {
+            if (role.convoys().get(index).forceId() == current.getConvoyForceId()) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /** Why a unit can't change what its lance's role sets; empty for the whole lance. */
+    private static String roleLocked(Target target) {
+        return target.wholeLance() ? "" : text("roleLocked", target.lance().name());
+    }
+
+    /**
+     * Why Move to and Add waypoint are off: an escort keeps its place round the convoy, so the bot ignores its route.
+     * Empty when they work; an escort lance's dock doesn't show them.
+     */
+    static String routeLocked(Target target) {
+        LanceRole role = target.lance() == null || !target.caspar() ? null : target.lance().current();
+        return role != null && role.isEscort() ? text("escortKeepsPlace") : "";
     }
 
     /** The formation's menu: none or a shape, then the leader among the lance's units while it has a shape. */
@@ -251,6 +468,10 @@ final class GpuBotDock {
             names.add(Messages.getString(prefix + value.name()));
         }
         return names;
+    }
+
+    private static <E> List<String> names(E[] values, Function<E, String> name) {
+        return Arrays.stream(values).map(name).toList();
     }
 
     private static String shapeName(FormationShape shape) {

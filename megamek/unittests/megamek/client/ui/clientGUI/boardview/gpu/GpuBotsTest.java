@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
@@ -43,6 +44,7 @@ import megamek.common.orders.ContactRule;
 import megamek.common.orders.FormationOrder;
 import megamek.common.orders.FormationPace;
 import megamek.common.orders.FormationShape;
+import megamek.common.orders.LanceRole;
 import megamek.common.orders.OrderPriority;
 import megamek.common.orders.UnitOrderAction;
 import megamek.common.orders.UnitOrderRequest;
@@ -481,6 +483,21 @@ class GpuBotsTest {
             sheet.orders().rejoin(3, 10, 8);
             assertEquals(List.of("unit 10 FORMATION WEDGE leader 8 slot 1", "unit 10 ROUTE [" + new Coords(11, 5)
                   + "] " + OrderPriority.NORMAL), sheet.sent(), "its place and the leader's route");
+        }
+    }
+
+    @Test
+    void aRoleGoesToEveryUnitOfTheLanceAndAConvoyKeepsItsFormation() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            sheet.orders().role(3, List.of(8, 10), LanceRole.convoy(OffBoardDirection.EAST), Optional.empty());
+            assertEquals(List.of("unit 8 SET_ROLE", "unit 10 SET_ROLE", "unit 8 FORMATION WEDGE leader 8 slot 0",
+                  "unit 10 FORMATION WEDGE leader 8 slot 1"), sheet.sent(), "the role, then the convoy's pace");
+
+            sheet.sent().clear();
+            sheet.orders().role(3, List.of(8, 10), null, Optional.empty());
+            assertEquals(List.of(), sheet.sent(), "the units have no role to clear");
         }
     }
 
