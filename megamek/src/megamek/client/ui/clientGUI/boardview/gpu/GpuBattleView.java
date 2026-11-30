@@ -1323,6 +1323,7 @@ class GpuBattleView extends ApplicationAdapter {
                 scene.units().stream().filter(unit -> !unit.sensorContact() && unit.image() != null
                             && unitTextures.holds(Set.of(unit.image()))).findFirst()
                       .ifPresent(unit -> MeepleVisual.prepareIcon(unitBatch, unitTextures.region(unit.image()).getTexture()));
+                markers.prepare(unitBatch);
                 // Probing moves the camera: not while the board makes its entrance. An editor loads what its starting view
                 // draws and the rest when it is asked for: a closer view's programs link while the board shows.
                 if (probed || source.isEditor() || entrancePending || boardCamera.isFraming() || boardCamera.tactical()) {

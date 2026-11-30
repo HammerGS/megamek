@@ -26,10 +26,13 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
+import com.badlogic.gdx.graphics.g3d.model.Node;
+import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -125,6 +128,19 @@ final class GpuMarkers implements Disposable {
                   ColorAttribute.createDiffuse(GpuLinearColors.authored(material, color(kind.rgb())))));
             models.put(kind, model);
         });
+    }
+
+    /**
+     * Links the markers' programs behind the loading stage (GpuBattleView's warm-up), as the icons' are: a marker that
+     * first appears in play, such as a collapse warning, shows at once. Every kind's coin has the same face and edge.
+     */
+    void prepare(ModelBatch batch) {
+        if (models.isEmpty()) { return; }
+        for (Node node : models.values().iterator().next().instance.model.nodes) {
+            for (NodePart part : node.parts) {
+                GpuUnitShader.prepareUnlit(batch, part.material, part.meshPart.mesh.getVertexAttributes());
+            }
+        }
     }
 
     /** Whether a marker kind stands as a coin. An artillery drift is a line the board overlay draws instead. */
