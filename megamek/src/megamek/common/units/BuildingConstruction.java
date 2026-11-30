@@ -281,6 +281,66 @@ public final class BuildingConstruction {
               && !type.hasFlag(WeaponType.F_B_POD) && !type.hasFlag(MiscType.F_AP_POD);
     }
 
+    public enum MountOptions {
+        INTERNAL, FIXED, NOSE, WALL_OR_TURRET, INFANTRY, LINKED_TURRET, UNAVAILABLE;
+
+        public boolean canFace() {
+            return this == FIXED || this == NOSE || this == WALL_OR_TURRET || this == INFANTRY;
+        }
+
+        public boolean canUseRoofTurret() {
+            return this == WALL_OR_TURRET || this == INFANTRY || this == LINKED_TURRET;
+        }
+
+        public boolean canUsePintle() {
+            return this == INFANTRY;
+        }
+    }
+
+    /** Construction placement only. TO:AR pp. 55, 129; TO:AUE pp. 82–85, 148–150; TM pp. 237, 249. */
+    public static MountOptions mountOptions(AbstractBuildingEntity building, EquipmentType type) {
+        if (type instanceof WeaponType) {
+            if (isCapital(type)) {
+                return MountOptions.INTERNAL; // The upward arc is inherent.
+            }
+            return type instanceof InfantryWeapon ? MountOptions.INFANTRY : MountOptions.WALL_OR_TURRET;
+        }
+        if (!(type instanceof MiscType)) {
+            return MountOptions.INTERNAL;
+        }
+        // Artemis and Apollo fire control, PPC capacitors, laser insulators, RISC pulse modules: with their weapon.
+        if (MiscType.isWeaponEnhancement(type)) {
+            return MountOptions.LINKED_TURRET;
+        }
+        if (type.hasFlag(MiscType.F_SEARCHLIGHT)) {
+            return "HHSearchlight".equals(type.getInternalName()) ? MountOptions.FIXED : MountOptions.WALL_OR_TURRET;
+        }
+        if (type.hasFlag(MiscType.F_RECON_CAMERA)) {
+            return MountOptions.WALL_OR_TURRET;
+        }
+        if (type.hasAnyFlag(MiscType.F_HIRES_IMAGER, MiscType.F_HYPERSPECTRAL_IMAGER, MiscType.F_INFRARED_IMAGER,
+              MiscType.F_LOOKDOWN_RADAR)) {
+            if (!(building instanceof MobileStructure) || building.getMovementMode() != EntityMovementMode.VTOL) {
+                return MountOptions.UNAVAILABLE;
+            }
+            return type.hasFlag(MiscType.F_LOOKDOWN_RADAR) ? MountOptions.NOSE : MountOptions.WALL_OR_TURRET;
+        }
+        if (type.hasAnyFlag(MiscType.F_SPRAYER, MiscType.F_LIGHT_FLUID_SUCTION_SYSTEM)) {
+            return building instanceof MobileStructure ? MountOptions.WALL_OR_TURRET : MountOptions.UNAVAILABLE;
+        }
+        return MountOptions.INTERNAL;
+    }
+
+    /** An exterior side cannot aim along a line occupied by another hex of the same footprint (TO:AUE p. 83). */
+    public static boolean isExteriorFacing(AbstractBuildingEntity building, CubeCoords hex, int facing) {
+        if (facing < 0 || facing > 5) {
+            return false;
+        }
+        var origin = hex.toOffset();
+        return building.getInternalBuilding().getOriginalCoordsList().stream().filter(other -> !other.equals(hex))
+              .noneMatch(other -> origin.translated(facing, CubeCoords.distanceBetween(hex, other)).equals(other.toOffset()));
+    }
+
     public static boolean canAutomate(EquipmentType type) {
         return isHeavyWeapon(type) && !isCapital(type) && requiresGunner(type) && !type.hasFlag(WeaponType.F_ARTILLERY);
     }

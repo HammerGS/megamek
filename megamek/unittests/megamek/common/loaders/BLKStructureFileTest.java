@@ -71,6 +71,20 @@ public class BLKStructureFileTest {
     }
 
     @Test
+    void searchlightPlacementSurvivesNativeBlks() throws Exception {
+        var building = getBuildingEntity(FILENAME_SIMPLE_BUILDING_ENTITY);
+        var light = EquipmentType.get("Searchlight");
+        building.addEquipment(light, 0);
+        building.addEquipment(light, 1).setFacing(5);
+        building.addEquipment(light, 3).setSponsonTurretMounted(true);
+        var loaded = (AbstractBuildingEntity) new BLKStructureFile(BLKFile.getBlock(building)).getEntity();
+        var lamps = loaded.getMisc().stream().filter(mount -> mount.getType() == light).toList();
+        assertEquals(List.of(0, 1, 3), lamps.stream().map(mount -> mount.getLocation()).toList());
+        assertEquals(List.of(-1, 5, -1), lamps.stream().map(mount -> mount.getFacing()).toList());
+        assertEquals(List.of(false, false, true), lamps.stream().map(mount -> mount.isSponsonTurretMounted()).toList());
+    }
+
+    @Test
     void testLoadStructureBLK() throws Exception {
         AbstractBuildingEntity e = getBuildingEntity(FILENAME_SIMPLE_BUILDING_ENTITY);
         assertEquals(0, e.getOArmor(0), "Failed to load tonnage");
