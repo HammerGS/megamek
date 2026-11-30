@@ -1115,6 +1115,10 @@ class GpuBattleView extends ApplicationAdapter {
               || instance.userData instanceof GpuUnitShader.Shown shown && shown.opacity < .5f);
         List<ModelInstance> outlined = scene.units().stream()
               .filter(unit -> !unit.sensorContact() || GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT))
+              // An armed building's turret and casemates are the building's own: where its hull hides them, as on its
+              // far walls, there is no unit behind it to outline.
+              .filter(unit -> unit.model() == null || unit.model().state() == null
+                    || unit.model().state().structure().building() == null)
               .map(unit -> unitInstances.get(unit.id() + ":" + unit.part()))
               .collect(Collectors.toCollection(ArrayList::new));
         outlined.addAll(markers.outlinedInstances());

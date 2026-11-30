@@ -79,6 +79,7 @@ import megamek.common.preference.IPreferenceChangeListener;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.units.AbstractBuildingEntity;
 import megamek.common.units.Aero;
+import megamek.common.units.BuildingElevation;
 import megamek.common.units.BulldozerRules;
 import megamek.common.units.DeploymentSetup;
 import megamek.common.units.Entity;
@@ -87,6 +88,7 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
+import megamek.common.units.MobileStructure;
 import megamek.common.units.Mek;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
@@ -2492,10 +2494,13 @@ final class GpuBoardSource implements BoardSource {
         if (footprint.isEmpty()) {
             footprint = List.of(coords);
         }
-        // An armed building's turret stands on its roof; its wall casemates hang from there (GpuUnitModel.walls).
+        // An armed building's turret stands on its roof, a mobile structure's raised on what it moves on or set in the
+        // water (BuildingElevation#roof); its wall casemates hang from there (GpuUnitModel.walls).
         int elevation = !sensor && entity instanceof AbstractBuildingEntity building
               && UnitModelEquipment.armedStructure(building)
-              ? entity.getElevation() + building.getHeight(coords) : entity.getElevation();
+              ? building instanceof MobileStructure ? BuildingElevation.roof(building, coords)
+                    : entity.getElevation() + building.getHeight(coords)
+              : entity.getElevation();
         BoardScene.Waypoint location = airborne
               ? unitWaypoint(entity, coords, facing)
               : footprint.size() > 1 && UnitFootprint.terrainSupported(entity.getMovementMode())

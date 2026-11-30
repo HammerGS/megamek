@@ -97,8 +97,16 @@ final class BayKit {
     /** A strip {@code width} out from the ground storey's walls at {@code kerb} height, a board material on its axes. */
     record Sidewalk(String material, double repeat, double width, double kerb) { }
 
-    /** A piece laid in stretches of {@code length} along the wall, each stretched a little to fit. */
-    record Stretch(String piece, double length) { }
+    /**
+     * A piece laid in stretches of {@code length} along the wall, each stretched a little to fit. {@code deck}: a roof's
+     * seam that is a flat strip of its deck, kept where the deck is, its inset off the walls, not mitred on into them
+     * as a bevel is.
+     */
+    record Stretch(String piece, double length, boolean deck) {
+        Stretch(String piece, double length) {
+            this(piece, length, false);
+        }
+    }
 
     /**
      * How a module lays a wall. Whole {@code bay}s of the {@code bays} pieces (chosen by the wall's place where there are
@@ -734,6 +742,10 @@ final class BayKit {
             keeps.add(KitOutline.mitre(point, n, m, start ? q : p));
             if (wall && turn > 1e-6) {
                 keeps.add((x, y) -> -((x - p[0]) * n[0] + (y - p[1]) * n[1]) - ((x - at[0]) * m[0] + (y - at[1]) * m[1]) - chamfer);
+            }
+            // A deck's own strip stops where the deck does, its inset off the wall.
+            if (wall && seam.deck()) {
+                keeps.add((x, y) -> -((x - at[0]) * m[0] + (y - at[1]) * m[1]) - chamfer);
             }
         }
         List<Placed> placements = new ArrayList<>();
