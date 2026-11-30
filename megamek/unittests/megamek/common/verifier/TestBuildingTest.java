@@ -42,6 +42,61 @@ class TestBuildingTest {
     }
 
     @Test
+    void searchlightsMayShareAHexOrItsRoofTurret() throws Exception {
+        var building = building(BuildingType.HARDENED, IBuilding.GUN_EMPLACEMENT, 1, 100, 0, List.of(CubeCoords.ZERO));
+        for (int facing = 0; facing < 6; facing++) {
+            building.addEquipment(EquipmentType.get("Searchlight"), 0).setFacing(facing);
+        }
+        var lamp = building.addEquipment(EquipmentType.get("Searchlight"), 0);
+        assertEquals(List.of(), verifier(building).constructionIssues(), "Legacy unspecified lamp and six fixed lights");
+        lamp.setSponsonTurretMounted(true);
+        assertEquals(List.of(), verifier(building).constructionIssues());
+        assertEquals(.5, building.getTurretWeight(CubeCoords.ZERO));
+    }
+
+    @Test
+    void aWeaponEnhancementGoesWithItsWeaponHoweverTheFileMarksIt() throws Exception {
+        // As the migrated missile gun emplacements store it: the launcher in the roof turret, its Artemis unmarked.
+        var building = building(BuildingType.HEAVY, IBuilding.FORTRESS, 1, 80, 0, List.of(CubeCoords.ZERO, EAST));
+        var launcher = building.addEquipment(EquipmentType.get("LRM 5"), 0);
+        launcher.setSponsonTurretMounted(true);
+        var artemis = building.addEquipment(EquipmentType.get("ISArtemisIV"), 0);
+        artemis.setLinked(launcher);
+        assertTrue(verifier(building).constructionIssues().stream().noneMatch(s -> s.contains("Artemis")));
+        var apart = building.addEquipment(EquipmentType.get("ISArtemisIV"), 1);
+        apart.setLinked(launcher);
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("linked weapon's location")));
+    }
+
+    @Test
+    void aGapInTheOuterWallDoesNotLetALightFaceAnotherWing() throws Exception {
+        var building = building(BuildingType.HEAVY, IBuilding.FORTRESS, 1, 80, 0, List.of(CubeCoords.ZERO,
+              new CubeCoords(1, -1, 0), new CubeCoords(2, -1, -1), new CubeCoords(2, 0, -2)));
+        var lamp = building.addEquipment(EquipmentType.get("Searchlight"), 0);
+        lamp.setFacing(2);
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("exterior hexside")));
+        lamp.setFacing(0);
+        assertEquals(List.of(), verifier(building).constructionIssues());
+    }
+
+    @Test
+    void rejectsObstructedLightsPintleLightsLowTurretsAndFacedAmmo() throws Exception {
+        var building = building(BuildingType.HEAVY, IBuilding.FORTRESS, 2, 80, 0, List.of(CubeCoords.ZERO, EAST));
+        var lamp = building.addEquipment(EquipmentType.get("Searchlight"), 0);
+        lamp.setFacing(CubeCoords.ZERO.toOffset().direction(EAST.toOffset()));
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("exterior hexside")));
+        lamp.setFacing(0);
+        lamp.setPintleTurretMounted(true);
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("Pintles")));
+        lamp.setPintleTurretMounted(false);
+        lamp.setSponsonTurretMounted(true);
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("highest level")));
+        lamp.setSponsonTurretMounted(false);
+        building.addEquipment(EquipmentType.get("IS Ammo AC/5"), 0).setFacing(0);
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("invalid equipment facing")));
+    }
+
+    @Test
     void defaultExternalPowerAndHangarLimitsDifferFromStandardBuildings() {
         var hangar = building(BuildingType.MEDIUM, IBuilding.HANGAR, 1, 16, 0, List.of(CubeCoords.ZERO));
         assertTrue(hangar.hasPower());

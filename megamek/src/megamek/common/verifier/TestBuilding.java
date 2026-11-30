@@ -513,22 +513,40 @@ public class TestBuilding extends TestEntity {
                 if (BuildingConstruction.isNonMissileCapital(weapon) && !entity.hasFusionOrFissionPower()) {
                     issues.add("Non-missile capital weapons require fusion or fission power.");
                 }
-                if (BuildingConstruction.isCapital(weapon) && (mount.isSponsonTurretMounted() || mount.isPintleTurretMounted())) {
-                    issues.add("Capital weapons cannot be turret or pintle mounted.");
+            }
+            var options = BuildingConstruction.mountOptions(entity, mount.getType());
+            var position = BuildingConstruction.position(entity, mount.getLocation());
+            boolean roof = mount.isSponsonTurretMounted();
+            boolean pintle = mount.isPintleTurretMounted();
+            if (options == BuildingConstruction.MountOptions.UNAVAILABLE) {
+                issues.add(mount.getName() + " is unavailable on this structure.");
+            }
+            if (mount.isMekTurretMounted() || (roof && (!options.canUseRoofTurret() || pintle))) {
+                issues.add(BuildingConstruction.isCapital(mount.getType()) ? "Capital weapons cannot be turret or pintle mounted."
+                      : mount.getName() + " cannot use this roof turret mount.");
+            }
+            if (pintle && !options.canUsePintle()) {
+                issues.add("Pintles can mount only infantry weapons.");
+            }
+            if (roof && position != null && position.level() != structure.getHeight(position.hex()) - 1) {
+                issues.add("Roof turret equipment must be on the highest level.");
+            }
+            int facing = mount.getFacing();
+            if (options == BuildingConstruction.MountOptions.LINKED_TURRET) {
+                // It goes where its weapon goes, whatever mount or facing the file gives it (MiscType#turretMount).
+                var weapon = mount.getLinked();
+                if (weapon == null || weapon.getLocation() != mount.getLocation()) {
+                    issues.add(mount.getName() + " must share its linked weapon's location.");
                 }
-                if (mount.isPintleTurretMounted() && !(weapon instanceof InfantryWeapon)) {
-                    issues.add("Pintles can mount only infantry weapons.");
-                }
-                var weaponPosition = BuildingConstruction.position(entity, mount.getLocation());
-                if (mount.isSponsonTurretMounted() && weaponPosition != null
-                      && weaponPosition.level() != structure.getHeight(weaponPosition.hex()) - 1) {
-                    issues.add("Turret weapons must be on the highest level.");
-                }
-                var position = BuildingConstruction.position(entity, mount.getLocation());
-                if (!BuildingConstruction.isCapital(weapon) && !mount.isSponsonTurretMounted() && position != null
-                      && (mount.getFacing() < 0 || mount.getFacing() > 5
-                      || hexes.contains(position.hex().toOffset().translated(mount.getFacing()).toCube()))) {
-                    issues.add(mount.getName() + ": wall/pintle weapons need a facing toward an exterior hexside.");
+            } else if (facing != -1 && (!options.canFace() || facing < 0 || facing > 5)) {
+                issues.add(mount.getName() + " has an invalid equipment facing.");
+            } else if (!roof && options.canFace() && position != null) {
+                // Older BLKs omit searchlight facings. A nose-mounted radar has an inherent forward facing.
+                boolean nose = options == BuildingConstruction.MountOptions.NOSE;
+                boolean legacyLight = facing == -1 && mount.getType().hasFlag(MiscType.F_SEARCHLIGHT);
+                if ((nose && facing > 0) || (!legacyLight
+                      && !BuildingConstruction.isExteriorFacing(entity, position.hex(), nose ? 0 : facing))) {
+                    issues.add(mount.getName() + " needs a facing toward an exterior hexside.");
                 }
             }
         }
