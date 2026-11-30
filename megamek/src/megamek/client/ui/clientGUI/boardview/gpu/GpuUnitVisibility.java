@@ -26,7 +26,6 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.ScreenUtils;
 
 /** Occluded parts of visible units and opted-in markers. Owns GL resources; never changes scene materials or depth. */
 final class GpuUnitVisibility implements Disposable {
@@ -44,6 +43,11 @@ final class GpuUnitVisibility implements Disposable {
     private Texture buildingDepth;
     private FrameBuffer buildings;
     private boolean depthCurrent;
+    /**
+     * In the captures' pixels (x0, y0, x1, y1, the ends exclusive): where the units are this frame (screenBounds),
+     * and where the unit capture was last drawn, outside which it is cleared.
+     */
+    private final int[] capture = new int[4], unitDirty = new int[4];
     /** The units' presentation colours, kept while renderCut draws them white. */
     private final Array<Color> cutColours = new Array<>();
 
@@ -182,13 +186,22 @@ final class GpuUnitVisibility implements Disposable {
                 disposeBuffers();
                 throw failure;
             }
+            // A new capture holds anything: it is cleared whole.
+            set(unitDirty, 0, 0, width, height);
         }
+        // screenBounds in the captures' pixels (scene-target sized: a render scale below 100 % makes them smaller).
+        float toX = width / camera.viewportWidth, toY = height / camera.viewportHeight;
+        set(capture, Math.max(0, (int) Math.floor(screenBounds.x * toX) - 1),
+              Math.max(0, (int) Math.floor(screenBounds.y * toY) - 1),
+              Math.min(width, (int) Math.ceil((screenBounds.x + screenBounds.width) * toX) + 1),
+              Math.min(height, (int) Math.ceil((screenBounds.y + screenBounds.height) * toY) + 1));
         // One capture keeps depth and team color on the same nearest surface, with the depth shader's alpha cutouts.
         unitColors.begin();
         Gdx.gl.glDepthMask(true);
-        ScreenUtils.clear(0, 0, 0, 0, true);
+        clear(unitDirty, capture, width, height);
         drawUnits(camera, units);
         unitColors.end();
+        System.arraycopy(capture, 0, unitDirty, 0, 4);
         depthCurrent = true;
 
         boolean buildingCover = terrain != null && terrain.hasFadedBuildings();
@@ -205,9 +218,15 @@ final class GpuUnitVisibility implements Disposable {
             buildings.begin();
             try {
                 Gdx.gl.glDepthMask(true);
-                ScreenUtils.clear(0, 0, 0, 0, true);
+                clear(capture, capture, width, height);
+                // Only where a unit is does the outline pass read the buildings' depth.
+                Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glScissor(capture[0], capture[1], capture[2] - capture[0], capture[3] - capture[1]);
                 terrain.renderOutlineDepth(camera);
-            } finally { buildings.end(); }
+            } finally {
+                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                buildings.end();
+            }
         }
 
         HdpiUtils.glViewport(0, bottom, (int) camera.viewportWidth, (int) camera.viewportHeight);
@@ -295,6 +314,24 @@ final class GpuUnitVisibility implements Disposable {
         maxX = Math.min(camera.viewportWidth, (float) Math.ceil(maxX + margin));
         maxY = Math.min(camera.viewportHeight, (float) Math.ceil(maxY + margin));
         screenBounds.set(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    /**
+     * Clears the bound capture's colour and depth, {@code width} by {@code height}, within the bounds of the rectangles
+     * {@code a} and {@code b} (GpuAtmosphere#clearWithin).
+     */
+    private static void clear(int[] a, int[] b, int width, int height) {
+        int mask = GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT;
+        Gdx.gl.glClearColor(0, 0, 0, 0);
+        GpuAtmosphere.clearWithin(mask, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]),
+              Math.max(a[3], b[3]), width, height);
+    }
+
+    private static void set(int[] rectangle, int x0, int y0, int x1, int y1) {
+        rectangle[0] = x0;
+        rectangle[1] = y0;
+        rectangle[2] = x1;
+        rectangle[3] = y1;
     }
 
     private void disposeBuffers() {

@@ -26,7 +26,6 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
@@ -330,8 +329,8 @@ class GpuUnitVisibilitySmokeTest {
                   if (method.getName().equals("glScissor")) {
                       capturesAndScissor[1] = (int) args[2] * (int) args[3];
                       if (fullViewport) {
-                          original.glScissor(0, HdpiUtils.toBackBufferY(60), atmosphere.depthTexture().getWidth(),
-                                atmosphere.depthTexture().getHeight());
+                          // Nothing scissored: neither the captures' clears nor the outline (drawn in the viewport).
+                          original.glDisable(GL20.GL_SCISSOR_TEST);
                           return null;
                       }
                   }

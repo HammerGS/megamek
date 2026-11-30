@@ -80,6 +80,17 @@ class GpuWaterCutSmokeTest {
             assertEquals(0, alpha(pixels, middle + Math.round(.8f * size * texels), middle),
                   "Over the low box alone, wholly under the water");
             assertEquals(0, alpha(pixels, 4, 4), "Open water");
+            // A part posed apart from the unit (as an idle animation does) moves its cut: the atlas is drawn again.
+            var node = waders.instances[0].nodes.first();
+            node.translation.add(size, 0, 0);
+            waders.instances[0].calculateTransforms();
+            cut.render(waders, 0, 1, 0, 0, visibility::renderCut);
+            atlas.begin();
+            try {
+                pixels = ScreenUtils.getFrameBufferPixels(0, 0, GpuWaterCut.TILE, GpuWaterCut.TILE, false);
+            } finally { atlas.end(); }
+            assertEquals(0, alpha(pixels, middle, middle), "Where the tall box stood before it moved");
+            assertEquals(255, alpha(pixels, middle + Math.round(size * texels), middle), "Where it stands now");
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
         } finally {
             cut.dispose();

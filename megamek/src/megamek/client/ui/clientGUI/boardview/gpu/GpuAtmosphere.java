@@ -621,6 +621,21 @@ final class GpuAtmosphere implements Disposable {
         return result;
     }
 
+    /**
+     * Clears {@code mask} of the bound target, {@code width} by {@code height}, within (x0, y0, x1, y1), the ends
+     * exclusive; whole once that spans an eighth of it or more. A partial clear misses the Iris Xe's fast clear, and
+     * beyond about that it costs more than the whole one (a 1080p capture: 22 us at a tenth, 37 at a fifth, 27 whole).
+     */
+    static void clearWithin(int mask, int x0, int y0, int x1, int y1, int width, int height) {
+        boolean part = 8L * (x1 - x0) * (y1 - y0) < (long) width * height;
+        if (part) {
+            Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+            Gdx.gl.glScissor(x0, y0, x1 - x0, y1 - y0);
+        }
+        Gdx.gl.glClear(mask);
+        if (part) { Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST); }
+    }
+
     /** Caller owns the returned depth texture separately from the target; uses the existing desktop GL20 context. */
     static Texture attachDepthTexture(FrameBuffer target) {
         Texture depth = new Texture(new GLOnlyTextureData(target.getWidth(), target.getHeight(), 0,

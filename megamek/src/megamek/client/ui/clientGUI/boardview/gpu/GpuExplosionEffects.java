@@ -34,6 +34,8 @@ final class GpuExplosionEffects implements Disposable {
     private final Vector3 axisScratch = new Vector3();
     private final Color light = new Color(Color.WHITE);
     private final Vector3 wind = new Vector3(0, 1, 0);
+    /** A volume's proxy corners for the layer (#box). */
+    private final float[] box = new float[24];
     private final Vector3 sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
     private final GpuEffectDepth ownDepth = new GpuEffectDepth();
     private final GpuEffectLayer layer = new GpuEffectLayer();
@@ -213,7 +215,13 @@ final class GpuExplosionEffects implements Disposable {
             float reach = volume.radius * (1 + volume.stretch) * (1 + Math.max(0, volume.elongation));
             volume.visible = camera.frustum.sphereInFrustum(volume.center, reach);
             volume.sharp = volume.radius * BoardCamera.pixelsPerUnit(camera, volume.center) < SHARP_PIXELS;
-            if (volume.visible && volume.sharp) { sharp++; } else if (volume.visible) { soft++; }
+            if (volume.visible && volume.sharp) {
+                sharp++;
+            } else if (volume.visible) {
+                soft++;
+                // The layer clears and composites only where the soft volumes' proxies reach.
+                layer.cover(box(volume));
+            }
         }
         if (soft + sharp == 0) { return; }
         Arrays.sort(volumes, 0, count, BACK_TO_FRONT);
@@ -233,7 +241,7 @@ final class GpuExplosionEffects implements Disposable {
             shader.setUniformi("u_depth", 0);
             shader.setUniformi("u_noise", 2);
             if (soft > 0) {
-                layer.begin(snapshot);
+                layer.begin(snapshot, camera);
                 draw(false, depth, 0, 0, layer.width(), layer.height());
                 layer.end(snapshot, depth, camera);
             }
@@ -248,6 +256,23 @@ final class GpuExplosionEffects implements Disposable {
             Gdx.gl.glDisable(GL20.GL_BLEND);
             Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
         }
+    }
+
+    /** The eight world corners of a volume's proxy, as explosion.vert places them, into {@link #box}. */
+    private float[] box(Volume volume) {
+        for (int i = 0; i < 8; i++) {
+            float x = (i & 1) == 0 ? -volume.radius : volume.radius, y = (i & 2) == 0 ? -volume.radius : volume.radius;
+            float z = (i & 4) == 0 ? -volume.radius : volume.radius;
+            float along = (x * volume.axis.x + y * volume.axis.y + z * volume.axis.z) * volume.elongation;
+            x += volume.axis.x * along;
+            y += volume.axis.y * along;
+            z += volume.axis.z * along;
+            float drawn = (x * wind.x + y * wind.y) * volume.stretch;
+            box[i * 3] = volume.center.x + x + wind.x * drawn;
+            box[i * 3 + 1] = volume.center.y + y + wind.y * drawn;
+            box[i * 3 + 2] = volume.center.z + z;
+        }
+        return box;
     }
 
     /**
