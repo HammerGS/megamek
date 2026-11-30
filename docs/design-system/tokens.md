@@ -518,7 +518,9 @@ clear button; a plain `TextField` takes the `input` style and `UiKit.hoverEdge(f
 dial and hex pickers (`UiAngleDial`, `UiHexSides`) only recolour: `style("token")` reads the token `PickerStyle`
 (discs, border.control and border.strong ticks, accent value, text.muted labels that turn text.secondary when chosen
 and text.primary on hover). The hub keeps hud-v3's mint ring, `selection.width` (2) wide, and the needle stops at it,
-so the value inside sits on a plain base. The `hud` and `hud-search` field styles stay as hud-v3 draws them today.
+so the value inside sits on a plain base. `UiHexSides.centre(text, choose)` adds a choice in the hex's middle (the
+waypoint popover's Auto facing): it reads selected while no side is, and `partAt` reports it as `UiHexSides.CENTRE`.
+The `hud` and `hud-search` field styles stay as hud-v3 draws them today.
 
 **Range input.** [`UiRangeInput`](../../megamek/src/megamek/client/ui/gdx/UiRangeInput.java), from
 `UiKit.rangeInput(minText, maxText)`, is a from–to pair for whole numbers: two compact `input` fields `control.lg` × 2
@@ -626,7 +628,8 @@ group, announced as radio buttons.
 [`UiOptionBar`](../../megamek/src/megamek/client/ui/gdx/UiOptionBar.java), which keeps the selection and draws the
 faces from the `tab-over` and `seg-*` drawables and the `OptionStyle` colors
 [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java) registers. `UiKit` builds them:
-`tokenTabs(compact, labels...)` and `tokenSegmented(compact, labels...)`. A click, or Left and Right while the bar has
+`tokenTabs(compact, labels...)` and `tokenSegmented(compact, labels...)`; `UiSegmented.stretch()` makes the sections
+share the row's full width. A click, or Left and Right while the bar has
 keyboard focus, fires a `ChangeEvent` from the bar; `select(i)` from code fires none. `option(i).hovered`, `held` and
 `focused` freeze those states for the gallery. A view gives the bar keyboard focus itself, since libGDX has no general Tab
 traversal yet; the start screen (`GpuStartScreen`) handles it itself: Up, Down and Tab move through every button, check
@@ -798,6 +801,10 @@ too, so screen readers and other look and feels still get it.
 [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java), `small` text in `text.primary` on the `token-tip`
 box (`surface.popover`, a `border.control` edge, a `radius.md` corner, padded `sm` by `md`), wrapping at 280. The info
 card and the shortcut chip aren't there yet: hud-v3's tooltips are plain text.
+
+**Cut text.** `UiKit.cutTips(stage)` (on the battle HUD, the map editor, the lobby, the start screen and the UI library)
+gives a button or label whose ellipsis cuts its text a tooltip with the whole text, while it stays cut; a `UiKit.tip`
+tooltip puts it on the first line, over its own text. No control asks for it.
 
 ## Scrollbars
 

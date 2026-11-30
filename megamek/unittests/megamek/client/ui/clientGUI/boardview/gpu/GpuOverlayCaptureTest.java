@@ -5,16 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
 import java.awt.geom.Rectangle2D;
-import java.lang.reflect.Field;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
@@ -32,7 +30,6 @@ import org.junit.jupiter.api.Test;
 
 class GpuOverlayCaptureTest {
     private static final Coords EDITED = new Coords(0, 0), RETAINED = new Coords(0, 2);
-    private static final Color ECM_COLOR = new Color(120, 40, 60, 83);
 
     @Test
     void dialogSelectionsAttackPreviewsHeatAndRulerEndpointsUseTheirOwnHexPlanes() throws Exception {
@@ -155,10 +152,6 @@ class GpuOverlayCaptureTest {
                 Color sheetColor = preferences.getMapsheetColor();
                 try {
                     preferences.setShowMapSheets(false);
-                    // E(C)CM reaches the 3D board as its own snapshot, never as these per-hex commands.
-                    for (String name : List.of("ecmHexes", "eccmHexes", "ecmCenters", "eccmCenters")) {
-                        setField(fixture.view, name, new HashMap<>(Map.of(EDITED, ECM_COLOR)));
-                    }
                     fixture.game.getBoard().setEmbeddedBoard(41, RETAINED);
                     var marks = new BoardTacticalMarks();
                     BoardTactical before = marks.capture(fixture.view, false);
@@ -167,8 +160,6 @@ class GpuOverlayCaptureTest {
                     assertSame(before, repeated, "An unchanged immutable snapshot must reach the renderer by identity");
                     assertSame(fillAt(before, RETAINED), fillAt(repeated, RETAINED),
                           "Unchanged coverage must reuse its immutable drawing commands");
-                    assertTrue(before.fills().stream().noneMatch(fill -> fill.argb() == ECM_COLOR.getRGB()),
-                          "No E(C)CM wash or source ring in the 3D board's markings");
 
                     BoardTactical unembedded = marks.capture(fixture.view, false);
                     fixture.game.getBoard().setEmbeddedBoard(42, EDITED);
@@ -215,23 +206,23 @@ class GpuOverlayCaptureTest {
         try (GpuBoardFixture fixture = GpuBoardFixture.create(board())) {
             SwingUtilities.invokeAndWait(() -> {
                 fixture.game.getBoard().setEmbeddedBoard(41, RETAINED);
-                var dot = new TacticalMark.RouteDot(new Coords(3, 3), Color.MAGENTA, 15);
-                fixture.view.addMarks(List.of(dot));
+                var end = new TacticalMark.LosEnd(new Coords(3, 3));
+                fixture.view.addMarks(List.of(end));
                 var marks = new BoardTacticalMarks();
                 BoardTactical shown = marks.capture(fixture.view, false);
-                assertEquals(BoardTactical.Playback.LIVE, fill(shown, Color.MAGENTA).playback());
+                assertEquals(BoardTactical.Playback.LIVE, fill(shown, Color.RED).playback());
                 assertSame(shown, marks.capture(fixture.view, false),
                       "New but equal live commands must also reuse the complete snapshot");
-                fixture.view.removeMarks(List.of(dot));
+                fixture.view.removeMarks(List.of(end));
                 BoardTactical hidden = marks.capture(fixture.view, false);
-                assertFalse(hidden.fills().stream().anyMatch(fill -> fill.argb() == Color.MAGENTA.getRGB()));
+                assertFalse(hidden.fills().stream().anyMatch(fill -> fill.argb() == Color.RED.getRGB()));
                 assertSame(fillAt(shown, RETAINED), fillAt(hidden, RETAINED));
                 assertFresh(fixture.view, hidden);
-                fixture.view.addMarks(List.of(new TacticalMark.RouteDot(new Coords(3, 3), Color.ORANGE, 15)));
-                BoardTactical recolored = marks.capture(fixture.view, false);
-                assertEquals(BoardTactical.Playback.LIVE, fill(recolored, Color.ORANGE).playback());
-                assertFalse(recolored.fills().stream().anyMatch(fill -> fill.argb() == Color.MAGENTA.getRGB()));
-                assertFresh(fixture.view, recolored);
+                fixture.view.addMarks(List.of(new TacticalMark.LosEnd(new Coords(5, 5))));
+                BoardTactical moved = marks.capture(fixture.view, false);
+                assertEquals(BoardTactical.Playback.LIVE, fill(moved, Color.RED).playback());
+                assertNotSame(shown, moved);
+                assertFresh(fixture.view, moved);
             });
         }
     }
@@ -255,15 +246,6 @@ class GpuOverlayCaptureTest {
         assertEquals(incremental, marks(view), "Reused commands must match an uncached capture");
     }
 
-    private static void setField(BoardClientState view, String name, Object value) {
-        try {
-            Field field = BoardClientState.class.getDeclaredField(name);
-            field.setAccessible(true);
-            field.set(view, value);
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError(failure);
-        }
-    }
 
     private static Board board() {
         Hex[] hexes = new Hex[7 * 6];

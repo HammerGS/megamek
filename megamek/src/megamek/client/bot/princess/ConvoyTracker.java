@@ -188,6 +188,15 @@ final class ConvoyTracker {
         return shape(convoy, head, head.getPosition(), heading(convoyForceId, head), owner.getGame().getBoard(head));
     }
 
+    /**
+     * @return the convoy where it stands now, aimed the way it wants to go: the shape a player's view draws its escorts
+     *       round, without the turn a round the bot holds it to
+     */
+    static Shape standingShape(List<Entity> convoy, Board board) {
+        Entity head = head(convoy);
+        return shape(convoy, head, head.getPosition(), lookAheadHeading(head, board), board);
+    }
+
     private static Shape shape(List<Entity> convoy, Entity head, Coords headThen, int heading, Board board) {
         Coords headNow = head.getPosition();
         int shift = headNow.distance(headThen);
@@ -300,6 +309,38 @@ final class ConvoyTracker {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * @return {@code true} if the hex lies on that edge of the board
+     */
+    static boolean isOnEdge(Coords hex, OffBoardDirection edge, Board board) {
+        return switch (edge) {
+            case NORTH -> hex.getY() == 0;
+            case SOUTH -> hex.getY() == (board.getHeight() - 1);
+            case WEST -> hex.getX() == 0;
+            case EAST -> hex.getX() == (board.getWidth() - 1);
+            case NONE -> false;
+        };
+    }
+
+    /**
+     * @return the hexes of that edge of the board, nearest the hex first
+     */
+    static List<Coords> edgeHexes(Coords from, OffBoardDirection edge, Board board) {
+        List<Coords> edgeHexes = new ArrayList<>();
+        boolean isAcross = (edge == OffBoardDirection.NORTH) || (edge == OffBoardDirection.SOUTH);
+        int length = isAcross ? board.getWidth() : board.getHeight();
+        for (int step = 0; step < length; step++) {
+            edgeHexes.add(switch (edge) {
+                case NORTH -> new Coords(step, 0);
+                case SOUTH -> new Coords(step, board.getHeight() - 1);
+                case WEST -> new Coords(0, step);
+                default -> new Coords(board.getWidth() - 1, step);
+            });
+        }
+        edgeHexes.sort(Comparator.comparingInt(hex -> hex.distance(from)));
+        return edgeHexes;
     }
 
     /**

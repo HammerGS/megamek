@@ -84,10 +84,67 @@ The dock treats it as a right-column panel and stays clear of it (rule 3).
 - **Entry points:** the bots utility (shown only while the player commands a bot), the *Orders and behavior* row under
   each commandable bot in the Players panel, and the bot commands key (Ctrl+Shift+G), which opens the sheet when the
   player commands exactly one bot and the Players panel otherwise.
-- **Scope:** the sheet's header says what its options change; today every option applies to the whole bot. Lances
-  and artillery are tabs for later.
+- **Scope:** the sheet's header says what its options change; today every option applies to the whole bot. Its
+  pages are Behavior and Targets; lance and artillery pages come when they have content.
 - **No chat:** each change goes to the bot as a typed command, never as a chat message. The sheet shows what was asked
   until the bot reports it back.
+- **Strategic hexes:** *Pick on board* starts a board pick with the sheet still open. Board clicks pick or unpick
+  hexes; the Targets page shows the picked hexes in place of the button, with Done and Cancel (the hint line's chip
+  shows them too). Done adds the hexes, Cancel adds none, and Esc cancels the pick before it closes the sheet.
+
+Allied bots' forces and orders are shown, read-only, in zones 6 and 1:
+
+- **Units list:** each allied bot gets a header row: its name, then its personality ("Balanced"). Its posture follows
+  only when the player set one (Attack or Defend); Auto, the default, decides each round. The AI (Princess or CASPAR)
+  is not shown. Its lances and units follow. Enemy bots are not listed.
+- **Selection:** a click on a CASPAR lance header selects the whole lance. The lower-left card then shows the lance
+  form, with a LANCE scope chip, a units table (armor, heat, state) and the lance's Orders band. The lance's units show
+  their nameplates on the board. Princess gives orders per unit, so its lances can't be selected; the player picks
+  single units.
+- **Allied bot unit:** an allied bot's unit opens in the left card, not the right one. Its card has a UNIT scope chip,
+  a subtitle naming the bot and the lance, and an Orders band ("Orders · follows Fire lance"). Princess reports its
+  waypoints to allies, so the band shows its route.
+- **Ending it:** a unit row in the lance form inspects that unit. The card's ✕, Esc and a new own selection end the
+  lance selection.
+
+The dock gives orders to the selection (its bot-orders variant, shown while an allied bot's lance or unit is selected
+and no replay runs). Its head names the lance or unit the orders go to. Its foot stays empty, except for a unit that
+follows its lance: there it warns that Move to takes the unit out of the formation.
+
+- **Move to…** and **Add waypoint…** start a board pick; the pick ends like the strategic hex pick.
+- **CASPAR:** Hold (Resume once every unit holds), Retreat, and Rejoin lance for a single unit that left its lance.
+  More holds Resume, Clear orders, Remove last waypoint, the four exit edges, the formations (whole lance only) and
+  the priority.
+- **Travel row (CASPAR lance):** the formation and its leader, the spacing (1 to 6 hexes), the pace (Walk or Run) and
+  what the lance does under fire. The last three always show, locked with "Needs a formation" while the formation is
+  None. The lance always keeps together. The route's path (direct, or planned around danger) follows.
+- **Princess:** Remove last and Clear waypoints.
+
+With the Bot orders overlay on, each waypoint flag on the board can be clicked and dragged:
+
+- **Click** opens the waypoint popover at the flag: its header names the waypoint and hex. A CASPAR waypoint offers
+  Pass or Hold; Hold waits until a number of turns pass, a phase line is reached (an existing one, or the next new
+  name), or the lance forms up, and has a facing. The facing picker is a hex: a side picks that facing, its centre
+  picks Auto. The last waypoint offers Stay (with a facing) or Exit the board. The segmented choices span the
+  popover, which keeps one width whatever is chosen. Its foot says "Drag to move" beside Remove. A Princess waypoint
+  has only Remove.
+- **Drag** carries the flag with the pointer, the hover ring marking the hex under it, and drops the waypoint there.
+- **Right-click** on the hex adds *Remove waypoint* to the hex menu. MegaMek's Swing bot submenus (targets, ignored
+  units, behavior, orders, waypoints, strategic hexes) and route editor are left out of the native menus; only
+  Artillery remains until it is native.
+
+The Orders band reads the route as the player set it: "Route to 1206 · 3 waypoints · Wedge · Walk", leaving out the
+turns a planned path adds, and "Route off the board at …" when the last waypoint exits.
+
+The **Bot orders** overlay (Overlays panel, Units group, on by default) draws allied bots' orders on the board:
+CASPAR's routes, Princess's waypoints, and Princess's strategic hexes as flags in the bot's color. Each route is a
+dashed line in its lance's color, from the lead unit through its flags, with a chevron every few dashes pointing the
+way it goes and a dot on each turn the bot planned; its dashes are the movement route's. Selecting a lance, or one of
+its units, brings its route forward: wider, pulsing like the movement route but quieter, and the others faded. The
+pulse waits while the player plots a move. It also
+tags the units an allied bot singles out, on their nameplates after the status words: "Highest priority" (its target
+priority), "Ignored", and "Blood feud" on every unit of a player the bot holds a feud against. Enemy
+bots' orders are never drawn.
 
 ## Known issues from the tester screenshots
 

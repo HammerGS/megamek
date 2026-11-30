@@ -48,6 +48,7 @@ import megamek.common.board.CubeCoords;
 import megamek.common.enums.BuildingType;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.units.AbstractBuildingEntity;
+import megamek.common.units.BuildingConstruction;
 import megamek.common.units.BuildingEntity;
 import megamek.common.util.BuildingBlock;
 import megamek.common.weapons.lasers.innerSphere.medium.ISLaserMedium;
@@ -80,8 +81,11 @@ public class BLKStructureFileTest {
         var loaded = (AbstractBuildingEntity) new BLKStructureFile(BLKFile.getBlock(building)).getEntity();
         var lamps = loaded.getMisc().stream().filter(mount -> mount.getType() == light).toList();
         assertEquals(List.of(0, 1, 3), lamps.stream().map(mount -> mount.getLocation()).toList());
-        assertEquals(List.of(-1, 5, -1), lamps.stream().map(mount -> mount.getFacing()).toList());
+        assertEquals(List.of(5, -1), lamps.stream().skip(1).map(mount -> mount.getFacing()).toList());
         assertEquals(List.of(false, false, true), lamps.stream().map(mount -> mount.isSponsonTurretMounted()).toList());
+        // The unfaced fixed lamp takes an exterior side on loading; the roof one needs none.
+        var hex = BuildingConstruction.position(loaded, 0).hex();
+        assertTrue(BuildingConstruction.isExteriorFacing(loaded, hex, lamps.getFirst().getFacing()));
     }
 
     @Test

@@ -35,12 +35,14 @@ package megamek.client.bot.princess;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.orders.LanceRole;
+import megamek.common.units.Entity;
 
 /**
  * Where an escort lance keeps round its convoy: a place ahead of the convoy's head, beside its middle, or behind its
@@ -68,11 +70,7 @@ final class EscortPlanner {
      */
     static Coords place(ConvoyTracker.Shape convoy, LanceRole.Position position, int distance, Board board) {
         int heading = convoy.heading();
-        Coords anchor = switch (position) {
-            case LEAD -> convoy.head();
-            case REAR -> convoy.tail();
-            case LEFT, RIGHT -> convoy.middle();
-        };
+        Coords anchor = anchor(convoy, position);
         Coords place = switch (position) {
             case LEAD -> anchor.translated(heading, distance);
             case REAR -> anchor.translated((heading + BACKWARD) % DIRECTIONS, distance);
@@ -80,6 +78,17 @@ final class EscortPlanner {
             case RIGHT -> sideways(anchor, heading, false, distance);
         };
         return keepOnBoard(place, anchor, board);
+    }
+
+    /**
+     * @return the convoy hex a place is measured from: its head for Lead, its tail for Rear, else its middle
+     */
+    static Coords anchor(ConvoyTracker.Shape convoy, LanceRole.Position position) {
+        return switch (position) {
+            case LEAD -> convoy.head();
+            case REAR -> convoy.tail();
+            case LEFT, RIGHT -> convoy.middle();
+        };
     }
 
     /**
@@ -172,5 +181,53 @@ final class EscortPlanner {
      */
     static Coords sharedPlace(Coords place, int heading, int order) {
         return place.translated((heading + BACKWARD) % DIRECTIONS, SHARED_PLACE_GAP * order);
+    }
+
+    /**
+     * An escort's place round its convoy.
+     *
+     * @param position where round the convoy
+     * @param anchor   the convoy hex it is measured from
+     * @param hex      the escort's hex there
+     */
+    record Placed(LanceRole.Position position, Coords anchor, Coords hex) {}
+
+    /**
+     * Gives each escort its place round the convoy, as {@link #assign} shares them out.
+     *
+     * @param convoy    the convoy
+     * @param positions the places the role sets, in order: Lead, Left, Right, Rear
+     * @param distance  how many hexes out
+     * @param escorts   the escorts on the board
+     * @param previous  the place each escort had last turn
+     * @param board     the board, to keep the places on it
+     *
+     * @return each escort's place by unit id, in the order of the places; empty for a role with no place
+     */
+    static Map<Integer, Placed> placeEscorts(ConvoyTracker.Shape convoy, List<LanceRole.Position> positions,
+          int distance, List<Entity> escorts, Map<Integer, LanceRole.Position> previous, Board board) {
+        if (positions.isEmpty()) {
+            return Map.of();
+        }
+        Map<LanceRole.Position, Coords> placeHexes = new HashMap<>();
+        for (LanceRole.Position position : positions) {
+            placeHexes.put(position, place(convoy, position, distance, board));
+        }
+        Map<Integer, Coords> escortPositions = new HashMap<>();
+        for (Entity unit : escorts) {
+            escortPositions.put(unit.getId(), unit.getPosition());
+        }
+        Map<Integer, LanceRole.Position> assigned = assign(escortPositions, positions, placeHexes, previous);
+        Map<Integer, Placed> placed = new LinkedHashMap<>();
+        for (LanceRole.Position position : positions) {
+            int order = 0;
+            for (Entity unit : escorts) {
+                if (assigned.get(unit.getId()) == position) {
+                    placed.put(unit.getId(), new Placed(position, anchor(convoy, position),
+                          sharedPlace(placeHexes.get(position), convoy.heading(), order++)));
+                }
+            }
+        }
+        return placed;
     }
 }

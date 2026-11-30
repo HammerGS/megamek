@@ -17,11 +17,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.swing.SwingUtilities;
 
+import megamek.client.bot.AIType;
 import megamek.client.bot.princess.BehaviorChange;
 import megamek.client.bot.princess.BehaviorChange.Trait;
 import megamek.client.bot.princess.BehaviorSettings;
@@ -32,10 +34,23 @@ import megamek.client.bot.princess.Tactic;
 import megamek.client.lobby.BotSetupForm.Personality;
 import megamek.client.lobby.BotSetupForm.Presets;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Control;
+import megamek.common.OffBoardDirection;
 import megamek.common.Player;
 import megamek.common.board.Coords;
+import megamek.common.force.Force;
 import megamek.common.game.BotStatus;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.orders.ContactRule;
+import megamek.common.orders.FormationOrder;
+import megamek.common.orders.FormationPace;
+import megamek.common.orders.FormationShape;
+import megamek.common.orders.LanceRole;
+import megamek.common.orders.OrderPriority;
+import megamek.common.orders.UnitOrderAction;
+import megamek.common.orders.UnitOrderRequest;
+import megamek.common.orders.UnitOrders;
+import megamek.common.orders.WaypointOrder;
+import megamek.common.orders.WaypointOrder.RoutePlan;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -90,8 +105,10 @@ class GpuBotsTest {
             Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
             GpuBots.BotRow closed = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3);
             assertEquals(0, closed.units());
-            assertTrue(closed.enemies().isEmpty() && closed.enemyPlayers().isEmpty(),
-                  "nothing is listed while the sheet is closed");
+            assertTrue(closed.enemies().isEmpty(), "no enemy unit is listed while the sheet is closed");
+            assertEquals(List.of("Opponent false", "Enemy bot false"), closed.enemyPlayers().stream()
+                  .map(player -> player.name() + " " + player.dishonored()).toList(),
+                  "an allied bot's enemy players stay listed for the overlay's blood feud tags");
             GpuBots.Behavior behavior = closed.behavior();
             assertEquals(Personality.BALANCED, behavior.personality(), "the settings match the Balanced preset");
             assertEquals(CombatPosture.AUTO, behavior.posture());
@@ -190,6 +207,314 @@ class GpuBotsTest {
     }
 
     @Test
+    void alliedBotsListTheirLancesAndEachUnitsOrders() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            GpuBots.BotRow princess = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3);
+            assertFalse(princess.lancesSelectable(), "Princess takes orders for single units only");
+            assertEquals(List.of(new GpuBots.Lance(Force.NO_FORCE, "Unassigned", List.of(8), -1,
+                  "No waypoints")), princess.lances());
+            assertEquals(new GpuBots.Order(Force.NO_FORCE, "No waypoints", false, false, 0, false, false),
+                  princess.orders().get(8));
+
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.setBotStatus(3, new BotStatus(false, Set.of(), Set.of(),
+                      Map.of(8, List.of(new Coords(11, 5)))));
+                Player owner = fixture.game.getPlayer(3);
+                int alpha = fixture.game.getForces().addTopLevelForce(Force.createToplevelForce("Alpha", owner),
+                      owner);
+                fixture.game.getForces().addEntity(fixture.game.getEntity(8), alpha);
+            });
+            GpuBots.Snapshot shown = GpuTestSupport.onSwing(sheet.bots()::capture);
+            GpuBots.Lance alpha = shown.bot(3).lances().get(0);
+            assertEquals("Alpha", alpha.name());
+            assertEquals("Waypoints \u00b7 1206", shown.bot(3).orders().get(8).text(), "the bot's report names them");
+            assertSame(shown.bot(3), shown.alliedOwnerOf(8));
+            assertNull(shown.alliedOwnerOf(9), "an enemy unit has no allied owner");
+        }
+    }
+
+    @Test
+    void aCasparLanceIsSelectableAndFollowsItsFormationLeader() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.setBotTypes(Map.of("Princess", AIType.CASPAR));
+                try {
+                    unit(fixture, 10, sheet.princess(), new Coords(7, 6));
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+                Player owner = sheet.princess();
+                int alpha = fixture.game.getForces().addTopLevelForce(Force.createToplevelForce("Alpha", owner),
+                      owner);
+                for (int id : List.of(8, 10)) {
+                    Entity member = fixture.game.getEntity(id);
+                    fixture.game.getForces().addEntity(member, alpha);
+                    member.setUnitOrders(UnitOrders.NONE.withRoute(List.of(new Coords(11, 5)))
+                          .withFormation(new FormationOrder(FormationShape.WEDGE, 8, 2, id == 8 ? 0 : 1,
+                                FormationPace.WALK, ContactRule.HOLD)));
+                }
+            });
+            GpuBots.BotRow caspar = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3);
+            assertTrue(caspar.lancesSelectable());
+            GpuBots.Lance alpha = caspar.lances().get(0);
+            assertEquals(List.of(8, 10), alpha.units());
+            assertEquals(8, alpha.leaderId());
+            assertEquals("Route to 1206 \u00b7 1 waypoint \u00b7 Wedge \u00b7 Walk", alpha.orders(), "the leader's orders");
+            assertTrue(caspar.orders().get(8).leader());
+            assertFalse(caspar.orders().get(8).follows());
+            assertTrue(caspar.orders().get(10).follows(), "the wingman follows the leader");
+            assertSame(alpha, caspar.lanceOf(10));
+        }
+    }
+
+    @Test
+    void aCasparUnitSentAloneLeavesItsFormationAndALanceKeepsIt() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            List<Coords> hex = List.of(new Coords(11, 5));
+            SwingUtilities.invokeAndWait(() -> sheet.orders().routeOrders(3, List.of(10), hex, false));
+            assertEquals(List.of("unit 10 FORMATION_OFF", "unit 10 ROUTE " + hex), sheet.sent(),
+                  "the wingman goes where it is sent, not back to its leader");
+
+            sheet.sent().clear();
+            SwingUtilities.invokeAndWait(() -> sheet.orders().routeOrders(3, List.of(8, 10), hex, false));
+            assertEquals(List.of("unit 8 ROUTE " + hex, "unit 10 ROUTE " + hex), sheet.sent(),
+                  "a lance moves in its formation");
+
+            sheet.sent().clear();
+            SwingUtilities.invokeAndWait(() -> sheet.orders().routeOrders(3, List.of(10), hex, true));
+            assertEquals(List.of("unit 10 ADD " + hex), sheet.sent(), "adding a waypoint keeps the formation");
+        }
+    }
+
+    @Test
+    void aCasparLanceTravelsAsItsLeadersFormationSaysOrAsTheLobbyWouldStartIt() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            GpuBots.Travel travel = GpuTestSupport.onSwing(() -> lance(sheet).travel());
+            assertEquals(new GpuBots.Travel(FormationShape.WEDGE, 8, 2, FormationPace.WALK, ContactRule.HOLD,
+                  GpuBotOrders.Path.TURN_BY_TURN), travel);
+
+            sheet.orders().travel(3, List.of(8, 10), travel.withSpacing(9).withLeader(10));
+            assertEquals(List.of("unit 10 FORMATION WEDGE leader 10 slot 0", "unit 8 FORMATION WEDGE leader 10 slot 1"),
+                  sheet.sent(), "the leader first");
+            List<UnitOrderRequest> wedge = GpuTestSupport.onSwing(() -> GpuBotOrders.travelOrders(fixture.game,
+                  List.of(8, 10), travel.withSpacing(9)));
+            assertEquals(FormationOrder.MAXIMUM_SPACING, wedge.get(0).formation().getSpacing());
+            assertTrue(wedge.get(0).formation().isKeepTogether(), "a formation always keeps together");
+
+            sheet.sent().clear();
+            sheet.orders().travel(3, List.of(8, 10), travel.withShape(null));
+            sheet.orders().travel(3, List.of(8), travel.withShape(FormationShape.COLUMN));
+            assertEquals(List.of("unit 8 FORMATION_OFF", "unit 10 FORMATION_OFF"), sheet.sent(),
+                  "one unit makes no formation");
+
+            sheet.sent().clear();
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.getEntity(8).setUnitOrders(UnitOrders.NONE);
+                fixture.game.getEntity(10).setUnitOrders(UnitOrders.NONE);
+            });
+            sheet.orders().path(3, List.of(8, 10), GpuBotOrders.Path.COVERED);
+            assertEquals(List.of(), sheet.sent(), "without a route, nothing to send");
+            GpuBots.Travel loose = GpuTestSupport.onSwing(() -> lance(sheet).travel());
+            assertNull(loose.shape(), "no formation");
+            assertEquals(GpuBotOrders.Path.COVERED, loose.path(), "the path chosen waits for the next route");
+            List<UnitOrderRequest> route = GpuTestSupport.onSwing(() -> GpuBotOrders.routeOrders(fixture.game,
+                  List.of(8), List.of(new Coords(11, 5)), false, sheet.bots()::path));
+            assertEquals(List.of(GpuBotOrders.Path.COVERED.applied(WaypointOrder.PASS_THROUGH)),
+                  route.get(0).waypointOrders(), "the next route takes it");
+        }
+    }
+
+    @Test
+    void aPathGoesToEveryWaypointOfTheRouteAndTurningPointsStay() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            SwingUtilities.invokeAndWait(() -> fixture.game.getEntity(8).setUnitOrders(planned()));
+            List<UnitOrderRequest> orders = GpuTestSupport.onSwing(() -> GpuBotOrders.pathOrders(fixture.game,
+                  List.of(8), GpuBotOrders.Path.BALANCED));
+            assertEquals(UnitOrderAction.EDIT_ROUTE, orders.get(0).action());
+            assertEquals(List.of(RoutePlan.PLAN_LEG, RoutePlan.TURN_POINT, RoutePlan.PLAN_LEG, RoutePlan.TURN_POINT,
+                  RoutePlan.PLAN_LEG),
+                  orders.get(0).waypointOrders().stream().map(WaypointOrder::getRoutePlan).toList());
+            assertEquals(GpuBotOrders.Path.BALANCED, GpuBotOrders.Path.of(planned().withRoute(
+                  planned().getRoute(), orders.get(0).waypointOrders())));
+        }
+    }
+
+    @Test
+    void movingOrRemovingAWaypointDropsTheTurningPointsPlannedAroundIt() {
+        UnitOrders planned = planned();
+        Coords to = new Coords(2, 9);
+        List<UnitOrderRequest> moved = GpuBotOrders.waypointMove(List.of(8, 10), planned, 2, to);
+        assertEquals(List.of(new Coords(1, 1), to, new Coords(1, 5)), moved.get(0).hexes(),
+              "the bot plans both legs again");
+        assertEquals(List.of(8, 10), moved.stream().map(UnitOrderRequest::unitId).toList());
+
+        List<UnitOrderRequest> removed = GpuBotOrders.waypointRemove(List.of(8), planned, 4);
+        assertEquals(List.of(new Coords(1, 1), new Coords(1, 2), new Coords(1, 3)), removed.get(0).hexes());
+        assertTrue(removed.get(0).waypointOrders().get(2).isExitBoard(), "leaving the board passes back");
+
+        List<UnitOrderRequest> first = GpuBotOrders.waypointRemove(List.of(8), planned, 0);
+        assertEquals(List.of(new Coords(1, 3), new Coords(1, 4), new Coords(1, 5)), first.get(0).hexes());
+        assertEquals(2, GpuBotOrders.waypointAt(planned.getRoute(), 5, new Coords(1, 3)),
+              "a waypoint the route moved is found by its hex");
+        assertEquals(-1, GpuBotOrders.waypointAt(planned.getRoute(), 0, new Coords(5, 5)));
+
+        WaypointOrder hold = planned.getWaypointOrder(0).withHold(WaypointOrder.HoldMode.HOLD, 2);
+        assertEquals(hold, GpuBotOrders.waypointEdit(List.of(8), planned, 0, hold).get(0).waypointOrders().get(0));
+    }
+
+    @Test
+    void addedWaypointsTakeOverLeavingTheBoard() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            SwingUtilities.invokeAndWait(() -> fixture.game.getEntity(8).setUnitOrders(planned()));
+            Coords added = new Coords(4, 4);
+            List<UnitOrderRequest> orders = GpuTestSupport.onSwing(() -> GpuBotOrders.routeOrders(fixture.game,
+                  List.of(8), List.of(added), true, sheet.bots()::path));
+            assertEquals(UnitOrderAction.EDIT_ROUTE, orders.get(0).action());
+            List<WaypointOrder> waypoints = orders.get(0).waypointOrders();
+            assertEquals(added, orders.get(0).hexes().get(orders.get(0).hexes().size() - 1));
+            assertFalse(waypoints.get(4).isExitBoard());
+            assertTrue(waypoints.get(5).isExitBoard());
+            assertEquals(GpuBotOrders.Path.FASTEST, GpuBotOrders.Path.of(waypoints.get(5)), "the route's path");
+        }
+    }
+
+    @Test
+    void anAlliedBotListsTheWaypointsThePlayerSetOnItsRoutes() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            SwingUtilities.invokeAndWait(() -> {
+                UnitOrders route = planned();
+                List<WaypointOrder> waypoints = new ArrayList<>(route.getWaypointOrders());
+                waypoints.set(2, waypoints.get(2).withPhaseLine("ALFA"));
+                for (int id : List.of(8, 10)) {
+                    UnitOrders now = fixture.game.getEntity(id).getUnitOrders();
+                    fixture.game.getEntity(id).setUnitOrders(route.withRoute(route.getRoute(), waypoints)
+                          .withFormation(now.getFormation().orElseThrow()));
+                }
+            });
+            GpuBots.Snapshot snapshot = GpuTestSupport.onSwing(sheet.bots()::capture);
+            List<GpuBots.Waypoint> waypoints = snapshot.bot(3).waypoints();
+            assertEquals(List.of(0, 2, 4), waypoints.stream().map(GpuBots.Waypoint::index).toList(),
+                  "the turning points the bot planned are not the player's");
+            assertEquals(List.of("1", "3", "5"), waypoints.stream().map(GpuBots.Waypoint::name).toList());
+            GpuBots.Waypoint last = waypoints.get(2);
+            assertTrue(last.last() && last.caspar() && last.order().isExitBoard());
+            assertEquals(List.of(8, 10), last.units());
+            assertEquals(8, last.guideId());
+            assertEquals("ALFA", waypoints.get(1).order().getPhaseLine());
+            assertEquals(List.of("ALFA"), snapshot.bot(3).phaseLines());
+            int board = fixture.game.getEntity(8).getBoardId();
+            assertSame(waypoints.get(1), snapshot.waypointAt(new Coords(1, 3), board));
+            assertNull(snapshot.waypointAt(new Coords(1, 2), board), "no flag on a planned turn");
+
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.setBotTypes(Map.of());
+                fixture.game.setBotStatus(3, new BotStatus(false, Set.of(), Set.of(),
+                      Map.of(8, List.of(new Coords(11, 5), new Coords(12, 5)))));
+            });
+            List<GpuBots.Waypoint> princess = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3).waypoints();
+            assertEquals(2, princess.size());
+            assertFalse(princess.get(0).caspar());
+            assertEquals(List.of(8), princess.get(1).units());
+            assertTrue(princess.get(1).last());
+        }
+    }
+
+    @Test
+    void aPrincessUnitLosesOneWaypoint() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            List<Coords> hexes = List.of(new Coords(11, 5), new Coords(12, 5));
+            SwingUtilities.invokeAndWait(() -> fixture.game.setBotStatus(3,
+                  new BotStatus(false, Set.of(), Set.of(), Map.of(8, hexes))));
+            sheet.orders().removeWaypoint(3, List.of(8), 8, 0, hexes.get(0));
+            sheet.orders().moveWaypoint(3, List.of(8), 8, 1, new Coords(3, 3), new Coords(4, 4));
+            assertEquals(List.of("3 " + new BotOrder.SetWaypoints(8, List.of(hexes.get(1)))), sheet.sent(),
+                  "a waypoint already gone is left alone");
+        }
+    }
+    @Test
+    void aPrincessUnitTakesWaypoints() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            List<Coords> hexes = List.of(new Coords(11, 5), new Coords(12, 5));
+            SwingUtilities.invokeAndWait(() -> sheet.orders().routeOrders(3, List.of(8), hexes, false));
+            SwingUtilities.invokeAndWait(() -> sheet.orders().routeOrders(3, List.of(8), hexes, true));
+            sheet.orders().removeLastWaypoint(3, List.of(8));
+            sheet.orders().clearOrders(3, List.of(8));
+            assertEquals(List.of("3 " + new BotOrder.SetWaypoints(8, hexes), "3 " + new BotOrder.AddWaypoints(8, hexes),
+                  "3 " + new BotOrder.RemoveLastWaypoint(8), "3 " + new BotOrder.ClearWaypoints(8)), sheet.sent());
+        }
+    }
+
+    @Test
+    void casparOrdersGoAsUnitOrders() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            sheet.orders().holdUnits(3, List.of(8, 10));
+            sheet.orders().resume(3, List.of(8));
+            sheet.orders().clearOrders(3, List.of(10));
+            sheet.orders().removeLastWaypoint(3, List.of(10));
+            sheet.orders().exitBy(3, List.of(8), OffBoardDirection.EAST);
+            sheet.orders().routePriority(3, List.of(8), OrderPriority.IMPERATIVE);
+            assertEquals(List.of("unit 8 HOLD_POSITION", "unit 10 HOLD_POSITION", "unit 8 RESUME", "unit 10 CLEAR",
+                  "unit 10 REMOVE_LAST", "unit 8 EXIT_BY_EDGE EAST", "unit 8 PRIORITY IMPERATIVE"), sheet.sent());
+        }
+    }
+
+    @Test
+    void aCasparUnitRejoinsItsLanceAfterTheLast() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            SwingUtilities.invokeAndWait(() -> fixture.game.getEntity(10).setUnitOrders(UnitOrders.NONE));
+            sheet.orders().rejoin(3, 10, 8);
+            assertEquals(List.of("unit 10 FORMATION WEDGE leader 8 slot 1", "unit 10 ROUTE [" + new Coords(11, 5)
+                  + "] " + OrderPriority.NORMAL), sheet.sent(), "its place and the leader's route");
+        }
+    }
+
+    @Test
+    void aRoleGoesToEveryUnitOfTheLanceAndAConvoyKeepsItsFormation() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            sheet.orders().role(3, List.of(8, 10), LanceRole.convoy(OffBoardDirection.EAST), Optional.empty());
+            assertEquals(List.of("unit 8 SET_ROLE", "unit 10 SET_ROLE", "unit 8 FORMATION WEDGE leader 8 slot 0",
+                  "unit 10 FORMATION WEDGE leader 8 slot 1"), sheet.sent(), "the role, then the convoy's pace");
+
+            sheet.sent().clear();
+            sheet.orders().role(3, List.of(8, 10), null, Optional.empty());
+            assertEquals(List.of(), sheet.sent(), "the units have no role to clear");
+        }
+    }
+
+    @Test
+    void retreatTakesTheBotsEdgeOrTheNearestOne() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            casparLance(fixture, sheet);
+            SwingUtilities.invokeAndWait(() -> fixture.game.getEntity(8).setPosition(new Coords(0, 5)));
+            sheet.orders().retreatUnits(3, List.of(8, 10));
+            sheet.settings().setRetreatEdge(CardinalEdge.SOUTH);
+            sheet.orders().retreatUnits(3, List.of(8));
+            assertEquals(List.of("unit 8 EXIT_BY_EDGE WEST", "unit 10 EXIT_BY_EDGE WEST", "unit 8 EXIT_BY_EDGE SOUTH"),
+                  sheet.sent(), "the lead unit stands on the west edge");
+        }
+    }
+    @Test
     void ignoreTurretsListsNoTurretOnABoardWithout() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
@@ -242,10 +567,52 @@ class GpuBotsTest {
             public void order(int botId, BotOrder order) {
                 sent.add(botId + " " + order);
             }
+
+            @Override
+            public void units(List<UnitOrderRequest> orders) {
+                orders.forEach(request -> sent.add("unit " + request.unitId() + " " + request.action()
+                      + (request.hexes().isEmpty() ? "" : " " + request.hexes())
+                      + (request.edge() == OffBoardDirection.NONE ? "" : " " + request.edge())
+                      + (request.priority() == null ? "" : " " + request.priority())
+                      + (request.formation() == null ? "" : " " + request.formation().getShape() + " leader "
+                      + request.formation().getLeaderId() + " slot " + request.formation().getSlot())));
+            }
         });
         return new Sheet(bots, orders, sent, clock, princess, settings);
     }
 
+    /** EDT work: makes Princess a CASPAR bot whose lance Alpha is unit 8 leading unit 10 in a wedge to 1206. */
+    private static void casparLance(GpuBoardFixture fixture, Sheet sheet) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            fixture.game.setBotTypes(Map.of("Princess", AIType.CASPAR));
+            try {
+                unit(fixture, 10, sheet.princess(), new Coords(7, 6));
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+            for (int id : List.of(8, 10)) {
+                fixture.game.getEntity(id).setUnitOrders(UnitOrders.NONE.withRoute(List.of(new Coords(11, 5)))
+                      .withFormation(new FormationOrder(FormationShape.WEDGE, 8, 2, id == 8 ? 0 : 1,
+                            FormationPace.WALK, ContactRule.HOLD)));
+            }
+        });
+    }
+
+    /**
+     * A route through 0101, a planned turn at 0102, 0103 and a planned turn at 0104 to 0105, the last left by,
+     * planned fastest.
+     */
+    private static UnitOrders planned() {
+        WaypointOrder leg = GpuBotOrders.Path.FASTEST.applied(WaypointOrder.PASS_THROUGH);
+        WaypointOrder turn = leg.withRoutePlan(RoutePlan.TURN_POINT);
+        return UnitOrders.NONE.withRoute(List.of(new Coords(1, 1), new Coords(1, 2), new Coords(1, 3),
+              new Coords(1, 4), new Coords(1, 5)), List.of(leg, turn, leg, turn, leg.withExitBoard(true)));
+    }
+
+    /** EDT: Princess's first lance. */
+    private static GpuBots.Lance lance(Sheet sheet) {
+        return sheet.bots().capture().bot(3).lances().get(0);
+    }
     private static BehaviorSettings preset(Personality personality, int aggression) throws Exception {
         BehaviorSettings preset = new BehaviorSettings();
         preset.setDescription(personality.preset());

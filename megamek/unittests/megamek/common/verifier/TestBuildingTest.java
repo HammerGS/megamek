@@ -48,9 +48,10 @@ class TestBuildingTest {
             building.addEquipment(EquipmentType.get("Searchlight"), 0).setFacing(facing);
         }
         var lamp = building.addEquipment(EquipmentType.get("Searchlight"), 0);
-        assertEquals(List.of(), verifier(building).constructionIssues(), "Legacy unspecified lamp and six fixed lights");
+        assertTrue(verifier(building).constructionIssues().stream().anyMatch(s -> s.contains("exterior hexside")),
+              "A fixed lamp without a facing");
         lamp.setSponsonTurretMounted(true);
-        assertEquals(List.of(), verifier(building).constructionIssues());
+        assertEquals(List.of(), verifier(building).constructionIssues(), "Six fixed lights and one on the roof");
         assertEquals(.5, building.getTurretWeight(CubeCoords.ZERO));
     }
 

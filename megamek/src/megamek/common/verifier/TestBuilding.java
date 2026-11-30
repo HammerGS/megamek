@@ -541,11 +541,10 @@ public class TestBuilding extends TestEntity {
             } else if (facing != -1 && (!options.canFace() || facing < 0 || facing > 5)) {
                 issues.add(mount.getName() + " has an invalid equipment facing.");
             } else if (!roof && options.canFace() && position != null) {
-                // Older BLKs omit searchlight facings. A nose-mounted radar has an inherent forward facing.
+                // A nose-mounted radar has an inherent forward facing.
                 boolean nose = options == BuildingConstruction.MountOptions.NOSE;
-                boolean legacyLight = facing == -1 && mount.getType().hasFlag(MiscType.F_SEARCHLIGHT);
-                if ((nose && facing > 0) || (!legacyLight
-                      && !BuildingConstruction.isExteriorFacing(entity, position.hex(), nose ? 0 : facing))) {
+                if ((nose && facing > 0)
+                      || !BuildingConstruction.isExteriorFacing(entity, position.hex(), nose ? 0 : facing)) {
                     issues.add(mount.getName() + " needs a facing toward an exterior hexside.");
                 }
             }

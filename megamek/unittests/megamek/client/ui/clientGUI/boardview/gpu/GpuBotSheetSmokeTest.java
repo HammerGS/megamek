@@ -4,11 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,15 +24,18 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -39,26 +47,36 @@ import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.Tactic;
 import megamek.client.lobby.BotSetupForm.Personality;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCollapsible;
 import megamek.client.ui.gdx.UiFilterChip;
+import megamek.client.ui.gdx.UiHexSides;
+import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSegmented;
+import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
+import megamek.common.orders.ContactRule;
+import megamek.common.orders.FormationPace;
+import megamek.common.orders.FormationShape;
+import megamek.common.orders.WaypointOrder;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * The bot sheet (bot sheet plan, step 5) in the component harness, placed at the window's right as GpuHud places it:
  * its whole-bot scope, the Behavior and Targets pages showing what the bot reported, the commands its controls send,
- * the disabled Lances and Artillery tabs, and the waiting state before the bot's first report.
+ * its pick of strategic hexes on the board, and the waiting state before the bot's first report.
  */
 @Tag("on-demand")
 class GpuBotSheetSmokeTest {
@@ -68,6 +86,7 @@ class GpuBotSheetSmokeTest {
         final GpuBoardSource source = mock(GpuBoardSource.class);
         final GpuBots bots = mock(GpuBots.class);
         final GpuBotOrders orders = mock(GpuBotOrders.class);
+        final GpuPlayers players = mock(GpuPlayers.class);
         final GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
         final GpuBotSheet sheet;
         final Table root;
@@ -75,13 +94,18 @@ class GpuBotSheetSmokeTest {
         Sheet(GpuHudTestStage hud) {
             when(source.bots()).thenReturn(bots);
             when(source.botOrders()).thenReturn(orders);
+            when(source.players()).thenReturn(players);
             sheet = new GpuBotSheet(hud.kit, source, state);
             root = (Table) sheet.actor();
             hud.window.addActor(root);
         }
 
         void show(GpuHudTestStage hud, GpuBots.Snapshot snapshot) {
-            sheet.update(inputs(hud, snapshot));
+            show(hud, snapshot, GpuPlayers.Snapshot.EMPTY);
+        }
+
+        void show(GpuHudTestStage hud, GpuBots.Snapshot snapshot, GpuPlayers.Snapshot players) {
+            sheet.update(inputs(hud, snapshot, players));
             float width = Math.min(DesignTokens.shipped().size().get("dialog.sm"), hud.width() - 32);
             root.setBounds(hud.width() - 16 - width, 16, width, hud.height() - 72);
             root.validate();
@@ -101,7 +125,7 @@ class GpuBotSheetSmokeTest {
             assertEquals("Princess", text(sheet.root, "bot-sheet-title"));
             assertEquals(Messages.getString("GpuBoard.hud.bots.scope", 4), text(sheet.root, "bot-sheet-scope"));
             UiTabs tabs = sheet.root.findActor("bot-sheet-tabs");
-            assertTrue(tabs.option(2).isDisabled() && tabs.option(3).isDisabled(), "lances and artillery come later");
+            assertEquals(2, tabs.count(), "Behavior and Targets only");
             assertFalse(visible(sheet.root, "bot-sheet-waiting"));
             assertFalse(visible(sheet.root, "bot-sheet-sending"));
             UiFilterChip stay = sheet.root.findActor("bot-tactic-stay_at_range");
@@ -158,6 +182,32 @@ class GpuBotSheetSmokeTest {
             click(sheet.root.findActor("bot-ignore-clear"));
             verify(sheet.orders).clearIgnored(BOT);
 
+            // Pick on board keeps the sheet open: its pick area follows the board's pick, with Done and Cancel.
+            GpuBots.Snapshot targets = snapshot(row(behavior(), held, false));
+            click(sheet.root.findActor("bot-hex-pick"));
+            verify(sheet.orders).pickHexes(BOT, Messages.getString("GpuBoard.hud.bots.hexes.order", "Princess"));
+            assertEquals(Dialog.BOTS, sheet.state.dialog, "the sheet stays open while the board picks");
+            GpuPlayers.Pick pick = new GpuPlayers.Pick("Click hexes on the board", "");
+            sheet.show(hud, targets, new GpuPlayers.Snapshot(List.of(), null, pick));
+            assertTrue(visible(sheet.root, "bot-hex-picking"));
+            assertNull(sheet.root.findActor("bot-hex-pick"), "the pick area shows the running pick");
+            assertEquals(Messages.getString("GpuBoard.hud.bots.hexes.picking"), text(sheet.root, "bot-hex-pick-status"));
+            pick = new GpuPlayers.Pick("Click hexes on the board", "1 hex(es) selected: 1709");
+            sheet.show(hud, targets, new GpuPlayers.Snapshot(List.of(), null, pick));
+            assertEquals("1 hex(es) selected: 1709", text(sheet.root, "bot-hex-pick-status"));
+            hud.draw();
+            hud.assertLayout(sheet.root);
+            UiTestStage.assertTexts(sheet.root);
+            hud.capture("bot-sheet-picking").dispose();
+            click(sheet.root.findActor("bot-hex-pick-done"));
+            verify(sheet.players).endPick(true);
+            click(sheet.root.findActor("bot-hex-pick-cancel"));
+            verify(sheet.players).endPick(false);
+            sheet.show(hud, targets);
+            assertEquals(Dialog.BOTS, sheet.state.dialog);
+            assertEquals(1, tabs.getSelectedIndex(), "on the page it showed");
+            assertNotNull(sheet.root.findActor("bot-hex-pick"), "the pick ended: Pick on board is back");
+            assertNull(sheet.root.findActor("bot-hex-picking"));
             // The bot gone, the sheet closes and stops capturing.
             sheet.show(hud, GpuBots.Snapshot.EMPTY);
             assertEquals(Dialog.NONE, sheet.state.dialog);
@@ -242,6 +292,440 @@ class GpuBotSheetSmokeTest {
         });
     }
 
+    // ---------------------------------------------------------------- the lower-left card
+
+    private static final int CASPAR_BOT = 9;
+    private static final int FIRE_LANCE = 5;
+    private static final String FIRE_ORDERS = "Route to 1206 \u00b7 2 waypoints \u00b7 Wedge \u00b7 Walk \u00b7 Escort";
+    private static final GpuBots.Travel FIRE_TRAVEL = new GpuBots.Travel(FormationShape.WEDGE, 21, 2,
+          FormationPace.WALK, ContactRule.TURN_AND_FIRE, GpuBotOrders.Path.COVERED);
+
+    /**
+     * Step 2 of the bot orders: a selected allied CASPAR lance fills the lower-left card (LANCE scope, its units with
+     * armor, heat and state, the Orders band); a click on a unit row inspects that unit alone, whose card then names
+     * its bot and lance, wears the UNIT scope and shows its own Orders band; the ✕ and Esc end the lance selection.
+     */
+    @Test
+    void theLowerLeftCardShowsAnAlliedLanceThenOneOfItsUnits() {
+        GpuHudTestStage.run(harness -> {
+            SpriteBatch batch = new SpriteBatch();
+            GpuBoardSource source = mock(GpuBoardSource.class);
+            when(source.record()).thenReturn(mock(GpuUnitRecord.class));
+            when(source.players()).thenReturn(mock(GpuPlayers.class));
+            when(source.los()).thenReturn(mock(GpuLosResult.class));
+            when(source.bots()).thenReturn(mock(GpuBots.class));
+            when(source.botOrders()).thenReturn(mock(GpuBotOrders.class));
+            GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(),
+                  mock(GpuBoardTuning.class), new GpuPlaybackHistory(new UnitPlayback()));
+            try {
+                GpuBoardSource.Frame frame = GpuHudFixtures.frame(alliedStatus(),
+                      GpuHudFixtures.panels(GpuUnitRecord.Snapshot.EMPTY).withBots(alliedBots()));
+                GpuBoardSource.UiPreferences preferences = GpuBoardSource.UiPreferences.capture();
+                for (int[] size : List.of(new int[] { 1360, 900 }, new int[] { 1920, 1080 })) {
+                    harness.size(size[0], size[1]);
+                    float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
+                    hud.resize(Math.round(harness.width() / density), Math.round(harness.height() / density),
+                          1 / density);
+                    hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
+                    hud.state.selectLance(CASPAR_BOT, FIRE_LANCE);
+                    draw(hud, frame, preferences);
+                    Table card = hud.stage.getRoot().findActor("unit-card");
+                    assertTrue(card.isVisible() && card.getParent().isVisible(), "the lance takes the left card");
+                    assertEquals("FIRE LANCE", text(card, "lance-card-name"));
+                    assertEquals("Kurita Regulars \u00b7 allied bot \u00b7 3 units", text(card, "lance-card-subtitle"));
+                    assertNotNull(card.findActor("lance-card-scope"));
+                    assertEquals(FIRE_ORDERS, text(card, "lance-card-orders-line"));
+                    for (int id : List.of(21, 22, 23)) {
+                        assertNotNull(card.findActor("lance-card-unit-" + id), "a row per unit: " + id);
+                    }
+                    assertTrue(GpuHudTestStage.bounds(card).width > 0);
+                    UiTestStage.assertTexts(card);
+                    harness.capture("hud-lance-card-" + size[0]).dispose();
+
+                    // A unit row inspects that unit: the lance selection ends and the unit card names its scope.
+                    press(hud, card.findActor("lance-card-unit-22"));
+                    draw(hud, frame, preferences);
+                    assertNull(hud.state.selectedLance(), "inspecting a unit ends the lance selection");
+                    assertEquals(22, hud.state.inspected);
+                    assertEquals(22, hud.state.ownCardUnit(), "an allied bot unit stays on the left card");
+                    assertNull(card.findActor("lance-card-name"));
+                    assertNotNull(card.findActor("unit-card-scope"));
+                    assertEquals("Kurita Regulars \u00b7 Fire lance \u00b7 Lt. M. Okafor 4/5",
+                          text(card, "unit-card-subtitle"));
+                    assertEquals("ORDERS \u00b7 FOLLOWS FIRE LANCE", text(card, "unit-card-orders-caption"));
+                    assertEquals(FIRE_ORDERS, text(card, "unit-card-orders-line"));
+                    Actor other = hud.stage.getRoot().findActor("other-unit-card");
+                    assertTrue(other == null || !other.isVisible(), "the right card stays free");
+                    harness.capture("hud-allied-unit-card-" + size[0]).dispose();
+
+                    // The lance card's ✕ ends the selection; the own card comes back.
+                    hud.state.inspected = Entity.NONE;
+                    hud.state.selectLance(CASPAR_BOT, FIRE_LANCE);
+                    draw(hud, frame, preferences);
+                    click(card.findActor("lance-card-close"));
+                    draw(hud, frame, preferences);
+                    assertNull(hud.state.selectedLance());
+                    assertNull(card.findActor("lance-card-name"));
+                    assertNull(card.findActor("unit-card-scope"), "an own unit's card has no bot scope");
+                }
+            } finally {
+                hud.dispose();
+                batch.dispose();
+            }
+        });
+    }
+
+    /**
+     * Step 3 of the bot orders: the dock gives orders to the selected allied CASPAR lance, all its units at once, then to
+     * one of its units alone; the head names who takes the orders, the foot warns a follower about its formation, and
+     * More holds the exit edges, formations and priority.
+     */
+    @Test
+    void theDockOrdersTheSelectedLanceThenOneOfItsUnits() {
+        GpuHudTestStage.run(harness -> {
+            SpriteBatch batch = new SpriteBatch();
+            GpuBoardSource source = mock(GpuBoardSource.class);
+            GpuBotOrders orders = mock(GpuBotOrders.class);
+            when(source.record()).thenReturn(mock(GpuUnitRecord.class));
+            when(source.players()).thenReturn(mock(GpuPlayers.class));
+            when(source.los()).thenReturn(mock(GpuLosResult.class));
+            when(source.bots()).thenReturn(mock(GpuBots.class));
+            when(source.botOrders()).thenReturn(orders);
+            GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(),
+                  mock(GpuBoardTuning.class), new GpuPlaybackHistory(new UnitPlayback()));
+            try {
+                GpuBoardSource.Frame frame = GpuHudFixtures.frame(alliedStatus(),
+                      GpuHudFixtures.panels(GpuUnitRecord.Snapshot.EMPTY).withBots(alliedBots()));
+                GpuBoardSource.UiPreferences preferences = GpuBoardSource.UiPreferences.capture();
+                harness.size(1360, 900);
+                float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
+                hud.resize(Math.round(harness.width() / density), Math.round(harness.height() / density),
+                      1 / density);
+                hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
+                hud.state.selectLance(CASPAR_BOT, FIRE_LANCE);
+                draw(hud, frame, preferences);
+                Table dock = hud.stage.getRoot().findActor("command-dock");
+                assertEquals("ORDERS FOR FIRE LANCE", text(dock, "dock-title"));
+                assertEquals("Sent at once", text(dock, "dock-span"));
+                assertEquals("", text(dock, "dock-foot"));
+                assertNotNull(dock.findActor("dock-bot-hold"));
+                assertNotNull(dock.findActor("dock-bot-retreat"));
+                assertNull(dock.findActor("dock-bot-rejoin"), "a lance has no lance to rejoin");
+                UiTestStage.assertTexts(dock);
+                harness.capture("hud-dock-bot-lance").dispose();
+
+                List<Integer> lance = List.of(21, 22, 23);
+                click(dock.findActor("dock-bot-hold"));
+                verify(orders).holdUnits(CASPAR_BOT, lance);
+                click(dock.findActor("dock-main"));
+                verify(orders).moveTo(eq(CASPAR_BOT), eq(lance), anyString());
+                click(dock.findActor("dock-secondary"));
+                verify(orders).addWaypoints(eq(CASPAR_BOT), eq(lance), anyString());
+
+                // The travel row: the formation with its leader, its spacing, pace and what it does under fire, and
+                // the path.
+                for (String id : List.of("formation", "spacing", "pace", "underFire", "path")) {
+                    assertNotNull(dock.findActor("dock-bot-travel-" + id), id);
+                }
+                click(dock.findActor("dock-bot-travel-pace"));
+                draw(hud, frame, preferences);
+                click(item(hud, "Run"));
+                verify(orders).travel(CASPAR_BOT, lance, FIRE_TRAVEL.withPace(FormationPace.RUN));
+                click(dock.findActor("dock-bot-travel-formation"));
+                draw(hud, frame, preferences);
+                click(item(hud, "Line"));
+                verify(orders).travel(CASPAR_BOT, lance, FIRE_TRAVEL.withShape(FormationShape.LINE));
+                click(dock.findActor("dock-bot-travel-path"));
+                draw(hud, frame, preferences);
+                click(item(hud, "Fastest"));
+                verify(orders).path(CASPAR_BOT, lance, GpuBotOrders.Path.FASTEST);
+                draw(hud, frame, preferences);
+
+                // More: the exit edges and the route's priority.
+                click(dock.findActor("dock-more"));
+                draw(hud, frame, preferences);
+                Actor drawer = hud.stage.getRoot().findActor("dock-more-drawer");
+                assertTrue(drawer.isVisible());
+                assertNotNull(hud.stage.getRoot().findActor("dock-more-dock.bot.exit.NORTH"));
+                assertNotNull(hud.stage.getRoot().findActor("dock-more-dock.bot.priority.IMPERATIVE"));
+                // A caption the drawer cuts shows whole in its tooltip; one it doesn't cut has none.
+                UiButton imperative = hud.stage.getRoot().findActor("dock-more-dock.bot.priority.IMPERATIVE");
+                assertTrue(imperative.getLabel().getWidth() < imperative.getLabel().getPrefWidth(), "cut caption");
+                assertEquals(imperative.getLabel().getText().toString(), hover(imperative));
+                assertEquals("", hover(hud.stage.getRoot().findActor("dock-more-dock.bot.exit.NORTH")));
+                assertNull(hud.stage.getRoot().findActor("dock-more-dock.bot.formation.WEDGE"));
+                draw(hud, frame, preferences);
+
+                // One of its units alone: a follower, which may not rejoin a formation it is still in.
+                hud.state.inspected = 22;
+                draw(hud, frame, preferences);
+                assertEquals(UiTheme.upper("Orders for " + chassis(22)), text(dock, "dock-title"));
+                assertEquals("Move to takes it out of Fire lance's formation", text(dock, "dock-foot"));
+                UiButton rejoin = dock.findActor("dock-bot-rejoin");
+                assertNotNull(rejoin);
+                assertTrue(rejoin.isDisabled(), "a follower is in its lance's formation already");
+                click(dock.findActor("dock-bot-retreat"));
+                verify(orders).retreatUnits(CASPAR_BOT, List.of(22));
+                UiTestStage.assertTexts(dock);
+                harness.capture("hud-dock-bot-unit").dispose();
+
+                // Without a bot selection the dock goes back to the local turn.
+                hud.state.inspected = Entity.NONE;
+                draw(hud, frame, preferences);
+                assertNull(dock.findActor("dock-bot-hold"));
+            } finally {
+                hud.dispose();
+                batch.dispose();
+            }
+        });
+    }
+
+    /**
+     * Step 4 of the bot orders: a click on an allied CASPAR lance's waypoint flag opens its popover, which passes or
+     * holds there until turns pass, the lance forms up or a phase line, with a facing, sends each change at once, and
+     * removes it; the route's last waypoint stays or leaves the board instead.
+     */
+    @Test
+    void aWaypointFlagOpensItsPopoverWhichSendsEachChange() {
+        GpuHudTestStage.run(harness -> {
+            SpriteBatch batch = new SpriteBatch();
+            GpuBoardSource source = mock(GpuBoardSource.class);
+            GpuBotOrders orders = mock(GpuBotOrders.class);
+            when(source.record()).thenReturn(mock(GpuUnitRecord.class));
+            when(source.players()).thenReturn(mock(GpuPlayers.class));
+            when(source.los()).thenReturn(mock(GpuLosResult.class));
+            when(source.bots()).thenReturn(mock(GpuBots.class));
+            when(source.botOrders()).thenReturn(orders);
+            GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(),
+                  mock(GpuBoardTuning.class), new GpuPlaybackHistory(new UnitPlayback()));
+            try {
+                List<Integer> lance = List.of(21, 22, 23);
+                Coords first = new Coords(12, 12);
+                Coords last = new Coords(14, 13);
+                WaypointOrder end = WaypointOrder.PASS_THROUGH.withExitBoard(true);
+                GpuBots.Snapshot bots = alliedBots(List.of(
+                      new GpuBots.Waypoint(CASPAR_BOT, lance, 21, "Fire lance", 0, "1", first, 0,
+                            WaypointOrder.PASS_THROUGH, false),
+                      new GpuBots.Waypoint(CASPAR_BOT, lance, 21, "Fire lance", 1, "2", last, 0, end, true)),
+                      List.of("ALFA"));
+                GpuBoardSource.Frame frame = GpuHudFixtures.frame(alliedStatus(),
+                      GpuHudFixtures.panels(GpuUnitRecord.Snapshot.EMPTY).withBots(bots));
+                GpuBoardSource.UiPreferences preferences = GpuBoardSource.UiPreferences.capture();
+                assertTrue(preferences.overlays().botOrders(), "the Bot orders overlay shows the flags");
+                harness.size(1360, 900);
+                float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
+                hud.resize(Math.round(harness.width() / density), Math.round(harness.height() / density),
+                      1 / density);
+                draw(hud, frame, preferences);
+
+                hud.boardClick(first, Entity.NONE, Input.Buttons.LEFT, 0, 520, 300, Float.NaN);
+                draw(hud, frame, preferences);
+                UiPopover popover = hud.stage.getRoot().findActor("waypoint-popover");
+                assertTrue(popover.isVisible());
+                assertTrue(labels(popover).contains("Waypoint 1 · 1313"), labels(popover).toString());
+                UiSegmented mode = popover.findActor("waypoint-mode");
+                assertEquals(0, mode.getSelectedIndex(), "it passes");
+                assertFalse(visible(popover, "waypoint-until"));
+                assertFalse(visible(popover, "waypoint-facing"));
+                UiTestStage.assertTexts(popover);
+                harness.capture("hud-waypoint-pass").dispose();
+
+                // Hold: until two turns pass, then a third, facing south-east; the lance forms up instead.
+                mode.select(1);
+                click(mode);
+                draw(hud, frame, preferences);
+                UiButton until = popover.findActor("waypoint-until");
+                assertEquals("Turns pass", until.getText().toString());
+                UiStepper turns = popover.findActor("waypoint-turns");
+                assertEquals(GpuWaypointPopover.DEFAULT_HOLD_TURNS, turns.value());
+                float width = popover.getWidth();
+                float untilWidth = until.getWidth();
+                click(turns.up());
+                click(turns.up());
+                click(turns.down());
+                UiHexSides facing = popover.findActor("waypoint-facing");
+                draw(hud, frame, preferences);
+                assertEquals(untilWidth, until.getWidth(), "the stepper never squeezes the Until list");
+                assertEquals(mode.getWidth(), until.getParent().getWidth(), "the segments fill the row");
+                press(hud, facing, 2);
+                draw(hud, frame, preferences);
+                Label facingName = popover.findActor("waypoint-facing-name");
+                assertEquals(Messages.getString("BotCommandPanel.Orders.facing.2"), facingName.getText().toString());
+                press(hud, facing, UiHexSides.CENTRE);
+                draw(hud, frame, preferences);
+                assertEquals(Messages.getString("BotCommandPanel.Orders.facing.autoShort"),
+                      facingName.getText().toString(), "the hex's centre leaves the facing to the bot");
+                assertEquals(0, facing.selected());
+                press(hud, facing, 2);
+                draw(hud, frame, preferences);
+                assertEquals(width, popover.getWidth(), "no change resizes the popover");
+                UiTestStage.assertTexts(popover);
+                harness.capture("hud-waypoint-hold").dispose();
+
+                click(until);
+                draw(hud, frame, preferences);
+                UiPopover untilMenu = hud.stage.getRoot().findActor("waypoint-until-menu");
+                assertTrue(untilMenu.isVisible());
+                assertNotNull(GpuHelpMenuPlayersSmokeTest.find(untilMenu, "PL ALFA"));
+                harness.capture("hud-waypoint-until").dispose();
+                click(GpuHelpMenuPlayersSmokeTest.find(untilMenu, "The lance forms up"));
+                draw(hud, frame, preferences);
+                assertFalse(untilMenu.isVisible());
+                assertEquals("The lance forms up", until.getText().toString());
+                assertEquals(GpuWaypointPopover.DEFAULT_ASSEMBLE_TURNS, turns.value());
+
+                @SuppressWarnings("unchecked")
+                ArgumentCaptor<UnaryOperator<WaypointOrder>> edits = ArgumentCaptor.forClass(UnaryOperator.class);
+                verify(orders, times(8)).editWaypoint(eq(lance), eq(21), eq(0), eq(first), edits.capture());
+                WaypointOrder sent = WaypointOrder.PASS_THROUGH;
+                for (UnaryOperator<WaypointOrder> edit : edits.getAllValues()) {
+                    sent = edit.apply(sent);
+                }
+                assertEquals(WaypointOrder.HoldMode.ASSEMBLE, sent.getHoldMode());
+                assertEquals(GpuWaypointPopover.DEFAULT_ASSEMBLE_TURNS, sent.getHoldTurns());
+                assertEquals(2, sent.getFacing());
+
+                click(popover.findActor("waypoint-remove"));
+                draw(hud, frame, preferences);
+                assertFalse(popover.isVisible());
+                verify(orders).removeWaypoint(CASPAR_BOT, lance, 21, 0, first);
+
+                // A drag from a flag moves its waypoint; a drag back onto its own hex moves nothing.
+                GpuBots.Waypoint grabbed = hud.waypointFlag(first);
+                assertNotNull(grabbed);
+                assertNull(hud.waypointFlag(new Coords(3, 3)));
+                // The drag carries the flag the board shows for that waypoint, and no other.
+                String flagLabel = grabbed.label() + " " + grabbed.name();
+                assertTrue(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.OBJECTIVE, first, 0, 0, flagLabel)));
+                assertFalse(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.OBJECTIVE, new Coords(3, 3), 0, 0,
+                      flagLabel)));
+                assertFalse(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.OBJECTIVE, first, 0, 0,
+                      grabbed.label() + "x " + grabbed.name())));
+                assertFalse(grabbed.flaggedBy(new BoardMarker(BoardMarker.Kind.PLAYER_NOTE, first, 0, 0, flagLabel)));
+                hud.moveWaypoint(grabbed, new Coords(10, 10));
+                hud.moveWaypoint(grabbed, first);
+                verify(orders).moveWaypoint(CASPAR_BOT, lance, 21, 0, first, new Coords(10, 10));
+                verify(orders, times(1)).moveWaypoint(anyInt(), any(), anyInt(), anyInt(), any(), any());
+
+                // The last waypoint leaves the board, or stays.
+                hud.boardClick(last, Entity.NONE, Input.Buttons.LEFT, 0, 520, 300, Float.NaN);
+                draw(hud, frame, preferences);
+                assertTrue(popover.isVisible());
+                UiSegmented ending = popover.findActor("waypoint-end");
+                assertEquals(1, ending.getSelectedIndex());
+                assertNull(popover.findActor("waypoint-mode"));
+                assertFalse(visible(popover, "waypoint-facing"), "a unit leaving the board takes no facing");
+                ending.select(0);
+                click(ending);
+                draw(hud, frame, preferences);
+                assertTrue(visible(popover, "waypoint-facing"));
+                verify(orders, times(9)).editWaypoint(eq(lance), eq(21), anyInt(), any(), edits.capture());
+                assertFalse(edits.getValue().apply(end).isExitBoard());
+                UiTestStage.assertTexts(popover);
+                harness.capture("hud-waypoint-last").dispose();
+                assertTrue(hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
+                draw(hud, frame, preferences);
+                assertFalse(popover.isVisible(), "Esc closes it");
+            } finally {
+                hud.dispose();
+                batch.dispose();
+            }
+        });
+    }
+
+    /** Presses the middle of {@code facing}'s side {@code side} (0 is north, then clockwise), or its centre. */
+    private static void press(GpuHud hud, UiHexSides facing, int side) {
+        List<Vector2> points = new ArrayList<>();
+        for (float y = 0; y < facing.getHeight(); y += 2) {
+            for (float x = 0; x < facing.getWidth(); x += 2) {
+                if (facing.partAt(x, y) == side) {
+                    points.add(new Vector2(x, y));
+                }
+            }
+        }
+        assertFalse(points.isEmpty(), "No side " + side);
+        Vector2 point = hud.stage.stageToScreenCoordinates(facing.localToStageCoordinates(
+              points.get(points.size() / 2)));
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+    }
+
+    /** The texts of every label under {@code actor}. */
+    private static List<String> labels(Actor actor) {
+        List<String> texts = new ArrayList<>();
+        if (actor instanceof Label label) {
+            texts.add(label.getText().toString());
+        } else if (actor instanceof com.badlogic.gdx.scenes.scene2d.Group group) {
+            for (Actor child : group.getChildren()) {
+                texts.addAll(labels(child));
+            }
+        }
+        return texts;
+    }
+
+    private static String chassis(int unitId) {
+        return alliedStatus().units().stream().filter(unit -> unit.id() == unitId).findFirst().orElseThrow()
+              .chassis();
+    }
+
+    private static void draw(GpuHud hud, GpuBoardSource.Frame frame, GpuBoardSource.UiPreferences preferences) {
+        hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
+        hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
+        ScreenUtils.clear(.42f, .5f, .3f, 1, true);
+        hud.draw();
+    }
+
+    private static void press(GpuHud hud, Actor actor) {
+        assertNotNull(actor);
+        Vector2 point = hud.stage.stageToScreenCoordinates(
+              actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+    }
+
+    /** The own roster's five units, and three units of the allied CASPAR bot: one hot and worn, one that moved. */
+    private static GpuBattleStatus.Snapshot alliedStatus() {
+        GpuBattleStatus.Snapshot fixture = GpuHudFixtures.status();
+        List<GpuBattleStatus.UnitStatus> units = new ArrayList<>(fixture.units().stream()
+              .filter(unit -> unit.side() == GpuBattleStatus.Side.OWN).toList());
+        units.add(ally(fixture.units().get(0), 21, 0, .91, true, false));
+        units.add(ally(fixture.units().get(1), 22, 11, .45, true, false));
+        units.add(ally(fixture.units().get(3), 23, 3, .96, false, true));
+        return new GpuBattleStatus.Snapshot(fixture.round(), fixture.phase(), fixture.myTurn(),
+              fixture.localPlayerId(), fixture.actorId(), fixture.turns(), fixture.turnIndex(), units, List.of(),
+              false);
+    }
+
+    private static GpuBattleStatus.UnitStatus ally(GpuBattleStatus.UnitStatus unit, int id, int heat, double armor,
+          boolean pending, boolean done) {
+        return new GpuBattleStatus.UnitStatus(id, GpuBattleStatus.Side.ALLY, false, unit.name(), unit.chassis(),
+              unit.model(), unit.tons(), unit.weightClass(), "Fire lance", unit.pilot(), unit.gunnery(),
+              unit.piloting(), armor, unit.structure(), heat, unit.heatRgb(), unit.heatCapacity(), unit.walk(),
+              unit.run(), unit.jump(), done ? "Walked" : "", done ? 4 : 0, done ? 4 : 0, unit.facing(), unit.tmm(),
+              false, pending, done, false, unit.damageLevel(), unit.destroyedLocations(), "",
+              new Coords(unit.position().getX() - 4, unit.position().getY() + 2), 0, unit.icon(), List.of(),
+              unit.weightClassIndex(), 0, CASPAR_BOT, List.of());
+    }
+
+    /** The allied CASPAR bot "Kurita Regulars" with its Fire lance of 21 (the leader), 22 and 23 on a route. */
+    private static GpuBots.Snapshot alliedBots() {
+        return alliedBots(List.of(), List.of());
+    }
+
+    /** {@link #alliedBots()} with the Fire lance's {@code waypoints} and the side's {@code phaseLines}. */
+    private static GpuBots.Snapshot alliedBots(List<GpuBots.Waypoint> waypoints, List<String> phaseLines) {
+        GpuBots.Lance fire = new GpuBots.Lance(FIRE_LANCE, "Fire lance", List.of(21, 22, 23), 21, FIRE_ORDERS,
+              FIRE_TRAVEL);
+        Map<Integer, GpuBots.Order> orders = Map.of(
+              21, new GpuBots.Order(FIRE_LANCE, FIRE_ORDERS, false, true, 1, false, true, GpuBotOrders.Path.COVERED),
+              22, new GpuBots.Order(FIRE_LANCE, FIRE_ORDERS, true, false, 1, false, true, GpuBotOrders.Path.COVERED),
+              23, new GpuBots.Order(FIRE_LANCE, FIRE_ORDERS, true, false, 1, false, true, GpuBotOrders.Path.COVERED));
+        GpuBots.BotRow bot = new GpuBots.BotRow(CASPAR_BOT, "Kurita Regulars", AIType.CASPAR, 0xFF82E2CE, true, 3,
+              false, behavior(), BotStatus.NONE, List.of(), List.of(), Set.of(), false, List.of(fire), orders, waypoints,
+              phaseLines);
+        return new GpuBots.Snapshot(List.of(bot), List.of(), Map.of());
+    }
+
     // ---------------------------------------------------------------- fixtures
 
     private static GpuBots.Behavior behavior() {
@@ -275,10 +759,14 @@ class GpuBotSheetSmokeTest {
     }
 
     private static GpuHud.Inputs inputs(GpuHudTestStage hud, GpuBots.Snapshot bots) {
+        return inputs(hud, bots, GpuPlayers.Snapshot.EMPTY);
+    }
+
+    private static GpuHud.Inputs inputs(GpuHudTestStage hud, GpuBots.Snapshot bots, GpuPlayers.Snapshot players) {
         GpuHudData panels = new GpuHudData(GpuBoardActions.PhaseInfo.EMPTY, GpuMovePlan.Snapshot.EMPTY,
               GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY,
               GpuFirePreview.Snapshot.NONE, GpuChat.Snapshot.EMPTY, GpuToasts.Snapshot.EMPTY,
-              RulerModel.Snapshot.NONE, GpuPlayers.Snapshot.EMPTY).withBots(bots);
+              RulerModel.Snapshot.NONE, players).withBots(bots);
         GpuBoardSource.Frame frame = new GpuBoardSource.Frame(board(), List.of(), null, List.of(), "",
               null, 0, "", null, GpuReportLog.Snapshot.EMPTY, GpuBattleStatus.Snapshot.EMPTY, panels);
         GpuHud.HudView view = new GpuHud.HudView(false, false, Map.of(), Map.of(), Map.of(), null, Entity.NONE);
@@ -291,9 +779,33 @@ class GpuBotSheetSmokeTest {
         return label.getText().toString();
     }
 
+    /** The text the actor's tooltip shows as the pointer enters it, or "" without one; then the pointer leaves. */
+    private static String hover(Actor actor) {
+        com.badlogic.gdx.scenes.scene2d.InputEvent event = new com.badlogic.gdx.scenes.scene2d.InputEvent();
+        event.setType(com.badlogic.gdx.scenes.scene2d.InputEvent.Type.enter);
+        event.setStage(actor.getStage());
+        event.setPointer(-1);
+        actor.fire(event);
+        String shown = "";
+        for (var listener : actor.getListeners()) {
+            if (listener instanceof TextTooltip tip) {
+                shown = tip.getActor().getText().toString();
+                tip.hide();
+            }
+        }
+        return shown;
+    }
+
     private static boolean visible(Table root, String name) {
         Actor actor = root.findActor(name);
         return actor != null && actor.isVisible();
+    }
+
+    /** The open popover's item reading {@code text}. */
+    private static UiButton item(GpuHud hud, String text) {
+        UiButton item = GpuHelpMenuPlayersSmokeTest.find(hud.stage.getRoot().findActor("context-menu-popover"), text);
+        assertNotNull(item, "No item \"" + text + "\"");
+        return item;
     }
 
     private static void click(Actor actor) {

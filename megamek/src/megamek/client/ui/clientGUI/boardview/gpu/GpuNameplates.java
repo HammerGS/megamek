@@ -9,6 +9,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -26,6 +27,7 @@ import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -38,7 +40,9 @@ import megamek.common.units.Entity;
 /**
  * Unit nameplates and pips over the board, the lowest HUD layer
  * Every unit with a head anchor gets a team pip, or a tag while it is the focus unit, hovered,
- * inspected, the physical target or a sensor contact, and every unit while the nameplate key shows them all or the
+ * inspected, the physical target or a sensor contact, while the Bot orders overlay shows an allied bot's orders about
+ * it (its target priority, ignored, a blood feud against its owner) after its status words, and every unit while the
+ * nameplate key shows them all or the
  * client's nameplate setting ({@link NameplateMode}) always does. A tag names the
  * unit as the client's label style does before its status words; a tag with neither
  * stays a pip (no phase words, no model repeated after the name).
@@ -97,6 +101,9 @@ final class GpuNameplates implements GpuHud.Component {
     private static final String STATUS = "GpuBoard.hud.plate.status";
     private static final String DESTROYED = "GpuBoard.hud.plate.destroyed";
     private static final String SENSOR_CONTACT = "GpuBoard.hud.common.sensorContact";
+    private static final String BOT_PRIORITY = "GpuBoard.hud.plate.botPriority";
+    private static final String BOT_IGNORED = "GpuBoard.hud.plate.botIgnored";
+    private static final String BOT_FEUD = "GpuBoard.hud.plate.botFeud";
 
     /** The tag of a friendly unit, the focus unit (.mint), an enemy (.coral) and a sensor contact (.blip). */
     private enum Look {
@@ -188,6 +195,12 @@ final class GpuNameplates implements GpuHud.Component {
             scene.electronicWarfare().sources().forEach(source -> sources.putIfAbsent(source.entityId(), source));
         }
         Set<Integer> shown = new HashSet<>();
+        // The selected allied lance's units show their plates, as an inspected unit does.
+        GpuBots.Lance lance = state.selectedLance();
+        Set<Integer> lanceUnits = lance == null ? Set.of() : Set.copyOf(lance.units());
+        // The Bot orders overlay tags the units the allied bots single out.
+        GpuBots.Snapshot bots = inputs.preferences().overlays().botOrders() ? inputs.frame().panels().bots()
+              : GpuBots.Snapshot.EMPTY;
         // A unit riding on another's hull shares its carrier's head: only its pointer brings out its plate.
         Set<Integer> riders = new HashSet<>();
         if (scene != null) {
@@ -200,9 +213,11 @@ final class GpuNameplates implements GpuHud.Component {
                 continue;
             }
             boolean enemy = unit.side() == GpuBattleStatus.Side.ENEMY;
+            List<String> orders = unit.sensorContact() || unit.destroyed() ? List.of() : botTags(bots, unit);
             boolean tagged = unit.id() == state.focus() || hovered || all || unit.id() == state.inspected
-                  || unit.id() == physicalTarget;
-            String sub = tagged && !unit.sensorContact() ? sub(unit, hovered && enemy ? focus : null, fire) : "";
+                  || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty();
+            String sub = tagged && !unit.sensorContact() ? sub(unit, hovered && enemy ? focus : null, fire, orders)
+                  : "";
             boolean tag = unit.sensorContact() || tagged && !(unit.label().isEmpty() && sub.isEmpty());
             if (based && !tag) {
                 continue;
@@ -266,21 +281,51 @@ final class GpuNameplates implements GpuHud.Component {
     }
 
     /**
-     * A tag's lighter part: "destroyed", or the board label's status words in their order and, for an enemy hovered
-     * while the focus unit {@code from} acts, the actor's best roll of the weapons phase (or why there is none), else
-     * the distance from the focus unit; empty without any of these.
+     * A tag's lighter part: "destroyed", or the board label's status words in their order, the allied bots' orders
+     * about the unit ({@link #botTags}) and, for an enemy hovered while the focus unit {@code from} acts, the actor's
+     * best roll of the weapons phase (or why there is none), else the distance from the focus unit; empty without any
+     * of these.
      */
-    private static String sub(UnitStatus unit, UnitStatus from, GpuFireOrders.Snapshot fire) {
+    private static String sub(UnitStatus unit, UnitStatus from, GpuFireOrders.Snapshot fire, List<String> orders) {
         if (unit.destroyed()) {
             return text(DESTROYED);
         }
         List<String> parts = new ArrayList<>(unit.statusWords().stream().map(UnitStatusWords.StatusWord::label)
               .toList());
+        parts.addAll(orders);
         if (from != null) {
             parts.add(hoverDetail(unit, from, fire));
         }
         return parts.stream().filter(part -> !part.isEmpty()).reduce((line, part) -> text(STATUS, line, part))
               .orElse("");
+    }
+
+    /**
+     * What the allied bots' orders say about a unit of another player, each once: its priority as a target, that it is
+     * ignored, and a blood feud against its owner.
+     */
+    static List<String> botTags(GpuBots.Snapshot bots, UnitStatus unit) {
+        Set<String> tags = new LinkedHashSet<>();
+        for (GpuBots.BotRow bot : bots.bots()) {
+            if (!bot.allied() || bot.id() == unit.ownerId()) {
+                continue;
+            }
+            GpuBots.Behavior behavior = bot.behavior();
+            Integer priority = behavior == null ? null : behavior.priorities().get(unit.id());
+            if (priority != null && priority > 0) {
+                int level = Math.min(BehaviorSettings.LOWEST_TARGET_PRIORITY,
+                      Math.max(BehaviorSettings.HIGHEST_TARGET_PRIORITY, priority));
+                tags.add(text(BOT_PRIORITY, text("GpuBoard.hud.bots.priority." + level)));
+            }
+            if (behavior != null && behavior.ignored().contains(unit.id())) {
+                tags.add(text(BOT_IGNORED));
+            }
+            if (bot.enemyPlayers().stream().anyMatch(player -> player.dishonored()
+                  && player.id() == unit.ownerId())) {
+                tags.add(text(BOT_FEUD));
+            }
+        }
+        return List.copyOf(tags);
     }
 
     /**

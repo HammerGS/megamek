@@ -265,6 +265,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
         stage = new Stage(new ScreenViewport());
+        kit.cutTips(stage);
         Gdx.input.setInputProcessor(inputBlocked ? null : stage);
         batch = new SpriteBatch();
         shapes = new ShapeRenderer();

@@ -152,7 +152,7 @@ class GpuAimDialogSmokeTest {
             GpuBoardSource source = mock(GpuBoardSource.class);
             when(source.fire()).thenReturn(mock(GpuFireOrders.class));
             GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
-            GpuContextMenu menu = new GpuContextMenu(hud.kit, source, state, id -> { });
+            GpuContextMenu menu = new GpuContextMenu(hud.kit, source, state, id -> { }, hex -> null);
             GpuWeaponsPanel weapons = new GpuWeaponsPanel(hud.kit, source, state, menu);
             GpuTargetCards cards = new GpuTargetCards(hud.kit, source, state, menu);
             // The AC/20's attack aims at the left arm; the laser may be assigned aimed; the rifle may aim but has no

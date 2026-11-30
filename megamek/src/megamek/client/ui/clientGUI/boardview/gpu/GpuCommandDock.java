@@ -55,10 +55,11 @@ final class GpuCommandDock implements GpuHud.Component {
      * The dock's variants (plan C.2); GENERIC is every phase and turn the prototype does not design. ENTRY is a walk-on
      * unit setting up its entry (walk-on step 1): its entry hex, facing, height, mode and setup, before it enters and
      * plans its move. STATUS holds the unit commands while the board plays a move, the local selection is cleared or
-     * the forces overview is open, and says why in the waiting box.
+     * the forces overview is open, and says why in the waiting box. BOT_ORDERS gives orders to the selected allied bot
+     * lance or unit (GpuBotDock), in any phase and turn.
      */
     private enum Variant {
-        INITIATIVE, ENTRY, PLAN, FLIGHT, WAITING, FIRE, PHYSICAL, NO_PHYSICAL, PLAYBACK, GENERIC, STATUS
+        INITIATIVE, ENTRY, PLAN, FLIGHT, WAITING, FIRE, PHYSICAL, NO_PHYSICAL, PLAYBACK, GENERIC, STATUS, BOT_ORDERS
     }
 
     /** The action awaiting an explicit choice beside its triggering button. */
@@ -80,7 +81,8 @@ final class GpuCommandDock implements GpuHud.Component {
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
           boolean stop, boolean legend, boolean steps, boolean back, boolean context,
-          boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup) { }
+          boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
+          List<List<String>> travel) { }
 
     /**
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
@@ -200,8 +202,15 @@ final class GpuCommandDock implements GpuHud.Component {
     private final Cell<Table> headCell;
     private final Cell<Actor> row1Cell;
     private final Cell<Actor> row2Cell;
+    /** A bot lance's travel tiles (BOT_ORDERS), a table per row, under the action rows. */
+    private final Table travelRow = new Table();
+    private final Cell<Actor> travelCell;
+    private final Map<String, GpuSetupTile> travelTiles = new LinkedHashMap<>();
     private final UiButton main;
     private final UiButton secondary;
+    /** Why Move to and Add waypoint are off for an escort's unit; attached only then. */
+    private final TextTooltip mainTip;
+    private final TextTooltip secondaryTip;
     private final UiButton more;
     /** The More panel that slides out beside the dock, or above it where the window has no room beside it. */
     private final GpuMoreDrawer drawer;
@@ -354,10 +363,14 @@ final class GpuCommandDock implements GpuHud.Component {
         mainLineCell = main.getCell(mainLine);
         mainLineCell.height(0).padTop(0);
 
-        onChange(main, this::main);
+        onChange(main, this::mainButton);
         secondary = button("hud", null, "", null, "dock-secondary");
         secondary.pad(0, 14, 0, 14);
         onChange(secondary, this::secondary);
+        mainTip = ui.tip(main);
+        main.removeListener(mainTip);
+        secondaryTip = ui.tip(secondary);
+        secondary.removeListener(secondaryTip);
         more = button("hud", "more", null, null, "dock-more");
         more.pad(0, 8, 0, 8);
         onChange(more, this::openMore);
@@ -528,6 +541,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         row2Cell = root.add((Actor) null).growX();
         root.row();
+        travelCell = root.add((Actor) null).growX();
+        root.row();
         root.add(foot).growX().minHeight(26);
     }
 
@@ -579,11 +594,14 @@ final class GpuCommandDock implements GpuHud.Component {
         List<String> buttons = switch (variant) {
             case PHYSICAL -> rowOptions().stream().map(GpuPhysicalOptions.Option::id).toList();
             case GENERIC -> rowCommands().stream().map(BoardScene.Command::id).toList();
+            case BOT_ORDERS -> botRow().stream().map(GpuBotDock.Action::id).toList();
             default -> List.of();
         };
         boolean secondaryShown = switch (variant) {
             case INITIATIVE -> enabled(command(REROLL));
             case ENTRY, PLAN, PHYSICAL -> true;
+            // An escort lance keeps its place round the convoy, so it has no route to set.
+            case BOT_ORDERS -> botRoutes();
             // A flying unit rarely may hold: MegaMek's Skip only while it allows one.
             case FLIGHT -> enabled(skip()) && !skipIsDone();
             // Without MegaMek's Skip, its Done both moves and holds: the main button is that command already.
@@ -601,7 +619,8 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuDeploySetup.Choice setup = variant == Variant.GENERIC || entry ? setupChoice() : null;
         Shape shape = new Shape(variant, buttons, planned || entry && hasMore() || content != null,
               variant != Variant.STATUS && variant != Variant.WAITING
-              && (variant != Variant.GENERIC || done() != null), secondaryShown, stopShown,
+              && (variant != Variant.GENERIC || done() != null) && (variant != Variant.BOT_ORDERS || botRoutes()),
+              secondaryShown, stopShown,
               variant == Variant.PLAN && panels.move().route().isEmpty(), stepsShown(),
               variant == Variant.PLAN && command(BACK_UP) != null,
               variant == Variant.PLAN && contextCommand() != null,
@@ -610,13 +629,20 @@ final class GpuCommandDock implements GpuHud.Component {
               variant == Variant.PLAN && panels.move().traits().runs(),
               planned ? panels.move().traits().forms().stream().map(GpuMovePlan.Form::label).toList()
                     : (variant == Variant.GENERIC || entry) && startForms() != null ? startForms().labels()
+                    : variant == Variant.BOT_ORDERS ? botRoles().stream().map(GpuBotDock.RoleOption::label).toList()
                     : List.of(),
-              setup == null ? List.of() : setup.tiles().stream().map(GpuDeploySetup.Tile::id).toList());
+              setup == null ? List.of() : setup.tiles().stream().map(GpuDeploySetup.Tile::id).toList(),
+              variant == Variant.BOT_ORDERS ? botTravelRows().stream()
+                    .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of());
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
         }
         more.setDisabled(content == null);
+        if (variant != Variant.BOT_ORDERS) {
+            tip(main, mainTip, null);
+            tip(secondary, secondaryTip, null);
+        }
         if (variant != Variant.GENERIC && !entry) {
             mainLine("");
         }
@@ -632,6 +658,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case PLAYBACK -> showPlayback();
             case GENERIC -> showGeneric();
             case STATUS -> showStatus();
+            case BOT_ORDERS -> showBotOrders();
         }
         // The hold and auto-declare modes (A.7 G15, A.8 H6) replace the span with their count, beside Stop.
         if (phase.isMovement() && panels.move().holdingRemaining() > 0) {
@@ -656,6 +683,8 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuBattleStatus.Snapshot status = inputs.frame().status();
         GpuHudData panels = inputs.frame().panels();
         GamePhase phase = playbackPhase();
+        // Orders for an allied bot go out at once, outside the local turn too, but not while a move plays.
+        if (!state.playbackBusy() && botTarget() != null) { return Variant.BOT_ORDERS; }
         if (state.overview || state.turnLocked(status) && !phase.isReport()) { return Variant.STATUS; }
         boolean turns = phase.isMovement() || phase.isFiring() || phase.isTargeting() || phase.isPhysical();
         if (phase.isInitiativeReport()) {
@@ -851,6 +880,15 @@ final class GpuCommandDock implements GpuHud.Component {
                 row2.add(replay).minWidth(0);
             }
             case WAITING, STATUS -> row2.add(waiting).growX().minWidth(0);
+            case BOT_ORDERS -> {
+                // The bot's actions; they go out at once. Move to and Add waypoint start a pick on the board.
+                for (GpuBotDock.Action action : botRow()) {
+                    UiButton button = button("hud", null, action.label(), null, "dock-bot-" + action.id());
+                    onChange(button, () -> botAction(action.id()));
+                    choices.add(button);
+                    row1.add(button).growX().uniformX().minWidth(0).height(PLAIN);
+                }
+            }
             case ENTRY, GENERIC -> {
                 // The placement row, deployment's and walk-on step 1's alike (battle HUD layout, zone 2): the height
                 // stepper (lower, the height, higher) among the heights the unit could deploy at there, then its
@@ -903,6 +941,26 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         row1Cell.setActor(row1.getCells().isEmpty() ? null : row1).padBottom(row1.getCells().isEmpty() ? 0 : GAP);
         row2Cell.setActor(row2.getCells().isEmpty() ? null : row2);
+        // A bot lance's travel tiles: a row of tiles per group, each setting sent at once.
+        travelRow.clearChildren();
+        travelTiles.clear();
+        for (List<String> ids : shape.travel()) {
+            Table tiles = new Table();
+            tiles.defaults().padLeft(GAP);
+            for (String id : ids) {
+                GpuSetupTile tile = new GpuSetupTile(ui, "dock-bot-travel-" + id, face -> chooseTravel(id, face));
+                travelTiles.put(id, tile);
+                // Each tile takes its value's width and a share of the rest, so "Wedge · Atlas" reads whole beside
+                // "Walk".
+                tiles.add(tile.button()).growX().minWidth(0).height(GpuSetupTile.HEIGHT);
+            }
+            if (tiles.getCells().notEmpty()) {
+                tiles.getCells().first().padLeft(0);
+            }
+            travelRow.add(tiles).growX().minWidth(0).padTop(travelRow.getCells().isEmpty() ? 0 : GAP).row();
+        }
+        travelCell.setActor(travelRow.getCells().isEmpty() ? null : travelRow)
+              .padTop(travelRow.getCells().isEmpty() ? 0 : GAP);
 
         foot.clearChildren();
         footRight.clearChildren();
@@ -1240,6 +1298,99 @@ final class GpuCommandDock implements GpuHud.Component {
         foot("", "");
     }
 
+    /**
+     * Orders for the selected allied bot lance or unit (BOT_ORDERS): the head names it, the option row holds the bot's
+     * actions, Move to and Add waypoint pick hexes on the board, and the foot warns when a follower would leave its
+     * formation.
+     */
+    private void showBotOrders() {
+        GpuBotDock.Target target = botTarget();
+        head(GpuBotDock.head(target, state), false);
+        List<GpuBotDock.RoleOption> roles = botRoles();
+        if (roles.isEmpty()) {
+            span(text("GpuBoard.hud.dock.bot.sent"), UiTheme.MUTED);
+        } else {
+            span(text("GpuBoard.hud.dock.bot.role"), UiTheme.MUTED);
+        }
+        for (int i = 0; i < forms.size() && i < roles.size(); i++) {
+            GpuBotDock.RoleOption role = roles.get(i);
+            forms.get(i).pressed(role.pressed());
+            forms.get(i).setDisabled(source == null || !role.enabled());
+            tip(forms.get(i), i < formTips.size() ? formTips.get(i) : null, role.locked());
+        }
+        List<GpuBotDock.Action> row = botRow();
+        for (int i = 0; i < choices.size() && i < row.size(); i++) {
+            choices.get(i).setText(UiTheme.upper(row.get(i).label()));
+            choices.get(i).setDisabled(!row.get(i).enabled());
+        }
+        String routeLocked = GpuBotDock.routeLocked(target);
+        main(text("GpuBoard.hud.dock.bot.moveTo"), source != null && routeLocked.isEmpty());
+        secondary(text("GpuBoard.hud.dock.bot.addWaypoint"), source != null && routeLocked.isEmpty());
+        tip(main, mainTip, routeLocked);
+        tip(secondary, secondaryTip, routeLocked);
+        for (GpuDeploySetup.Tile tile : botTravel()) {
+            GpuSetupTile shown = travelTiles.get(tile.id());
+            if (shown != null) {
+                shown.show(tile);
+                shown.button().setDisabled(source == null || tile.isLocked());
+            }
+        }
+        foot("", GpuBotDock.note(target));
+    }
+
+    /** The shown target's travel tiles, empty without one. */
+    private List<GpuDeploySetup.Tile> botTravel() {
+        GpuBotDock.Target target = botTarget();
+        return target == null ? List.of() : GpuBotDock.travel(target, state);
+    }
+
+    /** The shown target's travel tiles in their rows, empty without one. */
+    private List<List<GpuDeploySetup.Tile>> botTravelRows() {
+        GpuBotDock.Target target = botTarget();
+        return target == null ? List.of() : GpuBotDock.travelRows(target, state);
+    }
+
+    /** The shown target's role switch, empty without one. */
+    private List<GpuBotDock.RoleOption> botRoles() {
+        GpuBotDock.Target target = botTarget();
+        return target == null ? List.of() : GpuBotDock.roles(target);
+    }
+
+    /** Whether the shown target has Move to and Add waypoint: not an escort lance, which keeps its place. */
+    private boolean botRoutes() {
+        GpuBotDock.Target target = botTarget();
+        return target == null || !target.wholeLance() || GpuBotDock.routeLocked(target).isEmpty();
+    }
+
+    /** A travel tile's click: its choices above it. */
+    private void chooseTravel(String id, Actor face) {
+        GpuBotDock.Target target = botTarget();
+        if (target != null && source != null) {
+            GpuBotDock.chooseTravel(target, id, face, menu, source.botOrders(), state);
+        }
+    }
+
+    /** The selected allied bot lance or inspected allied bot unit, or null. */
+    private GpuBotDock.Target botTarget() {
+        return GpuBotDock.target(state);
+    }
+
+    /** The bot's option row for the shown target, empty without one. */
+    private List<GpuBotDock.Action> botRow() {
+        GpuBotDock.Target target = botTarget();
+        return target == null ? List.of() : GpuBotDock.row(target, source == null ? null : source.botOrders());
+    }
+
+    /** Runs the bot action with {@code id} as the target has it now, while it is enabled. */
+    private void botAction(String id) {
+        GpuBotDock.Target target = botTarget();
+        GpuBotDock.Action action = target == null || source == null ? null
+              : GpuBotDock.action(target, source.botOrders(), id);
+        if (action != null && action.enabled()) {
+            action.run().run();
+        }
+    }
+
     /** The name of the player with {@code playerId} as the turn order lists it, or "Opponent". */
     private static String playerName(GpuBattleStatus.Snapshot status, int playerId) {
         return status.turns().stream().filter(slot -> slot.playerId() == playerId).map(GpuBattleStatus.Slot::playerName)
@@ -1456,6 +1607,18 @@ final class GpuCommandDock implements GpuHud.Component {
         }
     }
 
+    /** The main button: BOT_ORDERS starts Move to's pick, which the DONE key does not. */
+    private void mainButton() {
+        if (variant == Variant.BOT_ORDERS) {
+            GpuBotDock.Target target = botTarget();
+            if (target != null && source != null && GpuBotDock.routeLocked(target).isEmpty()) {
+                GpuBotDock.moveTo(target, source.botOrders(), state);
+            }
+        } else {
+            main();
+        }
+    }
+
     /** The action row's secondary button: reroll, hold position, no attack, deployment's Clear or MegaMek's skip. */
     private void secondary() {
         switch (variant) {
@@ -1465,6 +1628,12 @@ final class GpuCommandDock implements GpuHud.Component {
             case PLAN -> run(holdId());
             case FLIGHT -> run(inputs.frame().panels().phase().skipId());
             case PHYSICAL -> run(noAction());
+            case BOT_ORDERS -> {
+                GpuBotDock.Target target = botTarget();
+                if (target != null && source != null && GpuBotDock.routeLocked(target).isEmpty()) {
+                    GpuBotDock.addWaypoints(target, source.botOrders(), state);
+                }
+            }
             default -> { }
         }
     }
@@ -1670,6 +1839,11 @@ final class GpuCommandDock implements GpuHud.Component {
             case ENTRY -> new More(text("GpuBoard.hud.common.more"),
                   name(state.presented(inputs.frame().panels().move().entityId())), turnItems(), List.of(),
                   setupOverflow());
+            case BOT_ORDERS -> {
+                GpuBotDock.Target target = botTarget();
+                yield new More(text("GpuBoard.hud.dock.bot.more", GpuBotDock.name(target, state)), null,
+                      GpuBotDock.more(target, source.botOrders()), List.of());
+            }
             default -> {
                 List<BoardScene.Command> row = rowCommands();
                 items.addAll(turnItems());
@@ -1696,6 +1870,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case GENERIC -> others(Set.of()).count() > rowCommands().size() || !setupOverflow().isEmpty()
                   || !turnItems().isEmpty();
             case ENTRY -> inputs.frame().panels().move().facingMatters() || !setupOverflow().isEmpty();
+            case BOT_ORDERS -> source != null && botTarget() != null && botTarget().caspar();
             default -> false;
         };
     }
@@ -1989,18 +2164,22 @@ final class GpuCommandDock implements GpuHud.Component {
                   : form.planned() ? null
                   : form.cost() > 0 ? text("GpuBoard.hud.dock.form.convertCost", form.label(), form.cost())
                   : text("GpuBoard.hud.dock.form.convert", form.label());
-            TextTooltip formTip = i < formTips.size() ? formTips.get(i) : null;
-            if (formTip == null) {
-                continue;
+            tip(button, i < formTips.size() ? formTips.get(i) : null, tip);
+        }
+    }
+
+    /** Shows {@code text} as the button's tooltip, or none when it is null or empty. */
+    private static void tip(UiButton button, TextTooltip tip, String text) {
+        if (tip == null) {
+            return;
+        }
+        if (text != null && !text.isEmpty()) {
+            tip.getActor().setText(text);
+            if (!button.getListeners().contains(tip, true)) {
+                button.addListener(tip);
             }
-            if (tip != null) {
-                formTip.getActor().setText(tip);
-                if (!button.getListeners().contains(formTip, true)) {
-                    button.addListener(formTip);
-                }
-            } else if (button.removeListener(formTip)) {
-                formTip.hide();
-            }
+        } else if (button.removeListener(tip)) {
+            tip.hide();
         }
     }
 
@@ -2028,19 +2207,10 @@ final class GpuCommandDock implements GpuHud.Component {
             boolean current = choice != null && i < choice.modes().size() && choice.modes().get(i) == choice.mode();
             button.pressed(current);
             button.setDisabled(choice == null);
-            TextTooltip formTip = i < formTips.size() ? formTips.get(i) : null;
-            if (formTip == null) {
-                continue;
-            }
-            if (!current && choice != null && i < choice.labels().size()) {
-                formTip.getActor().setText(text(entering ? "GpuBoard.hud.move.entry.form" : "GpuBoard.hud.deploy.form",
-                      choice.labels().get(i)));
-                if (!button.getListeners().contains(formTip, true)) {
-                    button.addListener(formTip);
-                }
-            } else if (button.removeListener(formTip)) {
-                formTip.hide();
-            }
+            tip(button, i < formTips.size() ? formTips.get(i) : null,
+                  !current && choice != null && i < choice.labels().size()
+                        ? text(entering ? "GpuBoard.hud.move.entry.form" : "GpuBoard.hud.deploy.form",
+                        choice.labels().get(i)) : null);
         }
     }
 
@@ -2049,6 +2219,13 @@ final class GpuCommandDock implements GpuHud.Component {
      * starting mode (deploying, or walking on before its first step), it starts in it instead.
      */
     private void convert(int index) {
+        if (variant == Variant.BOT_ORDERS) {
+            GpuBotDock.Target target = botTarget();
+            if (target != null && source != null) {
+                GpuBotDock.chooseRole(target, index, source.botOrders(), forms.get(index), menu);
+            }
+            return;
+        }
         GpuBoardSource.FormChoice starting = startForms();
         if (starting != null) {
             if (index < starting.modes().size() && starting.modes().get(index) != starting.mode()) {

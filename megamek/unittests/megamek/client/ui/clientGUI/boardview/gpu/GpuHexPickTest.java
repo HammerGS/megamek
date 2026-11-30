@@ -23,9 +23,11 @@ import java.awt.Component;
 import java.awt.GraphicsEnvironment;
 import java.awt.Window;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -35,6 +37,8 @@ import javax.swing.JPanel;
 
 import megamek.client.Client;
 import megamek.client.bot.AIType;
+import megamek.client.bot.princess.BehaviorChange;
+import megamek.client.bot.princess.BotOrder;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -45,6 +49,7 @@ import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.orders.UnitOrderRequest;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -118,7 +123,12 @@ class GpuHexPickTest {
                 // The HUD's Done key.
                 game.source().players().endPick(true);
                 assertNull(pick(game), "Done ends the pick");
-                assertEquals(legacy2D, List.copyOf(game.sent()), "the Legacy 2D picker's order and toasts");
+                // Over the HUD the pick's chip shows the picked hexes, so the Legacy 2D picker's toasts for them stay out.
+                List<String> expected = new ArrayList<>(legacy2D);
+                expected.removeAll(List.of(
+                      "toast: " + Messages.getString("BotCommandPanel.HexPicker.hexAdded", FIRST.getBoardNum(), 1),
+                      "toast: " + Messages.getString("BotCommandPanel.HexPicker.hexAdded", SECOND.getBoardNum(), 2)));
+                assertEquals(expected, List.copyOf(game.sent()), "the Legacy 2D picker's order and closing toast");
                 assertTrue(game.view().getWeaponRanges().isEmpty(), "the highlights go with the pick");
             } finally {
                 dismiss();
@@ -155,6 +165,55 @@ class GpuHexPickTest {
                 });
                 assertNull(onSwing(() -> game.view().getHexPick()), "the closing window ends the pick its HUD showed");
                 assertTrue(game.sent().stream().noneMatch(line -> line.startsWith("chat: ")));
+            } finally {
+                dismiss();
+            }
+        }
+    }
+
+    @Test
+    void theBotSheetsPickAddsTheClickedHexesAsStrategicHexesAndCancelAddsNone() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(); Session game = onSwing(() -> session(fixture))) {
+            present(game.gui(), game.view(), game.source());
+            try {
+                List<BehaviorChange> changes = new CopyOnWriteArrayList<>();
+                GpuBotOrders orders = new GpuBotOrders(game.source(), game.source().bots(),
+                      new GpuBotOrders.Sender() {
+                          @Override
+                          public void behavior(int botId, List<BehaviorChange> sent) {
+                              assertEquals(game.princess().getId(), botId);
+                              changes.addAll(sent);
+                          }
+
+                          @Override
+                          public void order(int botId, BotOrder order) {
+                              game.sent().add("order: " + order);
+                          }
+
+                          @Override
+                          public void units(List<UnitOrderRequest> orders) {
+                              orders.forEach(request -> game.sent().add("unit: " + request));
+                          }
+                      });
+                String description = Messages.getString("GpuBoard.hud.bots.hexes.order", "Princess");
+                orders.pickHexes(game.princess().getId(), description);
+                assertEquals(new GpuPlayers.Pick(Messages.getString("BotCommandPanel.HexPicker.instructions",
+                      description), ""), pick(game), "the HUD's chip shows the sheet's pick");
+                game.source().click(FIRST, false, 0);
+                game.source().click(SECOND, false, 0);
+                game.source().players().endPick(true);
+                assertNull(pick(game), "Done ends the pick");
+                assertEquals(Set.of(new BehaviorChange.StrategicHex(FIRST, true),
+                      new BehaviorChange.StrategicHex(SECOND, true)), Set.copyOf(changes), "one message, both hexes");
+                assertTrue(game.sent().stream().noneMatch(line -> line.startsWith("chat: ")), "never as chat");
+
+                changes.clear();
+                orders.pickHexes(game.princess().getId(), description);
+                game.source().click(FIRST, false, 0);
+                game.source().players().endPick(false);
+                assertNull(pick(game), "Cancel ends the pick");
+                assertTrue(changes.isEmpty(), "and adds no hex");
+                assertTrue(game.sent().stream().noneMatch(line -> line.startsWith("order: ")), game.sent().toString());
             } finally {
                 dismiss();
             }
@@ -277,7 +336,7 @@ class GpuHexPickTest {
 
     /**
      * The bot commands panel's Strategic Target of Princess while the battle window shows: the HUD no longer lists the
-     * panel's orders (the bot sheet types strategic hexes), but a pick the panel starts still runs on the board.
+     * panel's orders (the bot sheet picks strategic hexes itself), but a pick the panel starts still runs on the board.
      */
     private static void nativeStrategicTarget(Session game) throws Exception {
         onSwing(() -> {

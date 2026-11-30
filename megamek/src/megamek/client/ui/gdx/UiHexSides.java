@@ -17,9 +17,16 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
 import com.badlogic.gdx.utils.Align;
 
-/** A north-up hex with clickable sides, numbered clockwise from N. The owning view supplies the selected mask. */
+/**
+ * A north-up hex with clickable sides, numbered clockwise from N. The owning view supplies the selected mask. It may
+ * also take a choice in its centre ({@link #centre}), shown chosen while no side is.
+ */
 public final class UiHexSides extends WidgetGroup {
+    /** What {@link #partAt} returns for the centre choice. */
+    public static final int CENTRE = 6;
     private static final String[] DIRECTIONS = {"N", "NE", "SE", "S", "SW", "NW"};
+    /** The centre choice's reach, as a share of the hex's radius. */
+    private static final float CENTRE_SHARE = .55f;
     private final Texture white;
     private final Label[] labels = new Label[6];
     private final Vector2[] corners = new Vector2[6];
@@ -30,6 +37,9 @@ public final class UiHexSides extends WidgetGroup {
     private int hover = -1;
     private UiTheme.PickerStyle colors;
     private final UiKit ui;
+    private Label centreLabel;
+    private Runnable centre;
+    private float radius;
 
     public UiHexSides(UiKit ui, int selected, IntConsumer toggle) {
         this.selected = selected;
@@ -46,16 +56,18 @@ public final class UiHexSides extends WidgetGroup {
         }
         addListener(new InputListener() {
             private int pressed = -1;
-            @Override public boolean mouseMoved(InputEvent event, float x, float y) { hover = sideAt(x, y); return true; }
+            @Override public boolean mouseMoved(InputEvent event, float x, float y) { hover = partAt(x, y); return true; }
             @Override public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) { hover = -1; }
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
                 if (button != Input.Buttons.LEFT) { return false; }
-                pressed = sideAt(x, y);
+                pressed = partAt(x, y);
                 return pressed >= 0;
             }
             @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
-                int side = sideAt(x, y);
-                if (pressed >= 0 && side == pressed) { toggle.accept(side); }
+                int part = partAt(x, y);
+                if (pressed >= 0 && part == pressed) {
+                    if (part == CENTRE) { centre.run(); } else { toggle.accept(part); }
+                }
                 pressed = -1;
             }
         });
@@ -69,6 +81,21 @@ public final class UiHexSides extends WidgetGroup {
     public UiHexSides parted(int corners) { parted = corners; return this; }
     public int selected() { return selected; }
 
+    /** Adds a choice named {@code text} in the hex's centre, such as leaving the side to someone else. */
+    public UiHexSides centre(String text, Runnable choose) {
+        if (centreLabel == null) {
+            centreLabel = ui.label(text, "hud-small", 12, UiTheme.MUTED);
+            centreLabel.setAlignment(Align.center);
+            centreLabel.setTouchable(Touchable.disabled);
+            addActor(centreLabel);
+        } else {
+            centreLabel.setText(text);
+        }
+        centre = choose;
+        invalidate();
+        return this;
+    }
+
     /** Draws the hex in the skin's {@link UiTheme.PickerStyle} {@code name}: default (hud-v3) or token. */
     public UiHexSides style(String name) {
         colors = ui.skin.get(name, UiTheme.PickerStyle.class);
@@ -80,7 +107,11 @@ public final class UiHexSides extends WidgetGroup {
     @Override public float getMinWidth() { return 160; }
 
     @Override public void layout() {
-        float radius = Math.max(1, Math.min(getWidth() - 48, getHeight() - 40) / 2);
+        radius = Math.max(1, Math.min(getWidth() - 48, getHeight() - 40) / 2);
+        if (centreLabel != null) {
+            float reach = radius * CENTRE_SHARE;
+            centreLabel.setBounds(getWidth() / 2 - reach, getHeight() / 2 - 11, 2 * reach, 22);
+        }
         for (int side = 0; side < 6; side++) {
             double angle = Math.toRadians(120 - side * 60);
             corners[side].set((float) Math.cos(angle) * radius, (float) Math.sin(angle) * radius);
@@ -108,9 +139,16 @@ public final class UiHexSides extends WidgetGroup {
         return nearest;
     }
 
+    /** The side at a point, else {@link #CENTRE} within the centre choice's reach when there is one, else -1. */
+    public int partAt(float x, float y) {
+        int side = sideAt(x, y);
+        if (side >= 0 || centre == null) { return side; }
+        return Vector2.len(x - getWidth() / 2, y - getHeight() / 2) <= radius * CENTRE_SHARE ? CENTRE : -1;
+    }
+
     @Override public Actor hit(float x, float y, boolean touchable) {
         if (!isVisible() || touchable && getTouchable() == Touchable.disabled) { return null; }
-        return sideAt(x, y) < 0 ? null : this;
+        return partAt(x, y) < 0 ? null : this;
     }
 
     @Override public void draw(Batch batch, float parentAlpha) {
@@ -141,8 +179,30 @@ public final class UiHexSides extends WidgetGroup {
                   a.dst(b), line, 1, 1, (float) Math.toDegrees(Math.atan2(b.y - a.y, b.x - a.x)), 0, 0, 1, 1, false, false);
             labels[side].setColor(hover == side ? colors.hover : chosen ? colors.labelOn : colors.label);
         }
+        if (centreLabel != null) {
+            drawCentre(batch, cx, cy, alpha);
+        }
         batch.setPackedColor(previous);
         super.draw(batch, parentAlpha);
+    }
+
+    /** The centre choice: a small hex, filled while it is chosen (no side is) or under the pointer. */
+    private void drawCentre(Batch batch, float cx, float cy, float alpha) {
+        boolean chosen = selected == 0;
+        boolean over = hover == CENTRE;
+        if (chosen || over) {
+            Color color = over ? colors.hover : colors.accent;
+            float packed = Color.toFloatBits(color.r, color.g, color.b, alpha * (over ? .28f : .16f));
+            for (int side = 0; side < 6; side++) {
+                Vector2 a = corners[side], b = corners[(side + 1) % 6];
+                point(0, cx, cy, packed);
+                point(1, cx + a.x * CENTRE_SHARE, cy + a.y * CENTRE_SHARE, packed);
+                point(2, cx + b.x * CENTRE_SHARE, cy + b.y * CENTRE_SHARE, packed);
+                point(3, cx, cy, packed);
+                batch.draw(white, band, 0, band.length);
+            }
+        }
+        centreLabel.setColor(over ? colors.hover : chosen ? colors.labelOn : colors.label);
     }
 
     private void point(int index, float x, float y, float color) {

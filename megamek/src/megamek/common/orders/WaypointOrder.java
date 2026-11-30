@@ -309,6 +309,18 @@ public final class WaypointOrder implements Serializable {
     }
 
     /**
+     * @param newHoldMode how the unit leaves the waypoint
+     * @param turns       the turns to hold, or at most to wait for the formation; 0 passes through
+     *
+     * @return this waypoint's settings with that hold, everything else kept
+     */
+    public WaypointOrder withHold(HoldMode newHoldMode, int turns) {
+        HoldMode mode = (turns > 0) ? newHoldMode : HoldMode.PASS;
+        return new WaypointOrder(facing, mode, turns, formation, exitBoard, arrivalFormation, navNumber, phaseLine,
+              getRoutePlan(), getRouteStyle());
+    }
+
+    /**
      * @return the formation the units re-form into at this waypoint before moving on, or {@code null} when they take
      *       the leg's formation on the way to it
      */

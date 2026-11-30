@@ -171,6 +171,8 @@ final class GpuHud implements GpuBoardHud {
     private final GpuDeployHeight deployHeight;
     private final GpuHudKit kit;
     private final GpuContextMenu contextMenu;
+    /** The popover of an allied bot's waypoint, which a click on its flag opens. */
+    private final GpuWaypointPopover waypoint;
     private final GpuLosPanel losPanel;
     /** The board labels draw the leaders to the target cards as the cards placed themselves this frame. */
     private final GpuBoardLabels boardLabels;
@@ -190,7 +192,7 @@ final class GpuHud implements GpuBoardHud {
     private final GpuPhaseHeader phaseHeader;
     private final GpuArrivalCues arrivalCues;
     private final GpuIncomingCues incomingCues;
-    private final GpuDamageNumbers damageNumbers;
+    private final GpuBoardTags boardTags;
     /** The layer of Help, Menu, Players and the tuning panel: a focus in it is that dialog's Esc step. */
     private final Group dialogs;
     private final UiModal centeredDialogs;
@@ -277,6 +279,7 @@ final class GpuHud implements GpuBoardHud {
                 return super.touchDown(screenX, screenY, pointer, button);
             }
         };
+        kit.ui.cutTips(stage);
         // The prototype's stacking, bottom to top, with the native modal above everything.
         Group labels = layer();
         Group panels = layer();
@@ -290,7 +293,8 @@ final class GpuHud implements GpuBoardHud {
         Group toastLayer = layer();
         Group modalLayer = layer();
         // First: the components with unit menus and select lists open this one.
-        contextMenu = new GpuContextMenu(kit, source, state, this::select);
+        contextMenu = new GpuContextMenu(kit, source, state, this::select, this::waypointFlag);
+        waypoint = new GpuWaypointPopover(kit, source);
         GpuNameplates nameplates = new GpuNameplates(kit, source, state);
         deployHeight = new GpuDeployHeight(source);
         GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight);
@@ -335,7 +339,7 @@ final class GpuHud implements GpuBoardHud {
         GpuHexTip hexTip = new GpuHexTip(kit, state, contextMenu);
         arrivalCues = new GpuArrivalCues(kit, source, state);
         incomingCues = new GpuIncomingCues(kit, source, state);
-        damageNumbers = new GpuDamageNumbers(kit);
+        boardTags = new GpuBoardTags(kit);
         GpuAimDialog aim = new GpuAimDialog(kit, source, state, paperdolls);
         List<Component> parts = new ArrayList<>(List.of(nameplates, deployConfirm, moveConfirm, boardLabels,
               targetCards, losPanel,
@@ -343,15 +347,15 @@ final class GpuHud implements GpuBoardHud {
               initiativeCard, conditionsCard, forces, unitCard, otherUnitCard, recordSheet, utilities,
               hint,
               minimap, overlays,
-              contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, hexTip, aim,
-              toasts, modal, arrivalCues, incomingCues, damageNumbers));
+              contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, waypoint, hexTip, aim,
+              toasts, modal, arrivalCues, incomingCues, boardTags));
 
         // The Tactical View's north mark first: the prototype draws it on the board, under the labels (G4). Then the
         // prototype's #fx strokes (guides, traces, leaders) under every board label, the nameplates included (G8b).
         northSlot = slot(labels, utilities.north());
         // The hex's hover card, the unit panel's hover card and slot popover share the popover layer with the context
         // menu, which opens over them.
-        List<Container<Actor>> spanning = new ArrayList<>(List.of(slot(labels, damageNumbers.actor()),
+        List<Container<Actor>> spanning = new ArrayList<>(List.of(slot(labels, boardTags.actor()),
               slot(labels, boardLabels.fx()),
               // The edges' incoming marks lie on the board, under every unit's label and the move and deploy controls.
               slot(labels, incomingCues.boardActor()),
@@ -361,6 +365,7 @@ final class GpuHud implements GpuBoardHud {
               slot(popover, unitCard.overlay()),
               slot(popover, otherUnitCard.overlay()),
               slot(popover, recordSheet.overlay()),
+              slot(popover, waypoint.actor()),
               slot(popover, contextMenu.actor()), slot(popover, dock.confirmation().actor())));
         // Text over the board: it counts as a panel for the labels' placement, but presses pass through it.
         phaseSlot = slot(panels, phaseHeader.actor()).top().fillX();
@@ -381,7 +386,7 @@ final class GpuHud implements GpuBoardHud {
         // Side panels cover the hint line; it stays centred on the dock at its full width.
         hintSlot = slot(labels, hint.actor());
         panelSlots.add(hintSlot);
-        // Where the window has no room for the hint line, a pick's chip stands on the dock with Done and Cancel.
+        // A hex pick's chip stands on the dock with Done and Cancel, in the hint line's place.
         pickSlot = panel(panels, hint.chip());
         dockSlot = panel(panels, dock.actor()).bottom().fillX();
         // The chat hangs under the utility bar's Chat button, over the right column.
@@ -629,9 +634,9 @@ final class GpuHud implements GpuBoardHud {
         incomingCues.cues(cues);
     }
 
-    /** The Damage overlay's numbers on the hexes the camera shows, before this frame's update. */
-    void damageNumbers(List<GpuDamageNumbers.HexDamage> numbers) {
-        damageNumbers.numbers(numbers);
+    /** The board's tags on the hexes the camera shows, before this frame's update. */
+    void boardTags(List<GpuBoardTags.Tag> tags) {
+        boardTags.tags(tags);
     }
 
     private void restoreDeployOverlay(GpuBoardSource.Frame frame) {
@@ -951,7 +956,8 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * The Esc chain (C.4), one step per press: what is open closes, then a pending action is dropped (a pick, the
+     * The Esc chain (C.4), one step per press: a running hex pick ends without its order (it can run beside an open
+     * sheet), what is open closes, then a pending action is dropped (the
      * armed weapon, the route, the chosen physical attack; MegaMek's own movement, aerospace and the other gears the
      * planner leaves to it, gets CANCEL while its display has a path, gear or hex pick to drop), then the inspected
      * unit goes, a running playback skips to its results as the dock's Skip does, and the selection clears as the
@@ -972,11 +978,15 @@ final class GpuHud implements GpuBoardHud {
         // Help, Menu or Players dialog and the tuning panel's choice list: the dialog's step closes it with them.
         boolean inDialog = focus != null && state.dialog != GpuHudState.Dialog.NONE && focus.isDescendantOf(dialogs);
         if (focus != null && !inDialog && !focus.isDescendantOf(contextMenu.actor())
+              && !focus.isDescendantOf(waypoint.actor())
               && !focus.isDescendantOf(dock.drawer().actor())
               && !focus.isDescendantOf(recordSheet.overlay())) {
             stage.setKeyboardFocus(null);
-        } else if (contextMenu.back() || dock.drawer().close()) {
+        } else if (contextMenu.back() || waypoint.back() || dock.drawer().close()) {
             return true;
+        } else if (picking(inputs)) {
+            // A pick runs beside an open sheet (the bot sheet's strategic hexes): Esc cancels it before the sheet.
+            source.players().endPick(false);
         } else if (state.dialog != GpuHudState.Dialog.NONE) {
             state.dialog = GpuHudState.Dialog.NONE;
             if (inDialog) {
@@ -986,8 +996,6 @@ final class GpuHud implements GpuBoardHud {
             state.overview = false;
         } else if (state.chatOpen) {
             state.chatOpen = false;
-        } else if (picking(inputs)) {
-            source.players().endPick(false);
         } else if (losPanel.cancel() || recordSheet.cancel()) {
             // The sheet's step: its popover, the expanded weapon row, then the sheet (U3).
             return true;
@@ -1007,6 +1015,8 @@ final class GpuHud implements GpuBoardHud {
             return false;
         } else if (state.inspected != Entity.NONE) {
             state.inspected = Entity.NONE;
+        } else if (state.selectedLance() != null) {
+            state.clearLance();
         } else if (!phase.isEndReport() && state.history.running()) {
             state.history.skip();
         } else if (state.ownCardUnit() != Entity.NONE) {
@@ -1176,6 +1186,7 @@ final class GpuHud implements GpuBoardHud {
         if (inputs != null && inputs.dialog() == null) {
             stage.setKeyboardFocus(null);
             contextMenu.cancel();
+            waypoint.cancel();
         }
     }
 
@@ -1185,7 +1196,8 @@ final class GpuHud implements GpuBoardHud {
      * ({@code pointedZ}; NaN on a unit, or in the Tactical View). A right click opens the context menu and never
      * changes orders; Alt opens the native LOS ruler at the pointed height, and a plain left
      * click ends a measurement waiting for its second point with that measurement's modifier;
-     * while a bot order picks hexes, a left click picks one. Any other left
+     * while a bot order picks hexes, a left click picks one. A left click that takes no unit, on an allied bot's
+     * waypoint flag the Bot orders overlay shows, opens its popover. Any other left
      * click takes the unit {@link #clickedUnit} gives.
      */
     void boardClick(Coords coords, int unitId, int button, int modifiers, int x, int y, float pointedZ) {
@@ -1211,8 +1223,40 @@ final class GpuHud implements GpuBoardHud {
         } else if (button == Input.Buttons.LEFT && picking(inputs)) {
             source.click(coords, false, clickModifiers);
         } else if (button == Input.Buttons.LEFT) {
-            leftClick(coords, GpuHudState.unit(inputs.frame().status(), clickedUnit(coords, unitId)), modifiers,
-                  pointedZ, doubleClick);
+            int clicked = clickedUnit(coords, unitId);
+            GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;
+            if (flag != null) {
+                Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+                GpuBots.BotRow bot = inputs.frame().panels().bots().bots().stream()
+                      .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
+                waypoint.open(flag, bot.phaseLines(), point.x, point.y);
+            } else {
+                leftClick(coords, GpuHudState.unit(inputs.frame().status(), clicked), modifiers, pointedZ,
+                      doubleClick);
+            }
+        }
+    }
+
+    /**
+     * The allied bot's waypoint whose flag a left click on {@code coords} edits, or a left drag from it moves: while the
+     * Bot orders overlay shows the flags, outside the local movement plan, whose clicks plot the move. Null for none.
+     */
+    GpuBots.Waypoint waypointFlag(Coords coords) {
+        if (inputs == null || inputs.dialog() != null || coords == null || inputs.frame().scene() == null) {
+            return null;
+        }
+        GpuBots.Snapshot bots = inputs.frame().panels().bots();
+        if (bots == null || !inputs.preferences().overlays().botOrders() || planning(inputs) || picking(inputs)) {
+            return null;
+        }
+        return bots.waypointAt(coords, inputs.frame().scene().boardId());
+    }
+
+    /** The end of a drag from {@code flag}'s waypoint: the units go by {@code to} instead. */
+    void moveWaypoint(GpuBots.Waypoint flag, Coords to) {
+        if (to != null && !to.equals(flag.hex())) {
+            waypoint.cancel();
+            source.botOrders().moveWaypoint(flag.botId(), flag.units(), flag.guideId(), flag.index(), flag.hex(), to);
         }
     }
 
@@ -1363,6 +1407,7 @@ final class GpuHud implements GpuBoardHud {
         if (unit == null) {
             return;
         }
+        state.clearLance();
         if (inputs.view().playbackBusy()) {
             state.inspected = unitId;
             return;
@@ -1454,8 +1499,10 @@ final class GpuHud implements GpuBoardHud {
         // In deployment the dock carries Deploy, Clear and the placed unit's height, with the same pair over the
         // placed unit as a shortcut.
         dockSlot.setVisible(!initiative);
-        hintSlot.setVisible(!covered && !m.narrow());
-        pickSlot.setVisible(!covered && m.narrow() && picking(inputs));
+        // A hex pick shows in its chip, with Done and Cancel, in the hint line's place.
+        boolean picking = picking(inputs);
+        hintSlot.setVisible(!covered && !m.narrow() && !picking);
+        pickSlot.setVisible(!covered && picking);
         initiativeSlot.setVisible(!covered);
         forcesSlot.setVisible(!covered && !staging);
         boolean sheet = GpuRecordSheet.open(state) && !covered;

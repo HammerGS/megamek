@@ -47,6 +47,15 @@ public class UiSegmented extends UiOptionBar {
         }
     }
 
+    /** Shares the width it is given among its options, equally, so it fills a row instead of centring in it. */
+    public UiSegmented stretch() {
+        for (var cell : getCells()) {
+            cell.expandX();
+        }
+        invalidate();
+        return this;
+    }
+
     @Override
     protected void drawBackground(Batch batch, float parentAlpha, float x, float y) {
         Color tint = getColor();

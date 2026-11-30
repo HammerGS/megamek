@@ -1709,7 +1709,7 @@ class GpuCommandDockSmokeTest {
     private static Dock dock(GpuHudTestStage hud, GpuBoardSource source) {
         GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
         BoardCamera camera = new BoardCamera();
-        GpuContextMenu menu = new GpuContextMenu(hud.kit, source, state, id -> { });
+        GpuContextMenu menu = new GpuContextMenu(hud.kit, source, state, id -> { }, hex -> null);
         return new Dock(new GpuCommandDock(hud.kit, source, state, camera, menu, new GpuDeployHeight(source)), state,
               camera, menu);
     }

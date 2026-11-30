@@ -120,6 +120,8 @@ public class MapMenu extends JPopupMenu {
 
     /** Identifies common unit actions without requiring renderers to parse translated labels. */
     public static final String UNIT_ACTION_PROPERTY = "megamek.mapMenu.unitAction";
+    /** Marks a menu the native board's menus leave out, because they offer it natively. */
+    public static final String SWING_ONLY_PROPERTY = "megamek.mapMenu.swingOnly";
 
     public enum UnitActionType {
         SELECT, VIEW, READOUT, TARGET, INSPECT_SENSOR, CENTER_UNIT, CENTER_HEX, LINE_OF_SIGHT,
@@ -603,7 +605,7 @@ public class MapMenu extends JPopupMenu {
 
     /**
      * Adds a menu for each bot route on the player's side with a waypoint on this hex, to change the waypoint's facing
-     * and hold, remove it, or open the route in the Move Order editor.
+     * and hold, remove it, or open the route in the Move Order editor. The native board edits waypoints itself.
      */
     private void addWaypointMenus() {
         boolean isFirst = true;
@@ -613,6 +615,7 @@ public class MapMenu extends JPopupMenu {
             if (isFirst && (getComponentCount() > 0)) {
                 addSeparator();
             }
+            waypointMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
             add(waypointMenu);
             isFirst = false;
         }
@@ -658,10 +661,15 @@ public class MapMenu extends JPopupMenu {
         JMenu prioritizeTargetUnitMenu = new JMenu(Messages.getString("Bot.commands.priority"));
         JMenu ignoreTargetMenu = new JMenu(Messages.getString("Bot.commands.ignore"));
         JMenu behaviorMenu = createBehaviorMenu(bot);
+        // The native board's bot sheet and dock give these orders; it takes only the artillery from here.
+        prioritizeTargetUnitMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
+        ignoreTargetMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
+        behaviorMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
 
         // the same orders as the Bot Commands panel's Orders button, with this hex as the route; CASPAR bots only
         if (OrderEligibility.takesUnitOrders(client.getGame(), bot)) {
             JMenu ordersMenu = new JMenu(Messages.getString("BotCommandPanel.Orders.title"));
+            ordersMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
             new BotOrdersMenuBuilder(client, (orderDescription, singleHex, onPicked) -> onPicked.accept(
                   coords.getBoardNum()), (botPlayer, orderText) -> gui.addToast(ToastLevel.SUCCESS,
                   Messages.getString("BotCommandPanel.toast.orderSent", botPlayer.getName(), orderText)))
@@ -673,6 +681,7 @@ public class MapMenu extends JPopupMenu {
         }
 
         JMenu targetHexMenu = createTargetHexMenuItem(bot);
+        targetHexMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
         menu.add(targetHexMenu);
         if (botHasArtillery(bot)) {
             menu.add(createArtilleryMenu(bot));
@@ -2202,7 +2211,8 @@ public class MapMenu extends JPopupMenu {
         int weaponNum = gui.getUnitDisplayState().getSelectedWeaponNum();
         Mounted<?> mounted = myEntity.getEquipment(weaponNum);
 
-        if ((mounted != null) && mounted.hasModes()) {
+        // A single mode leaves nothing to switch to: the menu would only list the mode the weapon is already in.
+        if ((mounted != null) && mounted.hasModes() && (mounted.getModesCount() > 1)) {
             for (int pos = 0; pos < mounted.getModesCount(); pos++) {
                 menu.add(createModeJMenuItem(mounted, pos));
             }
@@ -2222,9 +2232,9 @@ public class MapMenu extends JPopupMenu {
         // The starred entry is the mode the equipment is already in, so it is described as a state; the rest
         // are changes the player can pick, and read as instructions.
         if (mode.equals(mounted.curMode())) {
-            item.setText("* " + mode.getStateName(mounted.getType()));
+            item.setText("* " + named(mode.getStateName(mounted.getType()), mode));
         } else {
-            item.setText(mode.getActionName(mounted.getType()));
+            item.setText(named(mode.getActionName(mounted.getType()), mode));
         }
         item.setActionCommand(Integer.toString(position));
         item.addActionListener(evt -> {
@@ -2239,6 +2249,11 @@ public class MapMenu extends JPopupMenu {
             }
         });
         return item;
+    }
+
+    /** A mode's label, or "Normal" for the unnamed standard mode, whose label is blank. */
+    private static String named(String label, EquipmentMode mode) {
+        return label.isBlank() ? mode.getDisplayableName(true) : label;
     }
 
     private JMenuItem createPunchJMenuItem() {

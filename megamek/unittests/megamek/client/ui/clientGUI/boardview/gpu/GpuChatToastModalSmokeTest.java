@@ -47,6 +47,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.Messages;
@@ -863,47 +864,14 @@ class GpuChatToastModalSmokeTest {
         }
     }
 
-    /** N7c: while a bot order picks hexes, the hint line shows the pick's instructions, picked hexes and keys. */
-    @Test
-    void aBotOrdersHexPickShowsItsInstructionsAndKeysOnTheHintLine() throws Exception {
-        GpuBoardSource.UiPreferences preferences = GpuTestSupport.onSwing(GpuBoardSource.UiPreferences::capture);
-        GpuHudTestStage.run(harness -> {
-            try (Hud hud = new Hud(harness)) {
-                String instructions = Messages.getString("BotCommandPanel.HexPicker.instructions",
-                      Messages.getString("BotCommandPanel.StrategicTarget.title"));
-                String status = Messages.getString("BotCommandPanel.HexPicker.status", 2, "0707, 0807");
-                GpuHudData picking = new GpuHudData(GpuBoardActions.PhaseInfo.EMPTY, GpuMovePlan.Snapshot.EMPTY,
-                      GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY,
-                      GpuFirePreview.Snapshot.NONE, GpuChat.Snapshot.EMPTY, GpuToasts.Snapshot.EMPTY,
-                      RulerModel.Snapshot.NONE, new GpuPlayers.Snapshot(List.of(), null,
-                      new GpuPlayers.Pick(instructions, status)));
-                GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT,
-                      false, Entity.NONE, 0), picking);
-                for (int draw = 0; draw < 2; draw++) {
-                    hud.hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
-                    ScreenUtils.clear(.1f, .13f, .13f, 1, true);
-                    hud.hud.draw();
-                }
-                Actor hint = hud.find("hint-line");
-                assertTrue(shown(hint));
-                assertEquals(List.of(Messages.getString("GpuBoard.hud.mouse.leftClick"), instructions + " · " + status,
-                      GpuHintLine.key(preferences, KeyCommandBind.DONE),
-                      Messages.getString("BotCommandPanel.HexPicker.done"),
-                      GpuHintLine.key(preferences, KeyCommandBind.CANCEL),
-                      Messages.getString("BotCommandPanel.HexPicker.cancel")), texts(hint));
-                UiTestStage.capture("hex-pick-hint", harness.width(), harness.height()).dispose();
-            }
-        });
-    }
-
     /**
-     * Where the window has no room for the hint line (W <= 1350), a bot order's hex pick shows in its chip, which
-     * stands on the dock: the pick's instructions and picked hexes with Done and Cancel, whose clicks end the pick with
-     * and without the order; at 1280 x 720 and at the 900 x 600 window minimum (N7c's hand-off). Writes
+     * A bot order's hex pick shows in its chip, which stands on the dock in the hint line's place: the pick's
+     * instructions and picked hexes with Done and Cancel, whose tooltips name their keys and whose clicks end the pick
+     * with and without the order; at 1920 x 1080, 1280 x 720 and the 900 x 600 window minimum. Writes
      * hex-pick-chip-{size}.png.
      */
     @Test
-    void aBotOrdersHexPickShowsInItsChipOnTheDockWhereTheHintLineIsHidden() throws Exception {
+    void aBotOrdersHexPickShowsInItsChipOnTheDock() throws Exception {
         GpuBoardSource.UiPreferences preferences = GpuTestSupport.onSwing(GpuBoardSource.UiPreferences::capture);
         String instructions = Messages.getString("BotCommandPanel.HexPicker.instructions",
               Messages.getString("BotCommandPanel.StrategicTarget.title"));
@@ -916,7 +884,7 @@ class GpuChatToastModalSmokeTest {
         GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false,
               Entity.NONE, 0), picking);
         GpuHudTestStage.run(harness -> {
-            for (int[] size : new int[][] { { 1280, 720 }, { 900, 600 } }) {
+            for (int[] size : new int[][] { { 1920, 1080 }, { 1280, 720 }, { 900, 600 } }) {
                 harness.size(size[0], size[1]);
                 try (Hud hud = new Hud(harness)) {
                     GpuPlayers players = mock(GpuPlayers.class);
@@ -937,6 +905,9 @@ class GpuChatToastModalSmokeTest {
                     assertTrue(area.y >= dock.y + dock.height, "the chip " + area + " stands on the dock " + dock);
                     assertTrue(area.x >= 0 && area.x + area.width <= size[0] && area.y + area.height <= size[1],
                           "the chip " + area + " lies in the window");
+                    assertEquals(GpuHintLine.key(preferences, KeyCommandBind.DONE), tipText(hud.find("pick-done")));
+                    assertEquals(GpuHintLine.key(preferences, KeyCommandBind.CANCEL),
+                          tipText(hud.find("pick-cancel")));
                     UiTestStage.assertTexts(hud.hud.stage.getRoot());
                     UiTestStage.capture("hex-pick-chip-" + size[0] + "x" + size[1], harness.width(),
                           harness.height()).dispose();
@@ -1106,6 +1077,16 @@ class GpuChatToastModalSmokeTest {
     private static List<String> texts(Actor actor) {
         return all(actor, Label.class).stream().map(label -> label.getText().toString())
               .filter(text -> !text.isEmpty()).toList();
+    }
+
+    /** The text of the actor's tooltip, or "" without one. */
+    private static String tipText(Actor actor) {
+        for (var listener : actor.getListeners()) {
+            if (listener instanceof TextTooltip tip) {
+                return tip.getActor().getText().toString();
+            }
+        }
+        return "";
     }
 
     /** Request {@code id} was answered exactly once, with {@code expected}. */

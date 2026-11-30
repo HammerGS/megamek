@@ -27,6 +27,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.common.Configuration;
 import megamek.common.Hex;
@@ -315,6 +316,65 @@ class GpuBoardOverlaySmokeTest {
         });
     }
 
+    @Test
+    void botRoutesFollowTheGroundAndRebuildOnlyWhenTheyChange() throws Exception {
+        BoardScene scene = GpuBoardSpaceHarness.scene();
+        Coords from = unit(scene, ATLAS).location().coords();
+        Coords to = from.translated(2, 4);
+        var route = new BotRouteSpriteHandler.RouteLine(scene.boardId(), 0, List.of(ATLAS), List.of(from, to), true,
+              List.of(to));
+        GpuHudData empty = panels(GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY);
+        GpuHudData routed = new GpuHudData(empty.phase(), empty.move(), empty.fire(), empty.physical(),
+              empty.record(), empty.preview(), empty.chat(), empty.toasts(), empty.los(), empty.players(),
+              empty.ownRecord(), empty.bots(), List.of(route));
+        GpuHudTestStage.run(hud -> {
+            GpuBoardOverlay overlay = new GpuBoardOverlay();
+            try {
+                var field = GpuBoardOverlay.class.getDeclaredField("botRoutes");
+                field.setAccessible(true);
+                GpuHudState state = state(GpuHudFixtures.status());
+                overlay.update(frame(scene, GpuHudFixtures.status(), routed), view(false, null, Entity.NONE),
+                      preferences(), state);
+                ModelInstance shown = (ModelInstance) field.get(overlay);
+                assertNotNull(shown, "the route draws");
+                float lowest = Float.POSITIVE_INFINITY;
+                for (var mesh : shown.model.meshes) {
+                    int stride = mesh.getVertexSize() / Float.BYTES;
+                    int position = mesh.getVertexAttribute(VertexAttributes.Usage.Position).offset / Float.BYTES;
+                    float[] vertices = new float[mesh.getNumVertices() * stride];
+                    mesh.getVertices(vertices);
+                    for (int i = position; i < vertices.length; i += stride) {
+                        lowest = Math.min(lowest, vertices[i + 2] - UnitLandingSupports.surface(scene, vertices[i],
+                              vertices[i + 1], null));
+                    }
+                }
+                assertTrue(lowest > -.05f * RADIUS, "the route lies over the ground: " + lowest);
+                overlay.update(frame(scene, GpuHudFixtures.status(), routed), view(false, null, Entity.NONE),
+                      preferences(), state);
+                assertTrue(shown == field.get(overlay), "an unchanged route keeps its mesh");
+                assertEquals(0, overlay.routePulse().length(), "no selection, no pulse");
+                var select = GpuBoardOverlay.class.getDeclaredMethod("updateBotRoutes", List.class,
+                      GpuBotOrderMarks.Roles.class, Set.class);
+                select.setAccessible(true);
+                select.invoke(overlay, List.of(route), GpuBotOrderMarks.Roles.EMPTY, Set.of(ATLAS));
+                assertTrue(overlay.routePulse().length() > from.distance(to), "the selected route pulses to its waypoint");
+                overlay.routePulse().advance(.1f);
+                assertTrue(overlay.routePulse().head() > 0, "the pulse runs along it");
+                select.invoke(overlay, List.of(route), GpuBotOrderMarks.Roles.EMPTY, Set.of());
+                assertEquals(0, overlay.routePulse().length(), "it stops with the selection");
+                overlay.update(frame(scene, GpuHudFixtures.status(), routed), view(true, null, Entity.NONE),
+                      preferences(), state);
+                ModelInstance tactical = (ModelInstance) field.get(overlay);
+                assertNotNull(tactical);
+                assertTrue(tactical != shown, "the Tactical View draws its own line");
+                overlay.update(frame(scene, GpuHudFixtures.status(), empty), view(true, null, Entity.NONE),
+                      preferences(), state);
+                assertEquals(null, field.get(overlay), "no routes, no mesh");
+            } finally {
+                overlay.dispose();
+            }
+        });
+    }
     @Test
     void movementPreviewRemainsVisibleBehindSceneDepth() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();

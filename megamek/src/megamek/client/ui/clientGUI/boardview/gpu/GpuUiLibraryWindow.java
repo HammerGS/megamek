@@ -260,6 +260,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
         stage = new Stage(new ScreenViewport());
+        kit.cutTips(stage);
         Gdx.input.setInputProcessor(stage);
         sprite = loadSprite();
 

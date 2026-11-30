@@ -22,9 +22,8 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 
 /**
- * Hint line above the dock: the mouse gestures of the phase and the view, with the current keys (C.1 G4, L11). In
- * windows too narrow for the line (W <= 1350) a bot order's hex pick shows in its chip instead, with its Done and
- * Cancel buttons.
+ * Hint line above the dock: the mouse gestures of the phase and the view, with the current keys (C.1 G4, L11). A bot
+ * order's hex pick shows in its chip instead, with its Done and Cancel buttons, whose tooltips name their keys.
  */
 final class GpuHintLine implements GpuHud.Component {
     /** The line's text (#hint); the gesture names are white (#hint b). */
@@ -65,6 +64,9 @@ final class GpuHintLine implements GpuHud.Component {
     private final Label instructions;
     private final Label status;
     private final Cell<Label> statusCell;
+    private final UiButton done;
+    private final Label doneKey;
+    private final Label cancelKey;
     private final BoardCamera camera;
     private final GpuHudState state;
     private final Drawable plate;
@@ -92,10 +94,12 @@ final class GpuHintLine implements GpuHud.Component {
         Table texts = new Table();
         texts.add(instructions).growX().minWidth(0).left().row();
         statusCell = texts.add(status).growX().minWidth(0).left();
-        UiButton done = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.done"), null);
+        done = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.done"), null);
         done.setName("pick-done");
+        doneKey = ui.tip(done).getActor();
         UiButton cancel = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.cancel"), null);
         cancel.setName("pick-cancel");
+        cancelKey = ui.tip(cancel).getActor();
         onChange(done, () -> source.players().endPick(true));
         onChange(cancel, () -> source.players().endPick(false));
         chip.add(texts).growX().minWidth(0);
@@ -103,7 +107,7 @@ final class GpuHintLine implements GpuHud.Component {
         chip.add(cancel).padLeft(6);
     }
 
-    /** The pick's chip, which GpuHud shows on the dock while a pick runs in a window without the hint line. */
+    /** The pick's chip, which GpuHud shows on the dock, in the hint line's place, while a pick runs. */
     Actor chip() {
         return chip;
     }
@@ -150,16 +154,20 @@ final class GpuHintLine implements GpuHud.Component {
                 root.add(ui.label(items.get(index + 1), "hud-small", SIZE, TEXT)).padLeft(NAME_GAP);
             }
         }
-        GpuPlayers.Pick pick = inputs.frame().panels().players().pick();
-        // The gestures fade once read and return when they change; a pick's steps, Free Flight's keys and a deployment
-        // overlay's legend stay.
-        boolean lasting = pick != null || camera.firstPerson() || overlaid || notDeploying;
+        // The gestures fade once read and return when they change; Free Flight's keys and a deployment overlay's legend
+        // stay.
+        boolean lasting = camera.firstPerson() || overlaid || notDeploying;
         float faded = Math.min(1, Math.max(0, (now - changedAt - HOLD_MILLIS) / (float) FADE_MILLIS));
         root.getColor().a = lasting ? 1 : 1 - faded;
+        GpuPlayers.Pick pick = inputs.frame().panels().players().pick();
         if (pick != null) {
             instructions.setText(pick.instructions());
             status.setText(pick.status());
             statusCell.setActor(pick.status().isEmpty() ? null : status);
+            // Done sends the picked hexes; with none it would only cancel.
+            done.setDisabled(pick.status().isEmpty());
+            doneKey.setText(key(inputs.preferences(), KeyCommandBind.DONE));
+            cancelKey.setText(key(inputs.preferences(), KeyCommandBind.CANCEL));
         }
     }
 
@@ -185,10 +193,7 @@ final class GpuHintLine implements GpuHud.Component {
               : text("GpuBoard.hud.deploy.damageLegend", Math.round(peak), peakRange, reach);
     }
 
-    /**
-     * The line's gestures and what each does now, alternating (the prototype's hintText, plan A.12 L11). While a bot
-     * order picks hexes, the pick's: its instructions and picked hexes, Done and Cancel.
-     */
+    /** The line's gestures and what each does now, alternating (the prototype's hintText, plan A.12 L11). */
     static List<String> items(GpuHud.Inputs inputs) {
         return items(inputs, null);
     }
@@ -197,13 +202,6 @@ final class GpuHintLine implements GpuHud.Component {
     static List<String> items(GpuHud.Inputs inputs, GpuHudState.DeployOverlay overlay) {
         boolean planning = GpuHud.planning(inputs);
         GpuBoardSource.UiPreferences preferences = inputs.preferences();
-        GpuPlayers.Pick pick = inputs.frame().panels().players().pick();
-        if (pick != null) {
-            return List.of(text("GpuBoard.hud.mouse.leftClick"),
-                  pick.status().isEmpty() ? pick.instructions() : pick.instructions() + " · " + pick.status(),
-                  key(preferences, KeyCommandBind.DONE), text("BotCommandPanel.HexPicker.done"),
-                  key(preferences, KeyCommandBind.CANCEL), text("BotCommandPanel.HexPicker.cancel"));
-        }
         // A measurement waiting for its second point takes the next left click (GpuHud.boardClick); in the local
         // planning turn it plans the move to a hex in reach, its unit's model too, and selects or inspects a unit
         // elsewhere, and in the charge, DFA and ram gears MegaMek's click chooses the target.

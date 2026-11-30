@@ -259,6 +259,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
                 return super.scrolled(amountX, amountY);
             }
         };
+        kit.cutTips(stage);
         build();
         map(window.lastMap(), true);
         setInputBlocked(window.modalOpen());

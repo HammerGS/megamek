@@ -38,8 +38,10 @@ import megamek.common.compute.Compute;
 import megamek.common.enums.BasementType;
 import megamek.common.enums.BuildingType;
 import megamek.common.equipment.Engine;
+import megamek.common.equipment.MiscType;
 import megamek.common.equipment.enums.StructureEngine;
 import megamek.common.units.AbstractBuildingEntity;
+import megamek.common.units.BuildingConstruction;
 import megamek.common.units.BuildingEntity;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
@@ -201,6 +203,7 @@ public class BLKStructureFile extends BLKFile implements IMekLoader {
         addTransports(be);
         BuildingDesignCodec.read(dataFile, be);
         loadQuirks(be);
+        faceUnfacedSearchlights(be);
 
         // Reset our armor type & tech level now that we have all our locations set up
         be.recalculateTechAdvancement();
@@ -208,6 +211,22 @@ public class BLKStructureFile extends BLKFile implements IMekLoader {
 
 
         return be;
+    }
+
+    /**
+     * Gives a searchlight that the file leaves without a facing, and not in a roof turret, its hex's first exterior
+     * side, since a fixed searchlight needs one (TestBuilding) and there are no older files to keep as they were.
+     *
+     * @param building the building being loaded
+     */
+    private static void faceUnfacedSearchlights(AbstractBuildingEntity building) {
+        for (var mount : building.getMisc()) {
+            var position = BuildingConstruction.position(building, mount.getLocation());
+            if (mount.getType().hasFlag(MiscType.F_SEARCHLIGHT) && mount.getFacing() == -1
+                  && !mount.isSponsonTurretMounted() && position != null) {
+                mount.setFacing(BuildingConstruction.firstExteriorFacing(building, position.hex()));
+            }
+        }
     }
 
     /**

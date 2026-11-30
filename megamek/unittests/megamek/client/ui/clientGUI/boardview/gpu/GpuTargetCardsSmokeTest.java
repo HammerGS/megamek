@@ -97,7 +97,7 @@ class GpuTargetCardsSmokeTest {
         final GpuTargetCards cards;
 
         Layer(GpuHudTestStage hud, GpuBoardSource source, BoardCamera camera) {
-            menu = new GpuContextMenu(hud.kit, source, state, id -> { });
+            menu = new GpuContextMenu(hud.kit, source, state, id -> { }, hex -> null);
             plates = new GpuNameplates(hud.kit, source, state);
             labels = new GpuBoardLabels(hud.kit, source, state, camera, null, plates);
             cards = new GpuTargetCards(hud.kit, source, state, menu);
