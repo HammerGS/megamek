@@ -92,6 +92,14 @@ public final class UiMenuList extends Table {
         add(new Image(kit.skin.getDrawable(rule))).growX().height(1).pad(4, 0, 4, 0).row();
     }
 
+    /** A group's caption above its items; a group after the first starts with a hairline. */
+    public void heading(String text) {
+        if (hasChildren()) {
+            separator();
+        }
+        add(kit.caption(text, style.equals(UiTheme.TOKEN_MENU_ROW))).growX().pad(4, 10, 2, 10).row();
+    }
+
     /**
      * The menu keys: Up and Down move the highlight to the previous or next enabled item, wrapping around (from none,
      * Down starts at the first and Up at the last), Home and End to the first and last, and Enter chooses the

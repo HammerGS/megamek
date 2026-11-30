@@ -4,7 +4,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
+import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
+import megamek.common.OffBoardDirection;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
 import megamek.common.orders.EdgeOrder;
@@ -38,9 +40,10 @@ final class GpuOrderText {
     }
 
     /**
-     * A CASPAR unit in {@code round}: what it does now, then its formation and its lance role ({@code null} for none).
+     * A CASPAR unit in {@code round}: what it does now, then its formation and its lance role ({@code null} for none):
+     * the edge a convoy leaves by, or the lance an escort guards ({@code convoyName}, {@code null} when unknown).
      */
-    static String caspar(BotStatus status, UnitOrders orders, LanceRole role, int round) {
+    static String caspar(BotStatus status, UnitOrders orders, LanceRole role, @Nullable String convoyName, int round) {
         if (status.holdingPosition()) {
             return text("GpuBoard.hud.orders.holding");
         }
@@ -53,8 +56,14 @@ final class GpuOrderText {
             parts.add(Messages.getString("BotCommandPanel.Formations.shape." + formation.getShape().name()));
             parts.add(Messages.getString("BotCommandPanel.Formations.pace." + formation.getPace().name()));
         });
-        if (role != null) {
+        if (role != null && role.isEscort() && convoyName != null) {
+            parts.add(text("BotCommandPanel.Role.tag.escort", convoyName));
+        } else if (role != null) {
             parts.add(Messages.getString("BotCommandPanel.Role." + role.getKind().name()));
+            if (role.isConvoy() && !role.isWaitingAtRouteEnd() && role.getExitEdge() != null
+                  && role.getExitEdge() != OffBoardDirection.NONE) {
+                parts.add(Messages.getString("GpuBoard.hud.orders.leaves." + role.getExitEdge().name()));
+            }
         }
         return parts.isEmpty() ? text("GpuBoard.hud.orders.none") : String.join(" \u00b7 ", parts);
     }

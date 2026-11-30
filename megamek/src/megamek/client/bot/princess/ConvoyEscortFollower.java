@@ -33,7 +33,6 @@
 package megamek.client.bot.princess;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -77,19 +76,6 @@ class ConvoyEscortFollower {
     private final Map<Integer, String> contactsLogged = new HashMap<>();
     // the round each escort lance set to leave Briefly began fighting its current threat, by force id; not saved
     private final Map<Integer, Integer> briefFightsSinceRound = new HashMap<>();
-
-    /**
-     * @return {@code true} if the hex lies on that edge of the board
-     */
-    private static boolean isOnEdge(Coords hex, OffBoardDirection edge, Board board) {
-        return switch (edge) {
-            case NORTH -> hex.getY() == 0;
-            case SOUTH -> hex.getY() == (board.getHeight() - 1);
-            case WEST -> hex.getX() == 0;
-            case EAST -> hex.getX() == (board.getWidth() - 1);
-            case NONE -> false;
-        };
-    }
 
     /**
      * Sets the last waypoint of a convoy's route to leave the board, the rest of the route as it was.
@@ -153,7 +139,8 @@ class ConvoyEscortFollower {
             return;
         }
         Board board = owner.getGame().getBoard(entity);
-        if (!route.isEmpty() && (board != null) && isOnEdge(route.get(route.size() - 1), role.getExitEdge(), board)) {
+        if (!route.isEmpty() && (board != null)
+              && ConvoyTracker.isOnEdge(route.get(route.size() - 1), role.getExitEdge(), board)) {
             // the player's route already ends on the exit edge: it leaves there, rather than at a second waypoint on
             // the same hex (HammerGS's playtest, 2026-10-04: a route to 1701 became 1701, then 1701 again)
             markLastWaypointExit(entity, orders);
@@ -197,18 +184,7 @@ class ConvoyEscortFollower {
         if (board == null) {
             return Optional.empty();
         }
-        List<Coords> edgeHexes = new ArrayList<>();
-        boolean isAcross = (edge == OffBoardDirection.NORTH) || (edge == OffBoardDirection.SOUTH);
-        int length = isAcross ? board.getWidth() : board.getHeight();
-        for (int step = 0; step < length; step++) {
-            edgeHexes.add(switch (edge) {
-                case NORTH -> new Coords(step, 0);
-                case SOUTH -> new Coords(step, board.getHeight() - 1);
-                case WEST -> new Coords(0, step);
-                default -> new Coords(board.getWidth() - 1, step);
-            });
-        }
-        edgeHexes.sort(Comparator.comparingInt(hex -> hex.distance(from)));
+        List<Coords> edgeHexes = ConvoyTracker.edgeHexes(from, edge, board);
         for (int index = 0; (index < edgeHexes.size()) && (index < EXIT_HEXES_TRIED); index++) {
             Coords hex = edgeHexes.get(index);
             int cost = follower.distances().routeCost(entity, hex, entity.getPosition(), false, false);
@@ -297,31 +273,18 @@ class ConvoyEscortFollower {
         Coords headThen = shape.head();
 
         int distance = escortDistance(role);
-        List<LanceRole.Position> positions = new ArrayList<>(role.getPositions());
-        Map<LanceRole.Position, Coords> placeHexes = new HashMap<>();
-        for (LanceRole.Position position : positions) {
-            placeHexes.put(position, EscortPlanner.place(shape, position, distance, board));
-        }
-        Map<Integer, Coords> escortPositions = new HashMap<>();
-        for (Entity unit : escorts) {
-            escortPositions.put(unit.getId(), unit.getPosition());
-        }
-        Map<Integer, LanceRole.Position> assigned = EscortPlanner.assign(escortPositions, positions, placeHexes,
-              escortPositionsKept);
-        escortPositionsKept.putAll(assigned);
+        Map<Integer, EscortPlanner.Placed> placed = EscortPlanner.placeEscorts(shape,
+              new ArrayList<>(role.getPositions()), distance, escorts, escortPositionsKept, board);
 
         Map<Integer, Coords> places = new HashMap<>();
         StringBuilder detail = new StringBuilder();
-        for (LanceRole.Position position : positions) {
-            int order = 0;
-            for (Entity unit : escorts) {
-                if (assigned.get(unit.getId()) == position) {
-                    Coords place = EscortPlanner.sharedPlace(placeHexes.get(position), heading, order++);
-                    places.put(unit.getId(), place);
-                    detail.append(String.format("; %s %s at %s (now %s)", position, unit.getShortName(),
-                          place.getBoardNum(), unit.getPosition().getBoardNum()));
-                }
-            }
+        for (Map.Entry<Integer, EscortPlanner.Placed> each : placed.entrySet()) {
+            Entity unit = owner.getGame().getEntity(each.getKey());
+            EscortPlanner.Placed place = each.getValue();
+            escortPositionsKept.put(each.getKey(), place.position());
+            places.put(each.getKey(), place.hex());
+            detail.append(String.format("; %s %s at %s (now %s)", place.position(), unit.getShortName(),
+                  place.hex().getBoardNum(), unit.getPosition().getBoardNum()));
         }
         LOGGER.info("[BotOrders] ESCORT_PLACES round {} {}: convoy head {} at {}{} heading {} toward {}, {} hexes "
                     + "out{}",
@@ -478,7 +441,7 @@ class ConvoyEscortFollower {
     /**
      * @return how far out an escort keeps: the middle of its band, 5 hexes for Medium
      */
-    private static int escortDistance(LanceRole role) {
+    static int escortDistance(LanceRole role) {
         return (role.getDistance().getNearest() + role.getDistance().getFurthest()) / 2;
     }
 

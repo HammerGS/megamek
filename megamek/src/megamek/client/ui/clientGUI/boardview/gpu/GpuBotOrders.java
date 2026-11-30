@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -36,6 +37,8 @@ import megamek.common.equipment.GunEmplacement;
 import megamek.common.game.BotStatus;
 import megamek.common.game.Game;
 import megamek.common.orders.FormationOrder;
+import megamek.common.orders.LanceRole;
+import megamek.common.orders.LanceRoles;
 import megamek.common.orders.OrderPriority;
 import megamek.common.orders.RouteStyle;
 import megamek.common.orders.UnitOrderAction;
@@ -397,6 +400,30 @@ final class GpuBotOrders {
         source.command(() -> {
             bots.choosePath(unitIds, path);
             send(pathOrders(source.currentView().game, unitIds, path));
+        });
+    }
+
+    /**
+     * Gives a CASPAR lance {@code role}, null for none, as the lobby's Role card does: the lance an escort guards
+     * becomes a convoy first when it is not one ({@code makeConvoy}), and a convoy goes into a Column unless it has a
+     * shape.
+     */
+    void role(int botId, List<Integer> unitIds, LanceRole role, Optional<LanceRoles.ConvoyChoice> makeConvoy) {
+        source.command(() -> {
+            Game game = source.currentView().game;
+            List<UnitOrderRequest> orders = new ArrayList<>();
+            makeConvoy.ifPresent(guarded -> {
+                orders.addAll(MoveOrderCommands.makeConvoyOrders(LanceRoles.unitsOf(game, guarded.forceId()),
+                      guarded.newExitEdge()));
+                LOGGER.info("[BotOrders] {} made a convoy, leaving by the {} edge", guarded.name(),
+                      guarded.newExitEdge());
+            });
+            List<Entity> units = unitIds.stream().map(game::getEntity).filter(Objects::nonNull).toList();
+            orders.addAll(MoveOrderCommands.roleOrders(units, role));
+            orders.addAll(MoveOrderCommands.convoyColumnOrders(units, role));
+            LOGGER.info("[BotOrders] bot {} role {} for {} units", botId, role == null ? LanceRole.NONE_TEXT : role,
+                  units.size());
+            send(orders);
         });
     }
 

@@ -195,7 +195,7 @@ final class GpuHud implements GpuBoardHud {
     private final GpuPhaseHeader phaseHeader;
     private final GpuArrivalCues arrivalCues;
     private final GpuIncomingCues incomingCues;
-    private final GpuDamageNumbers damageNumbers;
+    private final GpuBoardTags boardTags;
     /** The layer of Help, Menu, Players and the tuning panel: a focus in it is that dialog's Esc step. */
     private final Group dialogs;
     private final UiModal centeredDialogs;
@@ -342,7 +342,7 @@ final class GpuHud implements GpuBoardHud {
         GpuHexTip hexTip = new GpuHexTip(kit, state, contextMenu);
         arrivalCues = new GpuArrivalCues(kit, source, state);
         incomingCues = new GpuIncomingCues(kit, source, state);
-        damageNumbers = new GpuDamageNumbers(kit);
+        boardTags = new GpuBoardTags(kit);
         GpuAimDialog aim = new GpuAimDialog(kit, source, state, paperdolls);
         List<Component> parts = new ArrayList<>(List.of(nameplates, deployConfirm, moveConfirm, boardLabels,
               targetCards, losPanel,
@@ -351,14 +351,14 @@ final class GpuHud implements GpuBoardHud {
               hint,
               minimap, overlays,
               contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, waypoint, hexTip, aim,
-              toasts, modal, arrivalCues, incomingCues, damageNumbers));
+              toasts, modal, arrivalCues, incomingCues, boardTags));
 
         // The Tactical View's north mark first: the prototype draws it on the board, under the labels (G4). Then the
         // prototype's #fx strokes (guides, traces, leaders) under every board label, the nameplates included (G8b).
         northSlot = slot(labels, utilities.north());
         // The hex's hover card, the unit panel's hover card and slot popover share the popover layer with the context
         // menu, which opens over them.
-        List<Container<Actor>> spanning = new ArrayList<>(List.of(slot(labels, damageNumbers.actor()),
+        List<Container<Actor>> spanning = new ArrayList<>(List.of(slot(labels, boardTags.actor()),
               slot(labels, boardLabels.fx()),
               // The edges' incoming marks lie on the board, under every unit's label and the move and deploy controls.
               slot(labels, incomingCues.boardActor()),
@@ -637,9 +637,9 @@ final class GpuHud implements GpuBoardHud {
         incomingCues.cues(cues);
     }
 
-    /** The Damage overlay's numbers on the hexes the camera shows, before this frame's update. */
-    void damageNumbers(List<GpuDamageNumbers.HexDamage> numbers) {
-        damageNumbers.numbers(numbers);
+    /** The board's tags on the hexes the camera shows, before this frame's update. */
+    void boardTags(List<GpuBoardTags.Tag> tags) {
+        boardTags.tags(tags);
     }
 
     private void restoreDeployOverlay(GpuBoardSource.Frame frame) {

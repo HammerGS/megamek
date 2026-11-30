@@ -3,7 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -197,46 +199,63 @@ final class LobbyBotOrderViews {
 
         page.add(kit.caption(strip(Messages.getString("BotCommandPanel.Role.escort.position")), true))
               .padTop(space("md")).row();
-        page.add(formation(kit, form, refresh)).left().expand(false, false).fill(false, false).padTop(space("xs")).row();
+        page.add(formation(kit, form, refresh, false)).left().expand(false, false).fill(false, false)
+              .padTop(space("xs")).row();
 
         page.add(choice(kit, "distance", LanceRole.Distance.values(), LanceRoleForm::distanceName,
               form.distance(), form::distance, form.distanceHint(), true, refresh))
               .padTop(space("md")).row();
-        page.add(choice(kit, "contact", LanceRole.Contact.values(), LanceRoleForm::contactName,
-              form.contact(), form::contact, form.contactHint(), true, refresh))
+        page.add(choice(kit, "contact", LanceRoleForm.OnContact.values(), LanceRoleForm::onContactName,
+              form.onContact(), form::onContact, form.onContactHint(), true, refresh))
               .padTop(space("md")).row();
-        page.add(choice(kit, "leave", LanceRole.LeaveToFight.values(), LanceRoleForm::leaveName,
-              form.leave(), form::leave, form.leaveHint(), form.leaveApplies(),
-              refresh)).padTop(space("md")).row();
         page.add(choice(kit, "gone", LanceRole.WhenConvoyGone.values(), LanceRoleForm::goneName,
               form.gone(), form::gone, form.goneHint(), true, refresh))
               .padTop(space("md")).row();
         page.add(summary(kit, form.escortSummary(), "role-escort-summary")).padTop(space("lg")).row();
     }
 
-    /** The places round the convoy as they stand on the field: the lead ahead, the flanks beside, the rear behind. */
-    private static Table formation(UiKit kit, LanceRoleForm form, Runnable refresh) {
+    /**
+     * The places round the convoy as they stand on the field: the lead ahead, the flanks beside, the rear behind. With
+     * {@code keepOne} the last place held cannot be let go.
+     */
+    static Table formation(UiKit kit, LanceRoleForm form, Runnable refresh, boolean keepOne) {
+        Map<LanceRole.Position, UiButton> places = new EnumMap<>(LanceRole.Position.class);
+        Runnable sync = () -> {
+            long held = places.keySet().stream().filter(form::holds).count();
+            places.forEach((position, button) -> {
+                button.setChecked(form.holds(position));
+                button.setDisabled(keepOne && held == 1 && form.holds(position));
+            });
+        };
+        Runnable changed = () -> {
+            sync.run();
+            refresh.run();
+        };
+        for (LanceRole.Position position : LanceRole.Position.values()) {
+            places.put(position, place(kit, form, position, changed));
+        }
         Table grid = new Table();
         float cell = space("xxxl") * 2;
         grid.add();
-        grid.add(place(kit, form, LanceRole.Position.LEAD, refresh)).minWidth(cell).pad(space("xxs"));
+        grid.add(places.get(LanceRole.Position.LEAD)).minWidth(cell).pad(space("xxs"));
         grid.add().row();
-        grid.add(place(kit, form, LanceRole.Position.LEFT, refresh)).minWidth(cell).pad(space("xxs"));
+        grid.add(places.get(LanceRole.Position.LEFT)).minWidth(cell).pad(space("xxs"));
         Label convoy = kit.typeLabel(strip(Messages.getString("BotCommandPanel.Role.escort.convoyIcon")),
               "body.strong", "text.muted");
         grid.add(convoy).minWidth(cell).pad(space("xxs"));
         convoy.setAlignment(Align.center);
-        grid.add(place(kit, form, LanceRole.Position.RIGHT, refresh)).minWidth(cell).pad(space("xxs")).row();
+        grid.add(places.get(LanceRole.Position.RIGHT)).minWidth(cell).pad(space("xxs")).row();
         UiButton surround = kit.button("button-quiet-compact", null,
               strip(Messages.getString("BotCommandPanel.Role.escort.surround")), null);
         surround.setName("role-escort-surround");
         UiKit.onChange(surround, () -> {
             form.surround();
-            refresh.run();
+            changed.run();
         });
         grid.add(surround).pad(space("xxs"));
-        grid.add(place(kit, form, LanceRole.Position.REAR, refresh)).minWidth(cell).pad(space("xxs"));
+        grid.add(places.get(LanceRole.Position.REAR)).minWidth(cell).pad(space("xxs"));
         grid.add();
+        sync.run();
         return grid;
     }
 

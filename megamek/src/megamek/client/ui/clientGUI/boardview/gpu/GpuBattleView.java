@@ -1368,7 +1368,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (ui instanceof GpuHud hud) {
                 hud.arrivals(arrivalCues(frame.scene() != null));
                 hud.incoming(incomingCues(frame.scene() != null));
-                hud.damageNumbers(damageNumbers(frame.scene() != null));
+                hud.boardTags(boardTags(frame.scene() != null));
             }
             ui.update(frame, view, dialog(), source.uiPreferences());
         }
@@ -1605,42 +1605,62 @@ class GpuBattleView extends ApplicationAdapter {
 
     /** The fewest stage units between hex centres for the Damage overlay's numbers to stay readable. */
     private static final float DAMAGE_NUMBER_SPACING = 30;
+    /** The fewest stage units between hex centres for the bot role marks' names. */
+    private static final float BOT_TAG_SPACING = 14;
 
     /**
-     * The Damage overlay's expected damage on each hex the camera shows, where its centre lies in stage units (y up);
-     * none while the hexes are too small on the screen for a number each.
+     * The board's tags on each hex the camera shows, where its centre lies in stage units (y up): the Damage overlay's
+     * expected damage on each hex, none while the hexes are too small on the screen for a number each, and the names
+     * of the selected bot lances' role marks beside their hexes.
      */
-    private List<GpuDamageNumbers.HexDamage> damageNumbers(boolean drawn) {
+    private List<GpuBoardTags.Tag> boardTags(boolean drawn) {
         Map<Coords, Integer> numbers = overlay.damageNumbers();
-        if (!drawn || scene == null || numbers.isEmpty()) {
+        List<GpuBoardOverlay.HexTag> botTags = overlay.botTags();
+        if (!drawn || scene == null || numbers.isEmpty() && botTags.isEmpty()) {
             return List.of();
         }
         com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
         float stage = ui.stage().getWidth() / camera.viewportWidth;
-        if (UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage < DAMAGE_NUMBER_SPACING) {
-            return List.of();
+        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage;
+        List<GpuBoardTags.Tag> shown = new ArrayList<>();
+        if (hexPixels >= DAMAGE_NUMBER_SPACING) {
+            for (Map.Entry<Coords, Integer> number : numbers.entrySet()) {
+                Vector2 at = onStage(camera, stage, number.getKey(), 0);
+                if (at != null) {
+                    shown.add(new GpuBoardTags.Tag(at, Integer.toString(number.getValue()), false));
+                }
+            }
         }
-        float width = ui.stage().getWidth();
-        float height = ui.stage().getHeight();
-        List<GpuDamageNumbers.HexDamage> shown = new ArrayList<>();
-        Vector3 hex = new Vector3();
-        for (Map.Entry<Coords, Integer> number : numbers.entrySet()) {
-            Coords coords = number.getKey();
-            if (scene.tile(coords) == null) {
-                continue;
-            }
-            hex.set(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords),
-                  BoardTacticalGeometry.floatingZ(scene, coords));
-            Vector2 at = GpuNameplates.project(camera, hex);
-            if (at == null) {
-                continue;
-            }
-            at.scl(stage);
-            if (at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height) {
-                shown.add(new GpuDamageNumbers.HexDamage(at, number.getValue()));
+        if (hexPixels >= BOT_TAG_SPACING) {
+            for (GpuBoardOverlay.HexTag tag : botTags) {
+                // beside the hex, clear of its ring
+                Vector2 at = onStage(camera, stage, tag.hex(), BoardGeometry.WIDTH / 2);
+                if (at != null) {
+                    shown.add(new GpuBoardTags.Tag(at, tag.text(), true));
+                }
             }
         }
         return shown;
+    }
+
+    /**
+     * Where {@code coords}' centre, {@code east} world units east of it, lies on the stage (y up); null off the board
+     * or off the stage.
+     */
+    private Vector2 onStage(com.badlogic.gdx.graphics.Camera camera, float stage, Coords coords, float east) {
+        if (scene.tile(coords) == null) {
+            return null;
+        }
+        Vector3 hex = new Vector3(BoardGeometry.centerX(coords) + east, BoardGeometry.centerY(coords),
+              BoardTacticalGeometry.floatingZ(scene, coords));
+        Vector2 at = GpuNameplates.project(camera, hex);
+        if (at == null) {
+            return null;
+        }
+        at.scl(stage);
+        float width = ui.stage().getWidth();
+        float height = ui.stage().getHeight();
+        return at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height ? at : null;
     }
 
     /**

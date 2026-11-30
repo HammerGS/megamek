@@ -1901,7 +1901,8 @@ final class GpuBoardSource implements BoardSource {
               preview.capture(view.getLocalPlayer(), activeTurn, focus == Entity.NONE ? actorId : focus, path,
                     this::visible, this::sensorContact),
               chat.capture(), toasts.capture(), rulerSnapshot, players.capture(),
-              ownCard == card ? record : ownUnitRecord.capture(ownCard), bots.capture(), botOrders.routes());
+              ownCard == card ? record : ownUnitRecord.capture(ownCard), bots.capture(), botOrders.routes(),
+              botOrders.roles());
         if (!nextPanels.equals(panels)) {
             panels = nextPanels;
         }

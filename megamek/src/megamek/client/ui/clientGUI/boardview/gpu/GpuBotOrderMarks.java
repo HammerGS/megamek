@@ -11,13 +11,18 @@ import java.util.function.IntFunction;
 import java.util.function.Predicate;
 
 import jakarta.annotation.Nullable;
+import megamek.client.bot.princess.LanceRolePreview;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
+import megamek.common.OffBoardDirection;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
+import megamek.common.orders.LanceRole;
+import megamek.common.orders.LanceRoles;
+import megamek.common.orders.RouteGroups;
 import megamek.common.units.Entity;
 
 /**
@@ -28,15 +33,45 @@ import megamek.common.units.Entity;
  * with each capture rather than kept as sprites.
  */
 final class GpuBotOrderMarks {
-    /** The marks of one board: every allied bot's route line, and the Princess flags (CASPAR's are client marks). */
-    record Marks(List<BotRouteSpriteHandler.RouteLine> routes, List<TacticalMark.Flag> flags) {
-        static final Marks EMPTY = new Marks(List.of(), List.of());
+    /**
+     * The marks of one board: every allied bot's route line, the Princess flags (CASPAR's are client marks) and what
+     * the CASPAR lances' roles add.
+     */
+    record Marks(List<BotRouteSpriteHandler.RouteLine> routes, List<TacticalMark.Flag> flags, Roles roles) {
+        static final Marks EMPTY = new Marks(List.of(), List.of(), Roles.EMPTY);
 
         Marks {
             routes = List.copyOf(routes);
             flags = List.copyOf(flags);
         }
     }
+
+    /** What the allied lances' roles add to a board: each convoy's way off it and each escort's places. */
+    record Roles(List<Leave> leaves, List<Place> places) {
+        static final Roles EMPTY = new Roles(List.of(), List.of());
+
+        Roles {
+            leaves = List.copyOf(leaves);
+            places = List.copyOf(places);
+        }
+
+        boolean isEmpty() {
+            return leaves.isEmpty() && places.isEmpty();
+        }
+    }
+
+    /**
+     * A convoy's way off the board once its route is done, in its route's colour: from the last waypoint to the hex of
+     * the {@code edge} it drives to, then off.
+     */
+    record Leave(int colorIndex, List<Integer> unitIds, Coords from, Coords exit, OffBoardDirection edge) {
+        Leave {
+            unitIds = List.copyOf(unitIds);
+        }
+    }
+
+    /** An escort unit's place round its convoy, in its bot's colour. */
+    record Place(int rgb, LanceRolePreview.Place place) { }
 
     private GpuBotOrderMarks() { }
 
@@ -59,6 +94,7 @@ final class GpuBotOrderMarks {
         Map<Integer, Entity> byId = new LinkedHashMap<>();
         sorted.forEach(unit -> byId.put(unit.getId(), unit));
         List<BotRouteSpriteHandler.RouteLine> caspar = BotRouteSpriteHandler.routeLines(sorted, viewer);
+        Roles roles = roles(sorted, viewer, board);
         int colorIndex = caspar.size();
         List<BotRouteSpriteHandler.RouteLine> lines = new ArrayList<>();
         caspar.stream().filter(line -> line.boardId() == board.getBoardId()).forEach(lines::add);
@@ -79,7 +115,51 @@ final class GpuBotOrderMarks {
                   .forEach(hex -> flags.add(new TacticalMark.Flag(hex, bot.getColour().getColour(), strategic, null,
                         TacticalMark.Flag.NO_FACING)));
         }
-        return lines.isEmpty() && flags.isEmpty() ? Marks.EMPTY : new Marks(lines, flags);
+        return lines.isEmpty() && flags.isEmpty() && roles.isEmpty() ? Marks.EMPTY : new Marks(lines, flags, roles);
+    }
+
+    /**
+     * The allied CASPAR lances' roles on {@code board}: a convoy set to leave goes on from its last waypoint to its
+     * edge until the bot routes it there itself, and each escort shows the place it keeps round its convoy.
+     */
+    static Roles roles(List<Entity> sorted, Player viewer, Board board) {
+        List<Leave> leaves = new ArrayList<>();
+        // the route groups in the order, and so the colours, BotRouteSpriteHandler gives them
+        List<RouteGroups.RouteGroup> groups = RouteGroups.visibleTo(sorted, viewer);
+        for (int colorIndex = 0; colorIndex < groups.size(); colorIndex++) {
+            RouteGroups.RouteGroup group = groups.get(colorIndex);
+            Entity guide = group.guide();
+            LanceRole role = LanceRoles.effectiveRole(guide);
+            List<Coords> route = guide.getUnitOrders().getRoute();
+            if (guide.getBoardId() != board.getBoardId() || role == null || !role.isConvoy()
+                  || role.isWaitingAtRouteEnd() || route.isEmpty()
+                  || guide.getUnitOrders().getWaypointOrder(route.size() - 1).isExitBoard()) {
+                continue;
+            }
+            Coords end = route.getLast();
+            int index = colorIndex;
+            LanceRolePreview.exitHex(end, role.getExitEdge(), board).ifPresent(exit -> leaves.add(
+                  new Leave(index, group.unitIds(), end, exit, role.getExitEdge())));
+        }
+        Map<Integer, List<Entity>> escorts = new LinkedHashMap<>();
+        for (Entity unit : sorted) {
+            Player owner = unit.getOwner();
+            LanceRole role = LanceRoles.effectiveRole(unit);
+            if (owner != null && owner.isBot() && !viewer.isEnemyOf(owner) && role != null && role.isEscort()
+                  && !unit.isDestroyed() && !unit.isDoomed()) {
+                escorts.computeIfAbsent(unit.getForceId(), key -> new ArrayList<>()).add(unit);
+            }
+        }
+        List<Place> places = new ArrayList<>();
+        for (List<Entity> lance : escorts.values()) {
+            Entity first = lance.getFirst();
+            int rgb = first.getOwner().getColour().getColour().getRGB();
+            for (LanceRolePreview.Place place
+                  : LanceRolePreview.escortPlaces(LanceRoles.effectiveRole(first), lance, sorted, board)) {
+                places.add(new Place(rgb, place));
+            }
+        }
+        return leaves.isEmpty() && places.isEmpty() ? Roles.EMPTY : new Roles(leaves, places);
     }
 
     /**
