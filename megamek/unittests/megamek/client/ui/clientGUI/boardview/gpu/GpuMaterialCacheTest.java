@@ -85,11 +85,11 @@ class GpuMaterialCacheTest {
             var faces = surface.walls(scene, BoardGeometry.floor(scene));
             assertFalse(faces.isEmpty());
             for (var face : faces) {
-                assertFalse(GpuMaterialCache.wall(surface, face, scene));
+                assertFalse(GpuMaterialCache.uncovered(scene, tile) && GpuMaterialCache.wall(surface, face, scene));
                 var a = GpuTerrain.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
                 var b = GpuTerrain.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
                 var c = GpuTerrain.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
-                assertFalse(GpuMaterialCache.wall(scene, tile, a, b, c));
+                assertFalse(GpuMaterialCache.uncovered(scene, tile) && GpuMaterialCache.wall(scene, tile, a, b, c));
             }
         }
     }
@@ -134,7 +134,9 @@ class GpuMaterialCacheTest {
                 List<BoardSurface.Face> faces = new ArrayList<>();
                 List<float[]> places = new ArrayList<>();
                 for (var face : surface.walls(scene, floor)) {
-                    if (!GpuMaterialCache.wall(surface, face, scene)) { continue; }
+                    if (!GpuMaterialCache.uncovered(scene, tile) || !GpuMaterialCache.wall(surface, face, scene)) {
+                        continue;
+                    }
                     float[] place = charts.place(at, face.a(), face.b(), face.c());
                     if (place != null) { faces.add(face); places.add(place); }
                 }

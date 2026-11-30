@@ -322,10 +322,10 @@ final class GpuMaterialCache {
      * faces; no panel or pit wall) that lies level or slopes gently ({@link #SLOPE_Z}), in a hex that no biome cover but
      * fields reaches ({@link #uncovered}): the canonical material holds their ground, and its weathering follows the
      * cover. Water over it stays live (absorption, the column's tint, caustics), its sediment and wet bank canonical:
-     * both follow the face's own water level and palette.
+     * both follow the face's own water level and palette. The hex's part ({@link #uncovered}) is the caller's, asked
+     * once a hex, as for {@link #bed} and the walls (GpuTerrain#prepareSculpt).
      */
-    static boolean top(BoardSurface surface, BoardSurface.Face face, BoardScene scene) {
-        if (!uncovered(scene, surface.tile)) { return false; }
+    static boolean top(BoardSurface surface, BoardSurface.Face face) {
         for (Vector3 p : new Vector3[] { face.a(), face.b(), face.c() }) {
             var shade = surface.relief.shade(p);
             if (shade == null || shade.kind() != BoardRelief.Kind.GROUND && (shade.kind() != BoardRelief.Kind.CLIFF
@@ -338,8 +338,8 @@ final class GpuMaterialCache {
      * An open water hex's bed face the cache can hold, as {@link #top}: level or sloping gently, and overlapped from
      * above by none of the hex's bank tops ({@code banks}): an undercut bank would stand over it in the pages.
      */
-    static boolean bed(BoardSurface surface, BoardSurface.Face face, BoardScene scene, List<BoardSurface.Face> banks) {
-        if (!uncovered(scene, surface.tile) || normalZ(face) < SLOPE_Z) { return false; }
+    static boolean bed(BoardSurface surface, BoardSurface.Face face, List<BoardSurface.Face> banks) {
+        if (normalZ(face) < SLOPE_Z) { return false; }
         float lowest = Math.min(face.a().z, Math.min(face.b().z, face.c().z)), clearance = BoardRelief.metres(.05f);
         float touch = BoardRelief.metres(TOUCH);
         Vector3[] corners = { face.a(), face.b(), face.c() };
@@ -444,10 +444,11 @@ final class GpuMaterialCache {
 
     /**
      * A natural wall's face the cache can chart: a cliff, bank or board cut (CLIFF shade at its corners),
-     * {@link #steep}, in a hex that no biome cover but fields reaches ({@link #top}).
+     * {@link #steep}, in a hex that no biome cover but fields reaches ({@link #uncovered}: the caller's, as for
+     * {@link #top}).
      */
     static boolean wall(BoardSurface surface, BoardSurface.Face face, BoardScene scene) {
-        if (!steep(face.a(), face.b(), face.c()) || !uncovered(scene, surface.tile)) { return false; }
+        if (!steep(face.a(), face.b(), face.c())) { return false; }
         boolean cut = boardCut(scene, surface.tile, face.a(), face.b(), face.c());
         for (Vector3 p : new Vector3[] { face.a(), face.b(), face.c() }) {
             var shade = surface.relief.shade(p);
@@ -468,7 +469,7 @@ final class GpuMaterialCache {
         boolean natural = a.color.b == .5f && b.color.b == .5f && c.color.b == .5f;
         boolean cut = a.color.b == .45f && b.color.b == .45f && c.color.b == .45f
               && boardCut(scene, tile, a.position, b.position, c.position);
-        return (natural || cut) && steep(a.position, b.position, c.position) && uncovered(scene, tile);
+        return (natural || cut) && steep(a.position, b.position, c.position);
     }
 
     /** The natural board cut keeps its fixed texture projection in the fill, just as in the direct draw. */

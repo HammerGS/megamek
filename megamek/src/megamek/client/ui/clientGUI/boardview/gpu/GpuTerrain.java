@@ -558,7 +558,9 @@ final class GpuTerrain implements Disposable {
                 /**
                  * DefaultShader.canRender without a scar patch's marking and page UV: a receiver's program draws its
                  * patches (GpuSurfaceScars), and a program first made for a patch draws its receiver. The environment's
-                 * mask leaves out its lighting's features (GpuEnvironmentLighting.flags): they are compared here.
+                 * mask leaves out its lighting's features (GpuEnvironmentLighting.flags): they are compared here. The
+                 * attributes that set only uniforms (GpuOpaqueSorter.PER_DRAW: a building's paint, a model's light)
+                 * are left out: one program draws a material with or without them.
                  */
                 private boolean drawsLayout(Renderable other) {
                     VertexAttributes vertices = other.meshPart.mesh.getVertexAttributes();
@@ -567,7 +569,7 @@ final class GpuTerrain implements Disposable {
                     return (other.bones == null || other.bones.length <= config.numBones
                           && vertices.getBoneWeights() <= config.numBoneWeights)
                           && vertices.getTextureCoordinates() == textureCoordinates
-                          && ((mask ^ attributesMask) & ~GpuSurfaceScars.Marking.TYPE) == 0
+                          && ((mask ^ attributesMask) & ~(GpuSurfaceScars.Marking.TYPE | GpuOpaqueSorter.PER_DRAW)) == 0
                           && GpuSurfaceScars.receiverLayout(vertices) == vertexLayout
                           && (other.environment != null) == lighting
                           && GpuEnvironmentLighting.flags(other.environment) == environmentFlags;
@@ -4685,7 +4687,9 @@ final class GpuTerrain implements Disposable {
         }
         for (Renderable sample : terrainMaterialSamples) {
             // A cliff chunk's relief takes its own sample, which links the program's depth twin too.
-            if (sample.material.getMask() == material.getMask() && prepass(sample.material) == prepass(material)
+            // One program draws a material with or without the attributes that set only uniforms (drawsLayout).
+            if (((sample.material.getMask() ^ material.getMask()) & ~GpuOpaqueSorter.PER_DRAW) == 0
+                  && prepass(sample.material) == prepass(material)
                   && GpuTessellation.curved(sample.material) == GpuTessellation.curved(material)
                   && GpuTreeInstances.dissolves(sample.material) == GpuTreeInstances.dissolves(material)
                   && sameMaterialVariant(material, GpuIceShader.variant(sample.material), linearDiffuse(sample.material),
@@ -7349,7 +7353,9 @@ final class GpuTerrain implements Disposable {
      * Sculpted tops, cliffs and rock formations share a material per surface family; {@code ground} are the volcanic
      * tops, which keep their magma material. Shared vertices carry the canonical normal, occlusion and material masks
      * across mesh boundaries. {@code supports} are each blended face's final triangles, after water clipping and
-     * material subdivision, as vertex triples (coatSupports).
+     * material subdivision, as vertex triples (coatSupports). {@code uncovered}: the hex's part of the ground material
+     * cache's tests (GpuMaterialCache.uncovered); {@code cacheTops}: the formed and ground faces it holds
+     * (GpuMaterialCache.top), each tested once for the plan and its collection.
      */
     record SculptPlan(List<BoardSurface.Face> walls, List<BoardSurface.Face> ground,
           List<BoardSurface.Face> formed, List<BoardSurface.Face> bed,
@@ -7357,7 +7363,7 @@ final class GpuTerrain implements Disposable {
           Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blended,
           Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendedTops,
           Map<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports,
-          Set<BoardSurface.Face> dryWalls) { }
+          Set<BoardSurface.Face> dryWalls, boolean uncovered, Set<BoardSurface.Face> cacheTops) { }
 
     static SculptPlan prepareSculpt(BoardScene scene, BoardScene.Tile tile, BoardSurface surface, float floor,
           TerrainLod lod, Map<Coords, BoardSurface> surfaces) {
@@ -7384,6 +7390,14 @@ final class GpuTerrain implements Disposable {
         Map<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports = new HashMap<>();
         float spacing = GpuSurfaceBlend.spacing(lod);
         var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
+        // The cache's hex condition once, then each face's own once: moving a face between the lists below keeps it.
+        boolean uncovered = GpuMaterialCache.uncovered(scene, surface.tile);
+        Set<BoardSurface.Face> cacheTops = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (uncovered) {
+            for (var faces : List.of(formed, ground)) {
+                for (var face : faces) { if (GpuMaterialCache.top(surface, face)) { cacheTops.add(face); } }
+            }
+        }
         // Open-water banks belong to their adjacent land. Process them with the shared water field below,
         // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
         if (openWater(tile) == null && BoardSurfaceBlend.cliffBoundary(scene, tile)) {
@@ -7406,7 +7420,7 @@ final class GpuTerrain implements Disposable {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
                 boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
-                var target = GpuMaterialCache.top(surface, face, scene) ? tops : groups;
+                var target = cacheTops.contains(face) ? tops : groups;
                 blendFace(target, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face, waters,
                       polygon -> GpuSurfaceBlend.appendPolygon(pieces, BoardSurfaceBlend.family(tile), polygon,
                             p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing)));
@@ -7432,7 +7446,7 @@ final class GpuTerrain implements Disposable {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             List<BoardSurface.Face> banks = new ArrayList<>();
             for (var face : blended) {
-                boolean top = GpuMaterialCache.top(surface, face, scene);
+                boolean top = cacheTops.contains(face);
                 if (top) { banks.add(face); }
                 blendFace(top ? tops : groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face,
                       waters, polygon -> GpuSurfaceBlend.appendPolygon(pieces, surface.family(face), polygon,
@@ -7440,12 +7454,12 @@ final class GpuTerrain implements Disposable {
             }
             // The hex's other faces that are tops (sculptedTriangles) shelter its bed faces as well.
             for (var face : formed) {
-                if (GpuMaterialCache.top(surface, face, scene)) { banks.add(face); }
+                if (cacheTops.contains(face)) { banks.add(face); }
             }
             float shore = surface.bedUnderLevelWater() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
             Function<Vector3, MeshPartBuilder.VertexInfo> vertices = p -> bedVertex(p, surface, bedNormals, shore);
             for (var face : bed) {
-                var target = GpuMaterialCache.bed(surface, face, scene, banks) ? tops : groups;
+                var target = uncovered && GpuMaterialCache.bed(surface, face, banks) ? tops : groups;
                 Consumer<List<MeshPartBuilder.VertexInfo>> blend = polygon -> {
                     if (tile.waterDepth() == 0) {
                         // An exposed bar still belongs to this shallow pool. Keep its water reference across the
@@ -7477,11 +7491,12 @@ final class GpuTerrain implements Disposable {
         Map<BoardSurface, GpuWaterCover> coverage = new IdentityHashMap<>();
         for (var faces : List.of(formed, ground)) {
             for (var face : faces) {
-                if (!GpuMaterialCache.top(surface, face, scene) && GpuMaterialCache.wall(surface, face, scene)
+                if (uncovered && !cacheTops.contains(face) && GpuMaterialCache.wall(surface, face, scene)
                       && GpuWaterCover.whole(surface, face, scene, surfaces, coverage)) { dryWalls.add(face); }
             }
         }
-        return new SculptPlan(walls, ground, formed, bed, bedNormals, groups, tops, supports, dryWalls);
+        return new SculptPlan(walls, ground, formed, bed, bedNormals, groups, tops, supports, dryWalls, uncovered,
+              cacheTops);
     }
 
     /** Appends one face's blended triangles to {@code groups}, keeping their vertices as its {@code supports} too. */
@@ -7683,7 +7698,8 @@ final class GpuTerrain implements Disposable {
         // Built for tessellation, a full-detail chunk's triangles that curve take a material of their own
         // (sculptedTriangles).
         boolean split = chunk.tessellated && chunk.lod == TerrainLod.FULL && GpuTessellation.available();
-        blended(solid, plan.blended(), scene, tile, chunk.ground.lavaField, split, surface, false, chunk.ground.charts);
+        blended(solid, plan.blended(), scene, tile, chunk.ground.lavaField, split, surface, false,
+              plan.uncovered() ? chunk.ground.charts : null);
         blended(solid, plan.blendedTops(), scene, tile, chunk.ground.lavaField, split, surface, true, null);
         if (!plan.blendedTops().isEmpty()) { chunk.ground.detailTops = true; }
         for (var group : byFamily(surface, formed).entrySet()) {
@@ -7697,10 +7713,12 @@ final class GpuTerrain implements Disposable {
             boolean curves = split && magma == null;
             chunk.ground.detailTops |= sculptedTriangles(solid, tile.liquid().present() ? formedMaterial
                   : GpuIceShader.ground(formedMaterial, scene, tile), curves, surface, plain, shore, scene, surfaces,
-                  chunk.ground.charts, plan.dryWalls());
+                  chunk.ground.charts, plan.dryWalls(),
+                  plan.cacheTops());
             if (!iced.isEmpty()) {
                 chunk.ground.detailTops |= sculptedTriangles(solid, GpuIceShader.land(formedMaterial), curves, surface, iced,
-                      shore, scene, surfaces, chunk.ground.charts, plan.dryWalls());
+                      shore, scene, surfaces, chunk.ground.charts, plan.dryWalls(),
+                  plan.cacheTops());
             }
         }
         for (var group : byFamily(surface, bed).entrySet()) {
@@ -7714,7 +7732,8 @@ final class GpuTerrain implements Disposable {
             } else {
                 for (var group : byFamily(surface, ground).entrySet()) {
                     chunk.ground.detailTops |= sculptedTriangles(solid, sculptMaterial(group.getKey()), split, surface,
-                          group.getValue(), shore, scene, surfaces, chunk.ground.charts, plan.dryWalls());
+                          group.getValue(), shore, scene, surfaces, chunk.ground.charts, plan.dryWalls(),
+                  plan.cacheTops());
                 }
             }
         }
@@ -7725,11 +7744,13 @@ final class GpuTerrain implements Disposable {
     /**
      * Sculpted faces in {@code material}; with {@code split}, those that curve in a copy of their own
      * (GpuTessellation#curved), so only they pass through the tessellation stages, and flat ground draws as without.
-     * Whether sloping cache tops or charted walls ({@code charts}) are among them (Chunk#detailTops).
+     * Whether sloping cache tops ({@code cacheTops}, the plan's) or charted walls ({@code charts}) are among them
+     * (Chunk#detailTops).
      */
     private boolean sculptedTriangles(GpuTerrainLayer solid, Material material, boolean split,
           BoardSurface surface, List<BoardSurface.Face> faces, float shore, BoardScene scene,
-          Map<Coords, BoardSurface> surfaces, GpuMaterialCache.Charts charts, Set<BoardSurface.Face> dryWalls) {
+          Map<Coords, BoardSurface> surfaces, GpuMaterialCache.Charts charts, Set<BoardSurface.Face> dryWalls,
+          Set<BoardSurface.Face> cacheTops) {
         List<BoardSurface.Face> curved = new ArrayList<>(), plain = split ? new ArrayList<>() : faces;
         if (split) {
             for (var face : faces) {
@@ -7746,7 +7767,7 @@ final class GpuTerrain implements Disposable {
             List<float[]> places = new ArrayList<>();
             rest = new ArrayList<>();
             for (var face : plain) {
-                boolean top = GpuMaterialCache.top(surface, face, scene);
+                boolean top = cacheTops.contains(face);
                 // A chart takes a wall's face whole: one that water clips stays direct.
                 float[] place = top || !dryWalls.contains(face) ? null
                       : charts.place(surface.tile.coords(), face.a(), face.b(), face.c());
@@ -7967,7 +7988,8 @@ final class GpuTerrain implements Disposable {
     /**
      * With {@code split}, the triangles that curve (magma's aside) take a material of their own: sculptedTriangles.
      * {@code tops}: dry level tops (GpuMaterialCache.top), which the ground material cache draws where it can; else
-     * with {@code charts} its natural walls, charted where they fit (GpuMaterialCache.Charts).
+     * with {@code charts} its natural walls, charted where they fit (GpuMaterialCache.Charts): null in a hex the
+     * cache's hex condition (GpuMaterialCache.uncovered) keeps out.
      */
     private void blended(GpuTerrainLayer solid, Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups,
           BoardScene scene, BoardScene.Tile tile, GpuWaterShader.Field lava, boolean split, BoardSurface surface,

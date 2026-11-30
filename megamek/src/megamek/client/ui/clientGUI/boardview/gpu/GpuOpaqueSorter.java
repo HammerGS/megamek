@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -21,9 +22,19 @@ import com.badlogic.gdx.utils.Array;
  * part's keys are taken once a sort (Key), and libGDX's sort orders them as DefaultRenderableSorter would the parts.
  */
 final class GpuOpaqueSorter implements RenderableSorter {
+    /**
+     * Attributes that set only uniforms: the terrain's and the units' programs draw a material with or without them
+     * (GpuTerrain drawsLayout, GpuUnitShader.Layout). Their draws still sort in runs of their own, in the order first
+     * met, as when each took a program of its own: the draw order and its depth-tie winners stay.
+     */
+    static final long PER_DRAW = GpuBuildingPaint.TYPE | GpuModelLight.TYPE | GpuUnitCamouflage.Paint.TYPE
+          | UnitDamageDisplay.Overlay.TYPE;
+    private static final int RUNS = 1 << Long.bitCount(PER_DRAW);
     private boolean groupShaders = true;
-    private final Map<Shader, Integer> shaderOrder = new IdentityHashMap<>();
-    private final Map<Shader, Integer> groupOrder = new IdentityHashMap<>();
+    /** A shader's draws' place in the order, by their {@link #run}; -1 where none was met. */
+    private final Map<Shader, int[]> shaderOrder = new IdentityHashMap<>();
+    private final Map<Shader, int[]> groupOrder = new IdentityHashMap<>();
+    private int groups;
     private final Function<Shader, Shader> group;
     private final Function<Material, String> variant;
     private final Map<Material, String> variants = new IdentityHashMap<>();
@@ -71,6 +82,7 @@ final class GpuOpaqueSorter implements RenderableSorter {
         groupShaders = true;
         shaderOrder.clear();
         groupOrder.clear();
+        groups = 0;
         for (Renderable renderable : renderables) {
             if (renderable.material.has(GpuGroundCover.Wind.TYPE)) {
                 // Grass intersects the ground at depth-buffer precision. Keep its original tie winners,
@@ -80,8 +92,13 @@ final class GpuOpaqueSorter implements RenderableSorter {
             }
             // Allocation identity used to reshuffle groups when programs were recreated, changing depth ties
             // and early depth rejection. Encounter order is stable for the same submitted scene.
-            shaderOrder.computeIfAbsent(renderable.shader,
-                  shader -> groupOrder.computeIfAbsent(group.apply(shader), ignored -> groupOrder.size()));
+            int run = run(renderable.material);
+            int[] order = shaderOrder.computeIfAbsent(renderable.shader, ignored -> unmet());
+            if (order[run] < 0) {
+                int[] runs = groupOrder.computeIfAbsent(group.apply(renderable.shader), ignored -> unmet());
+                if (runs[run] < 0) { runs[run] = groups++; }
+                order[run] = runs[run];
+            }
         }
         sorted.clear();
         for (int i = 0; i < renderables.size; i++) {
@@ -111,9 +128,18 @@ final class GpuOpaqueSorter implements RenderableSorter {
             // The default integer distance key saturates on large boards, losing transparent primitive order.
             key.far = centre.set(part.meshPart.center).mul(part.worldTransform).dst2(eye);
         } else if (groupShaders) {
-            key.shader = shaderOrder.get(part.shader);
+            key.shader = shaderOrder.get(part.shader)[run(part.material)];
         }
         key.distance = (int) (1000f * eye.dst2(translation(part.worldTransform, part.meshPart.center, centre)));
+    }
+
+    /** Which of the {@link #PER_DRAW} attributes a material has, as a number below {@link #RUNS}. */
+    private static int run(Material material) { return (int) Long.compress(material.getMask(), PER_DRAW); }
+
+    private static int[] unmet() {
+        int[] runs = new int[RUNS];
+        Arrays.fill(runs, -1);
+        return runs;
     }
 
     /** The point DefaultRenderableSorter measures a part's distance at. */

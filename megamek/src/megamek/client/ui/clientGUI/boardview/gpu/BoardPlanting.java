@@ -29,6 +29,8 @@ final class BoardPlanting {
     private FieldBoard field, fieldFrom;
     private BoardRelief.StepOutline fieldOutline;
     private final Map<Coords, List<BoardDecals.Stamp>> paint;
+    /** Its scene's floor (BoardGeometry.floor, a walk over every tile) under each build's settings, asked once. */
+    private final Map<TerrainSettings, Float> floors = new ConcurrentHashMap<>();
     /** Read by the terrain workers; the render thread adds to it. */
     private final Set<Coords> removed = ConcurrentHashMap.newKeySet();
     // Render thread only, with the poses below.
@@ -155,7 +157,7 @@ final class BoardPlanting {
             if (held != null) { result.put(tile.coords(), held); } else { needed.add(tile); }
         }
         if (needed.isEmpty()) { return result; }
-        float floor = settings.call(() -> BoardGeometry.floor(scene));
+        float floor = floors.computeIfAbsent(settings, each -> each.call(() -> BoardGeometry.floor(scene)));
         Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
         var obstacles = new BoardObstacles.Cache(scene);
         // With the height field, a hex it takes stands on the field's ground (#support), and so do the walls of a hex
