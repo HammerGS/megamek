@@ -174,6 +174,18 @@ public class BLKStructureFile extends BLKFile implements IMekLoader {
         if (dataFile.exists("crew")) {
             be.setCrewCount(dataFile.getDataAsInt("crew")[0]);
         }
+        if (dataFile.exists("officers")) {
+            be.setOfficerCount(dataFile.getDataAsInt("officers")[0]);
+        }
+        if (dataFile.exists("gunners")) {
+            be.setGunnerCount(dataFile.getDataAsInt("gunners")[0]);
+        }
+        if (dataFile.exists("marines")) {
+            be.setNMarines(dataFile.getDataAsInt("marines")[0]);
+        }
+        if (dataFile.exists("battlearmor")) {
+            be.setNBattleArmor(dataFile.getDataAsInt("battlearmor")[0]);
+        }
 
 
         be.refreshLocations();

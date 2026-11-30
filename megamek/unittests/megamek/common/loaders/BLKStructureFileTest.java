@@ -89,6 +89,21 @@ public class BLKStructureFileTest {
     }
 
     @Test
+    void crewSplitAndTroopsSurviveNativeBlks() throws Exception {
+        var building = getBuildingEntity(FILENAME_SIMPLE_BUILDING_ENTITY);
+        assertEquals(building.calculateMinimumCrewRequirements(), building.getCrewBreakdown(), "No crew blocks: the table's");
+        building.setCrewCount(20);
+        building.setOfficerCount(3);
+        building.setGunnerCount(9);
+        building.setNMarines(6);
+        building.setNBattleArmor(4);
+        var loaded = (AbstractBuildingEntity) new BLKStructureFile(BLKFile.getBlock(building)).getEntity();
+        assertEquals(new AbstractBuildingEntity.CrewRequirements(8, 9, 3), loaded.getCrewBreakdown());
+        assertEquals(6, loaded.getNMarines());
+        assertEquals(4, loaded.getNBattleArmor());
+    }
+
+    @Test
     void testLoadStructureBLK() throws Exception {
         AbstractBuildingEntity e = getBuildingEntity(FILENAME_SIMPLE_BUILDING_ENTITY);
         assertEquals(0, e.getOArmor(0), "Failed to load tonnage");

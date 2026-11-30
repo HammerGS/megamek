@@ -1205,6 +1205,18 @@ public class BLKFile {
                 if (abstractBuildingEntity.hasExplicitCrewCount()) {
                     blk.writeBlockData("crew", abstractBuildingEntity.getNCrew());
                 }
+                if (abstractBuildingEntity.hasExplicitOfficerCount()) {
+                    blk.writeBlockData("officers", abstractBuildingEntity.getCrewBreakdown().officers());
+                }
+                if (abstractBuildingEntity.hasExplicitGunnerCount()) {
+                    blk.writeBlockData("gunners", abstractBuildingEntity.getCrewBreakdown().gunners());
+                }
+                if (abstractBuildingEntity.getNMarines() > 0) {
+                    blk.writeBlockData("marines", abstractBuildingEntity.getNMarines());
+                }
+                if (abstractBuildingEntity.getNBattleArmor() > 0) {
+                    blk.writeBlockData("battlearmor", abstractBuildingEntity.getNBattleArmor());
+                }
 
                 blk.writeBlockData("coords",
                       abstractBuildingEntity.getInternalBuilding().getCoordsList().toArray(new CubeCoords[0]));
