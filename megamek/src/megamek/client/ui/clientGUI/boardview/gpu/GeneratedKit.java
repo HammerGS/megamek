@@ -186,8 +186,11 @@ final class GeneratedKit {
               door == null ? KitDoors.Style.DEFAULT : door.resolved(), modelled);
     }
 
-    /** The storeys a variant lays: each a list of the runs the game picks among ({@code base0}, {@code base1}, ...). */
-    private static final List<String> ROLES = List.of("base", "floor", "top");
+    /**
+     * The storeys a variant lays: each a list of the runs the game picks among ({@code base0}, {@code base1}, ...); a
+     * one-storey hex's {@code single} where the variant has one (BuildingVolumes#select).
+     */
+    private static final List<String> ROLES = List.of("base", "floor", "top", "single");
 
     /** A run's fields a kit may state once, in {@code shared}, for all its runs. */
     private static final List<String> RUN_DEFAULTS = List.of("planar", "bay");
@@ -377,7 +380,7 @@ final class GeneratedKit {
         if (deck != null) { aviationLight(); }
         // Exposed connections only begin above ground; base caps (and their sidewalks) are never placed.
         List<Map.Entry<String, KitOutline.Piece>> placed = roles.stream().flatMap(role -> pieces.stream()
-              .filter(piece -> !role.startsWith("base") || !piece.tags().endsWith("-cap")).map(piece -> Map.entry(role, piece))).toList();
+              .filter(piece -> !ConnectedKit.ground(role) || !piece.tags().endsWith("-cap")).map(piece -> Map.entry(role, piece))).toList();
         // Every module of every level is independent: they build side by side, the nodes then laid in the kit's order.
         return IntStream.range(0, GpuBuilding.lods(modelled).size()).parallel().mapToObj(lod -> {
             List<Map<String, GeneratedMesh>> built = placed.parallelStream()

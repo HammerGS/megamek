@@ -52,7 +52,12 @@ final class ConnectedKit {
     static final List<String> DIRECTIONS = List.of("n", "ne", "se", "s", "sw", "nw");
     private static final String DIRECTION = "(?:ne|nw|se|sw|n|s)";
     private static final Pattern NODE = Pattern.compile(
-          ".*-(base|floor|top|roof)(0|[1-9][0-9]*)((?:-(?:link|end)-" + DIRECTION + ")*)(-bend|-cap|-closed-[1-9][0-9]*|-notch-[1-9][0-9]*)?");
+          ".*-(base|floor|top|single|roof)(0|[1-9][0-9]*)((?:-(?:link|end)-" + DIRECTION + ")*)(-bend|-cap|-closed-[1-9][0-9]*|-notch-[1-9][0-9]*)?");
+
+    /** Whether a storey of {@code role} stands on the ground: a base, or a one-storey hex's single storey. */
+    static boolean ground(String role) {
+        return role.startsWith("base") || role.startsWith("single");
+    }
     private static final Pattern TAG = Pattern.compile("-(link|end)-(" + DIRECTION + ")");
     private static final Pattern JUNCTION = Pattern.compile(".*-(junction-[0-9]+|fill|sill|crown|closed-[1-9][0-9]*-(?:valley|wall)|aol(-[0-5])?)");
     /**
@@ -216,7 +221,7 @@ final class ConnectedKit {
                   "A bend piece stands in for its plain corner piece: " + piece.node());
             require(piece.closed() == 0 && piece.notch() == 0 || plain.contains(piece.role() + "/" + piece.tags()),
                   "A closed or notched piece stands in for its plain piece: " + piece.node());
-            require(!piece.cap() || roles.keySet().stream().filter(role -> !role.startsWith("base"))
+            require(!piece.cap() || roles.keySet().stream().filter(role -> !ground(role))
                   .allMatch(role -> caps.contains(role + "/" + piece.links())), "Every floor and roof needs the kit's link caps: " + piece.node());
             for (int steps = 1; steps < 6 && symmetric && piece.whole(); steps++) {
                 long turned = piece.turned(steps).tags();

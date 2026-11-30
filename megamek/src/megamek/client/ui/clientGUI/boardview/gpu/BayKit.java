@@ -320,7 +320,7 @@ final class BayKit {
      */
     private static GeneratedMesh module(Spec spec, List<ModelData> modelled, String role, KitOutline.Piece piece, int closed,
           int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength, boolean crown) {
-        boolean ground = role.startsWith("base"), top = role.startsWith("roof"), cap = piece.tags().endsWith("-cap");
+        boolean ground = ConnectedKit.ground(role), top = role.startsWith("roof"), cap = piece.tags().endsWith("-cap");
         List<Run> runs = spec.modules().get(role);
         Run run = runs.get(Math.min(lod, runs.size() - 1));
         boolean seamed = top && run.seam() != null;
