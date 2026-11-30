@@ -49,7 +49,7 @@ final class GpuBiomeVegetation implements Disposable {
      * batch's level of detail.
      */
     static final class Kind extends FloatAttribute {
-        static final long TYPE = register("boardBiomeVegetation");
+        static final long TYPE = GpuAttributeTypes.BOARD_BIOME_VEGETATION;
         final float[] surface, glow;
 
         Kind(int lod) {

@@ -52,7 +52,7 @@ final class GpuSurfaceScars implements Disposable {
     /** The shading frame's derivatives precede a patch's coverage test. */
     private static final String FRAME_READY = "// surface-frame-ready";
     static final class Marking extends Attribute {
-        static final long TYPE = register("boardSurfaceScar");
+        static final long TYPE = GpuAttributeTypes.BOARD_SURFACE_SCAR;
         Marking() { super(TYPE); }
         @Override public Attribute copy() { return new Marking(); }
         @Override public int compareTo(Attribute other) { return Long.compare(type, other.type); }

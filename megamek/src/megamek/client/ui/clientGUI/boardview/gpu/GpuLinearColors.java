@@ -7,7 +7,7 @@ import com.badlogic.gdx.graphics.g3d.Attributes;
 
 /** Material and vertex RGB are already linear, independent of the material's lighting model. */
 final class GpuLinearColors extends Attribute {
-    static final long TYPE = register("boardLinearColors");
+    static final long TYPE = GpuAttributeTypes.BOARD_LINEAR_COLORS;
 
     GpuLinearColors() { super(TYPE); }
 

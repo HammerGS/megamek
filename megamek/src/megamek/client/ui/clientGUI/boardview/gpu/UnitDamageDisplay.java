@@ -151,7 +151,7 @@ final class UnitDamageDisplay implements Disposable {
 
     /** Alpha is a paint mask, never mesh transparency. Instances borrow these view-owned textures. */
     static final class Overlay extends Attribute {
-        static final long TYPE = register("unitDamageOverlay");
+        static final long TYPE = GpuAttributeTypes.UNIT_DAMAGE_OVERLAY;
         final Texture texture;
         final int seed;
         final float opacity;

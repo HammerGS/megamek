@@ -18,7 +18,7 @@ import com.badlogic.gdx.math.Vector3;
 
 /** Extra data only on material boundaries. Palettes are shared by a chunk, never unique to individual hexes. */
 final class GpuSurfaceBlend extends Attribute {
-    static final long TYPE = register("boardSurfaceBlend");
+    static final long TYPE = GpuAttributeTypes.BOARD_SURFACE_BLEND;
     static final VertexAttributes VERTICES = new VertexAttributes(VertexAttribute.Position(), VertexAttribute.Normal(),
           VertexAttribute.ColorPacked(), VertexAttribute.TexCoords(0),
           new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_coverWeights"),

@@ -86,7 +86,7 @@ final class GpuFamilyPrograms {
      * equality and scar handling instead.
      */
     static final class Constants extends Attribute {
-        static final long TYPE = register("terrainFamilyConstants");
+        static final long TYPE = GpuAttributeTypes.TERRAIN_FAMILY_CONSTANTS;
 
         Constants() { super(TYPE); }
 

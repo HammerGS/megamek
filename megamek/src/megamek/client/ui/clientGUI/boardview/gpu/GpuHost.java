@@ -522,6 +522,8 @@ public final class GpuHost {
 
         @Override
         public void create() {
+            // Before any screen or worker builds a material: attribute types take their bits in one fixed order.
+            GpuAttributeTypes.registerAll();
             application = (Lwjgl3Application) Gdx.app;
             // Its one program links as the window opens, never beside a board's frames.
             marker = new LinkMarker();

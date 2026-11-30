@@ -12,7 +12,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 
 /** One shared optical coat on existing surfaces; hidden black ice never receives this attribute. */
 final class GpuIceShader extends FloatAttribute {
-    static final long TYPE = register("boardIce");
+    static final long TYPE = GpuAttributeTypes.BOARD_ICE;
 
     private GpuIceShader(float value) { super(TYPE, value); }
     @Override public GpuIceShader copy() { return new GpuIceShader(value); }

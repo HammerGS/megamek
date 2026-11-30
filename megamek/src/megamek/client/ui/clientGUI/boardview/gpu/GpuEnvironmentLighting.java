@@ -23,7 +23,7 @@ import com.badlogic.gdx.utils.FloatArray;
 
 /** Preintegrated GGX for the board's analytic sky and ground environment, without another scene render. */
 final class GpuEnvironmentLighting extends Attribute implements Disposable {
-    static final long TYPE = register("boardEnvironmentLighting");
+    static final long TYPE = GpuAttributeTypes.BOARD_ENVIRONMENT_LIGHTING;
     static final int SIZE = 128;
     static final int WIDTH = SIZE * 2;
     static final int HEIGHT = SIZE + 1;

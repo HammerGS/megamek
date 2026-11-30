@@ -147,7 +147,7 @@ final class GpuRoads {
      * U offset holds the layer in its integer part.
      */
     static final class Mask extends TextureAttribute {
-        static final long TYPE = register("roadMask");
+        static final long TYPE = GpuAttributeTypes.ROAD_MASK;
         static { TextureAttribute.Mask |= TYPE; }
         final MaskData data;
 
@@ -170,7 +170,7 @@ final class GpuRoads {
         }
     }
     private static final class Surface extends FloatAttribute {
-        static final long TYPE = register("roadSurface");
+        static final long TYPE = GpuAttributeTypes.ROAD_SURFACE;
         final float lift;
         Surface(float transition, float lift) { super(TYPE, transition); this.lift = lift; }
         @Override public Surface copy() { return new Surface(value, lift); }
@@ -183,7 +183,7 @@ final class GpuRoads {
     }
     /** A road material's own draw: its surface map, and its place in {@link #MATERIALS}, which finds its finish. */
     static final class Maps extends TextureAttribute {
-        static final long TYPE = register("roadMaterialMaps");
+        static final long TYPE = GpuAttributeTypes.ROAD_MATERIAL_MAPS;
         static { TextureAttribute.Mask |= TYPE; }
         final int material;
         Maps(Texture texture, int material) {
@@ -200,7 +200,7 @@ final class GpuRoads {
         }
     }
     static final class Soil extends FloatAttribute {
-        static final long TYPE = register("roadSoil");
+        static final long TYPE = GpuAttributeTypes.ROAD_SOIL;
         Soil() { super(TYPE, 1); }
     }
     /** Road materials, in the order of their maps in {@link GpuAssets#roadArray}. */
@@ -217,7 +217,7 @@ final class GpuRoads {
      * its vertices ({@link #coat}), so all coats of a chunk share one material and one draw.
      */
     static final class Coats extends Attribute {
-        static final long TYPE = register("roadCoats");
+        static final long TYPE = GpuAttributeTypes.ROAD_COATS;
         final GpuAssets.MaterialArrays roads, sculpt;
 
         Coats(GpuAssets.MaterialArrays roads, GpuAssets.MaterialArrays sculpt) {

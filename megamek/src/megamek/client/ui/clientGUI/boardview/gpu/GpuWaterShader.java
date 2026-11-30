@@ -40,7 +40,7 @@ final class GpuWaterShader extends Attribute {
     static final boolean USE_PROCEDURAL_WATER = true;
     /** Opacity of the authored GIF color; procedural water derives its opacity from the depth of each pixel. */
     static final float SURFACE_OPACITY = 0.48f;
-    static final long TYPE = register("boardWaterSurface");
+    static final long TYPE = GpuAttributeTypes.BOARD_WATER_SURFACE;
     /** Separate programs; palette and colour source remain material parameters within each mode. */
     enum Mode { SURFACE, FALL, SPRAY, CUT, BEYOND, DEPTH }
     /** Palette indices shared with water-optics.glsl and the submerged bed's vertex color. */

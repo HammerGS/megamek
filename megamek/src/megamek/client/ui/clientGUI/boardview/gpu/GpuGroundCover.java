@@ -36,7 +36,7 @@ import megamek.common.board.Coords;
  */
 final class GpuGroundCover implements Disposable {
     static final class Wind extends FloatAttribute {
-        static final long TYPE = register("boardVegetationWind");
+        static final long TYPE = GpuAttributeTypes.BOARD_VEGETATION_WIND;
         Wind() { super(TYPE, 1); }
         @Override
         public Wind copy() { return new Wind(); }

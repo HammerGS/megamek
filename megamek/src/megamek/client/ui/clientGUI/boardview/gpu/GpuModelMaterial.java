@@ -20,7 +20,7 @@ import com.badlogic.gdx.math.Matrix4;
  * own attribute type, so a program compiled with the parallax, modelReliefFlag, is never reused for a model without).
  */
 final class GpuModelMaterial extends Attribute {
-    static final long TYPE = register("boardModelSurface");
+    static final long TYPE = GpuAttributeTypes.BOARD_MODEL_SURFACE;
     private static final float[] WHITE = { 1, 1, 1 }, BLACK = new float[3];
     final float roughness;
     final float metallic;

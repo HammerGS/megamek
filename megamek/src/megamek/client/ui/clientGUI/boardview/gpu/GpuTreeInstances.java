@@ -39,7 +39,7 @@ import com.badlogic.gdx.utils.ShortArray;
 final class GpuTreeInstances {
     /** Marks the materials of instanced renderables, so the shader providers pick the instanced shaders. */
     static final class Instanced extends Attribute {
-        static final long TYPE = register("boardInstanced");
+        static final long TYPE = GpuAttributeTypes.BOARD_INSTANCED;
         /**
          * Its program discards the pixels of a level that another one keeps while its instances dissolve between them
          * (level-dissolve.glsl): a kit structure's parts in their dissolve's lists (GpuTerrain.Chunk#shareProps). A

@@ -6,7 +6,7 @@ import megamek.common.board.Coords;
 
 /** Painter order survives material batching and is identical in every recipient of a spanning decal. */
 final class GpuDecalOrder extends Attribute {
-    static final long TYPE = register("boardDecalOrder");
+    static final long TYPE = GpuAttributeTypes.BOARD_DECAL_ORDER;
     final int order;
     final Coords owner;
     final String id;

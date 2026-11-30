@@ -96,6 +96,8 @@ final class GpuTerrain implements Disposable {
         // The terrain's workers build materials, whose Attributes.set sorts through libGDX's shared sorter, while the
         // render thread sorts its batches: every thread sorts with one of its own (GpuThreadSort).
         GpuThreadSort.install();
+        // And their attribute types take their bits in one fixed order, not in the order threads first use them.
+        GpuAttributeTypes.registerAll();
     }
     static final int CHUNK_SIZE = TerrainLod.CHUNK_SIZE;
     /** A sculpt vertex's kind (terrain-sculpt.frag, dry ground below .125) on a natural bridge's muddy deck top. */
@@ -2038,7 +2040,7 @@ final class GpuTerrain implements Disposable {
      * batches, and share their programs.
      */
     private static final class Ground extends FloatAttribute {
-        static final long TYPE = register("boardGround");
+        static final long TYPE = GpuAttributeTypes.BOARD_GROUND;
         final boolean cliffs;
 
         Ground(float response) {
@@ -2069,7 +2071,7 @@ final class GpuTerrain implements Disposable {
 
     /** Ultra-sublevel caps have no lighting response; their distinct mask isolates the black shader. */
     private static final class Pit extends FloatAttribute {
-        static final long TYPE = register("boardPit");
+        static final long TYPE = GpuAttributeTypes.BOARD_PIT;
 
         Pit() { super(TYPE, 1); }
 
@@ -2082,7 +2084,7 @@ final class GpuTerrain implements Disposable {
      * the road texture's coverage: its world-space repeat widens with its texture (GpuAssets.coverage).
      */
     private static final class BridgeDeck extends FloatAttribute {
-        static final long TYPE = register("boardBridgeDeck");
+        static final long TYPE = GpuAttributeTypes.BOARD_BRIDGE_DECK;
         BridgeDeck(float coverage) { super(TYPE, coverage); }
 
         @Override
@@ -2091,7 +2093,7 @@ final class GpuTerrain implements Disposable {
 
     /** Foliage shading: solid, canopy, snow or fungal tissue (its fruiting bodies and mycelium). */
     private static final class Foliage extends FloatAttribute {
-        static final long TYPE = register("boardFoliage");
+        static final long TYPE = GpuAttributeTypes.BOARD_FOLIAGE;
         /** Its stand's shade by turn (tree-instances.glsl's instanceTint): the amplitude, 0 for a tree. */
         final float tint;
 
@@ -2118,7 +2120,7 @@ final class GpuTerrain implements Disposable {
      * surface, so it is lit and shadowed there (impostor-sample.glsl, terrain-foliage.frag).
      */
     private static final class Impostor extends FloatAttribute {
-        static final long TYPE = register("boardImpostor");
+        static final long TYPE = GpuAttributeTypes.BOARD_IMPOSTOR;
 
         Impostor() { super(TYPE, 0); }
 
@@ -2234,7 +2236,7 @@ final class GpuTerrain implements Disposable {
 
     /** Canonically sculpted tops and cliffs of one surface family; per-vertex data carries the rest. */
     static final class Sculpt extends FloatAttribute {
-        static final long TYPE = register("boardSculpt");
+        static final long TYPE = GpuAttributeTypes.BOARD_SCULPT;
 
         Sculpt(float family) { super(TYPE, family); }
 
@@ -2308,7 +2310,7 @@ final class GpuTerrain implements Disposable {
      * even-colour/odd-normal numbering; sampling helpers map them into the two compact arrays.
      */
     private static final class SculptLayers extends Attribute {
-        static final long TYPE = register("boardSculptLayers");
+        static final long TYPE = GpuAttributeTypes.BOARD_SCULPT_LAYERS;
         final GpuAssets.MaterialArrays texture;
         final float[] layers;
 
@@ -2335,7 +2337,7 @@ final class GpuTerrain implements Disposable {
 
     /** Metres per repeat of the ground, debris, wall and mantle maps. */
     private static final class SculptTiles extends Attribute {
-        static final long TYPE = register("boardSculptTiles");
+        static final long TYPE = GpuAttributeTypes.BOARD_SCULPT_TILES;
         final float[] metres;
 
         SculptTiles(float... metres) {
