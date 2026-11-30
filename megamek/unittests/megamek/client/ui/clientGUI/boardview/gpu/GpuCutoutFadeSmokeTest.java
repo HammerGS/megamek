@@ -102,8 +102,8 @@ class GpuCutoutFadeSmokeTest {
         assertEquals(1, draw(.5f, List.of(new Layer(1, 0, .5f, .7f)))[2], .002f, "A fade behind a solid texel");
         assertEquals(.5f, draw(.5f, List.of(new Layer(1, 0, .5f, .3f)))[2], .005f, "A fade before a solid texel");
 
-        // Kept to an area, a flush clears and lays the sums there alone: inside it the layers compose as before, and
-        // outside it the scene shows alone, whatever an earlier flush left in the sums there.
+        // Kept to an area, a flush lays the sums there alone: inside it the layers compose as before, and outside it
+        // the scene shows alone, whatever an earlier flush drew there.
         assertEquals(.5f, draw(1, List.of(half), new float[] { -1, -1, .5f, .5f })[2], .005f,
               "A layer inside the area");
         draw(1, List.of(half));

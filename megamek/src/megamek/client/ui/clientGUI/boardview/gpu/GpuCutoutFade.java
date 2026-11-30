@@ -180,8 +180,8 @@ final class GpuCutoutFade implements Disposable {
 
     /**
      * Ends the batch, whose gathered parts are faded texels within these bounds, and lays them over the bound scene. The
-     * window's depth cannot be shared, so nothing shows when the window is bound. Within {@code area} ({@link #cover};
-     * null for the whole view), where they all lie, alone the sums are cleared and laid over the scene.
+     * window's depth cannot be shared, so nothing shows when the window is bound. The sums are laid over the scene
+     * within {@code area} alone ({@link #cover}; null for the whole view), where they all lie.
      */
     void flush(ModelBatch batch, Camera camera, BoundingBox bounds, float[] area) {
         // Weight falls with depth over what is in view: nearer layers lead, within what a half float can hold.
@@ -206,8 +206,9 @@ final class GpuCutoutFade implements Disposable {
     }
 
     /**
-     * Binds the sums cleared within {@code area} ({@link #flush}), for the additive draws, and returns the framebuffer
-     * that was bound, for {@link #end}; -1, with nothing bound, when that has no depth to share.
+     * Binds the sums cleared, for the additive draws, which with the resolve keep to {@code area} ({@link #flush}),
+     * and returns the framebuffer that was bound, for {@link #end}; -1, with nothing bound, when that has no depth to
+     * share.
      */
     int begin(float[] area) {
         query.clear();
@@ -240,13 +241,14 @@ final class GpuCutoutFade implements Disposable {
             Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene);
             throw new IllegalStateException("GPU cutout fade target is incomplete");
         }
+        // Whole: a clear of part of a target misses the fast clear (Iris Xe), which costs more than the area saves.
+        ScreenUtils.clear(0, 0, 0, 0, false);
         if (area != null && area[0] <= area[2] && area[1] <= area[3]) {
             keepTo((int) Math.floor(left + (area[0] + 1) * .5f * across) - 1,
                   (int) Math.floor(bottom + (area[1] + 1) * .5f * up) - 1,
                   (int) Math.ceil(left + (area[2] + 1) * .5f * across) + 1,
                   (int) Math.ceil(bottom + (area[3] + 1) * .5f * up) + 1);
         }
-        ScreenUtils.clear(0, 0, 0, 0, false);
         return scene;
     }
 
