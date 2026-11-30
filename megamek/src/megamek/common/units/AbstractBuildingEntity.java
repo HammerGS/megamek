@@ -1829,6 +1829,58 @@ public abstract class AbstractBuildingEntity extends Entity implements IBuilding
     }
 
     /**
+     * How many of the crew are officers and gunners, from the {@code officers} and {@code gunners} blocks of the unit
+     * file (as a DropShip's), or {@link #CREW_FROM_MINIMUM_CREW_TABLE} where it has none and the table's share stands.
+     */
+    private int officerCount = CREW_FROM_MINIMUM_CREW_TABLE;
+    private int gunnerCount = CREW_FROM_MINIMUM_CREW_TABLE;
+    /** Battle armor troopers aboard, from the unit file's {@code battlearmor} block, as a DropShip's. */
+    private int battleArmorCount;
+
+    /** @param officers the crew's officers, or {@link #CREW_FROM_MINIMUM_CREW_TABLE} for the table's */
+    public void setOfficerCount(int officers) {
+        officerCount = Math.max(officers, CREW_FROM_MINIMUM_CREW_TABLE);
+    }
+
+    /** @param gunners the crew's gunners, or {@link #CREW_FROM_MINIMUM_CREW_TABLE} for the table's */
+    public void setGunnerCount(int gunners) {
+        gunnerCount = Math.max(gunners, CREW_FROM_MINIMUM_CREW_TABLE);
+    }
+
+    public boolean hasExplicitOfficerCount() {
+        return officerCount != CREW_FROM_MINIMUM_CREW_TABLE;
+    }
+
+    public boolean hasExplicitGunnerCount() {
+        return gunnerCount != CREW_FROM_MINIMUM_CREW_TABLE;
+    }
+
+    /**
+     * The crew as built ({@link #getNCrew}): its officers and gunners as the unit file gives them, else as the Advanced
+     * Building Minimum Crew Table does, and the rest of it as the other crew. Bay personnel are separate.
+     */
+    public CrewRequirements getCrewBreakdown() {
+        var table = calculateMinimumCrewRequirements();
+        int officers = hasExplicitOfficerCount() ? officerCount : table.officers();
+        int gunners = hasExplicitGunnerCount() ? gunnerCount : table.gunners();
+        return new CrewRequirements(getNCrew() - officers - gunners, gunners, officers);
+    }
+
+    /** Marines aboard, from the unit file's {@code marines} block; they defend it in infantry actions. */
+    @Override
+    public void setNMarines(int marines) {
+        nMarines = Math.max(0, marines);
+    }
+
+    public int getNBattleArmor() {
+        return battleArmorCount;
+    }
+
+    public void setNBattleArmor(int troopers) {
+        battleArmorCount = Math.max(0, troopers);
+    }
+
+    /**
      * The building's crew: the unit file's {@code crew} block when it has one, otherwise the Advanced Building
      * Minimum Crew Table (TO:AR p. 130). Bay personnel are separate; see {@link #getBayPersonnel()}.
      *

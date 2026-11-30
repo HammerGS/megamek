@@ -42,6 +42,18 @@ class TestBuildingTest {
     }
 
     @Test
+    void officersAndGunnersMustFitInTheCrew() {
+        var building = building(BuildingType.HARDENED, IBuilding.FORTRESS, 2, 100, 0, List.of(CubeCoords.ZERO));
+        String outnumbered = "The specified officers and gunners outnumber the crew.";
+        building.setCrewCount(10);
+        building.setOfficerCount(4);
+        building.setGunnerCount(6);
+        assertFalse(verifier(building).constructionIssues().contains(outnumbered));
+        building.setGunnerCount(7);
+        assertTrue(verifier(building).constructionIssues().contains(outnumbered));
+    }
+
+    @Test
     void searchlightsMayShareAHexOrItsRoofTurret() throws Exception {
         var building = building(BuildingType.HARDENED, IBuilding.GUN_EMPLACEMENT, 1, 100, 0, List.of(CubeCoords.ZERO));
         for (int facing = 0; facing < 6; facing++) {

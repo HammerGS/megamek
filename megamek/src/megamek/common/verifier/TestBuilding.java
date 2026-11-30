@@ -369,6 +369,9 @@ public class TestBuilding extends TestEntity {
         if (building.getNCrew() < building.calculateMinimumCrew()) {
             issues.add("The specified crew is below the minimum required to operate the installed equipment.");
         }
+        if (building.getCrewBreakdown().crew() < 0) {
+            issues.add("The specified officers and gunners outnumber the crew.");
+        }
         if (!entity.hasPower()) {
             issues.add("The installed generators do not meet the building's power requirements.");
         }
