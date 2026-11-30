@@ -48,7 +48,7 @@ final class GpuFlareCanopies implements Disposable {
     private final Matrix4 transform = new Matrix4();
     private final Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
     private final Vector3 side = new Vector3(), toCamera = new Vector3();
-    private ShaderProgram shader;
+    private GpuShaderManager.Shared shader;
     private Mesh mesh;
     private float[] vertices;
     private int offset;
@@ -200,9 +200,10 @@ final class GpuFlareCanopies implements Disposable {
         Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA,
               GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
         try {
-            shader.bind();
-            shader.setUniformMatrix("u_projView", camera.combined);
-            mesh.render(shader, GL20.GL_TRIANGLES, 0, offset / STRIDE);
+            ShaderProgram program = shader.program();
+            program.bind();
+            program.setUniformMatrix("u_projView", camera.combined);
+            mesh.render(program, GL20.GL_TRIANGLES, 0, offset / STRIDE);
         } finally {
             Gdx.gl.glDisable(GL20.GL_BLEND);
         }
@@ -220,10 +221,8 @@ final class GpuFlareCanopies implements Disposable {
     }
 
     private void create() {
-        // The missile shader draws coloured triangles as they come, which is all a canopy needs.
-        shader = GpuShaderManager.program(() -> GpuGlsl.compile("GPU flare canopy",
-                    GpuShaderSource.read("missile.vert"), GpuSceneRadiance.fragment(GpuShaderSource.read("missile.frag"))),
-              next -> shader = next);
+        // The missile program draws coloured triangles as they come, which is all a canopy needs.
+        shader = GpuShaderManager.shared(GpuMissileEffects.PROGRAM, GpuMissileEffects::colouredTriangles);
         vertices = new float[CANOPIES_PER_BATCH * TRIANGLES_PER_CANOPY * 3 * STRIDE];
         mesh = new Mesh(false, vertices.length / STRIDE, 0, VertexAttribute.Position(),
               VertexAttribute.ColorUnpacked());
@@ -236,7 +235,7 @@ final class GpuFlareCanopies implements Disposable {
             mesh = null;
         }
         if (shader != null) {
-            GpuShaderManager.dispose(shader);
+            shader.dispose();
             shader = null;
         }
         vertices = null;

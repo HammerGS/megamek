@@ -27,6 +27,8 @@ final class GpuShaderManager {
     private static final ThreadLocal<GpuShaderManager> CURRENT = new ThreadLocal<>();
     private final List<Target> targets = new ArrayList<>();
     private final Map<ShaderProgram, Program> programs = new IdentityHashMap<>();
+    /** The programs owners share ({@link #shared}), by key. */
+    private final Map<String, Program> shared = new HashMap<>();
     private final Map<String, String> baseline = new HashMap<>();
     private Map<String, String> drafts = Map.of();
     private Set<String> reads;
@@ -127,6 +129,58 @@ final class GpuShaderManager {
             if (target != null) { session.remove(target); }
         }
         program.dispose();
+    }
+
+    /**
+     * An owner's part in the program that every owner in this board's session asking with {@code key} shares: one link
+     * and one live-edit target. Without a session (tests, the lobby's preview) the program is this owner's alone. Its
+     * owners set every uniform they use before each draw.
+     */
+    static Shared shared(String key, Supplier<ShaderProgram> factory) {
+        var session = current();
+        if (session == null) { return new Shared(null, null, null, factory.get()); }
+        Program target = session.shared.get(key);
+        if (target == null) {
+            target = session.programs.get(program(factory, next -> { }));
+            session.shared.put(key, target);
+        }
+        target.owners++;
+        return new Shared(session, key, target, null);
+    }
+
+    /** An owner's part in a {@link #shared} program: the program as it stands (a live edit replaces it). */
+    static final class Shared implements Disposable {
+        private final GpuShaderManager session;
+        private final String key;
+        private final Program target;
+        private ShaderProgram own;
+        private boolean detached;
+
+        private Shared(GpuShaderManager session, String key, Program target, ShaderProgram own) {
+            this.session = session;
+            this.key = key;
+            this.target = target;
+            this.own = own;
+        }
+
+        ShaderProgram program() { return target == null ? own : target.active.value(); }
+
+        /** Detaches this owner: the last one's disposes the program; a closed session has disposed it already. */
+        @Override
+        public void dispose() {
+            if (detached) { return; }
+            detached = true;
+            if (target == null) {
+                own.dispose();
+                own = null;
+            } else if (!session.closed && --target.owners == 0) {
+                ShaderProgram program = target.active.value();
+                session.shared.remove(key);
+                session.programs.remove(program);
+                session.remove(target);
+                program.dispose();
+            }
+        }
     }
 
     static ShaderProvider provider(String name, Supplier<ShaderProvider> factory) {
@@ -295,6 +349,9 @@ final class GpuShaderManager {
         if (objectPreview != null) { run(objectPreview::dispose); objectPreview = null; }
         previewPanel = null;
         inputPanel = null;
+        // Owners still holding a shared program detach from a closed session without disposing it again.
+        for (Program target : shared.values()) { target.active.value().dispose(); }
+        shared.clear();
         targets.clear();
         programs.clear();
         drafts = Map.of();
@@ -337,6 +394,8 @@ final class GpuShaderManager {
         private final Consumer<ShaderProgram> install;
         private final Inputs inputs;
         private Captured<ShaderProgram> active;
+        /** A {@link #shared} program's owners. */
+        private int owners;
 
         Program(Supplier<ShaderProgram> factory, Consumer<ShaderProgram> install, Captured<ShaderProgram> active) {
             this.factory = factory;

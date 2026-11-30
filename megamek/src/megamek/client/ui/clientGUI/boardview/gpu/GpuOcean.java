@@ -77,8 +77,8 @@ final class GpuOcean implements Disposable {
     private final boolean lava;
     private final int cascades;
 
-    private ShaderProgram spectrum;
-    private ShaderProgram butterfly;
+    /** The spectrum and transform programs: the water's and the lava's, one each for the view. */
+    private GpuShaderManager.Shared spectrum, butterfly;
     private ShaderProgram finish;
     /** Water only: moves the foam seeding towards the whitecap share the wind calls for. */
     private ShaderProgram cover;
@@ -214,8 +214,12 @@ final class GpuOcean implements Disposable {
     }
 
     private void programs() {
-        if (spectrum == null) { spectrum = GpuShaderManager.program(() -> program("ocean-spectrum.frag"), next -> spectrum = next); }
-        if (butterfly == null) { butterfly = GpuShaderManager.program(() -> program("ocean-fft.frag"), next -> butterfly = next); }
+        if (spectrum == null) {
+            spectrum = GpuShaderManager.shared("ocean.vert+ocean-spectrum.frag", () -> program("ocean-spectrum.frag"));
+        }
+        if (butterfly == null) {
+            butterfly = GpuShaderManager.shared("ocean.vert+ocean-fft.frag", () -> program("ocean-fft.frag"));
+        }
         if (finish == null) {
             finish = GpuShaderManager.program(() -> program(lava ? "ocean-lava-finish.frag" : "ocean-water-finish.frag"),
                   next -> finish = next);
@@ -499,6 +503,7 @@ final class GpuOcean implements Disposable {
             easeWind(delta);
         }
         // The wave spectrum of every cascade at this instant, part-way between two winds while the sea changes.
+        ShaderProgram spectrum = this.spectrum.program(), butterfly = this.butterfly.program();
         spectrum.bind();
         spectra[from].getColorBufferTexture().bind(1);
         spectra[to].getColorBufferTexture().bind(0);
@@ -608,10 +613,13 @@ final class GpuOcean implements Disposable {
 
     @Override
     public void dispose() {
-        for (ShaderProgram program : new ShaderProgram[] { spectrum, butterfly, finish, seed, cover }) {
+        for (ShaderProgram program : new ShaderProgram[] { finish, seed, cover }) {
             if (program != null) { GpuShaderManager.dispose(program); }
         }
-        spectrum = butterfly = finish = seed = cover = null;
+        if (spectrum != null) { spectrum.dispose(); }
+        if (butterfly != null) { butterfly.dispose(); }
+        spectrum = butterfly = null;
+        finish = seed = cover = null;
         reset();
     }
 

@@ -16,13 +16,15 @@ import com.badlogic.gdx.utils.Disposable;
  */
 final class GpuEffectLayer implements Disposable {
     private FrameBuffer buffer;
-    private ShaderProgram composite;
+    private GpuShaderManager.Shared composite;
     private Mesh quad;
 
     /** Links its program now, not at the first effect in play. */
     void prepare() {
         if (composite != null) { return; }
-        composite = GpuShaderManager.program(() -> GpuAtmosphere.shader("terrain-effects-composite.frag"), next -> composite = next);
+        // One for the view's layers (burning hexes, explosions).
+        composite = GpuShaderManager.shared("atmosphere.vert+terrain-effects-composite.frag",
+              () -> GpuAtmosphere.shader("terrain-effects-composite.frag"));
         quad = GpuAtmosphere.screenQuad();
     }
 
@@ -51,6 +53,7 @@ final class GpuEffectLayer implements Disposable {
         Gdx.gl.glDisable(GL20.GL_CULL_FACE);
         buffer.getColorBufferTexture().bind(1);
         opaqueDepth.bind(0);
+        ShaderProgram composite = this.composite.program();
         composite.bind();
         composite.setUniformi("u_depth", 0);
         composite.setUniformi("u_effect", 1);
@@ -63,7 +66,7 @@ final class GpuEffectLayer implements Disposable {
     @Override
     public void dispose() {
         if (quad != null) { quad.dispose(); quad = null; }
-        if (composite != null) { GpuShaderManager.dispose(composite); composite = null; }
+        if (composite != null) { composite.dispose(); composite = null; }
         if (buffer != null) { buffer.dispose(); buffer = null; }
     }
 }

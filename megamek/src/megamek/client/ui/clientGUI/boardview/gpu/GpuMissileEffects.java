@@ -188,7 +188,7 @@ final class GpuMissileEffects implements Disposable {
     /** The Arrow IV round, or empty when its model is missing, which draws the plain missile instead. */
     private float[] arrowIVBody;
     private Mesh mesh;
-    private ShaderProgram shader;
+    private GpuShaderManager.Shared shader;
     private int offset, smokeCount, missileCount;
     private final Vector3 plume = new Vector3(), plumeAcross = new Vector3();
 
@@ -366,9 +366,10 @@ final class GpuMissileEffects implements Disposable {
         Gdx.gl.glDepthMask(true);
         Gdx.gl.glDisable(GL20.GL_CULL_FACE);
         Gdx.gl.glDisable(GL20.GL_BLEND);
-        shader.bind();
-        shader.setUniformMatrix("u_projView", camera.combined);
-        mesh.render(shader, GL20.GL_TRIANGLES, 0, offset / STRIDE);
+        ShaderProgram program = shader.program();
+        program.bind();
+        program.setUniformMatrix("u_projView", camera.combined);
+        mesh.render(program, GL20.GL_TRIANGLES, 0, offset / STRIDE);
         offset = 0;
     }
 
@@ -382,11 +383,17 @@ final class GpuMissileEffects implements Disposable {
         body = template(MISSILE_MODEL);
         if (body.length == 0) { throw new IllegalArgumentException("Empty missile body"); }
         arrowIVBody = arrowIVTemplate();
-        shader = GpuShaderManager.program(() -> GpuGlsl.compile("GPU missile",
-                    GpuShaderSource.read("missile.vert"), GpuSceneRadiance.fragment(GpuShaderSource.read("missile.frag"))),
-              next -> shader = next);
+        shader = GpuShaderManager.shared(PROGRAM, GpuMissileEffects::colouredTriangles);
         vertices = new float[Math.max(MISSILES_PER_BATCH * body.length, ARROW_IV_PER_BATCH * arrowIVBody.length)];
         mesh = new Mesh(false, vertices.length / STRIDE, 0, VertexAttribute.Position(), VertexAttribute.ColorUnpacked());
+    }
+
+    /** The key of the program that draws coloured triangles as they come: missiles, and flare canopies. */
+    static final String PROGRAM = "missile.vert+missile.frag";
+
+    static ShaderProgram colouredTriangles() {
+        return GpuGlsl.compile("GPU missile", GpuShaderSource.read("missile.vert"),
+              GpuSceneRadiance.fragment(GpuShaderSource.read("missile.frag")));
     }
 
     /** The vertices of a missile model, its authored transforms baked in. */
@@ -448,7 +455,7 @@ final class GpuMissileEffects implements Disposable {
         begin();
         exhaust.dispose();
         if (mesh != null) { mesh.dispose(); mesh = null; }
-        if (shader != null) { GpuShaderManager.dispose(shader); shader = null; }
+        if (shader != null) { shader.dispose(); shader = null; }
         vertices = null;
         body = null;
         arrowIVBody = null;
