@@ -179,6 +179,7 @@ class GpuShadowCacheSmokeTest {
             }
             profiler.enable();
             assertRefitKeepsTheTexelGrid(terrain, camera, profiler);
+            assertLevelsFollowMovedCasters(terrain, camera, model, center, lighting);
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
         } finally {
             profiler.disable();
@@ -232,6 +233,56 @@ class GpuShadowCacheSmokeTest {
         System.out.printf("SHADOW refit shift=%d,%d compared=%d differing=%d%n", shiftX, shiftY, compared, differing);
         assertTrue(compared > size * size / 2, "The maps overlap");
         assertTrue(differing <= compared / 1000, "The overlap keeps its depth: " + differing + " of " + compared);
+    }
+
+    /**
+     * The map's coarser levels (GpuShadowLight#levels, on without cheaper shading) are rewritten over the restored
+     * tiles alone: after each move they equal levels written whole from the same map, and the map equals a full pass,
+     * with a still caster beside the moving one and another far away.
+     */
+    private static void assertLevelsFollowMovedCasters(GpuTerrain terrain, BoardCamera camera, Model model,
+          Vector3 center, BoardAtmosphere.Lighting lighting) throws Exception {
+        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.CHEAPER_SHADING, false));
+        terrain.setAtmosphere(lighting);
+        camera.look(center, .5f);
+        var moving = new ModelInstance(model);
+        var beside = new ModelInstance(model);
+        var far = new ModelInstance(model);
+        beside.transform.setToTranslation(center.x + 30, center.y, 10);
+        far.transform.setToTranslation(center.x - 300, center.y + 200, 10);
+        moving.transform.setToTranslation(center.x, center.y, 10);
+        List<ModelInstance> units = List.of(moving, beside, far);
+        terrain.refreshShadows();
+        terrain.renderShadows(camera.camera, units);
+        var shadow = (GpuShadowLight) terrain.environment().shadowMap;
+        for (int step = 1; step <= 5; step++) {
+            moving.transform.setToTranslation(center.x + step * 4, center.y, 10);
+            terrain.renderShadows(camera.camera, units);
+            byte[][] partial = coarserLevels(shadow);
+            byte[] map = depth(terrain);
+            shadow.levels(null);
+            byte[][] whole = coarserLevels(shadow);
+            for (int level = 0; level < whole.length; level++) {
+                assertArrayEquals(whole[level], partial[level], "Level " + (level + 1) + " after move " + step);
+            }
+            fullPass(terrain, units);
+            assertArrayEquals(depth(terrain), map, "The map after move " + step + " matches the full pass");
+        }
+    }
+
+    /** The map's coarser levels as stored, read without binding its texture. */
+    private static byte[][] coarserLevels(GpuShadowLight shadow) {
+        var texture = shadow.getFrameBuffer().getColorBufferTexture();
+        byte[][] levels = new byte[GpuShadowLight.LEVELS][];
+        for (int level = 1; level <= GpuShadowLight.LEVELS; level++) {
+            var buffer = com.badlogic.gdx.utils.BufferUtils.newByteBuffer(
+                  (texture.getWidth() >> level) * (texture.getHeight() >> level) * 2);
+            org.lwjgl.opengl.GL45.glGetTextureImage(texture.getTextureObjectHandle(), level, GL20.GL_DEPTH_COMPONENT,
+                  GL20.GL_UNSIGNED_SHORT, buffer);
+            levels[level - 1] = new byte[buffer.remaining()];
+            buffer.get(levels[level - 1]);
+        }
+        return levels;
     }
 
     private static int[] texels(byte[] depth) {

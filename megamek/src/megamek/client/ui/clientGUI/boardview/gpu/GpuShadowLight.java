@@ -114,9 +114,11 @@ final class GpuShadowLight extends DirectionalShadowLight {
      * Writes the coarser levels from the finest, after the map changed: each keeps one texel of every two by two of the
      * level above (shadow-levels.frag). Here the map is read as plain depth, its base level the one above the level
      * written, which stays within the levels a complete framebuffer may attach, and filtered without levels, so only that
-     * base is read; the framebuffer, viewport and depth state it found are restored.
+     * base is read; the framebuffer, viewport, scissor and depth state it found are restored. {@code runs}: the finest
+     * level's rectangles that changed (x0, y0, x1, y1 texels, on 64-texel tiles, so each holds whole texels of every
+     * level), each level written there alone; null for all of it.
      */
-    void levels() {
+    void levels(IntArray runs) {
         var state = BufferUtils.newIntBuffer(16);
         Gdx.gl.glGetIntegerv(GL20.GL_FRAMEBUFFER_BINDING, state);
         int framebuffer = state.get(0);
@@ -126,6 +128,8 @@ final class GpuShadowLight extends DirectionalShadowLight {
         int depthFunc = state.get(0);
         boolean depthTest = Gdx.gl.glIsEnabled(GL20.GL_DEPTH_TEST), cull = Gdx.gl.glIsEnabled(GL20.GL_CULL_FACE);
         boolean blend = Gdx.gl.glIsEnabled(GL20.GL_BLEND), scissor = Gdx.gl.glIsEnabled(GL20.GL_SCISSOR_TEST);
+        Gdx.gl.glGetIntegerv(GL20.GL_SCISSOR_BOX, state);
+        int scissorX = state.get(0), scissorY = state.get(1), scissorWidth = state.get(2), scissorHeight = state.get(3);
         var mask = BufferUtils.newByteBuffer(16);
         Gdx.gl.glGetBooleanv(GL20.GL_DEPTH_WRITEMASK, mask);
         boolean depthMask = mask.get(0) != 0;
@@ -151,7 +155,20 @@ final class GpuShadowLight extends DirectionalShadowLight {
             Gdx.gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_DEPTH_ATTACHMENT, GL20.GL_TEXTURE_2D,
                   depth.getTextureObjectHandle(), level);
             Gdx.gl.glViewport(0, 0, Math.max(1, depth.getWidth() >> level), Math.max(1, depth.getHeight() >> level));
-            levelQuad.render(levelProgram, GL20.GL_TRIANGLES);
+            if (runs == null) {
+                levelQuad.render(levelProgram, GL20.GL_TRIANGLES);
+                continue;
+            }
+            // The quad bound once for the level's rectangles, each one draw within its scissor.
+            Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+            levelQuad.bind(levelProgram);
+            for (int i = 0; i < runs.size; i += 4) {
+                int x0 = runs.get(i) >> level, y0 = runs.get(i + 1) >> level;
+                Gdx.gl.glScissor(x0, y0, (runs.get(i + 2) >> level) - x0, (runs.get(i + 3) >> level) - y0);
+                levelQuad.render(levelProgram, GL20.GL_TRIANGLES, 0, levelQuad.getNumIndices(), false);
+            }
+            levelQuad.unbind(levelProgram);
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
         }
         // Detached, so a resize's deleted map is not kept alive by this framebuffer.
         Gdx.gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_DEPTH_ATTACHMENT, GL20.GL_TEXTURE_2D, 0, 0);
@@ -165,6 +182,7 @@ final class GpuShadowLight extends DirectionalShadowLight {
         if (!depthTest) { Gdx.gl.glDisable(GL20.GL_DEPTH_TEST); }
         if (cull) { Gdx.gl.glEnable(GL20.GL_CULL_FACE); }
         if (blend) { Gdx.gl.glEnable(GL20.GL_BLEND); }
+        Gdx.gl.glScissor(scissorX, scissorY, scissorWidth, scissorHeight);
         if (scissor) { Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST); }
     }
 

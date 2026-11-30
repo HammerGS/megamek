@@ -101,6 +101,14 @@ final class GpuTerrainShadows implements Disposable {
     private long revision;
     /** The revision whose map the coarser levels hold (GpuShadowLight#levels); -1 for none. */
     private long levelsRevision = -1;
+    /**
+     * The texture's rectangles (x0, y0, x1, y1 texels) written since the coarser levels were (restoreTiles), unless
+     * levelsWhole: then all of it, as after a whole-half copy, a clear, or more than LEVEL_RUNS rectangles.
+     */
+    private final com.badlogic.gdx.utils.IntArray levelRuns = new com.badlogic.gdx.utils.IntArray();
+    private boolean levelsWhole = true;
+    /** Rectangles past which the coarser levels are written whole (two halves' restores at their most). */
+    private static final int LEVEL_RUNS = 2 * SHADOW_RUNS;
 
     long revision() { return revision; }
     // Frames since a camera refinement last replaced a chunk the cached shadow has not redrawn; -1 when none.
@@ -165,11 +173,11 @@ final class GpuTerrainShadows implements Disposable {
     /**
      * Texels across the map for a scene of {@code pixels} along its longer side: {@link #TEXELS_PER_PIXEL} each, twice
      * that when {@code high}, in whole tiles, from {@link #MIN_RESOLUTION} to {@link #MAX_RESOLUTION} (or
-     * {@link #MAX_HIGH_RESOLUTION}) and the largest texture the context allows. The map is fitted to the view, so a
-     * texel then covers about as many pixels at every scene size.
+     * {@link #MAX_HIGH_RESOLUTION}) and half the largest texture the context allows (the texture holds two maps, one
+     * over the other). The map is fitted to the view, so a texel then covers about as many pixels at every scene size.
      */
     static int resolution(float pixels, boolean high, int maxTexture) {
-        int largest = maxTexture / SHADOW_TILE * SHADOW_TILE;
+        int largest = maxTexture / 2 / SHADOW_TILE * SHADOW_TILE;
         if (FORCED_RESOLUTION != null) { return tiled(Math.clamp(FORCED_RESOLUTION, SHADOW_TILE, largest)); }
         int most = Math.min(high ? MAX_HIGH_RESOLUTION : MAX_RESOLUTION, largest);
         return Math.max(Math.min(MIN_RESOLUTION, most), Math.min(tiled(pixels * TEXELS_PER_PIXEL * (high ? 2 : 1)), most));
@@ -230,7 +238,9 @@ final class GpuTerrainShadows implements Disposable {
         // The widest penumbrae read the map's coarser levels (contactShadow, without cheaper shading): written once a
         // revision, from the map as this frame left it, whether drawn, copied from a cache or restored around moved units.
         if (levels && !shadowEmpty && levelsRevision != revision) {
-            shadow.levels();
+            shadow.levels(levelsWhole ? null : levelRuns);
+            levelRuns.clear();
+            levelsWhole = false;
             levelsRevision = revision;
         }
     }
@@ -252,6 +262,7 @@ final class GpuTerrainShadows implements Disposable {
                 revision++;
                 shadow.begin();
                 shadow.end();
+                levelsWhole = true;
                 shadowBase = farBase = null;
                 shadowEmpty = true;
                 shadowProjectionValid = false;
@@ -365,8 +376,10 @@ final class GpuTerrainShadows implements Disposable {
 
     /**
      * One half of the texture (row {@code y}) from its map's terrain {@code cache}, then the units over it: only the
-     * restore tiles the moved units' shadows covered ({@code before}) or now cover ({@code after}) where the half holds
-     * that cache already ({@code base}), else all of it. The cache the half now holds.
+     * restore tiles the moved units' shadows covered ({@code before}) or now cover ({@code after}), and the units whose
+     * shadows cross them, where the half holds that cache already ({@code base}), else all of it. Elsewhere the half
+     * holds the other units already, and depth is the same whatever order its casters are drawn in. The cache the half
+     * now holds.
      */
     private FrameBuffer compose(FrameBuffer cache, FrameBuffer base, Camera camera, int y, List<ModelInstance> units,
           boolean[] moved, List<int[]> before, int[][] after) {
@@ -376,9 +389,18 @@ final class GpuTerrainShadows implements Disposable {
             if (index < before.size()) { markTiles(stale, before.get(index)); }
             if (index < units.size()) { markTiles(stale, after[index]); }
         }
-        restoreTiles(cache, cache == base, stale, y);
-        unitsInto(camera, units, y);
+        boolean whole = restoreTiles(cache, cache == base, stale, y);
+        unitsInto(camera, whole ? units : crossing(units, after, stale), y);
         return cache;
+    }
+
+    /** The units whose footprints ({@code rects}) cross a marked tile. */
+    private List<ModelInstance> crossing(List<ModelInstance> units, int[][] rects, boolean[] tiles) {
+        List<ModelInstance> crossing = new ArrayList<>();
+        for (int index = 0; index < units.size(); index++) {
+            if (crosses(tiles, rects[index])) { crossing.add(units.get(index)); }
+        }
+        return crossing;
     }
 
     /**
@@ -557,20 +579,39 @@ final class GpuTerrainShadows implements Disposable {
 
     private void markTiles(boolean[] tiles, int[] texels) {
         int across = tiles();
-        int top = Math.min(across, (texels[3] + SHADOW_TILE - 1) / SHADOW_TILE);
-        int right = Math.min(across, (texels[2] + SHADOW_TILE - 1) / SHADOW_TILE);
-        for (int y = texels[1] / SHADOW_TILE; y < top; y++) {
-            for (int x = texels[0] / SHADOW_TILE; x < right; x++) { tiles[y * across + x] = true; }
+        int[] span = tileSpan(texels);
+        for (int y = span[1]; y < span[3]; y++) {
+            for (int x = span[0]; x < span[2]; x++) { tiles[y * across + x] = true; }
         }
+    }
+
+    /** Whether a footprint covers a marked tile (markTiles' tiles). */
+    private boolean crosses(boolean[] tiles, int[] texels) {
+        int across = tiles();
+        int[] span = tileSpan(texels);
+        for (int y = span[1]; y < span[3]; y++) {
+            for (int x = span[0]; x < span[2]; x++) {
+                if (tiles[y * across + x]) { return true; }
+            }
+        }
+        return false;
+    }
+
+    /** The restore tiles a footprint covers: x0, y0, x1, y1, the ends excluded. */
+    private int[] tileSpan(int[] texels) {
+        int across = tiles();
+        return new int[] { texels[0] / SHADOW_TILE, texels[1] / SHADOW_TILE,
+              Math.min(across, (texels[2] + SHADOW_TILE - 1) / SHADOW_TILE),
+              Math.min(across, (texels[3] + SHADOW_TILE - 1) / SHADOW_TILE) };
     }
 
     /**
      * A map's cached terrain back into its half of the texture (row {@code y}) over the stale tiles, a run of them in a
      * row per copy, instead of the whole half (2304 by 2304 depth texels or more) whenever a unit moves. The whole half
      * in one copy where it holds another cache's terrain ({@code holds} false: the two may hold different levels of
-     * detail), past half the half, or past SHADOW_RUNS copies.
+     * detail), past half the half, or past SHADOW_RUNS copies. Whether it copied the whole half.
      */
-    private void restoreTiles(FrameBuffer cache, boolean holds, boolean[] stale, int y) {
+    private boolean restoreTiles(FrameBuffer cache, boolean holds, boolean[] stale, int y) {
         var runs = new com.badlogic.gdx.utils.IntArray();
         int marked = 0;
         int across = tiles();
@@ -584,11 +625,21 @@ final class GpuTerrainShadows implements Disposable {
                 x = end;
             }
         }
-        if (!holds || marked * 2 > stale.length || runs.size / 4 > SHADOW_RUNS) {
+        boolean whole = !holds || marked * 2 > stale.length || runs.size / 4 > SHADOW_RUNS;
+        if (whole) {
+            levelsWhole = true;
+            levelRuns.clear();
             GpuShadowLight.copyLayer(cache, shadow.getFrameBuffer(), y);
         } else if (!runs.isEmpty()) {
             GpuShadowLight.copyDepth(cache, shadow.getFrameBuffer(), runs, y);
+            if (!levelsWhole) {
+                for (int i = 0; i < runs.size; i += 4) {
+                    levelRuns.addAll(runs.get(i), runs.get(i + 1) + y, runs.get(i + 2), runs.get(i + 3) + y);
+                }
+                if (levelRuns.size / 4 > LEVEL_RUNS) { levelsWhole = true; levelRuns.clear(); }
+            }
         }
+        return whole;
     }
 
     /**
