@@ -79,10 +79,11 @@ final class GpuCutoutFade implements Disposable {
     }
 
     /**
-     * Faded texels and glass in their true order, pixel by pixel: {@code fades} draws those behind the nearest glass, the
-     * glass goes over them, and {@code fades} draws those in front of it. The nearest glass's depth has a target of its own,
-     * as the water's has, so the scene's depth keeps what lies beneath; only the frames that show glass and faded
-     * texels pay for this. With {@code fades} null, nothing fades: the glass draws once.
+     * Faded texels and glass in their true order, pixel by pixel: {@code fades} draws them once, those behind the
+     * nearest glass into the sums and those in front of it into sums of their own ({@link #split}); the first sums go
+     * over the scene, the glass over them, the others over it. The nearest glass's depth has a target of its own, as
+     * the water's has, so the scene's depth keeps what lies beneath; only the frames that show glass and faded texels
+     * pay for this. With {@code fades} null, nothing fades: the glass draws once.
      */
     void renderWithGlass(ModelBatch batch, Camera camera, Environment environment, List<ModelInstance> panes, Runnable fades) {
         if (fades == null) {
@@ -102,17 +103,30 @@ final class GpuCutoutFade implements Disposable {
             Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene);
         }
         GpuModelMaterial.fadeGlass = glassDepth.texture();
+        GpuModelMaterial.fadeSide = 1;
+        split(() -> draw(batch, camera, environment, panes));
         try {
-            GpuModelMaterial.fadeSide = -1;
-            fades.run();
-            draw(batch, camera, environment, panes);
-            GpuModelMaterial.fadeSide = 1;
             fades.run();
         } finally {
             GpuModelMaterial.fadeGlass = null;
             GpuModelMaterial.fadeSide = 0;
+            // No flush laid sums over the scene (none to lay, or the window bound): the glass still draws.
+            Runnable left = glass;
+            glass = null;
+            if (left != null) { left.run(); }
         }
     }
+
+    /** What draws between the two sums while glass splits them ({@link #split}); null while it does not. */
+    private Runnable glass;
+    /** The sums of the faded texels in front of the nearest glass, made the first time glass splits a flush. */
+    private Texture frontColour, frontOpticalDepth;
+
+    /**
+     * Until the next flush ends, the faded texels in front of the nearest glass (GpuModelMaterial#fadeGlass) add up
+     * apart; that flush lays the others over the scene, then {@code glass} draws, then those in front.
+     */
+    void split(Runnable glass) { this.glass = glass; }
 
     private static void draw(ModelBatch batch, Camera camera, Environment environment, List<ModelInstance> panes) {
         batch.begin(camera);
@@ -241,6 +255,16 @@ final class GpuCutoutFade implements Disposable {
             Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene);
             throw new IllegalStateException("GPU cutout fade target is incomplete");
         }
+        if (glass != null && frontColour == null) {
+            frontColour = target(colour.getWidth(), colour.getHeight(), GL30.GL_RGBA16F, GL20.GL_RGBA);
+            frontOpticalDepth = target(colour.getWidth(), colour.getHeight(), GL30.GL_R16F, GL30.GL_RED);
+            Gdx.gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT2, GL20.GL_TEXTURE_2D,
+                  frontColour.getTextureObjectHandle(), 0);
+            Gdx.gl.glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT3, GL20.GL_TEXTURE_2D,
+                  frontOpticalDepth.getTextureObjectHandle(), 0);
+        }
+        // The sums in front of the glass take their texels only while glass splits them (cutout-fade.glsl).
+        Gdx.gl30.glDrawBuffers(glass != null ? 4 : 2, buffers);
         // Whole: a clear of part of a target misses the fast clear (Iris Xe), which costs more than the area saves.
         ScreenUtils.clear(0, 0, 0, 0, false);
         if (area != null && area[0] <= area[2] && area[1] <= area[3]) {
@@ -252,9 +276,14 @@ final class GpuCutoutFade implements Disposable {
         return scene;
     }
 
+    /** The sums' attachments, the first two drawn always, the last two while glass splits them. */
+    private final IntBuffer buffers = BufferUtils.newIntBuffer(4).put(GL20.GL_COLOR_ATTACHMENT0)
+          .put(GL30.GL_COLOR_ATTACHMENT1).put(GL30.GL_COLOR_ATTACHMENT2).put(GL30.GL_COLOR_ATTACHMENT3).flip();
     /** The scissor found before a flush kept to its area: whether it was on, then its box (x, y, width, height). */
     private final IntBuffer outerScissor = BufferUtils.newIntBuffer(16);
     private boolean outerScissorOn, scissored;
+    /** The flush's own scissor box (x, y, width, height). */
+    private final int[] ownScissor = new int[4];
 
     /** Draws only from x0, y0 up to x1, y1 (window pixels), within any scissor already on, until {@link #end}. */
     private void keepTo(int x0, int y0, int x1, int y1) {
@@ -267,30 +296,59 @@ final class GpuCutoutFade implements Disposable {
             x1 = Math.min(x1, outerScissor.get(0) + outerScissor.get(2));
             y1 = Math.min(y1, outerScissor.get(1) + outerScissor.get(3));
         }
-        Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
-        Gdx.gl.glScissor(x0, y0, Math.max(x1 - x0, 0), Math.max(y1 - y0, 0));
+        ownScissor[0] = x0;
+        ownScissor[1] = y0;
+        ownScissor[2] = Math.max(x1 - x0, 0);
+        ownScissor[3] = Math.max(y1 - y0, 0);
         scissored = true;
+        useScissor(true);
     }
 
-    /** Lays the sums over the scene, which is bound again, and gives back the scissor the flush found. */
+    /** The flush's own scissor, or the one it found. */
+    private void useScissor(boolean own) {
+        if (own) {
+            Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+            Gdx.gl.glScissor(ownScissor[0], ownScissor[1], ownScissor[2], ownScissor[3]);
+        } else {
+            Gdx.gl.glScissor(outerScissor.get(0), outerScissor.get(1), outerScissor.get(2), outerScissor.get(3));
+            if (!outerScissorOn) { Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST); }
+        }
+    }
+
+    /**
+     * Lays the sums over the scene, which is bound again, and gives back the scissor the flush found; while glass
+     * splits them, those behind it, then the glass, then those in front.
+     */
     void end(int scene) {
         Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene);
+        lay(colour, opticalDepth);
+        if (glass != null) {
+            Runnable panes = glass;
+            glass = null;
+            if (scissored) { useScissor(false); }
+            panes.run();
+            if (scissored) { useScissor(true); }
+            lay(frontColour, frontOpticalDepth);
+        }
+        if (scissored) {
+            useScissor(false);
+            scissored = false;
+        }
+    }
+
+    /** Lays one pair of sums over the bound scene. */
+    private void lay(Texture sums, Texture depths) {
         GpuAtmosphere.screenState();
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
         ShaderProgram resolve = owner.program;
         resolve.bind();
-        opticalDepth.bind(1);
+        depths.bind(1);
         resolve.setUniformi("u_fadeOpticalDepth", 1);
-        colour.bind(0);
+        sums.bind(0);
         resolve.setUniformi("u_fadeColour", 0);
         owner.quad.render(resolve, GL20.GL_TRIANGLES);
         Gdx.gl.glDisable(GL20.GL_BLEND);
-        if (scissored) {
-            Gdx.gl.glScissor(outerScissor.get(0), outerScissor.get(1), outerScissor.get(2), outerScissor.get(3));
-            if (!outerScissorOn) { Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST); }
-            scissored = false;
-        }
     }
 
     private void create(int width, int height) {
@@ -322,6 +380,10 @@ final class GpuCutoutFade implements Disposable {
         colour = null;
         if (opticalDepth != null) { opticalDepth.dispose(); }
         opticalDepth = null;
+        if (frontColour != null) { frontColour.dispose(); }
+        frontColour = null;
+        if (frontOpticalDepth != null) { frontOpticalDepth.dispose(); }
+        frontOpticalDepth = null;
     }
 
     @Override

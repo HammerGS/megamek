@@ -5,17 +5,16 @@
 #define cutoutFadeFlag
 uniform float u_modelFade;        // 0 a plain cutout, 1 its solid texels, 2 its faded texels
 uniform vec2 u_modelFadeDepth;    // the nearest depth in view, and the weight lost per unit of depth beyond it
-uniform float u_modelFadeSide;    // with glass in view, the faded texels this pass draws: -1 behind it, 1 in front; else 0
+uniform float u_modelFadeSide;    // 1 while glass in view splits the faded texels (GpuCutoutFade#split); else 0
 uniform sampler2D u_modelFadeGlass;
 layout(location = 1) out float fadeOpticalDepth;
+// While glass splits them, the sums of the faded texels in front of the nearest glass, laid over the scene after it.
+layout(location = 2) out vec4 fadeFrontColour;
+layout(location = 3) out float fadeFrontOpticalDepth;
 
 // Up close only what the texture holds as solid hides what's behind. Minified, filtering leaves few texels fully opaque,
 // so the file's own cutoff decides, or crowns would lose all occlusion.
 float cutoutFadeCut(float cutoff, vec2 uv) {
-    if (u_modelFade > 1.5 && u_modelFadeSide != 0.0) {
-        bool behind = gl_FragCoord.z > texelFetch(u_modelFadeGlass, ivec2(gl_FragCoord.xy), 0).r;
-        return behind == (u_modelFadeSide > 0.0) ? 2.0 : cutoff;
-    }
     if (u_modelFade < .5 || u_modelFade > 1.5) { return cutoff; }
     vec2 texels = vec2(textureSize(u_diffuseTexture, 0));
     vec2 acrossX = dFdx(uv) * texels, acrossY = dFdy(uv) * texels;
@@ -32,5 +31,16 @@ void cutoutFadeWrite(inout vec4 colour) {
     float weight = alpha * exp(8.0 - behind);
     fadeOpticalDepth = -log(1.0 - alpha);
     colour = vec4(colour.rgb * weight, weight);
+}
+
+// While glass splits them, a faded texel in front of the nearest glass leaves the sums for those of its own; each adds
+// an exact zero to the other. Called on the finished colour, in the scene's storage units (GpuSceneRadiance#fragment).
+void cutoutFadeSplit(inout vec4 colour) {
+    if (u_modelFade < 1.5 || u_modelFadeSide == 0.0) { return; }
+    bool front = !(gl_FragCoord.z > texelFetch(u_modelFadeGlass, ivec2(gl_FragCoord.xy), 0).r);
+    fadeFrontColour = front ? colour : vec4(0.0);
+    fadeFrontOpticalDepth = front ? fadeOpticalDepth : 0.0;
+    colour = front ? vec4(0.0) : colour;
+    fadeOpticalDepth = front ? 0.0 : fadeOpticalDepth;
 }
 #endif

@@ -46,7 +46,7 @@ final class GpuModelMaterial extends Attribute {
     final float fade;
     /** The nearest depth in view and the fade weight lost per unit of depth beyond it, for one flush (GpuTerrain). */
     static final float[] fadeDepth = new float[2];
-    /** The nearest glass's depth while glass splits a fade flush, and the side it draws: -1 behind it, 1 in front, 0 all (GpuCutoutFade). */
+    /** The nearest glass's depth while glass splits a fade flush, and 1 while it does, else 0 (GpuCutoutFade#split). */
     static Texture fadeGlass;
     static float fadeSide;
     /**
