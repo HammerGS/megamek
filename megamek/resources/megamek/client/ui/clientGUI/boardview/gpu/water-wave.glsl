@@ -37,9 +37,16 @@ float waterWindShare(vec4 field) {
 }
 
 // Swell, chop and ripple shares, each 0..1.
-vec3 waterWaveEnergy(vec2 world, vec4 field, vec4 fetch) {
+// The water's own part: its bank, its depth and its current, which change within metres.
+vec3 waterFieldEnergy(vec4 field) {
     float bank = (field.r * 2.0 - 1.0) * SHORE_RANGE * HEX_METRES;
     float depth = field.g * 4.0 * u_levelHeight / u_metre;
+    return smoothstep(vec3(1.0, .3, 0.0), vec3(10.0, 4.0, 1.0), vec3(bank))
+          * smoothstep(vec3(.5, .1, 0.0), vec3(6.0, 1.5, .25), vec3(depth)) * waterWindShare(field);
+}
+
+// The fetch's part: open water across and upwind, which changes over tens of metres.
+vec3 waterFetchEnergy(vec4 fetch) {
     vec2 wind = dot(u_waterWind.xy, u_waterWind.xy) > .0001 ? normalize(u_waterWind.xy) : vec2(.8, .6);
     vec4 toward = max(vec4(wind.x, -wind.x, wind.y, -wind.y), vec4(0.0));
     float upwind = dot(fetch, toward) / max(dot(toward, vec4(1.0)), .001);
@@ -48,9 +55,10 @@ vec3 waterWaveEnergy(vec2 world, vec4 field, vec4 fetch) {
     float openReach = max(max(fetch.x, fetch.y), max(fetch.z, fetch.w));
     float swellFetch = mix(openReach, upwind, smoothstep(0.0, .25, u_waterWind.z));
     float across = min(fetch.x + fetch.y, fetch.z + fetch.w);
-    return smoothstep(vec3(1.0, .3, 0.0), vec3(10.0, 4.0, 1.0), vec3(bank))
-          * smoothstep(vec3(.5, .1, 0.0), vec3(6.0, 1.5, .25), vec3(depth))
-          * smoothstep(vec3(25.0, 4.0, 0.0), vec3(110.0, 30.0, 4.0), vec3(across))
-          * smoothstep(vec3(40.0, 5.0, 0.0), vec3(450.0, 90.0, 10.0), vec3(swellFetch, upwind, upwind))
-          * waterWindShare(field);
+    return smoothstep(vec3(25.0, 4.0, 0.0), vec3(110.0, 30.0, 4.0), vec3(across))
+          * smoothstep(vec3(40.0, 5.0, 0.0), vec3(450.0, 90.0, 10.0), vec3(swellFetch, upwind, upwind));
+}
+
+vec3 waterWaveEnergy(vec2 world, vec4 field, vec4 fetch) {
+    return waterFieldEnergy(field) * waterFetchEnergy(fetch);
 }

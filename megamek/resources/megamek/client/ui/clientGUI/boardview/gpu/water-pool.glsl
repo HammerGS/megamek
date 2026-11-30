@@ -81,10 +81,20 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
 
     // Broad noise, slow enough never to shear an advected pattern: G staggers the flow's restarts, B gathers
     // rapids foam into clusters a hex or two across, R varies the deep water's tone and the surf along a bank.
+    // What varies only over tens of metres the open surface takes from its vertices (water-waves.vert): the broad
+    // noise, the gusts and the open water's fetch. A fall's sheet, which has no such vertices, reads them here.
+#ifdef waterSurfaceFlag
+    vec4 broad = vec4(v_waterBroad.rgb, 0.0);
+#else
     vec4 broad = texture(u_surfaceNoise, rainNoiseAt(position * 0.008 + 0.29));
+#endif
     // Gusts roll downwind in patches, so the wind never roughens a lake evenly: cat's paws on the chop. The drift
     // is integrated as the wind turns, so the patches never jump.
+#ifdef waterSurfaceFlag
+    float gust = v_waterBroad.a;
+#else
     float gust = texture(u_surfaceNoise, rainNoiseAt(position * 0.035 - u_waterDrift * 0.006)).r;
+#endif
 
     // Foam grain and, in rapids, fine chop. A current advects them in two phases, each restarting only while
     // its weight is zero, however weak the current, so no restart ever shows; in still water both phases read
@@ -130,12 +140,17 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
 
     // Wind waves: three cascades of one simulated sea at the undisplaced position. The same local exposure shapes
     // both geometry and shading; sheltered water must not regain an open sea's swell through a shading floor.
+#ifdef waterSurfaceFlag
+    vec3 energy = waterFieldEnergy(field) * v_waterFetchEnergy;
+    float openWater = v_waterOpen.x;
+#else
     vec4 fetchMetres = waterFetch(rest);
     vec3 energy = waterWaveEnergy(rest, field, fetchMetres);
+    float openWater = smoothstep(0.0, 4.0, dot(fetchMetres, vec4(1.0)));
+#endif
     // Open water keeps this floor. Running water is too narrow for the wind to raise a sea on: a strong wind raises
     // only short steep chop there, the ripple band, carried along with its current below. A descent keeps its own
     // current-driven surface: its mesh normal, exactly up on level water, tilts from the lip.
-    float openWater = smoothstep(0.0, 4.0, dot(fetchMetres, vec4(1.0)));
     vec3 minimum = mix(vec3(0.0, .08, .2) * openWater, vec3(0.0, 0.0, level), flowing);
     vec3 lit = max(energy, minimum * (smoothstep(0.0, .01, shore) * waterWindShare(field))) * effects;
     lit.yz *= mix(.75, 1.25, gust);
@@ -218,8 +233,12 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Residual ocean swell still washes towards shore in calm air: a small, roughly eight-second wave. Available
     // open water limits it in lakes and channels. Its phase stays on the shared clock as wind changes; mixing
     // two fixed wave trains avoids the jumps and spatial shearing caused by multiplying time by local strength.
+#ifdef waterSurfaceFlag
+    float swellWash = .08 * v_waterOpen.y;
+#else
     float openReach = max(max(fetchMetres.x, fetchMetres.y), max(fetchMetres.z, fetchMetres.w));
     float swellWash = .08 * smoothstep(250.0, WATER_FETCH, openReach);
+#endif
     float swellMarch = shore * 22.0 + u_rainTime * .75 + broad.r * 3.0;
     // Wind waves wash most strongly onto exposed shores. The gentle residual wash does not paint a foam rim;
     // breaking crests, rapids, falls and unit contacts supply their own foam below.
