@@ -365,6 +365,16 @@ public final class BuildingConstruction {
               .noneMatch(other -> origin.translated(facing, CubeCoords.distanceBetween(hex, other)).equals(other.toOffset()));
     }
 
+    /** The first side of {@code hex}, clockwise from north, that is exterior ({@link #isExteriorFacing}); -1 if none. */
+    public static int firstExteriorFacing(AbstractBuildingEntity building, CubeCoords hex) {
+        for (int side = 0; side < 6; side++) {
+            if (isExteriorFacing(building, hex, side)) {
+                return side;
+            }
+        }
+        return -1;
+    }
+
     public static boolean canAutomate(EquipmentType type) {
         return isHeavyWeapon(type) && !isCapital(type) && requiresGunner(type) && !type.hasFlag(WeaponType.F_ARTILLERY);
     }
