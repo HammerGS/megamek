@@ -299,7 +299,7 @@ class AeroCriticalHitTest {
                   .getOption(OptionsConstants.ADVANCED_AERO_RULES_STRATOPS_CAPITAL_FIGHTER);
             capitalFighterOption.setValue(true);
 
-            AeroSpaceFighter asf = loadASF("Cheetah F-11.blk");
+            AeroSpaceFighter asf = loadSquadronFighter("Cheetah F-11.blk");
 
             // Capital fighters should have threshold of 1 for all locations
             // This makes "> 1" trigger on 2+ capital damage per SO p.116
@@ -328,7 +328,7 @@ class AeroCriticalHitTest {
                   .getOption(OptionsConstants.ADVANCED_AERO_RULES_STRATOPS_CAPITAL_FIGHTER);
             capitalFighterOption.setValue(true);
 
-            AeroSpaceFighter asf = loadASF("Cheetah F-11.blk");
+            AeroSpaceFighter asf = loadSquadronFighter("Cheetah F-11.blk");
 
             // Verify threshold is 1
             assertEquals(1, asf.getThresh(AeroSpaceFighter.LOC_LEFT_WING));
@@ -359,7 +359,7 @@ class AeroCriticalHitTest {
                   .getOption(OptionsConstants.ADVANCED_AERO_RULES_STRATOPS_CAPITAL_FIGHTER);
             capitalFighterOption.setValue(true);
 
-            AeroSpaceFighter asf = loadASF("Cheetah F-11.blk");
+            AeroSpaceFighter asf = loadSquadronFighter("Cheetah F-11.blk");
 
             // Verify threshold is 1
             assertEquals(1, asf.getThresh(AeroSpaceFighter.LOC_LEFT_WING));
