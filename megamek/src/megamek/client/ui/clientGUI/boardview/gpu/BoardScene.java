@@ -171,10 +171,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               RailRoute.corridor(hex, pixels.coords(), ways), RailRoute.corridor(stood, pixels.coords(), ways, true),
               BoardBackdrop.capture(hex), hex.roadCuts(board), RailRoute.cuts(hex, board),
               hex.containsTerrain(Terrains.WATER) && hex.containsTerrain(Terrains.FIELDS));
+        var building = buildings.apply(pixels.coords());
         return new Tile(pixels.coords(), ground,
-              BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
-                    megamek.common.board.BoardTreeDistribution.NATURAL, buildingReferences, searchedWoods),
-              Cover.capture(hex, buildings.apply(pixels.coords()), pixels.coords()), false,
+              BoardFeatures.mobile(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
+                    megamek.common.board.BoardTreeDistribution.NATURAL, buildingReferences, searchedWoods), building, pixels.coords(), hex),
+              Cover.capture(hex, building, pixels.coords()), false,
               hex.containsTerrain(Terrains.BLACK_ICE) && hex.getTerrain(Terrains.BLACK_ICE).isBlackIceDetected(),
               pixels.text(),
               terrainImages.capture(pixels.tileset(), previous == null ? null : previous.tileset()),

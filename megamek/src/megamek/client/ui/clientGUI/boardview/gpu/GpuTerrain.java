@@ -6187,7 +6187,8 @@ final class GpuTerrain implements Disposable {
                 // Trees and structures retain inspectable proportions; their actual Z extent fits the rules' height.
                 // Fuel tanks and industrial structures also use the building catalog, without building cutaways.
                 boolean fitHeight = feature.kind() == BoardScene.FeatureKind.TREE
-                      || fungus || metal || feature.kind() == BoardScene.FeatureKind.BUILDING || feature.asset().startsWith("buildings/");
+                      || fungus || metal || feature.kind() == BoardScene.FeatureKind.BUILDING || feature.asset().startsWith("buildings/")
+                      || BoardFeatures.mobileGear(feature.asset());
                 float sourceHeight = fitHeight ? bounds.getDepth() : 1;
                 float verticalScale = coral ? coralScale
                       : building == null && wallLayout == null && multiHexLayout == null
