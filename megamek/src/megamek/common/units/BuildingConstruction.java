@@ -253,9 +253,33 @@ public final class BuildingConstruction {
     }
 
     public static double bayWeightInHex(AbstractBuildingEntity building, CubeCoords hex) {
-        return building.getTransportBays().stream().flatMap(bay -> baySpaces(building, bay).stream())
-              .filter(space -> space.position().hex().equals(hex)).mapToDouble(Space::tons).sum()
+        return building.getTransportBays().stream().mapToDouble(bay -> chargedShare(building, bay)
+                    * baySpaces(building, bay).stream().filter(space -> space.position().hex().equals(hex))
+                          .mapToDouble(Space::tons).sum()).sum()
               + building.getTroopCarryingSpace() / building.getInternalBuilding().getOriginalCoordsList().size();
+    }
+
+    /**
+     * The share of {@code bay}'s tons that counts against capacity. A mobile structure receives the quarters its own
+     * crew and bay personnel need free (TO:AUE p. 84); quarters beyond them, in the file's order, house passengers and
+     * weigh as usual. Every other bay, and every bay of a static building, weighs in full.
+     */
+    public static double chargedShare(AbstractBuildingEntity building, Bay bay) {
+        if (!(building instanceof MobileStructure) || !bay.isQuarters() || bay.getCapacity() <= 0) {
+            return 1;
+        }
+        double unhoused = building.getNCrew() + building.getBayPersonnel();
+        for (Bay quarters : building.getTransportBays()) {
+            if (!quarters.isQuarters()) {
+                continue;
+            }
+            double housed = Math.min(unhoused, quarters.getCapacity());
+            if (quarters == bay) {
+                return 1 - housed / quarters.getCapacity();
+            }
+            unhoused -= housed;
+        }
+        return 1;
     }
 
     /** TO:AUE p. 83: non-missile capital weapons require an additional ten percent for controls/stabilizers. */
