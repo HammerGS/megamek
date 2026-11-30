@@ -92,6 +92,11 @@ import megamek.logging.MMLogger;
 /** Chunked solid hex columns, flat decals and authored features; owns all GL resources it creates. */
 final class GpuTerrain implements Disposable {
     private static final MMLogger LOGGER = MMLogger.create(GpuTerrain.class);
+    static {
+        // The terrain's workers build materials, whose Attributes.set sorts through libGDX's shared sorter, while the
+        // render thread sorts its batches: every thread sorts with one of its own (GpuThreadSort).
+        GpuThreadSort.install();
+    }
     static final int CHUNK_SIZE = TerrainLod.CHUNK_SIZE;
     /** A sculpt vertex's kind (terrain-sculpt.frag, dry ground below .125) on a natural bridge's muddy deck top. */
     static final float DECK_MUD_KIND = .1f;
