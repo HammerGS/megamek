@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.Vector;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
@@ -53,8 +54,10 @@ import megamek.client.ui.util.RefusedConnectionNotifier;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.enums.GamePhase;
+import megamek.common.event.GamePauseEvent;
 import megamek.common.event.GameScriptedMessageEvent;
 import megamek.common.event.GameToastEvent;
+import megamek.common.event.GameVictoryRequestEvent;
 import megamek.common.event.player.GamePlayerChangeEvent;
 import megamek.common.event.player.GamePlayerChatEvent;
 import megamek.common.event.player.GamePlayerDisconnectedEvent;
@@ -62,6 +65,7 @@ import megamek.common.event.player.GamePlayerPingEvent;
 import megamek.common.force.Force;
 import megamek.common.game.GameLog;
 import megamek.common.game.InGameObject;
+import megamek.common.game.VictoryRequest;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.loaders.MekSummaryCache;
 import megamek.common.net.connections.AbstractConnection;
@@ -91,6 +95,11 @@ public abstract class AbstractClient implements IClient {
     protected boolean connected = false;
     protected boolean disconnectFlag = false;
     protected boolean awaitingSave = false;
+    /** Whether the server holds the game paused; it says so with PAUSE and UNPAUSE. */
+    private volatile boolean gamePaused = false;
+    private volatile IntConsumer playbackMarks;
+    /** The game's request for victory, as the server last told this client; null for none. */
+    private volatile VictoryRequest victoryRequest;
     /** One-shot listener for the asynchronous local save; see {@link #setSaveCompletionCallback(Consumer)}. */
     private Consumer<File> saveCompletionCallback;
     protected final String host;
@@ -280,6 +289,43 @@ public abstract class AbstractClient implements IClient {
     public void sendUnpause() {
         send(new Packet(PacketCommand.UNPAUSE));
         flushConn();
+    }
+
+    /** Asks the server to pause the game once its units are on the board, before any of them moves. */
+    public void sendPauseAtStart() {
+        send(new Packet(PacketCommand.PAUSE_AT_START));
+        flushConn();
+    }
+
+    /** Asks the server to wait in each report of a game of bots only until this client has shown it. */
+    public void sendPaceToPlayback() {
+        send(new Packet(PacketCommand.PACE_TO_PLAYBACK));
+        flushConn();
+    }
+
+    /** Tells the server the board has shown everything up to the {@link PacketCommand#PLAYBACK_MARK} {@code mark}. */
+    public void sendPlaybackShown(int mark) {
+        send(new Packet(PacketCommand.PLAYBACK_SHOWN, mark));
+        flushConn();
+    }
+
+    /** Receives the server's {@link PacketCommand#PLAYBACK_MARK}s, on the thread that handles packets. */
+    public void onPlaybackMark(IntConsumer handler) {
+        playbackMarks = handler;
+    }
+
+    /**
+     * @return {@code true} while the server holds the game paused, as it last told this client
+     */
+    public boolean isGamePaused() {
+        return gamePaused;
+    }
+
+    /**
+     * @return the game's request for victory, pending or just lapsed, as the server last told this client; null for none
+     */
+    public @Nullable VictoryRequest getVictoryRequest() {
+        return victoryRequest;
     }
 
     /**
@@ -579,6 +625,22 @@ public abstract class AbstractClient implements IClient {
                     getGame().fireGameEvent(new GamePlayerPingEvent(this,
                           packet.getIntValue(0),
                           packet.getBooleanValue(1)));
+                    break;
+                case PAUSE:
+                case UNPAUSE:
+                    gamePaused = packet.command() == PacketCommand.PAUSE;
+                    getGame().fireGameEvent(new GamePauseEvent(this, gamePaused));
+                    break;
+                case VICTORY_REQUEST:
+                    victoryRequest = packet.getObject(0) instanceof VictoryRequest request ? request : null;
+                    getGame().fireGameEvent(new GameVictoryRequestEvent(this, victoryRequest));
+                    break;
+                case PLAYBACK_MARK:
+                    if (playbackMarks != null) {
+                        playbackMarks.accept(packet.getIntValue(0));
+                    } else {
+                        sendPlaybackShown(packet.getIntValue(0));
+                    }
                     break;
                 default:
                     return false;

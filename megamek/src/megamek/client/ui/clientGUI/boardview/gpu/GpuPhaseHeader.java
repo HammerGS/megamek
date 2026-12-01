@@ -150,10 +150,15 @@ final class GpuPhaseHeader implements GpuHud.Component {
     /**
      * Whose turn it is, and its color: "Your turn" in mint, the player's ("Princess turn") or "Opponent turn" for a
      * turn without a player's name in the side's color. The initiative, the end and the combat playbacks say what they
-     * show; a phase without a turn shows the first line of the phase display's status.
+     * show; a phase without a turn shows the first line of the phase display's status. A paused game says so in
+     * amber.
      */
     private String who(GpuBattleStatus.Snapshot status, GpuBattleStatus.Slot current, GpuHud.Inputs inputs) {
         GamePhase phase = status.phase();
+        if (inputs.frame().panels().players().pause().paused()) {
+            who.setColor(UiTheme.AMBER);
+            return Messages.getString("GpuBoard.hud.phase.paused");
+        }
         boolean theirs = !status.myTurn() && current != null && !phase.isInitiative() && !phase.isInitiativeReport()
               && !phase.isReport() && !phase.isEnd();
         who.setColor(theirs ? turnColor(current) : UiTheme.MINT);

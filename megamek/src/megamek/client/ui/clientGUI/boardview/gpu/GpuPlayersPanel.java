@@ -18,9 +18,8 @@ import megamek.common.Player;
 
 /**
  * Players panel (C.1 G14, plan A.15 O3, swing-inventory W3 and W4): the players as the Swing player list shows them,
- * and under each bot the local player commands, an Orders and behavior row that opens the bot sheet on it; the bot
- * commands panel's Pause/Continue button first. Opened by the Menu, the View menu's player list and BOT_COMMANDS with
- * more than one bot.
+ * and under each bot the local player commands, an Orders and behavior row that opens the bot sheet on it.
+ * Opened by the Menu, the View menu's player list and BOT_COMMANDS with more than one bot.
  */
 final class GpuPlayersPanel implements GpuHud.Component {
     /** The player colour's square before the name. */
@@ -30,16 +29,12 @@ final class GpuPlayersPanel implements GpuHud.Component {
     private record Shown(String name, int rgb, boolean local, String state, boolean done, String marks) { }
 
     private final UiKit ui;
-    private final GpuBoardSource source;
     private final GpuHudState state;
     private final Table root;
     private final GpuCommandTree tree;
-    /** The open state last passed to the players service, which captures Pause/Continue only while it holds. */
-    private boolean sentOpen;
 
-    GpuPlayersPanel(GpuHudKit kit, GpuBoardSource source, GpuHudState state) {
+    GpuPlayersPanel(GpuHudKit kit, GpuHudState state) {
         ui = kit.ui;
-        this.source = source;
         this.state = state;
         root = ui.dialog(text("GpuBoard.hud.players.title"), () -> state.dialog = Dialog.NONE);
         root.setName("players-panel");
@@ -56,10 +51,6 @@ final class GpuPlayersPanel implements GpuHud.Component {
     @Override
     public void update(GpuHud.Inputs inputs) {
         boolean open = state.dialog == Dialog.PLAYERS;
-        if (open != sentOpen) {
-            sentOpen = open;
-            source.players().setPanelOpen(open);
-        }
         tree.open(open);
         if (!open) {
             return;
@@ -67,9 +58,6 @@ final class GpuPlayersPanel implements GpuHud.Component {
         GpuPlayers.Snapshot players = inputs.frame().panels().players();
         GpuBots.Snapshot bots = inputs.frame().panels().bots();
         List<Object> rows = new ArrayList<>();
-        if (players.pause() != null) {
-            tree.rows(List.of(players.pause()), "", 0, rows);
-        }
         for (GpuPlayers.PlayerRow player : players.players()) {
             if (!rows.isEmpty()) {
                 rows.add(GpuCommandTree.SEPARATOR);

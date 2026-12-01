@@ -5074,6 +5074,11 @@ public class Princess extends BotClient {
         sendStatus();
     }
 
+    @Override
+    protected void receiveBehaviorSettings(BehaviorSettings settings) {
+        setBehaviorSettings(settings);
+    }
+
     /** Applies the changes in order. Package-visible for testing. */
     void applyBehaviorChanges(List<BehaviorChange> changes) {
         for (BehaviorChange change : changes) {

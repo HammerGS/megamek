@@ -38,6 +38,7 @@ import java.util.List;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 
 import jakarta.annotation.Nullable;
@@ -45,6 +46,7 @@ import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow;
 import megamek.common.Player;
+import megamek.common.game.VictoryRequest;
 import megamek.common.options.OptionsConstants;
 import megamek.logging.MMLogger;
 import megamek.server.commands.GameMasterPingCommand;
@@ -112,7 +114,10 @@ public class GameCommandsMenu {
      * @param gameMaster  The player holding the Game Master role, or {@code null} when nobody holds it
      */
     private void addGameCommands(JPopupMenu popup, Player localPlayer, @Nullable Player gameMaster) {
-        popup.add(createConfirmedCommandItem("RequestVictory", COMMAND_VICTORY));
+        JMenuItem victoryItem = new JMenuItem(Messages.getString("GameCommands.RequestVictory.title"));
+        victoryItem.setToolTipText(Messages.getString("GameCommands.RequestVictory.tooltip"));
+        victoryItem.addActionListener(event -> requestVictory());
+        popup.add(victoryItem);
         popup.add(createConfirmedCommandItem("AdmitDefeat", COMMAND_DEFEAT));
         if (showsDisruptiveCommands(localPlayer, gameMaster)) {
             popup.add(createConfirmedCommandItem("SkipTurn", COMMAND_SKIP));
@@ -380,17 +385,56 @@ public class GameCommandsMenu {
     private JMenuItem createConfirmedCommandItem(String messageKey, String chatCommand) {
         JMenuItem commandItem = new JMenuItem(Messages.getString("GameCommands." + messageKey + ".title"));
         commandItem.setToolTipText(Messages.getString("GameCommands." + messageKey + ".tooltip"));
-        commandItem.addActionListener(event -> {
-            boolean confirmed = clientGUI.doYesNoDialog(
-                  Messages.getString("GameCommands." + messageKey + ".confirm.title"),
-                  Messages.getString("GameCommands." + messageKey + ".confirm.message"));
-            if (!confirmed) {
-                LOGGER.debug("[GameCommands] {} canceled at the confirmation dialog", chatCommand);
-                return;
-            }
-            sendChatCommand(messageKey, chatCommand);
-        });
+        commandItem.addActionListener(event -> confirmAndSend(messageKey, chatCommand));
         return commandItem;
+    }
+
+    /**
+     * Asks the player to confirm, then requests victory: the Request Victory item. The question says when the battle
+     * would end, and who must concede.
+     */
+    public void requestVictory() {
+        String title = Messages.getString("GameCommands.RequestVictory.confirm.title");
+        String message = requestVictoryMessage();
+        String request = Messages.getString("GameCommands.RequestVictory.confirm.request");
+        int answer = clientGUI.option(message, title, JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+              new Object[] { request, Messages.getString("Cancel") }, request);
+        if (answer != 0) {
+            LOGGER.debug("[GameCommands] {} canceled at the confirmation dialog", COMMAND_VICTORY);
+            return;
+        }
+        sendChatCommand("RequestVictory", COMMAND_VICTORY);
+    }
+
+    private String requestVictoryMessage() {
+        Client client = getClient();
+        Player local = client.getLocalPlayer();
+        List<String> opponents = (local == null) ? List.of()
+              : VictoryRequest.opponentsOf(client.getGame().getPlayersList(), local).stream()
+                    .map(Player::getName).toList();
+        String key = ((local != null) && (local.getTeam() == Player.TEAM_NONE))
+              ? "GameCommands.RequestVictory.confirm.alone" : "GameCommands.RequestVictory.confirm.message";
+        return Messages.getString(key, client.getGame().getRoundCount(), names(opponents), opponents.size());
+    }
+
+    /** Names as a sentence lists them: "A", "A and B", "A, B and C". */
+    public static String names(List<String> names) {
+        if (names.size() < 2) {
+            return names.isEmpty() ? "" : names.getFirst();
+        }
+        return Messages.getString("GameCommands.names", String.join(", ", names.subList(0, names.size() - 1)),
+              names.getLast());
+    }
+
+    private void confirmAndSend(String messageKey, String chatCommand) {
+        boolean confirmed = clientGUI.doYesNoDialog(
+              Messages.getString("GameCommands." + messageKey + ".confirm.title"),
+              Messages.getString("GameCommands." + messageKey + ".confirm.message"));
+        if (!confirmed) {
+            LOGGER.debug("[GameCommands] {} canceled at the confirmation dialog", chatCommand);
+            return;
+        }
+        sendChatCommand(messageKey, chatCommand);
     }
 
     /**

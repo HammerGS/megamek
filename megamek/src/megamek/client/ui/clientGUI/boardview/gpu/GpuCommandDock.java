@@ -28,6 +28,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.utils.Align;
+import megamek.client.ui.clientGUI.GameCommandsMenu;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiConfirmation;
@@ -56,10 +57,12 @@ final class GpuCommandDock implements GpuHud.Component {
      * unit setting up its entry (walk-on step 1): its entry hex, facing, height, mode and setup, before it enters and
      * plans its move. STATUS holds the unit commands while the board plays a move, the local selection is cleared or
      * the forces overview is open, and says why in the waiting box. BOT_ORDERS gives orders to the selected allied bot
-     * lance or unit (GpuBotDock), in any phase and turn.
+     * lance or unit (GpuBotDock), in any phase and turn. GAME holds Pause game and Request victory while only bots
+     * have units and the local player has none (GamePause).
      */
     private enum Variant {
-        INITIATIVE, ENTRY, PLAN, FLIGHT, WAITING, FIRE, PHYSICAL, NO_PHYSICAL, PLAYBACK, GENERIC, STATUS, BOT_ORDERS
+        INITIATIVE, ENTRY, PLAN, FLIGHT, WAITING, FIRE, PHYSICAL, NO_PHYSICAL, PLAYBACK, GENERIC, STATUS, BOT_ORDERS,
+        GAME
     }
 
     /** The action awaiting an explicit choice beside its triggering button. */
@@ -105,6 +108,8 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** The gap between buttons and between rows (#dock .r1, .r2). */
     private static final float GAP = 6;
+    /** The size of the icon that leads the foot's line. */
+    private static final float FOOT_ICON = 15;
     /** A square button (.b.sq) and the action row's height (.b.main, .b.sec, .waiting). */
     private static final float SQUARE = 42;
     private static final float ACTION = 46;
@@ -199,6 +204,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private final Table row1 = new Table();
     private final Table row2 = new Table();
     private final Table foot = new Table();
+    /** The paused game's band over a bot's orders: Game paused and its Continue, so Continue is never hidden. */
+    private final Table pausedBand = new Table();
+    private final Label pausedNote;
+    private final Cell<Actor> pausedCell;
     private final Cell<Table> headCell;
     private final Cell<Actor> row1Cell;
     private final Cell<Actor> row2Cell;
@@ -287,8 +296,14 @@ final class GpuCommandDock implements GpuHud.Component {
     private final UiButton follow;
     // Foot line.
     private final Table footLine = new Table();
+    private final UiKit.Icon footIcon;
+    private final Cell<UiKit.Icon> footIconCell;
     private final Label footBold;
     private final Label footText;
+    /** The GAME variant's foot note at the right: the opponents who conceded to the local player's victory. */
+    private final Table concededNote = new Table();
+    private final Cell<Image> concededDotCell;
+    private final Label concededText;
     private final Table legend = new Table();
     private final Label legendWalk;
     private final Label legendRun;
@@ -517,8 +532,17 @@ final class GpuCommandDock implements GpuHud.Component {
         footText.setEllipsis(true);
         footBold.setName("dock-foot-bold");
         footText.setName("dock-foot");
+        footIcon = ui.icon("flag", FOOT_ICON, UiTheme.MUTED);
+        footIcon.setName("dock-foot-icon");
+        footIconCell = footLine.add(footIcon).size(0);
         footLine.add(footBold).minWidth(0);
         footLine.add(footText).growX().minWidth(0);
+        Image concededDot = new Image(ui.skin.getDrawable("unit-disc-6"));
+        concededDot.setColor(UiTheme.CORAL);
+        concededDotCell = concededNote.add(concededDot).size(0);
+        concededText = ui.label("", "hud-small", 11.5f, UiTheme.MUTED);
+        concededText.setName("dock-conceded");
+        concededNote.add(concededText);
         legendText = ui.label("", "hud-small", 11.5f, UiTheme.MUTED);
         legendText.setEllipsis(true);
         legendText.setName("dock-legend");
@@ -535,6 +559,22 @@ final class GpuCommandDock implements GpuHud.Component {
         foot.pad(6, 2, 0, 2);
         footRight.defaults().minWidth(0);
 
+        Label pausedLabel = ui.label(UiTheme.upper(text("GpuBoard.hud.dock.game.paused")), "hud-caption", 11.5f,
+              UiTheme.AMBER);
+        pausedLabel.setName("dock-paused");
+        UiButton resume = button("hud-confirm", null, text("GpuBoard.hud.dock.game.continue"), null,
+              "dock-paused-continue");
+        onChange(resume, this::togglePause);
+        pausedBand.setBackground(ui.skin.newDrawable("button-auto", UiTheme.AMBER));
+        pausedBand.pad(4, 10, 4, 6);
+        pausedNote = ui.label("", "hud-small", 12, UiTheme.ACCENT);
+        pausedNote.setEllipsis(true);
+        pausedNote.setName("dock-paused-note");
+        pausedBand.add(pausedLabel).left();
+        pausedBand.add(pausedNote).growX().minWidth(0).left().padLeft(6);
+        pausedBand.add(resume).padLeft(8);
+        pausedCell = root.add((Actor) null).growX();
+        root.row();
         headCell = root.add(head).growX().padBottom(7);
         root.row();
         row1Cell = root.add((Actor) null).growX();
@@ -599,7 +639,7 @@ final class GpuCommandDock implements GpuHud.Component {
         };
         boolean secondaryShown = switch (variant) {
             case INITIATIVE -> enabled(command(REROLL));
-            case ENTRY, PLAN, PHYSICAL -> true;
+            case ENTRY, PLAN, PHYSICAL, GAME -> true;
             // An escort lance keeps its place round the convoy, so it has no route to set.
             case BOT_ORDERS -> botRoutes();
             // A flying unit rarely may hold: MegaMek's Skip only while it allows one.
@@ -613,7 +653,7 @@ final class GpuCommandDock implements GpuHud.Component {
               || (phase.isFiring() || phase.isTargeting()) && panels.fire().autoDeclareRemaining() > 0;
         // The movement plan and walk-on step 1 keep their More in place, disabled while nothing in it can be used, so
         // their row never moves.
-        More content = variant == Variant.STATUS ? null : more();
+        More content = variant == Variant.STATUS || variant == Variant.GAME ? null : more();
         boolean planned = variant == Variant.PLAN || variant == Variant.FLIGHT;
         boolean entry = variant == Variant.ENTRY;
         GpuDeploySetup.Choice setup = variant == Variant.GENERIC || entry ? setupChoice() : null;
@@ -646,6 +686,7 @@ final class GpuCommandDock implements GpuHud.Component {
         if (variant != Variant.GENERIC && !entry) {
             mainLine("");
         }
+        footIcon(null, null);
         switch (variant) {
             case INITIATIVE -> showInitiative();
             case ENTRY -> showEntry();
@@ -659,6 +700,14 @@ final class GpuCommandDock implements GpuHud.Component {
             case GENERIC -> showGeneric();
             case STATUS -> showStatus();
             case BOT_ORDERS -> showBotOrders();
+            case GAME -> showGame();
+        }
+        boolean band = variant == Variant.BOT_ORDERS && pause().paused();
+        if (band != (pausedCell.getActor() != null)) {
+            pausedCell.setActor(band ? pausedBand : null).padBottom(band ? 10 : 0);
+        }
+        if (band) {
+            pausedNote.setText(victory().pending() ? "\u00B7 " + victoryWhen(victory()) : "");
         }
         // The hold and auto-declare modes (A.7 G15, A.8 H6) replace the span with their count, beside Stop.
         if (phase.isMovement() && panels.move().holdingRemaining() > 0) {
@@ -674,7 +723,7 @@ final class GpuCommandDock implements GpuHud.Component {
         if (root.getWidth() > 0) {
             root.validate();
         }
-        if (variant == Variant.STATUS) { drawer.close(); }
+        if (variant == Variant.STATUS || variant == Variant.GAME) { drawer.close(); }
         drawer.update(drawer.isOpen() ? more() : null);
     }
 
@@ -685,6 +734,9 @@ final class GpuCommandDock implements GpuHud.Component {
         GamePhase phase = playbackPhase();
         // Orders for an allied bot go out at once, outside the local turn too, but not while a move plays.
         if (!state.playbackBusy() && botTarget() != null) { return Variant.BOT_ORDERS; }
+        // A game only bots play: the dock holds the game's own controls. The board sends the local player's Done in a
+        // report once it has shown it (GamePause.paceToPlayback).
+        if (pause().offered()) { return Variant.GAME; }
         if (state.overview || state.turnLocked(status) && !phase.isReport()) { return Variant.STATUS; }
         boolean turns = phase.isMovement() || phase.isFiring() || phase.isTargeting() || phase.isPhysical();
         if (phase.isInitiativeReport()) {
@@ -973,6 +1025,8 @@ final class GpuCommandDock implements GpuHud.Component {
             footRight.add(clearRoute).padLeft(8);
         } else if (shape.variant() == Variant.PLAYBACK) {
             footRight.add(follow).padLeft(8);
+        } else if (shape.variant() == Variant.GAME) {
+            footRight.add(concededNote).padLeft(8);
         }
         if (shape.steps()) {
             footRight.add(steps).padLeft(8);
@@ -1338,6 +1392,92 @@ final class GpuCommandDock implements GpuHud.Component {
         foot("", GpuBotDock.note(target));
     }
 
+    /**
+     * A game only bots play (GAME): Pause game, or Continue while it is paused, and Request victory. Running, the head
+     * says who moves, as the waiting box's head does; paused, that the game is and whose turn waits.
+     */
+    private void showGame() {
+        GpuBattleStatus.Snapshot status = inputs.frame().status();
+        GpuBattleStatus.UnitStatus mover = state.playbackBusy() ? state.presented(state.history.moverId()) : null;
+        GpuBattleStatus.Slot slot = current();
+        boolean paused = pause().paused();
+        if (paused) {
+            head(text("GpuBoard.hud.dock.game.paused"), false);
+            title.setColor(UiTheme.AMBER);
+            span(slot == null || slot.playerName().isEmpty() ? ""
+                  : text("GpuBoard.hud.dock.game.waits", slot.playerName()), UiTheme.MUTED);
+        } else if (mover != null) {
+            head(text("GpuBoard.hud.dock.opponentMoving", playerName(status, mover.ownerId())),
+                  mover.side() == GpuBattleStatus.Side.ENEMY);
+            span(name(mover), UiTheme.MINT);
+        } else if (slot != null && !slot.playerName().isEmpty()) {
+            head(status.phase().isMovement() ? text("GpuBoard.hud.dock.opponentMoving", slot.playerName())
+                  : text("GpuBoard.hud.phase.playerTurn", slot.playerName()),
+                  slot.side() == GpuBattleStatus.Side.ENEMY);
+            span(name(state.presented(slot.entityId())), UiTheme.MINT);
+        } else {
+            head(text("GpuBoard.hud.dock.game.botsPlaying"), false);
+            span("", UiTheme.MINT);
+        }
+        main(text(paused ? "GpuBoard.hud.dock.game.continue" : "GpuBoard.hud.dock.game.pause"), source != null);
+        GpuPlayers.Victory victory = victory();
+        secondary(text(victory.pending() ? "GpuBoard.hud.dock.game.victoryRequested"
+              : "GpuBoard.hud.dock.game.requestVictory"), source != null && !victory.pending());
+        foot("", "");
+        concededNote(List.of());
+        if (victory.lapsed() && !victory.holdouts().isEmpty()) {
+            footVictory("flag", UiTheme.MUTED,
+                  text("GpuBoard.hud.dock.game.lapsed", GameCommandsMenu.names(victory.holdouts())));
+        } else if (victory.pending() && paused) {
+            footVictory("flag", UiTheme.AMBER, text("GpuBoard.hud.dock.game.playItOut", victoryWhen(victory)));
+        } else if (victory.pending()) {
+            footVictory(victory.holdouts().isEmpty() ? "flag" : "hourglass",
+                  victory.holdouts().isEmpty() ? UiTheme.MINT : UiTheme.MUTED, victoryWhen(victory));
+            concededNote(victory.conceded());
+        }
+    }
+
+    /** The game's pause, as the players panel shows it. */
+    private GpuPlayers.Pause pause() {
+        return inputs == null ? GpuPlayers.Pause.NONE : inputs.frame().panels().players().pause();
+    }
+
+    /** The local player's request for victory, as the players panel captures it. */
+    private GpuPlayers.Victory victory() {
+        return inputs == null ? GpuPlayers.Victory.NONE : inputs.frame().panels().players().victory();
+    }
+
+    /** When the requested victory comes: "Victory when round 4 ends", and who must still concede. */
+    private String victoryWhen(GpuPlayers.Victory victory) {
+        List<String> holdouts = victory.holdouts();
+        return holdouts.isEmpty() ? text("GpuBoard.hud.dock.game.victoryWhen", victory.round())
+              : text("GpuBoard.hud.dock.game.victoryIf", victory.round(), GameCommandsMenu.names(holdouts),
+              holdouts.size());
+    }
+
+    /** The foot's line about the requested victory: its icon in {@code color}, its text brighter than a note's. */
+    private void footVictory(String icon, Color color, String text) {
+        footIcon(icon, color);
+        footText.setText(text);
+        footText.getStyle().fontColor = UiTheme.ACCENT;
+    }
+
+    /** The foot's note at the right naming who conceded; none hides it. */
+    private void concededNote(List<String> names) {
+        concededText.setText(names.isEmpty() ? "" : text("GpuBoard.hud.dock.game.conceded",
+              GameCommandsMenu.names(names)));
+        concededDotCell.size(names.isEmpty() ? 0 : 6).padRight(names.isEmpty() ? 0 : 5);
+        concededDotCell.getActor().setVisible(!names.isEmpty());
+        concededNote.invalidateHierarchy();
+    }
+
+    /** Pause game, or Continue while it is paused. */
+    private void togglePause() {
+        if (source != null) {
+            source.players().togglePause();
+        }
+    }
+
     /** The shown target's travel tiles, empty without one. */
     private List<GpuDeploySetup.Tile> botTravel() {
         GpuBotDock.Target target = botTarget();
@@ -1614,6 +1754,8 @@ final class GpuCommandDock implements GpuHud.Component {
             if (target != null && source != null && GpuBotDock.routeLocked(target).isEmpty()) {
                 GpuBotDock.moveTo(target, source.botOrders(), state);
             }
+        } else if (variant == Variant.GAME) {
+            togglePause();
         } else {
             main();
         }
@@ -1628,6 +1770,11 @@ final class GpuCommandDock implements GpuHud.Component {
             case PLAN -> run(holdId());
             case FLIGHT -> run(inputs.frame().panels().phase().skipId());
             case PHYSICAL -> run(noAction());
+            case GAME -> {
+                if (source != null) {
+                    source.players().requestVictory();
+                }
+            }
             case BOT_ORDERS -> {
                 GpuBotDock.Target target = botTarget();
                 if (target != null && source != null && GpuBotDock.routeLocked(target).isEmpty()) {
@@ -2399,6 +2546,20 @@ final class GpuCommandDock implements GpuHud.Component {
     private void secondary(String text, boolean enabled) {
         secondary.setText(UiTheme.upper(text));
         secondary.setDisabled(!enabled);
+    }
+
+    /** The icon that leads the foot's line; a null name hides it. */
+    private void footIcon(String name, Color color) {
+        boolean shown = name != null;
+        if (shown) {
+            footIcon.setDrawable(ui.skin.getDrawable("icon-" + name));
+            footIcon.setColor(color);
+        }
+        if (shown != footIcon.isVisible() || footIconCell.getMinWidth() != (shown ? FOOT_ICON : 0)) {
+            footIcon.setVisible(shown);
+            footIconCell.size(shown ? FOOT_ICON : 0).padRight(shown ? 6 : 0);
+            footLine.invalidateHierarchy();
+        }
     }
 
     private void foot(String bold, String text) {

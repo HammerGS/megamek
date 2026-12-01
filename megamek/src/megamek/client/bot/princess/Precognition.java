@@ -333,7 +333,10 @@ public class Precognition implements Runnable {
                 case PRINCESS_DISHONORED:
                 case BOT_BEHAVIOR_CHANGE:
                 case BOT_ORDER:
+                case CHANGE_PRINCESS_SETTINGS:
                 case PRINCESS_STATUS:
+                case PAUSE:
+                case UNPAUSE:
                 case FORCE_UPDATE:
                 case FORCE_DELETE:
                 case SENDING_REPORTS_SPECIAL:

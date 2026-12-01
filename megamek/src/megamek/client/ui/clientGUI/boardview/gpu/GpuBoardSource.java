@@ -724,6 +724,16 @@ final class GpuBoardSource implements BoardSource {
             }
 
             @Override
+            public void gamePauseChange(megamek.common.event.GamePauseEvent event) {
+                onSwing(GpuBoardSource.this::refresh);
+            }
+
+            @Override
+            public void gameVictoryRequestChange(megamek.common.event.GameVictoryRequestEvent event) {
+                onSwing(GpuBoardSource.this::refresh);
+            }
+
+            @Override
             public void gameEntityNew(megamek.common.event.entity.GameEntityNewEvent event) {
                 onSwing(GpuBoardSource.this::refresh);
             }
