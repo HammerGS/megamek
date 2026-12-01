@@ -12,16 +12,23 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
 
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.OffBoardDirection;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.equipment.AmmoMounted;
+import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.WeaponMounted;
+import megamek.common.equipment.WeaponType;
 import megamek.common.game.BotStatus;
 import megamek.common.orders.LanceRole;
 import megamek.common.orders.UnitOrders;
 import megamek.common.units.Entity;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** The bot orders overlay's Princess marks: which bots' waypoints and strategic hexes show, and how they group. */
@@ -30,6 +37,11 @@ class GpuBotOrderMarksTest {
     private final Player viewer = player(1, 1, false);
     private final Player ally = player(2, 1, true);
     private final Player enemy = player(3, 2, true);
+
+    @BeforeAll
+    static void initializeEquipment() {
+        EquipmentType.initializeTypes();
+    }
 
     @Test
     void unitsSentAlongTheSameWaypointsShareOneFlagPerWaypointAndALine() {
@@ -90,7 +102,7 @@ class GpuBotOrderMarksTest {
         when(second.getForceId()).thenReturn(8);
         when(second.getLanceRole()).thenReturn(guard);
 
-        GpuBotOrderMarks.Roles roles = GpuBotOrderMarks.roles(List.of(convoy, escort, second), viewer, board);
+        GpuBotOrderMarks.Ground roles = GpuBotOrderMarks.roles(List.of(convoy, escort, second), viewer, board);
 
         GpuBotOrderMarks.Leave leave = roles.leaves().get(0);
         assertEquals(1, roles.leaves().size());
@@ -115,7 +127,48 @@ class GpuBotOrderMarksTest {
         when(convoy.getLanceRole()).thenReturn(LanceRole.convoy(OffBoardDirection.NORTH, true));
         when(convoy.getUnitOrders()).thenReturn(UnitOrders.NONE.withRoute(List.of(new Coords(8, 6))));
 
-        assertSame(GpuBotOrderMarks.Roles.EMPTY, GpuBotOrderMarks.roles(List.of(convoy), viewer, board));
+        assertSame(GpuBotOrderMarks.Ground.EMPTY, GpuBotOrderMarks.roles(List.of(convoy), viewer, board));
+    }
+
+    @Test
+    void aFireMissionMarksItsHexesOnTheBoardWithTheGunsThatFireIt() {
+        Entity gun = gun(51, ally, new Coords(3, 3));
+        Entity offBoardGun = gun(52, ally, new Coords(3, 3));
+        when(offBoardGun.isOffBoard()).thenReturn(true);
+        Entity scout = unit(53, ally, new Coords(6, 6), "LCT-1V");
+        Entity enemyGun = gun(54, enemy, new Coords(9, 9));
+        BotStatus.Artillery orders = BotStatus.Artillery.NONE.withOrder(ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE,
+              List.of(new Coords(7, 7), new Coords(40, 40), new Coords(8, 8))).withScoot(true)
+              .withScootHex(new Coords(1, 1));
+        BotStatus status = BotStatus.NONE.withArtillery(orders);
+
+        GpuBotOrderMarks.Ground ground = capture(List.of(scout, offBoardGun, gun, enemyGun), id -> status).ground();
+
+        GpuBotOrderMarks.Aim aim = ground.aims().get(0);
+        assertEquals(1, ground.aims().size(), "the enemy bot's guns show nothing");
+        assertEquals(List.of(new Coords(7, 7), new Coords(8, 8)), aim.hexes(), "hexes off the board are left out");
+        assertEquals(List.of(1, 3), aim.numbers(), "each hex keeps its place in the whole mission");
+        assertEquals(List.of(51, 52), aim.unitIds(), "every ready gun fires, on the board or off it");
+        assertEquals(ArtilleryOrder.VOLLEY, aim.order());
+        assertEquals(ally.getColour().getColour().getRGB(), aim.rgb());
+        GpuBotOrderMarks.Scoot scoot = ground.scoots().get(0);
+        assertEquals(new Coords(1, 1), scoot.hex());
+        assertEquals(List.of(51), scoot.unitIds(), "only the guns on the board pull back");
+        assertEquals(List.of(new Coords(3, 3)), scoot.from());
+    }
+
+    @Test
+    void gunsLeftToThemselvesOrPullingBackOnTheirOwnMarkNothing() {
+        Entity gun = gun(51, ally, new Coords(3, 3));
+        BotStatus.Artillery auto = new BotStatus.Artillery(ArtilleryOrder.AUTO, SpecialAmmo.STANDARD,
+              List.of(new Coords(7, 7)), true, null);
+        BotStatus.Artillery offBoard = BotStatus.Artillery.NONE.withScoot(true).withScootHex(new Coords(40, 40));
+        BotStatus.Artillery scootOff = BotStatus.Artillery.NONE.withScootHex(new Coords(1, 1));
+
+        for (BotStatus.Artillery orders : List.of(auto, offBoard, scootOff)) {
+            BotStatus status = BotStatus.NONE.withArtillery(orders);
+            assertSame(GpuBotOrderMarks.Marks.EMPTY, capture(List.of(gun), id -> status), orders.toString());
+        }
     }
 
     private GpuBotOrderMarks.Marks capture(List<Entity> units, IntFunction<BotStatus> status) {
@@ -127,6 +180,17 @@ class GpuBotOrderMarksTest {
         player.setTeam(team);
         player.setBot(bot);
         return player;
+    }
+
+    private static Entity gun(int id, Player owner, Coords position) {
+        Entity gun = unit(id, owner, position, "Long Tom " + id);
+        WeaponMounted longTom = mock(WeaponMounted.class);
+        when(longTom.getType()).thenReturn((WeaponType) EquipmentType.get("ISLongTom"));
+        AmmoMounted ammo = mock(AmmoMounted.class);
+        when(ammo.getUsableShotsLeft()).thenReturn(5);
+        when(gun.getWeaponList()).thenReturn(List.of(longTom));
+        when(gun.getAmmo(longTom)).thenReturn(List.of(ammo));
+        return gun;
     }
 
     private static Entity unit(int id, Player owner, Coords position, String shortName) {

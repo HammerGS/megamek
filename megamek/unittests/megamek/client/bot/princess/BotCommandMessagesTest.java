@@ -34,6 +34,7 @@ package megamek.client.bot.princess;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
@@ -56,6 +57,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -249,11 +252,14 @@ class BotCommandMessagesTest {
         for (BotOrder order : List.of(new BotOrder.Hold(true), new BotOrder.TagTarget(6),
               new BotOrder.ClearTagTargets(), new BotOrder.BloodFeud(2),
               new BotOrder.SetWaypoints(7, List.of(HEX)), new BotOrder.AddWaypoints(7, List.of(HEX)),
-              new BotOrder.RemoveLastWaypoint(7), new BotOrder.ClearWaypoints(7))) {
+              new BotOrder.RemoveLastWaypoint(7), new BotOrder.ClearWaypoints(7),
+              new BotOrder.Artillery(ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE, List.of(HEX)),
+              new BotOrder.ShootAndScoot(true), new BotOrder.ScootHex(HEX), new BotOrder.ScootHex(null))) {
             assertEquals(order, throughTheNetworkFilter(new Packet(PacketCommand.BOT_ORDER, 1, order)).getObject(1));
         }
 
-        BotStatus status = new BotStatus(true, Set.of(6), Set.of(HEX), Map.of(3, List.of(HEX, new Coords(9, 9))));
+        BotStatus status = new BotStatus(true, Set.of(6), Set.of(HEX), Map.of(3, List.of(HEX, new Coords(9, 9))),
+              new BotStatus.Artillery(ArtilleryOrder.BARRAGE, SpecialAmmo.FLARE, List.of(HEX), true, HEX));
         assertEquals(status, throughTheNetworkFilter(new Packet(PacketCommand.PRINCESS_STATUS, 1, status))
               .getObject(1));
     }
@@ -316,6 +322,39 @@ class BotCommandMessagesTest {
 
         assertEquals(Set.of(7), princess.buildStatus().waypoints().keySet());
         assertEquals(List.of(HEX), princess.buildStatus().waypointsOf(7));
+    }
+
+    @Test
+    void artilleryOrdersShowInTheStatusAndAMissionWithoutHexesChangesNothing() {
+        Coords second = new Coords(9, 2);
+
+        princess.receiveBotOrder(new BotOrder.Artillery(ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE, List.of(HEX, second)));
+        assertEquals(new BotStatus.Artillery(ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE, List.of(HEX, second), false,
+              null), princess.buildStatus().artillery());
+
+        princess.receiveBotOrder(new BotOrder.Artillery(ArtilleryOrder.BARRAGE, SpecialAmmo.STANDARD, List.of()));
+        assertEquals(ArtilleryOrder.VOLLEY, princess.buildStatus().artillery().order());
+
+        princess.receiveBotOrder(new BotOrder.Artillery(ArtilleryOrder.HALT, SpecialAmmo.STANDARD, List.of(HEX)));
+        assertEquals(ArtilleryOrder.HALT, princess.buildStatus().artillery().order());
+        assertEquals(List.of(), princess.buildStatus().artillery().targets(), "only a fire mission keeps hexes");
+    }
+
+    @Test
+    void aScootHexTurnsShootAndScootOnAndTurningItOffClearsTheHex() {
+        Coords offBoard = new Coords(99, 99);
+        when(mockGame.getBoard().contains(offBoard)).thenReturn(false);
+
+        princess.receiveBotOrder(new BotOrder.ScootHex(HEX));
+        assertTrue(princess.buildStatus().artillery().scoot());
+        assertEquals(HEX, princess.buildStatus().artillery().scootHex());
+
+        princess.receiveBotOrder(new BotOrder.ScootHex(offBoard));
+        assertEquals(HEX, princess.buildStatus().artillery().scootHex(), "a hex off the board must be skipped");
+
+        princess.receiveBotOrder(new BotOrder.ShootAndScoot(false));
+        assertFalse(princess.buildStatus().artillery().scoot());
+        assertNull(princess.buildStatus().artillery().scootHex());
     }
 
     private UnitBehavior trackerReachingEveryHex() {

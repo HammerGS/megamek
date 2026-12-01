@@ -1053,6 +1053,11 @@ final class GpuHud implements GpuBoardHud {
      * A bot order picks hexes (its HexTargetPicker runs): a left board click picks a hex, the Done key ends the pick
      * with the order and Esc without it. The hint line reads it too.
      */
+    /** Whether a hex pick takes the board's left clicks, so no press starts a turning or placing drag. */
+    boolean picking() {
+        return inputs != null && picking(inputs);
+    }
+
     static boolean picking(Inputs inputs) {
         return inputs.frame().panels().players().pick() != null;
     }
@@ -1224,7 +1229,7 @@ final class GpuHud implements GpuBoardHud {
         } else if (button == Input.Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
             source.measure(coords, clickModifiers, pointedZ);
         } else if (button == Input.Buttons.LEFT && picking(inputs)) {
-            source.click(coords, false, clickModifiers);
+            source.players().pickHex(coords);
         } else if (button == Input.Buttons.LEFT) {
             int clicked = clickedUnit(coords, unitId);
             GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;

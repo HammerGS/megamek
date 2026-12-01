@@ -20,10 +20,12 @@ import static org.mockito.Mockito.when;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.Gdx;
@@ -40,6 +42,8 @@ import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.bot.AIType;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange.Trait;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.CardinalEdge;
@@ -52,6 +56,7 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiCollapsible;
 import megamek.client.ui.gdx.UiFilterChip;
 import megamek.client.ui.gdx.UiHexSides;
@@ -125,7 +130,7 @@ class GpuBotSheetSmokeTest {
             assertEquals("Princess", text(sheet.root, "bot-sheet-title"));
             assertEquals(Messages.getString("GpuBoard.hud.bots.scope", 4), text(sheet.root, "bot-sheet-scope"));
             UiTabs tabs = sheet.root.findActor("bot-sheet-tabs");
-            assertEquals(2, tabs.count(), "Behavior and Targets only");
+            assertFalse(tabs.option(2).isVisible(), "Behavior and Targets only: no guns, no Artillery tab");
             assertFalse(visible(sheet.root, "bot-sheet-waiting"));
             assertFalse(visible(sheet.root, "bot-sheet-sending"));
             UiFilterChip stay = sheet.root.findActor("bot-tactic-stay_at_range");
@@ -231,6 +236,176 @@ class GpuBotSheetSmokeTest {
             hud.draw();
             hud.assertLayout(sheet.root);
             hud.capture("bot-sheet-waiting").dispose();
+        });
+    }
+
+    @Test
+    void theArtilleryTabSetsUpAFireMissionOnTheBoardAndFiresIt() {
+        GpuHudTestStage.run(hud -> {
+            hud.size(1360, 900);
+            Sheet sheet = new Sheet(hud);
+            sheet.state.toggleBot(BOT);
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            UiTabs tabs = sheet.root.findActor("bot-sheet-tabs");
+            assertTrue(tabs.option(2).isVisible(), "guns: the Artillery tab shows");
+            tabs.select(2);
+            tabs.fire(Pools.obtain(ChangeEvent.class));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            assertTrue(((UiFilterChip) sheet.root.findActor("bot-artillery-auto")).isChecked());
+            assertTrue(((UiButton) sheet.root.findActor("bot-mission-fire")).isDisabled(), "no hexes yet");
+            assertTrue(((UiButton) sheet.root.findActor("bot-counter-fire")).isDisabled(),
+                  "no enemy battery has been seen");
+            assertEquals(Messages.getString("GpuBoard.hud.bots.artillery.counter.unseen"),
+                  text(sheet.root, "bot-counter-hint"));
+            hud.draw();
+            hud.assertLayout(sheet.root);
+            UiTestStage.assertTexts(sheet.root);
+            hud.capture("bot-sheet-artillery").dispose();
+
+            click(sheet.root.findActor("bot-artillery-halt"));
+            verify(sheet.orders).artillery(BOT, ArtilleryOrder.HALT, SpecialAmmo.STANDARD, List.of());
+
+            // A volley aims at as many hexes as its guns: each click moves the mission at once, Fire sends it.
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<Consumer<Coords>> aimed = ArgumentCaptor.forClass(Consumer.class);
+            click(sheet.root.findActor("bot-mission-pick"));
+            verify(sheet.orders).aimFire(anyString(), aimed.capture(), any());
+            GpuPlayers.Pick pick = new GpuPlayers.Pick("Click hexes on the board", "");
+            GpuPlayers.Snapshot picking = new GpuPlayers.Snapshot(List.of(), null, pick);
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)), picking);
+            assertTrue(visible(sheet.root, "bot-mission-aim-done"), "the aim's Done and Cancel take Pick on board's place");
+            assertNull(sheet.root.findActor("bot-mission-pick"));
+            assertNull(sheet.root.findActor("bot-hex-picking"));
+            aimed.getValue().accept(new Coords(5, 5));
+            aimed.getValue().accept(new Coords(6, 8));
+            aimed.getValue().accept(new Coords(7, 9));
+            List<Coords> hexes = List.of(new Coords(6, 8), new Coords(7, 9));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)), picking);
+            assertNull(sheet.root.findActor("bot-mission-remove-5-5"), "past the volley's guns the oldest hex goes");
+            assertNotNull(sheet.root.findActor("bot-mission-remove-6-8"));
+            assertNotNull(sheet.root.findActor("bot-mission-remove-7-9"));
+            assertEquals(hexes, sheet.state.plannedFire.hexes(), "the board marks the mission before it fires");
+            assertTrue(sheet.state.plannedFire.planned());
+            assertEquals(List.of(1, 2), sheet.state.plannedFire.numbers());
+            hud.draw();
+            hud.assertLayout(sheet.root);
+            hud.capture("bot-sheet-artillery-aim").dispose();
+            click(sheet.root.findActor("bot-mission-fire"));
+            verify(sheet.players).endPick(true);
+            verify(sheet.orders).artillery(BOT, ArtilleryOrder.VOLLEY, SpecialAmmo.STANDARD, hexes);
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            assertNotNull(sheet.root.findActor("bot-mission-pick"), "Fire ends the aim");
+
+            BotStatus.Artillery firing = BotStatus.Artillery.NONE.withOrder(ArtilleryOrder.VOLLEY,
+                  SpecialAmmo.STANDARD, hexes);
+            sheet.show(hud, snapshot(gunner(firing)));
+            assertTrue(visible(sheet.root, "bot-mission-firing"), "the running mission shows as firing");
+            assertNull(sheet.root.findActor("bot-mission-fire"));
+            assertNull(sheet.state.plannedFire, "a fired mission is marked as the bot's own");
+            click(sheet.root.findActor("bot-mission-remove-6-8"));
+            sheet.show(hud, snapshot(gunner(firing)));
+            assertNotNull(sheet.root.findActor("bot-mission-fire"), "a changed mission can fire again");
+            assertEquals(List.of(new Coords(7, 9)), sheet.state.plannedFire.hexes());
+            tabs.select(0);
+            tabs.fire(Pools.obtain(ChangeEvent.class));
+            sheet.show(hud, snapshot(gunner(firing)));
+            assertNull(sheet.state.plannedFire, "only the Artillery page marks it");
+            tabs.select(2);
+            tabs.fire(Pools.obtain(ChangeEvent.class));
+            sheet.show(hud, snapshot(gunner(firing)));
+            assertNotNull(sheet.state.plannedFire);
+
+            // Shoot-and-scoot: the switch, then a hex the guns pull back to.
+            UiChoice scoot = sheet.root.findActor("bot-scoot");
+            scoot.setChecked(true);
+            click(scoot);
+            verify(sheet.orders).shootAndScoot(BOT, true);
+            click(sheet.root.findActor("bot-scoot-pick"));
+            verify(sheet.orders).pickScootHex(eq(BOT), anyString());
+            sheet.show(hud, snapshot(gunner(firing.withScoot(true).withScootHex(new Coords(2, 3)))));
+            assertTrue(scoot.isChecked());
+            assertNull(sheet.root.findActor("bot-mission-remove-6-8"), "a scoot report keeps the mission's changes");
+            hud.draw();
+            hud.assertLayout(sheet.root);
+            UiTestStage.assertTexts(sheet.root);
+            hud.capture("bot-sheet-artillery-scoot").dispose();
+            click(sheet.root.findActor("bot-scoot-remove"));
+            verify(sheet.orders).clearScootHex(BOT);
+        });
+    }
+
+    @Test
+    void fireMissionHereOpensTheArtilleryTabWithTheHexAdded() {
+        GpuHudTestStage.run(hud -> {
+            hud.size(1360, 900);
+            Sheet sheet = new Sheet(hud);
+            Coords hex = new Coords(9, 4);
+            sheet.state.fireMissionAt(BOT, hex);
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            UiTabs tabs = sheet.root.findActor("bot-sheet-tabs");
+            assertEquals(2, tabs.getSelectedIndex());
+            assertNull(sheet.state.fireHex, "the hex is taken once");
+            assertNotNull(sheet.root.findActor("bot-mission-remove-9-4"));
+            assertFalse(((UiButton) sheet.root.findActor("bot-mission-fire")).isDisabled());
+            click(sheet.root.findActor("bot-mission-fire"));
+            verify(sheet.orders).artillery(BOT, ArtilleryOrder.VOLLEY, SpecialAmmo.STANDARD, List.of(hex));
+        });
+    }
+
+    @Test
+    void aOneGunVolleysAimMovesItsHexAndCancelPutsItBack() {
+        GpuHudTestStage.run(hud -> {
+            hud.size(1360, 900);
+            Sheet sheet = new Sheet(hud);
+            sheet.state.fireMissionAt(BOT, new Coords(9, 4));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE, 1)));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE, 1)));
+            UiButton pick = sheet.root.findActor("bot-mission-pick");
+            assertFalse(pick.isDisabled(), "a full volley can still aim");
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<Consumer<Coords>> aimed = ArgumentCaptor.forClass(Consumer.class);
+            ArgumentCaptor<Runnable> cancelled = ArgumentCaptor.forClass(Runnable.class);
+            click(pick);
+            verify(sheet.orders).aimFire(anyString(), aimed.capture(), cancelled.capture());
+            GpuPlayers.Snapshot picking = new GpuPlayers.Snapshot(List.of(),
+                  null, new GpuPlayers.Pick("Click hexes on the board", ""));
+            aimed.getValue().accept(new Coords(3, 5));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE, 1)), picking);
+            assertNull(sheet.root.findActor("bot-mission-remove-9-4"), "the clicked hex takes its place");
+            assertNotNull(sheet.root.findActor("bot-mission-remove-3-5"));
+            aimed.getValue().accept(new Coords(4, 6));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE, 1)), picking);
+            assertEquals(List.of(new Coords(4, 6)), sheet.state.plannedFire.hexes(), "and moves with each click");
+            click(sheet.root.findActor("bot-mission-aim-cancel"));
+            verify(sheet.players).endPick(false);
+            cancelled.getValue().run();
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE, 1)));
+            assertNotNull(sheet.root.findActor("bot-mission-remove-9-4"), "Cancel puts the mission's hex back");
+            assertNull(sheet.root.findActor("bot-mission-remove-4-6"));
+        });
+    }
+
+    @Test
+    void aBarragePicksItsHexesAndAddsThemOnDone() {
+        GpuHudTestStage.run(hud -> {
+            hud.size(1360, 900);
+            Sheet sheet = new Sheet(hud);
+            sheet.state.fireMissionAt(BOT, new Coords(9, 4));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            click(sheet.root.findActor("bot-mission-barrage"));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<Consumer<List<Coords>>> picked = ArgumentCaptor.forClass(Consumer.class);
+            click(sheet.root.findActor("bot-mission-pick"));
+            verify(sheet.orders).pickFireHexes(anyString(), picked.capture());
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)), new GpuPlayers.Snapshot(List.of(), null,
+                  new GpuPlayers.Pick("Click hexes on the board", "")));
+            assertTrue(visible(sheet.root, "bot-hex-picking"), "the mission's pick area follows the board's pick");
+            picked.getValue().accept(List.of(new Coords(6, 8), new Coords(7, 9), new Coords(8, 10)));
+            sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
+            assertEquals(List.of(new Coords(9, 4), new Coords(6, 8), new Coords(7, 9), new Coords(8, 10)),
+                  sheet.state.plannedFire.hexes(), "a barrage takes any number of hexes");
+            assertEquals(ArtilleryOrder.BARRAGE, sheet.state.plannedFire.order());
         });
     }
 
@@ -747,6 +922,22 @@ class GpuBotSheetSmokeTest {
               new GpuBots.EnemyPlayer(8, "Raider", 0xFFE3B46A, true));
         return new GpuBots.BotRow(BOT, "Princess", AIType.PRINCESS, 0xFF82E2CE, true, 4, false, behavior, status,
               enemies, players, sending ? Set.of(GpuBots.Control.HOLD) : Set.of(), false);
+    }
+
+    /** Princess with two Long Toms, standard and smoke rounds, on the board, under {@code artillery} orders. */
+    private static GpuBots.BotRow gunner(BotStatus.Artillery artillery) {
+        return gunner(artillery, 2);
+    }
+
+    /** A bot with {@code volley} guns. */
+    private static GpuBots.BotRow gunner(BotStatus.Artillery artillery, int volley) {
+        GpuBots.BotRow row = row(behavior(), BotStatus.NONE.withArtillery(artillery), false);
+        GpuBots.Guns guns = new GpuBots.Guns(Collections.nCopies(volley, "Long Tom"),
+              Map.of(SpecialAmmo.STANDARD, 10, SpecialAmmo.SMOKE, 4), Set.of(SpecialAmmo.STANDARD), volley, true,
+              false);
+        return new GpuBots.BotRow(row.id(), row.name(), row.type(), row.rgb(), row.allied(), row.units(), row.tag(),
+              row.behavior(), row.status(), row.enemies(), row.enemyPlayers(), row.sending(), row.noReply(),
+              row.lances(), row.orders(), row.waypoints(), row.phaseLines(), guns);
     }
 
     private static GpuBots.Snapshot snapshot(GpuBots.BotRow row) {

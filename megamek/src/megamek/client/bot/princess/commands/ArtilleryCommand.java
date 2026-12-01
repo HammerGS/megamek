@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 
 import megamek.client.bot.Messages;
 import megamek.client.bot.princess.ArtilleryCommandAndControl;
+import megamek.client.bot.princess.BotOrder;
 import megamek.client.bot.princess.Princess;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
@@ -77,25 +78,15 @@ public class ArtilleryCommand implements ChatCommand {
         var artilleryOrder = arguments.getEnum(ORDER, ArtilleryCommandAndControl.ArtilleryOrder.class);
         var specialAmmo = arguments.getEnum(AMMO, ArtilleryCommandAndControl.SpecialAmmo.class);
         var multiHexNumberArgument = arguments.get(TARGET, NotRequiredMultiHexNumberArgument.class);
-        var artilleryCommandAndControl = princess.getArtilleryCommandAndControl();
-
-        artilleryCommandAndControl.reset();
         // AUTO, HALT and COUNTER_BATTERY are standing orders that pick their own targets (automatic fire, ceasefire, or
         // observed off-board enemy batteries), so they take no target hexes; the player-aimed fire missions require them.
-        boolean orderPicksOwnTargets =
-              artilleryOrder.equals(ArtilleryCommandAndControl.ArtilleryOrder.AUTO)
-                    || artilleryOrder.equals(ArtilleryCommandAndControl.ArtilleryOrder.HALT)
-                    || artilleryOrder.equals(ArtilleryCommandAndControl.ArtilleryOrder.COUNTER_BATTERY);
-        if (!orderPicksOwnTargets) {
-            if (multiHexNumberArgument.getValue().isEmpty()) {
-                LOGGER.warn("{}: artillery {} order received without target hexes - order ignored",
-                      princess.getLocalPlayer().getName(), artilleryOrder);
-                princess.sendChat(Messages.getString("Princess.command.artillery.noTargets"));
-                return;
-            }
-            artilleryCommandAndControl.addArtilleryTargets(multiHexNumberArgument.getValue());
+        if (artilleryOrder.isAimed() && multiHexNumberArgument.getValue().isEmpty()) {
+            LOGGER.warn("{}: artillery {} order received without target hexes - order ignored",
+                  princess.getLocalPlayer().getName(), artilleryOrder);
+            princess.sendChat(Messages.getString("Princess.command.artillery.noTargets"));
+            return;
         }
-        artilleryCommandAndControl.setArtilleryOrder(artilleryOrder, specialAmmo);
+        new BotOrder.Artillery(artilleryOrder, specialAmmo, multiHexNumberArgument.getValue()).apply(princess);
         LOGGER.info("{}: artillery order set to {} (ammo {}, targets {})",
               princess.getLocalPlayer().getName(), artilleryOrder, specialAmmo,
               multiHexNumberArgument.getValue());

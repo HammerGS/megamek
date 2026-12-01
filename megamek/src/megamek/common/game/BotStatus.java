@@ -41,6 +41,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import jakarta.annotation.Nullable;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.common.board.Coords;
 
 /**
@@ -57,12 +60,52 @@ import megamek.common.board.Coords;
  * @param strategicHexes  the hexes the bot moves to and attacks
  * @param waypoints       each unit's waypoints, by unit id, in the order the unit goes to them; units without
  *                        waypoints are left out
+ * @param artillery       the orders of the bot's artillery
  */
 public record BotStatus(boolean holdingPosition, Set<Integer> tagTargets, Set<Coords> strategicHexes,
-      Map<Integer, List<Coords>> waypoints) implements Serializable {
+      Map<Integer, List<Coords>> waypoints, Artillery artillery) implements Serializable {
 
     @Serial
-    private static final long serialVersionUID = 2L;
+    private static final long serialVersionUID = 3L;
+
+    /**
+     * The orders of a bot's artillery.
+     *
+     * @param order     the standing order
+     * @param ammo      the ammo a fire mission or counter-battery fire uses
+     * @param targets   a fire mission's hexes, in the order they were given; empty for the other orders
+     * @param scoot     {@code true} while its guns on the board pull back when an enemy gets close
+     * @param scootHex  the hex they pull back to, or null to pull back on their own
+     */
+    public record Artillery(ArtilleryOrder order, SpecialAmmo ammo, List<Coords> targets, boolean scoot,
+          @Nullable Coords scootHex) implements Serializable {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        /** The orders of artillery left to itself: fire at will, no shoot-and-scoot. */
+        public static final Artillery NONE = new Artillery(ArtilleryOrder.AUTO, SpecialAmmo.STANDARD, List.of(), false,
+              null);
+
+        public Artillery {
+            targets = new ArrayList<>(targets);
+        }
+
+        /** @return these orders with {@code order} on {@code targets}, firing {@code ammo} */
+        public Artillery withOrder(ArtilleryOrder order, SpecialAmmo ammo, List<Coords> targets) {
+            return new Artillery(order, ammo, order.isAimed() ? targets : List.of(), scoot, scootHex);
+        }
+
+        /** @return these orders with shoot-and-scoot on or off */
+        public Artillery withScoot(boolean scoot) {
+            return new Artillery(order, ammo, targets, scoot, scootHex);
+        }
+
+        /** @return these orders pulling back to {@code scootHex}, or on their own for null */
+        public Artillery withScootHex(@Nullable Coords scootHex) {
+            return new Artillery(order, ammo, targets, scoot, scootHex);
+        }
+    }
 
     /** The status of a bot that has not reported: no standing orders. */
     public static final BotStatus NONE = new BotStatus(false, Set.of(), Set.of());
@@ -77,11 +120,30 @@ public record BotStatus(boolean holdingPosition, Set<Integer> tagTargets, Set<Co
             }
         });
         waypoints = copy;
+        if (artillery == null) {
+            artillery = Artillery.NONE;
+        }
     }
 
-    /** A status with no waypoints. */
+    /** A status with no artillery orders. */
+    public BotStatus(boolean holdingPosition, Set<Integer> tagTargets, Set<Coords> strategicHexes,
+          Map<Integer, List<Coords>> waypoints) {
+        this(holdingPosition, tagTargets, strategicHexes, waypoints, Artillery.NONE);
+    }
+
+    /** A status with no waypoints and no artillery orders. */
     public BotStatus(boolean holdingPosition, Set<Integer> tagTargets, Set<Coords> strategicHexes) {
         this(holdingPosition, tagTargets, strategicHexes, Map.of());
+    }
+
+    /** @return this status with {@code holdingPosition} as its hold */
+    public BotStatus withHold(boolean holdingPosition) {
+        return new BotStatus(holdingPosition, tagTargets, strategicHexes, waypoints, artillery);
+    }
+
+    /** @return this status with {@code artillery} as its artillery orders */
+    public BotStatus withArtillery(Artillery artillery) {
+        return new BotStatus(holdingPosition, tagTargets, strategicHexes, waypoints, artillery);
     }
 
     /**

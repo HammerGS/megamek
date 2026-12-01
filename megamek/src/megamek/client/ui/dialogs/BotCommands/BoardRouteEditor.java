@@ -137,7 +137,9 @@ final class BoardRouteEditor implements BoardHexPick {
         }
         // first, as it ends a running pick, which lets the display under the board go
         boardView.startHexPick(this);
-        if (clientGUI.getCurrentPanel() instanceof Distractable distractable) {
+        // the GPU battle window's HUD hands the pick its clicks itself, so the display under the board goes on there
+        if (!megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.drawsDialogsFor(clientGUI)
+              && (clientGUI.getCurrentPanel() instanceof Distractable distractable)) {
             suppressedDisplay = distractable;
             suppressedDisplay.setIgnoringEvents(true);
         }
@@ -253,6 +255,13 @@ final class BoardRouteEditor implements BoardHexPick {
         return Messages.getString("BotCommandPanel.HexPicker.status", waypoints.getRowCount(),
               IntStream.range(0, waypoints.getRowCount()).mapToObj(row -> waypoints.getHex(row).getBoardNum())
                     .collect(Collectors.joining(", ")));
+    }
+
+    @Override
+    public void click(Coords coords) {
+        if ((hexClickListener != null) && (coords != null)) {
+            onHexPicked.accept(coords);
+        }
     }
 
     @Override

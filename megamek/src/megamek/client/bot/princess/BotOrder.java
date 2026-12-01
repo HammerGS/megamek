@@ -38,6 +38,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.annotation.Nullable;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
@@ -160,6 +163,57 @@ public sealed interface BotOrder extends Serializable {
         public void apply(Princess princess) {
             ownUnit(princess, unitId).ifPresent(unit -> princess.getUnitBehaviorTracker()
                   .clearWaypoints(unit, princess));
+        }
+    }
+
+    /**
+     * Gives the bot's artillery a standing order: a fire mission on {@code hexes} with {@code ammo}, counter-battery
+     * fire with {@code ammo}, fire at will or hold fire. A fire mission without hexes changes nothing.
+     */
+    record Artillery(ArtilleryOrder order, SpecialAmmo ammo, List<Coords> hexes) implements BotOrder {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        public Artillery {
+            hexes = order.isAimed() ? new ArrayList<>(hexes) : new ArrayList<>();
+        }
+
+        @Override
+        public void apply(Princess princess) {
+            if (order.isAimed() && hexes.isEmpty()) {
+                return;
+            }
+            ArtilleryCommandAndControl control = princess.getArtilleryCommandAndControl();
+            control.reset();
+            control.addArtilleryTargets(hexes);
+            control.setArtilleryOrder(order, ammo);
+        }
+    }
+
+    /** Lets the bot's artillery on the board pull back when an enemy gets close while it holds, or stops it. */
+    record ShootAndScoot(boolean scoot) implements BotOrder {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void apply(Princess princess) {
+            princess.setShootAndScoot(scoot);
+        }
+    }
+
+    /**
+     * Sets the hex the bot's artillery falls back to under shoot-and-scoot, which also turns shoot-and-scoot on, or
+     * clears it with null so the guns pull back on their own. A hex off the board changes nothing.
+     */
+    record ScootHex(@Nullable Coords hex) implements BotOrder {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void apply(Princess princess) {
+            if (hex == null || princess.getGame().getBoard().contains(hex)) {
+                princess.setShootAndScootHex(hex);
+            }
         }
     }
 

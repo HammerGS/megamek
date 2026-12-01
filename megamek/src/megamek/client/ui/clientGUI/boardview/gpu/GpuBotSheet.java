@@ -11,13 +11,19 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Container;
@@ -27,6 +33,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Stack;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.TimeUtils;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange.Trait;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.CardinalEdge;
@@ -39,10 +47,14 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBotControls.PostureControl;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBotControls.SliderRow;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Behavior;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.BotRow;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Control;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Enemy;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.EnemyPlayer;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Guns;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.FireHex;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiCollapsible;
 import megamek.client.ui.gdx.UiFilterChip;
 import megamek.client.ui.gdx.UiKit;
@@ -52,20 +64,26 @@ import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
+import megamek.common.game.BotStatus;
 
 /**
  * The bot sheet (bot sheet plan, artboard 3): a side sheet at the window's right that gives a bot the local player may
  * command its behavior and standing orders. Every control applies at once as a typed command ({@link GpuBotOrders})
  * and then shows what the bot reported; until the report arrives the footer says the change is on its way. Its scope
  * is always the whole bot, which its banner says. Strategic hexes are picked on the board with the sheet open: its
- * Targets page shows the pick with Done and Cancel. It leaves the board playable beside it, and Esc or its close
- * button closes it.
+ * Targets page shows the pick with Done and Cancel. A bot with artillery has an Artillery page too, whose orders reach
+ * all of its guns; its fire mission is set up on the page (kind, ammo and hexes) and only goes out with Fire. It leaves
+ * the board playable beside it, and Esc or its close button closes it.
  * <p>
  * GL thread.
  */
 final class GpuBotSheet implements GpuHud.Component {
     private static final int BEHAVIOR = 0;
     private static final int TARGETS = 1;
+    private static final int ARTILLERY = 2;
+    /** The fire missions the Artillery page sets up, in the order of its kind choice. */
+    private static final ArtilleryOrder[] MISSIONS = { ArtilleryOrder.SINGLE, ArtilleryOrder.VOLLEY,
+          ArtilleryOrder.BARRAGE };
     /** The retreat choices the sheet offers: fight on, or leave right away by an edge. */
     private static final String[] RETREATS = { "fight", "leave" };
     /** A player's stance in the Players select. */
@@ -90,6 +108,7 @@ final class GpuBotSheet implements GpuHud.Component {
     private final ScrollPane scroll;
     private final Table behaviorPage = new Table();
     private final Table targetsPage = new Table();
+    private final Table artilleryPage = new Table();
     private final Stack status = new Stack();
     private final Label sending;
     private final Label noReply;
@@ -126,6 +145,53 @@ final class GpuBotSheet implements GpuHud.Component {
     private final Table tagContent = new Table();
     private final UiCollapsible tag;
 
+    private final UiFilterChip fireAtWill;
+    private final UiFilterChip holdFire;
+    private final Label orderHint;
+    private final UiSegmented missionKind;
+    private final Container<UiSelect> missionAmmoSlot = new Container<>();
+    private final Label missionHint;
+    private final Table missionHexList = new Table();
+    private final Table missionTools = new Table();
+    private final UiButton pickFire;
+    private final UiButton fire;
+    private final Actor firing;
+    private final Container<Actor> fireSlot = new Container<>();
+    private final Container<Actor> missionSlot = new Container<>();
+    /** Pick on board, or while the mission's aim runs, its Done and Cancel beside Fire. */
+    private final Container<Actor> missionPickSlot = new Container<>();
+    private final Table aimTools = new Table();
+    private final Container<UiSelect> counterAmmoSlot = new Container<>();
+    private final UiButton counterFire;
+    private final Actor counterFiring;
+    private final Container<Actor> counterFireSlot = new Container<>();
+    private final Label counterHint;
+    private final UiChoice scoot;
+    private final Label scootHint;
+    private final Container<Table> scootHexSlot = new Container<>();
+    private final UiButton pickScoot;
+    private final Container<Actor> scootSlot = new Container<>();
+    /** The fire mission set up for each bot, kept while the sheet shows another. */
+    private final Map<Integer, Mission> missions = new HashMap<>();
+    /** The ammo chosen for each bot's counter-battery fire. */
+    private final Map<Integer, SpecialAmmo> counterAmmo = new HashMap<>();
+    /** The artillery order each bot last reported, and the bots that went from a single shot to holding fire. */
+    private final Map<Integer, ArtilleryOrder> lastOrders = new HashMap<>();
+    private final Set<Integer> firedSingle = new HashSet<>();
+    /** Fire mission hexes picked on the board, handed over from the EDT. */
+    private final Queue<Picked> firePicked = new ConcurrentLinkedQueue<>();
+    private List<Object> missionAmmoShown;
+    private List<Object> missionHexesShown;
+    private List<Object> counterAmmoShown;
+    private List<Object> scootHexShown;
+    /**
+     * Whether Pick on board may add a hex to the shown fire mission, how many more a volley takes, and whether the
+     * guns can scoot.
+     */
+    /** The shown bot's fire mission while it differs from the one its guns follow, for the board; else null. */
+    private GpuBotOrderMarks.Aim plannedAim;
+    private boolean scootable;
+
     private boolean open;
     private GpuBots.Snapshot shownSnapshot;
     private BotRow shown;
@@ -137,8 +203,10 @@ final class GpuBotSheet implements GpuHud.Component {
     private List<Object> ignoreShown;
     private List<Object> playersShown;
     private List<Object> tagShown;
-    /** The bot whose strategic hexes the board pick adds, or -1. */
+    /** The bot whose board pick the sheet started, or -1. */
     private int pickingFor = -1;
+    /** What that pick is for. */
+    private PickFor pickFor = PickFor.HEXES;
     /** Whether that pick showed on the board yet, and when the sheet asked for it. */
     private boolean pickSeen;
     private long pickAsked;
@@ -177,9 +245,10 @@ final class GpuBotSheet implements GpuHud.Component {
         banner.add(scope).growX().minWidth(0).padLeft(space("sm"));
         root.add(banner).growX().padTop(space("md")).row();
 
-        tabs = ui.tokenTabs(true, text("GpuBoard.hud.bots.tab.behavior"), text("GpuBoard.hud.bots.tab.targets"));
+        tabs = ui.tokenTabs(true, text("GpuBoard.hud.bots.tab.behavior"), text("GpuBoard.hud.bots.tab.targets"),
+              text("GpuBoard.hud.bots.tab.artillery"));
         tabs.setName("bot-sheet-tabs");
-        String[] tabNames = { "behavior", "targets" };
+        String[] tabNames = { "behavior", "targets", "artillery" };
         for (int index = 0; index < tabNames.length; index++) {
             tabs.option(index).setName("bot-sheet-tab-" + tabNames[index]);
         }
@@ -362,6 +431,136 @@ final class GpuBotSheet implements GpuHud.Component {
         tag.setName("bot-tag");
         targetsPage.add(tag).padTop(space("xl")).row();
 
+        // ---- Artillery ----
+        artilleryPage.top().left().defaults().left().growX();
+        artilleryPage.add(ui.caption(text("GpuBoard.hud.bots.artillery.orders"), true)).row();
+        fireAtWill = ui.filterChip(text("GpuBoard.hud.bots.artillery.AUTO"));
+        fireAtWill.setName("bot-artillery-auto");
+        UiKit.onChange(fireAtWill, () -> standingOrder(ArtilleryOrder.AUTO));
+        holdFire = ui.filterChip(text("GpuBoard.hud.bots.artillery.HALT"));
+        holdFire.setName("bot-artillery-halt");
+        UiKit.onChange(holdFire, () -> standingOrder(ArtilleryOrder.HALT));
+        Table standing = new Table();
+        standing.left();
+        standing.add(fireAtWill);
+        standing.add(holdFire).padLeft(space("xs"));
+        standing.add().growX();
+        artilleryPage.add(standing).padTop(space("sm")).row();
+        orderHint = hint(ui, "");
+        orderHint.setName("bot-artillery-hint");
+        List<String> orderHints = new ArrayList<>();
+        for (ArtilleryOrder order : ArtilleryOrder.values()) {
+            orderHints.add(text("GpuBoard.hud.bots.artillery.hint." + order.name()));
+        }
+        orderHints.add(text("GpuBoard.hud.bots.artillery.hint.fired"));
+        artilleryPage.add(steady(ui, orderHints, orderHint)).minWidth(0).padTop(space("xs")).row();
+
+        artilleryPage.add(ui.caption(text("GpuBoard.hud.bots.artillery.mission"), true)).padTop(space("xl")).row();
+        String[] kinds = new String[MISSIONS.length];
+        for (int index = 0; index < MISSIONS.length; index++) {
+            kinds[index] = text("GpuBoard.hud.bots.artillery." + MISSIONS[index].name());
+        }
+        missionKind = ui.tokenSegmented(true, kinds);
+        missionKind.setName("bot-mission-kind");
+        for (int index = 0; index < MISSIONS.length; index++) {
+            missionKind.option(index).setName("bot-mission-" + MISSIONS[index].name().toLowerCase(Locale.ROOT));
+        }
+        UiKit.onChange(missionKind, () -> {
+            mission(id()).kind = MISSIONS[missionKind.getSelectedIndex()];
+            shown = null;
+            if (aiming()) {
+                source.players().endPick(true);
+            }
+        });
+        Table kindRow = new Table();
+        kindRow.left();
+        kindRow.add(missionKind);
+        missionAmmoSlot.left();
+        kindRow.add(missionAmmoSlot).padLeft(space("md"));
+        kindRow.add().growX();
+        artilleryPage.add(kindRow).padTop(space("sm")).row();
+        missionHint = hint(ui, "");
+        missionHint.setName("bot-mission-hint");
+        List<String> missionHints = new ArrayList<>();
+        for (ArtilleryOrder kind : MISSIONS) {
+            missionHints.add(text("GpuBoard.hud.bots.artillery." + kind.name() + ".hint", 10));
+        }
+        artilleryPage.add(steady(ui, missionHints, missionHint)).minWidth(0).padTop(space("xs")).row();
+        missionHexList.top().left().defaults().left().growX();
+        artilleryPage.add(missionHexList).padTop(space("sm")).row();
+        pickFire = ui.button("button-secondary-compact", "hex", text("GpuBoard.hud.bots.hexes.pick"), null);
+        pickFire.setName("bot-mission-pick");
+        UiKit.onChange(pickFire, this::pickFireHexes);
+        fire = ui.button("button-primary" + UiTheme.COMPACT, "bolt", text("GpuBoard.hud.bots.artillery.fire"), null);
+        fire.setName("bot-mission-fire");
+        UiKit.onChange(fire, this::fireMission);
+        firing = ui.chip(text("GpuBoard.hud.bots.artillery.firing"), UiKit.Tone.OK, true);
+        firing.setName("bot-mission-firing");
+        UiButton aimDone = ui.button("button-secondary-compact", "check", text("BotCommandPanel.HexPicker.done"), null);
+        aimDone.setName("bot-mission-aim-done");
+        UiKit.onChange(aimDone, () -> source.players().endPick(true));
+        UiButton aimCancel = ui.button("button-quiet-compact", null, text("BotCommandPanel.HexPicker.cancel"), null);
+        aimCancel.setName("bot-mission-aim-cancel");
+        UiKit.onChange(aimCancel, () -> source.players().endPick(false));
+        aimTools.left();
+        aimTools.add(aimDone);
+        aimTools.add(aimCancel).padLeft(space("sm"));
+        missionTools.left();
+        missionPickSlot.left();
+        missionPickSlot.setActor(pickFire);
+        missionTools.add(missionPickSlot);
+        missionTools.add().growX();
+        fireSlot.right();
+        missionTools.add(fireSlot).padLeft(space("sm"));
+        missionSlot.left().fillX();
+        missionSlot.setActor(missionTools);
+        artilleryPage.add(missionSlot).padTop(space("sm")).row();
+
+        artilleryPage.add(ui.caption(text("GpuBoard.hud.bots.artillery.counter"), true)).padTop(space("xl")).row();
+        counterFire = ui.button("button-secondary-compact", "bolt", text("GpuBoard.hud.bots.artillery.fire"), null);
+        counterFire.setName("bot-counter-fire");
+        UiKit.onChange(counterFire, this::fireCounterBattery);
+        counterFiring = ui.chip(text("GpuBoard.hud.bots.artillery.firing"), UiKit.Tone.OK, true);
+        counterFiring.setName("bot-counter-firing");
+        Table counterRow = new Table();
+        counterRow.left();
+        counterAmmoSlot.left();
+        counterRow.add(counterAmmoSlot);
+        counterRow.add(counterFireSlot).padLeft(space("sm"));
+        counterRow.add().growX();
+        artilleryPage.add(counterRow).padTop(space("sm")).row();
+        counterHint = hint(ui, "");
+        counterHint.setName("bot-counter-hint");
+        artilleryPage.add(steady(ui, List.of(text("GpuBoard.hud.bots.artillery.counter.hint"),
+              text("GpuBoard.hud.bots.artillery.counter.unseen"), text("GpuBoard.hud.bots.artillery.counter.noAmmo")),
+              counterHint)).minWidth(0).padTop(space("xs")).row();
+
+        scoot = ui.toggleSwitch("", false);
+        scoot.setName("bot-scoot");
+        GpuBotControls.tip(ui, scoot, text("GpuBoard.hud.bots.artillery.scoot"));
+        UiKit.onChange(scoot, () -> {
+            boolean on = scoot.isChecked();
+            send(() -> orders().shootAndScoot(id(), on));
+        });
+        Table scootRow = new Table();
+        scootRow.left();
+        scootRow.add(ui.caption(text("GpuBoard.hud.bots.artillery.scoot"), true)).growX().left();
+        scootRow.add(scoot).right();
+        artilleryPage.add(scootRow).padTop(space("xl")).row();
+        scootHint = hint(ui, "");
+        scootHint.setName("bot-scoot-hint");
+        artilleryPage.add(steady(ui, List.of(text("GpuBoard.hud.bots.artillery.scoot.hint"),
+              text("GpuBoard.hud.bots.artillery.scoot.offBoard")), scootHint)).minWidth(0).padTop(space("xs")).row();
+        scootHexSlot.fillX();
+        artilleryPage.add(scootHexSlot).padTop(space("sm")).row();
+        pickScoot = ui.button("button-secondary-compact", "hex", text("GpuBoard.hud.bots.artillery.scoot.pick"),
+              null);
+        pickScoot.setName("bot-scoot-pick");
+        UiKit.onChange(pickScoot, this::pickScootHex);
+        scootSlot.left().fillX();
+        scootSlot.setActor(pickScoot);
+        artilleryPage.add(scootSlot).padTop(space("sm")).row();
+
         page.setActor(behaviorPage);
     }
 
@@ -386,9 +585,11 @@ final class GpuBotSheet implements GpuHud.Component {
                 }
                 moved.clear();
                 shown = null;
+                state.fireHex = null;
             }
         }
         if (!open) {
+            state.plannedFire = null;
             return;
         }
         GpuBots.Snapshot snapshot = inputs.frame().panels().bots();
@@ -397,17 +598,20 @@ final class GpuBotSheet implements GpuHud.Component {
         if (row == null) {
             // The bot left the game, or the player may no longer command it
             state.dialog = Dialog.NONE;
+            state.plannedFire = null;
             return;
         }
         if (state.botSheetId != row.id()) {
             state.botSheetId = row.id();
         }
         commandable = row.behavior() != null;
+        takeFireHexes(row);
         sendMovedSliders(row);
         if (snapshot != shownSnapshot || row != shown) {
             show(snapshot, row);
         }
         showPick(pick);
+        state.plannedFire = tabs.getSelectedIndex() == ARTILLERY ? plannedAim : null;
     }
 
     private GpuBotOrders orders() {
@@ -431,8 +635,10 @@ final class GpuBotSheet implements GpuHud.Component {
     }
 
     private void showPage() {
-        page.setActor(tabs.getSelectedIndex() == TARGETS ? targetsPage : behaviorPage);
+        int index = tabs.getSelectedIndex();
+        page.setActor(index == TARGETS ? targetsPage : index == ARTILLERY ? artilleryPage : behaviorPage);
         scroll.setScrollY(0);
+        shown = null;
     }
 
     /** Sends each moved slider's value once its drag ends, or right away when a key moved it. */
@@ -459,7 +665,16 @@ final class GpuBotSheet implements GpuHud.Component {
         boolean ready = behavior != null;
         title.setText(row.name());
         showSwitcher(snapshot, row);
-        scope.setText(text("GpuBoard.hud.bots.scope", row.units()));
+        tabs.setShown(ARTILLERY, row.guns() != null);
+        if (row.guns() == null && tabs.getSelectedIndex() == ARTILLERY) {
+            tabs.select(BEHAVIOR);
+            showPage();
+            shown = row;
+        }
+        Guns guns = row.guns();
+        scope.setText(tabs.getSelectedIndex() == ARTILLERY && guns != null
+              ? text("GpuBoard.hud.bots.artillery.scope", guns.names().size(), String.join(", ", guns.names()))
+              : text("GpuBoard.hud.bots.scope", row.units()));
         sending.setVisible(row.isSending());
         noReply.setVisible(!row.isSending() && row.noReply());
         waiting.setVisible(!ready && !row.isSending());
@@ -519,6 +734,7 @@ final class GpuBotSheet implements GpuHud.Component {
         showIgnored(row);
         showPlayers(row);
         showTag(row);
+        showArtillery(row);
     }
 
     /** With more than one commandable bot, a select above the banner picks the bot the sheet shows. */
@@ -619,7 +835,7 @@ final class GpuBotSheet implements GpuHud.Component {
             hexList.add(hint(kit.ui, Messages.getString("Lobby.bot.hexNone"))).minWidth(0).row();
         }
         for (Coords hex : hexes) {
-            String name = Messages.getString("BotConfigDialog.hexListIntro", hex.getX() + 1, hex.getY() + 1);
+            String name = hexName(hex);
             Table line = new Table();
             line.left();
             line.add(kit.ui.typeLabel(name, "body", "text.primary")).growX().minWidth(0).left();
@@ -641,10 +857,15 @@ final class GpuBotSheet implements GpuHud.Component {
         if (!commandable) {
             return;
         }
+        startPick(PickFor.HEXES);
+        orders().pickHexes(id(), text("GpuBoard.hud.bots.hexes.order", title.getText().toString()));
+    }
+
+    private void startPick(PickFor what) {
         pickingFor = id();
+        pickFor = what;
         pickSeen = false;
         pickAsked = TimeUtils.millis();
-        orders().pickHexes(id(), text("GpuBoard.hud.bots.hexes.order", title.getText().toString()));
     }
 
     /** Ends the sheet's pick once it ends on the board, or when it never started (no board to pick on). */
@@ -661,26 +882,36 @@ final class GpuBotSheet implements GpuHud.Component {
     }
 
     /**
-     * The pick area under the strategic hexes: Pick on board, or while the shown bot's pick runs, the hexes it has
-     * picked with Done and Cancel. Pick on board waits while another pick runs.
+     * The pick areas under the strategic hexes, the fire mission and the fallback hex: each its pick button, or while
+     * the shown bot's pick for it runs, the hexes picked so far with Done and Cancel; an aim keeps Fire beside its Done
+     * and Cancel, as the mission's list shows its hexes. The buttons wait while any pick runs.
      */
     private void showPick(GpuPlayers.Pick pick) {
         boolean ours = pickingFor >= 0 && pickingFor == id();
-        List<Object> key = Arrays.asList(ours, ours && pick != null ? pick.status() : null, commandable,
-              pick != null);
+        PickFor what = ours ? pickFor : null;
+        List<Object> key = Arrays.asList(what, ours && pick != null ? pick.status() : null, commandable,
+              pick != null, scootable);
         if (key.equals(pickShown)) {
             return;
         }
         pickShown = key;
-        if (ours) {
+        boolean busy = !commandable || pick != null;
+        pickHexes.setDisabled(busy);
+        pickFire.setDisabled(busy);
+        pickScoot.setDisabled(busy || !scootable);
+        pickSlot.setActor(pickHexes);
+        pickSlot.fill(0, 0);
+        missionSlot.setActor(missionTools);
+        missionPickSlot.setActor(what == PickFor.AIM ? aimTools : pickFire);
+        scootSlot.setActor(pickScoot);
+        scootSlot.fill(0, 0);
+        if (what != null && what != PickFor.AIM) {
             String status = pick == null ? "" : pick.status();
-            pickStatus.setText(status.isEmpty() ? text("GpuBoard.hud.bots.hexes.picking") : status);
-            pickSlot.setActor(picking);
-            pickSlot.fill(1, 0);
-        } else {
-            pickHexes.setDisabled(!commandable || pick != null);
-            pickSlot.setActor(pickHexes);
-            pickSlot.fill(0, 0);
+            pickStatus.setText(!status.isEmpty() ? status : text(what == PickFor.SCOOT
+                  ? "GpuBoard.hud.bots.artillery.scoot.picking" : "GpuBoard.hud.bots.hexes.picking"));
+            Container<Actor> slot = what == PickFor.HEXES ? pickSlot : what == PickFor.FIRE ? missionSlot : scootSlot;
+            slot.setActor(picking);
+            slot.fill(1, 0);
         }
     }
 
@@ -824,7 +1055,331 @@ final class GpuBotSheet implements GpuHud.Component {
         tagContent.add(currentRow).padTop(space("sm")).row();
     }
 
-    /** A select of {@code enemies}, showing {@code placeholder} until one is chosen; disabled when there are none. */
+    // ---- Artillery ----
+
+    /** A fire mission set up on the Artillery page: its kind, ammo and hexes, in the order they were added. */
+    private static final class Mission {
+        ArtilleryOrder kind = ArtilleryOrder.VOLLEY;
+        SpecialAmmo ammo = SpecialAmmo.STANDARD;
+        final List<Coords> hexes = new ArrayList<>();
+        /** The reported order, ammo and hexes the mission last followed. */
+        List<Object> seen;
+    }
+
+    /**
+     * Hexes from the board for the bot's fire mission, as {@code use} says: hexes a barrage's pick adds, the hex an
+     * aim clicked, or the hexes the mission had before a cancelled aim.
+     */
+    private record Picked(int botId, List<Coords> hexes, Use use) { }
+
+    private enum Use { ADD, AIM, RESTORE }
+
+    /** What a board pick the sheet started is for: strategic hexes, a barrage's hexes, an aim or the scoot hex. */
+    private enum PickFor { HEXES, FIRE, AIM, SCOOT }
+
+    private Mission mission(int botId) {
+        return missions.computeIfAbsent(botId, unused -> new Mission());
+    }
+
+    /** How many hexes a mission of {@code kind} takes, or 0 for any number. */
+    private static int cap(ArtilleryOrder kind, Guns guns) {
+        return switch (kind) {
+            case SINGLE -> 1;
+            case VOLLEY -> Math.max(1, guns.maxVolley());
+            default -> 0;
+        };
+    }
+
+    /** Adds the hexes picked on the board, or the one of Fire mission here, to their bot's fire mission. */
+    private void takeFireHexes(BotRow row) {
+        for (Picked picked = firePicked.poll(); picked != null; picked = firePicked.poll()) {
+            switch (picked.use()) {
+                case ADD -> addFireHexes(picked.botId(), picked.hexes());
+                case AIM -> aim(picked.botId(), picked.hexes().getFirst());
+                case RESTORE -> {
+                    Mission mission = mission(picked.botId());
+                    mission.hexes.clear();
+                    mission.hexes.addAll(picked.hexes());
+                    shown = null;
+                }
+            }
+        }
+        FireHex asked = state.fireHex;
+        if (asked != null && (asked.botId() != row.id() || row.guns() != null)) {
+            state.fireHex = null;
+            if (asked.botId() == row.id()) {
+                addFireHexes(row.id(), List.of(asked.hex()));
+                tabs.setShown(ARTILLERY, true);
+                tabs.select(ARTILLERY);
+                showPage();
+            }
+        }
+    }
+
+    /** New hexes go last; past the mission's cap the oldest make room, so a single shot moves to the new hex. */
+    private void addFireHexes(int botId, List<Coords> hexes) {
+        Mission mission = mission(botId);
+        for (Coords hex : hexes) {
+            mission.hexes.remove(hex);
+            mission.hexes.add(hex);
+        }
+        shown = null;
+    }
+
+    /**
+     * The aim's click: a hex of the mission comes off, any other hex joins it, and past the mission's cap the oldest
+     * makes room, so a single shot or a full volley moves to the new hex.
+     */
+    private void aim(int botId, Coords hex) {
+        Mission mission = mission(botId);
+        if (!mission.hexes.remove(hex)) {
+            mission.hexes.add(hex);
+        }
+        shown = null;
+    }
+
+    private void showArtillery(BotRow row) {
+        Guns guns = row.guns();
+        plannedAim = null;
+        if (guns == null) {
+            return;
+        }
+        int botId = row.id();
+        boolean ready = row.behavior() != null;
+        BotStatus.Artillery report = row.status().artillery();
+        ArtilleryOrder order = report.order();
+        ArtilleryOrder previous = lastOrders.put(botId, order);
+        if (order != ArtilleryOrder.HALT) {
+            firedSingle.remove(botId);
+        } else if (previous == ArtilleryOrder.SINGLE && !row.sending().contains(Control.ARTILLERY)) {
+            // Princess holds fire by itself once its single shot is out
+            firedSingle.add(botId);
+        }
+        Mission mission = mission(botId);
+        List<Object> reported = List.of(order, report.ammo(), report.targets());
+        if (!reported.equals(mission.seen)) {
+            mission.seen = reported;
+            if (order.isAimed()) {
+                mission.kind = order;
+                mission.ammo = report.ammo();
+                mission.hexes.clear();
+                mission.hexes.addAll(report.targets());
+            } else if (order == ArtilleryOrder.COUNTER_BATTERY) {
+                counterAmmo.put(botId, report.ammo());
+            }
+        }
+        mission.ammo = loaded(mission.ammo, guns.ammo().keySet());
+        int cap = cap(mission.kind, guns);
+        while (cap > 0 && mission.hexes.size() > cap) {
+            mission.hexes.removeFirst();
+        }
+
+        fireAtWill.setDisabled(!ready);
+        holdFire.setDisabled(!ready);
+        fireAtWill.setChecked(order == ArtilleryOrder.AUTO);
+        holdFire.setChecked(order == ArtilleryOrder.HALT);
+        orderHint.setText(text("GpuBoard.hud.bots.artillery.hint."
+              + (firedSingle.contains(botId) ? "fired" : order.name())));
+
+        missionKind.select(Arrays.asList(MISSIONS).indexOf(mission.kind));
+        missionHint.setText(text("GpuBoard.hud.bots.artillery." + mission.kind.name() + ".hint", cap));
+        List<Object> missionAmmoKey = Arrays.asList(botId, guns.ammo(), mission.ammo);
+        if (!missionAmmoKey.equals(missionAmmoShown)) {
+            missionAmmoShown = missionAmmoKey;
+            missionAmmoSlot.setActor(ammoSelect(guns, guns.ammo().keySet(), mission.ammo, chosen -> mission.ammo =
+                  chosen));
+            missionAmmoSlot.getActor().setName("bot-mission-ammo");
+        }
+        showMissionHexes(botId, row.rgb(), mission);
+        boolean running = order == mission.kind && report.ammo() == mission.ammo
+              && report.targets().equals(mission.hexes);
+        fire.setDisabled(!ready || mission.hexes.isEmpty() || guns.ammo().isEmpty());
+        fireSlot.setActor(running ? firing : fire);
+        if (!running && !mission.hexes.isEmpty()) {
+            plannedAim = new GpuBotOrderMarks.Aim(row.rgb(), List.of(), mission.kind, List.copyOf(mission.hexes),
+                  IntStream.rangeClosed(1, mission.hexes.size()).boxed().toList(), true);
+        }
+
+        SpecialAmmo counter = guns.counterBattery().isEmpty() ? null
+              : loaded(counterAmmo.getOrDefault(botId, SpecialAmmo.STANDARD), guns.counterBattery());
+        if (counter != null) {
+            counterAmmo.put(botId, counter);
+        }
+        List<Object> counterAmmoKey = Arrays.asList(botId, guns.counterBattery(), guns.ammo(), counter);
+        if (!counterAmmoKey.equals(counterAmmoShown)) {
+            counterAmmoShown = counterAmmoKey;
+            counterAmmoSlot.setActor(ammoSelect(guns, guns.counterBattery(), counter,
+                  chosen -> counterAmmo.put(botId, chosen)));
+            counterAmmoSlot.getActor().setName("bot-counter-ammo");
+        }
+        counterFire.setDisabled(!ready || counter == null || !guns.enemyBattery());
+        counterFireSlot.setActor(order == ArtilleryOrder.COUNTER_BATTERY && report.ammo() == counter ? counterFiring
+              : counterFire);
+        counterHint.setText(text(counter == null ? "GpuBoard.hud.bots.artillery.counter.noAmmo"
+              : guns.enemyBattery() ? "GpuBoard.hud.bots.artillery.counter.hint"
+              : "GpuBoard.hud.bots.artillery.counter.unseen"));
+
+        scootable = guns.scoot();
+        scoot.setDisabled(!ready || !scootable);
+        scoot.setChecked(report.scoot());
+        scootHint.setText(text(scootable ? "GpuBoard.hud.bots.artillery.scoot.hint"
+              : "GpuBoard.hud.bots.artillery.scoot.offBoard"));
+        showScootHex(report.scootHex(), ready);
+    }
+
+    /** {@code ammo} when it is among {@code loaded} (or none is), else standard ammo or the first loaded. */
+    private static SpecialAmmo loaded(SpecialAmmo ammo, Set<SpecialAmmo> loaded) {
+        if (loaded.isEmpty() || loaded.contains(ammo)) {
+            return ammo;
+        }
+        return loaded.contains(SpecialAmmo.STANDARD) ? SpecialAmmo.STANDARD : loaded.iterator().next();
+    }
+
+    /** A select of the {@code choices}, each with its shots left, showing {@code chosen}; disabled with none. */
+    private UiSelect ammoSelect(Guns guns, Set<SpecialAmmo> choices, SpecialAmmo chosen,
+          Consumer<SpecialAmmo> choose) {
+        List<SpecialAmmo> items = choices.stream().sorted().toList();
+        UiSelect select = kit.ui.tokenSelect(true, items.stream().map(ammo -> text("GpuBoard.hud.bots.artillery.ammo",
+              Messages.getString("BotCommandPanel.ArtilleryAmmo." + ammo.name()), guns.ammo().getOrDefault(ammo, 0)))
+              .toArray(String[]::new));
+        select.placeholder(text("GpuBoard.hud.bots.artillery.ammo.none"));
+        select.select(items.indexOf(chosen));
+        select.setDisabled(items.isEmpty());
+        UiKit.onChange(select, () -> {
+            choose.accept(items.get(select.getSelectedIndex()));
+            shown = null;
+        });
+        return select;
+    }
+
+    /**
+     * The fire mission's hexes, numbered in the order they were added in rings of the bot's colour, as the board
+     * numbers them, each with a button that takes it off.
+     */
+    private void showMissionHexes(int botId, int rgb, Mission mission) {
+        List<Object> key = Arrays.asList(botId, rgb, List.copyOf(mission.hexes));
+        if (key.equals(missionHexesShown)) {
+            return;
+        }
+        missionHexesShown = key;
+        missionHexList.clearChildren();
+        if (mission.hexes.isEmpty()) {
+            missionHexList.add(hint(kit.ui, text("GpuBoard.hud.bots.artillery.noHexes"))).minWidth(0).row();
+        }
+        int number = 1;
+        for (Coords hex : mission.hexes) {
+            Table line = new Table();
+            line.left();
+            Table badge = new Table();
+            badge.setBackground(kit.ui.skin.newDrawable("number-ring", new Color(rgb << 8 | 0xFF)));
+            badge.add(kit.ui.label(String.valueOf(number), "hud-medium", 11, UiTheme.TEXT));
+            line.add(badge).padRight(space("sm")).left();
+            line.add(kit.ui.typeLabel(hexName(hex), "body", "text.primary")).growX().minWidth(0).left();
+            UiButton remove = kit.ui.button("button-icon-compact", "close", null, null);
+            remove.setName("bot-mission-remove-" + hex.getX() + "-" + hex.getY());
+            GpuBotControls.tip(kit.ui, remove, text("GpuBoard.hud.bots.artillery.removeHex", hexName(hex)));
+            UiKit.onChange(remove, () -> {
+                mission.hexes.remove(hex);
+                shown = null;
+            });
+            line.add(remove).padLeft(space("xs"));
+            missionHexList.add(line).padTop(space("xxs")).row();
+            number++;
+        }
+    }
+
+    /** The hex the guns fall back to, with a button that drops it; nothing when they fall back on their own. */
+    private void showScootHex(Coords hex, boolean ready) {
+        List<Object> key = Arrays.asList(hex, ready);
+        if (key.equals(scootHexShown)) {
+            return;
+        }
+        scootHexShown = key;
+        if (hex == null) {
+            scootHexSlot.setActor(null);
+            return;
+        }
+        Table line = new Table();
+        line.left();
+        line.add(kit.ui.icon("flag", 16, UiTheme.tokenColor("text.secondary"))).padRight(space("sm"));
+        line.add(kit.ui.typeLabel(hexName(hex), "body", "text.primary")).left();
+        line.add(kit.ui.typeLabel(text("GpuBoard.hud.bots.artillery.scoot.hex"), "small", "text.muted"))
+              .padLeft(space("xs")).growX().minWidth(0).left();
+        UiButton remove = kit.ui.button("button-icon-compact", "close", null, null);
+        remove.setName("bot-scoot-remove");
+        remove.setDisabled(!ready);
+        GpuBotControls.tip(kit.ui, remove, text("GpuBoard.hud.bots.artillery.scoot.remove"));
+        UiKit.onChange(remove, () -> send(() -> orders().clearScootHex(id())));
+        line.add(remove).padLeft(space("xs"));
+        scootHexSlot.setActor(line);
+    }
+
+    /** Fire at will or Hold fire: either ends a running mission. */
+    private void standingOrder(ArtilleryOrder order) {
+        int botId = id();
+        firedSingle.remove(botId);
+        lastOrders.put(botId, order);
+        send(() -> orders().artillery(botId, order, SpecialAmmo.STANDARD, List.of()));
+    }
+
+    private void fireMission() {
+        Mission mission = mission(id());
+        if (aiming()) {
+            source.players().endPick(true);
+        }
+        if (!mission.hexes.isEmpty()) {
+            send(() -> orders().artillery(id(), mission.kind, mission.ammo, mission.hexes));
+        }
+    }
+
+    private void fireCounterBattery() {
+        SpecialAmmo ammo = counterAmmo.get(id());
+        if (ammo != null) {
+            send(() -> orders().artillery(id(), ArtilleryOrder.COUNTER_BATTERY, ammo, List.of()));
+        }
+    }
+
+    /**
+     * Picks fire mission hexes on the board; nothing fires until Fire. A barrage's pick adds its hexes on Done. A single
+     * shot or a volley aims instead: each click moves the mission at once, until Fire, Done or Cancel, which puts the
+     * hexes back.
+     */
+    private void pickFireHexes() {
+        if (!commandable) {
+            return;
+        }
+        Mission mission = mission(id());
+        int botId = id();
+        String description = text("GpuBoard.hud.bots.artillery.pickOrder", title.getText().toString());
+        if (mission.kind == ArtilleryOrder.BARRAGE) {
+            startPick(PickFor.FIRE);
+            orders().pickFireHexes(description, hexes -> firePicked.add(new Picked(botId, hexes, Use.ADD)));
+        } else {
+            List<Coords> before = List.copyOf(mission.hexes);
+            startPick(PickFor.AIM);
+            orders().aimFire(description, hex -> firePicked.add(new Picked(botId, List.of(hex), Use.AIM)),
+                  () -> firePicked.add(new Picked(botId, before, Use.RESTORE)));
+        }
+    }
+
+    /** The shown bot's fire mission aim runs on the board. */
+    private boolean aiming() {
+        return pickingFor >= 0 && pickingFor == id() && pickFor == PickFor.AIM;
+    }
+
+    /** Starts a pick of the hex the guns fall back to; it goes to the bot at once and turns shoot-and-scoot on. */
+    private void pickScootHex() {
+        if (!commandable) {
+            return;
+        }
+        startPick(PickFor.SCOOT);
+        orders().pickScootHex(id(), text("GpuBoard.hud.bots.artillery.scoot.order", title.getText().toString()));
+    }
+
+    private static String hexName(Coords hex) {
+        return Messages.getString("GpuBoard.hud.context.hex", hex.getBoardNum());
+    }
+
     private UiSelect enemySelect(BotRow row, List<Enemy> enemies, String placeholder, boolean disabled) {
         UiSelect select = kit.ui.tokenSelect(true,
               enemies.stream().map(enemy -> enemy.name() + " \u00b7 " + ownerName(row, enemy.ownerId()))

@@ -107,7 +107,7 @@ public abstract class UiOptionBar extends Table {
     /** A user's selection: selects {@code index} and fires a ChangeEvent, unless it is selected or out of range. */
     void choose(int index) {
         if (disabled || index < 0 || index >= options.size() || index == selected
-              || options.get(index).isDisabled()) {
+              || options.get(index).isDisabled() || !options.get(index).isVisible()) {
             return;
         }
         selected = index;
@@ -122,7 +122,8 @@ public abstract class UiOptionBar extends Table {
     /** The first enabled option from {@code index} in steps of {@code step}, or -1 past the bar's end. */
     private int enabled(int index, int step) {
         int next = index + step;
-        while (next >= 0 && next < options.size() && options.get(next).isDisabled()) {
+        while (next >= 0 && next < options.size()
+              && (options.get(next).isDisabled() || !options.get(next).isVisible())) {
             next += step;
         }
         return next;

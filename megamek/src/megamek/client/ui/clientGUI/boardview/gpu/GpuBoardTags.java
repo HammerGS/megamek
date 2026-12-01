@@ -4,10 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.gdx.UiKit;
@@ -15,14 +17,19 @@ import megamek.client.ui.gdx.UiTheme;
 
 /**
  * Short text on small plates over the board's hexes: the Damage overlay's expected damage centred on each tinted hex,
- * so the board says how much rather than only where, and the names of the bot role marks beside their hexes.
+ * so the board says how much rather than only where, and the names of the bot order marks beside their hexes, a fire
+ * mission hex's after its number.
  */
 final class GpuBoardTags implements GpuHud.Component {
     /**
      * A plate's text and where it lies in stage units (y up): centred on {@code at}, or {@code beside} it, its left
-     * edge there.
+     * edge there; a {@code number} other than 0 goes before the text in a ring of the colour {@code rgb}.
      */
-    record Tag(Vector2 at, String text, boolean beside) { }
+    record Tag(Vector2 at, String text, boolean beside, int number, int rgb) {
+        Tag(Vector2 at, String text, boolean beside) {
+            this(at, text, beside, 0, 0);
+        }
+    }
 
     /** At most this many plates show; the board view leaves out hexes too small on the screen for one. */
     private static final int MOST = 400;
@@ -70,19 +77,35 @@ final class GpuBoardTags implements GpuHud.Component {
     private final class Plate {
         private final Table table = new Table();
         private final Label label = ui.label("", "hud-medium", 12, UiTheme.TEXT);
+        private final Table badge = new Table();
+        private final Label number = ui.label("", "hud-medium", 11, UiTheme.TEXT);
+        private final Cell<Table> badgeCell;
         private String text;
+        private int shownNumber;
+        private int shownRgb;
 
         Plate() {
             table.setBackground(ui.skin.getDrawable("tip"));
-            table.pad(0, 4, 0, 4);
+            table.pad(1, 4, 1, 4);
+            badge.add(number);
+            badgeCell = table.add((Table) null);
             table.add(label);
             root.addActor(table);
         }
 
         void show(Tag tag) {
-            if (!tag.text().equals(text)) {
+            if (!tag.text().equals(text) || tag.number() != shownNumber || tag.rgb() != shownRgb) {
                 text = tag.text();
+                shownNumber = tag.number();
+                shownRgb = tag.rgb();
                 label.setText(text);
+                if (shownNumber == 0) {
+                    badgeCell.setActor(null).padRight(0);
+                } else {
+                    badge.setBackground(ui.skin.newDrawable("number-ring", new Color(shownRgb << 8 | 0xFF)));
+                    number.setText(String.valueOf(shownNumber));
+                    badgeCell.setActor(badge).padRight(4);
+                }
                 table.pack();
             }
             float x = tag.beside() ? tag.at().x : tag.at().x - table.getWidth() / 2;

@@ -39,7 +39,6 @@ import java.awt.GridLayout;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +65,7 @@ import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
+import megamek.client.bot.princess.BotArtillery;
 import megamek.client.bot.princess.ChatCommands;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.Tactic;
@@ -89,9 +89,6 @@ import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
-import megamek.common.equipment.AmmoMounted;
-import megamek.common.equipment.WeaponMounted;
-import megamek.common.equipment.WeaponType;
 import megamek.common.event.GameListenerAdapter;
 import megamek.common.event.GamePhaseChangeEvent;
 import megamek.common.game.Game;
@@ -638,7 +635,7 @@ public class BotCommandsPanel extends JPanel {
      * bot, since a player may command a mix of on- and off-board artillery bots.
      */
     private void addShootAndScootActions(JMenu botMenu, Player botPlayer) {
-        boolean canScoot = hasMovableArtillery(botPlayer);
+        boolean canScoot = BotArtillery.canScoot(entitiesOf(botPlayer));
         JMenuItem shootAndScootItem = addBotAction(botMenu, botPlayer, "ShootAndScoot", this::enableShootAndScoot);
         JMenuItem stopShootAndScootItem = addBotAction(botMenu, botPlayer, "StopShootAndScoot",
               this::disableShootAndScoot);
@@ -714,36 +711,6 @@ public class BotCommandsPanel extends JPanel {
                       botPlayer.getName(), princessMenuBuilder.unitsFor(botPlayer).size());
             }
         }
-    }
-
-    /**
-     * @param botPlayer The bot to inspect
-     *
-     * @return {@code true} if the bot has at least one on-board artillery unit with usable ammo, i.e. artillery that
-     *       shoot-and-scoot can actually move
-     */
-    private boolean hasMovableArtillery(Player botPlayer) {
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if ((unit instanceof Entity entity) && !entity.isOffBoard() && (countReadyArtilleryWeapons(entity) > 0)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @param botPlayer The bot to inspect
-     *
-     * @return {@code true} if the bot owns at least one unit with an artillery weapon (on or off board), so the
-     *       artillery orders menu is worth offering for it - a bot with no artillery is left out of the popup entirely
-     */
-    private boolean botHasArtillery(Player botPlayer) {
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if ((unit instanceof Entity entity) && entity.hasArtillery()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void enableShootAndScoot(Player botPlayer) {
@@ -1204,7 +1171,7 @@ public class BotCommandsPanel extends JPanel {
             botMenu.add(createCounterBatteryMenu(botPlayer));
             botMenu.addSeparator();
             addShootAndScootActions(botMenu, botPlayer);
-        }, this::botHasArtillery);
+        }, bot -> BotArtillery.hasArtillery(entitiesOf(bot)));
     }
 
     /**
@@ -1248,9 +1215,9 @@ public class BotCommandsPanel extends JPanel {
     private JMenu createCounterBatteryMenu(Player botPlayer) {
         JMenu menu = new JMenu(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.title"));
         menu.setToolTipText(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.tooltip"));
-        Set<SpecialAmmo> loadedAmmo = availableArtilleryAmmo(botPlayer);
+        Set<SpecialAmmo> counterAmmo = BotArtillery.counterBatteryAmmo(availableArtilleryAmmo(botPlayer));
         for (SpecialAmmo ammo : SpecialAmmo.values()) {
-            if (!loadedAmmo.contains(ammo) || (ammo == SpecialAmmo.HOMING) || ammo.isUtility()) {
+            if (!counterAmmo.contains(ammo)) {
                 // only damaging ammo the bot actually carries, and never homing (no off-board TAG to guide it)
                 continue;
             }
@@ -1265,91 +1232,17 @@ public class BotCommandsPanel extends JPanel {
         if (menu.getItemCount() == 0) {
             menu.setEnabled(false);
             menu.setToolTipText(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.noAmmo"));
-        } else if (!hasObservedEnemyBattery(botPlayer)) {
+        } else if (!BotArtillery.hasObservedEnemyBattery(entitiesOf(client.getInGameObjects()), botPlayer)) {
             menu.setEnabled(false);
             menu.setToolTipText(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.noTarget"));
         }
         return menu;
     }
 
-    /**
-     * @param botPlayer The bot to inspect
-     *
-     * @return {@code true} if at least one off-board enemy battery has been observed by the bot's team and is therefore
-     *       a valid counter-battery target
-     */
-    private boolean hasObservedEnemyBattery(Player botPlayer) {
-        for (InGameObject unit : client.getInGameObjects()) {
-            if (!(unit instanceof Entity enemy)) {
-                continue;
-            }
-            Player enemyOwner = enemy.getOwner();
-            if (enemy.isOffBoard()
-                  && (enemyOwner != null) && enemyOwner.isEnemyOf(botPlayer)
-                  && enemy.isOffBoardObserved(botPlayer.getTeam())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Collects the special-ammo types actually loaded (with shots remaining) across all of the given bot's artillery
-     * units, so the fire-mission menu only offers ammo the bot can really fire.
-     *
-     * @param botPlayer The bot whose artillery ammunition is inspected
-     *
-     * @return The set of available special-ammo types (empty if the bot has no loaded artillery ammo)
-     */
+    /** @return the ammo the bot's artillery carries with shots left */
     private Set<SpecialAmmo> availableArtilleryAmmo(Player botPlayer) {
-        Set<SpecialAmmo> available = EnumSet.noneOf(SpecialAmmo.class);
-        boolean nukesAllowed = client.getGame().getOptions().booleanOption(OptionsConstants.ALLOWED_ALLOW_NUKES);
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if (unit instanceof Entity entity) {
-                collectLoadedArtilleryAmmo(entity, nukesAllowed, available);
-            }
-        }
-        return available;
-    }
-
-    /**
-     * Adds to {@code available} every special-ammo category that the given entity has loaded (with shots remaining)
-     * for one of its artillery weapons.
-     *
-     * @param entity       The unit whose artillery weapons are inspected
-     * @param nukesAllowed Whether the nuke game option is enabled (gates Davy Crockett rounds)
-     * @param available    The accumulating set of available special-ammo categories
-     */
-    private void collectLoadedArtilleryAmmo(Entity entity, boolean nukesAllowed, Set<SpecialAmmo> available) {
-        for (WeaponMounted weapon : entity.getWeaponList()) {
-            if (!weapon.getType().hasFlag(WeaponType.F_ARTILLERY)) {
-                continue;
-            }
-            for (AmmoMounted ammo : entity.getAmmo(weapon)) {
-                addUsableAmmoCategory(ammo, nukesAllowed, available);
-            }
-        }
-    }
-
-    /**
-     * Adds the special-ammo category of a single ammo bin to {@code available}, provided the bin has shots remaining
-     * and is not a Davy Crockett round while nukes are disabled.
-     *
-     * @param ammo         The ammo bin to categorize
-     * @param nukesAllowed Whether the nuke game option is enabled (gates Davy Crockett rounds)
-     * @param available    The accumulating set of available special-ammo categories
-     */
-    private void addUsableAmmoCategory(AmmoMounted ammo, boolean nukesAllowed, Set<SpecialAmmo> available) {
-        if (ammo.getUsableShotsLeft() <= 0) {
-            return;
-        }
-        SpecialAmmo category = SpecialAmmo.forMunitions(ammo.getType().getMunitionType());
-        boolean isDisallowedNuke = (category == SpecialAmmo.DAVY_CROCKETT) && !nukesAllowed;
-        if (isDisallowedNuke) {
-            // a tactical nuke only fires when the nuke game option is enabled
-            return;
-        }
-        available.add(category);
+        return BotArtillery.loadedAmmo(entitiesOf(botPlayer),
+              client.getGame().getOptions().booleanOption(OptionsConstants.ALLOWED_ALLOW_NUKES)).keySet();
     }
 
     /**
@@ -1362,64 +1255,13 @@ public class BotCommandsPanel extends JPanel {
      */
     private void promptAndSendFireMission(Player botPlayer, ArtilleryOrder order, SpecialAmmo ammo) {
         // A volley feeds one shot to one tube across distinct hexes, so cap the picks at the bot's available tubes.
-        int maxHexes = (order == ArtilleryOrder.VOLLEY) ? maxArtilleryShots(botPlayer) : 0;
+        int maxHexes = (order == ArtilleryOrder.VOLLEY) ? BotArtillery.maxVolleyHexes(entitiesOf(botPlayer)) : 0;
         pickTargetHexes(Messages.getString("BotCommandPanel.HexPicker.artilleryOrder",
                     artilleryProWord(order), botPlayer.getName()),
               order == ArtilleryOrder.SINGLE,
               maxHexes,
               "BotCommandPanel.ArtilleryTargetPrompt.message",
               targets -> sendArtilleryOrder(botPlayer, order, ammo, targets));
-    }
-
-    /**
-     * Computes the largest number of ready artillery tubes on any single one of the given bot's units. This is the
-     * number of distinct hexes a volley fire mission can usefully target, since each unit feeds one shot to one tube
-     * across distinct hexes.
-     *
-     * @param botPlayer The bot whose artillery units are counted
-     *
-     * @return The most ready artillery weapons on a single unit, or 0 if none (treated as "no limit")
-     */
-    private int maxArtilleryShots(Player botPlayer) {
-        int maxShots = 0;
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if (unit instanceof Entity entity) {
-                maxShots = Math.max(maxShots, countReadyArtilleryWeapons(entity));
-            }
-        }
-        return maxShots;
-    }
-
-    /**
-     * Counts the artillery weapons on the given entity that have usable ammunition.
-     *
-     * @param entity The unit to inspect
-     *
-     * @return The number of ready artillery weapons
-     */
-    private int countReadyArtilleryWeapons(Entity entity) {
-        int readyWeapons = 0;
-        for (WeaponMounted weapon : entity.getWeaponList()) {
-            if (weapon.getType().hasFlag(WeaponType.F_ARTILLERY) && hasUsableAmmo(entity, weapon)) {
-                readyWeapons++;
-            }
-        }
-        return readyWeapons;
-    }
-
-    /**
-     * @param entity The unit carrying the weapon
-     * @param weapon The artillery weapon
-     *
-     * @return {@code true} if the weapon has at least one ammo bin with shots remaining
-     */
-    private boolean hasUsableAmmo(Entity entity, WeaponMounted weapon) {
-        for (AmmoMounted ammo : entity.getAmmo(weapon)) {
-            if (ammo.getUsableShotsLeft() > 0) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -1593,6 +1435,14 @@ public class BotCommandsPanel extends JPanel {
      *
      * @return The bot's units
      */
+    private List<Entity> entitiesOf(Player botPlayer) {
+        return entitiesOf(getUnitsOwnedBy(botPlayer));
+    }
+
+    private static List<Entity> entitiesOf(Collection<? extends InGameObject> units) {
+        return units.stream().filter(Entity.class::isInstance).map(Entity.class::cast).toList();
+    }
+
     private List<InGameObject> getUnitsOwnedBy(Player botPlayer) {
         return client.getInGameObjects().stream()
               .filter(unit -> unit.getOwnerId() == botPlayer.getId())
