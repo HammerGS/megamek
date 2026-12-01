@@ -62,6 +62,7 @@ class PlaybackPacingTest {
 
     private static final int WATCHER_ID = 1;
     private static final int BOT_ID = 2;
+    private static final long PATIENCE = TWGameManager.PLAYBACK_PATIENCE_MILLIS;
 
     private Game game;
     private TWGameManager gameManager;
@@ -172,5 +173,98 @@ class PlaybackPacingTest {
         askToPace();
         watcher.setGhost(true);
         assertFalse(gameManager.awaitsPlayback(watcher));
+    }
+
+    @Test
+    void aBoardThatStopsAnsweringHoldsTheNextTurnOnlyUntilThePatienceRunsOut() {
+        askToPace();
+        game.setPhase(GamePhase.MOVEMENT);
+        int[] turns = { 0 };
+        gameManager.afterPlayback(() -> turns[0]++);
+
+        gameManager.checkStalledPlayback(0, false);
+        gameManager.checkStalledPlayback(PATIENCE - 1, false);
+        assertEquals(0, turns[0]);
+        gameManager.checkStalledPlayback(PATIENCE, false);
+        assertEquals(1, turns[0]);
+    }
+
+    @Test
+    void theTimePausedDoesNotCount() {
+        askToPace();
+        game.setPhase(GamePhase.MOVEMENT);
+        int[] turns = { 0 };
+        gameManager.afterPlayback(() -> turns[0]++);
+
+        gameManager.checkStalledPlayback(0, false);
+        gameManager.checkStalledPlayback(PATIENCE, true);
+        gameManager.checkStalledPlayback(PATIENCE + 1, false);
+        assertEquals(0, turns[0]);
+        gameManager.checkStalledPlayback(2 * PATIENCE, false);
+        assertEquals(1, turns[0]);
+    }
+
+    @Test
+    void eachTurnHasItsOwnPatience() {
+        askToPace();
+        game.setPhase(GamePhase.MOVEMENT);
+        int[] turns = { 0 };
+        gameManager.afterPlayback(() -> turns[0]++);
+        gameManager.checkStalledPlayback(0, false);
+        shown(1);
+        gameManager.afterPlayback(() -> turns[0]++);
+
+        gameManager.checkStalledPlayback(PATIENCE - 1, false);
+        gameManager.checkStalledPlayback(PATIENCE + 1, false);
+        assertEquals(1, turns[0]);
+    }
+
+    @Test
+    void aLapsedBoardIsSentTheMarksAndPacesTheGameAgainOnceItAnswers() {
+        askToPace();
+        game.setPhase(GamePhase.MOVEMENT);
+        int[] turns = { 0 };
+        gameManager.afterPlayback(() -> turns[0]++);
+        gameManager.checkStalledPlayback(0, false);
+        gameManager.checkStalledPlayback(PATIENCE, false);
+
+        gameManager.afterPlayback(() -> turns[0]++);
+        verifyMarkSent(2);
+        assertEquals(2, turns[0]);
+
+        // a late answer, to a mark long gone, shows the board has caught up
+        shown(1);
+        gameManager.afterPlayback(() -> turns[0]++);
+        verifyMarkSent(3);
+        assertEquals(2, turns[0]);
+        shown(3);
+        assertEquals(3, turns[0]);
+    }
+
+    @Test
+    void aReportPlaysOnWithoutABoardThatStopsAnswering() {
+        doNothing().when(gameManager).checkReady();
+        askToPace();
+        gameManager.resetActivePlayersDone();
+
+        gameManager.checkStalledPlayback(0, false);
+        gameManager.checkStalledPlayback(PATIENCE, false);
+        assertTrue(watcher.isDone());
+        assertFalse(gameManager.awaitsPlayback(watcher));
+        verify(gameManager).checkReady();
+    }
+
+    @Test
+    void nothingTimesOutWhileNothingWaits() {
+        doNothing().when(gameManager).checkReady();
+        askToPace();
+        game.setPhase(GamePhase.MOVEMENT);
+        gameManager.checkStalledPlayback(0, false);
+        gameManager.checkStalledPlayback(2 * PATIENCE, false);
+        verify(gameManager, never()).checkReady();
+
+        game.setPhase(GamePhase.FIRING_REPORT);
+        gameManager.resetActivePlayersDone();
+        assertTrue(gameManager.awaitsPlayback(watcher));
     }
 }

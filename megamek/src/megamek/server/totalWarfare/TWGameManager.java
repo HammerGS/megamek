@@ -392,6 +392,22 @@ public class TWGameManager extends AbstractGameManager {
     private int playbackMark;
     private final Set<Integer> playbackPending = new HashSet<>();
 
+    /**
+     * How long, unpaused, a game of bots only waits for a watcher's board before it plays on without it: long enough
+     * for a big firing phase shown at half speed, short enough that a board which stopped answering does not hang the
+     * game for good.
+     */
+    static final long PLAYBACK_PATIENCE_MILLIS = 120_000;
+    // The watchers whose board kept a wait open past the patience: they are still sent the marks, but not waited for
+    // until they answer one, see #checkStalledPlayback.
+    private final Set<Integer> lapsedWatchers = ConcurrentHashMap.newKeySet();
+    // the wait for the boards open at the last check, and when it started; null when none was
+    private PlaybackWait openWait;
+    private long openWaitSince;
+
+    /** A wait for the watchers' boards: a report, or a turn's mark ({@code -1} in a report). */
+    private record PlaybackWait(GamePhase phase, int round, int mark) { }
+
     private final TWPhaseEndManager phaseEndManager = new TWPhaseEndManager(this);
     private final TWPhasePreparationManager phasePreparationManager = new TWPhasePreparationManager(this);
     private LobbyBoardHandler lobbyBoardHandler;
@@ -957,6 +973,7 @@ public class TWGameManager extends AbstractGameManager {
     @Override
     public void disconnect(Player player) {
         playbackWatchers.remove(player.getId());
+        lapsedWatchers.remove(player.getId());
         playbackShown(player.getId(), playbackMark);
         // in the lounge, just remove all entities for that player
         if (getGame().getPhase().isLounge()) {
@@ -1347,6 +1364,10 @@ public class TWGameManager extends AbstractGameManager {
                     break;
                 case PLAYBACK_SHOWN:
                     if (player != null) {
+                        if (lapsedWatchers.remove(player.getId())) {
+                            LOGGER.info("[BotOrders] {}'s board caught up: the game waits for it again",
+                                  player.getName());
+                        }
                         playbackShown(player.getId(), packet.getIntValue(0));
                     }
                     break;
@@ -1951,14 +1972,16 @@ public class TWGameManager extends AbstractGameManager {
      */
     boolean awaitsPlayback(Player player) {
         return game.getPhase().isReport() && !player.isGhost() && playbackWatchers.contains(player.getId())
-              && GamePause.isPausable(game);
+              && !lapsedWatchers.contains(player.getId()) && GamePause.isPausable(game);
     }
 
     /** Forgets the players who asked to pace the game to their playback, as the game returns to the lobby. */
     void forgetPlaybackWatchers() {
         playbackWatchers.clear();
+        lapsedWatchers.clear();
         playbackPending.clear();
         afterPlayback = null;
+        openWait = null;
     }
 
     /**
@@ -1966,16 +1989,21 @@ public class TWGameManager extends AbstractGameManager {
      * ({@link PacketCommand#PACE_TO_PLAYBACK}) has shown the turn just ended, at once without any. A report alone would
      * let the bots play a whole phase ahead of the board, so a pause would stop the game long after what the watcher
      * sees; this keeps them one unit ahead at most. While the game is paused the server holds the watchers' answers,
-     * so the game stops after the unit the board shows.
+     * so the game stops after the unit the board shows. A lapsed watcher ({@link #checkStalledPlayback}) is sent the
+     * mark too, so its answer shows its board has caught up, but is not waited for.
      *
      * @param next what starts the next turn
      */
     void afterPlayback(Runnable next) {
         playbackPending.clear();
-        if (GamePause.isPausable(game)) {
-            game.getPlayersList().stream()
-                  .filter(player -> !player.isGhost() && playbackWatchers.contains(player.getId()))
-                  .forEach(player -> playbackPending.add(player.getId()));
+        List<Integer> watching = GamePause.isPausable(game) ? game.getPlayersList().stream()
+              .filter(player -> !player.isGhost() && playbackWatchers.contains(player.getId()))
+              .map(Player::getId)
+              .toList() : List.of();
+        if (!watching.isEmpty()) {
+            playbackMark++;
+            watching.forEach(id -> send(id, new Packet(PacketCommand.PLAYBACK_MARK, playbackMark)));
+            watching.stream().filter(id -> !lapsedWatchers.contains(id)).forEach(playbackPending::add);
         }
         if (playbackPending.isEmpty()) {
             afterPlayback = null;
@@ -1983,8 +2011,6 @@ public class TWGameManager extends AbstractGameManager {
             return;
         }
         afterPlayback = next;
-        playbackMark++;
-        playbackPending.forEach(id -> send(id, new Packet(PacketCommand.PLAYBACK_MARK, playbackMark)));
     }
 
     /**
@@ -1997,6 +2023,65 @@ public class TWGameManager extends AbstractGameManager {
             Runnable next = afterPlayback;
             afterPlayback = null;
             next.run();
+        }
+    }
+
+    /**
+     * Stops waiting for the watchers whose board has kept a report or a turn's mark open for
+     * {@link #PLAYBACK_PATIENCE_MILLIS} of unpaused time: a client that stays connected but stopped answering would
+     * otherwise hold the game forever. Such a watcher is lapsed, not forgotten: it is still sent the marks, and the
+     * game waits for it again once it answers one, so a board that was only slow (a long firing phase at half speed)
+     * catches up and paces the game again.
+     */
+    @Override
+    public void checkStalledPlayback(long nowMillis, boolean paused) {
+        PlaybackWait wait = openPlaybackWait();
+        if ((wait == null) || paused || !wait.equals(openWait)) {
+            openWait = wait;
+            openWaitSince = nowMillis;
+            return;
+        }
+        if (nowMillis - openWaitSince < PLAYBACK_PATIENCE_MILLIS) {
+            return;
+        }
+        openWait = null;
+        if (afterPlayback != null) {
+            lapse(List.copyOf(playbackPending), nowMillis);
+            playbackPending.clear();
+            Runnable next = afterPlayback;
+            afterPlayback = null;
+            next.run();
+        } else {
+            List<Integer> awaited = reportWaitsFor();
+            lapse(awaited, nowMillis);
+            awaited.forEach(id -> setPlayerDone(game.getPlayer(id), true));
+            transmitAllPlayerDones();
+            checkReady();
+        }
+    }
+
+    private @Nullable PlaybackWait openPlaybackWait() {
+        if (afterPlayback != null) {
+            return new PlaybackWait(game.getPhase(), game.getCurrentRound(), playbackMark);
+        }
+        return reportWaitsFor().isEmpty() ? null : new PlaybackWait(game.getPhase(), game.getCurrentRound(), -1);
+    }
+
+    /** @return the watchers the current report still waits for */
+    private List<Integer> reportWaitsFor() {
+        return game.getPlayersList().stream()
+              .filter(player -> awaitsPlayback(player) && !player.isDone())
+              .map(Player::getId)
+              .toList();
+    }
+
+    private void lapse(List<Integer> watchers, long nowMillis) {
+        for (int id : watchers) {
+            lapsedWatchers.add(id);
+            Player player = game.getPlayer(id);
+            LOGGER.warn("[BotOrders] {}'s board has not shown the playback for {} s: the game plays on without "
+                  + "waiting for it until it answers again", (player == null) ? id : player.getName(),
+                  (nowMillis - openWaitSince) / 1000);
         }
     }
 

@@ -140,7 +140,7 @@ public class Server implements Runnable {
     }
 
     private class PacketPump implements Runnable {
-        boolean shouldStop;
+        volatile boolean shouldStop;
 
         PacketPump() {
             shouldStop = false;
@@ -153,19 +153,25 @@ public class Server implements Runnable {
         @Override
         public void run() {
             while (!shouldStop) {
-                while (!packetQueue.isEmpty()) {
-                    ReceivedPacket rp = packetQueue.poll();
+                ReceivedPacket rp;
+                // Checking for packets and waiting for them under one lock: a packet queued between an unlocked check
+                // and the wait was left unhandled until the next one came, and a game of bots only, whose last Done
+                // of a phase is the only packet due, waited for it forever
+                synchronized (packetQueue) {
+                    while (packetQueue.isEmpty() && !shouldStop) {
+                        try {
+                            packetQueue.wait();
+                        } catch (InterruptedException ignored) {
+                            // If we are interrupted, just keep going, generally this happens after we are signalled
+                            // to stop.
+                        }
+                    }
+                    rp = packetQueue.poll();
+                }
+                if (rp != null) {
                     synchronized (serverLock) {
                         handle(rp.getConnectionId(), rp.getPacket());
                     }
-                }
-
-                try {
-                    synchronized (packetQueue) {
-                        packetQueue.wait();
-                    }
-                } catch (InterruptedException ignored) {
-                    // If we are interrupted, just keep going, generally this happens after we are signalled to stop.
                 }
             }
         }
@@ -196,6 +202,9 @@ public class Server implements Runnable {
     private Thread packetPumpThread;
 
     private final Timer watchdogTimer = new Timer("Watchdog Timer");
+
+    // how often the game manager checks whether a client's board keeps the game waiting too long
+    private static final long STALLED_PLAYBACK_CHECK_MILLIS = 5_000;
 
     private static Server serverInstance = null;
 
@@ -436,6 +445,13 @@ public class Server implements Runnable {
         packetPump = new PacketPump();
         packetPumpThread = new Thread(packetPump, "Packet Pump");
         packetPumpThread.start();
+
+        watchdogTimer.schedule(new TimerTask() {
+            @Override
+            public void run() {
+                checkStalledPlayback();
+            }
+        }, STALLED_PLAYBACK_CHECK_MILLIS, STALLED_PLAYBACK_CHECK_MILLIS);
 
         if (registerWithServerBrowser) {
             if (!StringUtility.isNullOrBlank(metaServerUrl)) {
@@ -942,6 +958,21 @@ public class Server implements Runnable {
         if (pauseGate.pause()) {
             sendServerChat("Game is paused.");
             send(new Packet(PacketCommand.PAUSE));
+        }
+    }
+
+    /**
+     * Lets the game manager stop waiting for a client's board that keeps the game waiting too long
+     * ({@link IGameManager#checkStalledPlayback}). It runs on the watchdog timer, which the connection watchdogs share,
+     * so an error is logged rather than thrown.
+     */
+    private void checkStalledPlayback() {
+        try {
+            synchronized (serverLock) {
+                gameManager.checkStalledPlayback(System.nanoTime() / 1_000_000, pauseGate.isPaused());
+            }
+        } catch (RuntimeException e) {
+            LOGGER.error(e, "Checking for a stalled playback failed");
         }
     }
 
