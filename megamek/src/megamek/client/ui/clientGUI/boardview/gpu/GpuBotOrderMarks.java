@@ -11,6 +11,8 @@ import java.util.function.IntFunction;
 import java.util.function.Predicate;
 
 import jakarta.annotation.Nullable;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.BotArtillery;
 import megamek.client.bot.princess.LanceRolePreview;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
@@ -29,16 +31,16 @@ import megamek.common.units.Entity;
  * EDT: the allied bots' routes on one board, for the bot orders overlay: the CASPAR routes {@link BotRouteSpriteHandler}
  * works out, then the orders allied Princess bots report ({@link BotStatus}). Units sent along the same Princess
  * waypoints share a flag per waypoint and a route line, in the banner colours after the CASPAR routes; a bot's
- * strategic hexes carry a flag in its own colour. Princess reports arrive without a game event, so the marks are read
- * with each capture rather than kept as sprites.
+ * strategic hexes carry a flag in its own colour, and its fire mission and fallback hex lie on the ground in it.
+ * Princess reports arrive without a game event, so the marks are read with each capture rather than kept as sprites.
  */
 final class GpuBotOrderMarks {
     /**
-     * The marks of one board: every allied bot's route line, the Princess flags (CASPAR's are client marks) and what
-     * the CASPAR lances' roles add.
+     * The marks of one board: every allied bot's route line, the Princess flags (CASPAR's are client marks) and the
+     * orders drawn on the ground.
      */
-    record Marks(List<BotRouteSpriteHandler.RouteLine> routes, List<TacticalMark.Flag> flags, Roles roles) {
-        static final Marks EMPTY = new Marks(List.of(), List.of(), Roles.EMPTY);
+    record Marks(List<BotRouteSpriteHandler.RouteLine> routes, List<TacticalMark.Flag> flags, Ground ground) {
+        static final Marks EMPTY = new Marks(List.of(), List.of(), Ground.EMPTY);
 
         Marks {
             routes = List.copyOf(routes);
@@ -46,17 +48,22 @@ final class GpuBotOrderMarks {
         }
     }
 
-    /** What the allied lances' roles add to a board: each convoy's way off it and each escort's places. */
-    record Roles(List<Leave> leaves, List<Place> places) {
-        static final Roles EMPTY = new Roles(List.of(), List.of());
+    /**
+     * The allied bots' orders drawn on a board's ground: each convoy's way off it, each escort's place, each fire
+     * mission's hexes and each fallback hex for guns that shoot and scoot.
+     */
+    record Ground(List<Leave> leaves, List<Place> places, List<Aim> aims, List<Scoot> scoots) {
+        static final Ground EMPTY = new Ground(List.of(), List.of(), List.of(), List.of());
 
-        Roles {
+        Ground {
             leaves = List.copyOf(leaves);
             places = List.copyOf(places);
+            aims = List.copyOf(aims);
+            scoots = List.copyOf(scoots);
         }
 
         boolean isEmpty() {
-            return leaves.isEmpty() && places.isEmpty();
+            return leaves.isEmpty() && places.isEmpty() && aims.isEmpty() && scoots.isEmpty();
         }
     }
 
@@ -72,6 +79,31 @@ final class GpuBotOrderMarks {
 
     /** An escort unit's place round its convoy, in its bot's colour. */
     record Place(int rgb, LanceRolePreview.Place place) { }
+
+    /**
+     * A bot's fire mission on this board, in its colour: the hexes its guns ({@code unitIds}) are told to hit, and each
+     * hex's number in the whole mission ({@code numbers}), as the Artillery page numbers its rows. A {@code planned}
+     * mission is the one the Artillery page has not fired yet.
+     */
+    record Aim(int rgb, List<Integer> unitIds, ArtilleryOrder order, List<Coords> hexes, List<Integer> numbers,
+          boolean planned) {
+        Aim {
+            unitIds = List.copyOf(unitIds);
+            hexes = List.copyOf(hexes);
+            numbers = List.copyOf(numbers);
+        }
+    }
+
+    /**
+     * The hex a bot's guns on the board fall back to when an enemy gets close, in its colour, with where each gun
+     * ({@code unitIds}, here {@code from}) stands.
+     */
+    record Scoot(int rgb, Coords hex, List<Integer> unitIds, List<Coords> from) {
+        Scoot {
+            unitIds = List.copyOf(unitIds);
+            from = List.copyOf(from);
+        }
+    }
 
     private GpuBotOrderMarks() { }
 
@@ -94,11 +126,13 @@ final class GpuBotOrderMarks {
         Map<Integer, Entity> byId = new LinkedHashMap<>();
         sorted.forEach(unit -> byId.put(unit.getId(), unit));
         List<BotRouteSpriteHandler.RouteLine> caspar = BotRouteSpriteHandler.routeLines(sorted, viewer);
-        Roles roles = roles(sorted, viewer, board);
+        Ground roles = roles(sorted, viewer, board);
         int colorIndex = caspar.size();
         List<BotRouteSpriteHandler.RouteLine> lines = new ArrayList<>();
         caspar.stream().filter(line -> line.boardId() == board.getBoardId()).forEach(lines::add);
         List<TacticalMark.Flag> flags = new ArrayList<>();
+        List<Aim> aims = new ArrayList<>();
+        List<Scoot> scoots = new ArrayList<>();
         List<Player> bots = players.stream()
               .filter(player -> player.isBot() && player.getId() != viewer.getId() && !viewer.isEnemyOf(player))
               .sorted(Comparator.comparingInt(Player::getId)).toList();
@@ -114,15 +148,61 @@ final class GpuBotOrderMarks {
                   .sorted(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY))
                   .forEach(hex -> flags.add(new TacticalMark.Flag(hex, bot.getColour().getColour(), strategic, null,
                         TacticalMark.Flag.NO_FACING)));
+            artillery(sorted, bot, report.artillery(), board, aims, scoots);
         }
-        return lines.isEmpty() && flags.isEmpty() && roles.isEmpty() ? Marks.EMPTY : new Marks(lines, flags, roles);
+        Ground ground = aims.isEmpty() && scoots.isEmpty() ? roles
+              : new Ground(roles.leaves(), roles.places(), aims, scoots);
+        return lines.isEmpty() && flags.isEmpty() && ground.isEmpty() ? Marks.EMPTY : new Marks(lines, flags, ground);
+    }
+
+    /** {@code ground} with the {@code planned} fire mission among its aims; {@code ground} itself without one. */
+    static Ground withPlanned(Ground ground, @Nullable Aim planned) {
+        if (planned == null) {
+            return ground;
+        }
+        List<Aim> aims = new ArrayList<>(ground.aims());
+        aims.add(planned);
+        return new Ground(ground.leaves(), ground.places(), aims, ground.scoots());
+    }
+
+    /**
+     * The bot's fire mission hexes on {@code board}, and its fallback hex there while its guns shoot and scoot, with
+     * where its guns on the board stand.
+     */
+    private static void artillery(List<Entity> sorted, Player bot, BotStatus.Artillery report, Board board,
+          List<Aim> aims, List<Scoot> scoots) {
+        List<Coords> hexes = new ArrayList<>();
+        List<Integer> numbers = new ArrayList<>();
+        List<Coords> targets = report.order().isAimed() ? report.targets() : List.of();
+        for (int index = 0; index < targets.size(); index++) {
+            if (board.contains(targets.get(index))) {
+                hexes.add(targets.get(index));
+                numbers.add(index + 1);
+            }
+        }
+        Coords fallback = report.scoot() ? report.scootHex() : null;
+        if (hexes.isEmpty() && (fallback == null || !board.contains(fallback))) {
+            return;
+        }
+        List<Entity> guns = sorted.stream()
+              .filter(unit -> unit.getOwnerId() == bot.getId() && BotArtillery.readyGuns(unit) > 0).toList();
+        int rgb = bot.getColour().getColour().getRGB();
+        if (!hexes.isEmpty()) {
+            aims.add(new Aim(rgb, guns.stream().map(Entity::getId).toList(), report.order(), hexes, numbers, false));
+        }
+        if (fallback != null && board.contains(fallback)) {
+            List<Entity> placed = guns.stream().filter(unit -> !unit.isOffBoard() && unit.getPosition() != null
+                  && unit.getBoardId() == board.getBoardId()).toList();
+            scoots.add(new Scoot(rgb, fallback, placed.stream().map(Entity::getId).toList(),
+                  placed.stream().map(Entity::getPosition).toList()));
+        }
     }
 
     /**
      * The allied CASPAR lances' roles on {@code board}: a convoy set to leave goes on from its last waypoint to its
      * edge until the bot routes it there itself, and each escort shows the place it keeps round its convoy.
      */
-    static Roles roles(List<Entity> sorted, Player viewer, Board board) {
+    static Ground roles(List<Entity> sorted, Player viewer, Board board) {
         List<Leave> leaves = new ArrayList<>();
         // the route groups in the order, and so the colours, BotRouteSpriteHandler gives them
         List<RouteGroups.RouteGroup> groups = RouteGroups.visibleTo(sorted, viewer);
@@ -159,7 +239,8 @@ final class GpuBotOrderMarks {
                 places.add(new Place(rgb, place));
             }
         }
-        return leaves.isEmpty() && places.isEmpty() ? Roles.EMPTY : new Roles(leaves, places);
+        return leaves.isEmpty() && places.isEmpty() ? Ground.EMPTY
+              : new Ground(leaves, places, List.of(), List.of());
     }
 
     /**

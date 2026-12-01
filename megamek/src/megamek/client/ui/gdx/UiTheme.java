@@ -182,6 +182,8 @@ public final class UiTheme implements Disposable {
           Map.entry("chevron-down", 0xE5CF), Map.entry("chevron-up", 0xE5CE), Map.entry("twist-left", 0xE419),
           Map.entry("twist-right", 0xE41A), Map.entry("more", 0xE5D3), Map.entry("undo", 0xE166),
           Map.entry("locate", 0xE55C), Map.entry("play", 0xE037), Map.entry("pause", 0xE034),
+          // bolt: a fire mission's Fire
+          Map.entry("bolt", 0xEA0B),
           Map.entry("skip", 0xE044), Map.entry("warn", 0xE002), Map.entry("progress", 0xE9D0), Map.entry("error", 0xE000), Map.entry("walk", 0xF87D),
           Map.entry("chevron-left", 0xE5CB), Map.entry("chevron-right", 0xE5CC), Map.entry("expand", 0xF1CE), Map.entry("grip", 0xE945),
           // push_pin: keeps a folding panel open
@@ -567,6 +569,8 @@ public final class UiTheme implements Disposable {
         box("tip", rgba(12, 17, 19, .74f), null, 0, 3, null, 4, 8, 0);
         // A utility's count badge (.b.util .badge).
         box("badge", AMBER, null, 0, 8.5f, null, 0, 4, 17).setMinWidth(17);
+        // A number in a ring, white to tint (skin.newDrawable): a fire mission hex's place, on the board and in its list.
+        box("number-ring", Color.CLEAR, Color.WHITE, 1.5f, 8.5f, null, 0, 4, 17).setMinWidth(17);
         // A pill split in sections (UiKit.segmented "hud-pill"): one frame, the hovered and the pressed section in it.
         box("pill-frame", faint, QUIET, 1, 3, null, 0, 0, 0);
         box("pill-section-over", rgba(255, 255, 255, .06f), null, 0, 2, null, 0, 0, 0);

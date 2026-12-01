@@ -26,6 +26,8 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.tileset.MekTileset;
@@ -354,13 +356,13 @@ class GpuBoardOverlaySmokeTest {
                 assertTrue(shown == field.get(overlay), "an unchanged route keeps its mesh");
                 assertEquals(0, overlay.routePulse().length(), "no selection, no pulse");
                 var select = GpuBoardOverlay.class.getDeclaredMethod("updateBotRoutes", List.class,
-                      GpuBotOrderMarks.Roles.class, Set.class);
+                      GpuBotOrderMarks.Ground.class, Set.class);
                 select.setAccessible(true);
-                select.invoke(overlay, List.of(route), GpuBotOrderMarks.Roles.EMPTY, Set.of(ATLAS));
+                select.invoke(overlay, List.of(route), GpuBotOrderMarks.Ground.EMPTY, Set.of(ATLAS));
                 assertTrue(overlay.routePulse().length() > from.distance(to), "the selected route pulses to its waypoint");
                 overlay.routePulse().advance(.1f);
                 assertTrue(overlay.routePulse().head() > 0, "the pulse runs along it");
-                select.invoke(overlay, List.of(route), GpuBotOrderMarks.Roles.EMPTY, Set.of());
+                select.invoke(overlay, List.of(route), GpuBotOrderMarks.Ground.EMPTY, Set.of());
                 assertEquals(0, overlay.routePulse().length(), "it stops with the selection");
                 overlay.update(frame(scene, GpuHudFixtures.status(), routed), view(true, null, Entity.NONE),
                       preferences(), state);
@@ -375,6 +377,61 @@ class GpuBoardOverlaySmokeTest {
             }
         });
     }
+    @Test
+    void aFireMissionMarksEachHexWithItsNumberAndTheScootHexWithATag() throws Exception {
+        BoardScene scene = GpuBoardSpaceHarness.scene();
+        Coords from = unit(scene, ATLAS).location().coords();
+        Coords aimed = from.translated(1, 3);
+        Coords second = aimed.translated(2);
+        Coords scoot = from.translated(4, 1);
+        var ground = new GpuBotOrderMarks.Ground(List.of(), List.of(),
+              List.of(new GpuBotOrderMarks.Aim(0xC04040, List.of(ATLAS), ArtilleryOrder.BARRAGE,
+                    List.of(aimed, second), List.of(1, 2), false)),
+              List.of(new GpuBotOrderMarks.Scoot(0xC04040, scoot, List.of(ATLAS), List.of(from))));
+        GpuHudData empty = panels(GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY);
+        GpuHudTestStage.run(hud -> {
+            GpuBoardOverlay overlay = new GpuBoardOverlay();
+            try {
+                var field = GpuBoardOverlay.class.getDeclaredField("botRoutes");
+                field.setAccessible(true);
+                overlay.update(frame(scene, GpuHudFixtures.status(), empty), view(false, null, Entity.NONE),
+                      preferences(), state(GpuHudFixtures.status()));
+                assertEquals(null, field.get(overlay), "no orders, no mesh");
+                var marks = GpuBoardOverlay.class.getDeclaredMethod("updateBotRoutes", List.class,
+                      GpuBotOrderMarks.Ground.class, Set.class);
+                marks.setAccessible(true);
+                marks.invoke(overlay, List.of(), ground, Set.of());
+                assertNotNull(field.get(overlay), "the aimed and scoot hexes draw");
+                String barrage = Messages.getString("GpuBoard.hud.bots.artillery.BARRAGE");
+                assertEquals(List.of(
+                      new GpuBoardOverlay.HexTag(aimed, barrage, 1, 0xC04040),
+                      new GpuBoardOverlay.HexTag(second, barrage, 2, 0xC04040),
+                      new GpuBoardOverlay.HexTag(scoot, Messages.getString("GpuBoard.hud.botOrders.scoot"))),
+                      overlay.botTags(), "every aimed hex names the order after its number, and the scoot hex is tagged");
+                assertEquals(2, overlay.strikes().size(), "fire comes down on both aimed hexes");
+                Coords third = second.translated(2);
+                var planned = new GpuBotOrderMarks.Aim(0xC04040, List.of(), ArtilleryOrder.VOLLEY,
+                      List.of(second, third), List.of(1, 2), true);
+                marks.invoke(overlay, List.of(), GpuBotOrderMarks.withPlanned(ground, planned), Set.of());
+                String volley = Messages.getString("GpuBoard.hud.bots.artillery.planned",
+                      Messages.getString("GpuBoard.hud.bots.artillery.VOLLEY"));
+                assertEquals(List.of(
+                      new GpuBoardOverlay.HexTag(aimed, barrage, 1, 0xC04040),
+                      new GpuBoardOverlay.HexTag(second, volley, 1, 0xC04040),
+                      new GpuBoardOverlay.HexTag(third, volley, 2, 0xC04040),
+                      new GpuBoardOverlay.HexTag(scoot, Messages.getString("GpuBoard.hud.botOrders.scoot"))),
+                      overlay.botTags(), "a planned hex is tagged as planned, over the fired mission's tag");
+                assertEquals(2, overlay.strikes().size(), "no fire comes down on a planned hex");
+                marks.invoke(overlay, List.of(), GpuBotOrderMarks.Ground.EMPTY, Set.of());
+                assertEquals(null, field.get(overlay), "cleared orders free the mesh");
+                assertEquals(List.of(), overlay.botTags());
+                assertEquals(List.of(), overlay.strikes());
+            } finally {
+                overlay.dispose();
+            }
+        });
+    }
+
     @Test
     void movementPreviewRemainsVisibleBehindSceneDepth() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();

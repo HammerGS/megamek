@@ -60,8 +60,7 @@ import javax.swing.UIManager;
 
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
-import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
-import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
+import megamek.client.bot.princess.BotArtillery;
 import megamek.client.bot.princess.ChatCommands;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.lobby.GameMasterUnitTools;
@@ -125,24 +124,33 @@ public class MapMenu extends JPopupMenu {
 
     public enum UnitActionType {
         SELECT, VIEW, READOUT, TARGET, INSPECT_SENSOR, CENTER_UNIT, CENTER_HEX, LINE_OF_SIGHT,
-        PLAN_MOVE, PIN_MOVE, MAKE_PRIMARY, REMOVE_TARGET
+        PLAN_MOVE, PIN_MOVE, MAKE_PRIMARY, REMOVE_TARGET, FIRE_MISSION
     }
 
-    public record UnitAction(UnitActionType type, int entityId, BoardLocation location) {
+    /** {@code playerId} names the allied bot a bot action is for, {@link Player#PLAYER_NONE} for the others. */
+    public record UnitAction(UnitActionType type, int entityId, BoardLocation location, int playerId) {
         public UnitAction(UnitActionType type, int entityId) {
             this(type, entityId, BoardLocation.NO_LOCATION);
         }
+
+        public UnitAction(UnitActionType type, int entityId, BoardLocation location) {
+            this(type, entityId, location, Player.PLAYER_NONE);
+        }
     }
 
-    /** Optional capabilities of the client's movement and fire-order editors. */
+    /**
+     * Optional capabilities of the client's movement and fire-order editors, and whether it takes allied bots' fire
+     * missions at the hex.
+     */
     public record ContextTools(boolean planning, boolean canPin, int actorId,
-          boolean canMakePrimary, boolean canRemoveTarget, boolean selectionCleared) {
+          boolean canMakePrimary, boolean canRemoveTarget, boolean selectionCleared, boolean fireMissions) {
         public static final ContextTools NONE = new ContextTools(false, false, Entity.NONE, false, false);
-        public static final ContextTools NO_SELECTION = new ContextTools(false, false, Entity.NONE, false, false, true);
+        public static final ContextTools NO_SELECTION = new ContextTools(false, false, Entity.NONE, false, false, true,
+              true);
 
         public ContextTools(boolean planning, boolean canPin, int actorId,
               boolean canMakePrimary, boolean canRemoveTarget) {
-            this(planning, canPin, actorId, canMakePrimary, canRemoveTarget, false);
+            this(planning, canPin, actorId, canMakePrimary, canRemoveTarget, false, false);
         }
     }
 
@@ -653,6 +661,19 @@ public class MapMenu extends JPopupMenu {
                 menu.add(createBotCommands(player));
             }
         }
+        // The native board's bot sheet takes the mission's other hexes, its kind and ammo
+        if (contextTools.fireMissions()) {
+            for (Player player : client.getGame().getPlayersList()) {
+                if (player.isBot() && !player.isEnemyOf(client.getLocalPlayer())
+                      && BotArtillery.hasArtillery(client.getGame().getPlayerEntities(player, false))) {
+                    JMenuItem item = new JMenuItem(Messages.getString("GpuBoard.hud.context.fireMission"));
+                    item.putClientProperty(UNIT_ACTION_PROPERTY,
+                          new UnitAction(UnitActionType.FIRE_MISSION, Entity.NONE, boardLocation, player.getId()));
+                    item.setActionCommand(UnitActionType.FIRE_MISSION.name() + ":" + player.getId());
+                    menu.add(item);
+                }
+            }
+        }
         return menu;
     }
 
@@ -662,7 +683,7 @@ public class MapMenu extends JPopupMenu {
         JMenu prioritizeTargetUnitMenu = new JMenu(Messages.getString("Bot.commands.priority"));
         JMenu ignoreTargetMenu = new JMenu(Messages.getString("Bot.commands.ignore"));
         JMenu behaviorMenu = createBehaviorMenu(bot);
-        // The native board's bot sheet and dock give these orders; it takes only the artillery from here.
+        // The native board's bot sheet and dock give these orders
         prioritizeTargetUnitMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
         ignoreTargetMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
         behaviorMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
@@ -684,9 +705,6 @@ public class MapMenu extends JPopupMenu {
         JMenu targetHexMenu = createTargetHexMenuItem(bot);
         targetHexMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
         menu.add(targetHexMenu);
-        if (botHasArtillery(bot)) {
-            menu.add(createArtilleryMenu(bot));
-        }
         for (Entity entity : client.getGame().getEntitiesVector(coords)) {
             prioritizeTargetUnitMenu.add(createPrioritizeTargetUnitMenu(bot, entity));
             ignoreTargetMenu.add(createIgnoreTargetUnitMenu(bot, entity));
@@ -796,85 +814,6 @@ public class MapMenu extends JPopupMenu {
               coords.hexCode(board))));
         targetHexMenu.add(item);
         return targetHexMenu;
-    }
-
-    /**
-     * @param bot The bot player
-     *
-     * @return {@code true} if the bot owns at least one unit with an artillery weapon, so the artillery orders menu is
-     *       worth offering (a bot with no artillery would otherwise get an empty, useless menu)
-     */
-    private boolean botHasArtillery(Player bot) {
-        for (Entity entity : client.getGame().getPlayerEntities(bot, false)) {
-            if (entity.hasArtillery()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Creates the artillery orders menu for the given bot: fire missions (barrage/volley/single shot) at the clicked
-     * hex with a choice of ammo, plus halting and resuming automatic artillery fire.
-     *
-     * @param bot The bot player to send the orders to
-     *
-     * @return The created menu
-     */
-    JMenu createArtilleryMenu(Player bot) {
-        JMenu menu = new JMenu(Messages.getString("Bot.commands.artillery"));
-        menu.add(createArtilleryFireMissionMenu(bot, "Bot.commands.artillery.barrage", ArtilleryOrder.BARRAGE));
-        menu.add(createArtilleryFireMissionMenu(bot, "Bot.commands.artillery.volley", ArtilleryOrder.VOLLEY));
-        menu.add(createArtilleryFireMissionMenu(bot, "Bot.commands.artillery.single", ArtilleryOrder.SINGLE));
-        menu.addSeparator();
-        JMenuItem halt = new JMenuItem(Messages.getString("Bot.commands.artillery.halt"));
-        halt.addActionListener(evt -> sendArtilleryOrder(bot, ArtilleryOrder.HALT, SpecialAmmo.STANDARD, ""));
-        menu.add(halt);
-        JMenuItem auto = new JMenuItem(Messages.getString("Bot.commands.artillery.auto"));
-        auto.addActionListener(evt -> sendArtilleryOrder(bot, ArtilleryOrder.AUTO, SpecialAmmo.STANDARD, ""));
-        menu.add(auto);
-        return menu;
-    }
-
-    /**
-     * Creates a fire mission menu for the given artillery order at the clicked hex, with one entry per ammo type.
-     *
-     * @param bot        The bot player to send the order to
-     * @param messageKey The resource key for the menu title (formatted with the clicked hex)
-     * @param order      The artillery order to issue
-     *
-     * @return The created menu
-     */
-    private JMenu createArtilleryFireMissionMenu(Player bot, String messageKey, ArtilleryOrder order) {
-        JMenu menu = new JMenu(Messages.getString(messageKey, coords.toFriendlyString()));
-        for (SpecialAmmo ammo : SpecialAmmo.values()) {
-            JMenuItem item = new JMenuItem(Messages.getString("Bot.commands.artillery.ammo." + ammo.name()));
-            item.addActionListener(evt -> sendArtilleryOrder(bot, order, ammo, coords.hexCode(board)));
-            menu.add(item);
-        }
-        return menu;
-    }
-
-    /**
-     * Sends an artillery order chat command to the given bot and shows a confirmation toast.
-     *
-     * @param bot     The bot player to send the order to
-     * @param order   The artillery order to issue
-     * @param ammo    The special ammo to use
-     * @param targets Dash-separated target hex numbers, or an empty string for orders without targets
-     */
-    private void sendArtilleryOrder(Player bot, ArtilleryOrder order, SpecialAmmo ammo, String targets) {
-        // halt/auto take no ammo or targets, so send just the order to keep the chat echo readable
-        String arguments = targets.isBlank()
-              ? order.name()
-              : order.name() + " " + ammo.name() + " " + targets;
-        client.sendChat(String.format("%s: %s : %s",
-              bot.getName(), ChatCommands.ARTILLERY.getCommand(), arguments));
-        String orderText = targets.isBlank()
-              ? Messages.getString("Bot.commands.artillery.toast.order", order.name())
-              : Messages.getString("BotCommandPanel.toast.artillery", order.name(), targets);
-        gui.addToast(ToastLevel.SUCCESS,
-              Messages.getString("BotCommandPanel.toast.orderSent", bot.getName(), orderText));
     }
 
     /**

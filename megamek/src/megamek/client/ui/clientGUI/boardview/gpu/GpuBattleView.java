@@ -1636,7 +1636,7 @@ class GpuBattleView extends ApplicationAdapter {
                 // beside the hex, clear of its ring
                 Vector2 at = onStage(camera, stage, tag.hex(), BoardGeometry.WIDTH / 2);
                 if (at != null) {
-                    shown.add(new GpuBoardTags.Tag(at, tag.text(), true));
+                    shown.add(new GpuBoardTags.Tag(at, tag.text(), true, tag.number(), tag.rgb()));
                 }
             }
         }
@@ -3749,7 +3749,8 @@ class GpuBattleView extends ApplicationAdapter {
             panning = BoardCameraControls.cameraButton(button);
             orbiting = BoardCameraControls.orbits(button, gestureModifiers);
             ui.boardPress();
-            if (button == Input.Buttons.LEFT && !source.isEditor() && !measurementGesture && ui instanceof GpuHud hud) {
+            if (button == Input.Buttons.LEFT && !source.isEditor() && !measurementGesture && ui instanceof GpuHud hud
+                  && !hud.picking()) {
                 Pick press = pickSelection(x, y);
                 Coords pressed = press.coords();
                 facingFrom = hud.facesFrom(pressed) ? pressed : null;

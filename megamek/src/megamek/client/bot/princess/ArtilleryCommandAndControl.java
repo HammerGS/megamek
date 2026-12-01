@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.Vector;
 
@@ -57,7 +58,15 @@ public class ArtilleryCommandAndControl {
         BARRAGE,
         VOLLEY,
         SINGLE,
-        COUNTER_BATTERY,
+        COUNTER_BATTERY;
+
+        /**
+         * @return true for the fire missions, which fire on the hexes they are given; the other orders pick their own
+         *       targets or none
+         */
+        public boolean isAimed() {
+            return this == BARRAGE || this == VOLLEY || this == SINGLE;
+        }
     }
 
     /**
@@ -153,6 +162,15 @@ public class ArtilleryCommandAndControl {
 
     public Set<Coords> getArtilleryTargets() {
         return new HashSet<>(artilleryTargets);
+    }
+
+    /** @return the fire mission's target hexes in the order they were given */
+    public List<Coords> getArtilleryTargetList() {
+        return List.copyOf(artilleryTargets);
+    }
+
+    public ArtilleryOrder getArtilleryOrder() {
+        return artilleryOrder;
     }
 
     public boolean isArtilleryHalted() {

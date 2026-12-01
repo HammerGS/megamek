@@ -6,6 +6,7 @@ import java.util.List;
 
 import megamek.client.ui.clientGUI.boardview.BoardHexPick;
 import megamek.common.Player;
+import megamek.common.board.Coords;
 
 /**
  * EDT service for the players panel: the game's players with the states the Swing player list shows, the bot commands
@@ -108,6 +109,16 @@ final class GpuPlayers {
                 picker.done();
             } else if (picker != null) {
                 picker.cancel();
+            }
+        });
+    }
+
+    /** GL thread: the board's left click on {@code coords} goes to the hex pick that runs, and to nothing else. */
+    void pickHex(Coords coords) {
+        source.command(() -> {
+            BoardHexPick picker = picker();
+            if (picker != null) {
+                picker.click(coords);
             }
         });
     }

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 
@@ -53,6 +54,13 @@ final class GpuHudState {
     Dialog dialog = Dialog.NONE;
     /** The player id of the bot the bot sheet shows, or -1 for the first commandable bot. */
     int botSheetId = -1;
+    /** A hex for the bot sheet to add to a bot's fire mission (Fire mission here), until the sheet takes it. */
+    FireHex fireHex;
+
+    /** A hex that goes into the fire mission of the bot with {@code botId}. */
+    record FireHex(int botId, Coords hex) { }
+    /** The fire mission the bot sheet's Artillery page shows and has not fired, which the board marks; else null. */
+    GpuBotOrderMarks.Aim plannedFire;
     boolean overview;
     /** Deployment's overlay, which the Overlays popover's Expected damage chose last; null until it does. */
     DeployOverlay deployOverlay;
@@ -139,6 +147,13 @@ final class GpuHudState {
             botSheetId = botId;
             dialog = Dialog.BOTS;
         }
+    }
+
+    /** Opens the bot sheet on the Artillery tab of the bot with {@code botId}, with {@code hex} in its fire mission. */
+    void fireMissionAt(int botId, Coords hex) {
+        botSheetId = botId;
+        dialog = Dialog.BOTS;
+        fireHex = new FireHex(botId, hex);
     }
 
     /**

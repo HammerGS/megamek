@@ -35,6 +35,7 @@ package megamek.client.bot.princess.commands;
 import java.util.List;
 
 import megamek.client.bot.Messages;
+import megamek.client.bot.princess.BotOrder;
 import megamek.client.bot.princess.Princess;
 import megamek.server.commands.arguments.Argument;
 import megamek.server.commands.arguments.Arguments;
@@ -65,7 +66,7 @@ public class ScootToHexCommand implements ChatCommand {
                   hexArgument.getValue().toFriendlyString()));
             return;
         }
-        princess.setShootAndScootHex(hexArgument.getValue());
+        new BotOrder.ScootHex(hexArgument.getValue()).apply(princess);
         princess.sendChat(Messages.getString("Princess.command.scootToHex.success",
               hexArgument.getValue().toFriendlyString()));
     }

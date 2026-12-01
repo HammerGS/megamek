@@ -20,8 +20,27 @@ public class UiTabs extends UiOptionBar {
         super(kit, compact, labels);
         over = kit.skin.getDrawable("tab-over");
         left();
+        layOut();
+    }
+
+    /**
+     * Shows or hides the tab at {@code index}, as for a page that only some subjects have. A hidden tab takes no room
+     * and the arrow keys skip it; the caller selects another tab before hiding the selected one.
+     */
+    public void setShown(int index, boolean shown) {
+        Option option = option(index);
+        if (option.isVisible() != shown) {
+            option.setVisible(shown);
+            layOut();
+        }
+    }
+
+    private void layOut() {
+        clearChildren();
         for (Option option : options()) {
-            add(option).height(barHeight());
+            if (option.isVisible()) {
+                add(option).height(barHeight());
+            }
         }
     }
 
