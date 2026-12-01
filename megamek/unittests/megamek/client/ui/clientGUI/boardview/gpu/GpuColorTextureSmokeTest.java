@@ -519,10 +519,8 @@ class GpuColorTextureSmokeTest {
             try { PixmapIO.writePNG(wide, pixels); } finally { pixels.dispose(); }
             // Exercise the actual owned pair, including its sized storage and compact material indices. The pair takes
             // its largest layer's grid (2 by 2), so the constant layer is resized up to it.
-            var factory = GpuAssets.class.getDeclaredMethod("repeatingArray", List.class, int.class);
-            factory.setAccessible(true);
-            var arrays = (GpuAssets.MaterialArrays) factory.invoke(null, List.of(layer(constant), layer(constant),
-                  layer(varying), layer(varying), layer(gray), layer(gray)), 2);
+            var arrays = materialArrays(List.of(layer(constant), layer(constant), layer(varying), layer(varying),
+                  layer(gray), layer(gray)));
             try (var sample = new Sampler(true)) {
                 arrays.color().bind();
                 assertEquals(GL30.GL_SRGB8_ALPHA8, GL11.glGetTexLevelParameteri(GL30.GL_TEXTURE_2D_ARRAY, 0,
@@ -552,8 +550,7 @@ class GpuColorTextureSmokeTest {
             assertEquals(0, arrays.data().getTextureObjectHandle(), "Pair disposal releases data");
             // Black and white columns widened from 2 to 4 texels by a wider layer: colour resizes in linear light
             // (0, .25, .75, 1 store sRGB bytes 0, 137, 225, 255), numerical data and coverage in their raw values.
-            arrays = (GpuAssets.MaterialArrays) factory.invoke(null, List.of(layer(varying), layer(varying),
-                  layer(wide), layer(wide)), 2);
+            arrays = materialArrays(List.of(layer(varying), layer(varying), layer(wide), layer(wide)));
             try (var sample = new Sampler(true)) {
                 int[] colour = { 0, 137, 225, 255 }, data = { 0, 64, 191, 255 }, coverage = { 64, 96, 160, 192 };
                 for (boolean isColour : new boolean[] { true, false }) {
@@ -592,6 +589,16 @@ class GpuColorTextureSmokeTest {
                       "Numerical mips average raw channels within UNORM8 storage precision");
             } finally { arrays.dispose(); }
         });
+    }
+
+    /** The owned colour and data arrays of colour/data layer pairs, as the asset loader prepares and uploads them. */
+    private static GpuAssets.MaterialArrays materialArrays(List<GpuAssets.Layer> layers)
+          throws ReflectiveOperationException {
+        var start = GpuAssets.class.getDeclaredMethod("startedArrays", List.class, int.class, List.class, List.class);
+        var upload = GpuAssets.class.getDeclaredMethod("arrays", start.getReturnType());
+        start.setAccessible(true);
+        upload.setAccessible(true);
+        return (GpuAssets.MaterialArrays) upload.invoke(null, start.invoke(null, layers, 2, List.of(), List.of()));
     }
 
     /** A repeating-array layer of one image, at the dimensions its header declares. */
