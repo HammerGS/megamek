@@ -60,6 +60,7 @@ import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
 import megamek.client.AbstractClient;
+import megamek.client.GamePause;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange;
@@ -71,7 +72,6 @@ import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.Tactic;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
-import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.audio.AudioService;
 import megamek.client.ui.clientGUI.audio.SoundType;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -90,9 +90,9 @@ import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.event.GameListenerAdapter;
+import megamek.common.event.GamePauseEvent;
 import megamek.common.event.GamePhaseChangeEvent;
 import megamek.common.game.Game;
-import megamek.common.game.IGame;
 import megamek.common.game.InGameObject;
 import megamek.common.options.OptionsConstants;
 import megamek.common.orders.OrderEligibility;
@@ -108,7 +108,6 @@ import megamek.logging.MMLogger;
  */
 public class BotCommandsPanel extends JPanel {
     private static final MMLogger LOGGER = MMLogger.create(BotCommandsPanel.class);
-    private static final GUIPreferences GUIP = GUIPreferences.getInstance();
 
     private final AbstractClient client;
     private final AudioService audioService;
@@ -119,10 +118,7 @@ public class BotCommandsPanel extends JPanel {
     private HexPickingMap hexPickingMap;
     private final MegaMekButton miscButton =
           new MegaMekButton("", SkinSpecification.UIComponents.PhaseDisplayButton.getComp());
-    // This latch is used only to change the state of the button from pause to continue and back
-    private boolean pauseLatch = false;
-    // a watched bots-only game is paused once, as it starts; set again each time the game returns to the lobby
-    private boolean isStartPauseDue = true;
+    private final GamePause gamePause;
     /** How many groups the Move Order menu shows before it scrolls, so a bot with thirty lances still fits. */
     private static final int MOVE_ORDER_SCROLL_THRESHOLD = 20;
     /**
@@ -169,6 +165,7 @@ public class BotCommandsPanel extends JPanel {
         this.audioService = audioService;
         this.controller = controller;
         this.clientGUI = clientGUI;
+        gamePause = new GamePause(client);
 
         this.initialize();
     }
@@ -269,7 +266,7 @@ public class BotCommandsPanel extends JPanel {
             }
             showButtonPopup(moveOrder, () -> createMoveOrderPopup(botPlayer -> true), NO_ORDERABLE_UNITS_KEY);
         });
-        pauseContinue.addActionListener(evt -> pauseUnpause());
+        pauseContinue.addActionListener(evt -> gamePause.toggle());
 
         // Add them to the buttonPanel. With 2 rows set, the grid grows columns as needed.
         this.add(pauseContinue);
@@ -279,80 +276,21 @@ public class BotCommandsPanel extends JPanel {
         // leave an empty gap at the end of the strip in the GUIs that never configure it.
         miscButton.setEnabled(false);
         miscButton.setVisible(false);
-        if (controller != null) {
-            controller.registerCommandAction(KeyCommandBind.UNPAUSE, pauseContinue::isEnabled, this::pauseUnpause);
-            controller.registerCommandAction(KeyCommandBind.PAUSE, pauseContinue::isEnabled, this::pauseUnpause);
-        }
         updateButtonStates();
         client.getGame().addGameListener(new GameListenerAdapter() {
             @Override
             public void gamePhaseChange(GamePhaseChangeEvent event) {
                 updateButtonStates();
-                pauseAtStartWhenWatching(event);
+            }
+
+            @Override
+            public void gamePauseChange(GamePauseEvent event) {
+                updateButtonStates();
+                if (audioService != null) {
+                    audioService.playSound(SoundType.BING_OTHERS_TURN);
+                }
             }
         });
-    }
-
-    /**
-     * Starts a game of bots only, watched by a human, paused: the bots would otherwise deploy and move before the
-     * player can give them a single order (HammerGS, 2026-10-03). Orders are chat commands, which the server handles
-     * while paused, so the player sets roles and routes, then presses Continue.
-     *
-     * <p>Only in the game window, and only with Start bots-only games paused on in the settings: MekHQ's auto-resolve
-     * watches through the Commander window, where nobody would press Continue.</p>
-     *
-     * <p>The pause comes once the bots have deployed, so their units are on the board to give orders to (HammerGS,
-     * 2026-10-04): at the first round's initiative report, before any unit moves. Pausing as the game left the lobby
-     * froze it at Receiving Game Data: the server held the clients' replies while the game was still loading.</p>
-     */
-    private void pauseAtStartWhenWatching(GamePhaseChangeEvent event) {
-        GamePhase newPhase = event.getNewPhase();
-        if (newPhase == GamePhase.LOUNGE) {
-            isStartPauseDue = true;
-            return;
-        }
-        if (!isStartPauseDue) {
-            return;
-        }
-        int round = client.getGame().getCurrentRound();
-        if (!isAfterDeployment(newPhase, round)) {
-            if (newPhase.isInitiativeReport() || (newPhase == GamePhase.DEPLOYMENT)) {
-                LOGGER.info("[BotOrders] no start pause yet in {} (round {}): whether to pause is decided after "
-                      + "deployment; the game is not paused", newPhase, round);
-            }
-            return;
-        }
-        isStartPauseDue = false;
-        if (clientGUI == null) {
-            // MekHQ's auto-resolve and the quick game runner watch through the Commander window: nobody is there to
-            // press Continue
-            LOGGER.info("[BotOrders] game starts unpaused: started without the game window, by MekHQ or a runner");
-            return;
-        }
-        if (!GUIP.getBotCommandsPauseAtStart()) {
-            LOGGER.info("[BotOrders] game starts unpaused: Start bots-only games paused is off in the settings");
-            return;
-        }
-        if (pauseLatch || !canBePaused()) {
-            LOGGER.info("[BotOrders] game starts unpaused: {}", pauseLatch ? "already paused"
-                  : "a human player has units in it");
-            return;
-        }
-        LOGGER.info("[BotOrders] game paused at its start, in {}: only bots have units, so orders can be given first",
-              newPhase);
-        pauseUnpause();
-    }
-
-    /**
-     * @param phase the phase the game is entering
-     * @param round the game's round
-     *
-     * @return {@code true} for the first moment after the opening deployment and before any unit moves: an initiative
-     *       report of round 1 or later, or a movement phase where a game has no report; the deployment happens in round
-     *       0
-     */
-    static boolean isAfterDeployment(GamePhase phase, int round) {
-        return (round >= 1) && (phase.isInitiativeReport() || (phase == GamePhase.MOVEMENT));
     }
 
     /**
@@ -365,9 +303,12 @@ public class BotCommandsPanel extends JPanel {
         for (MegaMekButton commandButton : popups.keySet()) {
             commandButton.setEnabled(inGame);
         }
-        boolean pauseAllowed = canBePaused();
-        pauseContinue.setEnabled(inGame && pauseAllowed);
-        pauseContinue.setToolTipText(Messages.getString(pauseAllowed
+        boolean paused = gamePause.isPaused();
+        boolean pauseAllowed = gamePause.canPause();
+        pauseContinue.setEnabled(paused || pauseAllowed);
+        pauseContinue.setText(Messages.getString(paused ? "BotCommandPanel.ContinueGame.title"
+              : "BotCommandPanel.PauseGame.title"));
+        pauseContinue.setToolTipText(Messages.getString(paused || pauseAllowed
               ? "BotCommandPanel.PauseGame.tooltip"
               : "BotCommandPanel.PauseGame.unavailable.tooltip"));
     }
@@ -389,17 +330,13 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * @return the Pause/Continue button, a plain command: clicking it pauses or continues a game played by bots only
+     * Registers the pause keys and the space key, which pauses and continues the game: for a window that watches a
+     * game of bots only and has no other use for them.
      */
-    public AbstractButton pauseCommand() {
-        return pauseContinue;
-    }
-
-    /**
-     * Registers the space key to pause and unpause the game.
-     */
-    public void useSpaceForPauseUnpause() {
-        controller.registerCommandAction(KeyCommandBind.CENTER_ON_SELECTED.cmd, this::pauseUnpause);
+    public void usePauseKeys() {
+        controller.registerCommandAction(KeyCommandBind.PAUSE, gamePause::canPause, gamePause::pause);
+        controller.registerCommandAction(KeyCommandBind.UNPAUSE, gamePause::isPaused, gamePause::resume);
+        controller.registerCommandAction(KeyCommandBind.CENTER_ON_SELECTED.cmd, gamePause::toggle);
     }
 
     /**
@@ -1499,45 +1436,6 @@ public class BotCommandsPanel extends JPanel {
                     Messages.getString("BotCommandPanel.PriorityTarget.title"),
                     playerInGameObject.inGameObject().getId(),
                     playerInGameObject.inGameObject().generalName()));
-    }
-
-    private void pauseUnpause() {
-        if (pauseLatch) {
-            client.sendUnpause();
-            pauseContinue.setText(Messages.getString("BotCommandPanel.PauseGame.title"));
-        } else if (canBePaused()) {
-            client.sendPause();
-            pauseContinue.setText(Messages.getString("BotCommandPanel.ContinueGame.title"));
-        } else {
-            // pausing is not available in this game (a human player still owns units), do nothing
-            return;
-        }
-        if (audioService != null) {
-            audioService.playSound(SoundType.BING_OTHERS_TURN);
-        }
-        pauseLatch = !pauseLatch;
-    }
-
-    private boolean canBePaused() {
-        return isGamePausable(client.getGame());
-    }
-
-    /**
-     * Pausing is only meaningful while a bot-only game is still being watched. It is refused once the game has been
-     * decided - at victory, pausing would only freeze the server waiting to be unpaused and block the hand-off back to
-     * MekHQ (issue #8888) - and whenever a human player still owns units.
-     *
-     * @param game the game to test
-     *
-     * @return {@code true} if the game may be paused right now
-     */
-    static boolean isGamePausable(IGame game) {
-        if (game.getPhase().isVictory()) {
-            return false;
-        }
-        List<Player> nonBots = game.getPlayersList().stream().filter(p -> !p.isBot()).toList();
-        boolean liveUnitsRemaining = nonBots.stream().anyMatch(p -> game.getEntitiesOwnedBy(p) > 0);
-        return !liveUnitsRemaining;
     }
 
     private void sendChatCommand(Player botPlayer, ChatCommands chatCommand) {

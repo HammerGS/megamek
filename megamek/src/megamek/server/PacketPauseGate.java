@@ -36,11 +36,12 @@ package megamek.server;
 import java.util.ArrayList;
 import java.util.List;
 
+import megamek.common.net.enums.PacketCommand;
 import megamek.server.Server.ReceivedPacket;
 
 /**
  * Holds the server's pause state. While the game is paused, incoming packets are held here instead of being processed,
- * and they are released in order when the game is unpaused.
+ * and they are released in order when the game is unpaused. Bot commands are the exception: they pass a pause.
  *
  * <p>The packets are received on the connection threads, while a reset to the lobby runs on whichever thread handled
  * the reset, so every method is synchronized.</p>
@@ -48,6 +49,8 @@ import megamek.server.Server.ReceivedPacket;
 class PacketPauseGate {
 
     private boolean isPaused = false;
+    // a client asked for the game to pause once its units are on the board
+    private boolean startPauseRequested = false;
     private final List<ReceivedPacket> heldPackets = new ArrayList<>();
 
     /**
@@ -59,6 +62,22 @@ class PacketPauseGate {
         boolean wasPaused = isPaused;
         isPaused = true;
         return !wasPaused;
+    }
+
+    /** Remembers a client's request to pause the game once its units are on the board, until it is taken. */
+    synchronized void requestStartPause() {
+        startPauseRequested = true;
+    }
+
+    /**
+     * Takes the request to pause at the game's start.
+     *
+     * @return {@code true} if a client asked for it since the game left the lobby and it was not taken yet
+     */
+    synchronized boolean takeStartPause() {
+        boolean requested = startPauseRequested;
+        startPauseRequested = false;
+        return requested;
     }
 
     /** @return {@code true} while packet handling is paused */
@@ -75,10 +94,28 @@ class PacketPauseGate {
      *       paused and the caller should process it
      */
     synchronized boolean holdIfPaused(ReceivedPacket receivedPacket) {
-        if (isPaused) {
-            heldPackets.add(receivedPacket);
+        if (!isPaused || passesPause(receivedPacket.getPacket().command())) {
+            return false;
         }
-        return isPaused;
+        heldPackets.add(receivedPacket);
+        return true;
+    }
+
+    /**
+     * Whether a packet is handled at once even while the game is paused: the bot commands and the bots' reports of
+     * them. A pause is where a player gives bots their orders, so the orders take effect and show while it lasts; the
+     * bots' moves and attacks still wait.
+     *
+     * @param command the packet's command
+     *
+     * @return {@code true} if the packet is never held
+     */
+    static boolean passesPause(PacketCommand command) {
+        return switch (command) {
+            case BOT_BEHAVIOR_CHANGE, BOT_ORDER, UNIT_ORDERS, PRINCESS_SETTINGS, PRINCESS_STATUS,
+                 PRINCESS_DISHONORED -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -96,7 +133,8 @@ class PacketPauseGate {
 
     /**
      * Ends the pause as the game returns to the lobby. The held packets belong to the game that was just ended (moves,
-     * attacks, phase Done signals), so they are thrown away rather than processed in the lobby.
+     * attacks, phase Done signals), so they are thrown away rather than processed in the lobby, and a start pause not
+     * taken yet is forgotten.
      *
      * @return the number of held packets thrown away
      */
@@ -104,6 +142,7 @@ class PacketPauseGate {
         int discardedPackets = heldPackets.size();
         heldPackets.clear();
         isPaused = false;
+        startPauseRequested = false;
         return discardedPackets;
     }
 }

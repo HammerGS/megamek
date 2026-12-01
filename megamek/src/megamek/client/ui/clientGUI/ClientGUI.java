@@ -74,6 +74,7 @@ import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.client.AbstractClient;
 import megamek.client.Client;
+import megamek.client.GamePause;
 import megamek.client.TimerSingleton;
 import megamek.client.bot.AIType;
 import megamek.client.bot.BotClient;
@@ -377,6 +378,7 @@ public class ClientGUI extends AbstractClientGUI
 
     private BotCommandsDialog botCommandsDialog;
     private BotCommandsPanel botCommandsPanel;
+    private GamePause gamePause;
     private CommandBarPanel commandBarPanel;
 
     public ForceDisplayPanel forceDisplayPanel;
@@ -807,6 +809,11 @@ public class ClientGUI extends AbstractClientGUI
         return botCommandsPanel;
     }
 
+    /** @return Pause and Continue of a game played by bots only */
+    public GamePause getGamePause() {
+        return gamePause;
+    }
+
     public MiniReportDisplayPanel getMiniReportDisplay() {
         return miniReportDisplayPanel;
     }
@@ -1094,6 +1101,14 @@ public class ClientGUI extends AbstractClientGUI
         RulerDialog.color2 = GUIP.getRulerColor2();
 
         setBotCommandsDialog(new BotCommandsDialog(frame, this));
+        gamePause = new GamePause(getClient());
+        gamePause.pauseAtStart(GUIP::getBotCommandsPauseAtStart);
+        gamePause.paceToPlayback(() -> boardStates().stream().anyMatch(BoardClientState::isMovingUnits),
+              SwingUtilities::invokeLater);
+        if (controller != null) {
+            controller.registerCommandAction(KeyCommandBind.PAUSE, gamePause::canPause, gamePause::pause);
+            controller.registerCommandAction(KeyCommandBind.UNPAUSE, gamePause::isPaused, gamePause::resume);
+        }
         botCommandsPanel = new BotCommandsPanel(getClient(), audioService, controller, this);
         // The command bar holds the Commands button and is the strip the bot commands panel docks into, so it is put
         // in place first; it stays even when the bot commands panel is off or floating.
@@ -4863,7 +4878,7 @@ public class ClientGUI extends AbstractClientGUI
 
     @Override
     public void finishedMovingUnits(BoardViewEvent b) {
-        // ignored
+        gamePause.playbackFinished();
     }
 
     @Override

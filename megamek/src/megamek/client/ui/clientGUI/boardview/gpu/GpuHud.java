@@ -335,7 +335,7 @@ final class GpuHud implements GpuBoardHud {
         GpuForceOverview overview = new GpuForceOverview(kit, source, state, contextMenu, this::select);
         GpuHelpDialog help = new GpuHelpDialog(kit, source, state);
         menu = new GpuMenuPanel(kit, source, state);
-        GpuPlayersPanel players = new GpuPlayersPanel(kit, source, state);
+        GpuPlayersPanel players = new GpuPlayersPanel(kit, state);
         GpuBotSheet bots = new GpuBotSheet(kit, source, state);
         GpuToastStack toasts = new GpuToastStack(kit, source, state);
         modal = new GpuModalDialog(kit, source, state);
@@ -1502,8 +1502,8 @@ final class GpuHud implements GpuBoardHud {
         phaseSlot.setVisible(!initiative);
         conditionsSlot.setVisible(!initiative);
         // In deployment the dock carries Deploy, Clear and the placed unit's height, with the same pair over the
-        // placed unit as a shortcut.
-        dockSlot.setVisible(!initiative);
+        // placed unit as a shortcut. A game of bots only keeps its Pause and Continue there, also below the card.
+        dockSlot.setVisible(!initiative || inputs.frame().panels().players().pause().offered());
         // A hex pick shows in its chip, with Done and Cancel, in the hint line's place.
         boolean picking = picking(inputs);
         hintSlot.setVisible(!covered && !m.narrow() && !picking);

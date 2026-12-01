@@ -3972,7 +3972,8 @@ class GpuBattleView extends ApplicationAdapter {
             placingAim = null;
             waypointGrab = null;
             waypointTo = null;
-            markers.drop();
+            // The window can lose focus while it still shows the loading screen, before the markers exist.
+            if (markers != null) { markers.drop(); }
             marquee = false;
             editorGrab = null; editorHexGrab = null; rotationGrab = null;
             clearElevationScroll();

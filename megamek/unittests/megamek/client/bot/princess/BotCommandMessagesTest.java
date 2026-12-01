@@ -199,6 +199,19 @@ class BotCommandMessagesTest {
     }
 
     @Test
+    void replacedSettingsTakeEffectAndAreReported() {
+        BehaviorSettings replacement = new BehaviorSettings();
+        replacement.setBraveryIndex(2);
+        replacement.setCombatPosture(CombatPosture.DEFEND);
+
+        princess.receiveBehaviorSettings(replacement);
+
+        assertEquals(2, princess.getBehaviorSettings().getBraveryIndex());
+        assertEquals(CombatPosture.DEFEND, princess.getBehaviorSettings().getCombatPosture());
+        verify(princess).sendPrincessSettings();
+    }
+
+    @Test
     void holdAndTagOrdersShowInTheStatus() {
         princess.receiveBotOrder(new BotOrder.Hold(true));
         princess.receiveBotOrder(new BotOrder.TagTarget(40));

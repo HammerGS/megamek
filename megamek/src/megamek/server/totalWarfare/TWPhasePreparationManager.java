@@ -72,6 +72,7 @@ public record TWPhasePreparationManager(TWGameManager gameManager) {
                 gameManager.send(gameManager.createMapSettingsPacket());
                 gameManager.send(gameManager.createMapSizesPacket());
                 endPauseForLobby();
+                gameManager.forgetPlaybackWatchers();
                 gameManager.checkForObservers();
                 clearPlayersDoneForLobby();
                 gameManager.transmitAllPlayerUpdates();
@@ -310,6 +311,7 @@ public record TWPhasePreparationManager(TWGameManager gameManager) {
                 gameManager.transmitAllPlayerUpdates();
                 // Player updates carry only the order within each team; the team rolls decide who won.
                 gameManager.sendTeamInitiative();
+                pauseAtStartIfAsked();
             case TARGETING_REPORT:
             case MOVEMENT_REPORT:
             case OFFBOARD_REPORT:
@@ -395,6 +397,23 @@ public record TWPhasePreparationManager(TWGameManager gameManager) {
             default:
                 break;
         }
+    }
+
+    /**
+     * Pauses the game before its first move when a client asked for it to start paused, see
+     * {@link Server#pauseAtStartIfAsked}. Units wait for orders once they are on the board and none deploys this round;
+     * a game without deployment starts that way in round 0, one with deployment in the round after it.
+     */
+    private void pauseAtStartIfAsked() {
+        Server server = Server.getServerInstance();
+        if (server == null) {
+            return;
+        }
+        int round = gameManager.getGame().getCurrentRound();
+        List<Entity> units = gameManager.getGame().getEntitiesVector();
+        boolean unitsWait = units.stream().anyMatch(Entity::isDeployed)
+              && units.stream().noneMatch(unit -> !unit.isDeployed() && unit.getDeployRound() == round);
+        server.pauseAtStartIfAsked(unitsWait, gameManager.getGame());
     }
 
     /**

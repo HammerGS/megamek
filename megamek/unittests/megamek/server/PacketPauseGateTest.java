@@ -48,7 +48,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Tests the server's pause gate: packets are held while paused, released in order on unpause, and thrown away when the
- * game returns to the lobby while paused.
+ * game returns to the lobby while paused; a start pause request is taken once.
  */
 class PacketPauseGateTest {
 
@@ -100,5 +100,32 @@ class PacketPauseGateTest {
         assertFalse(pauseGate.holdIfPaused(doneReceivedPacket()),
               "a Done press in the lobby should pass straight through");
         assertTrue(pauseGate.unpause().isEmpty(), "the old game's packets should not be released later");
+    }
+
+    @Test
+    @DisplayName("A start pause request is taken once, and forgotten when the game returns to the lobby")
+    void startPauseRequestIsTakenOnceAndForgottenInTheLobby() {
+        assertFalse(pauseGate.takeStartPause(), "nobody asked for a start pause");
+        pauseGate.requestStartPause();
+        assertTrue(pauseGate.takeStartPause(), "the request should be taken");
+        assertFalse(pauseGate.takeStartPause(), "the request should be taken only once");
+
+        pauseGate.requestStartPause();
+        pauseGate.endPauseForLobby();
+        assertFalse(pauseGate.takeStartPause(), "the lobby should forget a request the game did not take");
+    }
+
+    @Test
+    @DisplayName("While paused, bot commands and the bots' reports pass; their moves still wait")
+    void botCommandsPassWhilePaused() {
+        pauseGate.pause();
+
+        assertFalse(pauseGate.holdIfPaused(new ReceivedPacket(CONNECTION_ID,
+              new Packet(PacketCommand.BOT_ORDER, 2, "order"))), "a bot order should pass a pause");
+        assertFalse(pauseGate.holdIfPaused(new ReceivedPacket(CONNECTION_ID,
+              new Packet(PacketCommand.PRINCESS_STATUS, "status"))), "a bot's report should pass a pause");
+        assertTrue(pauseGate.holdIfPaused(new ReceivedPacket(CONNECTION_ID,
+              new Packet(PacketCommand.ENTITY_MOVE, 1))), "a bot's move should wait for the pause to end");
+        assertEquals(1, pauseGate.unpause().size(), "only the move should have been held");
     }
 }

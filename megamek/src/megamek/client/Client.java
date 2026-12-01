@@ -55,6 +55,7 @@ import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.BehaviorChange;
+import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BotOrder;
 import megamek.client.generator.skillGenerators.AbstractSkillGenerator;
 import megamek.client.generator.skillGenerators.ModifiedTotalWarfareSkillGenerator;
@@ -1243,6 +1244,22 @@ public class Client extends AbstractClient {
     protected void receiveBotOrder(BotOrder order) {
     }
 
+    /**
+     * Hook invoked when the server replaces this client's behavior settings, as a scripted event does. Only bots
+     * receive them, so this default implementation does nothing; Princess overrides it.
+     *
+     * @param settings the new settings
+     */
+    protected void receiveBehaviorSettings(BehaviorSettings settings) {
+    }
+
+    private void receiveBehaviorSettingsPacket(Packet packet) throws InvalidPacketDataException {
+        if (!(packet.getObject(0) instanceof BehaviorSettings settings)) {
+            throw new InvalidPacketDataException("BehaviorSettings", packet.getObject(0), 0);
+        }
+        receiveBehaviorSettings(settings);
+    }
+
     private void receiveBehaviorChangePacket(Packet packet) throws InvalidPacketDataException {
         if (!(packet.getObject(1) instanceof List<?> list)) {
             throw new InvalidPacketDataException("List<BehaviorChange>", packet.getObject(1), 1);
@@ -1302,6 +1319,9 @@ public class Client extends AbstractClient {
                     break;
                 case BOT_ORDER:
                     receiveBotOrderPacket(packet);
+                    break;
+                case CHANGE_PRINCESS_SETTINGS:
+                    receiveBehaviorSettingsPacket(packet);
                     break;
                 case PRINCESS_STATUS:
                     receivePrincessStatus(packet);

@@ -35,11 +35,10 @@
 package megamek.server.victory;
 
 import java.io.Serializable;
-import java.util.List;
 import java.util.Map;
 
 import megamek.common.game.Game;
-import megamek.common.Player;
+import megamek.common.game.VictoryRequest;
 
 /**
  * This class represents the player-agreed /victory through chat commands
@@ -48,32 +47,10 @@ public class PlayerAgreedVictory implements VictoryCondition, Serializable {
 
     @Override
     public VictoryResult checkVictory(Game game, Map<String, Object> ctx) {
-        if (!game.isForceVictory()) {
+        VictoryRequest request = VictoryRequest.of(game);
+        if (request == null || !request.holdouts().isEmpty()) {
             return VictoryResult.noResult();
         }
-        final int victoryPlayerId = game.getVictoryPlayerId();
-        final int victoryTeam = game.getVictoryTeam();
-        List<Player> activePlayers = game.getPlayersList();
-        activePlayers.removeIf(Player::isObserver);
-        boolean forceVictory = true;
-
-        // Individual victory
-        if (victoryPlayerId != Player.PLAYER_NONE) {
-            if (activePlayers.stream().filter(p -> p.getId() != victoryPlayerId).anyMatch(Player::doesNotAdmitDefeat)) {
-                forceVictory = false;
-            }
-        }
-        // Team victory
-        if (victoryTeam != Player.TEAM_NONE) {
-            if (activePlayers.stream().filter(p -> p.getTeam() != victoryTeam).anyMatch(Player::doesNotAdmitDefeat)) {
-                forceVictory = false;
-            }
-        }
-
-        if (forceVictory) {
-            return new VictoryResult(true, victoryPlayerId, victoryTeam);
-        } else {
-            return VictoryResult.noResult();
-        }
+        return new VictoryResult(true, request.playerId(), request.team());
     }
 }

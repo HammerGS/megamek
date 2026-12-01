@@ -25,7 +25,6 @@ import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.overlay.AbstractBoardViewOverlay;
 import megamek.client.ui.clientGUI.boardview.overlay.OffBoardTargetOverlay;
 import megamek.client.ui.clientGUI.boardview.overlay.PlanetaryConditionsOverlay;
-import megamek.client.ui.dialogs.BotCommands.BotCommandsPanel;
 import megamek.client.ui.panels.phaseDisplay.AbstractPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.ActionPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
@@ -311,24 +310,6 @@ final class GpuBoardActions {
                   Messages.getString("GameCommands.tooltip"), !children.isEmpty(), false, children, () -> { }));
         }
         return result;
-    }
-
-    /** EDT: the bot commands panel's Pause/Continue button as a plain command, or null without the panel. */
-    BoardScene.Command pauseCommand() {
-        BotCommandsPanel bots = botCommandsPanel();
-        if (bots == null) {
-            return null;
-        }
-        AbstractButton pause = bots.pauseCommand();
-        return describe("bot-pause", pause, false, List.of(), () -> {
-            if (pause.isEnabled()) {
-                pause.doClick(0);
-            }
-        });
-    }
-
-    private BotCommandsPanel botCommandsPanel() {
-        return view.getClientgui() == null ? null : view.getClientgui().getBotCommandsPanel();
     }
 
     /**

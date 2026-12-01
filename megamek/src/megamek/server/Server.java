@@ -63,6 +63,7 @@ import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.SuiteConstants;
 import megamek.Version;
+import megamek.client.GamePause;
 import megamek.client.ui.Messages;
 import megamek.client.ui.util.PlayerColour;
 import megamek.codeUtilities.StringUtility;
@@ -276,15 +277,18 @@ public class Server implements Runnable {
                     handle(rp.getConnectionId(), rp.getPacket());
                     break;
                 case PAUSE:
-                    if (pauseGate.pause()) {
-                        LOGGER.info("Pause packet received - pausing packet handling");
-                        sendServerChat("Game is paused.");
-                    }
+                    LOGGER.info("Pause packet received - pausing packet handling");
+                    pauseGame();
+                    break;
+                case PAUSE_AT_START:
+                    LOGGER.info("[BotOrders] a client asked to pause the game once its units are on the board");
+                    pauseGate.requestStartPause();
                     break;
                 case UNPAUSE:
                     if (pauseGate.isPaused()) {
                         LOGGER.info("Unpause packet received - resuming packet handling");
                         sendServerChat("Game is resumed.");
+                        send(new Packet(PacketCommand.UNPAUSE));
                     }
                     List<ReceivedPacket> releasedPackets = pauseGate.unpause();
                     synchronized (packetQueue) {
@@ -828,6 +832,9 @@ public class Server implements Runnable {
     public void sendCurrentInfo(int connId) {
         transmitPlayerConnect(getClient(connId));
         gameManager.sendCurrentInfo(connId);
+        if (pauseGate.isPaused()) {
+            send(connId, new Packet(PacketCommand.PAUSE));
+        }
     }
 
     /**
@@ -930,6 +937,35 @@ public class Server implements Runnable {
         gameManager.resetGame();
     }
 
+    /** Pauses packet handling and tells every client, unless the game is paused already. */
+    private void pauseGame() {
+        if (pauseGate.pause()) {
+            sendServerChat("Game is paused.");
+            send(new Packet(PacketCommand.PAUSE));
+        }
+    }
+
+    /**
+     * Pauses the game as it opens an initiative report with its units on the board, when a client asked for it to
+     * start paused ({@link PacketCommand#PAUSE_AT_START}). Pausing here, on the server, holds the bots' Done for the
+     * report, so no unit moves before Continue; a client pausing when it saw the report raced the bots' Done and lost.
+     *
+     * @param unitsWait {@code true} if the report opens with units on the board and none deploying this round
+     * @param game      the game, to refuse the pause while a human player owns units
+     */
+    public void pauseAtStartIfAsked(boolean unitsWait, IGame game) {
+        if (!unitsWait || !pauseGate.takeStartPause()) {
+            return;
+        }
+        if (!GamePause.isPausable(game)) {
+            LOGGER.info("[BotOrders] game starts unpaused: a human player has units in it");
+            return;
+        }
+        LOGGER.info("[BotOrders] game paused at its start, in round {}: only bots have units, so orders can be given "
+              + "first", game.getCurrentRound());
+        pauseGame();
+    }
+
     /**
      * Ends any pause as the game returns to the lobby. A pause holds every incoming packet except chat, and the reset
      * command is chat, so a game reset while paused used to reach the lobby still paused: Done presses, unit changes
@@ -937,14 +973,16 @@ public class Server implements Runnable {
      * thrown away.
      */
     public void endPauseForLobby() {
-        if (!pauseGate.isPaused()) {
+        boolean wasPaused = pauseGate.isPaused();
+        int discardedPackets = pauseGate.endPauseForLobby();
+        if (!wasPaused) {
             LOGGER.debug("[LobbyReset] entering the lobby: the game was not paused");
             return;
         }
-        int discardedPackets = pauseGate.endPauseForLobby();
         LOGGER.info("[LobbyReset] the game was paused when it returned to the lobby: resumed packet handling and "
               + "discarded {} packet(s) held from the old game", discardedPackets);
         sendServerChat(Messages.getString("Server.pauseEndedByLobby"));
+        send(new Packet(PacketCommand.UNPAUSE));
     }
 
     /**
