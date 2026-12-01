@@ -49,7 +49,11 @@ enum TerrainLod {
      * 4K is about 6 px a hex.
      */
     static final float FAR_PIXELS = 8;
-    static final Tuning DEFAULTS = new Tuning(64, 24);
+    /**
+     * MEDIUM down to 8 px a hex (24 px at Medium's detail scale of 3): COARSE draws banks, cliffs and rocks with fewer
+     * samples, a pop at play zooms where it took over at 24 (72 at Medium; the user, 2026-12-01). DISTANT as before.
+     */
+    static final Tuning DEFAULTS = new Tuning(64, 8, 6, FAR_PIXELS);
     /**
      * The height field's sizes in px a hex (TerrainField; the user's choice, the same at every preset; kept adjustable
      * here). A detail of threshold t shows its own shape from 1.6 t, or from where it is first drawn if that is lower,

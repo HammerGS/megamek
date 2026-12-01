@@ -209,7 +209,11 @@ class TerrainLodTest {
         try {
             assertEquals(TerrainLod.FULL, TerrainLod.select(200, null, 1));
             assertEquals(TerrainLod.MEDIUM, TerrainLod.select(40, null, 1));
-            assertEquals(TerrainLod.COARSE, TerrainLod.select(10, null, 1));
+            // MEDIUM down to 8 px a hex: at the scale of 1 the far level follows it; COARSE at Medium's scale of 3,
+            // from 18 to 24 px a hex.
+            assertEquals(TerrainLod.MEDIUM, TerrainLod.select(10, null, 1));
+            assertEquals(TerrainLod.MEDIUM, TerrainLod.select(30, null, 3));
+            assertEquals(TerrainLod.COARSE, TerrainLod.select(20, null, 3));
             // Below the far level's size on screen a hex is FAR (farLevelBySizeOnScreenAtEveryScale).
             assertEquals(TerrainLod.FAR, TerrainLod.select(3, null, 1));
             assertEquals(TerrainLod.FULL, TerrainLod.select(60, TerrainLod.FULL, 1));

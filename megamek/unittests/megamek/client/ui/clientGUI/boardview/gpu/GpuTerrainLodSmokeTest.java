@@ -28,6 +28,8 @@ import org.lwjgl.opengl.GL11;
 /** Real GL ownership across asynchronous detail changes, cache reuse, and an edit superseding an in-flight job. */
 @Tag("on-demand")
 class GpuTerrainLodSmokeTest {
+    /** The lifecycle test's tiers: today's 64/24/6 px a hex, without the far level. */
+    private static final TerrainLod.Tuning TIERS = new TerrainLod.Tuning(64, 24, 6f);
     @Test
     void repeatedPlantPlacementsKeepIndependentWorldBounds() {
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -126,6 +128,9 @@ class GpuTerrainLodSmokeTest {
                 var previousSettings = BoardGeometry.tuning();
                 try {
                     verifiesPreparedWaterTextureUpload();
+                    // The cache's lifecycle across tiers, at tiers of its own: DISTANT, MEDIUM, FULL and COARSE at the
+                    // zooms below, whatever the defaults choose there (no far level).
+                    TerrainLod.tune(TIERS);
                     BoardScene scene = GpuTerrainReliefSmokeTest.scene(BoardScene.Surface.SAND);
                     Coords at = new Coords(4, 4);
                     BoardCamera camera = new BoardCamera();
@@ -166,7 +171,7 @@ class GpuTerrainLodSmokeTest {
                     GpuReviewFrame.settle(terrain, tactical, scene, camera);
                     assertEquals(TerrainLod.FULL, firstLod(terrain, camera));
                     assertSame(close, terrain.tacticalSurface(at));
-                    TerrainLod.tune(TerrainLod.DEFAULTS);
+                    TerrainLod.tune(TIERS);
                     GpuReviewFrame.settle(terrain, tactical, scene, camera);
                     assertEquals(TerrainLod.MEDIUM, firstLod(terrain, camera));
                     assertSame(medium, terrain.tacticalSurface(at));
