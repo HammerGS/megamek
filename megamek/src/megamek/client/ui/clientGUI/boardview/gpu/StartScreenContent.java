@@ -19,7 +19,10 @@ import megamek.client.ui.Messages;
 public abstract class StartScreenContent {
     /** How the screen reveals the art, the grid it lays over it and what drifts across it, to suit the art. */
     public enum Ambience {
-        /** A battle: hexes pop open over a faint hex map and embers rise from the fighting. */
+        /**
+         * A battle: hexes pop open over a faint hex map and embers rise from the fighting; then the art's beams fire
+         * again now and then, its fires flicker and the air shimmers above them.
+         */
         BATTLE,
         /**
          * A command post: the art arrives as a departures board, its tiles flipping over in perspective, over a square
