@@ -58,7 +58,12 @@ class GpuEditorEraseSmokeTest {
                         // A ray from inside the building hits an actual interior floor, not its shell or roof.
                         var field = GpuBattleView.class.getDeclaredField("terrain"); field.setAccessible(true);
                         var terrain = (GpuTerrain) field.get(view);
-                        var ray = new Ray(BoardGeometry.center(BUILDING, GROUND + 2.5f), new Vector3(0, 0, -1));
+                        // A closed building's floors are built when a unit first enters its hex; they stay after.
+                        var occupant = GpuTestSupport.occupant(BUILDING);
+                        occupant.transform.translate(0, 0, GROUND * BoardGeometry.level());
+                        terrain.animate(0, List.of(occupant));
+                        occupant.model.dispose();
+                        var ray =new Ray(BoardGeometry.center(BUILDING, GROUND + 2.5f), new Vector3(0, 0, -1));
                         var floor = terrain.selectionHit(source.takeFrame().scene(), ray);
                         assertNotNull(floor);
                         assertEquals(BUILDING, floor.coords());

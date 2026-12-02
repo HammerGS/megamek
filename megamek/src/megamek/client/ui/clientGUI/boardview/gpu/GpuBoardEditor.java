@@ -2576,7 +2576,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             Consumer<String> choose = value -> chosen.accept(slotIndex, value.equalsIgnoreCase(slot.colour()) ? "" : value);
             Table swatches = new Table();
             swatches.left();
+            // As many swatches a row as the inspector's content holds, between its side pads of 12.
+            int perRow = (int) ((INSPECTOR_WIDTH - 24) / (SWATCH + 2 * SWATCH_PAD));
             for (var preset : slot.presets()) {
+                if (swatches.getCells().size % perRow == 0 && swatches.getCells().size > 0) { swatches.row(); }
                 Actor swatch = swatch(preset, preset.colour().equals(current), choose);
                 swatch.setName("editor-colour-" + index + "-" + swatches.getCells().size);
                 swatches.add(swatch).left();
@@ -2738,10 +2741,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         });
     }
 
+    /** A colour swatch's size and the frame around it, which shows mint on the chosen one. */
+    private static final int SWATCH = 16, SWATCH_PAD = 2;
+
     private Actor swatch(RigidGlb.ColourSlot.Preset preset, boolean chosen, Consumer<String> choose) {
         Table frame = new Table();
         frame.setBackground(ui.skin.newDrawable("white", chosen ? UiTheme.MINT : com.badlogic.gdx.graphics.Color.CLEAR));
-        frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour())))).size(16).pad(2);
+        frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour()))))
+              .size(SWATCH).pad(SWATCH_PAD);
         frame.setTouchable(Touchable.enabled);
         frame.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) { stage.setKeyboardFocus(null); choose.accept(preset.colour()); }

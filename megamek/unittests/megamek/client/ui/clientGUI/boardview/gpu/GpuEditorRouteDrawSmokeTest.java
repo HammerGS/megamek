@@ -190,7 +190,9 @@ class GpuEditorRouteDrawSmokeTest {
                 private void step(GpuEditorPreview.Data preview) throws Exception {
                     switch (stage) {
                         // A long rail with a sharp turn, mid-drag: the whole ghost, the turn red, nothing built.
-                        case 0 -> { look(sharp.get(4), .7f); next(); }
+                        // The side view starts open; collapsed, the drags below stay clear of the board area's edge,
+                        // where the view would scroll under the pointer.
+                        case 0 -> { GpuBoardTestUi.click("editor-side-view-toggle"); look(sharp.get(4), .7f); next(); }
                         case 1 -> { remember(); press(over(sharp.getFirst())); drag(sharp); next(); }
                         case 2 -> {
                             if (!built(preview, sharp.getLast()) || !preview.hexes().containsAll(sharp)) { return; }

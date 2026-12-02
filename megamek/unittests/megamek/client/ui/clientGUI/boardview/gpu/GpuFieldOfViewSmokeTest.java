@@ -75,7 +75,9 @@ class GpuFieldOfViewSmokeTest {
                                     field.setAccessible(true);
                                     renderedTerrain = (GpuTerrain) field.get(this);
                                 }
-                                if (!renderedTerrain.ready(fixture.source.takeFrame().scene())) {
+                                // The board shows once its warm-up behind the loading screen is done, after terrain.
+                                if (!renderedTerrain.ready(fixture.source.takeFrame().scene())
+                                      || GpuBoardTestUi.loading(this)) {
                                     assertTrue(System.nanoTime() < readyDeadline, "Wait for actual terrain before comparing FoV pixels");
                                     return;
                                 }
@@ -236,8 +238,11 @@ class GpuFieldOfViewSmokeTest {
         assertTrue(fog.blocked() < dimmed.blocked() * 0.8f, "Fog style must obscure blocked terrain more strongly");
     }
 
-    /** Height of the raised hex, in levels. */
-    private static final int LEVELS = 2;
+    /**
+     * Height of the raised hex, in levels: a concrete step of three levels or more is a wall on the hex edge; up to two
+     * it is the straight concrete slope, half in the lower hex (BoardRelief#room).
+     */
+    private static final int LEVELS = 3;
 
     @ParameterizedTest
     @EnumSource(value = GpuFieldOfView.Style.class, names = { "DIMMED", "GRAYSCALE" })

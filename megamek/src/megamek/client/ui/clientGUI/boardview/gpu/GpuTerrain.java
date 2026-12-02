@@ -1366,6 +1366,11 @@ final class GpuTerrain implements Disposable {
      */
     private final List<DetailJob> pending = new ArrayList<>();
     private DetailJob detailJob;
+    /**
+     * A detail level installed (replaceDetail) and the camera scan that starts the next one it wants (refineChunks) has
+     * not run since: the frame ends after an install, so until that scan the refinement may go on ({@link #busy}).
+     */
+    private boolean scanDue;
     private volatile long meshGeneration;
     private Request requested;
     private Rebuild rebuild;
@@ -3095,8 +3100,10 @@ final class GpuTerrain implements Disposable {
     /** Blocking convenience for offline fixtures; uses the same preparation and installation path as the view. */
     void update(BoardScene scene) {
         update(scene, null);
-        // Like the loading stage, wait for the load's family programs too: fixtures draw what a game shows.
-        while (busy() || familiesPending()) {
+        // Like the loading stage, wait for the load's family programs too: fixtures draw what a game shows. And for
+        // the material cache's head start: the refine that commits a load allocates the cache after its prewarm, and
+        // until the next refine prewarms it (at once without a camera) the terrain is not ready and picks nothing.
+        while (busy() || familiesPending() || materialsReady() && !materialCache.prewarmed()) {
             refine(null);
             if (busy() || familiesPending()) { java.util.concurrent.locks.LockSupport.parkNanos(1_000_000); }
         }
@@ -3311,7 +3318,7 @@ final class GpuTerrain implements Disposable {
     boolean editPending() { return requested != null || rebuild != null; }
 
     boolean busy() {
-        return requested != null || rebuild != null || detailJob != null || !pending.isEmpty()
+        return requested != null || rebuild != null || detailJob != null || !pending.isEmpty() || scanDue
               || coverScene != null && !materialsReady();
     }
 
@@ -3903,6 +3910,7 @@ final class GpuTerrain implements Disposable {
         drainRetired(deadline);
         // A settled board still needs the camera scan in advanceBuild to start a new detail job after zooming.
         if (camera == null && requested == null && rebuild == null && detailJob == null && pending.isEmpty()) {
+            scanDue = false;
             return false;
         }
         boolean installed = false;
@@ -4211,6 +4219,7 @@ final class GpuTerrain implements Disposable {
                 started.add(want.index());
             }
         }
+        scanDue = false;
         return false;
     }
 
@@ -4904,6 +4913,7 @@ final class GpuTerrain implements Disposable {
     }
 
     private void replaceDetail(int index, Chunk next) {
+        scanDue = true;
         scarSurfaceRevision++;
         flagScene++;
         Chunk old = chunks.set(index, next);
