@@ -291,6 +291,8 @@ final class GpuWaterWake implements Disposable {
         try {
             pixels.setColor(0, 0, 0, 0);
             pixels.fill();
+            // On unit 0, which ModelBatch's binder never assigns: #texture may first be asked mid-draw.
+            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
             return new Texture(pixels);
         } finally { pixels.dispose(); }
     }

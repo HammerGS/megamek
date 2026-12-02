@@ -490,7 +490,10 @@ final class GpuPlaybackReview {
             output.pixels().end();
         }
 
-        /** How many pixels of the frame last drawn show an effect's light: a PPC's blue, or a laser's red. */
+        /**
+         * How many pixels of the frame last drawn show an effect's light: a PPC's blue, or a medium laser's green
+         * (GpuAttackEffects#laserTint: a laser's colour follows its size and family).
+         */
         int effectPixels(boolean blue) {
             output.pixels().begin();
             var pixels = Pixmap.createFromFrameBuffer(0, 0, 640, 480);
@@ -501,7 +504,7 @@ final class GpuPlaybackReview {
                     int color = pixels.getPixel(x, y);
                     int red = color >>> 24, green = color >> 16 & 255, blueLevel = color >> 8 & 255;
                     if (blue ? blueLevel > 170 && blueLevel > red * 1.15f && green > red * 1.1f
-                          : red > 180 && red > green * 1.5f && red > blueLevel * 1.5f) { count++; }
+                          : green > 180 && green > red * 1.5f && green > blueLevel * 1.5f) { count++; }
                 }
             }
             pixels.dispose();

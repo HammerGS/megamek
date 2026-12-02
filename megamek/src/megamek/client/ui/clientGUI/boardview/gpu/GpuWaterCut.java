@@ -67,6 +67,9 @@ final class GpuWaterCut implements Disposable {
             try {
                 pixels.setColor(0, 0, 0, 0);
                 pixels.fill();
+                // Asked mid-draw: made on unit 0, which ModelBatch's binder never assigns, so the draw's bound
+                // samplers stay as they are (GpuLavaLighting#texture).
+                Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
                 empty = new Texture(pixels);
             } finally { pixels.dispose(); }
         }

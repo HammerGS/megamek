@@ -165,8 +165,8 @@ final class GpuDamageReview {
                 var models = salvageModels(terrain);
                 var props = limbInstances(terrain, models);
                 assertEquals(3, props.size());
-                assertEquals(2, props.stream().filter(prop -> prop.model == models.get(0)).count());
-                assertEquals(1, props.stream().filter(prop -> prop.model == models.get(1)).count());
+                assertEquals(2, props.stream().filter(prop -> models.get(0).contains(prop.model)).count());
+                assertEquals(1, props.stream().filter(prop -> models.get(1).contains(prop.model)).count());
                 for (var prop : props) {
                     // A limb rests just above the plateau's sculpted top, which undulates within its natural relief.
                     assertEquals(2 * BoardGeometry.LEVEL + .12f * BoardGeometry.HEX_SCALE,
@@ -209,7 +209,7 @@ final class GpuDamageReview {
                 });
                 renderReady(view);
                 assertTrue(limbInstances(terrain, models).isEmpty());
-                for (Model model : models) {
+                for (Model model : models.stream().flatMap(List::stream).toList()) {
                     assertTrue(parts(new ModelInstance(model).nodes).stream().allMatch(part -> part.enabled),
                           "Collecting salvage must not mutate its shared board model");
                 }
@@ -230,17 +230,18 @@ final class GpuDamageReview {
         return true;
     }
 
-    private static List<Model> salvageModels(GpuTerrain terrain) throws Exception {
+    /** The arm's and the leg's models, each every level: a limb draws the one its size on screen asks for. */
+    private static List<List<Model>> salvageModels(GpuTerrain terrain) throws Exception {
         var assets = (GpuAssets) field(terrain, "assets");
-        return List.of(assets.model("salvage/arm"), assets.model("salvage/leg"));
+        return List.of(assets.levels("salvage/arm"), assets.levels("salvage/leg"));
     }
 
-    private static List<ModelInstance> limbInstances(GpuTerrain terrain, List<Model> models) throws Exception {
+    private static List<ModelInstance> limbInstances(GpuTerrain terrain, List<List<Model>> models) throws Exception {
         var result = new ArrayList<ModelInstance>();
         for (Object chunk : (List<?>) field(terrain, "chunks")) {
             for (Object prop : (List<?>) field(chunk, "props")) {
                 var instance = (ModelInstance) field(prop, "instance");
-                if (models.contains(instance.model)) {
+                if (models.stream().anyMatch(levels -> levels.contains(instance.model))) {
                     result.add(instance);
                 }
             }

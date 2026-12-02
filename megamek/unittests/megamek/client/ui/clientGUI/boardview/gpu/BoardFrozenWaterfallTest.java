@@ -26,7 +26,7 @@ class BoardFrozenWaterfallTest {
     private static final Coords HIGH = new Coords(3, 3);
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR: ice fans, no curtain
     void frozenAndMixedFallsMeetTheirSlabAndReceivingSurface(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             for (boolean upperIce : new boolean[] { false, true }) {
@@ -235,7 +235,7 @@ class BoardFrozenWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR: ice fans, no curtain
     void frozenCurtainPickingUsesItsDrawnFacesWithOrWithoutFinishedGeometry(TerrainLod lod) {
         BoardScene scene = scene(3, 3, true, true);
         var upper = new BoardSurface(scene, scene.tile(HIGH), lod);
@@ -279,7 +279,7 @@ class BoardFrozenWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR: ice fans, no curtain
     void detailSamplesTheSameShapeAndKeepsAClosedBoundedMesh(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             BoardScene scene = scene(direction, 3, true, true);
@@ -339,7 +339,7 @@ class BoardFrozenWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR: ice fans, no curtain
     void frozenProwsAndValleysKeepSharedCornersAtEveryDetail(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             for (boolean valley : new boolean[] { false, true }) {
@@ -364,7 +364,7 @@ class BoardFrozenWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR: ice fans, no curtain
     void frozenMaterialChartsKeepScaleAndCoverTheClosedGeometry(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             BoardScene scene = scene(direction, 3, true, true);
@@ -412,7 +412,7 @@ class BoardFrozenWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR: ice fans, no curtain
     void frozenMaterialChartsMeetAtProwsAndValleys(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             for (boolean valley : new boolean[] { false, true }) {

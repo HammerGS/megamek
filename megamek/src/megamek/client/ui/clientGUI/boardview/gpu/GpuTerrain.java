@@ -3155,16 +3155,19 @@ final class GpuTerrain implements Disposable {
             boolean reuse = before != null && kept != null && scatterBoardId == scene.boardId()
                   && before.size() == source.size();
             List<BoardScene.Tile> cleared = new ArrayList<>(source.size());
+            boolean changed = false;
             for (int index = 0; index < source.size(); index++) {
                 BoardScene.Tile tile = source.get(index);
                 if (!groundDamage.scorched(scene, tile)) { cleared.add(tile); }
                 else if (reuse && before.get(index) == tile && kept.get(index) != tile) { cleared.add(kept.get(index)); }
                 else { cleared.add(tile.withoutGroundCover(GpuGroundDamage.authoredScorch(scene, tile))); }
+                changed |= cleared.getLast() != tile;
             }
             scatterSource = scene.tiles();
             scatterBoardId = scene.boardId();
             scatterScorchRevision = groundDamage.scorchRevision();
-            scatterTiles = List.copyOf(cleared);
+            // Nothing cleared keeps the source's own list: what compares tile lists by identity sees no change.
+            scatterTiles = changed ? List.copyOf(cleared) : source;
         }
         scene = scene.withTiles(scatterTiles);
         TerrainSettings settings = TerrainSettings.capture(switches);
@@ -3414,6 +3417,8 @@ final class GpuTerrain implements Disposable {
         planting = null;
         crystalTiles = null;
         crystals = false;
+        canopyTiles = null;
+        canopyPresent = false;
         lunarSource = null;
         lunarTiles = null;
         scatterSource = null;
@@ -7261,13 +7266,14 @@ final class GpuTerrain implements Disposable {
 
     /**
      * Whether this board's sculpted ground compiles the canopy's tint (GpuEnvironmentLighting.canopy): a hex has woods
-     * or jungle, or the editor may plant them. Asked every frame of a list that changes only with the scene.
+     * or jungle, or the editor may plant them. Asked every frame of a list that changes only with the scene. A board
+     * that had woods keeps it, as it keeps crystals (#boardChanged): a blast or fire that clears its last woods links
+     * nothing.
      */
     private boolean canopyStage(BoardScene scene) {
         if (editable) { return true; }
-        if (canopyTiles != scene.tiles()) {
+        if (!canopyPresent && canopyTiles != scene.tiles()) {
             canopyTiles = scene.tiles();
-            canopyPresent = false;
             for (BoardScene.Tile tile : canopyTiles) {
                 if (tile.cover() != null && tile.cover().woods() > 0) {
                     canopyPresent = true;

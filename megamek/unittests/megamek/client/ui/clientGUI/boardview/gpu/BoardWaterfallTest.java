@@ -70,7 +70,7 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void domeVentWaterfallWallsAreClosedForLavaAndWater(TerrainLod lod) {
         BoardScene lava = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         for (BoardScene scene : List.of(lava, withWater(lava))) {
@@ -124,7 +124,7 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void waterfallEndsShareTheAdjoiningCliffShapeAndShading(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             BoardScene scene = mesa(direction);
@@ -206,7 +206,7 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void waterfallRockAndWaterMeetTheReceivingBasin(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             for (int depth : new int[] { 1, 3 }) {

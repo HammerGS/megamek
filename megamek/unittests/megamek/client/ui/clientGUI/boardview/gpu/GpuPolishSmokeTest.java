@@ -259,8 +259,9 @@ class GpuPolishSmokeTest {
                             assertEquals(hits, attack.missileHits(unit.id(), mount.getEquipmentNum(), 20));
                         }
                         if ("ISMediumLaser".equals(weapon) && frame == 12) {
-                            int redPixels = renderer.effectPixels(false);
-                            assertTrue(redPixels > 100, "The beam must be visible for both hits and long off-board misses: " + redPixels);
+                            int beamPixels = renderer.effectPixels(false);
+                            assertTrue(beamPixels > 100,
+                                  "The beam must be visible for both hits and long off-board misses: " + beamPixels);
                         }
                         if (frame == 12 && hit) {
                             if ("Flamer".equals(weapon)) { normalFlame = effects.flameSize(); assertTrue(normalFlame > 0); }

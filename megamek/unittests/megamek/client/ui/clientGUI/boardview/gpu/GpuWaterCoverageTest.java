@@ -175,7 +175,7 @@ class GpuWaterCoverageTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void raisedPoolDoesNotTintItsExposedCliffs(TerrainLod lod) {
         var scene = raisedPool();
         var pool = new BoardSurface(scene, scene.tile(new Coords(4, 4)), lod);
