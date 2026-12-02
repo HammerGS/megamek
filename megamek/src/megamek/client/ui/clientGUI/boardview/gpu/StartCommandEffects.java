@@ -38,7 +38,7 @@ final class StartCommandEffects implements Disposable {
     private static final int MASK_DIVISOR = 4;
     private static final int RAY_SAMPLES = 48;
 
-    private static final String BATCH_VERTEX = """
+    static final String BATCH_VERTEX = """
           attribute vec4 a_position;
           attribute vec4 a_color;
           attribute vec2 a_texCoord0;
@@ -50,7 +50,7 @@ final class StartCommandEffects implements Disposable {
           }
           """;
 
-    private static final String NOISE = """
+    static final String NOISE = """
           float hash(vec2 p) {
               return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
           }
@@ -288,7 +288,7 @@ final class StartCommandEffects implements Disposable {
         stars = compile(STARS_VERTEX, STARS_FRAGMENT);
     }
 
-    private static ShaderProgram compile(String vertex, String fragment) {
+    static ShaderProgram compile(String vertex, String fragment) {
         ShaderProgram program = new ShaderProgram(vertex, fragment);
         if (!program.isCompiled()) {
             GpuStartScreen.LOGGER.warn("A start screen effect's shader did not compile: {}", program.getLog());
@@ -434,7 +434,7 @@ final class StartCommandEffects implements Disposable {
      * Marks {@code label} in {@code labels} on the pixels joined to {@code seed}, side by side, where {@code values}
      * reach {@code threshold}; {@code queue} is scratch as long as the image.
      */
-    private static void fill(float[] values, int width, int height, int seed, float threshold, int[] labels, int label,
+    static void fill(float[] values, int width, int height, int seed, float threshold, int[] labels, int label,
           int[] queue) {
         int head = 0;
         int tail = 0;
@@ -456,7 +456,7 @@ final class StartCommandEffects implements Disposable {
     }
 
     /** One pass of a box blur {@code radius} pixels each way, along rows or columns, clamped at the edges. */
-    private static float[] boxBlur(float[] in, int width, int height, int radius, boolean rows) {
+    static float[] boxBlur(float[] in, int width, int height, int radius, boolean rows) {
         float[] out = new float[in.length];
         int lines = rows ? height : width;
         int length = rows ? width : height;
@@ -888,16 +888,16 @@ final class StartCommandEffects implements Disposable {
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    private static float luminance(int rgb) {
+    static float luminance(int rgb) {
         return (0.3f * ((rgb >> 16) & 0xFF) + 0.59f * ((rgb >> 8) & 0xFF) + 0.11f * (rgb & 0xFF)) / 255f;
     }
 
-    private static float smoothstep(float from, float to, float x) {
+    static float smoothstep(float from, float to, float x) {
         float t = Math.max(0, Math.min(1, (x - from) / (to - from)));
         return t * t * (3 - 2 * t);
     }
 
-    private static int byteOf(float value) {
+    static int byteOf(float value) {
         return Math.round(Math.max(0, Math.min(1, value)) * 255);
     }
 
