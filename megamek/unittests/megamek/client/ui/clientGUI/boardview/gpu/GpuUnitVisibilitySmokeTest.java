@@ -207,7 +207,9 @@ class GpuUnitVisibilitySmokeTest {
                         BoardScene.FeatureKind.TREE)) : List.of(), List.of())).toList();
             BoardScene grove = new BoardScene(0, scene.width(), scene.height(), groveTiles,
                   List.of(), List.of(), -1, "", List.of());
-            terrain.boardChanged();
+            // Another board, as a view's source gives each board its own state (GpuMapSource#boardState): with the
+            // ridge's, the grove would be that game's ground lowered, whose original planting never had the tree.
+            terrain.setBoardState(new GpuBoardState());
             terrain.update(grove);
             // A tree of the unit's own hex rises above that hex's ground decoration, so it still counts as cover.
             ((Color) unit.userData).a = GpuUnitVisibility.ownHex(grove.tile(wooded));
@@ -229,7 +231,7 @@ class GpuUnitVisibilitySmokeTest {
                         Map.of(Terrains.BUILDING, GpuBuildingTest.ASSET)) : List.of(), List.of())).toList();
             BoardScene city = new BoardScene(0, scene.width(), scene.height(), buildingTiles,
                   List.of(), List.of(), -1, "", List.of());
-            terrain.boardChanged();
+            terrain.setBoardState(new GpuBoardState());
             terrain.update(city);
             ((Color) unit.userData).a = GpuUnitVisibility.ownHex(city.tile(indoors));
             for (boolean top : new boolean[] { false, true }) {
@@ -267,7 +269,7 @@ class GpuUnitVisibilitySmokeTest {
                   BoardLiquid.NONE, null)).toList();
             BoardScene meadow = new BoardScene(0, scene.width(), scene.height(), meadowTiles,
                   List.of(), List.of(), -1, "", List.of());
-            terrain.boardChanged();
+            terrain.setBoardState(new GpuBoardState());
             terrain.update(meadow);
             camera.setIsometric(true);
             camera.camera.zoom = .1f;
