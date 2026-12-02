@@ -131,6 +131,21 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
             Objects.requireNonNull(name);
             Objects.requireNonNull(ownerName);
         }
+
+        /** @return the name without the bracketed type the force generator appends, as {@link #shorten} cuts it */
+        public String shortName() {
+            return shorten(name);
+        }
+
+        /**
+         * Returns a formation name without the bracketed type the force generator appends: "A-1 Assault Lance (Heavy
+         * Mek Lance (Assault))" becomes "A-1 Assault Lance". A name that starts with a bracket, or has none, is kept
+         * whole. The Swing lobby's Formation column cuts names the same way.
+         */
+        public static String shorten(String name) {
+            int bracket = name.indexOf(" (");
+            return (bracket > 0) ? name.substring(0, bracket) : name;
+        }
     }
 
     /**
@@ -156,6 +171,20 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
     /** @return formation {@code id}, or null */
     public @Nullable Formation formation(int id) {
         return formations.stream().filter(formation -> formation.id() == id).findFirst().orElse(null);
+    }
+
+    /**
+     * @return formation {@code id} and the formations above it, the top-level one first and {@code id} last; empty for
+     *       {@link Force#NO_FORCE} or a formation the local player does not see
+     */
+    public List<Formation> chain(int id) {
+        List<Formation> chain = new ArrayList<>();
+        Formation formation = formation(id);
+        while (formation != null && chain.size() <= formations.size()) {
+            chain.addFirst(formation);
+            formation = (formation.parentId() == Force.NO_FORCE) ? null : formation(formation.parentId());
+        }
+        return chain;
     }
 
     /** @return whether any unit the local player sees has a C3 system */

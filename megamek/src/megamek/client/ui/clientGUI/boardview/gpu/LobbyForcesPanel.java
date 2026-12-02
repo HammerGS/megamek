@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
@@ -52,6 +53,7 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.common.force.Force;
 
 /**
  * The lobby's centre column at rest: the forces. Its header holds Random army, Add unit and a ⋮ menu of the force
@@ -436,12 +438,22 @@ final class LobbyForcesPanel {
 
     private void fillUnits() {
         boolean first = true;
+        boolean grouped = shown.grouping().on();
         for (Owner owner : shown.owners()) {
             list.add(ownerHeader(owner)).growX().padTop(first ? 0 : space("lg")).row();
             first = false;
+            boolean firstBand = true;
+            int previous = Integer.MIN_VALUE;
             for (int id : owner.unitIds()) {
                 LobbyUnit unit = shown.unit(id);
                 if (unit != null) {
+                    int formationId = (shown.formation(unit.forceId()) == null) ? Force.NO_FORCE : unit.forceId();
+                    if (grouped && formationId != previous) {
+                        list.add(formationBand(formationId)).growX().minWidth(0)
+                              .padTop(space(firstBand ? "sm" : "md")).row();
+                        firstBand = false;
+                        previous = formationId;
+                    }
                     Table card = card(unit, owner.self() ? "accent.primary" : owner.enemy() ? "status.danger"
                           : "border.control");
                     float indent = unit.depth() * space("lg");
@@ -449,6 +461,62 @@ final class LobbyForcesPanel {
                 }
             }
         }
+    }
+
+    /**
+     * The line over a block of one formation's units while they are kept together: the formation's name, then the
+     * formations above it, nearest first ("1st Company &lt; 2nd Battalion"), with the whole chain in its tooltip.
+     */
+    private Table formationBand(int formationId) {
+        Table band = new Table();
+        band.left();
+        band.setName(FORMATION_BAND + formationId);
+        band.setTouchable(Touchable.enabled);
+        List<Formation> chain = shown.chain(formationId);
+        if (chain.isEmpty()) {
+            band.add(kit.icon("layers", size("icon.sm"), UiTheme.tokenColor("text.muted"))).size(size("icon.sm"))
+                  .padRight(space("xs"));
+            band.add(kit.typeLabel(Messages.getString("Lobby.forces.noFormation"), "small", "text.muted")).minWidth(0)
+                  .growX();
+            return band;
+        }
+        Formation formation = chain.getLast();
+        band.add(kit.icon("layers", size("icon.sm"), UiTheme.tokenColor(formationSide(formation))))
+              .size(size("icon.sm")).padRight(space("xs"));
+        Label name = kit.typeLabel(formation.shortName(), "body.strong", "text.primary");
+        name.setEllipsis(true);
+        band.add(name).minWidth(0);
+        List<String> parents = new ArrayList<>();
+        for (int index = chain.size() - 2; index >= 0; index--) {
+            parents.add(chain.get(index).shortName());
+        }
+        Label above = kit.typeLabel(String.join(PARENT_SEPARATOR, parents), "small", "text.secondary");
+        above.setEllipsis(true);
+        band.add(above).minWidth(0).growX().padLeft(parents.isEmpty() ? 0 : space("sm"));
+        kit.tip(band, true).getActor().setText(chainText(chain));
+        return band;
+    }
+
+    /** The colour of a formation's side: an enemy's, one the local player may change, or another's. */
+    private static String formationSide(Formation formation) {
+        return formation.enemy() ? "status.danger" : formation.editable() ? "accent.primary" : "text.secondary";
+    }
+
+    /** A formation chain's full names, one to a line, the top-level formation first. */
+    private static String chainText(List<Formation> chain) {
+        return chain.stream().map(Formation::name).collect(Collectors.joining("\n"));
+    }
+
+    /**
+     * The formation a unit sits in, shown on its card while the Units view sorts every unit as one list; null when
+     * the units are kept together under their formation's band, in the Formations view, or for a unit outside any.
+     */
+    private @Nullable List<Formation> cardFormation(LobbyUnit unit) {
+        if (formationsView() || shown.grouping().on()) {
+            return null;
+        }
+        List<Formation> chain = shown.chain(unit.forceId());
+        return chain.isEmpty() ? null : chain;
     }
 
     private void fillFormations() {
@@ -525,7 +593,7 @@ final class LobbyForcesPanel {
             fill();
         });
         row.add(fold).size(size("control.sm")).padRight(space("xs"));
-        String side = formation.enemy() ? "status.danger" : formation.editable() ? "accent.primary" : "text.secondary";
+        String side = formationSide(formation);
         row.add(kit.icon("layers", size("icon.md"), UiTheme.tokenColor(side))).size(size("icon.md"))
               .padRight(space("sm"));
         Table text = new Table();
@@ -596,6 +664,10 @@ final class LobbyForcesPanel {
             }
             if (!unit.pilot().isEmpty() || !unit.skills().isEmpty()) {
                 lines.add(pilotRow(unit)).growX().minWidth(0).padTop(space("xxs")).row();
+            }
+            List<Formation> formation = cardFormation(unit);
+            if (formation != null) {
+                lines.add(formationLine(unit, formation)).growX().minWidth(0).padTop(space("xxs")).row();
             }
             LobbyUnit.Shown tags = unit.shown(LobbyUnit.MAX_TAGS);
             if (!tags.tags().isEmpty()) {
@@ -881,6 +953,21 @@ final class LobbyForcesPanel {
         return row;
     }
 
+    /** A wide card's formation: the formation's icon and short name, with the whole chain in its tooltip. */
+    private Table formationLine(LobbyUnit unit, List<Formation> chain) {
+        Table row = new Table();
+        row.left();
+        row.setName(CARD_FORMATION + unit.id());
+        row.setTouchable(Touchable.enabled);
+        row.add(kit.icon("layers", size("icon.sm"), UiTheme.tokenColor(formationSide(chain.getLast()))))
+              .size(size("icon.sm")).padRight(space("xs"));
+        Label name = kit.typeLabel(chain.getLast().shortName(), "small", "text.secondary");
+        name.setEllipsis(true);
+        row.add(name).minWidth(0);
+        kit.tip(row, true).getActor().setText(chainText(chain));
+        return row;
+    }
+
     /**
      * A compact row's name with as many of its facts as its width holds: the skills, then tonnage and weight class,
      * movement, the pilot and the most important tag. Each fact keeps one width on every row, so they line up down the
@@ -908,6 +995,17 @@ final class LobbyForcesPanel {
             for (Cell<Label> cell : List.of(skillsCell, weightCell, moveCell, pilotCell, tagCell)) {
                 facts.add(cell);
                 widths.add(cell.getPrefWidth());
+            }
+            // Only while the list sorts every unit as one list; a column the forces never fill would be empty
+            if (!formationsView() && !shown.grouping().on() && !shown.formations().isEmpty()) {
+                List<Formation> chain = cardFormation(unit);
+                Cell<Label> formationCell = fact((chain == null) ? "" : chain.getLast().shortName(), "text.secondary",
+                      size("dialog.sm") / 3);
+                if (chain != null) {
+                    kit.tip(formationCell.getActor(), true).getActor().setText(chainText(chain));
+                }
+                facts.add(formationCell);
+                widths.add(formationCell.getPrefWidth());
             }
             showFacts(0);
         }
@@ -957,6 +1055,11 @@ final class LobbyForcesPanel {
 
     /** The name of a compact row's fact labels, for tests. */
     static final String COMPACT_FACT = "lobby-compact-fact";
+    /** The name of the band over a formation's units, before the formation's id, for tests. */
+    static final String FORMATION_BAND = "lobby-formation-band-";
+    /** The name of a wide card's formation line, before the unit's id, for tests. */
+    static final String CARD_FORMATION = "lobby-unit-formation-";
+    private static final String PARENT_SEPARATOR = " < ";
 
     /** How many of a compact row's facts, {@code widths} wide in order, fit beside a name of {@code nameMin}. */
     static int compactFacts(float width, float nameMin, float gap, List<Float> widths) {
