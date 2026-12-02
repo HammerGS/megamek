@@ -113,7 +113,7 @@ class GpuAuthoredScorchSmokeTest {
                     GpuReviewFrame.settle(terrain, null, scene, camera);
                     assertEquals(samples, terrain.presentation(scene).tile(dirt).features(),
                           "Erasing authored scorch restores the existing decorative mesh before the nuclear hit");
-                    assertTrue(fieldFaces(terrain.presentation(scene), fieldSurfaces, true) > 0,
+                    assertTrue(fieldCover(terrain.presentation(scene), fieldSurfaces, true) > 0,
                           "Erasing authored scorch restores field shrubs through the existing surface cache");
                     terrain.scorch(scene, new GpuGroundDamage.Scorch(BoardGeometry.center(dirt, 0),
                           BoardGeometry.width() * board.getWidth() * 2, 0));
@@ -137,10 +137,10 @@ class GpuAuthoredScorchSmokeTest {
                 var surface = new BoardSurface(shown, shown.tile(dirt));
                 assertEquals(samples, scene.tile(dirt).features(), "Scorch must not mutate the source scene");
                 assertTrue(scene.tiles().stream().noneMatch(BoardScene.Tile::barren), "Source tiles retain their vegetation policy");
-                long fieldPlants = fieldFaces(shown, fieldSurfaces, true);
-                long fieldStones = fieldFaces(shown, fieldSurfaces, false);
+                long fieldPlants = fieldCover(shown, fieldSurfaces, true);
+                long fieldStones = fieldCover(shown, fieldSurfaces, false);
                 if (!burned) {
-                    assertTrue(fieldPlants > 0, "Empty-feature dirt tiles must exercise real PLANT/LEAF field faces");
+                    assertTrue(fieldPlants > 0, "Empty-feature dirt tiles must exercise real field shrubs");
                     assertTrue(fieldStones > 0, "The same field also contains independent stone faces");
                     cleanFieldStones = fieldStones;
                 } else {
@@ -157,15 +157,17 @@ class GpuAuthoredScorchSmokeTest {
                     var mesh = new MeshBuilder();
                     mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
                           | VertexAttributes.Usage.ColorPacked | VertexAttributes.Usage.TextureCoordinates, GL20.GL_TRIANGLES);
-                    if (shown.tile(dirt).features().contains(samples.get(i))) {
-                        GpuScatter.build(mesh, shown.tile(dirt), surface, samples.get(i));
-                    }
+                    boolean present = shown.tile(dirt).features().contains(samples.get(i));
+                    // A plant stands in the scatter stand as a bush (GpuTerrain#scatterPlant), not in the scatter mesh.
+                    boolean bush = samples.get(i).asset().equals("scatter-plant");
+                    if (present && !bush) { GpuScatter.build(mesh, shown.tile(dirt), surface, samples.get(i)); }
+                    int drawn = !bush ? mesh.getNumVertices()
+                          : present && GpuScatter.bush(shown.tile(dirt), surface, samples.get(i)) != null ? 1 : 0;
                     if (!burned) {
-                        cleanVertices[i] = mesh.getNumVertices();
+                        cleanVertices[i] = drawn;
                         assertTrue(cleanVertices[i] > 0, "The dirt fixture must draw " + samples.get(i).asset());
                     } else {
-                        assertEquals(0, mesh.getNumVertices(),
-                              phase + " removes every decorative scatter object, its stones too");
+                        assertEquals(0, drawn, phase + " removes every decorative scatter object, its stones too");
                     }
                 }
                 terrain.setGrass(true);
@@ -197,15 +199,15 @@ class GpuAuthoredScorchSmokeTest {
     }
 
     /** Inspect actual full-detail relief, including plants that were never captured as SCATTER features. */
-    private static long fieldFaces(BoardScene scene, BoardSurface.Cache surfaces, boolean plants) {
+    /** The field's shrubs (the scatter stand's plants, BoardRelief#shrubs) or its stones (ROCK faces). */
+    private static long fieldCover(BoardScene scene, BoardSurface.Cache surfaces, boolean plants) {
         return scene.tiles().stream().filter(tile -> tile.coords().getX() >= 6 && tile.coords().getY() >= 7)
               .mapToLong(tile -> {
                   var surface = surfaces.get(scene, tile);
+                  if (plants) { return surface.relief.shrubs().size(); }
                   return surface.faces.stream().filter(face -> {
                       var shade = surface.relief.shade(face.a());
-                      return shade != null && (plants
-                            ? shade.kind() == BoardRelief.Kind.PLANT || shade.kind() == BoardRelief.Kind.LEAF
-                            : shade.kind() == BoardRelief.Kind.ROCK);
+                      return shade != null && shade.kind() == BoardRelief.Kind.ROCK;
                   }).count();
               }).sum();
     }

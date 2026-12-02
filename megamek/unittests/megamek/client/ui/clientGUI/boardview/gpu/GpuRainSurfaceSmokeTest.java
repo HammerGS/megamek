@@ -281,12 +281,18 @@ class GpuRainSurfaceSmokeTest {
                 }
             }
             // The blue sky also illuminates dry pigment under PBR, so blue-minus-red cannot identify water.
-            // Change only the output expression: the actual wetness, footprint and material coverage stay live.
-            String ground = GpuShaderSource.readDisk("terrain-normal.frag");
-            String output = "fragColor = vec4(groundLighting(albedo, normal, geometric, wet, response, puddle, finish, occlusion), 1.0);";
-            assertTrue(ground.contains(output), "The coverage probe must read the production puddle value");
-            var changed = manager.apply(Map.of("terrain-normal.frag",
-                  ground.replace(output, "fragColor = vec4(vec3(step(.01, puddle)), 1.0);")));
+            // The board's ground draws with the sculpt program: output its rain pool, the production puddle value;
+            // the actual wetness, footprint and material coverage stay live.
+            String ground = GpuShaderSource.readDisk("terrain-sculpt.frag").replace("\r\n", "\n");
+            String film = "    float film = max(rainFilm * rainRetention, biomePool);\n";
+            String pool = "* smoothstep(.97, .999, face.z) * u_rainDetail;\n";
+            String probe = GpuShaderSource.replaceOnce(ground, film, film + "    float probePuddle = 0.0;\n",
+                  "rain puddle probe");
+            probe = GpuShaderSource.replaceOnce(probe, pool, pool + "        probePuddle = rainPool;\n",
+                  "rain puddle value");
+            probe = GpuShaderSource.replaceOnce(probe, "fragColor = vec4(result, 1.0);",
+                  "fragColor = vec4(vec3(step(.01, probePuddle)), 1.0);", "rain puddle output");
+            var changed = manager.apply(Map.of("terrain-sculpt.frag", probe));
             assertTrue(changed.success() && changed.updated() > 0, changed.message());
             for (boolean isometric : new boolean[] { false, true }) {
                 camera.setIsometric(isometric);
@@ -341,6 +347,9 @@ class GpuRainSurfaceSmokeTest {
                     camera.fit(scene);
                     terrain.update(scene, camera.camera);
                     GpuReviewFrame.settle(terrain, null, scene, camera);
+                    // No loading warm-up here: the first draw links the board's last program, a frame late. Measure
+                    // settled frames.
+                    output.draw(terrain, camera.camera, false);
                     float[][] frames = new float[3][];
                     for (int step = 0; step < frames.length; step++) {
                         terrain.setWetness(step * .5f);

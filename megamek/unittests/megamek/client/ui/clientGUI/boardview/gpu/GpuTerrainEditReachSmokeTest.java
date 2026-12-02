@@ -189,6 +189,7 @@ class GpuTerrainEditReachSmokeTest {
             for (Edit edit : edits) {
                 BoardScene after = capture(copy(board, edit));
                 Plan plan = updateIncrementally(incremental, after);
+                plan.tiles().addAll(movedSlots(before, after, plan.sections()));
                 Map<Coords, Signature> updated = signatures(incremental);
                 Map<Coords, Signature> rebuilt;
                 GpuTerrain full = editor();
@@ -350,6 +351,25 @@ class GpuTerrainEditReachSmokeTest {
             }
         }
         return edits;
+    }
+
+    /**
+     * The hexes of the rebuilt sections whose wall slots moved (GpuMaterialCache.Charts#sameLayout): the chunk job
+     * rebuilds them as well, since their built walls would read another hex's slot.
+     */
+    private static Set<Coords> movedSlots(BoardScene before, BoardScene after, Set<Coords> sections) {
+        Set<Coords> result = new HashSet<>();
+        for (Coords section : sections) {
+            int x = section.getX() * GpuTerrain.CHUNK_SIZE, y = section.getY() * GpuTerrain.CHUNK_SIZE;
+            var was = new GpuMaterialCache.Charts(before, x, y, BoardGeometry.floor(before));
+            var is = new GpuMaterialCache.Charts(after, x, y, BoardGeometry.floor(after));
+            for (int hx = x; hx < Math.min(after.width(), x + GpuTerrain.CHUNK_SIZE); hx++) {
+                for (int hy = y; hy < Math.min(after.height(), y + GpuTerrain.CHUNK_SIZE); hy++) {
+                    if (!is.sameLayout(was, new Coords(hx, hy))) { result.add(new Coords(hx, hy)); }
+                }
+            }
+        }
+        return result;
     }
 
     /** The editor's own path: the update plan's changed hexes and their sections, plus moved atlas slots. */

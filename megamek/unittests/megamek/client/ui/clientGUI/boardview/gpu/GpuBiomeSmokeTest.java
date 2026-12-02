@@ -216,7 +216,10 @@ class GpuBiomeSmokeTest {
                                 camera.center(BoardGeometry.center(new Coords(4, 4), 0));
                                 settle(terrain, plants, frame, camera, slope);
                                 GpuReviewFrame.save(new File(output, kind + "-slope-" + (upper ? "upper-" : "lower-") + lod + ".png"));
-                                if (lod == TerrainLod.FULL && !upper) { slopeMaterialResponds(terrain, mask, frame, camera, slope); }
+                                // Marsh soil climbs its bank; crops stop where the ground steepens (biomeCover).
+                                if (lod == TerrainLod.FULL && !upper && kind == BoardScene.Biome.MARSH) {
+                                    slopeMaterialResponds(terrain, mask, frame, camera, slope);
+                                }
                             }
                         }
                     }
