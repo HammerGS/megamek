@@ -630,6 +630,8 @@ class GpuFamilyProgramsSmokeTest {
                 int failures = GpuFamilyPrograms.failures();
                 try {
                     PIXEL_FAILURES.clear();
+                    // On by default on integrated GPUs only (GpuGlsl#integrated): every body builds them on any card.
+                    System.setProperty(GpuFamilyPrograms.PROPERTY, "true");
                     body.run();
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                     // A family program that fails to build falls back to the generic one, so its frame is still right.

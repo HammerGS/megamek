@@ -33,6 +33,8 @@ class GpuTerrainBlendSmokeTest {
             @Override
             public void create() {
                 GpuTerrain terrain = new GpuTerrain();
+                // Successive boards on one renderer are edits: the editor's, which keeps no game's planting.
+                terrain.setEditable(true);
                 GpuReviewFrame frame = new GpuReviewFrame(new BoardAtmosphere.Settings(13, 0, 0,
                       BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0));
                 try {
@@ -122,6 +124,7 @@ class GpuTerrainBlendSmokeTest {
                 byte[] edited = screen();
                 GpuReviewFrame.save(new File(output, "island-sand-edited.png"));
                 var fresh = new GpuTerrain();
+                fresh.setEditable(true);
                 try {
                     fresh.update(scene);
                     var clock = GpuTerrain.class.getDeclaredField("clock");
