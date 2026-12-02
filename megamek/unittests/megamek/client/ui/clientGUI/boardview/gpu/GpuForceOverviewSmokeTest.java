@@ -385,17 +385,23 @@ class GpuForceOverviewSmokeTest {
                 assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Input.Keys.U));
                 show(hud, frame, overview);
                 assertTrue(shown(overview), "the overview's key opens it");
-                assertEquals(new Rectangle(GpuBoardHud.GAP, 70, 1920 - 2 * GpuBoardHud.GAP, 920),
-                      GpuHudTestStage.bounds(overview),
-                      "left and right gap, top 90, bottom 70");
+                // Left and right gap, top 90, the bottom 12 above the dock and at least 70.
+                Rectangle area = GpuHudTestStage.bounds(overview);
+                Rectangle docked = GpuHudTestStage.bounds(root.findActor("command-dock"));
+                assertEquals(GpuBoardHud.GAP, area.x, .5f);
+                assertEquals(1920 - 2 * GpuBoardHud.GAP, area.width, .5f);
+                assertEquals(1080 - 90, area.y + area.height, .5f, "top 90");
+                assertEquals(Math.max(70, docked.y + docked.height + 12), area.y, .5f, "bottom above the dock");
                 // What it covers is hidden (the prototype blurs it, shot 12).
                 for (String covered : List.of("unit-card", "hint-line", "forces-panel", "minimap", "contacts-panel")) {
                     assertFalse(shown(root.findActor(covered)), covered + " is hidden while it is open");
                 }
-                // The dock stays below it as the chat footer, in its chat form: no header and no unit commands.
+                // The dock stays below it in its status form: no unit commands, and its box says why.
                 Actor dock = root.findActor("command-dock");
-                assertTrue(shown(dock), "The dock stays as the chat footer");
-                assertNull(root.findActor("dock-title"), "in its chat form, without its header");
+                assertTrue(shown(dock), "The dock stays below it");
+                assertNull(root.findActor("dock-main"), "in its status form, without unit commands");
+                assertEquals(List.of(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.closeOverview"))),
+                      GpuBoardTestUi.texts(root.findActor("dock-waiting")), "its box says why");
                 Rectangle dockBounds = GpuHudTestStage.bounds(dock);
                 assertTrue(dockBounds.y + dockBounds.height <= GpuHudTestStage.bounds(overview).y,
                       () -> "below the overview: " + dockBounds);

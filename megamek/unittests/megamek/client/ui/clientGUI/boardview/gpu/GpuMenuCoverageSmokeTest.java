@@ -153,7 +153,9 @@ class GpuMenuCoverageSmokeTest {
                 ((DeploymentDisplay) deployment.display).selectEntity(deployment.board.entity.getId());
                 return null;
             });
-            assertReachable("deployment", deployment.board.source, Map.of("clear", CANCEL_KEY));
+            // More's Turn left stands for MegaMek's click-to-face Turn, the dock's secondary button for its Clear.
+            assertReachable("deployment", deployment.board.source, Map.of("clear", CANCEL_KEY,
+                  "deployTurn", "dock.turnLeft", "deployClear", "dock-secondary"));
         }
         // A report phase's only command besides Done is Clear, which Esc stands for.
         Map<String, String> reports = Map.of("clear", CANCEL_KEY);
@@ -178,8 +180,9 @@ class GpuMenuCoverageSmokeTest {
 
     /**
      * Shows the source's settled frame in a real HUD and checks each of the phase display's commands: the control
-     * {@code standIns} names for it (by its actor's name), which must show; else the phase display's Done and Skip
-     * are the dock's main and second buttons, any other command a button of the dock's row or an entry of its More.
+     * {@code standIns} names for it (by its actor's name, or the id of an entry of the dock's More), which must show;
+     * else the phase display's Done and Skip are the dock's main and second buttons, any other command a button of
+     * the dock's row or an entry of its More.
      */
     private static void assertReachable(String phase, GpuBoardSource source, Map<String, String> standIns)
           throws Exception {
@@ -207,13 +210,11 @@ class GpuMenuCoverageSmokeTest {
                     String id = command.id();
                     String standIn = standIns.get(id);
                     boolean reachable = standIn != null ? CANCEL_KEY.equals(standIn) || WITH_A_CLUB.equals(standIn)
-                          || shown(hud, standIn)
+                          || shown(hud, standIn) || inMore.contains(standIn)
                           : id.equals(info.doneId()) ? shown(hud, "dock-main")
                           : id.equals(info.skipId()) ? shown(hud, "dock-secondary") || shown(hud, "dock-main")
                           : shown(hud, "dock-command-" + id) || shown(hud, "dock-option-" + id)
-                                || inMore.contains(id) || inMore.contains("dock.option." + id)
-                                || CANCEL_KEY.equals(standIn) || WITH_A_CLUB.equals(standIn)
-                                || standIn != null && (shown(hud, standIn) || inMore.contains(standIn));
+                                || inMore.contains(id) || inMore.contains("dock.option." + id);
                     if (!reachable) {
                         missing.add(id + (standIn == null ? "" : " (" + standIn + ")"));
                     }

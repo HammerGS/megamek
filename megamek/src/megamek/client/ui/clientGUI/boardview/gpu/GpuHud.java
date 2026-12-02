@@ -1718,8 +1718,10 @@ final class GpuHud implements GpuBoardHud {
                   List.of(phaseSlot, conditionsSlot, chipSlot));
         }
 
-        // Overlays: forces overview, centred dialogs and toasts.
-        place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - RIGHT_BOTTOM);
+        // Overlays: forces overview, centred dialogs and toasts. The overview ends above the dock, whose status says
+        // why the unit commands wait while it is open.
+        float overviewBottom = Math.max(RIGHT_BOTTOM, gap + dockHeight + STACK);
+        place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - overviewBottom);
         float dialogWidth = Math.min(UiKit.DIALOG_WIDTH, width - 2 * gap);
         // The game menu is the lobby's, a column of buttons as wide as its dialog there
         float menuWidth = Math.min(DesignTokens.shipped().size().get("dialog.sm"), width - 2 * gap);

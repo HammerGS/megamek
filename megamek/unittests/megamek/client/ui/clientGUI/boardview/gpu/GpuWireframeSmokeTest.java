@@ -298,9 +298,15 @@ class GpuWireframeSmokeTest {
         return scatter;
     }
 
-    /** Click a HUD utility: the wireframe view's or the Tactical View's switch. */
+    /**
+     * Click a HUD utility: the wireframe view's or the Tactical View's switch, both in the View popover, which stays
+     * open to show the switch (GpuUtilityBar). View then closes it, so the frames show the board without it.
+     */
     private static void toggle(String utility) {
         GpuBoardTestUi.click(utility);
+        if (GpuBoardTestUi.stage().getRoot().findActor("utility-view-menu").isVisible()) {
+            GpuBoardTestUi.click("utility-view");
+        }
     }
 
     private record Mix(double line, double dark, double other) { }

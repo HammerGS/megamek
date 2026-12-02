@@ -3997,7 +3997,7 @@ class GpuBattleView extends ApplicationAdapter {
             placingAim = null;
             waypointGrab = null;
             waypointTo = null;
-            markers.drop();
+            if (markers != null) { markers.drop(); }
             marquee = false;
             editorGrab = null; editorHexGrab = null; rotationGrab = null;
             clearElevationScroll();

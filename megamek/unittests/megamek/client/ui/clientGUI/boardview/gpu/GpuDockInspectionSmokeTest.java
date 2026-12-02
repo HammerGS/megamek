@@ -21,7 +21,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.UiButton;
@@ -31,7 +30,7 @@ import megamek.common.units.Entity;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Real Scene2D layout and pointer checks for the shared chat footer and both inspectors. */
+/** Real Scene2D layout and pointer checks for the chat under the utility bar and both inspectors. */
 @Tag("on-demand")
 class GpuDockInspectionSmokeTest {
     @Test
@@ -102,16 +101,19 @@ class GpuDockInspectionSmokeTest {
                             assertEquals(ATLAS, hud.state.ownCardUnit());
                             assertEquals(TANK, hud.state.otherCardUnit());
                             UiButton chat = (UiButton) find(hud, "chat-button");
+                            Actor utilities = find(hud, "utility-bar");
                             assertTrue(chat.getText().isEmpty());
-                            assertTrue(chat.isDescendantOf(dock));
-                            assertTrue(bounds(dock).contains(bounds(chat)));
-                            Group footer = chat.getParent();
-                            assertEquals(chat, footer.getChildren().peek(), "chat is always the last footer control");
+                            assertTrue(chat.isDescendantOf(utilities));
+                            assertTrue(bounds(utilities).contains(bounds(chat)));
+                            assertEquals("utility-plate", chat.getParent().getName(),
+                                  "chat is a button of the utility bar's plate");
+                            boolean hintShown = find(hud, "hint-line").getParent().isVisible();
                             click(hud, chat);
                             show(hud, frame);
                             Actor panel = find(hud, "chat-panel");
-                            assertDocked(dock, panel);
-                            assertFalse(find(hud, "hint-line").getParent().isVisible());
+                            assertUnderUtilities(utilities, panel);
+                            assertEquals(hintShown, find(hud, "hint-line").getParent().isVisible(),
+                                  "the chat in the right column leaves the hint line above the dock");
                             TextField field = (TextField) find(hud, "chat-input");
                             field.setText("Draft survives resizing");
                             Actor grip = find(hud, "chat-resize");
@@ -119,12 +121,13 @@ class GpuDockInspectionSmokeTest {
                                   grip.localToStageCoordinates(new Vector2(grip.getWidth() / 2, grip.getHeight() / 2)));
                             float before = panel.getHeight();
                             assertTrue(hud.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT));
-                            hud.stage.touchDragged(Math.round(start.x), Math.round(start.y + 50 / density), 0);
-                            hud.stage.touchUp(Math.round(start.x), Math.round(start.y + 50 / density), 0, Input.Buttons.LEFT);
+                            hud.stage.touchDragged(Math.round(start.x), Math.round(start.y - 50 / density), 0);
+                            hud.stage.touchUp(Math.round(start.x), Math.round(start.y - 50 / density), 0,
+                                  Input.Buttons.LEFT);
                             show(hud, frame);
                             assertEquals(Math.max(144, before - 50), panel.getHeight(), 1,
-                                  "dragging the top edge resizes chat down to its minimum height");
-                            assertDocked(dock, panel);
+                                  "dragging the bottom edge up resizes chat down to its minimum height");
+                            assertUnderUtilities(utilities, panel);
                             assertEquals("Draft survives resizing", field.getText());
                             harness.assertLayout(panel, bounds(primary), bounds(secondary), bounds(dock));
                             harness.capture("hud-dock-inspection-" + phase + "-" + size[0]).dispose();
@@ -136,7 +139,7 @@ class GpuDockInspectionSmokeTest {
                             assertTrue(bounds(column).height > 0);
                             hud.state.overview = true;
                             show(hud, frame);
-                            assertTrue(bounds(dock).contains(bounds(chat)));
+                            assertTrue(bounds(utilities).contains(bounds(chat)));
                             Vector2 fieldPoint = field.localToStageCoordinates(new Vector2(10, 10));
                             assertTrue(hud.stage.hit(fieldPoint.x, fieldPoint.y, true).isDescendantOf(panel),
                                   "chat remains usable over the forces overview");
@@ -183,11 +186,11 @@ class GpuDockInspectionSmokeTest {
         return GpuHudTestStage.bounds(actor);
     }
 
-    private static void assertDocked(Actor dock, Actor chat) {
-        Rectangle d = bounds(dock), c = bounds(chat);
-        assertEquals(d.x, c.x, .5f);
-        assertEquals(d.width, c.width, .5f);
-        assertEquals(d.y + d.height + 12, c.y, .5f, "the standard gap separates chat from the dock");
+    /** The chat hangs under the utility bar at the window's right edge, the standard gap below it. */
+    private static void assertUnderUtilities(Actor utilities, Actor chat) {
+        Rectangle u = bounds(utilities), c = bounds(chat);
+        assertEquals(u.x + u.width, c.x + c.width, .5f, "the chat's right edge is the utility bar's");
+        assertEquals(u.y - GpuBoardHud.GAP, c.y + c.height, .5f, "the standard gap under the utility bar");
     }
 
     private static void click(GpuHud hud, Actor actor) {

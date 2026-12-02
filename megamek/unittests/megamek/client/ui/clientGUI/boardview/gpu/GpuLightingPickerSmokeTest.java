@@ -7,19 +7,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
-import java.awt.AWTEvent;
-import java.awt.Toolkit;
-import java.awt.event.AWTEventListener;
-import java.awt.event.WindowEvent;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import javax.swing.JDialog;
-import javax.swing.JFileChooser;
-import javax.swing.SwingUtilities;
+import java.util.prefs.Preferences;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
@@ -31,9 +31,12 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.gdx.UiFileDialog;
+import megamek.client.ui.gdx.UiModal;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,36 +45,21 @@ import org.junit.jupiter.api.io.TempDir;
 class GpuLightingPickerSmokeTest {
     @TempDir Path directory;
 
-    @Test void panelOpensSwingPickerAboveNativeWindowAndSelectionSurvivesCancellation() throws Exception {
-        Path file = GpuLightingControlsTest.constantPng(directory.resolve("lighting.png"), 0x804020);
+    @Test void panelOpensThePickerAboveItAndSelectionSurvivesCancellation() throws Exception {
+        GpuLightingControlsTest.constantPng(directory.resolve("lighting.png"), 0x804020);
         var failure = new AtomicReference<Throwable>();
-        var openDialog = new AtomicReference<JDialog>();
         var opened = new AtomicInteger();
-        AWTEventListener answer = event -> {
-            if (!(event instanceof WindowEvent window) || event.getID() != WindowEvent.WINDOW_OPENED
-                  || !(window.getWindow() instanceof JDialog dialog)
-                  || !dialog.getTitle().startsWith("Lighting environment")) { return; }
-            openDialog.set(dialog);
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    assertTrue(dialog.isShowing(), "the panel opens a real Swing dialog");
-                    assertTrue(dialog.isAlwaysOnTop(), "the ownerless picker must appear above the native board");
-                    JFileChooser chooser = List.of(dialog.getContentPane().getComponents()).stream()
-                          .filter(JFileChooser.class::isInstance).map(JFileChooser.class::cast).findFirst().orElseThrow();
-                    if (opened.incrementAndGet() == 2) {
-                        chooser.setSelectedFile(file.toFile());
-                        chooser.approveSelection();
-                    } else {
-                        chooser.cancelSelection();
-                    }
-                } catch (Throwable error) {
-                    failure.compareAndSet(null, error);
-                    dialog.dispose();
-                }
-            });
-        };
-        Toolkit.getDefaultToolkit().addAWTEventListener(answer, AWTEvent.WINDOW_EVENT_MASK);
-        try {
+        // The real in-scene picker, starting in this folder, without changing the player's remembered folders.
+        var folders = new ConcurrentHashMap<String, String>();
+        folders.put("lighting-environments", directory.toString());
+        Preferences remembered = mock(Preferences.class);
+        when(remembered.get(anyString(), anyString())).thenAnswer(call ->
+              folders.getOrDefault(call.getArgument(0), call.getArgument(1)));
+        doAnswer(call -> { folders.put(call.getArgument(0), call.getArgument(1)); return null; })
+              .when(remembered).put(anyString(), anyString());
+        var configuration = GpuBoardWindow.configuration(false);
+        try (var preferences = mockStatic(Preferences.class)) {
+            preferences.when(() -> Preferences.userNodeForPackage(UiFileDialog.class)).thenReturn(remembered);
             new Lwjgl3Application(new ApplicationAdapter() {
                 GpuBoardSkin skin;
                 GpuHudKit kit;
@@ -110,26 +98,46 @@ class GpuLightingPickerSmokeTest {
                         ScreenUtils.clear(.1f, .1f, .1f, 1);
                         stage.draw();
                         TextButton model = tuning.atmosphereRows().findActor("tuning-environment-image");
+                        // The open picker has listed its folder: its accept button waits for that.
+                        boolean listed = stage.getRoot().findActor("file-accept") instanceof TextButton accept
+                              && !accept.isDisabled();
                         if (step == 0) {
                             click(stage, "tuning-atmosphere-tab");
                             step++;
                         } else if (step == 1) {
                             click(stage, "tuning-environment-image");
-                            assertTrue(model.isDisabled());
                             step++;
-                        } else if (step == 2 && opened.get() == 1 && !model.isDisabled()) {
-                            assertNull(tuning.atmosphereOptions().environmentImage(), "initial Cancel keeps generated lighting");
+                        } else if (step == 2 && listed) {
+                            opened.incrementAndGet();
+                            assertSame(UiModal.active(stage), stage.getActors().peek(),
+                                  "the picker opens above the panel");
+                            click(stage, "file-cancel");
+                            assertNull(UiModal.active(stage), "Cancel closes the picker");
+                            assertNull(tuning.atmosphereOptions().environmentImage(),
+                                  "initial Cancel keeps generated lighting");
                             click(stage, "tuning-environment-image");
                             step++;
-                        } else if (step == 3 && !model.isDisabled() && opened.get() == 2) {
+                        } else if (step == 3 && listed) {
+                            opened.incrementAndGet();
+                            ((TextField) stage.getRoot().findActor("file-name")).setText("lighting.png");
+                            click(stage, "file-accept");
+                            step++;
+                        } else if (step == 4 && stage.getRoot().findActor("file-dialog") == null) {
+                            // Closed in this frame's act; the load's result reaches the render thread in a later frame.
+                            assertTrue(model.isDisabled(), "the button waits for the chosen image to load");
+                            step++;
+                        } else if (step == 5 && !model.isDisabled()) {
                             selected = tuning.atmosphereOptions().environmentImage();
                             assertNotNull(selected, "approved image is loaded back on the render thread");
                             assertEquals("lighting.png", selected.name);
                             assertEquals(GpuColor.linear(128 / 255f), selected.upwardIrradiance().r, .00001);
                             click(stage, "tuning-environment-image");
                             step++;
-                        } else if (step == 4 && opened.get() == 3 && !model.isDisabled()) {
-                            assertSame(selected, tuning.atmosphereOptions().environmentImage(), "Cancel keeps selected lighting");
+                        } else if (step == 6 && listed) {
+                            opened.incrementAndGet();
+                            click(stage, "file-cancel");
+                            assertSame(selected, tuning.atmosphereOptions().environmentImage(),
+                                  "Cancel keeps selected lighting");
                             UiButton shown = stage.getRoot().findActor("tuning-environment-image");
                             assertFalse(shown.isDisabled(), "the picker can be opened again");
                             click(stage, "tuning-environment-clear");
@@ -142,14 +150,12 @@ class GpuLightingPickerSmokeTest {
                 private void fail(Throwable error) { failure.compareAndSet(null, error); Gdx.app.exit(); }
 
                 @Override public void dispose() {
+                    if (panel != null) { panel.dispose(); }
                     if (stage != null) { stage.dispose(); }
                     if (kit != null) { kit.dispose(); }
                     if (skin != null) { skin.dispose(); }
                 }
-            }, GpuBoardWindow.configuration(false));
-        } finally {
-            Toolkit.getDefaultToolkit().removeAWTEventListener(answer);
-            SwingUtilities.invokeAndWait(() -> { if (openDialog.get() != null) { openDialog.get().dispose(); } });
+            }, configuration);
         }
         if (failure.get() != null) { throw new AssertionError(failure.get()); }
         assertEquals(3, opened.get());

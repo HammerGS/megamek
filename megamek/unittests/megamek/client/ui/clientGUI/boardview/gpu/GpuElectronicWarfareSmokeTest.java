@@ -191,12 +191,15 @@ class GpuElectronicWarfareSmokeTest {
         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
     }
 
-    /** Presses a row of the Tactical View's Overlays panel, which shows only there. */
+    /** Presses a row of the Overlays popover, which the utility bar's Overlays button opens and closes again. */
     private static void pressOverlay(GpuBattleView view, String name) {
         GpuBoardTestUi.stage().getRoot().setVisible(true);
         render(view, 2);
+        GpuBoardTestUi.click("utility-overlays");
+        render(view, 2);
         assertTrue(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor(name)), name + " is shown");
         GpuBoardTestUi.click(name);
+        GpuBoardTestUi.click("utility-overlays");
         GpuBoardTestUi.stage().getRoot().setVisible(false);
     }
 
