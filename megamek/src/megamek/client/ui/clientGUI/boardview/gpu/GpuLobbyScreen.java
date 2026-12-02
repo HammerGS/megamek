@@ -677,6 +677,11 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             }
 
             @Override
+            public void groupByFormation(boolean grouped) {
+                window.groupUnits(grouped);
+            }
+
+            @Override
             public boolean printing() {
                 return window.tools().printing();
             }

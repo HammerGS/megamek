@@ -292,6 +292,10 @@ class LobbyUnitCardActionsSmokeTest {
         }
 
         @Override
+        public void groupByFormation(boolean grouped) {
+        }
+
+        @Override
         public void configure(int unitId) {
             log.add("configure " + unitId);
         }

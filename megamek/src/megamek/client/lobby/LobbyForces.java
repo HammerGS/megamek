@@ -33,9 +33,10 @@ import megamek.common.units.Entity;
  *                   formation followed by its units and then its sub-formations
  * @param sorts      the unit orders the local player may choose from, as the Swing lobby's unit table names them
  * @param sort       the index of the chosen order in {@code sorts}, or -1
+ * @param grouping   whether the units of each formation are kept together
  */
 public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Formation> formations, List<Row> tree,
-      List<String> sorts, int sort) {
+      List<String> sorts, int sort, Grouping grouping) {
 
     /** No units and no formations. */
     public static final LobbyForces EMPTY = new LobbyForces(List.of(), List.of(), List.of(), List.of(), List.of(), -1);
@@ -46,22 +47,50 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
         formations = List.copyOf(formations);
         tree = List.copyOf(tree);
         sorts = List.copyOf(sorts);
+        Objects.requireNonNull(grouping);
+    }
+
+    /** Forces whose units are not kept together by formation. */
+    public LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Formation> formations, List<Row> tree,
+          List<String> sorts, int sort) {
+        this(units, owners, formations, tree, sorts, sort, Grouping.OFF);
+    }
+
+    /**
+     * Whether the units of each formation are kept together in the unit list.
+     *
+     * @param on     whether they are
+     * @param forced whether the chosen order orders formations, which always keeps them together
+     */
+    public record Grouping(boolean on, boolean forced) {
+        /** Units sorted as one list. */
+        public static final Grouping OFF = new Grouping(false, false);
     }
 
     /**
      * The order the Swing lobby's unit table has the units in, which the snapshot keeps.
      *
-     * @param unitIds the unit ids in order; units not in it follow in id order
-     * @param sorts   the orders to choose from
-     * @param sort    the index of the chosen order, or -1
+     * @param unitIds       the unit ids in order; units not in it follow in id order
+     * @param sorts         the orders to choose from
+     * @param sort          the index of the chosen order, or -1
+     * @param grouping      whether the units of each formation are kept together
+     * @param splitC3NetIds the C3 networks whose members sit in different formations, so no longer next to each other
      */
-    public record Order(List<Integer> unitIds, List<String> sorts, int sort) {
+    public record Order(List<Integer> unitIds, List<String> sorts, int sort, Grouping grouping,
+          Set<String> splitC3NetIds) {
         /** The units in id order, with nothing to choose from. */
         public static final Order NONE = new Order(List.of(), List.of(), -1);
 
         public Order {
             unitIds = List.copyOf(unitIds);
             sorts = List.copyOf(sorts);
+            Objects.requireNonNull(grouping);
+            splitC3NetIds = Set.copyOf(splitC3NetIds);
+        }
+
+        /** An order whose units are not kept together by formation. */
+        public Order(List<Integer> unitIds, List<String> sorts, int sort) {
+            this(unitIds, sorts, sort, Grouping.OFF, Set.of());
         }
     }
 
@@ -163,9 +192,12 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
         Map<Integer, List<Entity>> byOwner = new LinkedHashMap<>();
         for (Entity entity : visible) {
             boolean editable = local != null && commands.isEditable(entity);
-            units.add(LobbyUnit.of(entity, game, local, medium, editable, editable
+            LobbyUnit unit = LobbyUnit.of(entity, game, local, medium, editable, editable
                   && (!(entity instanceof BattlefieldSupportAsset)
-                  || LobbyCommands.canEditDamage(session.client(), entity))));
+                  || LobbyCommands.canEditDamage(session.client(), entity)));
+            // A C3 network the formations split apart has no master in the rows above to hang from
+            boolean split = unit.link() == LobbyUnit.Link.C3 && order.splitC3NetIds().contains(entity.getC3NetId());
+            units.add(split ? unit.unindented() : unit);
             byOwner.computeIfAbsent(entity.getOwnerId(), key -> new ArrayList<>()).add(entity);
         }
         Comparator<Player> ownerOrder = ownerOrder(local, bots);
@@ -180,7 +212,7 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
         if (forces != null) {
             tree(game, forces, local, commands, bots, formations, tree);
         }
-        return new LobbyForces(units, owners, formations, tree, order.sorts(), order.sort());
+        return new LobbyForces(units, owners, formations, tree, order.sorts(), order.sort(), order.grouping());
     }
 
     /** Whether {@code local} sees units of {@code owner} at all: not when a real blind drop hides an enemy's. */

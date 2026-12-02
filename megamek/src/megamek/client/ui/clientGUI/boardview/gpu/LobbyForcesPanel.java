@@ -25,6 +25,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.DragAndDrop;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
@@ -83,6 +84,9 @@ final class LobbyForcesPanel {
 
         void sort(int index);
 
+        /** Keeps the units of each formation together in the units view, or sorts them as one list. */
+        void groupByFormation(boolean grouped);
+
         void configure(int unitId);
 
         /** Opens the C3 network manager on this unit. */
@@ -124,6 +128,9 @@ final class LobbyForcesPanel {
     private final Label unitCount;
     private final UiSegmented views;
     private final UiButton compactToggle;
+    /** Keeps the units of each formation together in the units view, or sorts them as one list. */
+    private final UiButton groupToggle;
+    private final TextTooltip groupTip;
 
     private final UiButton collapseAll;
     private final UiButton expandAll;
@@ -190,6 +197,14 @@ final class LobbyForcesPanel {
         kit.tip(compactToggle, true).getActor().setText(Messages.getString("Lobby.forces.compact"));
         // A UiButton never toggles itself, so the click flips the panel's own state and shows it on the button
         UiKit.onChange(compactToggle, () -> compact(!compact));
+        groupToggle = kit.button("button-toggle" + UiTheme.COMPACT, "account-tree", null, null);
+        groupToggle.setName("group-by-formation");
+        groupTip = kit.tip(groupToggle, true);
+        UiKit.onChange(groupToggle, () -> {
+            if (!groupToggle.isDisabled()) {
+                actions.groupByFormation(!shown.grouping().on());
+            }
+        });
 
         collapseAll = kit.button("button-icon" + UiTheme.COMPACT, "unfold-less", null, null);
         kit.tip(collapseAll, true).getActor().setText(Messages.getString("Lobby.forces.collapse"));
@@ -281,6 +296,11 @@ final class LobbyForcesPanel {
         return compactToggle;
     }
 
+    /** The keep-formations-together toggle beside the sort. */
+    UiButton groupToggle() {
+        return groupToggle;
+    }
+
 
     /** For the developer switch: shows the formations. */
     void showFormations() {
@@ -357,11 +377,17 @@ final class LobbyForcesPanel {
                 sortRow.add(kit.typeLabel(Messages.getString("Lobby.forces.sort"), "small", "text.secondary"))
                       .padRight(space("xs"));
                 sortRow.add(sortSelect).minWidth(0);
+                sortRow.add(groupToggle).padLeft(space("xs"));
             }
         }
         if (sortSelect != null && shown.sort() >= 0 && shown.sort() < sortNames.size()) {
             sortSelect.select(shown.sort());
         }
+        LobbyForces.Grouping grouping = shown.grouping();
+        groupToggle.setChecked(grouping.on());
+        groupToggle.setDisabled(grouping.forced());
+        groupTip.getActor().setText(Messages.getString(grouping.forced() ? "Lobby.forces.groupForced"
+              : (grouping.on() ? "Lobby.forces.groupOn" : "Lobby.forces.groupOff")));
         refreshViewTools();
     }
 
