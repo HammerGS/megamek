@@ -59,7 +59,9 @@ class GpuSceneryCarSmokeTest {
                         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
                             for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
                                 var instance = (ModelInstance) GpuTestSupport.field(prop, "instance");
-                                if (coords.equals(GpuTestSupport.field(prop, "coords")) && instance.nodes.first().id.equals("car")) {
+                                // Every car model: car, car-hatchback, car-minivan, car-wagon.
+                                if (coords.equals(GpuTestSupport.field(prop, "coords"))
+                                      && instance.nodes.first().id.startsWith("car")) {
                                     installed.add(instance);
                                 }
                             }

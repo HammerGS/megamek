@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.utils.Array;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -57,6 +58,18 @@ final class GpuTestSupport {
 
     /** The terrain's GPU-driven path (GpuIndirectInstances): its passes draw every instanced part and tree with it. */
     static GpuIndirectInstances indirect(GpuTerrain terrain) { return field(terrain, "indirect"); }
+
+    /**
+     * The vertices {@code draw} submits: the profiler's count of its draw calls, and the indices the GPU-driven path's
+     * commands name (GpuIndirectInstances#indicesDrawn), which the profiler never sees. Resets the profiler first.
+     */
+    static int vertices(GLProfiler profiler, Runnable draw) {
+        profiler.reset();
+        long indirect = GpuIndirectInstances.indicesDrawn;
+        draw.run();
+        // The path's share first, as whole numbers: the profiler's total is a float, too coarse for the running count.
+        return (int) profiler.getVertexCount().total + (int) (GpuIndirectInstances.indicesDrawn - indirect);
+    }
 
     /**
      * The draws of {@code list} alone in {@code pass} of the terrain's GPU-driven path, gathered as its frame gathers

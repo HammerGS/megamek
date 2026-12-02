@@ -223,17 +223,9 @@ class GpuTreeLodSmokeTest {
         return -1;
     }
 
-    /**
-     * The vertices a draw submits: the profiler's count of draw calls, and the indices the GPU-driven path's commands
-     * name (GpuIndirectInstances#indicesDrawn), which the profiler never sees.
-     */
     private static int count(GLProfiler profiler, Runnable draw) {
-        profiler.reset();
         ScreenUtils.clear(0.035f, 0.055f, 0.075f, 1, true);
-        long indirect = GpuIndirectInstances.indicesDrawn;
-        draw.run();
-        // The path's share first, as whole numbers: the profiler's total is a float, too coarse for the running count.
-        return (int) profiler.getVertexCount().total + (int) (GpuIndirectInstances.indicesDrawn - indirect);
+        return GpuTestSupport.vertices(profiler, draw);
     }
 
     private static BoardScene scene(String name, int board) {

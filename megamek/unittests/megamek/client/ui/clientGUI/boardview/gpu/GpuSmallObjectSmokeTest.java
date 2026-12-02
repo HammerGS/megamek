@@ -101,16 +101,18 @@ class GpuSmallObjectSmokeTest {
                 var terrain = new GpuTerrain();
                 try {
                     profiler.enable();
-                    int car = indices(assets.model("scenery/vehicles/car"));
+                    // At 9 to 16 px a hex a car is two or three pixels long: it draws its far level.
+                    int car = indices(assets.levels("scenery/vehicles/car").getLast());
                     terrain.update(scene);
                     var camera = new BoardCamera();
                     camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                     camera.center(BoardGeometry.center(new Coords(6, 4), 0));
-                    // The upright cars, whatever their colour, draw in one instanced draw (option A), the mirrored car in
-                    // a batch of its own.
-                    checkZoom(terrain, camera, profiler, 2 * car, "view");
-                    checkHysteresis(terrain, camera, profiler, 2 * car);
-                    checkShadowRedraws(terrain, camera, profiler, 2 * car);
+                    // The four cars (upright, mirrored, on the roof, alone), whatever their colour, draw GPU-driven:
+                    // the count takes each one's geometry (GpuTestSupport.vertices).
+                    int cars = 4 * car;
+                    checkZoom(terrain, camera, profiler, cars, "view");
+                    checkHysteresis(terrain, camera, profiler, cars);
+                    checkShadowRedraws(terrain, camera, profiler, cars);
                     checkOccupiedSmallChunk(terrain, camera, profiler);
                     checkOccupiedBuilding(terrain, camera, profiler, car);
                     checkPins(terrain, scene, camera, profiler, car);
@@ -118,7 +120,7 @@ class GpuSmallObjectSmokeTest {
                     camera.setPerspective(true);
                     assertEquals(0, hidden(terrain, camera, profiler), "Perspective views hide nothing, like grass");
                     camera.setPerspective(false);
-                    checkReusedTile(terrain, edited, camera, profiler, 2 * car, "view");
+                    checkReusedTile(terrain, edited, camera, profiler, cars, "view");
                     checkScar(terrain, edited, camera, profiler);
                     // The Classic graphics build the placed objects too, which follow the same rule there.
                     terrain.setColumns(true);
@@ -126,7 +128,8 @@ class GpuSmallObjectSmokeTest {
                     zoom(camera, 16);
                     assertEquals(0, hidden(terrain, camera, profiler));
                     zoom(camera, 9);
-                    assertEquals(2 * car, hidden(terrain, camera, profiler), "The Classic graphics' objects follow the rule");
+                    assertEquals(cars, hidden(terrain, camera, profiler),
+                          "The Classic graphics' objects follow the rule");
                     terrain.setColumns(false);
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) {
@@ -317,10 +320,8 @@ class GpuSmallObjectSmokeTest {
     }
 
     private static int count(GLProfiler profiler, Runnable draw) {
-        profiler.reset();
         ScreenUtils.clear(0, 0, 0, 1, true);
-        draw.run();
-        return (int) profiler.getVertexCount().total;
+        return GpuTestSupport.vertices(profiler, draw);
     }
 
     /** A hex this many framebuffer pixels wide in the orthographic view. */

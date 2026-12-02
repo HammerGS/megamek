@@ -148,23 +148,20 @@ class GpuLegacyImportSmokeTest {
                         Map<Coords, String> piers = new LinkedHashMap<>();
                         var props = props(frame, scene, "legacy-import-converted-" + levelHeight + ".png", piers);
                         // Art on a deck that only its GLB draws stands on the deck, not on the lake bed.
-                        var end = props.get(BEACON);
-                        var endDeck = end.stream().filter(p -> !p.structure()).findFirst().orElseThrow();
-                        var beacon = end.stream().filter(Installed::structure).findFirst().orElseThrow();
-                        assertTrue(beacon.bounds().min.z >= endDeck.bounds().min.z && beacon.bounds().min.z <= endDeck.bounds().max.z,
-                              "The beacon stands on the paved deck " + endDeck.bounds() + " at level height " + levelHeight + ": "
-                                    + beacon.bounds());
+                        // The decks are built (BoardBridge): art stands on a deck's top, a level or more over the bed.
+                        var beacon = props.get(BEACON).stream().filter(Installed::structure).findFirst().orElseThrow();
+                        assertEquals(BoardBridge.deckZ(scene.tile(BEACON)), beacon.bounds().min.z,
+                              BoardGeometry.level() / 4, "The beacon stands on the paved deck at level height "
+                                    + levelHeight + ": " + beacon.bounds());
                         // One pier under each joint of a toggled span and nowhere else.
                         System.out.printf("PIERS at level height %d: %s%n", levelHeight, piers);
                         assertEquals(JOINTS.keySet(), piers.keySet(), "No pier under the one-hex bridge");
                         JOINTS.forEach((at, joints) -> assertTrue(piers.get(at).startsWith(joints + " joints"),
                               at + ": " + piers.get(at)));
-                        var deck = props.get(DECK);
-                        var glb = deck.stream().filter(p -> !p.structure()).findFirst().orElseThrow();
-                        var car = deck.stream().filter(Installed::structure).findFirst().orElseThrow();
-                        assertTrue(car.bounds().min.z >= glb.bounds().min.z && car.bounds().min.z <= glb.bounds().max.z,
-                              "The car stands on the paved deck " + glb.bounds() + " at level height " + levelHeight + ": "
-                                    + car.bounds());
+                        var car = props.get(DECK).stream().filter(Installed::structure).findFirst().orElseThrow();
+                        assertEquals(BoardBridge.deckZ(scene.tile(DECK)), car.bounds().min.z,
+                              BoardGeometry.level() / 4, "The car stands on the paved deck at level height "
+                                    + levelHeight + ": " + car.bounds());
                     }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) { failure.set(error); }
@@ -255,7 +252,9 @@ class GpuLegacyImportSmokeTest {
                     }
                     System.out.printf("PERF legacy-import object parts: %d instanced, %d one by one, of %d%n", instanced,
                           loose, objectParts);
-                    var poses = installed(game).stream().filter(p -> p.coords().equals(POSES)).toList();
+                    // The placed tables; the hex's plants stand in the instanced stand, with no id.
+                    var poses = installed(game).stream().filter(p -> p.coords().equals(POSES) && p.id() != null)
+                          .toList();
                     assertEquals(Set.of("mirrored", "tilted", "stretched"),
                           poses.stream().map(Installed::id).collect(java.util.stream.Collectors.toSet()));
                     assertTrue(tableParts > 0 && roofParts > 0);
@@ -351,10 +350,12 @@ class GpuLegacyImportSmokeTest {
         // The map preview's own load, which converts the file.
         preview.setBoard(GpuBoardWindow.loadPreview(file.toFile()));
         var previewDraws = new java.util.concurrent.atomic.AtomicInteger();
+        var previewObjects = new AtomicReference<List<Integer>>();
         run(new FutureTask<>(() -> new GpuMapSource(preview, null, null)), (view, source) -> {
             closeUp(view);
             GpuBoardTestUi.capture(new File(OUTPUT, "legacy-import-preview.png"));
             previewDraws.set(opaqueDraws(view));
+            previewObjects.set(objectDraws(view));
         });
 
         var session = new AtomicReference<BoardEditorSession>();
@@ -390,7 +391,9 @@ class GpuLegacyImportSmokeTest {
             System.out.printf("PERF legacy-import close-up opaque draws: preview %d, editor %d; editor object parts: %d placed, "
                   + "%d model parts, %d loose%n", previewDraws.get(), editorDraws, placedParts, modelParts.size(), loose);
             assertTrue(modelParts.size() < placedParts, "The fixture repeats objects");
-            assertEquals(previewDraws.get(), editorDraws, "The editor draws the close-up as the map preview does");
+            // The objects alike (the ground's programs are the editor's own, which paint biomes and cell walls).
+            assertEquals(previewObjects.get(), objectDraws(view),
+                  "The editor draws the close-up's objects as the map preview does");
 
             String table = "L1_1_0";
             clickAt(top(view, terrain, table)); settle(view, source);
@@ -909,6 +912,18 @@ class GpuLegacyImportSmokeTest {
         var rule = GpuTerrain.class.getDeclaredMethod("drawn", prop.getClass(), boolean.class);
         rule.setAccessible(true);
         return (boolean) rule.invoke(terrain, prop, false);
+    }
+
+    /** The close-up's object draws: one frame's GPU-driven multi-draws, its instanced and its one-by-one parts. */
+    private static List<Integer> objectDraws(GpuBattleView view) throws Exception {
+        long multi = GpuIndirectInstances.multiDraws;
+        ((ProfiledView) view).profile();
+        int draws = (int) (GpuIndirectInstances.multiDraws - multi), instanced = 0, loose = 0;
+        for (Object chunk : (List<?>) GpuTestSupport.field(terrain(view), "chunks")) {
+            instanced += ((com.badlogic.gdx.utils.Array<?>) GpuTestSupport.field(chunk, "decorationRenderables")).size;
+            loose += ((com.badlogic.gdx.utils.Array<?>) GpuTestSupport.field(chunk, "looseDecorations")).size;
+        }
+        return List.of(draws, instanced, loose);
     }
 
     private static int opaqueDraws(GpuBattleView view) {

@@ -538,6 +538,9 @@ class GpuSceneryColourSmokeTest {
                 try {
                     var camera = new BoardCamera();
                     camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                    // Grass grows from the ground map, where a dragged car stands once it is released: its blades
+                    // beside the car change between the preview and the release; the paint is what this compares.
+                    terrain.setGrass(false);
                     int[] draws = new int[2];
                     // A terrain's first update draws one call fewer than any later one, in any colours: both counts follow one.
                     for (int index = -1; index < 2; index++) {

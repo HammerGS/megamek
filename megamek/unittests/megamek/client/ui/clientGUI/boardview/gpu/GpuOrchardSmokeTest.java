@@ -56,6 +56,8 @@ class GpuOrchardSmokeTest {
                       BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0));
                 try {
                     BoardGeometry.tune(BoardGeometry.DEFAULTS);
+                    // Grass and undergrowth draw only up close: the counts below compare the trees' levels alone.
+                    terrain.setScatterHidden(true);
                     profiler.enable();
                     var camera = new BoardCamera();
                     camera.resize(1280, 960);
@@ -70,7 +72,8 @@ class GpuOrchardSmokeTest {
                             // Keep terrain/scatter detail fixed while measuring the submitted tree geometry.
                             var tile = BoardScenes.newTile(coords, 0, -1, false, 0, BoardScene.Surface.GRASS,
                                   List.of(tree), List.of());
-                            BoardScene scene = scene(List.of(tile), 1, 1);
+                            // A board of its own: one board's hex that lost its tree grows no other (BoardPlanting).
+                            BoardScene scene = scene(names.size(), List.of(tile), 1, 1);
                             terrain.update(scene);
                             int[] triangles = new int[RigidGlb.LEVELS];
                             var maps = new HashMap<String, Texture>();
@@ -118,6 +121,7 @@ class GpuOrchardSmokeTest {
                     }
                     profiler.disable();
                     GpuTreeLodSmokeTest.compareLevels(assets, names);
+                    terrain.setScatterHidden(false);
                     BoardScene orchard = orchard();
                     terrain.update(orchard);
                     camera.fit(orchard);
@@ -165,11 +169,7 @@ class GpuOrchardSmokeTest {
         finally { GpuTerrain.depthPrepass = prepass; }
     }
 
-    private static int count(GLProfiler profiler, Runnable draw) {
-        profiler.reset();
-        draw.run();
-        return (int) profiler.getVertexCount().total;
-    }
+    private static int count(GLProfiler profiler, Runnable draw) { return GpuTestSupport.vertices(profiler, draw); }
 
     private static BoardScene.Tile tile(Coords coords, Hex hex, List<BoardScene.Feature> features) {
         int exits = hex.containsTerrain(Terrains.ROAD) ? hex.getTerrain(Terrains.ROAD).getExits() : 0;
@@ -188,11 +188,11 @@ class GpuOrchardSmokeTest {
                 tiles.add(tile(coords, hex, BoardFeatures.capture(hex, coords, Map.of())));
             }
         }
-        return scene(tiles, 7, 5);
+        return scene(0, tiles, 7, 5);
     }
 
-    private static BoardScene scene(List<BoardScene.Tile> tiles, int width, int height) {
-        return new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of(),
+    private static BoardScene scene(int board, List<BoardScene.Tile> tiles, int width, int height) {
+        return new BoardScene(board, width, height, tiles, List.of(), List.of(), -1, "", List.of(),
               new BoardScene.Light(-24, -30));
     }
 }

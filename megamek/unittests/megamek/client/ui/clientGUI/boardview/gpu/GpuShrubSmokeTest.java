@@ -51,6 +51,8 @@ class GpuShrubSmokeTest {
                 ModelBatch depth = new ModelBatch(GpuTreeInstances.depthProvider(new DepthShader.Config()));
                 GLProfiler profiler = new GLProfiler(Gdx.graphics);
                 try (var outputFrame = new GpuSceneTestOutput()) {
+                    // Grass and undergrowth draw only up close: the counts below compare the shrubs' levels alone.
+                    terrain.setScatterHidden(true);
                     profiler.enable();
                     BoardScene.Pixels ground = new BoardScene.Pixels(ImageIO.read(
                           GpuAssets.tilesetFile("terrain/ground/base_default.png")));
@@ -59,7 +61,9 @@ class GpuShrubSmokeTest {
                     camera.setIsometric(true);
                     for (String family : FAMILIES) {
                         String name = "vegetation/foliage-" + family;
-                        terrain.update(scene(List.of(tile(family, new Coords(0, 0), ground)), 1, 1));
+                        // A board of its own: one board's hex that lost its shrub grows no other (BoardPlanting).
+                        terrain.update(scene(FAMILIES.indexOf(family) + 1,
+                              List.of(tile(family, new Coords(0, 0), ground)), 1, 1));
                         // The placed shrub's projected diameter selects its level: the board measures its placed bounds.
                         float diameter = 0;
                         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
@@ -87,7 +91,12 @@ class GpuShrubSmokeTest {
                                 assertNotNull(material.get(TextureAttribute.class, TextureAttribute.Ambient));
                             }
                         }
-                        assertTrue(triangles[0] <= 480 && triangles[1] <= 240 && triangles[2] <= 96 && triangles[3] <= 12);
+                        // Each level within its build's budget (mm-data tools/board-models/foliage): the jungle shrub's
+                        // own (build_trees.py), the others the forest kit's (build_forest.py); a 12-triangle impostor.
+                        int[] budget = family.equals("jungle") ? new int[] { 480, 240, 96 }
+                              : new int[] { 32000, 10000, 2600 };
+                        assertTrue(triangles[0] <= budget[0] && triangles[1] <= budget[1] && triangles[2] <= budget[2]
+                              && triangles[3] <= 12, family + " " + java.util.Arrays.toString(triangles));
                         camera.center(BoardGeometry.center(new Coords(0, 0), 0).add(0, 0, 9));
                         int nearColour = 0, nearDepth = 0;
                         // The map's near level: so close that its texel resolves the shrub fully.
@@ -116,11 +125,12 @@ class GpuShrubSmokeTest {
                     }
                     profiler.disable();
                     checkCoverage(assets);
+                    terrain.setScatterHidden(false);
                     List<BoardScene.Tile> tiles = new ArrayList<>();
                     for (int index = 0; index < FAMILIES.size(); index++) {
                         tiles.add(tile(FAMILIES.get(index), new Coords(index % 4, index / 4), ground));
                     }
-                    BoardScene scene = scene(tiles, 4, 2);
+                    BoardScene scene = scene(0, tiles, 4, 2);
                     terrain.update(scene);
                     camera.fit(scene);
                     for (int view = 0; view < 3; view++) {
@@ -156,11 +166,7 @@ class GpuShrubSmokeTest {
         finally { GpuTerrain.depthPrepass = prepass; }
     }
 
-    private static int count(GLProfiler profiler, Runnable draw) {
-        profiler.reset();
-        draw.run();
-        return (int) profiler.getVertexCount().total;
-    }
+    private static int count(GLProfiler profiler, Runnable draw) { return GpuTestSupport.vertices(profiler, draw); }
 
     private static void checkCoverage(GpuAssets assets) {
         var batch = new ModelBatch();
@@ -200,7 +206,8 @@ class GpuShrubSmokeTest {
                     BoardScene.FeatureKind.TREE)), List.of());
     }
 
-    private static BoardScene scene(List<BoardScene.Tile> tiles, int width, int height) {
-        return new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of(), new BoardScene.Light(-24, -30));
+    private static BoardScene scene(int board, List<BoardScene.Tile> tiles, int width, int height) {
+        return new BoardScene(board, width, height, tiles, List.of(), List.of(), -1, "", List.of(),
+              new BoardScene.Light(-24, -30));
     }
 }

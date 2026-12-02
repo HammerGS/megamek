@@ -12,7 +12,8 @@ class TreeLodTest {
         assertEquals(1, TreeLod.level(60, 0));
         assertEquals(2, TreeLod.level(30, 0));
         assertEquals(3, TreeLod.level(10, 0));
-        assertEquals(3, TreeLod.level(0, 0));
+        // Below 4 px a tree draws nothing: the ground takes the crowns' colour (GpuCanopy).
+        assertEquals(TreeLod.LEVELS - 1, TreeLod.level(0, 0));
         assertEquals("birch-snow-lod3", TreeLod.asset("birch-snow", 3));
         assertEquals("birch-snow-lod0", TreeLod.asset("birch-snow", 0));
     }

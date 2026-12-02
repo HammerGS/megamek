@@ -76,8 +76,11 @@ class GpuResourcesSmokeTest {
             for (String name : names) {
                 var model = assets.model(name);
                 assertSame(model, assets.model(name), "Asset geometry is shared");
-                // Bridge decks carry authored roundabouts and kerbs (mm-data "roundabouts!"), up to about 830 triangles.
-                assertTrue(model.meshes.first().getNumIndices() / 3 <= (name.startsWith("bridges/") ? 900 : 500), name);
+                // The level a far board draws stays within the budget: an asset's last level (its one mesh, for a file
+                // without levels; near meshes may be photoreal). Bridge decks carry authored roundabouts and kerbs
+                // (mm-data "roundabouts!"), up to about 830 triangles.
+                var far = assets.lodModel(name, RigidGlb.LEVELS - 1);
+                assertTrue(far.meshes.first().getNumIndices() / 3 <= (name.startsWith("bridges/") ? 900 : 500), name);
                 BoundingBox bounds = model.calculateBoundingBox(new BoundingBox());
                 assertTrue(bounds.isValid() && bounds.getWidth() > 0 && bounds.getDepth() > 0, name);
             }

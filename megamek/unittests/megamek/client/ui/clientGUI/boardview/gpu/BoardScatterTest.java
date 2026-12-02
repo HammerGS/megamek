@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -16,6 +17,8 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Intersector;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
@@ -307,37 +310,27 @@ class BoardScatterTest {
     }
 
     @Test
-    void capturedBushesPreserveTissueAndExistingPigmentVariation() {
+    void capturedBushesStandInTheScatterStandTurnedAndSizedAsCaptured() {
+        // A captured bush is a plant of the scatter stand (GpuTerrain#scatterPlant), not part of the baked scatter: its
+        // placement keeps the captured turn, which the stand shades it by (.88 to 1.12, tree-instances.glsl), and the
+        // captured bush's own size, standing on the hex's ground.
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DESERT)) {
             var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, family, List.of(), List.of());
             var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
             var surface = new BoardSurface(scene, tile);
-            var polygons = BoardScatter.plant(family).polygons();
+            float scale = BoardScatter.bushScale(BoardScatter.plant(family), 1);
             for (int rotation : new int[] { 0, 137, 359 }) {
-                var mesh = new MeshBuilder();
-                mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-                      | VertexAttributes.Usage.ColorUnpacked | VertexAttributes.Usage.TextureCoordinates, GL20.GL_TRIANGLES);
-                GpuScatter.build(mesh, tile, surface, new BoardScene.Feature("scatter-plant", 0, 0, rotation, 1, .15f, 0,
-                      BoardScene.FeatureKind.SCATTER));
-                assertEquals(polygons.size() * 3, mesh.getNumIndices(), "Tissue preserves all real leaf/stem faces");
-                int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-                int uv = mesh.getAttributes().findByUsage(VertexAttributes.Usage.TextureCoordinates).offset / Float.BYTES;
-                int color = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorUnpacked).offset / Float.BYTES;
-                float[] vertices = new float[mesh.getNumVertices() * stride];
-                short[] indices = new short[mesh.getNumIndices()];
-                mesh.getVertices(vertices, 0); mesh.getIndices(indices, 0);
-                float variation = .88f + .24f * rotation / 360;
-                for (int polygon = 0; polygon < polygons.size(); polygon++) {
-                    var source = polygons.get(polygon);
-                    boolean leaf = Set.of("dry-leaf", "dry-tip", "green-leaf", "green-tip").contains(source.material());
-                    for (int corner = 0; corner < 3; corner++) {
-                        int offset = Short.toUnsignedInt(indices[polygon * 3 + corner]) * stride;
-                        assertEquals(leaf, vertices[offset + color + 2] > .325f);
-                        assertEquals(source.color().r * variation, vertices[offset + uv], .000001f);
-                        assertEquals(source.color().g * variation, vertices[offset + uv + 1], .000001f);
-                        assertEquals(source.color().b * variation, vertices[offset + color + 3], .000001f);
-                    }
-                }
+                var bush = new BoardScene.Feature("scatter-plant", 0, 0, rotation, 1, .15f, 0,
+                      BoardScene.FeatureKind.SCATTER);
+                Matrix4 placed = GpuScatter.bush(tile, surface, bush);
+                assertNotNull(placed, family + " " + rotation + ": the bush stands");
+                assertEquals(scale, placed.getScaleX(), 1e-5f, "Its captured size");
+                assertEquals(scale, placed.getScaleZ(), 1e-5f, "Its captured size");
+                float turn = (MathUtils.atan2(placed.val[Matrix4.M10], placed.val[Matrix4.M00])
+                      * MathUtils.radiansToDegrees + 360) % 360;
+                assertEquals(rotation, turn, 1e-3f, "Its captured turn, which shades it");
+                Vector3 foot = placed.getTranslation(new Vector3());
+                assertEquals(surface.height(foot.x, foot.y) - .02f * scale, foot.z, 1e-4f, "On the hex's ground");
             }
         }
     }

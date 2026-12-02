@@ -3,6 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -340,12 +342,16 @@ class BoardObstaclesTest {
                 assertTrue(rocks.stream().allMatch(face -> surface.relief.shade(face.a()).kind() == BoardRelief.Kind.ROCK),
                       "Positive-depth water must not acquire cosmetic bushes");
                 assertTrue(surface.faces.stream().anyMatch(face -> face.finish() == BoardSurface.Finish.BED));
-                for (String asset : List.of("scatter-rock", "scatter-plant")) {
-                    var scatter = new BoardScene.Feature(asset, 16, 0, 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
-                    var mesh = mesh();
-                    GpuScatter.build(mesh, scene.tile(CENTER), surface, scatter);
-                    assertEquals(0, mesh.getNumIndices(), "Deep-water cosmetics remain excluded: " + asset);
-                }
+                var rock = new BoardScene.Feature("scatter-rock", 16, 0, 17, 1, .15f, 0,
+                      BoardScene.FeatureKind.SCATTER);
+                var mesh = mesh();
+                GpuScatter.build(mesh, scene.tile(CENTER), surface, rock);
+                assertEquals(0, mesh.getNumIndices(), "Deep-water cosmetics remain excluded: scatter-rock");
+                // A bush is a plant of the scatter stand, placed by GpuScatter#bush (GpuTerrain#scatterPlant).
+                var bush = new BoardScene.Feature("scatter-plant", 16, 0, 17, 1, .15f, 0,
+                      BoardScene.FeatureKind.SCATTER);
+                assertNull(GpuScatter.bush(scene.tile(CENTER), surface, bush),
+                      "Deep-water cosmetics remain excluded: scatter-plant");
             }
         }
         var boulder = new BoardScene.Feature("boulder", 15, 0, 0, 1, .5f, 0, BoardScene.FeatureKind.BOULDER);
@@ -365,12 +371,14 @@ class BoardObstaclesTest {
         assertTrue(BoardScatter.visible(shallow, tile, new Vector3(center.x, center.y, water - .2f), 1));
         assertFalse(BoardScatter.allowed(water(1, List.of()).tile(CENTER)));
         var surface = new BoardSurface(shallow, tile);
-        for (String asset : List.of("scatter-rock", "scatter-plant")) {
-            var scatter = new BoardScene.Feature(asset, 16, 0, 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
-            var mesh = mesh();
-            GpuScatter.build(mesh, tile, surface, scatter);
-            assertTrue(mesh.getNumIndices() > 0, "Visible depth-zero scatter remains allowed: " + asset);
-        }
+        var rock = new BoardScene.Feature("scatter-rock", 16, 0, 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
+        var mesh = mesh();
+        GpuScatter.build(mesh, tile, surface, rock);
+        assertTrue(mesh.getNumIndices() > 0, "Visible depth-zero scatter remains allowed: scatter-rock");
+        // A bush is a plant of the scatter stand, placed by GpuScatter#bush (GpuTerrain#scatterPlant).
+        var bush = new BoardScene.Feature("scatter-plant", 16, 0, 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
+        assertNotNull(GpuScatter.bush(tile, surface, bush),
+              "Visible depth-zero scatter remains allowed: scatter-plant");
     }
 
     private static BoardScene water(int depth, List<BoardScene.Feature> features) {
