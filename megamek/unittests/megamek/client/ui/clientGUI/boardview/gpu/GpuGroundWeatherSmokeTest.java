@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -103,15 +102,15 @@ class GpuGroundWeatherSmokeTest {
         double clearContrast = 0, dustContrast = 0;
         var maximum = new BoardAtmosphere.Settings(13, 0, 0, 8, 0, 0,
               new BoardAtmosphere.Effects(0, 0, 0, 1, 0, 0, 0));
-        for (int gray : new int[] { 85, 160 }) {
-            BoardScene scene = scene(0, -1, gray);
+        for (var surface : List.of(BoardScene.Surface.ROCK, BoardScene.Surface.SNOW)) {
+            BoardScene scene = scene(0, -1, surface);
             terrain.update(scene);
             camera.fit(scene);
             Vector3 point = camera.camera.project(BoardGeometry.center(new Coords(4, 4), 0));
             Pixmap clear = frame(atmosphere, terrain, camera, scene, BoardAtmosphere.DEFAULTS, 0);
             Pixmap dusty = frame(atmosphere, terrain, camera, scene, maximum, 0);
             try {
-                int sign = gray == 85 ? -1 : 1;
+                int sign = surface == BoardScene.Surface.ROCK ? -1 : 1;
                 clearContrast += sign * linearLuminance(clear.getPixel((int) point.x, (int) point.y));
                 dustContrast += sign * linearLuminance(dusty.getPixel((int) point.x, (int) point.y));
             } finally {
@@ -482,21 +481,15 @@ class GpuGroundWeatherSmokeTest {
     }
 
     private static BoardScene scene(int level, int waterDepth) {
-        return scene(level, waterDepth, 145);
+        return scene(level, waterDepth, BoardScene.Surface.GRASS);
     }
 
-    private static BoardScene scene(int level, int waterDepth, int gray) {
-        BufferedImage image = new BufferedImage(84, 72, BufferedImage.TYPE_INT_ARGB);
-        var graphics = image.createGraphics();
-        graphics.setColor(new java.awt.Color(gray, gray, gray));
-        graphics.fillRect(0, 0, 84, 72);
-        graphics.dispose();
-        var pixels = new BoardScene.Pixels(image);
+    private static BoardScene scene(int level, int waterDepth, BoardScene.Surface surface) {
         var tiles = new ArrayList<BoardScene.Tile>();
         for (int x = 0; x < 9; x++) {
             for (int y = 0; y < 9; y++) {
-                tiles.add(BoardScenes.newTile(new Coords(x, y), level, waterDepth, false, 0,
-                      BoardScene.Surface.GRASS, List.of(), List.of()));
+                tiles.add(BoardScenes.newTile(new Coords(x, y), level, waterDepth, false, 0, surface, List.of(),
+                      List.of()));
             }
         }
         return new BoardScene(0, 9, 9, tiles, List.of(), List.of(), -1, "", List.of());

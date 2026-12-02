@@ -200,7 +200,11 @@ class GpuSurfaceBlendTest {
               c.equals(center) || c.equals(neighbour) ? 4 : 0, -1, 0));
         var tile = scene.tile(center);
         var surface = new BoardSurface(scene, tile, lod);
-        var faces = surface.walls(scene, -BoardGeometry.level()).stream()
+        // A far hex's steps are bank bands in its fan (BoardSurface#farBanks), blended as walls are (GpuTerrain).
+        var steps = surface.farHex()
+              ? surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.CAP).toList()
+              : surface.walls(scene, -BoardGeometry.level());
+        var faces = steps.stream()
               .filter(f -> surface.relief.shade(f.a()) != null
                     && surface.relief.shade(f.a()).kind() == BoardRelief.Kind.CLIFF).toList();
         var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> {
