@@ -690,6 +690,92 @@ class LobbyTogglesSmokeTest {
         });
     }
 
+    @Test
+    void aUnitDraggedToTheGapAboveItsFormationsFirstUnitMovesThereUnderALine() {
+        UiTestStage.run(ui -> {
+            List<LobbyForcesController.Target> drops = new ArrayList<>();
+            LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions() {
+                @Override
+                public void drop(List<Integer> unitIds, List<Integer> formationIds,
+                      LobbyForcesController.Target target) {
+                    assertEquals(List.of(3), unitIds);
+                    drops.add(target);
+                }
+            }, id -> null);
+            forces.attach(ui.stage.getRoot());
+            Table panel = place(ui, forces.panel());
+            forces.show(formationOfThree());
+            forces.showFormations();
+            ui.draw();
+            Actor first = panel.findActor("lobby-unit-1");
+            Actor second = panel.findActor("lobby-unit-2");
+            Actor third = panel.findActor("lobby-unit-3");
+            float firstTop = first.localToStageCoordinates(new Vector2(0, first.getHeight())).y;
+
+            Vector2 start = screen(ui, third, third.getHeight() / 2);
+            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+            moveTo(ui, first, first.getHeight() - 1);
+            Actor line = panel.findActor("lobby-drop-line");
+            assertTrue(line != null && line.isVisible(), "the gap above the first unit shows the line");
+            float lineMiddle = line.localToStageCoordinates(new Vector2(0, line.getHeight() / 2)).y;
+            Actor alpha = panel.findActor("lobby-formation-10");
+            float alphaBottom = alpha.localToStageCoordinates(new Vector2()).y;
+            assertTrue(lineMiddle >= firstTop && lineMiddle <= alphaBottom,
+                  "the line lies in the gap between the formation and its first unit");
+            assertEquals(firstTop, first.localToStageCoordinates(new Vector2(0, first.getHeight())).y, 0.01f,
+                  "and moves no row");
+            release(ui, first, first.getHeight() - 1);
+            assertEquals(List.of(LobbyForcesController.Target.place(0)), drops, "the drop moves it to the first place");
+            assertFalse(line.isVisible(), "the line goes with the drag");
+
+            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+            moveTo(ui, second, second.getHeight() / 2);
+            assertFalse(line.isVisible(), "a card's middle takes the drop onto it, without a line");
+            release(ui, second, second.getHeight() / 2);
+            assertEquals(LobbyForcesController.Target.unit(2), drops.getLast());
+            panel.remove();
+        });
+    }
+
+    private static Vector2 screen(UiTestStage ui, Actor actor, float localY) {
+        return ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2,
+              localY)));
+    }
+
+    private static void moveTo(UiTestStage ui, Actor actor, float localY) {
+        Vector2 end = screen(ui, actor, localY);
+        for (int step = 1; step <= 4; step++) {
+            ui.stage.touchDragged(Math.round(end.x), Math.round(end.y + (4 - step) * 6), 0);
+        }
+        ui.draw();
+    }
+
+    /** Lets go past the drag's least time, under which DragAndDrop ignores a drop. */
+    private static void release(UiTestStage ui, Actor actor, float localY) {
+        try {
+            Thread.sleep(300);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        Vector2 end = screen(ui, actor, localY);
+        ui.stage.touchDragged(Math.round(end.x), Math.round(end.y), 0);
+        ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Input.Buttons.LEFT);
+        ui.draw();
+    }
+
+    /** One editable formation of the local player's units 1, 2 and 3. */
+    private static LobbyForces formationOfThree() {
+        LobbyForces.Owner owner = new LobbyForces.Owner(1, "Player", true, true, false, false, 3000, 150,
+              List.of(1, 2, 3));
+        LobbyForces.Formation alpha = new LobbyForces.Formation(10, "Alpha", 1, "Player", Force.NO_FORCE, 0, true,
+              false, false, 3, 3000, 150, 3);
+        List<LobbyForces.Row> rows = List.of(new LobbyForces.Row(0, 10, -1, Force.NO_FORCE),
+              new LobbyForces.Row(1, Force.NO_FORCE, 1, 10), new LobbyForces.Row(1, Force.NO_FORCE, 2, 10),
+              new LobbyForces.Row(1, Force.NO_FORCE, 3, 10));
+        return new LobbyForces(List.of(unit(1), unit(2), unit(3)), List.of(owner), List.of(alpha), rows, List.of(),
+              -1);
+    }
+
     private static void rightClick(UiTestStage ui, Actor actor, float localX, float localY) {
         Vector2 point = ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(localX, localY)));
         int x = Math.round(point.x);

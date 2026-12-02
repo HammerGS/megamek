@@ -1171,6 +1171,35 @@ public class LobbyCommands {
     }
 
     /**
+     * Moves a force to the given place, 0 being the first: a top-level force among its owner's top-level forces, a
+     * sub force among its parent's sub forces. Used when a force is dragged between two rows of the force tree.
+     */
+    public void forceMoveTo(Force force, int index) {
+        if (!areForcesEditable(List.of(force))) {
+            asks().error(LobbyError.CANNOT_CONFIG_ENEMIES);
+            return;
+        }
+        List<Force> changedForces = game().getForces().moveTo(force, index);
+        if (!changedForces.isEmpty()) {
+            client().sendUpdateForce(changedForces);
+        }
+    }
+
+    /**
+     * Moves a unit to the given place among its force's units, 0 being the first. Used when a unit is dragged between
+     * two rows of the force tree.
+     */
+    public void forceMoveTo(Entity entity, int index) {
+        if (!validateUpdate(List.of(entity))) {
+            return;
+        }
+        List<Force> changedForces = game().getForces().moveTo(entity, index);
+        if (!changedForces.isEmpty()) {
+            client().sendUpdateForce(changedForces);
+        }
+    }
+
+    /**
      * Asks for a name and creates a new top-level force of that name.
      */
     public void forceCreateEmpty() {

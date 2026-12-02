@@ -68,7 +68,8 @@ import megamek.common.force.Force;
  * the menu's place with a Back row. A wide card of the local player's unit also shows Configure, C3 (for a C3 unit) and
  * Delete beside its ⋮, and a double click configures it. In the formations, units and formations are dragged onto a
  * formation, onto a unit in one, or onto the strip that shows at the end to leave their formation, as in the Swing force
- * tree; the card that would take the drop rises under an accent edge.</p>
+ * tree; the card that would take the drop rises under an accent edge. One unit or formation dragged to the gap between
+ * two rows of its own list moves there, where an accent line shows it would land.</p>
  */
 final class LobbyForcesPanel {
     /** The views of the view row's switch. */
@@ -164,6 +165,11 @@ final class LobbyForcesPanel {
     /** The unit menu commands each wide card offers as icons, which its ⋮ menu leaves out. */
     private final Map<Integer, Set<String>> cardCommands = new HashMap<>();
     private final List<Object[]> order = new ArrayList<>();
+    /** The formations view's shown rows and their cards, in list order, for the gaps a drag reorders in. */
+    private final List<Row> shownRows = new ArrayList<>();
+    private final List<Table> rowActors = new ArrayList<>();
+    /** The accent line in the gap a drop would move the dragged unit or formation to; laid over the list. */
+    private final Image dropLine;
     /** The card a Shift click runs from: a unit id, or a formation id as its negation less one. */
     private Integer anchor;
     private MenuAnchor pendingMenu;
@@ -234,6 +240,10 @@ final class LobbyForcesPanel {
         list.top();
         scroll = kit.scrollList(list, true, false);
         panel.add(scroll).grow().row();
+        dropLine = kit.solid("accent.primary");
+        dropLine.setName("lobby-drop-line");
+        dropLine.setTouchable(Touchable.disabled);
+        dropLine.setVisible(false);
 
         dropStrip = new Table();
         dropStrip.setBackground(kit.skin.getDrawable("token-row-slot"));
@@ -403,6 +413,9 @@ final class LobbyForcesPanel {
         unitMenuButtons.clear();
         cardCommands.clear();
         order.clear();
+        shownRows.clear();
+        rowActors.clear();
+        dropLine.setVisible(false);
         if (shown.units().isEmpty() && shown.formations().isEmpty()) {
             list.add(emptyState()).growX().padTop(space("xxxl")).padLeft(space("xl")).padRight(space("xl"));
             return;
@@ -532,8 +545,10 @@ final class LobbyForcesPanel {
                 if (formation == null) {
                     continue;
                 }
-                list.add(formationRow(formation)).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
-                      .padLeft(indent).row();
+                Table formationRow = formationRow(formation);
+                list.add(formationRow).growX().padTop(space(row.depth() == 0 ? "md" : "xs")).padLeft(indent).row();
+                shownRows.add(row);
+                rowActors.add(formationRow);
                 if (collapsed.contains(formation.id())) {
                     hiddenBelow = row.depth();
                 }
@@ -545,7 +560,10 @@ final class LobbyForcesPanel {
                 Owner owner = shown.owners().stream().filter(o -> o.id() == unit.ownerId()).findFirst().orElse(null);
                 String bar = owner == null ? "border.control" : owner.self() ? "accent.primary"
                       : owner.enemy() ? "status.danger" : "border.control";
-                list.add(card(unit, bar)).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent).row();
+                Table card = card(unit, bar);
+                list.add(card).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent).row();
+                shownRows.add(row);
+                rowActors.add(card);
             }
         }
         // Last, so the cards and formation rows take a drop before the list around them does
@@ -1216,8 +1234,17 @@ final class LobbyForcesPanel {
             @Override
             public boolean drag(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y,
                   int pointer) {
-                if (!(payload.getObject() instanceof Drag drag)
-                      || !LobbyForcesController.accepts(drag.unitIds(), drag.formationIds(), target)
+                if (!(payload.getObject() instanceof Drag drag)) {
+                    return false;
+                }
+                int gap = actor == dropStrip ? -1 : gapAt(actor, y);
+                if (place(drag, gap) >= 0) {
+                    paintSelection();
+                    showDropLine(drag, gap);
+                    return true;
+                }
+                dropLine.setVisible(false);
+                if (!LobbyForcesController.accepts(drag.unitIds(), drag.formationIds(), target)
                       || target.kind() == LobbyForcesController.TargetKind.UNIT
                       && drag.unitIds().contains(target.id())) {
                     return false;
@@ -1230,6 +1257,7 @@ final class LobbyForcesPanel {
 
             @Override
             public void reset(DragAndDrop.Source source, DragAndDrop.Payload payload) {
+                dropLine.setVisible(false);
                 if (actor == dropStrip) {
                     dropStrip.setBackground(kit.skin.getDrawable("token-row-slot"));
                 } else if (actor instanceof Table) {
@@ -1240,10 +1268,71 @@ final class LobbyForcesPanel {
             @Override
             public void drop(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y, int pointer) {
                 if (payload.getObject() instanceof Drag drag) {
-                    actions.drop(drag.unitIds(), drag.formationIds(), target);
+                    int place = place(drag, actor == dropStrip ? -1 : gapAt(actor, y));
+                    actions.drop(drag.unitIds(), drag.formationIds(), place >= 0 ? Target.place(place) : target);
                 }
             }
         };
+    }
+
+    /** The place a drop in {@code gap} moves the dragged unit or formation to in its list, or -1. */
+    private int place(Drag drag, int gap) {
+        return gap < 0 ? -1 : LobbyForcesController.place(shown, shownRows, drag.unitIds(), drag.formationIds(), gap);
+    }
+
+    /**
+     * The gap between the formations view's rows that a pointer at height {@code y} on {@code actor} is in or near: 0
+     * above the first row, the row count below the last, or -1 away from any gap. A row's edges, as far as a quarter
+     * of it, count as the gap beside it; its middle takes a drop onto it.
+     */
+    private int gapAt(Actor actor, float y) {
+        if (rowActors.isEmpty()) {
+            return -1;
+        }
+        float at = actor.localToActorCoordinates(list, new Vector2(0, y)).y;
+        int rows = rowActors.size();
+        for (int gap = 0; gap <= rows; gap++) {
+            Actor above = gap == 0 ? null : rowActors.get(gap - 1);
+            Actor below = gap == rows ? null : rowActors.get(gap);
+            float upper = above == null ? below.getY() + below.getHeight() : above.getY();
+            float lower = below == null ? above.getY() : below.getY() + below.getHeight();
+            float edge = space("sm");
+            if (above != null) {
+                edge = Math.min(edge, above.getHeight() / 4);
+            }
+            if (below != null) {
+                edge = Math.min(edge, below.getHeight() / 4);
+            }
+            if (at <= upper + edge && at >= lower - edge) {
+                return gap;
+            }
+        }
+        return -1;
+    }
+
+    /** Lays the accent line in {@code gap}, at the dragged row's indent, without moving any row. */
+    private void showDropLine(Drag drag, int gap) {
+        int rows = rowActors.size();
+        Actor above = gap == 0 ? null : rowActors.get(gap - 1);
+        Actor below = gap == rows ? null : rowActors.get(gap);
+        float y = above == null ? below.getY() + below.getHeight()
+              : below == null ? above.getY() : (above.getY() + below.getY() + below.getHeight()) / 2;
+        int depth = 0;
+        for (Row row : shownRows) {
+            if (row.formation() ? drag.formationIds().contains(row.formationId())
+                  : drag.unitIds().contains(row.unitId())) {
+                depth = row.depth();
+                break;
+            }
+        }
+        float x = depth * space("lg");
+        float thickness = size("selection.width");
+        if (dropLine.getParent() != list) {
+            list.addActor(dropLine);
+        }
+        dropLine.toFront();
+        dropLine.setBounds(x, y - thickness / 2, list.getWidth() - x, thickness);
+        dropLine.setVisible(true);
     }
 
     // ---- Menus ----
