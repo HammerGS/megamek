@@ -25,6 +25,7 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.Intersector;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -288,7 +289,7 @@ class GpuResourcesSmokeTest {
                     assertEquals(revision, BoardGeometry.revision(), "Opacity must not rebuild board geometry");
 
                     // Sample a column's top in the opaque pass, then move the red unit directly beneath it.
-                    Vector3 strutTop = new Vector3(center).add(13.5f, 0, 3 * BoardGeometry.LEVEL);
+                    Vector3 strutTop = strutTop(terrain);
                     terrain.animate(0, List.of(unit), 0);
                     drawModel(frame, terrain, camera, units, unit, false);
                     int solidStrut = rgba(camera, strutTop);
@@ -326,6 +327,28 @@ class GpuResourcesSmokeTest {
         }
     }
 
+    /** The middle of the highest column top of the interior the building's kit builds, where its storeys stand them. */
+    private static Vector3 strutTop(GpuTerrain terrain) {
+        List<Vector3> points = new ArrayList<>();
+        for (Object chunk : GpuTestSupport.<List<?>>field(terrain, "chunks")) {
+            for (Object struts : GpuTestSupport.<List<?>>field(chunk, "struts")) {
+                ModelInstance columns = GpuTestSupport.field(struts, "instance");
+                for (Vector3 point : GpuTerrain.triangles(columns.nodes, part -> true)) {
+                    points.add(new Vector3(point).mul(columns.transform));
+                }
+            }
+        }
+        float top = points.stream().map(point -> point.z).max(Float::compare)
+              .orElseThrow(() -> new AssertionError("The occupied building has interior columns"));
+        Vector3 corner = points.stream().filter(point -> point.z > top - .01f).findFirst().orElseThrow();
+        // That column's top: the points at its height within a column's width of the first.
+        BoundingBox column = new BoundingBox().inf();
+        for (Vector3 point : points) {
+            if (point.z > top - .01f && Vector2.dst(point.x, point.y, corner.x, corner.y) < 2.5f) { column.ext(point); }
+        }
+        return column.getCenter(new Vector3());
+    }
+
     private void checkSolidFeatureShadows(GpuSceneTestOutput frame, BoardScene scene, BoardCamera camera, ModelBatch units,
           ModelInstance unit, Vector3 center) {
         BoardScene lit = new BoardScene(scene.boardId(), scene.width(), scene.height(), scene.tiles(),
@@ -342,6 +365,13 @@ class GpuResourcesSmokeTest {
                 int[] samples = new int[3];
                 for (int index = 0; index < samples.length; index++) {
                     samples[index] = rgba(camera, new Vector3(center).add(50 + index * 10, 0, 0));
+                }
+                if (opacity == 0) {
+                    // A building faded away fully casts no shadow, as the Tactical View has it.
+                    assertTrue((samples[0] >>> 24) > (solid[0] >>> 24) + 20,
+                          "A building faded away fully must cast no shadow: solid=" + Integer.toHexString(solid[0])
+                                + ", faded=" + Integer.toHexString(samples[0]));
+                    continue;
                 }
                 assertTrue((samples[1] >>> 24) < brightness(camera, new Vector3(center).add(-60, 0, 0)) - 20,
                       "The complete building must shade the ground beyond its footprint");

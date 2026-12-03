@@ -521,7 +521,7 @@ class BoardCliffTest {
                   "The plateau remains a disc with no holes or unmatched interior subdivisions at " + at + ", " + detail);
             List<List<Vector3>> boundary = edges.entrySet().stream().filter(e -> e.getValue() == 1)
                   .map(e -> List.copyOf(e.getKey())).toList();
-            assertFlatInterior(surface, top, boundary, at);
+            assertFlatInterior(surface, top, boundary, at, detail);
 
             // The top keeps every boundary segment used by the cliff: refinement must not open cracks there.
             for (var face : surface.walls(scene, BoardGeometry.floor(scene))) {
@@ -538,7 +538,15 @@ class BoardCliffTest {
     }
 
     private static void assertFlatInterior(BoardSurface surface, List<BoardSurface.Face> top,
-          List<List<Vector3>> boundary, Coords at) {
+          List<List<Vector3>> boundary, Coords at, TerrainLod detail) {
+        // DISTANT splits a top's curved triangles down to 12 m only (BoardRelief's TOP_SPLIT), so a face from the rim
+        // carries the rim's lean up to 12 m in, fading as it goes: there a point may lean as much as that fade leaves
+        // of the steepest lean on the rim. The closer levels keep the interior flat.
+        float reach = detail == TerrainLod.DISTANT ? BoardRelief.metres(12) : 0;
+        float rim = 0;
+        for (var edge : boundary) {
+            rim = Math.max(rim, new Vector3(surface.relief.shade(edge.get(0)).normal()).sub(Vector3.Z).len());
+        }
         int checked = 0;
         float worstTilt = 0;
         BoardSurface.Face worstFace = null;
@@ -557,8 +565,9 @@ class BoardCliffTest {
                     Vector3 normal = new Vector3(surface.relief.shade(face.a()).normal()).scl(a)
                           .mulAdd(surface.relief.shade(face.b()).normal(), b)
                           .mulAdd(surface.relief.shade(face.c()).normal(), c).nor();
-                    float tilt = new Vector3(normal).sub(Vector3.Z).len();
-                    if (tilt > worstTilt) { worstTilt = tilt; worstFace = face; }
+                    float excess = new Vector3(normal).sub(Vector3.Z).len()
+                          - (reach == 0 ? 0 : rim * Math.max(0, 1 - margin / reach));
+                    if (excess > worstTilt) { worstTilt = excess; worstFace = face; }
                     checked++;
                 }
             }
