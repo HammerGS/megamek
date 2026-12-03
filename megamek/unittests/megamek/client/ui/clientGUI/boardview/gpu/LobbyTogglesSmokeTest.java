@@ -691,7 +691,7 @@ class LobbyTogglesSmokeTest {
     }
 
     @Test
-    void aUnitDraggedToTheGapAboveItsFormationsFirstUnitMovesThereUnderALine() {
+    void aUnitDraggedOverItsFormationsFirstUnitOpensASlotThereAndMovesIntoIt() {
         UiTestStage.run(ui -> {
             List<LobbyForcesController.Target> drops = new ArrayList<>();
             LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions() {
@@ -708,33 +708,51 @@ class LobbyTogglesSmokeTest {
             forces.showFormations();
             ui.draw();
             Actor first = panel.findActor("lobby-unit-1");
-            Actor second = panel.findActor("lobby-unit-2");
             Actor third = panel.findActor("lobby-unit-3");
-            float firstTop = first.localToStageCoordinates(new Vector2(0, first.getHeight())).y;
+            float firstTop = top(first);
+            float thirdTop = top(third);
 
             Vector2 start = screen(ui, third, third.getHeight() / 2);
+            Vector2 over = screen(ui, first, first.getHeight() - 2);
             ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
-            moveTo(ui, first, first.getHeight() - 1);
-            Actor line = panel.findActor("lobby-drop-line");
-            assertTrue(line != null && line.isVisible(), "the gap above the first unit shows the line");
-            float lineMiddle = line.localToStageCoordinates(new Vector2(0, line.getHeight() / 2)).y;
-            Actor alpha = panel.findActor("lobby-formation-10");
-            float alphaBottom = alpha.localToStageCoordinates(new Vector2()).y;
-            assertTrue(lineMiddle >= firstTop && lineMiddle <= alphaBottom,
-                  "the line lies in the gap between the formation and its first unit");
-            assertEquals(firstTop, first.localToStageCoordinates(new Vector2(0, first.getHeight())).y, 0.01f,
-                  "and moves no row");
-            release(ui, first, first.getHeight() - 1);
-            assertEquals(List.of(LobbyForcesController.Target.place(0)), drops, "the drop moves it to the first place");
-            assertFalse(line.isVisible(), "the line goes with the drag");
+            dragTo(ui, over);
+            run(ui, 0.5f);
+            Actor slot = panel.findActor("lobby-drop-slot");
+            assertTrue(slot != null && slot.isVisible(), "the lifted card's slot shows");
+            assertEquals(firstTop, top(slot), 1, "the slot opens where the first unit stood");
+            assertTrue(top(first) < firstTop - third.getHeight() / 2, "and the first unit slides down out of its way");
+            assertFalse(third.isDescendantOf(panel), "the card itself is lifted out of the list");
+            Vector2 pointer = ui.stage.screenToStageCoordinates(new Vector2(over));
+            Vector2 corner = third.localToStageCoordinates(new Vector2());
+            assertTrue(pointer.y >= corner.y && pointer.y <= corner.y + third.getHeight(),
+                  "and follows the pointer");
 
+            release(ui, over);
+            assertEquals(List.of(LobbyForcesController.Target.place(0)), drops, "the drop moves it to the first place");
+            assertNull(slot.getStage(), "the slot goes with the drag");
+            assertTrue(third.isDescendantOf(panel), "the card lands back in the list");
+            run(ui, 0.5f);
+            assertEquals(firstTop, top(third), 1, "in the slot, until the next rows come");
+
+            forces.show(formationOfThree());
+            ui.draw();
+            first = panel.findActor("lobby-unit-1");
+            third = panel.findActor("lobby-unit-3");
+            assertEquals(thirdTop, top(third), 1, "new rows show at rest");
+            Actor alpha = panel.findActor("lobby-formation-10");
+            Vector2 onAlpha = screen(ui, alpha, alpha.getHeight() / 2);
             ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
-            moveTo(ui, second, second.getHeight() / 2);
-            assertFalse(line.isVisible(), "a card's middle takes the drop onto it, without a line");
-            release(ui, second, second.getHeight() / 2);
-            assertEquals(LobbyForcesController.Target.unit(2), drops.getLast());
+            dragTo(ui, onAlpha);
+            run(ui, 0.5f);
+            assertEquals(firstTop, top(first), 1, "over a formation's middle the slot stays home and no row moves");
+            release(ui, onAlpha);
+            assertEquals(LobbyForcesController.Target.formation(10), drops.getLast(), "the drop joins the formation");
             panel.remove();
         });
+    }
+
+    private static float top(Actor actor) {
+        return actor.localToStageCoordinates(new Vector2(0, actor.getHeight())).y;
     }
 
     private static Vector2 screen(UiTestStage ui, Actor actor, float localY) {
@@ -742,8 +760,7 @@ class LobbyTogglesSmokeTest {
               localY)));
     }
 
-    private static void moveTo(UiTestStage ui, Actor actor, float localY) {
-        Vector2 end = screen(ui, actor, localY);
+    private static void dragTo(UiTestStage ui, Vector2 end) {
         for (int step = 1; step <= 4; step++) {
             ui.stage.touchDragged(Math.round(end.x), Math.round(end.y + (4 - step) * 6), 0);
         }
@@ -751,13 +768,12 @@ class LobbyTogglesSmokeTest {
     }
 
     /** Lets go past the drag's least time, under which DragAndDrop ignores a drop. */
-    private static void release(UiTestStage ui, Actor actor, float localY) {
+    private static void release(UiTestStage ui, Vector2 end) {
         try {
             Thread.sleep(300);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        Vector2 end = screen(ui, actor, localY);
         ui.stage.touchDragged(Math.round(end.x), Math.round(end.y), 0);
         ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Input.Buttons.LEFT);
         ui.draw();

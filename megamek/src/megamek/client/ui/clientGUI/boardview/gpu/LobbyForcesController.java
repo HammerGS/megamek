@@ -199,7 +199,7 @@ final class LobbyForcesController {
     }
 
     /** The row after the one at {@code index} and every row shown below it in the tree. */
-    private static int end(List<Row> rows, int index) {
+    static int end(List<Row> rows, int index) {
         int depth = rows.get(index).depth();
         int end = index + 1;
         while (end < rows.size() && rows.get(end).depth() > depth) {
