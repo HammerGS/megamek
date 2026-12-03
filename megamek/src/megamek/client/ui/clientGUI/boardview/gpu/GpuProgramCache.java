@@ -63,7 +63,8 @@ final class GpuProgramCache {
     static final Duration UNUSED = Duration.ofDays(30);
     /** A partial write this old belongs to no running MegaMek. */
     private static final Duration ABANDONED = Duration.ofDays(1);
-    private static final Pattern ENTRY = Pattern.compile("[0-9a-f]{64}\\.bin");
+    /** An entry: a program binary, or a texture ({@link GpuTextureCompression}), whose cache {@link #prune} keeps. */
+    private static final Pattern ENTRY = Pattern.compile("[0-9a-f]{64}\\.(bin|ktx)");
     private static final Pattern PARTIAL = Pattern.compile("[0-9a-f]{64}-\\d+\\.tmp");
     private static final int MAGIC = 0x4D4D5042, VERSION = 1, HEADER = 20;
     /**

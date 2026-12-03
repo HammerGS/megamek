@@ -604,7 +604,7 @@ class GpuColorTextureSmokeTest {
     /** A repeating-array layer of one image, at the dimensions its header declares. */
     private static GpuAssets.Layer layer(FileHandle file) {
         int[] size = GpuMaterialMaps.size(file.file());
-        return new GpuAssets.Layer(size[0], size[1], () -> GpuColorTexture.decode(file));
+        return new GpuAssets.Layer(size[0], size[1], () -> GpuColorTexture.decode(file), "image " + file.path());
     }
 
     private static Pixmap pattern() {

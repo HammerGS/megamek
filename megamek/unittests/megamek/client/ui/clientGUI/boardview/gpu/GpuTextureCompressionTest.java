@@ -45,6 +45,32 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void aCookedArrayIsReadWhileItsSourcesStand() throws IOException {
+        Path source = Files.writeString(cache.resolve("source.txt"), "one");
+        var sources = new HashSet<GpuTextureCompression.Source>();
+        var layer = GpuTextureCompression.recording(sources, () -> {
+            GpuTextureCompression.used(source.toFile());
+            return new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, 2, 1, new ByteBuffer[] {
+                  ByteBuffer.wrap(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }),
+                  ByteBuffer.wrap(new byte[] { 9, 10, 11, 12 }) });
+        });
+        String key = GpuTextureCompression.cookKey(List.of("two layers"));
+        GpuTextureCompression.writeArray(key, new GpuTextureCompression.Levels[] { layer, layer }, sources);
+        var kept = GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, 2, 1, 2, 2);
+        assertEquals(2, kept.length);
+        for (var read : kept) { assertEquals(List.of(layer.data()), List.of(read.data())); }
+        // Contents alone: the same length and time.
+        var time = Files.getLastModifiedTime(source);
+        Files.writeString(source, "two");
+        Files.setLastModifiedTime(source, time);
+        assertNull(GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, 2, 1, 2, 2),
+              "a changed source is cooked again");
+        Files.writeString(source, "one");
+        assertEquals(2, GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, 2, 1, 2, 2).length,
+              "its contents restored, the file is read again");
+    }
+
+    @Test
     void aDamagedFileIsEncodedAgain() throws IOException {
         Set<Path> before = files();
         var first = GpuTextureCompression.prepare(image(32, 16, texel -> new int[] { 9, texel % 200, 77, 255 }),

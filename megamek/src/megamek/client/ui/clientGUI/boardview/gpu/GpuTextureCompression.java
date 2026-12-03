@@ -15,7 +15,11 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -40,6 +44,12 @@ import org.lwjgl.system.MemoryUtil;
  * beside the program cache, keyed by its pixels, its format and the encoder: a later load reads the file instead of
  * encoding. Where the driver lacks a format, or {@code -Dmegamek.gpu.compressedTextures=false} is given, the texture is
  * RGBA8 as before.
+ * <p>
+ * The board's material arrays (GpuAssets) are cooked into the same cache: each unit of layers as the upload takes it
+ * (RGBA8, a data array's own mips with it), keyed by the code that cooks ({@link #cookKey}) and what the layers
+ * are, the files the cooking read listed in the file with their contents' digests ({@link #recording}): a later load
+ * reads the file and decodes nothing, and a source whose contents changed, or a new build, cooks again. The cache keeps
+ * at most {@link #CAPACITY} bytes, least recently used first, as the program cache does.
  */
 final class GpuTextureCompression {
     private static final MMLogger LOGGER = MMLogger.create(GpuTextureCompression.class);
@@ -49,9 +59,15 @@ final class GpuTextureCompression {
     static final String DIRECTORY_PROPERTY = "megamek.gpu.textureCacheDir";
     /** Part of every file's key: files another encoder or setting made are not read. */
     private static final String ENCODER = "stb_dxt highqual 2 unit normals";
+    static final long CAPACITY = 1L << 30;
 
     static final int BC1_SRGB = 0x8C4C, BC3_SRGB = 0x8C4F, BC1 = 0x83F0, BC3 = 0x83F3, BC4 = 0x8DBB, BC5 = 0x8DBD;
+    /** Uncompressed layers of the material arrays, as their upload stores them. */
+    static final int RGBA8 = 0x8058, SRGB8_ALPHA8 = 0x8C43;
     private static final int GL_RED = 0x1903, GL_RG = 0x8227, GL_RGB = 0x1907, GL_RGBA = 0x1908;
+    private static final int GL_UNSIGNED_BYTE = 0x1401;
+    /** The key of a cooked file's one key/value pair: the files it was made from ({@link #recording}). */
+    private static final String SOURCES = "megamek.sources";
     private static final byte[] IDENTIFIER = { (byte) 0xAB, 'K', 'T', 'X', ' ', '1', '1', (byte) 0xBB, '\r', '\n', 0x1A, '\n' };
 
     /** How a model image's role is stored: its colour (sRGB) with alpha as coverage or paint, a normal, finish data, height. */
@@ -116,11 +132,11 @@ final class GpuTextureCompression {
         };
         if (format == 0) { return new Prepared(null, image); }
         String key = key(kind, format, width, height, rgba);
-        Levels cached = read(key, format, width, height);
+        Levels[] cached = read(key, format, width, height, levelCount(width, height), 0);
         if (cached != null) {
             image.dispose();
             HITS.incrementAndGet();
-            return new Prepared(cached, null);
+            return new Prepared(cached[0], null);
         }
         long start = System.nanoTime();
         byte[][] levels = switch (kind) {
@@ -135,7 +151,7 @@ final class GpuTextureCompression {
         ENCODING.addAndGet(System.nanoTime() - start);
         ENCODED.incrementAndGet();
         var result = new Levels(format, width, height, data);
-        write(key, result);
+        write(key, new Levels[] { result }, false, List.of());
         return new Prepared(result, null);
     }
 
@@ -156,7 +172,170 @@ final class GpuTextureCompression {
 
     /** For development runs: files read, images encoded and the encoding's summed thread time. */
     static String census() {
-        return "texture cache read " + HITS.get() + " encoded " + ENCODED.get() + " encoding ms " + ENCODING.get() / 1_000_000;
+        return "texture cache read " + HITS.get() + " encoded " + ENCODED.get() + " encoding ms "
+              + ENCODING.get() / 1_000_000 + " cooked read " + COOKED_HITS.get() + " made " + COOKED.get();
+    }
+
+    private static final AtomicLong COOKED_HITS = new AtomicLong(), COOKED = new AtomicLong();
+
+    /** A file a cooked result was made from, by the digest of its contents when read ("absent": none). */
+    record Source(File file, String digest) {
+        static Source of(File file) { return new Source(file, contents(file)); }
+
+        /** Whether the file holds what it held: read and digested again, so only its contents count. */
+        boolean unchanged() { return digest.equals(contents(file)); }
+    }
+
+    private static String contents(File file) {
+        try {
+            return digest(Files.readAllBytes(file.toPath()));
+        } catch (IOException | RuntimeException unreadable) {
+            return "absent";
+        }
+    }
+
+    /** The files {@link #used} notes while {@link #recording} work runs on this thread. */
+    private static final ThreadLocal<Set<Source>> USED = new ThreadLocal<>();
+
+    /** Notes a file read on this thread, as it is now, for the {@link #recording} work running here. */
+    static void used(File file) {
+        var used = USED.get();
+        if (used != null) { used.add(Source.of(file.getAbsoluteFile())); }
+    }
+
+    /** {@code work}'s result; every file read meanwhile on this thread ({@link #used}) is added to {@code used}. */
+    static <T> T recording(Set<Source> used, Supplier<T> work) {
+        var outer = USED.get();
+        USED.set(used);
+        try {
+            return work.get();
+        } finally {
+            USED.set(outer);
+            if (outer != null) { outer.addAll(used); }
+        }
+    }
+
+    /**
+     * A cooked file's key: SHA-256 of the code that cooks ({@link #code}) and {@code parts}, which say what was cooked;
+     * null where the code cannot be named, and then nothing is kept.
+     */
+    static String cookKey(List<String> parts) {
+        String code = code();
+        if (code == null) { return null; }
+        var digest = sha256();
+        digest.update(code.getBytes(StandardCharsets.UTF_8));
+        for (String part : parts) { digest.update(('\n' + part).getBytes(StandardCharsets.UTF_8)); }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /**
+     * A digest of {@code bytes}, for a part of a {@link #cookKey} held in memory and for a source's contents: their
+     * CRC-32, their CRC-32C (64 bits together) and their length. The JVM computes both in hardware from the first call,
+     * where a load would hash its hundred megabytes of maps through SHA-256 before the JIT compiled it.
+     */
+    static String digest(byte[] bytes) {
+        var crc = new java.util.zip.CRC32();
+        var castagnoli = new java.util.zip.CRC32C();
+        crc.update(bytes);
+        castagnoli.update(bytes);
+        return String.format("%08x%08x:%d", crc.getValue(), castagnoli.getValue(), bytes.length);
+    }
+
+    /**
+     * {@code count} kept layers ({@link #writeArray}) of {@code format} with {@code levels} levels, or null: none, one
+     * that does not match, or one whose sources changed since.
+     */
+    static Levels[] readArray(String key, int format, int width, int height, int levels, int count) {
+        var kept = read(key, format, width, height, levels, count);
+        if (kept != null) { COOKED_HITS.incrementAndGet(); }
+        return kept;
+    }
+
+    /** Keeps {@code layers} under {@code key} as one file, made from {@code sources}. */
+    static void writeArray(String key, Levels[] layers, Collection<Source> sources) {
+        COOKED.incrementAndGet();
+        write(key, layers, true, sources);
+    }
+
+    /** A full mip chain's length. */
+    static int levelCount(int width, int height) { return 32 - Integer.numberOfLeadingZeros(Math.max(width, height)); }
+
+    /** The bytes of one level of one layer in {@code format}. */
+    static int size(int width, int height, int format) {
+        return format == RGBA8 || format == SRGB8_ALPHA8 ? width * height * 4
+              : ((width + 3) / 4) * ((height + 3) / 4) * blockBytes(format);
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("Every Java platform provides SHA-256", missing);
+        }
+    }
+
+    private static String code;
+    private static boolean codeRead;
+
+    /**
+     * The code that cooks, for every {@link #cookKey}: a digest of the libraries' versions and of each place on the
+     * class path that holds this package, a folder by its class files' names, lengths and times, a jar by its path,
+     * length and time. A build that changes how a layer is made therefore never reads one an older build made. Null
+     * where a place is neither.
+     */
+    private static synchronized String code() {
+        if (codeRead) { return code; }
+        codeRead = true;
+        var lines = new java.util.TreeSet<String>();
+        lines.add("libGDX " + com.badlogic.gdx.Version.VERSION + " LWJGL " + org.lwjgl.Version.getVersion());
+        try {
+            var loader = GpuTextureCompression.class.getClassLoader();
+            String folder = GpuTextureCompression.class.getPackageName().replace('.', '/');
+            var places = new java.util.LinkedHashSet<>(java.util.Collections.list(loader.getResources(folder)));
+            // A jar without folder entries answers only for its files.
+            places.add(GpuTextureCompression.class.getResource(GpuTextureCompression.class.getSimpleName() + ".class"));
+            for (var place : places) {
+                if (!place(place, lines)) {
+                    LOGGER.info("Material arrays are not cooked: the code at {} cannot be named", place);
+                    return null;
+                }
+            }
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.info("Material arrays are not cooked: {}", failure.toString());
+            return null;
+        }
+        code = digest(String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+        return code;
+    }
+
+    /** Adds the lines naming the classes at {@code place} to {@code lines}; false where it is not a folder or a jar. */
+    private static boolean place(java.net.URL place, Set<String> lines) throws IOException {
+        try {
+            if ("jar".equals(place.getProtocol())) {
+                var jar = Path.of(((java.net.JarURLConnection) place.openConnection()).getJarFileURL().toURI());
+                lines.add("jar " + jar + ' ' + Files.size(jar) + ' ' + Files.getLastModifiedTime(jar).toMillis());
+                return true;
+            }
+            if (!"file".equals(place.getProtocol())) { return false; }
+            Path path = Path.of(place.toURI());
+            Path folder = Files.isDirectory(path) ? path : path.getParent();
+            // Names, lengths and times as the listing gives them, as the program cache's pruning reads them.
+            Files.walkFileTree(folder, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption.class), 1,
+                  new java.nio.file.SimpleFileVisitor<>() {
+                      @Override
+                      public java.nio.file.FileVisitResult visitFile(Path file,
+                            java.nio.file.attribute.BasicFileAttributes attributes) {
+                          if (file.getFileName().toString().endsWith(".class")) {
+                              lines.add(file + " " + attributes.size() + ' '
+                                    + attributes.lastModifiedTime().toMillis());
+                          }
+                          return java.nio.file.FileVisitResult.CONTINUE;
+                      }
+                  });
+            return true;
+        } catch (java.net.URISyntaxException | IllegalArgumentException unnamed) {
+            return false;
+        }
     }
 
     /** The image's texels as RGBA8, as today's upload expands other layouts. */
@@ -251,13 +430,8 @@ final class GpuTextureCompression {
         }
         return levels.toArray(byte[][]::new);
     }
-
     private static int blockBytes(int format) {
         return format == BC1 || format == BC1_SRGB || format == BC4 ? 8 : 16;
-    }
-
-    private static int size(int width, int height, int format) {
-        return ((width + 3) / 4) * ((height + 3) / 4) * blockBytes(format);
     }
 
     /** One level's 4x4 blocks; a partial block repeats the level's last column and row. */
@@ -300,37 +474,51 @@ final class GpuTextureCompression {
     }
 
     private static String key(Kind kind, int format, int width, int height, byte[] rgba) {
-        try {
-            var digest = MessageDigest.getInstance("SHA-256");
-            digest.update((ENCODER + '\n' + kind + '\n' + Integer.toHexString(format) + '\n' + width + 'x' + height + '\n')
-                  .getBytes(StandardCharsets.UTF_8));
-            digest.update(rgba);
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (NoSuchAlgorithmException missing) {
-            throw new IllegalStateException("Every Java platform provides SHA-256", missing);
-        }
+        var digest = sha256();
+        digest.update((ENCODER + '\n' + kind + '\n' + Integer.toHexString(format) + '\n' + width + 'x' + height + '\n')
+              .getBytes(StandardCharsets.UTF_8));
+        digest.update(rgba);
+        return HexFormat.of().formatHex(digest.digest());
     }
 
-    /** A KTX 1.1 file (Khronos): its 64-byte header, no key/value data, each level's size and blocks. */
-    private static void write(String key, Levels levels) {
+    private static boolean raw(int format) { return format == RGBA8 || format == SRGB8_ALPHA8; }
+
+    /**
+     * A KTX 1.1 file (Khronos): its 64-byte header, the {@link #SOURCES} pair where there are sources, then each
+     * level's size and data, every layer's in turn where {@code array}. One texture is a file of no array elements.
+     */
+    private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources) {
         Path temporary = null;
         try {
             Path directory = directory();
             Files.createDirectories(directory);
-            int total = 64;
-            for (ByteBuffer level : levels.data()) { total += 4 + level.remaining(); }
-            int base = switch (levels.format()) {
+            pruneOnce(directory);
+            Levels first = layers[0];
+            int format = first.format(), count = first.data().length;
+            byte[] keyValue = keyValue(sources);
+            int total = 64 + keyValue.length + 4 * count;
+            for (Levels layer : layers) {
+                for (ByteBuffer level : layer.data()) { total += level.remaining(); }
+            }
+            int base = switch (format) {
                 case BC1, BC1_SRGB -> GL_RGB;
                 case BC4 -> GL_RED;
                 case BC5 -> GL_RG;
                 default -> GL_RGBA;
             };
+            boolean raw = raw(format);
             ByteBuffer file = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN);
-            file.put(IDENTIFIER).putInt(0x04030201).putInt(0).putInt(1).putInt(0).putInt(levels.format()).putInt(base)
-                  .putInt(levels.width()).putInt(levels.height()).putInt(0).putInt(0).putInt(1).putInt(levels.data().length)
-                  .putInt(0);
-            for (ByteBuffer level : levels.data()) { file.putInt(level.remaining()).put(level.duplicate()); }
-            temporary = Files.createTempFile(directory, key, ".tmp");
+            file.put(IDENTIFIER).putInt(0x04030201).putInt(raw ? GL_UNSIGNED_BYTE : 0).putInt(1)
+                  .putInt(raw ? GL_RGBA : 0).putInt(format).putInt(base).putInt(first.width()).putInt(first.height())
+                  .putInt(0)
+                  .putInt(array ? layers.length : 0).putInt(1).putInt(count).putInt(keyValue.length).put(keyValue);
+            for (int level = 0; level < count; level++) {
+                int size = 0;
+                for (Levels layer : layers) { size += layer.data()[level].remaining(); }
+                file.putInt(size);
+                for (Levels layer : layers) { file.put(layer.data()[level].duplicate()); }
+            }
+            temporary = Files.createTempFile(directory, key + "-", ".tmp");
             Files.write(temporary, file.array());
             Path target = directory.resolve(key + ".ktx");
             try {
@@ -340,7 +528,7 @@ final class GpuTextureCompression {
             }
             temporary = null;
         } catch (IOException | RuntimeException failure) {
-            LOGGER.debug(failure, "Could not keep a compressed texture in the cache");
+            LOGGER.debug(failure, "Could not keep a texture in the cache");
         } finally {
             if (temporary != null) {
                 try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
@@ -348,47 +536,112 @@ final class GpuTextureCompression {
         }
     }
 
-    /** The cached file's levels, or null: none, or one that does not match (deleted). */
-    private static Levels read(String key, int format, int width, int height) {
-        Path file = directory().resolve(key + ".ktx");
-        byte[] bytes;
+    /** The {@link #SOURCES} pair: a line a file, its contents' digest and its path; none without sources. */
+    private static byte[] keyValue(Collection<Source> sources) {
+        if (sources.isEmpty()) { return new byte[0]; }
+        var text = new StringBuilder(SOURCES).append('\0');
+        for (Source source : sources) {
+            text.append(source.digest()).append(' ').append(source.file()).append('\n');
+        }
+        byte[] pair = text.append('\0').toString().getBytes(StandardCharsets.UTF_8);
+        return ByteBuffer.allocate(4 + (pair.length + 3) / 4 * 4).order(ByteOrder.LITTLE_ENDIAN).putInt(pair.length)
+              .put(pair).array();
+    }
+
+    private static final AtomicBoolean PRUNED = new AtomicBoolean();
+
+    /** The cache's first write in a process drops what it holds beyond {@link #CAPACITY}, least recently used first. */
+    private static void pruneOnce(Path directory) {
+        if (PRUNED.getAndSet(true)) { return; }
         try {
-            bytes = Files.readAllBytes(file);
+            GpuProgramCache.prune(directory, java.time.Instant.now(), GpuProgramCache.UNUSED, CAPACITY);
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.debug(failure, "Could not prune the texture cache in {}", directory);
+        }
+    }
+
+    /**
+     * The kept file's layers ({@code count} array elements, or one texture where it is 0), or null: none, one that does
+     * not match (deleted), or one whose sources changed (left for the next write).
+     */
+    private static Levels[] read(String key, int format, int width, int height, int levels, int count) {
+        Path file = directory().resolve(key + ".ktx");
+        ByteBuffer in;
+        try (var channel = java.nio.channels.FileChannel.open(file)) {
+            long length = channel.size();
+            if (length > Integer.MAX_VALUE) { return damaged(file); }
+            in = ByteBuffer.allocateDirect((int) length);
+            while (in.hasRemaining() && channel.read(in) >= 0) { }
+            in.flip().order(ByteOrder.LITTLE_ENDIAN);
         } catch (NoSuchFileException absent) {
             return null;
         } catch (IOException | RuntimeException unreadable) {
             return null;
         }
-        ByteBuffer in = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         try {
             for (byte expected : IDENTIFIER) {
                 if (in.get() != expected) { return damaged(file); }
             }
-            if (in.getInt() != 0x04030201 || in.getInt() != 0 || in.getInt() != 1 || in.getInt() != 0 || in.getInt() != format) {
+            boolean raw = raw(format);
+            if (in.getInt() != 0x04030201 || in.getInt() != (raw ? GL_UNSIGNED_BYTE : 0) || in.getInt() != 1
+                  || in.getInt() != (raw ? GL_RGBA : 0) || in.getInt() != format) {
                 return damaged(file);
             }
             in.getInt();
-            if (in.getInt() != width || in.getInt() != height || in.getInt() != 0 || in.getInt() != 0 || in.getInt() != 1) {
+            if (in.getInt() != width || in.getInt() != height || in.getInt() != 0 || in.getInt() != count
+                  || in.getInt() != 1 || in.getInt() != levels) {
                 return damaged(file);
             }
-            int count = in.getInt(), keyValues = in.getInt();
-            int expectedCount = 32 - Integer.numberOfLeadingZeros(Math.max(width, height));
-            if (count != expectedCount || keyValues < 0) { return damaged(file); }
-            in.position(in.position() + keyValues);
-            ByteBuffer[] data = new ByteBuffer[count];
-            for (int level = 0, w = width, h = height; level < count; level++, w = Math.max(1, w / 2), h = Math.max(1, h / 2)) {
-                int size = in.getInt();
-                if (size != size(w, h, format)) { return damaged(file); }
-                data[level] = BufferUtils.newByteBuffer(size).put(bytes, in.position(), size).flip();
-                in.position(in.position() + size);
+            int keyValues = in.getInt();
+            if (keyValues < 0) { return damaged(file); }
+            int end = in.position() + keyValues;
+            if (!unchanged(in.slice(in.position(), keyValues).order(ByteOrder.LITTLE_ENDIAN))) { return null; }
+            in.position(end);
+            int layers = Math.max(1, count);
+            var data = new ByteBuffer[layers][levels];
+            for (int level = 0; level < levels; level++) {
+                int size = size(Math.max(1, width >> level), Math.max(1, height >> level), format);
+                if (in.getInt() != size * layers) { return damaged(file); }
+                for (int layer = 0; layer < layers; layer++) {
+                    data[layer][level] = in.slice(in.position(), size);
+                    in.position(in.position() + size);
+                }
             }
-            return new Levels(format, width, height, data);
+            try {
+                Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(java.time.Instant.now()));
+            } catch (IOException ignored) {
+                // Only its pruning order changes.
+            }
+            var result = new Levels[layers];
+            for (int layer = 0; layer < layers; layer++) {
+                result[layer] = new Levels(format, width, height, data[layer]);
+            }
+            return result;
         } catch (BufferUnderflowException | IllegalArgumentException | IndexOutOfBoundsException truncated) {
             return damaged(file);
         }
     }
 
-    private static Levels damaged(Path file) {
+    /** Whether every source the key/value data lists holds what it held when the file was made. */
+    private static boolean unchanged(ByteBuffer keyValues) {
+        while (keyValues.remaining() >= 4) {
+            int size = keyValues.getInt();
+            byte[] pair = new byte[size];
+            keyValues.get(pair);
+            keyValues.position(Math.min(keyValues.limit(), keyValues.position() + (4 - size % 4) % 4));
+            String text = new String(pair, StandardCharsets.UTF_8);
+            if (!text.startsWith(SOURCES + '\0')) { continue; }
+            for (String line : text.substring(SOURCES.length() + 1).split("\n")) {
+                String[] parts = line.split(" ", 2);
+                if (parts.length < 2) { continue; }
+                var source = new Source(new File(parts[1]), parts[0]);
+                if (!source.unchanged()) { return false; }
+            }
+        }
+        return true;
+    }
+
+    private static Levels[] damaged(Path file) {
         try { Files.deleteIfExists(file); } catch (IOException ignored) { }
         return null;
     }

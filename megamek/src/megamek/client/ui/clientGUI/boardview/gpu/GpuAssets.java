@@ -156,12 +156,18 @@ final class GpuAssets implements Disposable {
      */
     float sculptCoverage(String name) { return sculptTile(name) / ROAD_REPEAT_METRES; }
 
-    /** One packed layout of a board material, made when its texture is uploaded. */
+    /**
+     * One packed layout of a board material, made when its texture is uploaded. The material's own files count among
+     * what a cooked layer was made from (GpuTextureCompression#recording), as the maps it decodes do.
+     */
     private Supplier<Pixmap> packed(String name, GpuMaterialMaps.Layout layout) {
         GodotMaterial material = definition(name);
         // Resolve and check the maps now, so a missing file fails before any upload.
         requireFiles(GpuMaterialMaps.maps(material, layout).stream().map(FileHandle::new).toList());
-        return () -> GpuMaterialMaps.pack(material, layout);
+        return () -> {
+            material.files().forEach(GpuTextureCompression::used);
+            return GpuMaterialMaps.pack(material, layout);
+        };
     }
 
     /** A packed layout's dimensions, from its main map's header. */
@@ -378,7 +384,7 @@ final class GpuAssets implements Disposable {
     }
 
     /** A layer resampled to the array's grid, whatever its own size. */
-    private static Layer fitted(Layer layer) { return new Layer(1, 1, layer.pixels()); }
+    private static Layer fitted(Layer layer) { return new Layer(1, 1, layer.pixels(), layer.source()); }
 
     /**
      * The finish ({@link #authoredFinish}) of every board material the terrain draws from arrays: sculpted surfaces, then
@@ -512,13 +518,16 @@ final class GpuAssets implements Disposable {
                 }
             }
             if (finish.map() != null) {
+                // Made from maps read before the cooking: named by its texels.
                 surfaces.add(new Layer(widens ? finish.width() : 1, widens ? finish.height() : 1,
-                      () -> rgbaPixmap(finish.map(), finish.width(), finish.height())));
+                      () -> rgbaPixmap(finish.map(), finish.width(), finish.height()),
+                      "finish " + finish.width() + 'x' + finish.height() + ' '
+                            + GpuTextureCompression.digest(finish.map())));
             }
             if (finish.emission() != null) {
                 FileHandle map = new FileHandle(finish.emission());
                 int[] size = widens ? GpuMaterialMaps.size(finish.emission()) : new int[] { 1, 1 };
-                emissions.add(new Layer(size[0], size[1], () -> GpuColorTexture.decode(map)));
+                emissions.add(new Layer(size[0], size[1], () -> GpuColorTexture.decode(map), "image " + map.path()));
             }
         }
         // The finish layers follow one normal/AO layer per sculpted surface in the data array. A surface's roughness (R)
@@ -673,12 +682,17 @@ final class GpuAssets implements Disposable {
         }
     }
 
-    /** One array layer: a board material's packed layout and its dimensions. */
-    record Layer(int width, int height, Supplier<Pixmap> pixels) { }
+    /**
+     * One array layer: a board material's packed layout and its dimensions. {@code source} says what it is, for the key
+     * of its cooked form: the files its pixels are read from are noted as they are read, so it names only the rest. A
+     * material is named by its file, so the same name in another data folder (a test's copy) never shares a key.
+     */
+    record Layer(int width, int height, Supplier<Pixmap> pixels, String source) { }
 
     private Layer layer(String name, GpuMaterialMaps.Layout layout) {
         int[] size = size(name, layout);
-        return new Layer(size[0], size[1], packed(name, layout));
+        return new Layer(size[0], size[1], packed(name, layout),
+              "material " + definition(name).file.getAbsolutePath() + ' ' + layout);
     }
 
     /** A colour and a data array's layers, being prepared on the common pool ({@link MaterialArrayData#start}). */
@@ -715,8 +729,8 @@ final class GpuAssets implements Disposable {
                 height = Math.max(height, layer.height());
             }
         }
-        var started = new StartedArrays(new MaterialArrayData(colors.stream().map(Layer::pixels).toList(), width, height, true),
-              new MaterialArrayData(data.stream().map(Layer::pixels).toList(), width, height, false, spreads));
+        var started = new StartedArrays(new MaterialArrayData(colors, width, height, true, List.of()),
+              new MaterialArrayData(data, width, height, false, spreads));
         started.color().start();
         started.data().start();
         return started;
@@ -1045,7 +1059,9 @@ final class GpuAssets implements Disposable {
 
     /**
      * A single storage domain; source bytes are unchanged unless the existing grid requires resizing. A data array with
-     * {@link Spread}s builds its own mips ({@link #mipmaps}); any other array has the driver generate them.
+     * {@link Spread}s builds its own mips ({@link #mipmaps}); any other array has the driver generate them. Each unit
+     * is cooked: kept as the upload takes it (GpuTextureCompression#writeArray) and read back while its sources hold
+     * what they held.
      */
     private static final class MaterialArrayData implements TextureArrayData {
         /**
@@ -1053,7 +1069,7 @@ final class GpuAssets implements Disposable {
          * thread uploads in unit order, few enough to bound the pixels held at once.
          */
         private static final int AHEAD = Math.max(2, 2 * ForkJoinPool.getCommonPoolParallelism());
-        private final List<Supplier<Pixmap>> files;
+        private final List<Layer> layers;
         private final int width, height;
         private final boolean color, mipmaps;
         /**
@@ -1067,19 +1083,15 @@ final class GpuAssets implements Disposable {
         private int next;
         private boolean prepared;
 
-        MaterialArrayData(List<Supplier<Pixmap>> files, int width, int height, boolean color) {
-            this(files, width, height, color, List.of());
-        }
-
-        MaterialArrayData(List<Supplier<Pixmap>> files, int width, int height, boolean color, List<Spread> spreads) {
-            this.files = List.copyOf(files);
+        MaterialArrayData(List<Layer> layers, int width, int height, boolean color, List<Spread> spreads) {
+            this.layers = List.copyOf(layers);
             this.width = width;
             this.height = height;
             this.color = color;
             mipmaps = !spreads.isEmpty();
-            boolean[] grouped = new boolean[files.size()];
+            boolean[] grouped = new boolean[layers.size()];
             spreads.forEach(spread -> grouped[spread.target()] = spread.target() != spread.normal());
-            for (int layer = 0; layer < files.size(); layer++) {
+            for (int layer = 0; layer < layers.size(); layer++) {
                 if (grouped[layer]) { continue; }
                 var unit = new ArrayList<>(List.of(layer));
                 var channels = new ArrayList<>(List.of(-1));
@@ -1104,32 +1116,67 @@ final class GpuAssets implements Disposable {
         @Override public void prepare() { prepared = true; }
         @Override public int getWidth() { return width; }
         @Override public int getHeight() { return height; }
-        @Override public int getDepth() { return files.size(); }
+        @Override public int getDepth() { return layers.size(); }
         @Override public boolean isManaged() { return false; }
         @Override public int getInternalFormat() { return GL20.GL_RGBA; }
         @Override public int getGLType() { return GL20.GL_UNSIGNED_BYTE; }
 
+        /** The sized format the layers are stored and kept in. */
+        private int format() { return color ? GL30.GL_SRGB8_ALPHA8 : GL30.GL_RGBA8; }
+
+        /** How many levels the upload gives: all where this array builds its mips, else level 0 alone. */
+        private int levelCount() { return mipmaps ? GpuTextureCompression.levelCount(width, height) : 1; }
+
         @Override
         public void consumeTextureArrayData() {
             // libGDX's allocator shares internal/input enums; specify the sized storage here.
-            int levels = mipmaps ? 32 - Integer.numberOfLeadingZeros(Math.max(width, height)) : 1;
-            for (int level = 0; level < levels; level++) {
-                Gdx.gl30.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, color ? GL30.GL_SRGB8_ALPHA8 : GL30.GL_RGBA8,
-                      Math.max(1, width >> level), Math.max(1, height >> level), getDepth(), 0, GL20.GL_RGBA,
-                      GL20.GL_UNSIGNED_BYTE, (java.nio.Buffer) null);
+            for (int level = 0; level < levelCount(); level++) {
+                Gdx.gl30.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, format(), Math.max(1, width >> level),
+                      Math.max(1, height >> level), getDepth(), 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE,
+                      (java.nio.Buffer) null);
             }
             prepared = false;
         }
 
-        /** One layer's pixels and the uploads of its mip levels, level 0 first, which may borrow them. */
-        private record Prepared(Pixmap pixels, List<ByteBuffer> levels) { }
+        /** One layer's pixels (none where its levels were read back) and its levels, which may borrow them. */
+        private record Prepared(Pixmap pixels, List<ByteBuffer> levels) {
+            void dispose() {
+                if (pixels != null) { pixels.dispose(); }
+            }
+        }
 
+        /** A unit's layers as the upload takes them: kept from an earlier load, or made and kept. */
         private List<Prepared> prepare(int[] unit, int[] channels, int level) {
+            var parts = new ArrayList<>(List.of("material array", format() + " " + levelCount() + ' ' + width + 'x'
+                  + height, Arrays.toString(channels) + " close " + level));
+            for (int layer : unit) { parts.add(layers.get(layer).source()); }
+            String key = GpuTextureCompression.cookKey(parts);
+            if (key != null) {
+                var kept = GpuTextureCompression.readArray(key, format(), width, height, levelCount(), unit.length);
+                if (kept != null) {
+                    return Arrays.stream(kept).map(layer -> new Prepared(null, List.of(layer.data()))).toList();
+                }
+            }
+            var sources = new java.util.LinkedHashSet<GpuTextureCompression.Source>();
+            var made = GpuTextureCompression.recording(sources, () -> made(unit, channels, level));
+            if (key != null) {
+                var levels = new GpuTextureCompression.Levels[made.size()];
+                for (int index = 0; index < levels.length; index++) {
+                    levels[index] = new GpuTextureCompression.Levels(format(), width, height,
+                          made.get(index).levels().toArray(ByteBuffer[]::new));
+                }
+                GpuTextureCompression.writeArray(key, levels, sources);
+            }
+            return made;
+        }
+
+        /** A unit's layers made from their sources: decoded, packed, resized and their mips built. */
+        private List<Prepared> made(int[] unit, int[] channels, int level) {
             var pixels = new ArrayList<Pixmap>();
             try {
                 var layers = new ArrayList<ByteBuffer>();
                 for (int layer : unit) {
-                    pixels.add(files.get(layer).get());
+                    pixels.add(this.layers.get(layer).pixels().get());
                     layers.add(GpuColorTexture.arrayPixels(pixels.get(pixels.size() - 1), width, height, color));
                 }
                 var mips = mipmaps ? GpuAssets.mipmaps(layers, width, height, channels, level) : null;
@@ -1144,8 +1191,8 @@ final class GpuAssets implements Disposable {
         }
 
         /**
-         * The caller has an owned TextureArray handle and releases it if source decoding fails. Units decode, pack,
-         * resize and build their mips on the common pool; only their uploads, in unit order, stay on this GL thread.
+         * The caller has an owned TextureArray handle and releases it if source decoding fails. Units are read back or
+         * made on the common pool; only their uploads, in unit order, stay on this GL thread.
          */
         void upload() {
             var oldAlignment = com.badlogic.gdx.utils.BufferUtils.newIntBuffer(1);
@@ -1166,7 +1213,7 @@ final class GpuAssets implements Disposable {
                         }
                     } finally {
                         Reference.reachabilityFence(prepared);
-                        prepared.forEach(layer -> layer.pixels().dispose());
+                        prepared.forEach(Prepared::dispose);
                     }
                 }
             } finally {
@@ -1188,7 +1235,7 @@ final class GpuAssets implements Disposable {
 
         /** Releases the started units, as they arrive; none of them is uploaded. */
         void discard() {
-            ahead.forEach(pending -> pending.thenAccept(prepared -> prepared.forEach(layer -> layer.pixels().dispose())));
+            ahead.forEach(pending -> pending.thenAccept(prepared -> prepared.forEach(Prepared::dispose)));
             ahead.clear();
         }
     }

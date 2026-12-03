@@ -194,6 +194,7 @@ final class GpuColorTexture {
 
     /** File grayscale means opaque luminance; the caller owns the returned pixels. */
     static Pixmap decode(FileHandle file) {
+        GpuTextureCompression.used(file.file());
         try {
             return decode(file.readBytes());
         } catch (com.badlogic.gdx.utils.GdxRuntimeException failure) {
