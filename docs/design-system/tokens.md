@@ -432,6 +432,7 @@ plain Swing buttons. `TokenButtons.style(button, kind, size)` restyles an existi
 sets the look and padding but keeps the button's natural height, because FlatLaf only applies a minimum height to
 buttons with the default margin. Buttons from the factories grow to the size's height themselves.
 [`SpecialButton`](../../megamek/src/megamek/client/ui/design/swing/SpecialButton.java) paints itself from the tokens.
+Its label is plain text: each `\n` starts a new line, centred and stacked, for a tall or square special button.
 
 **libGDX.** [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java) registers the `TextButtonStyle`s
 `button-<kind>` and `button-<kind>-compact` (`button-primary`, `button-secondary`, `button-quiet`, `button-danger`,

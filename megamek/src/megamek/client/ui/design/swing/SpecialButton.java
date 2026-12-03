@@ -24,7 +24,9 @@ import megamek.client.ui.util.UIUtil;
  * again a little faster. A selected one, set with {@link #setSelected}, is on: the inverse face and frame, the label
  * in {@code text.onInverse}, hover and press leaning toward it like the primary button; disabled, a faint inverse face.
  * A click never selects it. Keyboard focus rings a selected one from outside ({@link FocusHalo}), or with two lines
- * inside where that has no room. It paints itself from the tokens of the current mode.
+ * inside where that has no room. The label is plain text; each {@code \n} starts a new line, and the lines are
+ * centred and stacked, for a tall button such as a square one in a top bar. It paints itself from the tokens of the
+ * current mode.
  */
 public class SpecialButton extends JButton {
     private static final String FACE = "special.face";
@@ -44,8 +46,45 @@ public class SpecialButton extends JButton {
 
     @Override
     public Dimension getPreferredSize() {
-        return isPreferredSizeSet() ? super.getPreferredSize()
-              : TokenButtons.sized(super.getPreferredSize(), size, false);
+        if (isPreferredSizeSet()) {
+            return super.getPreferredSize();
+        }
+        Dimension preferred = super.getPreferredSize();
+        String[] lines = lines();
+        if (lines.length > 1) {
+            // Swing measures the label as one line, so swap its text size for the stacked lines' and keep the padding
+            FontMetrics metrics = getFontMetrics(getFont());
+            int widest = 0;
+            for (String line : lines) {
+                widest = Math.max(widest, metrics.stringWidth(line));
+            }
+            String text = getText();
+            preferred = new Dimension(preferred.width - metrics.stringWidth(text) + widest,
+                  preferred.height - metrics.getHeight() + lines.length * metrics.getHeight());
+        }
+        return TokenButtons.sized(preferred, size, false);
+    }
+
+    @Override
+    public int getBaseline(int width, int height) {
+        if (lines().length == 1) {
+            return super.getBaseline(width, height);
+        }
+        if (width < 0 || height < 0) {
+            throw new IllegalArgumentException("Width and height must be >= 0");
+        }
+        FontMetrics metrics = getFontMetrics(getFont());
+        return firstLineTop(metrics, height) + metrics.getAscent();
+    }
+
+    /** The label's lines: its text split at each {@code \n}, so a label can stack on a tall button. */
+    String[] lines() {
+        String text = getText();
+        return text == null || text.isEmpty() ? new String[] { "" } : text.split("\n", -1);
+    }
+
+    private int firstLineTop(FontMetrics metrics, int height) {
+        return (height - lines().length * metrics.getHeight()) / 2;
     }
 
     @Override
@@ -123,10 +162,11 @@ public class SpecialButton extends JButton {
             g.setColor(TokenMotion.color(this, TEXT, new Color(text, true), TokenMotion.buttonState(this)));
             g.setFont(getFont());
             FontMetrics metrics = g.getFontMetrics();
-            String label = getText();
-            int x = (width - metrics.stringWidth(label)) / 2;
-            int y = (height - metrics.getHeight()) / 2 + metrics.getAscent();
-            g.drawString(label, x, y);
+            int y = firstLineTop(metrics, height) + metrics.getAscent();
+            for (String label : lines()) {
+                g.drawString(label, (width - metrics.stringWidth(label)) / 2, y);
+                y += metrics.getHeight();
+            }
         } finally {
             g.dispose();
         }
