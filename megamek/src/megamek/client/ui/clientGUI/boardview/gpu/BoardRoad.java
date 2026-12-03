@@ -498,7 +498,7 @@ final class BoardRoad {
      * little over it (GpuRoads#runOn), its wheels' lanes merging into the paved road's (#merged). Two arms of a loose road
      * through adjacent borders into one paved road each meet it on their own, with the ground between them left as it is.
      */
-    private BoardRoad meet(BoardScene scene, BoardScene.Tile tile) {
+    BoardRoad meet(BoardScene scene, BoardScene.Tile tile) {
         boolean loose = !paved(tile.road());
         List<BoardRoad> roads = new ArrayList<>();
         for (int d = 0; d < 6; d++) {
@@ -754,7 +754,7 @@ final class BoardRoad {
     }
 
     /** Carry the whole approach to a fitted concrete edge; the supporting ground clips its diagonal join. */
-    private BoardRoad meetConcrete(BoardScene scene, BoardScene.Tile tile) {
+    BoardRoad meetConcrete(BoardScene scene, BoardScene.Tile tile) {
         List<Float> lengths = null;
         Area unmarked = new Area(concreteEntrances);
         for (int direction = 0; direction < 6; direction++) {

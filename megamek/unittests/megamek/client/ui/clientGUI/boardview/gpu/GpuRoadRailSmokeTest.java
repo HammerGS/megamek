@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -50,11 +51,20 @@ class GpuRoadRailSmokeTest {
         Board board = BoardFile.loadSheet(new File(Configuration.boardsDir(),
               "unofficial/Flynn/34x34 Starleague Depot42 FortifiedIsland.board"), false, true);
         var scene = BoardScenes.scene(board);
-        // The changed verge is hex 2616, whose old span vote and stored deck-road neighbor are both PAVED.
+        // The changed verge is hex 2616, whose old span vote and stored deck-road neighbor are both PAVED. The step-2
+        // bank join enters BoardRoad#of only as the kind of the deck side, the deck's road where 2616 meets it: while
+        // that is the vote's PAVED, 2616's road and its ground masks are the ones the vote gave.
         var tile = scene.tile(new Coords(25, 15));
+        var deck = scene.tile(tile.coords().translated(0));
+        assertNotNull(BoardSurface.connectingBridge(tile, deck, 0), "2616's road joins the deck at 2615");
+        assertEquals(BoardRoad.Kind.PAVED, BoardBridge.deckRoad(deck, 3),
+              "The step-2 bank-join change must not change 2616's ground mask: the deck's road is the vote's");
         var actual = BoardRoad.of(scene, tile);
+        // The vote's road: every side PAVED, through the steps of BoardRoad#of that shape 2616's paint (#meetConcrete,
+        // and #meet, which ends a paved road's coats a pixel past a border into the next hex's road of its kind).
+        var bends = BoardRoad.bends(tile.coords(), at -> BoardRoad.Node.of(scene.tile(at)));
         var before = BoardRoad.layout(tile.coords(), tile.roadExits(), BoardRoad.Kind.PAVED,
-              direction -> BoardRoad.Kind.PAVED, BoardRoad.bends(tile.coords(), at -> BoardRoad.Node.of(scene.tile(at))));
+              direction -> BoardRoad.Kind.PAVED, bends).meetConcrete(scene, tile).meet(scene, tile);
         var actualPatches = GpuRoads.patches(tile, actual);
         var beforePatches = GpuRoads.patches(tile, before);
         assertEquals(beforePatches.size(), actualPatches.size());
