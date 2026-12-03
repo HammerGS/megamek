@@ -988,9 +988,10 @@ final class GpuShaderWarmup {
                     occlusion = new GpuAmbientOcclusion();
                 }
             } else {
-                // A new board, as the lobby's preview switches to one: of the same size and id it would be an edit,
-                // which starts no family programs, and the blends would never link.
-                terrain.boardChanged();
+                // A new board with a board state of its own, as the lobby's preview switches to one: of the same size
+                // and id it would be an edit, which starts no family programs (the blends would never link) and keeps
+                // the first board's planting (a later theme's own plants would not be planted).
+                terrain.setBoardState(new GpuBoardState());
             }
             BoardScene scene = step.board() == null ? board(step.theme())
                   : GpuEditorTerrainPreviews.scene(BoardFile.read(step.board()));
