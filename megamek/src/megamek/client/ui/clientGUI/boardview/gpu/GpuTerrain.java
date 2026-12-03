@@ -2023,6 +2023,11 @@ final class GpuTerrain implements Disposable {
         BoundingBox bounds() { return previewInstance == null ? bounds : previewBounds; }
         float anchorZ() { return previewInstance == null ? decorationAnchorZ : previewAnchorZ; }
         boolean tree() { return treeAsset != null; }
+        /** What a terrain owns ({@link BoardFeatures#terrainOwned}): drawn as an object, never edited as one. */
+        boolean terrainOwned() {
+            return decorationFeature != null && decorationFeature.decoration() != null
+                  && BoardFeatures.terrainOwned(decorationFeature.decoration());
+        }
         /** A tree the chunk's stand draws, at the stand's levels: no crystal, which draws as its own translucent parts. */
         boolean standTree() { return tree() && !translucent; }
         /** A route marker, rail or maglev: its track is cached with its chunk in every view and never fades. */
@@ -10360,7 +10365,10 @@ final class GpuTerrain implements Disposable {
                     float distance = ray.origin.dst2(hit);
                     if (distance < nearest) {
                         nearest = distance;
-                        result = prop.coords();
+                        // What a terrain owns (its rail, a woods' container yard) is terrain: as on a bridge, the
+                        // hex under the point is picked, not its owner (under a crane's boom, the hex it reaches over).
+                        var footprint = prop.terrainOwned() ? BoardGeometry.tile(scene, hit.x, hit.y) : null;
+                        result = footprint == null ? prop.coords() : footprint.coords();
                         hardSurface = prop.hardSurface;
                         receiver = prop.receiver != null ? prop.receiver
                               : prop.floors ? "building" : "ground";
