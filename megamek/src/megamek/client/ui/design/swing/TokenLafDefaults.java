@@ -8,7 +8,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.Icon;
+import javax.swing.LookAndFeel;
 import javax.swing.UIDefaults;
+import javax.swing.UIManager;
 import javax.swing.plaf.FontUIResource;
 import javax.swing.plaf.IconUIResource;
 
@@ -41,6 +43,15 @@ public final class TokenLafDefaults {
     private TokenLafDefaults(DesignTokens tokens, Mode mode) {
         this.tokens = tokens;
         this.mode = mode;
+    }
+
+    /**
+     * Whether a MegaMek look and feel is the active one, so code that also supports the classic themes can choose
+     * between design system components and plain Swing ones.
+     */
+    public static boolean isActive() {
+        LookAndFeel lookAndFeel = UIManager.getLookAndFeel();
+        return lookAndFeel instanceof MegaMekDarkLaf || lookAndFeel instanceof MegaMekLightLaf;
     }
 
     /** The FlatLaf properties for the given mode of the shipped tokens. */

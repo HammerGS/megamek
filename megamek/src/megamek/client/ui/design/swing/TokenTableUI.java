@@ -11,6 +11,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import javax.swing.CellRendererPane;
 import javax.swing.JComponent;
+import javax.swing.JTable;
 import javax.swing.UIManager;
 import javax.swing.plaf.ComponentUI;
 
@@ -23,6 +24,9 @@ import com.formdev.flatlaf.ui.FlatTableUI;
  * renderers paint their own background still show it.
  */
 public class TokenTableUI extends FlatTableUI {
+    /** Client property keeping whether the table filled its scroll pane before the empty text made it. */
+    private static final String FILLED_BEFORE = "MegaMek.table.filledBefore";
+
     private final MouseAdapter hoverTracker = new MouseAdapter() {
         @Override
         public void mouseMoved(MouseEvent e) {
@@ -52,6 +56,27 @@ public class TokenTableUI extends FlatTableUI {
         table.remove(rendererPane);
         rendererPane = new EnablingPane();
         table.add(rendererPane);
+        if (table.getClientProperty(TokenLists.EMPTY_TEXT) != null) {
+            fillForEmptyText(table);
+        }
+    }
+
+    @Override
+    public void uninstallUI(JComponent c) {
+        // Another look and feel gets the table back as it was before it filled its scroll pane for the empty text
+        if (c.getClientProperty(FILLED_BEFORE) instanceof Boolean before && c instanceof JTable owner) {
+            owner.setFillsViewportHeight(before);
+            owner.putClientProperty(FILLED_BEFORE, null);
+        }
+        super.uninstallUI(c);
+    }
+
+    /** Makes {@code table} fill its scroll pane for the empty text, remembering whether it did already. */
+    static void fillForEmptyText(JTable table) {
+        if (table.getClientProperty(FILLED_BEFORE) == null) {
+            table.putClientProperty(FILLED_BEFORE, table.getFillsViewportHeight());
+        }
+        table.setFillsViewportHeight(true);
     }
 
     @Override
