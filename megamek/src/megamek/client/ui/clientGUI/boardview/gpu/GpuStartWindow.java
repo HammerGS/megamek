@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
@@ -45,6 +46,8 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.PackageBugReportAction;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.common.game.IGame;
+import megamek.common.preference.ClientPreferences;
+import megamek.common.preference.PreferenceManager;
 import megamek.common.scenario.Scenario;
 import megamek.logging.MMLogger;
 
@@ -74,7 +77,16 @@ public final class GpuStartWindow {
      * @param password   the game's password, or blank for an open game
      * @param metaserver the server browser's URL, or blank when the game is not listed
      */
-    public record HostRequest(String playerName, String password, int port, boolean register, String metaserver) { }
+    public record HostRequest(String playerName, String password, int port, boolean register, String metaserver) {
+        /** Keeps the name, port, password and server browser as the client preferences the Host page starts from. */
+        public void remember() {
+            ClientPreferences preferences = PreferenceManager.getClientPreferences();
+            preferences.setLastPlayerName(playerName);
+            preferences.setLastConnectPort(port);
+            preferences.setLastServerPass(password);
+            preferences.setValue("megamek.megamek.metaservername", metaserver);
+        }
+    }
 
     /**
      * A game the Connect page asks MegaMek to join, its inputs already checked.
@@ -87,6 +99,14 @@ public final class GpuStartWindow {
             if (bot && sbf) {
                 throw new IllegalArgumentException("A bot can't join a Strategic BattleForce game");
             }
+        }
+
+        /** Keeps the name, address and port as the client preferences the Connect page starts from. */
+        public void remember() {
+            ClientPreferences preferences = PreferenceManager.getClientPreferences();
+            preferences.setLastPlayerName(playerName);
+            preferences.setLastConnectAddr(serverAddress);
+            preferences.setLastConnectPort(port);
         }
     }
 
@@ -155,6 +175,26 @@ public final class GpuStartWindow {
         }
     }
 
+    /**
+     * One of the start screen's pages that another program opens by itself as its own form ({@link #showHostForm},
+     * {@link #showConnectForm}, {@link #showLoadForm}): the page, the name it starts with, its handler and what runs
+     * when the player leaves it. Only the page's own handler is set.
+     */
+    record Form(GpuStartScreen.Page page, String playerName, @Nullable Predicate<HostRequest> host,
+          @Nullable Predicate<ConnectRequest> connect, @Nullable Predicate<LoadRequest> load, Runnable cancelled) {
+        Form {
+            Objects.requireNonNull(page);
+            playerName = playerName == null ? "" : playerName.trim();
+            Objects.requireNonNull(cancelled);
+            if ((host == null) && (connect == null) && (load == null)
+                  || (host == null) == (page == GpuStartScreen.Page.HOST)
+                  || (connect == null) == (page == GpuStartScreen.Page.CONNECT)
+                  || (load == null) == (page == GpuStartScreen.Page.LOAD)) {
+                throw new IllegalArgumentException("A form has its own page's handler and only that");
+            }
+        }
+    }
+
     private static GpuStartWindow open;
     private static JFrame anchor;
     /** What the screen shows: MegaMek's own, or another program's that installed its own. */
@@ -172,6 +212,16 @@ public final class GpuStartWindow {
 
     private final boolean greet;
     private final StartScreenContent content;
+    /** The frame that owns the Swing forms opened over the screen: the hidden one, or the program's own for a form. */
+    private final JFrame owner;
+    /** The page another program opened as its own form, or null for a start screen. */
+    private final @Nullable Form form;
+    /** EDT: whether the form's handler started its game, which takes the window from the form. */
+    private boolean formStarted;
+    /** EDT: whether the player left the form, so {@code cancelled} runs once it is gone. */
+    private boolean formLeft;
+    /** EDT: whether the form has ended for good: {@code cancelled} ran, or the program closed it. */
+    private boolean formDone;
     private final Set<Dialog> modalDialogs = new LinkedHashSet<>();
     private final Map<Dialog, Boolean> dialogOnTop = new HashMap<>();
     private final AWTEventListener dialogListener = this::dialogEvent;
@@ -238,9 +288,11 @@ public final class GpuStartWindow {
         }
     };
 
-    private GpuStartWindow(boolean greet, StartScreenContent content) {
+    private GpuStartWindow(boolean greet, StartScreenContent content, JFrame owner, @Nullable Form form) {
         this.greet = greet;
         this.content = content;
+        this.owner = owner;
+        this.form = form;
     }
 
     /**
@@ -338,11 +390,110 @@ public final class GpuStartWindow {
             }
             return;
         }
-        GpuStartWindow window = new GpuStartWindow(greet, installed);
+        GpuStartWindow window = new GpuStartWindow(greet, installed, anchor, null);
         open = window;
         Toolkit.getDefaultToolkit().addAWTEventListener(window.dialogListener,
               AWTEvent.COMPONENT_EVENT_MASK | AWTEvent.WINDOW_EVENT_MASK);
         GpuHost.show(window.scene);
+    }
+
+    /**
+     * EDT: shows the Host page in the native window by itself, as another program's form for hosting a new game, with
+     * {@code look}'s art and {@code playerName} in its name field. The window opens for it, or the start screen gives
+     * way to it. See {@link #showLoadForm} for how {@code started} and {@code cancelled} run.
+     */
+    public static void showHostForm(JFrame owner, StartScreenContent look, @Nullable String playerName,
+          Predicate<HostRequest> started, Runnable cancelled) {
+        showForm(owner, look, new Form(GpuStartScreen.Page.HOST, playerName, Objects.requireNonNull(started), null,
+              null, cancelled));
+    }
+
+    /**
+     * EDT: shows the Connect page in the native window by itself, as another program's form for joining a game as the
+     * player, with {@code look}'s art and {@code playerName} in its name field. It has no bot or Strategic BattleForce
+     * choice, so every request it makes joins as the player. See {@link #showLoadForm} for how {@code started} and
+     * {@code cancelled} run.
+     */
+    public static void showConnectForm(JFrame owner, StartScreenContent look, @Nullable String playerName,
+          Predicate<ConnectRequest> started, Runnable cancelled) {
+        showForm(owner, look, new Form(GpuStartScreen.Page.CONNECT, playerName, null, Objects.requireNonNull(started),
+              null, cancelled));
+    }
+
+    /**
+     * EDT: shows the Load game page in the native window by itself, as another program's form for hosting a saved
+     * game, with {@code look}'s art; its Resume page picks {@code playerName}'s player where the save has one.
+     *
+     * <p>{@code started} gets the player's request on the EDT and answers whether the game started: then the form
+     * keeps saying so until the game's own scene, such as its lobby, takes the window, or {@link #closeForm} closes it.
+     * False makes the form work again, for the player to correct it after the handler said what was wrong; a Swing
+     * form {@code owner} owns shows above the native window meanwhile.</p>
+     *
+     * <p>{@code cancelled} runs once on the EDT when the player leaves the form, with Back, Esc or the window's close
+     * button, even while its game starts, or when another scene takes the window before a game started.</p>
+     */
+    public static void showLoadForm(JFrame owner, StartScreenContent look, @Nullable String playerName,
+          Predicate<LoadRequest> started, Runnable cancelled) {
+        showForm(owner, look, new Form(GpuStartScreen.Page.LOAD, playerName, null, null,
+              Objects.requireNonNull(started), cancelled));
+    }
+
+    private static void showForm(JFrame owner, StartScreenContent look, Form form) {
+        Objects.requireNonNull(owner);
+        Objects.requireNonNull(look);
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> showForm(owner, look, form));
+            return;
+        }
+        if (open != null) {
+            // The start screen, or an earlier form, which is left, gives way first
+            if (open.form != null) {
+                open.formLeft = true;
+            }
+            closeThen(() -> showForm(owner, look, form));
+            return;
+        }
+        if (GpuBoardWindow.isShowingAny() || GpuUiLibraryWindow.isShowing() || GpuLobbyWindow.isShowing()) {
+            LOGGER.warn("A game or tool holds the native window; the {} form can't show", form.page());
+            form.cancelled().run();
+            return;
+        }
+        boolean wasOpen = GpuHost.isOpen();
+        GpuStartWindow window = new GpuStartWindow(false, look, owner, form);
+        open = window;
+        Toolkit.getDefaultToolkit().addAWTEventListener(window.dialogListener,
+              AWTEvent.COMPONENT_EVENT_MASK | AWTEvent.WINDOW_EVENT_MASK);
+        GpuHost.show(window.scene);
+        if (wasOpen) {
+            GpuHost.focus();
+        }
+    }
+
+    /**
+     * EDT: closes the open form, as when its game ended before its own scene showed, without running its
+     * {@code cancelled}. Nothing when no form is open.
+     */
+    public static void closeForm() {
+        GpuStartWindow window = open;
+        if (window != null && window.form != null) {
+            window.formDone = true;
+            window.requestClose();
+        }
+    }
+
+    /** EDT: the player leaves the form; it closes, then its {@code cancelled} runs. */
+    private void leaveForm() {
+        if (form == null || formDone) {
+            return;
+        }
+        formLeft = true;
+        requestClose();
+    }
+
+    /** The page another program opened as its own form, or null for a start screen. */
+    @Nullable
+    Form form() {
+        return form;
     }
 
     /** EDT: reopens the start screen, without the greeting, after a game, an editor or a tool closes. */
@@ -413,6 +564,8 @@ public final class GpuStartWindow {
         dropStaleModals();
         if (modalOpen) {
             frontModal();
+        } else if (form != null) {
+            leaveForm();
         } else if (launched != null) {
             frontLaunched();
         } else {
@@ -605,6 +758,10 @@ public final class GpuStartWindow {
         if (open == this) {
             open = null;
         }
+        if (form != null) {
+            formFinished(failure);
+            return;
+        }
         if (failure != null && !closeRequested) {
             LOGGER.error(failure, "The start screen's native window failed");
             String title = content.title();
@@ -629,6 +786,29 @@ public final class GpuStartWindow {
         afterClose = null;
         if (then != null) {
             then.run();
+        }
+    }
+
+    /**
+     * EDT: the form has gone. Its {@code cancelled} runs when the player left it, or when it failed or another scene
+     * took the window before its game started; then whatever waited for it to close.
+     */
+    private void formFinished(Throwable failure) {
+        if (failure != null) {
+            LOGGER.error(failure, "The {} form's native window failed", form.page());
+        }
+        boolean cancel = !formDone && (formLeft || failure != null || !formStarted);
+        formDone = true;
+        try {
+            if (cancel) {
+                form.cancelled().run();
+            }
+        } finally {
+            Runnable then = afterClose;
+            afterClose = null;
+            if (then != null) {
+                then.run();
+            }
         }
     }
 
@@ -660,9 +840,18 @@ public final class GpuStartWindow {
         run(content::settings);
     }
 
-    /** Any thread: Quit, on the Swing thread. */
+    /** Any thread: Quit, on the Swing thread; a form is left instead. */
     void quit() {
+        if (form != null) {
+            SwingUtilities.invokeLater(this::leaveForm);
+            return;
+        }
         run(content::quit);
+    }
+
+    /** Any thread: Back or Esc from a form's own page; the form is left, on the Swing thread. */
+    void leave() {
+        SwingUtilities.invokeLater(this::leaveForm);
     }
 
     /** What the screen shows. */
@@ -672,17 +861,51 @@ public final class GpuStartWindow {
 
     /** Any thread: asks MegaMek, on the Swing thread, to host the game the Host page describes. */
     void host(HostRequest request) {
-        start(hosts, request);
+        if (form != null) {
+            formStart(form.host(), request);
+        } else {
+            start(hosts, request);
+        }
     }
 
     /** Any thread: asks MegaMek, on the Swing thread, to join the game the Connect page describes. */
     void connect(ConnectRequest request) {
-        start(connects, request);
+        if (form != null) {
+            formStart(form.connect(), request);
+        } else {
+            start(connects, request);
+        }
     }
 
     /** Any thread: asks MegaMek, on the Swing thread, to host the saved game the Load game page describes. */
     void load(LoadRequest request) {
-        start(loads, request);
+        if (form != null) {
+            formStart(form.load(), request);
+        } else {
+            start(loads, request);
+        }
+    }
+
+    /**
+     * Any thread: hands the form's {@code request} to its {@code handler} on the Swing thread. Unless that started the
+     * game, however it failed, the page's button that says the game is starting works again.
+     */
+    private <T> void formStart(@Nullable Predicate<T> handler, T request) {
+        SwingUtilities.invokeLater(() -> {
+            if (formDone || formLeft || closeRequested) {
+                return;
+            }
+            boolean started = false;
+            try {
+                started = handler != null && handler.test(request);
+            } finally {
+                if (started) {
+                    formStarted = true;
+                } else {
+                    post(() -> screen.startEnded());
+                }
+            }
+        });
     }
 
     /** Any thread: asks MegaMek, on the Swing thread, to host the scenario the briefing describes. */
@@ -734,7 +957,7 @@ public final class GpuStartWindow {
      */
     void chooseFile(File directory, String title, FileNameExtensionFilter filter, Consumer<File> chosen) {
         SystemFileDialog.show(new SystemFileDialog.Request(directory, title, filter, false), () -> nativeOwner,
-              () -> anchor, busy -> setStartEnabled(!busy), choice -> {
+              () -> owner, busy -> setStartEnabled(!busy), choice -> {
                   if (choice != null) {
                       post(() -> chosen.accept(choice.file()));
                   }
@@ -751,7 +974,7 @@ public final class GpuStartWindow {
      * over is confirmed on the screen first. {@code chosen} gets the file on the EDT, or null when none.
      */
     private void chooseRouteFile(LobbyFiles.Ask ask, Consumer<File> chosen) {
-        SystemFileDialog.show(SystemFileDialog.Request.of(ask), () -> nativeOwner, () -> anchor,
+        SystemFileDialog.show(SystemFileDialog.Request.of(ask), () -> nativeOwner, () -> owner,
               busy -> setStartEnabled(!busy), choice -> {
                   if (choice == null || !live) {
                       chosen.accept(null);
@@ -778,7 +1001,7 @@ public final class GpuStartWindow {
      */
     <T> void onSwing(Function<JFrame, T> work, Consumer<T> done) {
         SwingUtilities.invokeLater(() -> {
-            T result = work.apply(anchor);
+            T result = work.apply(owner);
             post(() -> done.accept(result));
         });
     }
@@ -931,7 +1154,7 @@ public final class GpuStartWindow {
      * A form of the hidden main frame, a dialog without an owner of its own (which Swing gives its hidden shared frame),
      * or a dialog of either: all would otherwise hide behind the start window.
      */
-    private static boolean belongsToStart(Dialog dialog) {
+    private boolean belongsToStart(Dialog dialog) {
         Frame shared;
         try {
             shared = JOptionPane.getRootFrame();
@@ -939,7 +1162,7 @@ public final class GpuStartWindow {
             shared = null;
         }
         for (Window current = dialog.getOwner(); current != null; current = current.getOwner()) {
-            if (current == anchor || current == shared) {
+            if (current == owner || current == shared) {
                 return true;
             }
         }

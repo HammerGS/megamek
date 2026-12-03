@@ -50,7 +50,7 @@ final class StartConnectPage {
         }
         UiKit.onChange(roleBar, this::fillConnectColumn);
 
-        inputs.nameInput = inputs.field(client.getLastPlayerName());
+        inputs.nameInput = inputs.field(screen.playerName());
         inputs.nameField = screen.kit.formField(Messages.getString("MegaMek.GameConnection.name"), inputs.nameInput);
         addressInput = inputs.field(client.getLastConnectAddr());
         addressField = screen.kit.formField(Messages.getString("MegaMek.GameConnection.address"), addressInput);
@@ -83,10 +83,13 @@ final class StartConnectPage {
               : "MegaMek.GameConnection.connect")));
         List<Actor> items = new ArrayList<>();
         items.add(screen.overline("StartScreen.connect"));
-        items.add(roleBar);
+        if (!screen.isForm()) {
+            // Another program's form joins as the player, in its own kind of game
+            items.add(roleBar);
+        }
         items.add(inputs.nameField);
         items.add(addressRow);
-        if (!bot) {
+        if (!bot && !screen.isForm()) {
             items.add(sbfBox);
         }
         items.add(connectButton);

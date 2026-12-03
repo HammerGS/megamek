@@ -301,7 +301,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         stage.addActor(corner);
         tipCard = tipCard();
         stage.addActor(tipCard);
-        showPage(Page.MAIN);
+        GpuStartWindow.Form form = window.form();
+        showPage(form == null ? Page.MAIN : form.page());
         keys();
         dialogs = new LobbyNativeDialogs(kit, stage, motion);
         start = System.nanoTime();
@@ -486,6 +487,11 @@ final class GpuStartScreen extends ApplicationAdapter {
     // ---- The menu ----
 
     void showPage(Page shown) {
+        if (shown == Page.MAIN && isForm()) {
+            // A form's own page is its first; Back and Esc from it leave the form
+            window.leave();
+            return;
+        }
         page = shown;
         pageBackButton = null;
         unitCacheItem = null;
@@ -667,6 +673,18 @@ final class GpuStartScreen extends ApplicationAdapter {
         return backButton(Page.MAIN);
     }
 
+    /** Whether the screen is another program's form, one page shown by itself, rather than a start screen. */
+    boolean isForm() {
+        return window.form() != null;
+    }
+
+    /** The name the pages start with: the form's, when it has one, or the last one played. */
+    String playerName() {
+        GpuStartWindow.Form form = window.form();
+        return form != null && !form.playerName().isEmpty() ? form.playerName()
+              : PreferenceManager.getClientPreferences().getLastPlayerName();
+    }
+
     /** Back, to {@code target}. */
     UiButton backButton(Page target) {
         UiButton back = kit.button("button-secondary", "chevron-left", Messages.getString("StartScreen.back"), null);
@@ -799,6 +817,11 @@ final class GpuStartScreen extends ApplicationAdapter {
         Table row = new Table();
         row.left();
         row.defaults().padRight(6);
+        if (isForm()) {
+            // A form has only its page; the program it belongs to has its own settings, help and quit
+            row.pack();
+            return row;
+        }
         UiButton settings = kit.button("button-quiet-compact", "settings",
               Messages.getString("StartScreen.settings"), null);
         UiKit.onChange(settings, this::settings);
