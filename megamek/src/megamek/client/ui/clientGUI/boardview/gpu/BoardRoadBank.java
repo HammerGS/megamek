@@ -386,7 +386,10 @@ final class BoardRoadBank {
             if (from == to) { continue; }
             var shade = relief.shade(from);
             boolean ground = shade != null && shade.normal().z > .95f;
-            relief.reshade(from, to, ground ? normal(from) : normals.get(to));
+            // A poured face and the board's cut keep their own normal (BoardRelief#framed, a shade with a texture
+            // frame): the normal averaged over the faces meeting at the point would take the road's above it.
+            boolean framed = shade != null && !Float.isNaN(shade.projection());
+            relief.reshade(from, to, framed ? null : ground ? normal(from) : normals.get(to));
         }
         cut.addAll(cuts.values());
         return result;
@@ -455,16 +458,18 @@ final class BoardRoadBank {
     /**
      * A face cut by every plane of this level's grid it crosses, keeping its winding and its shading at the new
      * vertices. Where the level cuts coarser than FULL, its own edges keep FULL's points (#chain): the coarse cuts on
-     * them take those, and the pieces take the rest (#refine); a sliver, a face its coarse cuts would leave one in, or
-     * one meeting a road's reserved ground, cuts as at FULL (#sliver, #onRoad).
+     * them take those, and the pieces take the rest (#refine); a sliver, a face its coarse cuts would leave one in, a
+     * wall, or one meeting a road's reserved ground, cuts as at FULL (#sliver, #onRoad).
      */
     private void split(BoardSurface.Face face, Map<Cut, Vector3> cuts, List<BoardSurface.Face> out) {
         List<Vector3[]> pieces = new ArrayList<>();
         Vector3[] corners = { face.a(), face.b(), face.c() };
         pieces.add(corners);
         // A sliver's inside lies on its own edges: it cuts on FULL's grid, where its neighbours' points are (#chain).
-        // So does a face the road's clip cuts (#onRoad).
-        float step = grid > fine && !sliver(corners) && !onRoad(corners) ? grid : fine;
+        // So does a face the road's clip cuts (#onRoad), and a wall: the bank lifts its top edge's points apart, so a
+        // coarse piece fanned across them (#refine) would fold where they no longer lie on one line.
+        float step = grid > fine && face.finish() != BoardSurface.Finish.WALL && !sliver(corners) && !onRoad(corners)
+              ? grid : fine;
         boolean chained = false;
         for (int i = 0; step > fine && i < 3; i++) {
             chained |= chain(corners[i], corners[(i + 1) % 3], cuts) != null;
