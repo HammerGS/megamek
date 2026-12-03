@@ -2447,8 +2447,6 @@ final class GpuTerrain implements Disposable {
         final List<ModelInstance> tilesetScenery = new ArrayList<>();
         final List<ModelInstance> water = new ArrayList<>();
         Array<Renderable> waterRenderables;
-        /** The far sides of the board-edge sections among waterRenderables, for what lies beyond the board. */
-        final Array<Renderable> beyondRenderables = new Array<>();
         final List<LiquidSurface> liquidMaterials = new ArrayList<>();
         /** Shore distance, depth and current of this chunk's open water; null without any. */
         GpuWaterShader.Field waterField;
@@ -6915,13 +6913,15 @@ final class GpuTerrain implements Disposable {
             chunk.scatterRenderables = GpuTerrainDepth.snapshot(chunk.scatter);
             chunk.scatterRenderables.addAll(GpuTerrainDepth.snapshot(chunk.vegetation));
             chunk.ground.waterRenderables = GpuTerrainDepth.snapshot(chunk.ground.water);
-            chunk.ground.beyondRenderables.clear();
+            // The far sides of the board-edge sections draw from their water page (GpuWaterPages#renderBeyond):
+            // their program links now, with the rest.
+            Array<Renderable> beyondRenderables = new Array<>();
             for (Renderable part : chunk.ground.waterRenderables) {
                 Material beyond = GpuWaterPages.beyondMaterial(part.material);
                 if (beyond == null) { continue; }
                 Renderable copy = new Renderable().set(part);
                 copy.material = beyond;
-                chunk.ground.beyondRenderables.add(copy);
+                beyondRenderables.add(copy);
             }
             // Ground, water and magma draw these materials as they are. An editor also retains the other actual parts,
             // including grass: palette cards may draw any of them after the loading stage.
@@ -6931,7 +6931,7 @@ final class GpuTerrain implements Disposable {
                 terrainMaterialsReady = false;
             }
             for (Array<Renderable> layer : List.of(chunk.ground.terrainRenderables, chunk.ground.topRenderables,
-                  chunk.scatterRenderables, chunk.ground.waterRenderables, chunk.ground.beyondRenderables,
+                  chunk.scatterRenderables, chunk.ground.waterRenderables, beyondRenderables,
                   chunk.ground.farTerrain == null ? new Array<Renderable>() : chunk.ground.farTerrain,
                   chunk.ground.farTops == null ? new Array<Renderable>() : chunk.ground.farTops)) {
                 for (Renderable part : layer) {
@@ -11190,42 +11190,35 @@ final class GpuTerrain implements Disposable {
         updateDetail(camera);
         biomes.update(coverScene);
         boolean hasWater = waterVisible() && chunks.stream().anyMatch(chunk -> chunk.ground.waterField != null);
+        if (hasWater) { waterExposure.update(coverScene); }
+        // The pages take every chunk's water, hidden or not, and are prepared before any water draws. Without open
+        // water there is no field atlas or depth prepass, but lake ice still draws: a page's mesh would otherwise keep
+        // the chunks of the last wet frame, whose water models a partial rebuild has already disposed.
+        waterPages.begin();
+        int pageRows = (chunkRows + GpuWaterPages.CHUNKS_PER_PAGE - 1) / GpuWaterPages.CHUNKS_PER_PAGE;
+        java.util.BitSet inView = inView(camera);
+        for (int index = 0; index < chunks.size(); index++) {
+            int page = index / chunkRows / GpuWaterPages.CHUNKS_PER_PAGE * pageRows
+                  + index % chunkRows / GpuWaterPages.CHUNKS_PER_PAGE;
+            waterPages.add(chunks.get(index).ground.waterRenderables, page, inView.get(index), waterVisible());
+        }
+        waterPages.prepare();
         if (hasWater) {
-            waterExposure.update(coverScene);
             // The water goes on beyond the board: a view through it that leaves the board meets a board-edge section's
             // far side, which covers the sky there before the faded features and the water blend over it.
             batch.begin(camera);
-            java.util.BitSet inView = inView(camera);
-            for (int index = 0; index < chunks.size(); index++) {
-                Chunk chunk = chunks.get(index);
-                if (!inView.get(index)) { continue; }
-                for (Renderable part : chunk.ground.beyondRenderables) {
-                    part.shader = null; part.environment = environment; batch.render(part);
-                }
-            }
+            waterPages.renderBeyond(batch, environment);
             batch.end();
         }
-        waterPages.begin();
-        int pageRows = (chunkRows + GpuWaterPages.CHUNKS_PER_PAGE - 1) / GpuWaterPages.CHUNKS_PER_PAGE;
         batch.begin(camera);
-        java.util.BitSet inView = inView(camera);
         for (int index = 0; index < chunks.size(); index++) {
+            if (!inView.get(index)) { continue; }
             Chunk chunk = chunks.get(index);
-            boolean visible = inView.get(index);
-            int page = index / chunkRows / GpuWaterPages.CHUNKS_PER_PAGE * pageRows
-                  + index % chunkRows / GpuWaterPages.CHUNKS_PER_PAGE;
-            waterPages.add(chunk.ground.waterRenderables, page, visible, waterVisible());
-            if (visible) {
-                translucent(chunk);
-                for (Prop prop : chunk.faded) { if (drawn(prop, false)) { batch.render(prop.instance(), environment); } }
-            }
+            translucent(chunk);
+            for (Prop prop : chunk.faded) { if (drawn(prop, false)) { batch.render(prop.instance(), environment); } }
         }
         batch.end();
         if (!hasWater) {
-            // Without open water there is no field atlas or depth prepass, but lake ice still draws. The pages must
-            // still take this frame's sources: a page's mesh otherwise keeps the chunks of the last wet frame, whose
-            // water models a partial rebuild has already disposed.
-            waterPages.prepare();
             batch.begin(camera);
             waterPages.render(batch, environment, false);
             batch.end();
@@ -11233,7 +11226,6 @@ final class GpuTerrain implements Disposable {
             renderOverWater(camera);
             return;
         }
-        waterPages.prepare();
         // Waves need to hide the water behind them at grazing angles. This cheap pass shares both vertices and
         // displacement with the colour pass, and writes the nearest wave or board-edge section into a depth target of
         // its own: the colour pass tests against it, fog stops at it, and the scene's depth keeps the beds for outlines

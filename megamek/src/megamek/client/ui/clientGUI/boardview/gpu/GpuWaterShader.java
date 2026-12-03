@@ -157,8 +157,13 @@ final class GpuWaterShader extends Attribute {
     /** Unchanged vertices in a replacement chunk must sample that chunk's newly owned field. */
     GpuWaterShader withField(Field field) { return new GpuWaterShader(this, mode, field); }
 
-    /** Authored animations and local waterfall impacts retain their individual materials. */
-    Field batchField() { return procedural && mode == Mode.SURFACE && impacts.isEmpty() ? field : null; }
+    /**
+     * The field a water page's atlas carries for this water: a procedural surface's, or its board-edge section's,
+     * which reads the same field. Authored animations and local waterfall impacts retain their individual materials.
+     */
+    Field batchField() {
+        return procedural && (mode == Mode.SURFACE || mode == Mode.CUT) && impacts.isEmpty() ? field : null;
+    }
 
     GpuWaterShader depth() { return new GpuWaterShader(this, Mode.DEPTH); }
 
