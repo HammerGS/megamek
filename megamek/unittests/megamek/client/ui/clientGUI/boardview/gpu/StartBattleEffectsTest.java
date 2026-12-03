@@ -136,6 +136,18 @@ class StartBattleEffectsTest {
     }
 
     @Test
+    void eachFireBurstsFromItsOwnCore() {
+        float[] glow = { 0, 0.2f, 0.4f, 0.1f, 0, 0.9f, 0.3f };
+        int[] fires = { 0, 1, 1, 1, 0, 2, 2 };
+        float[] cores = StartBattleEffects.cores(glow, fires);
+        assertEquals(0, cores[0], 1e-6f);
+        assertEquals(1, cores[2], 1e-6f, "the hottest point of the first fire");
+        assertEquals(0.25f, cores[3], 1e-6f);
+        assertEquals(1, cores[5], 1e-6f, "the second fire's core, though brighter than the first");
+        assertEquals(1 / 3f, cores[6], 1e-6f);
+    }
+
+    @Test
     void theArtIsSearchedAtHalfSizeUpToACap() {
         assertEquals(960, StartBattleEffects.detectSize(1920, 1920));
         assertEquals(540, StartBattleEffects.detectSize(1080, 1920));
