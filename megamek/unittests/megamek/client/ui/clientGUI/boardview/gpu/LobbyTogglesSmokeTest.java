@@ -16,10 +16,12 @@ import java.util.function.Consumer;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.EventListener;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyUnit;
 import megamek.client.lobby.RequisitionDossier;
@@ -101,6 +103,99 @@ class LobbyTogglesSmokeTest {
             assertEquals(List.of(false), asked, "a locked toggle asks nothing");
             panel.remove();
         });
+    }
+
+    @Test
+    void groupedUnitsSitUnderTheirFormationsBandAndUngroupedCardsNameTheirFormation() {
+        UiTestStage.run(ui -> {
+            LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions(), id -> null);
+            forces.attach(ui.stage.getRoot());
+            Table panel = place(ui, forces.panel());
+            forces.show(inFormations(new LobbyForces.Grouping(true, false)));
+            ui.draw();
+            List<String> bands = named(panel, LobbyForcesPanel.FORMATION_BAND);
+            assertEquals(List.of(LobbyForcesPanel.FORMATION_BAND + 12, LobbyForcesPanel.FORMATION_BAND + Force.NO_FORCE),
+                  bands, "one band over each block: the lance's two units, then the unit in no formation");
+            Group lance = panel.findActor(LobbyForcesPanel.FORMATION_BAND + 12);
+            assertEquals(List.of("A-1 Assault Lance", "1st Company < 2nd Battalion"), texts(lance),
+                  "the band shows the lance's short name, then the formations above it, nearest first");
+            assertEquals("2nd Battalion\n1st Company\nA-1 Assault Lance (Heavy Mek Lance (Assault))", tooltip(lance),
+                  "its tooltip has the whole chain with the full names");
+            assertEquals(List.of(Messages.getString("Lobby.forces.noFormation")),
+                  texts(panel.findActor(LobbyForcesPanel.FORMATION_BAND + Force.NO_FORCE)));
+            assertTrue(named(panel, LobbyForcesPanel.CARD_FORMATION).isEmpty(),
+                  "under a band the cards leave their formation out");
+
+            forces.show(inFormations(LobbyForces.Grouping.OFF));
+            ui.draw();
+            assertTrue(named(panel, LobbyForcesPanel.FORMATION_BAND).isEmpty(), "a single list has no bands");
+            assertEquals(List.of(LobbyForcesPanel.CARD_FORMATION + 1, LobbyForcesPanel.CARD_FORMATION + 2),
+                  named(panel, LobbyForcesPanel.CARD_FORMATION), "each card in a formation names it");
+            Group line = panel.findActor(LobbyForcesPanel.CARD_FORMATION + 1);
+            assertEquals(List.of("A-1 Assault Lance"), texts(line));
+            assertEquals("2nd Battalion\n1st Company\nA-1 Assault Lance (Heavy Mek Lance (Assault))", tooltip(line));
+
+            forces.compact(true);
+            panel.setWidth(2400);
+            panel.validate();
+            ui.draw();
+            assertTrue(shownFacts(panel).contains("A-1 Assault Lance"), "a wide compact row names its formation last: "
+                  + shownFacts(panel));
+            panel.remove();
+        });
+    }
+
+    /** Three of one owner's units: two in a lance of a company of a battalion, one in no formation. */
+    private static LobbyForces inFormations(LobbyForces.Grouping grouping) {
+        List<LobbyForces.Formation> formations = List.of(
+              new LobbyForces.Formation(10, "2nd Battalion", 1, "Owner", Force.NO_FORCE, 0, true, false, false, 2,
+                    0, 0, 1),
+              new LobbyForces.Formation(11, "1st Company", 1, "Owner", 10, 1, true, false, false, 2, 0, 0, 1),
+              new LobbyForces.Formation(12, "A-1 Assault Lance (Heavy Mek Lance (Assault))", 1, "Owner", 11, 2, true,
+                    false, false, 2, 0, 0, 2));
+        List<LobbyUnit> units = new ArrayList<>();
+        for (int id = 1; id <= 3; id++) {
+            units.add(new LobbyUnit(id, 1, "Unit " + id, "50 t", "Medium", 50, 1000, "1,000", "Pilot", "4/5",
+                  List.of(), 0, LobbyUnit.Link.NONE, false, null, (id < 3) ? 12 : Force.NO_FORCE, true, false, null));
+        }
+        return new LobbyForces(units, List.of(new LobbyForces.Owner(1, "Owner", true, true, false, false, 3000, 150,
+              List.of(1, 2, 3))), formations, List.of(), List.of("ID", "Formation BV"), 0, grouping);
+    }
+
+    /** The names of the actors under {@code group} that start with {@code prefix}, in order. */
+    private static List<String> named(Group group, String prefix) {
+        List<String> names = new ArrayList<>();
+        for (Actor actor : group.getChildren()) {
+            if (actor.getName() != null && actor.getName().startsWith(prefix)) {
+                names.add(actor.getName());
+            }
+            if (actor instanceof Group inner) {
+                names.addAll(named(inner, prefix));
+            }
+        }
+        return names;
+    }
+
+    /** The texts of the labels under {@code group}, in order. */
+    private static List<String> texts(Group group) {
+        List<String> texts = new ArrayList<>();
+        for (Actor actor : group.getChildren()) {
+            if (actor instanceof Label label) {
+                texts.add(label.getText().toString());
+            } else if (actor instanceof Group inner) {
+                texts.addAll(texts(inner));
+            }
+        }
+        return texts;
+    }
+
+    private static String tooltip(Actor actor) {
+        for (EventListener listener : actor.getListeners()) {
+            if (listener instanceof TextTooltip tip) {
+                return tip.getActor().getText().toString();
+            }
+        }
+        return null;
     }
 
     @Test

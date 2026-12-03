@@ -300,4 +300,32 @@ class LobbyForcesTest {
         assertTrue(forces.tree().isEmpty());
         assertFalse(forces.anyC3());
     }
+
+    @Test
+    void aFormationsShortNameDropsTheTypeTheGeneratorAppends() {
+        assertEquals("A-1 Assault Lance", Formation.shorten("A-1 Assault Lance (Heavy Mek Lance (Assault))"));
+        assertEquals("Mek Battalion", Formation.shorten("Mek Battalion (Heavy Mek  Battalion)"));
+        assertEquals("Command Lance", Formation.shorten("Command Lance"), "a name without brackets is kept");
+        assertEquals("(Reserve)", Formation.shorten("(Reserve)"), "a name that starts with a bracket is kept");
+        assertEquals("Lance(2)", Formation.shorten("Lance(2)"), "a bracket inside a word is part of the name");
+    }
+
+    @Test
+    void aChainRunsFromTheTopLevelFormationDownToTheOneAsked() {
+        Formation battalion = formation(10, "2nd Battalion", Force.NO_FORCE);
+        Formation company = formation(11, "1st Company", 10);
+        Formation lance = formation(12, "A-1 Assault Lance (Heavy Mek Lance)", 11);
+        LobbyForces forces = new LobbyForces(List.of(), List.of(), List.of(battalion, company, lance), List.of(),
+              List.of(), -1);
+
+        assertEquals(List.of(battalion, company, lance), forces.chain(12));
+        assertEquals(List.of(battalion), forces.chain(10));
+        assertTrue(forces.chain(Force.NO_FORCE).isEmpty(), "a unit in no formation has no chain");
+        assertTrue(forces.chain(99).isEmpty(), "nor does one the local player does not see");
+        assertEquals("A-1 Assault Lance", lance.shortName());
+    }
+
+    private static Formation formation(int id, String name, int parentId) {
+        return new Formation(id, name, 1, "Owner", parentId, 0, true, false, false, 0, 0, 0, 0);
+    }
 }
