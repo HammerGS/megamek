@@ -503,6 +503,7 @@ public class Board implements Serializable {
             bldgByCoords.clear();
         }
         // Walk through the hexes, creating buildings.
+        BuildingIndex index = new BuildingIndex();
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 // Does this hex contain a building?
@@ -516,7 +517,7 @@ public class Board implements Serializable {
                         try {
                             IBuilding bldg = new BuildingTerrain(coords, this, Terrains.BUILDING,
                                                                  BasementType.getType(curHex.terrainLevel(Terrains.BLDG_BASEMENT_TYPE)));
-                            addBuildingToBoard(bldg);
+                            addBuildingToBoard(bldg, index);
                         } catch (IllegalArgumentException exception) {
                             // Log the error and remove the building from the board.
                             if (errors == null) {
@@ -537,7 +538,7 @@ public class Board implements Serializable {
                         try {
                             int magnitude = curHex.getTerrain(Terrains.FUEL_TANK_MAGN).getLevel();
                             FuelTank bldg = new FuelTank(coords, this, Terrains.FUEL_TANK, magnitude);
-                            addBuildingToBoard(bldg);
+                            addBuildingToBoard(bldg, index);
                         } catch (IllegalArgumentException exception) {
                             // Log the error and remove the fuel tank from the board.
                             if (errors == null) {
@@ -557,7 +558,7 @@ public class Board implements Serializable {
                         // Nope. Try to create an object for the new building.
                         try {
                             IBuilding bldg = new BuildingTerrain(coords, this, Terrains.BRIDGE, BasementType.NONE);
-                            addBuildingToBoard(bldg);
+                            addBuildingToBoard(bldg, index);
                         } catch (IllegalArgumentException exception) {
                             // Log the error and remove the bridge from the board.
                             if (errors == null) {
@@ -2707,8 +2708,16 @@ public class Board implements Serializable {
      * @param bldg {@link IBuilding} to add to the board
      */
     public void addBuildingToBoard(IBuilding bldg) {
+        addBuildingToBoard(bldg, null);
+    }
+
+    /**
+     * Adds the building as {@link #addBuildingToBoard(IBuilding)} does. {@code index}, when given, is initializeAll's
+     * index of the building list, kept with the list here: the add walks the building's own hexes and nothing more.
+     */
+    private void addBuildingToBoard(IBuilding bldg, @Nullable BuildingIndex index) {
         if (bldg instanceof BuildingTerrain terrain) { terrain.reconcileTerrainData(this); }
-        int existing = buildings.indexOf(bldg);
+        int existing = index == null ? buildings.indexOf(bldg) : index.positions.getOrDefault(bldg, -1);
         if (existing < 0) {
             buildings.addElement(bldg);
         } else {
@@ -2716,19 +2725,40 @@ public class Board implements Serializable {
             // Entity updates replace the object. Keep the vector and coordinate index on the same snapshot.
             bldgByCoords.entrySet().removeIf(entry -> entry.getValue().equals(bldg));
         }
+        if (index != null) {
+            index.add(buildings, existing < 0 ? buildings.size() - 1 : existing);
+        }
 
         // Each building will identify the hexes it covers.
         Enumeration<Coords> iter = bldg.getCoords();
         while (iter.hasMoreElements()) {
-            refreshBuildingAt(iter.nextElement());
+            Coords coords = iter.nextElement();
+            if (index == null) {
+                refreshBuildingAt(coords);
+            } else {
+                mapBuildingAt(coords, index.named.get(coords));
+            }
         }
     }
 
     private void refreshBuildingAt(Coords coords) {
-        IBuilding selected = getBuildingsAt(coords).stream()
-              .filter(building -> building.getBldgClass() != IBuilding.WALL && building.getBldgClass() != IBuilding.FENCE)
-              .max(java.util.Comparator.comparingInt(building -> megamek.common.units.BuildingElevation.roof(building, coords)))
-              .orElse(null);
+        mapBuildingAt(coords, getBuildingsAt(coords).stream().filter(Board::mappable)
+              .reduce((first, later) -> mapped(first, later, coords)).orElse(null));
+    }
+
+    /** Whether the building map may name the building at its hexes: it never names a wall or a fence. */
+    private static boolean mappable(IBuilding building) {
+        return building.getBldgClass() != IBuilding.WALL && building.getBldgClass() != IBuilding.FENCE;
+    }
+
+    /** Of two buildings at the hex, in list order, the one the map names there: the higher roof, the first on a tie. */
+    private static IBuilding mapped(IBuilding first, IBuilding later, Coords coords) {
+        return megamek.common.units.BuildingElevation.roof(later, coords)
+              > megamek.common.units.BuildingElevation.roof(first, coords) ? later : first;
+    }
+
+    /** Names {@code selected} at the hex in the building map, or no building when it is null. */
+    private void mapBuildingAt(Coords coords, @Nullable IBuilding selected) {
         if (selected == null) {
             bldgByCoords.remove(coords);
         } else {
@@ -2771,6 +2801,40 @@ public class Board implements Serializable {
             hex.removeTerrain(Terrains.BLDG_CF);
             hex.removeTerrain(Terrains.BLDG_CLASS);
             hex.removeTerrain(Terrains.BLDG_ARMOR);
+        }
+    }
+
+    /**
+     * initializeAll's index of the building list while it fills: each building's position (as the list's indexOf
+     * finds it) and, at each hex, the building the map names there among those listed so far (as
+     * {@code refreshBuildingAt} picks it from every building at the hex). It holds only while nothing else changes the
+     * list or a listed building's hexes.
+     */
+    private record BuildingIndex(Map<IBuilding, Integer> positions, Map<Coords, IBuilding> named) {
+
+        BuildingIndex() {
+            this(new HashMap<>(), new HashMap<>());
+        }
+
+        /** Records the building at {@code position} of {@code buildings}: appended, or put in an equal one's place. */
+        void add(List<IBuilding> buildings, int position) {
+            IBuilding building = buildings.get(position);
+            if (positions.put(building, position) == null) {
+                name(building);
+            } else {
+                // The replacement may cover other hexes: pick every hex's building again, in list order.
+                named.clear();
+                buildings.forEach(this::name);
+            }
+        }
+
+        /** The building, the latest in list order, takes each of its hexes where the map names it over the earlier. */
+        private void name(IBuilding building) {
+            if (mappable(building)) {
+                for (Coords coords : building.getCoordsList()) {
+                    named.merge(coords, building, (first, later) -> mapped(first, later, coords));
+                }
+            }
         }
     }
 }
