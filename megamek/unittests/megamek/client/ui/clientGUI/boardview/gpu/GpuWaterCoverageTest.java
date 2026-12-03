@@ -315,7 +315,6 @@ class GpuWaterCoverageTest {
         }
     }
 
-    /** The raised depth-one pool and lower receiving pool at 0505/0504 in test_board2.board. */
     /**
      * FAR draws no cliff under a raised pool: the receiving hex's bed fan rises toward the pool's waterline instead
      * (BoardSurface#farCorners). The pool's water paints none of that slope above the receiving water.
@@ -350,6 +349,7 @@ class GpuWaterCoverageTest {
         assertTrue(exposed > 0, "The fixture must exercise the slope above the receiving pool");
     }
 
+    /** The raised depth-one pool and lower receiving pool at 0505/0504 in test_board2.board. */
     private static BoardScene raisedPool() {
         return raisedPool(1);
     }

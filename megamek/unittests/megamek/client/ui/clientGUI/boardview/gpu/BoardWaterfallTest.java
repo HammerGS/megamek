@@ -300,7 +300,6 @@ class BoardWaterfallTest {
         }
     }
 
-    /** A raised pool above land on five sides, with a six-level waterfall on the remaining side. */
     /**
      * FAR (BoardSurface#farFalls) draws no cliff beside or behind a fall: the fall drops from the upper water's crest
      * to the receiving water's surface, and the fans of its two hexes meet, corner for corner, on the edge between
@@ -330,6 +329,7 @@ class BoardWaterfallTest {
         }
     }
 
+    /** A raised pool above land on five sides, with a six-level waterfall on the remaining side. */
     private static BoardScene mesa(int direction) {
         return mesa(direction, 1);
     }
