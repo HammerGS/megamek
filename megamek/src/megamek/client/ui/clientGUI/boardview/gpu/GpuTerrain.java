@@ -109,6 +109,8 @@ final class GpuTerrain implements Disposable {
     private final GpuAssets assets;
     /** Whether {@link #assets} belong to another terrain ({@link #GpuTerrain(GpuTerrain)}). */
     private final boolean borrowedAssets;
+    /** Whether {@link #assets} are this terrain's own, disposed with it: neither borrowed nor the window's. */
+    private final boolean ownsAssets;
     private final BoardSurface.Cache pickingSurfaces = new BoardSurface.Cache();
     private final GpuRoads.Masks roadMaskData = new GpuRoads.Masks();
     /** The board's road masks on the card, each different one once; the chunks hold uses of it. */
@@ -1716,7 +1718,11 @@ final class GpuTerrain implements Disposable {
         environment.set(environmentLighting);
         borrowedAssets = borrowed != null;
         familyPrograms = new GpuFamilyPrograms(!borrowedAssets, Sculpt.TYPE, GpuTerrain::familyVariant);
-        assets = borrowedAssets ? borrowed : new GpuAssets();
+        // A scene of the window draws with the window's library (GpuHost#assets), which every later scene finds
+        // ready; a terrain of its own application (a test's, the shader warm-up's) makes and owns its own.
+        GpuAssets window = borrowedAssets ? null : GpuHost.assets();
+        ownsAssets = !borrowedAssets && window == null;
+        assets = borrowedAssets ? borrowed : window != null ? window : new GpuAssets();
         // The material arrays decode on the common pool while the view is made, before the first terrain draw.
         if (!borrowedAssets) {
             assets.setTerrainAnisotropy(switches.get(BoardSwitch.TERRAIN_ANISOTROPY));
@@ -12336,7 +12342,7 @@ final class GpuTerrain implements Disposable {
         destruction.dispose();
         depthBatch.dispose();
         shadowMap.dispose();
-        if (borrowedAssets) { assets.release(this); } else { assets.dispose(); }
+        if (ownsAssets) { assets.dispose(); } else { assets.release(this); }
         rainNoise.dispose();
         surfaceNoise.dispose();
         waterDepth.dispose();

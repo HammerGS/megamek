@@ -206,6 +206,8 @@ public final class GpuStartWindow {
 
         @Override
         public void started(long windowHandle) {
+            // The start screen draws no board: the window's board assets go (GpuHost#assets), the last scene is gone.
+            GpuHost.discardAssets();
             nativeOwner = GpuNativeDialogOwner.forGlfwWindow(windowHandle);
             SwingUtilities.invokeLater(GpuStartWindow.this::shown);
         }

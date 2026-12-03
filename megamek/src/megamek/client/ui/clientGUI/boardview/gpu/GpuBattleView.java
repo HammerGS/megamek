@@ -728,6 +728,8 @@ class GpuBattleView extends ApplicationAdapter {
                     tuning.assetReloadStage("Rebuilding board assets");
                     try {
                         disposeSceneRenderers();
+                        // The window's asset library too: the new terrain makes it from the reloaded files.
+                        GpuHost.discardAssets();
                         clearUnitInstances();
                         spriteModels.values().forEach(GpuUnitModel::dispose);
                         spriteModels.clear();
