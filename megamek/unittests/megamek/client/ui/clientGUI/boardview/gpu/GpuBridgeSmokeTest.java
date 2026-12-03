@@ -142,13 +142,17 @@ class GpuBridgeSmokeTest {
                         GpuReviewFrame.settle(terrain, null, scene, camera);
                         frame.render(terrain, camera, scene);
                         GpuReviewFrame.save(new File(output, "kozice-ramp-" + (y + 1) + ".png"));
-                        for (float t : new float[] { .35f, .65f }) {
+                        for (float station : new float[] { .35f, .65f }) {
+                            // The eased solid ramp, on its row lines, where the drawn top meets the curve.
+                            float t = BridgeScenes.onRow(station);
                             var point = BoardGeometry.center(at, 0).lerp(BoardGeometry.center(new Coords(19, y), 0), t);
                             var hit = terrain.selectionHit(scene, new Ray(new Vector3(point.x, point.y, 200), new Vector3(0, 0, -1)));
                             assertNotNull(hit, "Both halves of the installed ramp must be pickable");
                             assertEquals(t < .5f ? at : new Coords(19, y), hit.coords());
-                            assertEquals((1.5f - 2 * t) * BoardGeometry.level() + GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale(),
-                                  200 - Math.sqrt(hit.distance()), .02f, "Picking must follow the rendered solid, above the bank");
+                            float grade = (1 - BridgeScenes.eased(t)) * BoardGeometry.level()
+                                  + GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale();
+                            assertEquals(grade, 200 - Math.sqrt(hit.distance()), .02f,
+                                  "Picking must follow the rendered solid, above the bank");
                         }
                     }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
