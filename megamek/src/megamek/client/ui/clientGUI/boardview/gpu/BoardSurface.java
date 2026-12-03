@@ -6,6 +6,7 @@ import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -4286,6 +4287,10 @@ final class BoardSurface {
             }
         }
         if (points.isEmpty()) { return; }
+        // By position: the cuts are an identity set, whose order changes from build to build, and of near points on
+        // one spot the first is kept (taken).
+        points.values().forEach(list -> list.sort(Comparator.<Vector3>comparingDouble(v -> v.x)
+              .thenComparingDouble(v -> v.y).thenComparingDouble(v -> v.z)));
         Map<Face, List<Face>> split = new IdentityHashMap<>();
         for (var f : all) {
             List<Vector3> ring = new ArrayList<>();
