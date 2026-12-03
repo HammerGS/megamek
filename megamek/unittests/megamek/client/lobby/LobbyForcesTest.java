@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.client.AbstractClient;
 import megamek.client.Client;
@@ -231,6 +232,33 @@ class LobbyForcesTest {
         assertEquals(List.of(third.getId(), first.getId(), second.getId()), forces.owners().getFirst().unitIds());
         assertEquals(List.of("By name", "By BV"), forces.sorts());
         assertEquals(1, forces.sort());
+        assertEquals(LobbyForces.Grouping.OFF, forces.grouping(), "an order that says nothing keeps no formations");
+    }
+
+    @Test
+    void aC3NetworkTheFormationsSplitLosesItsIndentAndTheGroupingIsKept() throws Exception {
+        Entity master = mek(local, "Master", 50);
+        master.addEquipment(EquipmentType.get("ISC3MasterUnit"), Entity.LOC_NONE);
+        Entity slave = mek(local, "Slave", 50);
+        slave.addEquipment(EquipmentType.get("ISC3SlaveUnit"), Entity.LOC_NONE);
+        slave.setC3Master(master, true);
+        List<Integer> ids = List.of(master.getId(), slave.getId());
+        LobbyForces.Grouping grouping = new LobbyForces.Grouping(true, false);
+
+        LobbyUnit together = LobbyForces.of(() -> client, new LobbyForces.Order(ids, List.of(), -1, grouping,
+              Set.of())).unit(slave.getId());
+        LobbyForces split = LobbyForces.of(() -> client, new LobbyForces.Order(ids, List.of(), -1, grouping,
+              Set.of(slave.getC3NetId())));
+        LobbyUnit apart = split.unit(slave.getId());
+
+        assertNotNull(together);
+        assertEquals(LobbyUnit.Link.C3, together.link());
+        assertEquals(1, together.depth());
+        assertNotNull(apart);
+        assertEquals(LobbyUnit.Link.NONE, apart.link(), "its master may sit in another formation's rows");
+        assertEquals(0, apart.depth());
+        assertTrue(apart.c3(), "it still has its C3 system");
+        assertEquals(grouping, split.grouping());
     }
 
     @Test

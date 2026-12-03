@@ -77,6 +77,7 @@ public class ClientPreferences extends PreferenceStoreProxy {
     public static final String DATA_LOGGING = "GameDatasetLogging";
     public static final String STAMP_FORMAT = "StampFormat";
     public static final String SHOW_UNIT_ID = "ShowUnitId";
+    public static final String LOBBY_GROUP_BY_FORMATION = "LobbyGroupByFormation";
     public static final String USE_CASPAR = "UseCASPAR";
     public static final String UNIT_START_CHAR = "UnitStartChar";
     public static final String DEFAULT_AUTO_EJECT_DISABLED = "DefaultAutoejectDisabled";
@@ -173,6 +174,7 @@ public class ClientPreferences extends PreferenceStoreProxy {
         store.setDefault(SHOW_AUTO_RESOLVE_PANEL, false);
         store.setDefault(STAMP_FILENAMES, false);
         store.setDefault(USE_CASPAR, true);
+        store.setDefault(LOBBY_GROUP_BY_FORMATION, true);
         store.setDefault(FAVORITE_PRINCESS_BEHAVIOR_SETTING, DEFAULT_BEHAVIOR_DESCRIPTION);
         store.setDefault(LAST_SCENARIO, "");
 
@@ -295,6 +297,21 @@ public class ClientPreferences extends PreferenceStoreProxy {
 
     public boolean getShowUnitId() {
         return store.getBoolean(SHOW_UNIT_ID);
+    }
+
+    /**
+     * @return {@code true} when the lobby unit list keeps each formation together whatever the sort, which is the
+     *       default; {@code false} sorts the whole force as one list
+     */
+    public boolean getLobbyGroupByFormation() {
+        return store.getBoolean(LOBBY_GROUP_BY_FORMATION);
+    }
+
+    /**
+     * @param state {@code true} to keep each formation together in the lobby unit list whatever the sort
+     */
+    public void setLobbyGroupByFormation(boolean state) {
+        store.setValue(LOBBY_GROUP_BY_FORMATION, state);
     }
 
     /**

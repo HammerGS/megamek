@@ -234,6 +234,12 @@ public record LobbyUnit(int id, int ownerId, String name, String details, String
         return new Shown(tags.subList(0, count), tags.size() - count);
     }
 
+    /** @return this card without its indent, for a unit whose master or carrier is not in the rows above */
+    public LobbyUnit unindented() {
+        return new LobbyUnit(id, ownerId, name, details, weightClass, tons, bv, bvText, pilot, skills, tags, 0,
+              Link.NONE, hidden, nameTone, forceId, editable, c3, sheet, damage, statusDeploys);
+    }
+
     /** @return the tonnage and weight class, such as "65 t Heavy"; the class alone without a weight, empty when hidden */
     public String weight() {
         if (hidden || tons <= 0) {

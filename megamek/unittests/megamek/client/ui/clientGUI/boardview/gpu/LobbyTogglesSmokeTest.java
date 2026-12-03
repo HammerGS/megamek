@@ -69,6 +69,41 @@ class LobbyTogglesSmokeTest {
     }
 
     @Test
+    void theGroupToggleShowsTheSnapshotAndLocksUnderAFormationSort() {
+        UiTestStage.run(ui -> {
+            List<Boolean> asked = new ArrayList<>();
+            LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions() {
+                @Override
+                public void groupByFormation(boolean grouped) {
+                    asked.add(grouped);
+                }
+            }, id -> null);
+            forces.attach(ui.stage.getRoot());
+            Table panel = place(ui, forces.panel());
+            forces.show(sorted(new LobbyForces.Grouping(true, false)));
+            ui.draw();
+            assertTrue(forces.groupToggle().isChecked(), "formations are kept together by default");
+            assertFalse(forces.groupToggle().isDisabled());
+
+            click(ui, forces.groupToggle());
+            assertEquals(List.of(false), asked, "a click asks to sort every unit as one list");
+
+            forces.show(sorted(LobbyForces.Grouping.OFF));
+            ui.draw();
+            assertFalse(forces.groupToggle().isChecked(), "the toggle follows the snapshot");
+
+            forces.show(sorted(new LobbyForces.Grouping(true, true)));
+            ui.draw();
+            assertTrue(forces.groupToggle().isChecked(), "a formation sort keeps formations together");
+            assertTrue(forces.groupToggle().isDisabled(), "and the toggle cannot turn that off");
+            assertTrue(forces.groupToggle().isVisible(), "but it stays in place");
+            click(ui, forces.groupToggle());
+            assertEquals(List.of(false), asked, "a locked toggle asks nothing");
+            panel.remove();
+        });
+    }
+
+    @Test
     void theCardsAndTheCompactRowsAlwaysShowTheUnitIds() {
         UiTestStage.run(ui -> {
             LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions(), id -> null);
@@ -604,6 +639,13 @@ class LobbyTogglesSmokeTest {
         return new LobbyForces(List.of(unit(1), unit(2)), List.of(owner), List.of(), List.of(), List.of(), -1);
     }
 
+    /** {@link #ownedForces()} with orders to choose from, so the sort row shows, kept together as {@code grouping}. */
+    private static LobbyForces sorted(LobbyForces.Grouping grouping) {
+        LobbyForces owned = ownedForces();
+        return new LobbyForces(owned.units(), owned.owners(), List.of(), List.of(), List.of("ID", "Formation BV"), 0,
+              grouping);
+    }
+
     private static final class NoSeatActions implements LobbyGameMasterSeat.SeatActions {
         @Override
         public void claim() {
@@ -625,6 +667,10 @@ class LobbyTogglesSmokeTest {
 
         @Override
         public void sort(int index) {
+        }
+
+        @Override
+        public void groupByFormation(boolean grouped) {
         }
 
         @Override
