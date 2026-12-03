@@ -6,8 +6,8 @@
 // end the four entries terrain-sculpt.frag's main calls. What both paths use stays in terrain-materials.glsl.
 // To retire the old path: delete this file and that property.
 
-// Medium quality skips arithmetic that comes out exactly zero there; High runs the block every time.
-#ifdef mediumQualityFlag
+// Lighter ground detail skips arithmetic that comes out exactly zero there; without it the block runs every time.
+#ifdef lighterGroundFlag
 #define IF_MEDIUM(condition) if (condition)
 #else
 #define IF_MEDIUM(condition)
@@ -516,7 +516,7 @@ vec4 coverTilesAt(int i);
 vec4 coverLayersAt(int i);
 vec4 secondTexel(sampler2DArray maps, float layer, float tile, MaterialProjection p, bool sides);
 
-#ifdef mediumQualityFlag
+#ifdef oneCoverFlag
 // Medium quality's cover that is not the pixel's strongest: one layer's colour and height, over the strongest's normal.
 TerrainMaterial coverLayer(TerrainMaterial strongest, MaterialProjection p, float layer, float tile, bool sides) {
     vec4 texel = secondTexel(u_terrainLayers, layer * .5, tile, p, sides);
@@ -637,7 +637,7 @@ void blendCovers(vec3 world, vec3 face, float foot, float rim, float rock, float
               region, float(VOLCANIC_ORDINARY_FAMILY), ordinaryTiles, ordinaryLayers, sediment);
     }
 #endif
-#if defined(mediumQualityFlag) && !defined(volcanicFlag)
+#if defined(oneCoverFlag) && !defined(volcanicFlag)
     int first = 0;
     for (int i = 1; i < 4; i++) if (raw[i] > raw[first]) first = i;
     TerrainMaterial incoming = TerrainMaterial(color, normal, cavity, height, finish, 0.0, relief);
@@ -898,7 +898,7 @@ void cliffFamily(float familyId, out vec4 ramp, out vec4 trim, out vec3 kind) {
         ramp = vec4(.76, .97, 0.0, 0.0); trim = vec4(0.0, .9, 0.0, 0.0); kind = vec3(2.0, .3, 0.0);
     }
 }
-#ifdef mediumQualityFlag
+#ifdef oneCoverFlag
 // The two roles the last cliff material showed (cliffMaterialOf), each one-hot over cover, mantle, deposit and rock, and
 // the second's share: blendCliff gives a bank's second family the same roles.
 vec4 cliffFirstRole = vec4(1.0, 0.0, 0.0, 0.0), cliffSecondRole = vec4(0.0);
@@ -930,7 +930,7 @@ float rockHeight(float layer, float tile, MaterialProjection p, bool sides, floa
 // The projection a role's reads take (rockTexel, rockNormal): moved by its parallax (relieved).
 MaterialProjection relievedProjection(float layer, float tile, MaterialProjection p, bool sides, float variation,
       bool translated) {
-#ifdef mediumQualityFlag
+#ifdef lighterGroundFlag
     return p;
 #endif
     tile = sampledTile(tile);
@@ -949,7 +949,7 @@ vec4 rockTexel(float layer, float tile, MaterialProjection p, bool sides, float 
     tile = sampledTile(tile);
     int material = int(layer + .5);
     vec4 authored = u_finishSurface[material], glow = u_finishEmission[material];
-#ifdef mediumQualityFlag
+#ifdef meanFinishFlag
     bool grain = false; // Its mean finish (authored.rgb).
 #else
     bool grain = !terrainCovered && authored.a >= 0.0;
@@ -1019,7 +1019,7 @@ vec4 rockNormal(float layer, float tile, MaterialProjection p, vec3 face, bool s
         mat2 gradientB;
         float t;
         topCoordinates(p, tile, variation, translated, a, b, gradientB, t);
-#ifdef mediumQualityFlag
+#ifdef lighterGroundFlag
         if (!translated) t = 0.0;
 #endif
         vec4 n = t < 1.0 ? materialTexel(u_terrainData, layer, a, p.topGradient / tile) : vec4(0.0);
@@ -1110,7 +1110,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     vec3 kind;
     cliffFamily(familyId, ramp, trim, kind);
     bool fungus = isFamily(familyId, FUNGUS_FAMILY);
-#ifdef mediumQualityFlag
+#ifdef lighterGroundFlag
     oneRepeat = !isFamily(familyId, DESERT_FAMILY);
 #endif
     float up = clamp(face.z, 0.0, 1.0);
@@ -1301,7 +1301,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
         if (dust > 0.0) share = isFirst.x > .5 ? share * (1.0 - dust) : share + dust * (1.0 - share);
     }
     vec4 nb = na;
-#ifdef mediumQualityFlag
+#ifdef meanFinishFlag
     // The first role's normal, and the second's mean finish.
     if (share > 0.0) surfaceB = meanFinish(int(layerB + .5));
 #else
@@ -1317,7 +1317,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     }
 #endif
     vec4 roleShare = isFirst * (1.0 - share) + isSecond * share;
-#ifdef mediumQualityFlag
+#ifdef oneCoverFlag
     cliffFirstRole = isFirst;
     cliffSecondRole = isSecond;
     cliffRoleShare = share;
@@ -1377,7 +1377,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     result.height = mix(a.a, b.a, share);
     result.finish = mixFinish(surfaceA, surfaceB, share);
     result.volcanic = 0.0;
-#ifdef mediumQualityFlag
+#ifdef lighterGroundFlag
     oneRepeat = false; // Other materials read both repeats.
 #endif
     return result;
@@ -1410,7 +1410,7 @@ vec4 coverLayersAt(int i) {
     return i == 0 ? u_coverLayers0 : i == 1 ? u_coverLayers1 : i == 2 ? u_coverLayers2 : u_coverLayers3;
 }
 
-#ifdef mediumQualityFlag
+#ifdef oneCoverFlag
 // Medium's second family on a bank: its layers in the roles the first family's bank shows there (cliffMaterialOf), so it
 // shows its level cover at the crest and the foot, as the ground beside the bank does. One read, two where the roles meet.
 TerrainMaterial coverRoles(TerrainMaterial strongest, MaterialProjection p, vec4 layers, vec4 tiles) {
@@ -1440,7 +1440,7 @@ TerrainMaterial blendCliff(MaterialProjection p, vec3 world, vec3 face, float ab
     weights = vec4(0.0);
     weights[first] = 1.0;
     if (share < .02) return a;
-#ifdef mediumQualityFlag
+#ifdef oneCoverFlag
     TerrainMaterial b = riverBank && soilBankFamily(coverFamilies[second]) ? coverLayer(a, p, u_bankMaterials.x, u_bankMaterials.y, true)
           : coverRoles(a, p, coverLayersAt(second), coverTilesAt(second));
 #else

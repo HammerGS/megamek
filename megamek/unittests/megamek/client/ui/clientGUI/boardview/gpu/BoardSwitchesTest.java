@@ -86,6 +86,11 @@ class BoardSwitchesTest {
               BoardSwitches.parse("high;AMBIENT_OCCLUSION=1;NO_SUCH_SWITCH=3;HALF_RATE_WAVES=x"));
         assertEquals(BoardSwitches.of(BoardSwitches.Preset.MEDIUM), BoardSwitches.parse(""), "nothing named is Medium");
         assertEquals(4, BoardSwitches.parse("DETAIL_SCALE=9").get(BoardSwitch.DETAIL_SCALE), "kept within the range");
+        // Saved before CHEAPER_SHADING became the five features it bundled: it sets them all.
+        assertEquals(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.SIMPLE_SHADOWS, false)
+              .with(BoardSwitch.ANALYTIC_SKY, false).with(BoardSwitch.LIGHTER_GROUND, false)
+              .with(BoardSwitch.MEAN_FINISHES, false).with(BoardSwitch.ONE_COVER, false),
+              BoardSwitches.parse("medium;CHEAPER_SHADING=0"));
     }
 
     @Test

@@ -178,7 +178,7 @@ uniform float u_metre; // world units per metre (modelVisibility)
 // between them; at Medium the fixed tent (surfaceVisibility). Its narrowest is that fixed tent's: narrower, a model's
 // straight edges show the map's texel steps.
 float modelVisibilityLayer(float layer, vec3 geometric, bool transmits, bool taps) {
-#if defined(shadowMapFlag) && !defined(mediumQualityFlag)
+#if defined(shadowMapFlag) && !defined(simpleShadowFlag)
     vec3 light = sunDirection();
     shadowLayer = layer;
     float texel = shadowTexel(), depthPerUnit;
@@ -195,7 +195,7 @@ float modelVisibilityLayer(float layer, vec3 geometric, bool transmits, bool tap
 
 // Over both maps, as sculptShadow: each map's derivatives always, its comparisons where the face takes that map.
 float modelVisibility(vec3 geometric, bool transmits) {
-#if defined(shadowMapFlag) && !defined(mediumQualityFlag)
+#if defined(shadowMapFlag) && !defined(simpleShadowFlag)
     float near = shadowNear(v_cloudPosition);
     float far = modelVisibilityLayer(1.0, geometric, transmits, near < 1.0);
     float close = modelVisibilityLayer(0.0, geometric, transmits, near > 0.0);

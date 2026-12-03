@@ -39,6 +39,9 @@ final class BoardSwitches {
      */
     static final String PROPERTY = "megamek.gpu.switches";
     private static final BoardSwitch[] SWITCHES = BoardSwitch.values();
+    /** The features one switch, CHEAPER_SHADING, bundled until 2026-12-03: a Custom set saved with it sets them all. */
+    private static final java.util.List<BoardSwitch> CHEAPER_SHADING = java.util.List.of(BoardSwitch.SIMPLE_SHADOWS,
+          BoardSwitch.ANALYTIC_SKY, BoardSwitch.LIGHTER_GROUND, BoardSwitch.MEAN_FINISHES, BoardSwitch.ONE_COVER);
     /**
      * The program key's bits for keyed switches: the key rides in the top of an int above the lighting's own feature bits
      * (GpuEnvironmentLighting.flags), which keeps the bottom 8.
@@ -125,7 +128,8 @@ final class BoardSwitches {
 
     /**
      * A set written by {@link #format}, or a preset's name followed by changes ("HIGH;AMBIENT_OCCLUSION=1"). Switches it
-     * does not name take Medium's values (or the named preset's); names it does not know are ignored.
+     * does not name take Medium's values (or the named preset's); names it does not know are ignored, and a saved
+     * CHEAPER_SHADING sets the features it bundled.
      */
     static BoardSwitches parse(String text) {
         BoardSwitches set = of(Preset.MEDIUM);
@@ -140,7 +144,7 @@ final class BoardSwitches {
             }
             String name = entry.substring(0, equals).trim().toUpperCase(Locale.ROOT);
             for (BoardSwitch s : SWITCHES) {
-                if (s.name().equals(name)) {
+                if (s.name().equals(name) || name.equals("CHEAPER_SHADING") && CHEAPER_SHADING.contains(s)) {
                     try { set = set.with(s, Float.parseFloat(entry.substring(equals + 1).trim())); }
                     catch (NumberFormatException ignored) { }
                 }

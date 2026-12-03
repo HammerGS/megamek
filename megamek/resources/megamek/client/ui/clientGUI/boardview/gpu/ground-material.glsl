@@ -215,7 +215,7 @@ vec3 groundSideNormal(vec3 detail, vec3 face, vec2 frame) {
 // both sides only where the face turns between them, and the plane too where they lie back; between a top and a face
 // (role between 0 and 1) both. A top takes the old path's second read (topCoordinates): a second, enlarged and turned
 // repeat mixed in by the world field variation where the first repeat's texels pass a pixel, or for a translated role
-// two offsets of one repeat; under Cheaper shading the first repeat alone. A wall's reads move with height
+// two offsets of one repeat; under Lighter ground detail the first repeat alone. A wall's reads move with height
 // (groundWallRead).
 void groundRead(GroundPixel px, float layer, float tile, float variation, bool translated, out vec4 colour,
       out vec3 normal, out float cavity, out float spread) {
@@ -231,7 +231,7 @@ void groundRead(GroundPixel px, float layer, float tile, float variation, bool t
         vec2 a = px.top / tile, b = a;
         mat2 gradientA = px.topGradient / tile, gradientB = gradientA;
         float t = 0.0;
-#ifndef mediumQualityFlag
+#ifndef lighterGroundFlag
         MaterialProjection p;
         p.top = px.top;
         p.topGradient = px.topGradient;
@@ -287,9 +287,9 @@ void groundRead(GroundPixel px, float layer, float tile, float variation, bool t
 // Godot's heightmap parallax on the role read first (the old path's relievedProjection): its reads move against the
 // view, in each projection's frame, by its depth below the heightmap's white at its unmoved reads, one height read a
 // projection it reads. A move under half a pixel costs no read (planeReach); the Terrain parallax switch off, or
-// Cheaper shading on, compiles it out.
+// Lighter ground detail on, compiles it out.
 GroundPixel groundRelieved(GroundPixel px, float layer, float tile, float variation, bool translated) {
-#if !defined(mediumQualityFlag) && defined(terrainParallaxFlag)
+#if !defined(lighterGroundFlag) && defined(terrainParallaxFlag)
     tile = max(tile, 1e-4);
     float lying = groundLying(px);
     float side = smoothstep(.3, .7, px.side);

@@ -11973,7 +11973,7 @@ final class GpuTerrain implements Disposable {
         syncHidden();
         shadowMap.invalidate(destruction.takenSince());
         shadowMap.render(view, units, shadowBounds, environment.shadowMap != null,
-              atmosphere == null || atmosphere.hasDirectLight(), !environmentLighting.has(BoardSwitch.CHEAPER_SHADING));
+              atmosphere == null || atmosphere.hasDirectLight(), !environmentLighting.has(BoardSwitch.SIMPLE_SHADOWS));
         if (environmentLighting.crystals != null) {
             var parts = new ArrayList<Renderable>();
             for (Chunk chunk : chunks) {

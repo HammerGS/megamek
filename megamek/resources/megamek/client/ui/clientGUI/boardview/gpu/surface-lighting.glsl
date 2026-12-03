@@ -298,7 +298,7 @@ vec3 hiddenSky(vec3 direction, vec3 ground, vec3 groundAlbedo, vec3 open) {
     return min((1.0 - upper) * ground + upper * groundAlbedo * surfaceAmbient(vec3(0.0, 0.0, 1.0)), open);
 }
 
-#ifdef mediumQualityFlag
+#ifdef analyticSkyFlag
 vec3 faceSky = vec3(0.0); // The sky on this face (skyLight), which rough surfaces reflect in its stead (shadeSurface).
 #endif
 
@@ -306,7 +306,7 @@ vec3 skyLight(vec3 normal, vec3 groundAlbedo) {
     // At roughness one the normalized GGX prefilter is the cosine convolution: irradiance divided by pi.
     vec3 ground = environmentGround(groundAlbedo);
     vec3 open = environmentRadiance(normal, 1.0, ground, surfaceAmbient(vec3(0.0, 0.0, 1.0)));
-#ifdef mediumQualityFlag
+#ifdef analyticSkyFlag
     faceSky = open;
 #endif
     return mix(hiddenSky(normal, ground, groundAlbedo, open), open, skyVisibility(v_cloudPosition, normal));
@@ -390,7 +390,7 @@ vec2 receiverPlane(vec3 shadowUv, vec3 light, float metre, out float depthPerUni
     return abs(det) > 1e-14 ? vec2(dv.y * du.z - du.y * dv.z, du.x * dv.z - dv.x * du.z) / det : vec2(0.0);
 }
 
-#ifndef mediumQualityFlag
+#ifndef simpleShadowFlag
 // The contact-hardened tent at shadowUv on the receiver's plane (receiverPlane: slope, depthPerUnit), texel the map's in
 // world units (shadowTexel), its half width at least narrowest texels. The widest tent (shadowTent) reaches six by six
 // texels: nine blocks of two by two, each one comparison at its middle. Against the highest depth any tent compares in
@@ -479,7 +479,7 @@ float sculptShadowLayer(float layer, vec3 normal, vec3 light, float metre, float
     vec2 slope = receiverPlane(shadowUv, light, metre, depthPerUnit);
     // Derivatives above remain defined across the light horizon; only unused comparisons are skipped.
     if (!receivesSun) return 1.0;
-#ifdef mediumQualityFlag
+#ifdef simpleShadowFlag
     // One bilinear comparison, without looking for what casts the shadow.
     return shadowVisibility(textureLod(u_shadowTexture, vec3(shadowAtlas(shadowUv.xy), shadowUv.z), 0.0));
 #else

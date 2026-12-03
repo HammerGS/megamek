@@ -236,13 +236,13 @@ class GpuShadowCacheSmokeTest {
     }
 
     /**
-     * The map's coarser levels (GpuShadowLight#levels, on without cheaper shading) are rewritten over the restored
+     * The map's coarser levels (GpuShadowLight#levels, on without simple shadow edges) are rewritten over the restored
      * tiles alone: after each move they equal levels written whole from the same map, and the map equals a full pass,
      * with a still caster beside the moving one and another far away.
      */
     private static void assertLevelsFollowMovedCasters(GpuTerrain terrain, BoardCamera camera, Model model,
           Vector3 center, BoardAtmosphere.Lighting lighting) throws Exception {
-        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.CHEAPER_SHADING, false));
+        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.SIMPLE_SHADOWS, false));
         terrain.setAtmosphere(lighting);
         camera.look(center, .5f);
         var moving = new ModelInstance(model);

@@ -235,7 +235,7 @@ final class GpuTerrainShadows implements Disposable {
             return;
         }
         draw(view, units, casterBounds, directLight);
-        // The widest penumbrae read the map's coarser levels (contactShadow, without cheaper shading): written once a
+        // The widest penumbrae read the map's coarser levels (contactShadow, with full shadow edges): written once a
         // revision, from the map as this frame left it, whether drawn, copied from a cache or restored around moved units.
         if (levels && !shadowEmpty && levelsRevision != revision) {
             shadow.levels(levelsWhole ? null : levelRuns);

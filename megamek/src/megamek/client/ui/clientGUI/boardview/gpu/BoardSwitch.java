@@ -20,8 +20,8 @@ enum BoardSwitch {
     TERRAIN_PARALLAX("Terrain parallax", 0, 1, 1, 0, 0, 1, Applies.DEFINE, "terrainParallaxFlag",
           "Moves the sculpted terrain's materials with the view by their heightmaps, so stones, cracks and joints stand "
                 + "out of the ground as the camera turns. Independent of Normal maps; off is a little faster on rocky "
-                + "ground and cliffs. With Cheaper shading on, natural ground takes none; pavement, rubble and the rock "
-                + "kit still do. Switching it rebuilds the board's shaders."),
+                + "ground and cliffs. With Lighter ground detail on, natural ground takes none; pavement, rubble and "
+                + "the rock kit still do. Switching it rebuilds the board's shaders."),
     TESSELLATION("Tessellation", 0, 1, 1, 0, 0, 0, Applies.BUILD, null,
           "Rounds the sculpted banks and cliffs between their mesh points, so their outlines and the shadows they cast "
                 + "curve as the ground does. Up close it costs an integrated graphics chip a few milliseconds a frame. "
@@ -30,9 +30,26 @@ enum BoardSwitch {
           "Darkens the sky light where the ground and the trees hide the sky: cliff feet, hollows, the ground around "
                 + "trunks. Sunlight is unchanged; buildings and units take no part. Switching it rebuilds the board's "
                 + "shaders."),
-    CHEAPER_SHADING("Cheaper shading", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "mediumQualityFlag",
-          "Medium's cheaper light and ground materials: one shadow comparison, an analytic sky and highlight, the "
-                + "ground's first repeat and the mean finish of its maps. Switching it rebuilds the board's shaders."),
+    SIMPLE_SHADOWS("Simple shadow edges", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "simpleShadowFlag",
+          "The sculpted ground compares the sun's shadow map once and models take its fixed soft edge, instead of an "
+                + "edge that hardens toward what casts the shadow and softens away from it; the map then keeps no "
+                + "coarser levels. Switching it rebuilds the board's shaders."),
+    ANALYTIC_SKY("Analytic sky and highlight", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "analyticSkyFlag",
+          "Light from the sky and the sun's highlight by analytic forms: no environment table or sky image, a mobile "
+                + "highlight model and a point sun; rough surfaces reflect the sky over their face and ice takes no "
+                + "lava light. Switching it rebuilds the board's shaders."),
+    LIGHTER_GROUND("Lighter ground detail", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "lighterGroundFlag",
+          "Natural ground reads its materials' first repeat alone (the desert keeps both) and takes no relief "
+                + "parallax; wetland pools take their broad noise without its warp and fine grain. Switching it "
+                + "rebuilds the board's shaders."),
+    MEAN_FINISHES("Mean finishes", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "meanFinishFlag",
+          "Natural ground and a cliff's second material take the means of their finish maps (the second material its "
+                + "first's relief too), and meadow grass a leaf's finish, instead of reading the maps. Switching it "
+                + "rebuilds the board's shaders."),
+    ONE_COVER("One full ground cover", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "oneCoverFlag",
+          "Where ground covers meet, the strongest is drawn in full and each other as one layer of colour and height "
+                + "(opened onto its soil on level ground); a bank's second family shows its cover in the first's "
+                + "roles. Switching it rebuilds the board's shaders."),
     RELIEF_PREPASS("Relief depth pre-pass", 0, 1, 1, 1, 1, 0, Applies.PROGRAMS, null,
           "Draws the relief's depth before its colour where hexes are small on screen and in perspective views, so the "
                 + "ground nearer hides is not shaded. Switching it rebuilds the board's shaders."),

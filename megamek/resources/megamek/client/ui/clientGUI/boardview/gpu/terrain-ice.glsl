@@ -124,13 +124,13 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
     normal = shadingNormal(normal, geometric, view);
     roughness = antialiasedRoughness(roughness, surfaceVariance);
 #ifdef lightingFlag
-#ifdef mediumQualityFlag
+#ifdef analyticSkyFlag
     ambient = skyLight(normal, GROUND_ALBEDO);
 #else
     ambient = skyLight(normal, GROUND_ALBEDO) + lavaIrradiance(v_cloudPosition, normal);
 #endif
 #if numDirectionalLights > 0
-#if defined(mediumQualityFlag) && defined(shadowMapFlag)
+#if defined(simpleShadowFlag) && defined(shadowMapFlag)
     // One bilinear comparison, as Medium's ground.
     float visibility = shadowVisibility(shadowSingle(v_cloudPosition));
 #else
@@ -150,7 +150,7 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
     lit = ambient + direct;
     vec3 albedo = specularAlbedo(max(0.0, dot(view, normal)), roughness, f0);
     fresnel = albedo.r;
-#if defined(lightingFlag) && defined(mediumQualityFlag)
+#if defined(lightingFlag) && defined(analyticSkyFlag)
     // Snow reflects its face's sky; polished ice the sky along its reflection, whatever may hide it.
     reflection = roughness > .5 ? faceSky * albedo : environmentRadiance(reflect(-view, normal), clamp(roughness, MIN_ROUGHNESS, 1.0),
           environmentGround(GROUND_ALBEDO), ambient) * albedo;
