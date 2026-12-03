@@ -316,6 +316,40 @@ class GpuWaterCoverageTest {
     }
 
     /** The raised depth-one pool and lower receiving pool at 0505/0504 in test_board2.board. */
+    /**
+     * FAR draws no cliff under a raised pool: the receiving hex's bed fan rises toward the pool's waterline instead
+     * (BoardSurface#farCorners). The pool's water paints none of that slope above the receiving water.
+     */
+    @Test
+    void farRaisedPoolDoesNotTintTheSlopeBelowIt() {
+        var scene = raisedPool();
+        var pool = new BoardSurface(scene, scene.tile(new Coords(4, 4)), TerrainLod.FAR);
+        var lower = new BoardSurface(scene, scene.tile(new Coords(4, 3)), TerrainLod.FAR);
+        assertTrue(pool.farHex() && lower.farHex());
+        int exposed = 0;
+        // Every fan triangle reaches down to its hex's centre, under the water: only what the cover draws above it is
+        // exposed.
+        float above = BoardGeometry.waterZ(lower.tile) + BoardGeometry.hexScale();
+        for (var face : lower.faces) {
+            if (Math.max(face.a().z, Math.max(face.b().z, face.c().z)) <= above) { continue; }
+            var mesh = mesh();
+            GpuWaterCover.coveredFace(mesh, lower, face, List.of(pool, lower));
+            int stride = mesh.getAttributes().vertexSize / Float.BYTES;
+            int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
+            float[] vertices = new float[mesh.getNumVertices() * stride];
+            mesh.getVertices(vertices, 0);
+            for (int i = 0; i < vertices.length; i += stride) {
+                if (vertices[i + 2] <= above) { continue; }
+                var color = new Color();
+                Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+                assertTrue(color.b >= .125f && color.b < .875f || color.a >= .25f,
+                      "The pool must not paint water down the slope below it at " + point(vertices, i));
+                exposed++;
+            }
+        }
+        assertTrue(exposed > 0, "The fixture must exercise the slope above the receiving pool");
+    }
+
     private static BoardScene raisedPool() {
         return raisedPool(1);
     }

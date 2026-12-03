@@ -142,24 +142,45 @@ class GpuOceanTest {
         return finishSurface(referenceFields(spectrum, cascade, time, gravity, trigonometry), cascade, choppiness);
     }
 
-    /** Retain the three double spatial fields before the finish stencil or a final work-texture store. */
-    static double[][] referenceFields(float[] spectrum, int cascade, float time, float gravity, double[][] trigonometry) {
+    /** A texel's wave number along x (or y, given its row) in one cascade, as the transform centres them. */
+    static double waveNumber(int texel, int cascade) {
+        return (texel - SIZE / 2) * Math.PI * 2 / GpuOcean.PATCHES[cascade];
+    }
+
+    /** The stored spectrum's height modes at {@code time}: their real and imaginary parts, texel by texel. */
+    static double[][] heightSpectrum(float[] spectrum, int cascade, float time, float gravity) {
         int texels = SIZE * SIZE, width = SIZE * GpuOcean.PATCHES.length;
-        double[][] real = new double[3][texels], imaginary = new double[3][texels];
+        double[][] height = new double[2][texels];
         // The public clock quantizes frequency; integration, transforms and surface geometry below use doubles.
         float loop = (float) (Math.PI * 2 / 1000);
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
                 int p = y * SIZE + x, source = (y * width + cascade * SIZE + x) * 4;
-                double kx = (x - SIZE / 2) * Math.PI * 2 / GpuOcean.PATCHES[cascade];
-                double ky = (y - SIZE / 2) * Math.PI * 2 / GpuOcean.PATCHES[cascade];
-                double magnitude = Math.max(Math.hypot(kx, ky), 1e-6);
+                double magnitude = Math.max(Math.hypot(waveNumber(x, cascade), waveNumber(y, cascade)), 1e-6);
                 double phase = Math.floor(Math.sqrt(gravity * magnitude) / loop) * loop * time;
                 double c = Math.cos(phase), s = Math.sin(phase);
                 double r = spectrum[source], i = spectrum[source + 1];
                 double mirrorR = spectrum[source + 2], mirrorI = spectrum[source + 3];
-                real[0][p] = (r + mirrorR) * c + (i - mirrorI) * s;
-                imaginary[0][p] = (i + mirrorI) * c + (mirrorR - r) * s;
+                height[0][p] = (r + mirrorR) * c + (i - mirrorI) * s;
+                height[1][p] = (i + mirrorI) * c + (mirrorR - r) * s;
+            }
+        }
+        return height;
+    }
+
+    /** Retain the three double spatial fields before the finish stencil or a final work-texture store. */
+    static double[][] referenceFields(float[] spectrum, int cascade, float time, float gravity,
+          double[][] trigonometry) {
+        int texels = SIZE * SIZE;
+        double[][] real = new double[3][texels], imaginary = new double[3][texels];
+        double[][] height = heightSpectrum(spectrum, cascade, time, gravity);
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                int p = y * SIZE + x;
+                double kx = waveNumber(x, cascade), ky = waveNumber(y, cascade);
+                double magnitude = Math.max(Math.hypot(kx, ky), 1e-6);
+                real[0][p] = height[0][p];
+                imaginary[0][p] = height[1][p];
                 real[1][p] = -imaginary[0][p] * kx / magnitude;
                 imaginary[1][p] = real[0][p] * kx / magnitude;
                 real[2][p] = -imaginary[0][p] * ky / magnitude;

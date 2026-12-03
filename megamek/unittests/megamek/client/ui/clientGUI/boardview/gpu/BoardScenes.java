@@ -655,6 +655,17 @@ final class BoardScenes {
         return BoardScenes.installedScene("Deserts/16x17 Mines 1.board");
     }
 
+    /** The height of a far hex's own fan (BoardSurface#farTop: its ground, bed or ice) at {@code corner}. */
+    static float farFanHeight(BoardSurface surface, Vector3 corner) {
+        for (var face : surface.faces) {
+            if (face.finish() == BoardSurface.Finish.SHORE) { continue; }
+            for (var point : List.of(face.a(), face.b(), face.c())) {
+                if (Math.abs(point.x - corner.x) < .001f && Math.abs(point.y - corner.y) < .001f) { return point.z; }
+            }
+        }
+        throw new AssertionError("No fan corner of " + surface.tile.coords() + " at " + corner);
+    }
+
     // ---- Tiles for fixtures: a hex by its fields in capture order, the later ones at their defaults. ----
 
     static BoardScene.Tile newTile(Coords coords, int elevation, int waterDepth, boolean frozen, int roadExits,

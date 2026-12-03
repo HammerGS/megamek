@@ -301,6 +301,35 @@ class BoardWaterfallTest {
     }
 
     /** A raised pool above land on five sides, with a six-level waterfall on the remaining side. */
+    /**
+     * FAR (BoardSurface#farFalls) draws no cliff beside or behind a fall: the fall drops from the upper water's crest
+     * to the receiving water's surface, and the fans of its two hexes meet, corner for corner, on the edge between
+     * them.
+     */
+    @Test
+    void farFallsReachTheReceivingWaterAndTheirFansMeet() {
+        for (int direction = 0; direction < 6; direction++) {
+            for (int depth : new int[] { 1, 3 }) {
+                BoardScene scene = mesa(direction, depth);
+                Coords high = new Coords(3, 3), low = high.translated(direction);
+                var upper = new BoardSurface(scene, scene.tile(high), TerrainLod.FAR);
+                var lower = new BoardSurface(scene, scene.tile(low), TerrainLod.FAR);
+                assertTrue(upper.farHex() && lower.farHex());
+                var fall = upper.waterfalls.stream()
+                      .filter(side -> high.translated(BoardGeometry.edgeDirection(side.edge())).equals(low))
+                      .findFirst().orElseThrow(() -> new AssertionError("No fall toward " + low));
+                float receiving = BoardGeometry.waterZ(lower.tile);
+                assertEquals(receiving, fall.lowA(), .0001f, "The fall reaches the receiving water");
+                assertEquals(receiving, fall.lowB(), .0001f, "The fall reaches the receiving water");
+                for (int corner : new int[] { fall.edge(), fall.edge() + 1 }) {
+                    Vector3 at = BoardGeometry.corner(high, 0, corner);
+                    assertEquals(BoardScenes.farFanHeight(upper, at), BoardScenes.farFanHeight(lower, at), .0001f,
+                          "The fans meet at " + high + "'s corner " + corner + ", toward " + low);
+                }
+            }
+        }
+    }
+
     private static BoardScene mesa(int direction) {
         return mesa(direction, 1);
     }

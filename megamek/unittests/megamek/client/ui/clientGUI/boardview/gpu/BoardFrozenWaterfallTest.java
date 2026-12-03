@@ -462,6 +462,35 @@ class BoardFrozenWaterfallTest {
 
     private record Segment(Vector3 a, Vector3 b) { }
 
+    /**
+     * FAR (BoardSurface#farTop) draws a frozen hex as its tile's ice fan, with no curtain and no fall into ice: the
+     * fans of a drop's two hexes meet, corner for corner, on the edge between them.
+     */
+    @Test
+    void farFrozenAndMixedDropsAreFansThatMeetTheReceivingSurface() {
+        for (int direction = 0; direction < 6; direction++) {
+            for (boolean upperIce : new boolean[] { false, true }) {
+                for (boolean lowerIce : new boolean[] { false, true }) {
+                    if (!upperIce && !lowerIce) { continue; }
+                    BoardScene scene = scene(direction, 3, upperIce, lowerIce);
+                    Coords low = HIGH.translated(direction);
+                    var upper = new BoardSurface(scene, scene.tile(HIGH), TerrainLod.FAR);
+                    var lower = new BoardSurface(scene, scene.tile(low), TerrainLod.FAR);
+                    assertTrue(upper.farHex() && lower.farHex());
+                    assertTrue(upper.waterfalls.isEmpty() && upper.frozenFalls().isEmpty(),
+                          "FAR draws no curtain into or out of ice");
+                    int edge = 0;
+                    while (BoardGeometry.edgeDirection(edge) != direction) { edge++; }
+                    for (int corner : new int[] { edge, edge + 1 }) {
+                        Vector3 at = BoardGeometry.corner(HIGH, 0, corner);
+                        assertEquals(BoardScenes.farFanHeight(upper, at), BoardScenes.farFanHeight(lower, at), .0001f,
+                              "The fans meet at " + HIGH + "'s corner " + corner + ", toward " + low);
+                    }
+                }
+            }
+        }
+    }
+
     private static BoardScene joinedScene(int direction, boolean valley) {
         Coords lower = HIGH.translated(direction), side = HIGH.translated((direction + 1) % 6);
         List<Coords> water = List.of(HIGH, lower, side);
