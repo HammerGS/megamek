@@ -671,7 +671,7 @@ final class BoardSurface {
             dig();
             quay(scene);
             relief.field(faces);
-            if (fieldWalls == null) { closeTJunctions(List.of(faces), joints()); }
+            if (fieldWalls == null) { closeTJunctions(List.of(faces), joints(), acrossRoad()); }
             int roughStart = faces.size();
             relief.boulders(faces);
             roughModels = BoardRough.place(this);
@@ -4264,8 +4264,10 @@ final class BoardSurface {
      * copy of each such point lying strictly inside it, shaded along that edge, and its face is cut ear by ear in its
      * own plane, which points on its own edges leave flat. A point a hair from an end is that end at another height, no
      * junction. Dressing stays apart; the lists change in place, and a road face's pieces stay the road's.
+     * {@code across}: points of the neighbours' faces on this hex's outline (#acrossRoad), which no face here uses: a
+     * T junction across the hex's edge closes the same way.
      */
-    private void closeTJunctions(List<List<Face>> lists, Set<Vector3> cuts) {
+    private void closeTJunctions(List<List<Face>> lists, Set<Vector3> cuts, List<Vector3> across) {
         List<Face> all = new ArrayList<>();
         lists.forEach(list -> list.stream().filter(f -> f.finish() != Finish.DRESSING && f.finish() != Finish.OUTCROP)
               .forEach(all::add));
@@ -4286,7 +4288,13 @@ final class BoardSurface {
                       k -> new ArrayList<>()).add(v);
             }
         }
+        for (Vector3 v : across) {
+            points.computeIfAbsent(List.of((int) Math.floor(v.x / cell), (int) Math.floor(v.y / cell)),
+                  k -> new ArrayList<>()).add(v);
+        }
         if (points.isEmpty()) { return; }
+        Set<Vector3> neighbours = Collections.newSetFromMap(new IdentityHashMap<>());
+        neighbours.addAll(across);
         // By position: the cuts are an identity set, whose order changes from build to build, and of near points on
         // one spot the first is kept (taken).
         points.values().forEach(list -> list.sort(Comparator.<Vector3>comparingDouble(v -> v.x)
@@ -4305,7 +4313,10 @@ final class BoardSurface {
                           y <= Math.floor(Math.max(p.y, q.y) / cell); y++) {
                         for (Vector3 v : points.getOrDefault(List.of(x, y), List.of())) {
                             float u = new Vector3(v).sub(p).dot(d) / d.len2();
-                            if (u > 0 && u < 1 && new Vector3(p).mulAdd(d, u).dst(v) <= tolerance
+                            // A neighbour's point only where it lies on the edge itself: one a hair off a sloped edge
+                            // would cut slivers whose float normals point anywhere.
+                            float limit = neighbours.contains(v) ? tolerance / 100 : tolerance;
+                            if (u > 0 && u < 1 && new Vector3(p).mulAdd(d, u).dst(v) <= limit
                                   && v.dst(p) > 10 * tolerance && v.dst(q) > 10 * tolerance
                                   && taken.add(new Spot(v))) { inside.put(u, v); }
                         }
@@ -4344,6 +4355,31 @@ final class BoardSurface {
         if (bank != null) { points.addAll(bank.cut); }
         reservedRoad.forEach(f -> points.addAll(List.of(f.a(), f.b(), f.c())));
         return points;
+    }
+
+    /**
+     * The neighbours' road vertices on this hex's outline, within a thousandth of a hex of a shared edge in plan: a
+     * road stands its stations there, where this hex's ground may run as one edge (#closeTJunctions).
+     */
+    private List<Vector3> acrossRoad() {
+        List<Vector3> result = new ArrayList<>();
+        float tolerance = .001f * BoardGeometry.hexScale();
+        for (int d = 0; d < 6; d++) {
+            var next = scene.neighbor(tile, d);
+            if (next == null) { continue; }
+            int edge = Math.floorMod(1 - d, 6);
+            Vector3 a = BoardGeometry.corner(tile.coords(), 0, edge);
+            Vector3 b = BoardGeometry.corner(tile.coords(), 0, edge + 1);
+            float dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+            for (var f : road(scene, next)) {
+                for (Vector3 v : List.of(f.a(), f.b(), f.c())) {
+                    float along = ((v.x - a.x) * dx + (v.y - a.y) * dy) / length2;
+                    float off = Math.abs((v.x - a.x) * dy - (v.y - a.y) * dx) / (float) Math.sqrt(length2);
+                    if (along >= 0 && along <= 1 && off <= tolerance) { result.add(v); }
+                }
+            }
+        }
+        return result;
     }
 
     private static Vector3 corner(Face f, int i) { return i % 3 == 0 ? f.a() : i % 3 == 1 ? f.b() : f.c(); }
@@ -4422,7 +4458,8 @@ final class BoardSurface {
             // The walls meet the hex's own ground at the bank's grid cuts and the road's vertices (#closeTJunctions).
             if (fieldWalls == null && !columns) {
                 wallFaces = new ArrayList<>(wallFaces);
-                closeTJunctions(List.of(faces.subList(0, faces.size() - rough.size()), wallFaces), joints());
+                closeTJunctions(List.of(faces.subList(0, faces.size() - rough.size()), wallFaces), joints(),
+                      acrossRoad());
             }
             wallFloor = floor;
         }
