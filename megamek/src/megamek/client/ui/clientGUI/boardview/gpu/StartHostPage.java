@@ -54,7 +54,7 @@ final class StartHostPage {
     /** The Host page's inputs, filled from the last game's choices; the main button runs {@code submit}. */
     void buildHostPage(Runnable submit, Page back) {
         ClientPreferences client = PreferenceManager.getClientPreferences();
-        inputs.nameInput = inputs.field(client.getLastPlayerName());
+        inputs.nameInput = inputs.field(screen.playerName());
         inputs.nameField = screen.kit.formField(Messages.getString("MegaMek.GameConnection.name"), inputs.nameInput)
               .helper(Messages.getString("MegaMek.GameConnection.nameHelper"));
 
@@ -245,7 +245,7 @@ final class StartHostPage {
             List<String> choices = new ArrayList<>(players);
             choices.add(Messages.getString("StartScreen.watch"));
             playAs = screen.kit.tokenSelect(false, choices.toArray(String[]::new));
-            int last = players.indexOf(PreferenceManager.getClientPreferences().getLastPlayerName());
+            int last = players.indexOf(screen.playerName());
             playAs.select(Math.max(last, 0));
             UiKit.onChange(playAs, this::fillHostColumn);
             playAsField = screen.kit.formField(Messages.getString("StartScreen.playAs"), playAs)

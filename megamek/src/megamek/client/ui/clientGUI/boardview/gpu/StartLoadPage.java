@@ -116,7 +116,7 @@ final class StartLoadPage {
         }
         screen.background("save", () -> StartSaves.read(save), summary -> {
             ClientPreferences client = PreferenceManager.getClientPreferences();
-            String player = quick != null ? summary.quickPlayer(client.getLastPlayerName()) : null;
+            String player = quick != null ? summary.quickPlayer(screen.playerName()) : null;
             if (player != null) {
                 String password = client.getLastServerPass();
                 screen.window.load(new LoadRequest(summary.file(), new HostRequest(player,

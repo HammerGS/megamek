@@ -114,7 +114,8 @@ public class BuildingEquipmentType extends MiscType {
     @Override
     public double getTonnage(Entity entity, int location, double size, RoundWeight rounding) {
         if (facility == Facility.MODULAR_LINKAGE) {
-            return Math.ceil(entity.getOInternal(location) / 2.0);
+            // Half the building's internal structure; without a building, as when a parts list prices it, it has none
+            return entity == null ? 0 : Math.ceil(entity.getOInternal(location) / 2.0);
         }
         return facility == Facility.LANDING_DECK ? facility.weight * size : facility.weight == 0 ? size : facility.weight;
     }

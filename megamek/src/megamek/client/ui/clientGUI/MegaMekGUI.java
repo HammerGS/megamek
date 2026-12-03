@@ -103,7 +103,6 @@ import megamek.common.game.IGame;
 import megamek.common.jacksonAdapters.BotParser;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.loaders.MekSummaryCache;
-import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.IPreferenceChangeListener;
 import megamek.common.preference.PreferenceChangeEvent;
 import megamek.common.preference.PreferenceManager;
@@ -277,11 +276,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             // A second click queued behind the first; that game is already starting
             return;
         }
-        ClientPreferences preferences = PreferenceManager.getClientPreferences();
-        preferences.setLastPlayerName(request.playerName());
-        preferences.setLastConnectPort(request.port());
-        preferences.setLastServerPass(request.password());
-        preferences.setValue("megamek.megamek.metaservername", request.metaserver());
+        request.remember();
         startHost(request.password(),
               request.port(),
               request.register(),
@@ -441,11 +436,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             return;
         }
         GpuStartWindow.HostRequest host = request.host();
-        ClientPreferences preferences = PreferenceManager.getClientPreferences();
-        preferences.setLastPlayerName(host.playerName());
-        preferences.setLastConnectPort(host.port());
-        preferences.setLastServerPass(host.password());
-        preferences.setValue("megamek.megamek.metaservername", host.metaserver());
+        host.remember();
         startHost(host.password(),
               host.port(),
               host.register(),
@@ -600,10 +591,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             // A second click queued behind the first; that client is already joining
             return;
         }
-        ClientPreferences preferences = PreferenceManager.getClientPreferences();
-        preferences.setLastPlayerName(request.playerName());
-        preferences.setLastConnectAddr(request.serverAddress());
-        preferences.setLastConnectPort(request.port());
+        request.remember();
         if (request.bot()) {
             connectBot(request.playerName(), request.serverAddress(), request.port());
         } else {
