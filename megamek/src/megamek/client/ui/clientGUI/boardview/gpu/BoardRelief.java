@@ -1719,8 +1719,17 @@ final class BoardRelief {
      * keeps its relief's masses; not one a ground portal opens under, whose cut follows today's samples.
      */
     private boolean fullCliff(Edge edge) {
+        return fullRows(edge) && wall(edge.upper, edge.lower);
+    }
+
+    /**
+     * Whether a natural step keeps full detail's rows here (a bank keeps medium's columns): at medium detail, so a
+     * bank's soil band and turf lip keep their profile, and their light and shadow, across the switch from full; not
+     * one a ground portal opens under, whose cut follows today's samples.
+     */
+    private boolean fullRows(Edge edge) {
         return detail == TerrainLod.MEDIUM && edge.profiled && edge.upper != null && edge.lower != null
-              && wall(edge.upper, edge.lower) && portals.computeIfAbsent(edge.lower.coords(),
+              && portals.computeIfAbsent(edge.lower.coords(),
                     key -> BoardTunnel.entrances(scene, scene.tile(key))).isEmpty();
     }
 
@@ -5297,7 +5306,7 @@ final class BoardRelief {
         // A coarse natural cliff draws only every stride-th row of its interior columns (see canonicalWall); the rows
         // between lie on those faces, so they are interpolated rather than sculpted.
         int stride = contour.isEmpty() && edge.lower != null && !edge.lower.liquid() && edge.upper.family() != CONCRETE
-              && edge.lower.family() != CONCRETE && !fullCliff(edge) ? detail.rowStride : 1;
+              && edge.lower.family() != CONCRETE && !fullRows(edge) ? detail.rowStride : 1;
         for (int i = 0; i < columns.length; i++) {
             float t = columns[i];
             // Match the top's integer-first sampling exactly. 1 - (i / count) rounds differently
@@ -5486,7 +5495,7 @@ final class BoardRelief {
         // Interior columns skip rows and stitch to the complete corners without overlapping skirts.
         // Water contact solves against this canonical grid. Board sections also retain its rows: a coarse
         // interior stitched across a curved corner column can fold the artificial cut inward.
-        int stride = edge.lower == null || edge.lower.liquid() || fullCliff(edge) ? 1 : detail.rowStride;
+        int stride = edge.lower == null || edge.lower.liquid() || fullRows(edge) ? 1 : detail.rowStride;
         int leftStride = simpleConcreteCorner(corner(self, e)) ? last : 1;
         int rightStride = simpleConcreteCorner(corner(self, e + 1)) ? last : 1;
         for (int i = 0; i < columns; i++) {
