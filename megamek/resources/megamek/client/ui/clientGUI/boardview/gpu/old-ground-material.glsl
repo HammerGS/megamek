@@ -527,9 +527,35 @@ TerrainMaterial coverLayer(TerrainMaterial strongest, MaterialProjection p, floa
     return cover;
 }
 
+// The share of a level top's cover that its own soil takes on level ground (naturalMaterialOf): worn turf on grass
+// and tropical floor, thin hardpan on arid ground; 0 for the other families.
+float levelSoil(float familyId, float broad, float fine, float region, float up, float sediment) {
+    if (isFamily(familyId, 0.0) || isFamily(familyId, TROPICAL_FAMILY)) {
+        return .48 * smoothstep(.45, .68, broad * .5 + region * .35 + fine * .15) * smoothstep(.88, .98, up)
+              * (1.0 - sediment);
+    }
+    if (isFamily(familyId, DESERT_FAMILY) || isFamily(familyId, MARS_FAMILY) || isFamily(familyId, VOLCANO_FAMILY)) {
+        return .92 * smoothstep(.50, .72, region * .6 + broad * .3 + fine * .1) * smoothstep(.82, .97, up);
+    }
+    return 0.0;
+}
+
+// A level top's cheap cover: its cover layer opened onto its soil layer by that share, as the full material's height
+// competition opens it (materialWeights), over the strongest's normal.
+TerrainMaterial levelCoverLayer(TerrainMaterial strongest, MaterialProjection p, vec4 layers, vec4 tiles, float soil) {
+    TerrainMaterial cover = coverLayer(strongest, p, layers.x, tiles.x, false);
+    if (soil <= 0.0) return cover;
+    vec4 ground = secondTexel(u_terrainLayers, layers.w * .5, tiles.w, p, false);
+    vec4 w = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(cover.height, ground.a, 0.0, 0.0));
+    cover.color = cover.color * w.x + ground.rgb * w.y;
+    cover.height = cover.height * w.x + ground.a * w.y;
+    cover.finish = mixFinish(cover.finish, meanFinish(int(layers.w * .5 + .5)), w.y);
+    return cover;
+}
+
 // A level top's cover slot: what the slot shows, given the strongest cover in full.
 TerrainMaterial coverSlot(int slot, int first, TerrainMaterial strongest, TerrainMaterial incoming, MaterialProjection p,
-      vec4 raw) {
+      vec4 raw, float soil) {
     if (slot == first || coverFamilies[slot] == coverFamilies[first] && coverLayersAt(slot) == coverLayersAt(first)
           && coverTilesAt(slot) == coverTilesAt(first)) {
         return strongest;
@@ -537,7 +563,7 @@ TerrainMaterial coverSlot(int slot, int first, TerrainMaterial strongest, Terrai
     if (abs(coverFamilies[slot] - 4.0) < .5) return incoming;
     // An absent cover cannot affect height competition; retain any substrate sand can expose later.
     if (raw[slot] <= 0.0 && abs(coverFamilies[slot] - sculptFamily) >= .5) return strongest;
-    return coverLayer(strongest, p, coverLayersAt(slot).x, coverTilesAt(slot).x, false);
+    return levelCoverLayer(strongest, p, coverLayersAt(slot), coverTilesAt(slot), soil);
 }
 #endif
 
@@ -618,19 +644,22 @@ void blendCovers(vec3 world, vec3 face, float foot, float rim, float rock, float
     TerrainMaterial strongest = abs(coverFamilies[first] - 4.0) < .5 ? incoming
           : cliffMaterial(projection, world, face, foot, rim, rock, hardness, broad, fine, region, sediment,
                 coverFamilies, first, coverTilesAt(first), coverLayersAt(first), false, first != 0);
-    TerrainMaterial a = coverSlot(0, first, strongest, incoming, projection, raw);
+    vec4 soil = vec4(0.0);
+    for (int i = 0; i < 4; i++) soil[i] = levelSoil(coverFamilies[i], broad, fine, region, face.z, sediment);
+    TerrainMaterial a = coverSlot(0, first, strongest, incoming, projection, raw, soil.x);
     // Slots repeating the base take its result rather than read its map again.
 #ifdef COVER_B_IS_BASE
     TerrainMaterial b = a;
 #else
-    TerrainMaterial b = coverSlot(1, first, strongest, incoming, projection, raw);
+    TerrainMaterial b = coverSlot(1, first, strongest, incoming, projection, raw, soil.y);
 #endif
 #ifdef COVER_C_IS_BASE
     TerrainMaterial c = a;
 #else
-    TerrainMaterial c = coverSlot(2, first, strongest, incoming, projection, raw);
+    TerrainMaterial c = coverSlot(2, first, strongest, incoming, projection, raw, soil.z);
 #endif
-    TerrainMaterial d = coverFamilies.w != coverFamilies.x ? coverSlot(3, first, strongest, incoming, projection, raw) : a;
+    TerrainMaterial d = coverFamilies.w != coverFamilies.x
+          ? coverSlot(3, first, strongest, incoming, projection, raw, soil.w) : a;
 #elif defined(volcanicFlag) && !defined(VOLCANIC_ORDINARY_FAMILY)
     // One ordinary evaluator call site for the generic volcanic palette. The loop bound is draw-uniform.
     bool separateB = false, separateC = false;
