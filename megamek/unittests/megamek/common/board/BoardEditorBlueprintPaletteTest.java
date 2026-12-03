@@ -211,8 +211,9 @@ class BoardEditorBlueprintPaletteTest {
                 Hex painted = editor.board().getHex(at);
                 assertEquals(TilesetScenery.rulesWeight(weight), painted.terrainLevel(Terrains.BUILDING));
                 assertEquals(weight, TilesetScenery.buildingWeight(painted));
-                assertTrue(new java.io.File(megamek.common.Configuration.dataDir(), "models/" + TilesetScenery.genericBuilding(painted) + ".json")
-                      .isFile(), "Every class and weight has its kit: " + TilesetScenery.genericBuilding(painted));
+                // A kit is generated from its JSON spec or modelled as a GLB, as the engine resolves it.
+                assertTrue(TilesetScenery.customBuildingFile(TilesetScenery.genericBuilding(painted)).isFile(),
+                      "Every class and weight has its kit: " + TilesetScenery.genericBuilding(painted));
                 assertEquals(classes[family], painted.terrainLevel(Terrains.BLDG_CLASS));
             }
         }
