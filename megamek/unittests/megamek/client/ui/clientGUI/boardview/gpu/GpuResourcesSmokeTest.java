@@ -78,10 +78,15 @@ class GpuResourcesSmokeTest {
                 var model = assets.model(name);
                 assertSame(model, assets.model(name), "Asset geometry is shared");
                 // The level a far board draws stays within the budget: an asset's last level (its one mesh, for a file
-                // without levels; near meshes may be photoreal). Bridge decks carry authored roundabouts and kerbs
-                // (mm-data "roundabouts!"), up to about 830 triangles.
+                // without levels). Bridge decks carry authored roundabouts and kerbs (mm-data "roundabouts!"), up to
+                // about 830 triangles.
                 var far = assets.lodModel(name, RigidGlb.LEVELS - 1);
                 assertTrue(far.meshes.first().getNumIndices() / 3 <= (name.startsWith("bridges/") ? 900 : 500), name);
+                // The near level within its builder's ceiling (mm-data tools/board-models): a photoreal plant up to the
+                // orchards' 34,000 triangles (build_orchards.py; the largest today 33,108), any other asset up to the
+                // authored originals' 3,200 (alien_lods.py; today's largest).
+                int near = model.meshes.first().getNumIndices() / 3;
+                assertTrue(near <= (name.startsWith("vegetation/") ? 34_000 : 3_200), name + " near level " + near);
                 BoundingBox bounds = model.calculateBoundingBox(new BoundingBox());
                 assertTrue(bounds.isValid() && bounds.getWidth() > 0 && bounds.getDepth() > 0, name);
             }
@@ -404,7 +409,17 @@ class GpuResourcesSmokeTest {
             terrain.animate(0, List.of());
             drawModel(frame, terrain, camera, units, unit, true);
             int opaque = rgba(camera, point);
-            assertTrue((opaque >>> 24) < ((opaque >>> 16) & 255) + 20, "The canopy must occlude the red unit");
+            // A photoreal crown (build_forest.py) shows its branch fork between gaps from straight above: the canopy
+            // leaves at most a tenth of the unit showing (today 31 of its 702 px), not none over the hex's centre.
+            int shown = red(camera, point);
+            frame.begin(.035f, .055f, .075f, 1);
+            units.begin(camera.camera);
+            units.render(unit, terrain.environment());
+            units.end();
+            frame.display();
+            int alone = red(camera, point);
+            assertTrue(alone > 100 && shown * 10 <= alone, "The canopy must occlude the red unit: " + shown + " of "
+                  + alone + " px show");
             for (float buildingOpacity : new float[] { 0, .5f, 1 }) {
                 terrain.animate(0, List.of(unit), buildingOpacity);
                 drawModel(frame, terrain, camera, units, unit, true);
@@ -575,6 +590,25 @@ class GpuResourcesSmokeTest {
         batch.end();
         if (transparent) { terrain.renderTransparent(camera.camera); }
         frame.display();
+    }
+
+    /** The red unit's pixels in the 120 px square about the position's point on screen. */
+    private int red(BoardCamera camera, Vector3 position) {
+        Vector3 point = camera.camera.project(new Vector3(position),
+              0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        Pixmap sample = Pixmap.createFromFrameBuffer((int) point.x - 60, (int) point.y - 60, 120, 120);
+        try {
+            int count = 0;
+            for (int y = 0; y < 120; y++) {
+                for (int x = 0; x < 120; x++) {
+                    int pixel = sample.getPixel(x, y), red = pixel >>> 24;
+                    if (red > ((pixel >>> 16) & 255) + 60 && red > ((pixel >>> 8) & 255) + 60) { count++; }
+                }
+            }
+            return count;
+        } finally {
+            sample.dispose();
+        }
     }
 
     private int rgba(BoardCamera camera, Vector3 position) {
