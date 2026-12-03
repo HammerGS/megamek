@@ -1299,6 +1299,13 @@ final class GpuTerrain implements Disposable {
     static final int REFINE_JOBS = 2;
     private final ExecutorService detailWorker = TerrainSettings.workers(DEFAULT_WORKERS);
     private final Map<Integer, Chunk> detailCache = new LinkedHashMap<>();
+    /**
+     * Each chunk's far level (TerrainLod#FAR) once built, while another level is installed: kept for the board's life,
+     * outside the replaced-chunk cache's eight, so a zoom out to the whole board takes it at once (installCached)
+     * instead of building every chunk again, two at a time. A rebuild retires those of the chunks it rebuilds
+     * (advanceBuild). Valencia's 384 chunks: 55 MB of vertices.
+     */
+    private final Map<Integer, Chunk> farCache = new HashMap<>();
     /** {@code columns}: a Classic chunk ({@link #setColumns}). */
     /** {@code stale}: a camera job a zoom has passed (wanted): its workers stop at their next check. */
     private record DetailJob(long generation, int index, Chunk source, TerrainLod lod, BoardScene scene,
@@ -3223,6 +3230,7 @@ final class GpuTerrain implements Disposable {
             GpuEnvironmentLighting.required(environment).canopy = canopyStage(scene);
             retiredChunks.addAll(detailCache.values());
             detailCache.clear();
+            // The kept far levels (farCache) wait for this request's plan, which retires those it builds again.
         } else if (requested == null) {
             try (TerrainSettings.Scope ignored = TerrainSettings.use(settings)) {
                 tiles = scene.tiles();
@@ -3943,7 +3951,7 @@ final class GpuTerrain implements Disposable {
 
     private boolean advanceBuild(Camera camera, long deadline) {
         // A level the replaced-chunk cache holds installs before a finished build can evict it.
-        if (installCached(camera)) { return true; }
+        if (installCached(camera, deadline)) { return true; }
         if (!pending.isEmpty() && (detailJob == null || !detailJob.ready())) {
             int ready = 0;
             for (int i = 0; i < pending.size(); i++) {
@@ -4037,6 +4045,16 @@ final class GpuTerrain implements Disposable {
                             if (rebuild.plan.all() || rebuild.plan.changed().contains(at) || atlasChanges.contains(at)) {
                                 rebuild.remaining.add(at.getX() * rows + at.getY());
                             }
+                        }
+                    }
+                    // The far levels kept of the chunks this rebuild builds again are no longer the board's.
+                    if (rebuild.plan.all()) {
+                        retiredChunks.addAll(farCache.values());
+                        farCache.clear();
+                    } else {
+                        for (int index : rebuild.remaining) {
+                            Chunk far = farCache.remove(index);
+                            if (far != null) { retiredChunks.add(far); }
                         }
                     }
                     rebuild.progress.begin("sections", rebuild.remaining.size());
@@ -4198,18 +4216,23 @@ final class GpuTerrain implements Disposable {
     }
 
     /**
-     * Installs one level the replaced-chunk cache holds for a chunk the camera wants (true), whatever is in flight:
-     * builds taken first evicted the very levels a zoom back out wanted next.
+     * Installs the levels the replaced-chunk cache and the kept far levels (farCache) hold for chunks the camera wants
+     * (true if any), whatever is in flight: builds taken first evicted the very levels a zoom back out wanted next. One
+     * at least, then more until {@code deadline} (System.nanoTime): a zoom out to the whole board wants every chunk's
+     * far level, and one a frame took a large board several seconds.
      */
-    private boolean installCached(Camera camera) {
+    private boolean installCached(Camera camera, long deadline) {
+        boolean installed = false;
         for (Wanted want : wanted(camera, new HashSet<>())) {
-            Chunk cached = detailCache.get(want.index());
+            Map<Integer, Chunk> held = want.lod() == TerrainLod.FAR ? farCache : detailCache;
+            Chunk cached = held.get(want.index());
             if (cached != null && cached.lod == want.lod()) {
-                replaceDetail(want.index(), detailCache.remove(want.index()));
-                return true;
+                replaceDetail(want.index(), held.remove(want.index()));
+                installed = true;
+                if (System.nanoTime() >= deadline) { break; }
             }
         }
-        return false;
+        return installed;
     }
 
     /**
@@ -4218,7 +4241,7 @@ final class GpuTerrain implements Disposable {
      * detail prepares in nearly the time full detail does, so a stop there only delayed the full ground and its grass.
      */
     private boolean refineChunks(Camera camera) {
-        if (installCached(camera)) { return true; }
+        if (installCached(camera, System.nanoTime())) { return true; }
         Set<Integer> started = new HashSet<>();
         List<Wanted> wanted = wanted(camera, started);
         try (TerrainSettings.Scope ignored = TerrainSettings.use(installedSettings)) {
@@ -4635,6 +4658,7 @@ final class GpuTerrain implements Disposable {
         Set<Model> liveRoutes = new HashSet<>();
         List<Chunk> kept = new ArrayList<>(chunks);
         kept.addAll(detailCache.values());
+        kept.addAll(farCache.values());
         retainPlantCaches(kept);
         // The meshes the kept chunks' instanced lists may draw again: their parts stay placed in the pools.
         Set<Mesh> placed = new HashSet<>();
@@ -4945,13 +4969,19 @@ final class GpuTerrain implements Disposable {
             if (next.ground.detailTops) { next.ground.cacheSince = since; }
         }
         editorPropsInstalled = true;
-        Chunk evicted = detailCache.remove(index);
-        if (evicted != null) { evicted.dispose(); }
-        detailCache.put(index, old);
-        if (detailCache.size() > 8) {
-            var oldest = detailCache.entrySet().iterator();
-            oldest.next().getValue().dispose();
-            oldest.remove();
+        if (old.lod == TerrainLod.FAR) {
+            // The far level stays for the board's life (farCache), beside whatever the cache holds of this chunk.
+            Chunk before = farCache.put(index, old);
+            if (before != null) { before.dispose(); }
+        } else {
+            Chunk evicted = detailCache.remove(index);
+            if (evicted != null) { evicted.dispose(); }
+            detailCache.put(index, old);
+            if (detailCache.size() > 8) {
+                var oldest = detailCache.entrySet().iterator();
+                oldest.next().getValue().dispose();
+                oldest.remove();
+            }
         }
         terrainBatch.clear();
         pickingSurfaces.clear();
@@ -12270,6 +12300,8 @@ final class GpuTerrain implements Disposable {
         detailJob = null;
         detailCache.values().forEach(Chunk::dispose);
         detailCache.clear();
+        farCache.values().forEach(Chunk::dispose);
+        farCache.clear();
         terrainBatch.clear();
         groundCover.dispose();
         biomeVegetation.dispose();
