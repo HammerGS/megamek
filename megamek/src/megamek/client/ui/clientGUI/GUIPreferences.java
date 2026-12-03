@@ -248,26 +248,13 @@ public class GUIPreferences extends PreferenceStoreProxy {
     public static final String BOARD_QUALITY_SWITCHES = "BoardQualitySwitches";
     /** The 3D board's anti-aliasing, a choice of its Tuning panel: OFF or SMAA. */
     public static final String BOARD_ANTI_ALIASING = "BoardAntiAliasing";
-    /**
-     * Saved before the quality switches (BoardSwitches): the 3D board's shadow detail, NORMAL or HIGH. Read only by the
-     * switches' migration, as are the specular anti-aliasing, terrain parallax, ambient occlusion and tessellation keys.
-     */
-    public static final String BOARD_SHADOWS = "BoardShadows";
-    /** Saved before the quality switches: whether the 3D board widens highlights by the normal's variance a pixel. */
-    public static final String BOARD_SPECULAR_ANTI_ALIASING = "BoardSpecularAntiAliasing";
     /** Whether the 3D board shades surfaces with their materials' normal maps. */
     public static final String BOARD_NORMAL_MAPS = "BoardNormalMaps";
-    /** Whether the 3D board's sculpted terrain takes its materials' heightmap parallax. */
-    public static final String BOARD_TERRAIN_PARALLAX = "BoardTerrainParallax";
-    /** Whether the 3D board darkens the sky light in creases by screen-space ambient occlusion. */
-    public static final String BOARD_AMBIENT_OCCLUSION = "BoardAmbientOcclusion";
     /** Whether the 3D board separates nearer surfaces from farther ones by a haze behind the view's focus. */
     public static final String BOARD_DEPTH_CUES = "BoardDepthCues";
     /** Whether the 3D board darkens the corners of the view like a camera lens. */
     public static final String BOARD_VIGNETTE = "BoardVignette";
     public static final String BOARD_GRASS = "BoardGrass";
-    /** Whether the 3D board tessellates its sculpted relief, where the graphics card offers it (OpenGL 4.0). */
-    public static final String BOARD_TESSELLATION = "BoardTessellation";
     /** The 3D board's UI scale, a choice of its Tuning panel: the share (0.5 to 1) of the scale the window sets. */
     public static final String BOARD_UI_SCALE = "BoardUiScale";
     /** The 3D board's render resolution, a choice of its Tuning panel: the share (0.5 to 1) of the window's pixels. */
@@ -712,15 +699,10 @@ public class GUIPreferences extends PreferenceStoreProxy {
         store.setDefault(BOARD_QUALITY, "MEDIUM");
         store.setDefault(BOARD_QUALITY_SWITCHES, "");
         store.setDefault(BOARD_ANTI_ALIASING, "OFF");
-        store.setDefault(BOARD_SHADOWS, "NORMAL");
-        store.setDefault(BOARD_SPECULAR_ANTI_ALIASING, true);
         store.setDefault(BOARD_NORMAL_MAPS, true);
-        store.setDefault(BOARD_TERRAIN_PARALLAX, true);
-        store.setDefault(BOARD_AMBIENT_OCCLUSION, false);
         store.setDefault(BOARD_DEPTH_CUES, false);
         store.setDefault(BOARD_VIGNETTE, false);
         store.setDefault(BOARD_GRASS, true);
-        store.setDefault(BOARD_TESSELLATION, false);
         store.setDefault(BOARD_UI_SCALE, 1f);
         store.setDefault(BOARD_RENDER_RESOLUTION, 1f);
         store.setDefault(BOARD_GRAPHICS, BoardGraphics.ENHANCED.name());

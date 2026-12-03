@@ -10,7 +10,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
  */
 enum BoardSwitch {
     // label, min, max, step, its value in Low, Medium and High, how a change applies, its define, help.
-    HIGH_SHADOWS("High shadows", 0, 1, 1, 0, 0, 0, Applies.LIVE, null,
+    HIGH_SHADOWS("High shadows", 0, 1, 1, 0, 0, 1, Applies.LIVE, null,
           "The sun's shadow map follows the screen: about one shadow texel to a rendered pixel. High doubles that for "
                 + "sharper shadow edges under rims, rocks and plants; it uses more video memory and takes longer to redraw "
                 + "the shadows when the view zooms."),
@@ -22,11 +22,11 @@ enum BoardSwitch {
                 + "out of the ground as the camera turns. Independent of Normal maps; off is a little faster on rocky "
                 + "ground and cliffs. With Lighter ground detail on, natural ground takes none; pavement, rubble and "
                 + "the rock kit still do. Switching it rebuilds the board's shaders."),
-    TESSELLATION("Tessellation", 0, 1, 1, 0, 0, 0, Applies.BUILD, null,
+    TESSELLATION("Tessellation", 0, 1, 1, 0, 0, 1, Applies.BUILD, null,
           "Rounds the sculpted banks and cliffs between their mesh points, so their outlines and the shadows they cast "
                 + "curve as the ground does. Up close it costs an integrated graphics chip a few milliseconds a frame. "
                 + "Needs OpenGL 4.0. Switching it rebuilds the board."),
-    AMBIENT_OCCLUSION("Ambient occlusion", 0, 1, 1, 0, 0, 0, Applies.PROGRAMS, null,
+    AMBIENT_OCCLUSION("Ambient occlusion", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
           "Darkens the sky light where the ground and the trees hide the sky: cliff feet, hollows, the ground around "
                 + "trunks. Sunlight is unchanged; buildings and units take no part. Switching it rebuilds the board's "
                 + "shaders."),

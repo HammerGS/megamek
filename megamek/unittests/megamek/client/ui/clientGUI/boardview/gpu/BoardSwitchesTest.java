@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
@@ -13,11 +12,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The quality switches' saved form: presets, Custom sets, and the migration from the Quality level of before. */
+/** The quality switches' saved form: presets and Custom sets. */
 class BoardSwitchesTest {
-    private static final String[] KEYS = { GUIPreferences.BOARD_QUALITY, GUIPreferences.BOARD_QUALITY_SWITCHES,
-          GUIPreferences.BOARD_SHADOWS, GUIPreferences.BOARD_SPECULAR_ANTI_ALIASING, GUIPreferences.BOARD_TERRAIN_PARALLAX,
-          GUIPreferences.BOARD_TESSELLATION, GUIPreferences.BOARD_AMBIENT_OCCLUSION };
+    private static final String[] KEYS = { GUIPreferences.BOARD_QUALITY, GUIPreferences.BOARD_QUALITY_SWITCHES };
     private final GUIPreferences preferences = GUIPreferences.getInstance();
     private final Map<String, String> saved = new LinkedHashMap<>();
 
@@ -35,42 +32,12 @@ class BoardSwitchesTest {
     }
 
     @Test
-    void theOldOptionsDefaultsAreHighsSet() {
-        preferences.setBoardQuality("HIGH");
-        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH), BoardSwitches.saved(preferences));
-        assertNull(BoardSwitches.savedCustom(preferences));
-    }
-
-    @Test
-    void aHighOfBeforeKeepsThePlayersOptions() {
-        preferences.setBoardQuality("HIGH");
-        preferences.setValue(GUIPreferences.BOARD_AMBIENT_OCCLUSION, true);
-        preferences.setValue(GUIPreferences.BOARD_SHADOWS, "HIGH");
-        BoardSwitches expected = BoardSwitches.of(BoardSwitches.Preset.HIGH)
-              .with(BoardSwitch.AMBIENT_OCCLUSION, true).with(BoardSwitch.HIGH_SHADOWS, true);
-        assertEquals(expected, BoardSwitches.saved(preferences), "the picture stays as it was");
-        assertEquals(BoardSwitches.Preset.CUSTOM, BoardSwitches.saved(preferences).preset());
-        assertEquals(expected, BoardSwitches.savedCustom(preferences));
-    }
-
-    @Test
-    void aMediumOfBeforeStaysMediumAndKeepsItsHighAsCustom() {
-        preferences.setBoardQuality("MEDIUM");
-        preferences.setValue(GUIPreferences.BOARD_AMBIENT_OCCLUSION, true);
-        assertEquals(BoardSwitches.of(BoardSwitches.Preset.MEDIUM), BoardSwitches.saved(preferences),
-              "the options did not count at Medium");
-        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.AMBIENT_OCCLUSION, true),
-              BoardSwitches.savedCustom(preferences), "picking Custom gives what High gave");
-    }
-
-    @Test
-    void aSaveEndsTheMigration() {
-        preferences.setValue(GUIPreferences.BOARD_AMBIENT_OCCLUSION, true);
+    void theChoiceAndItsCustomSetReadBack() {
         BoardSwitches custom = BoardSwitches.of(BoardSwitches.Preset.LOW).with(BoardSwitch.DETAIL_SCALE, 1);
         BoardSwitches.save(preferences, BoardSwitches.of(BoardSwitches.Preset.HIGH), custom);
         assertEquals("HIGH", preferences.getBoardQuality());
         assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH), BoardSwitches.saved(preferences),
-              "a preset saved since is its own values, whatever the old options say");
+              "a saved preset is its own values");
         assertEquals(custom, BoardSwitches.savedCustom(preferences));
         BoardSwitches.save(preferences, custom, custom);
         assertEquals("CUSTOM", preferences.getBoardQuality());

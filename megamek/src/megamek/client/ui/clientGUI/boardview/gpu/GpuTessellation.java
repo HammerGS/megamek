@@ -76,6 +76,13 @@ final class GpuTessellation {
 
     static boolean curved(Material material) { return material.id.endsWith(CURVED); }
 
+    /** The material a curved copy ({@link #curvedCopy}) was made from: what draws its chunk's faces that stay flat. */
+    static Material flatCopy(Material curved) {
+        Material copy = new Material(curved);
+        copy.id = curved.id.substring(0, curved.id.length() - CURVED.length());
+        return copy;
+    }
+
     /**
      * A curved relief's layout with whether each vertex stays where its mesh puts it (a_tessFixed, from
      * BoardSurface#fixedTessellation): the one input for the rigid contacts its colour and texture coordinates do not

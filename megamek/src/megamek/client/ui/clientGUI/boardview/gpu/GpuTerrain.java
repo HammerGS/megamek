@@ -6944,11 +6944,15 @@ final class GpuTerrain implements Disposable {
                 }
             }
             // Built for tessellation, a road's coat curves with its ground once the chunk refines to full detail: its
-            // curving copy links now too (prepareTerrainMaterial), as the editor's overlays do below.
+            // curving copy links now too (prepareTerrainMaterial), as the editor's overlays do below. A curving coat
+            // draws the faces that do not curve with the coat itself: its program links beside the curving one.
             if (tessellation && !editable) {
                 for (Renderable part : GpuTerrainDepth.snapshot(chunk.ground.overlays)) {
                     if (part.material.has(GpuRoads.Mask.TYPE)) {
                         prepareTerrainMaterial(part.material, part.meshPart.mesh.getVertexAttributes());
+                        if (GpuTessellation.curved(part.material)) {
+                            prepareTerrainMaterial(GpuTessellation.flatCopy(part.material), GpuRoads.VERTICES);
+                        }
                     }
                 }
             }
