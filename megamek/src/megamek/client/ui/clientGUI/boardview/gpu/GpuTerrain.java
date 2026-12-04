@@ -5206,7 +5206,7 @@ final class GpuTerrain implements Disposable {
         // A road ending on a cliff's top wears out to gravel at the rim (Enhanced).
         BoardRoad road = GpuRoads.painted(scene, source, shared, columns);
         List<RoadCoat> coats = new ArrayList<>();
-        for (var patch : GpuRoads.patches(scene, source, road, shared)) {
+        for (var patch : GpuRoads.patches(scene, source, road, shared, lod)) {
             road.clipPaint(patch.shape());
             // An Area caches its bounds when first asked: settled here, before other workers read it.
             patch.shape().getBounds2D();
@@ -5258,7 +5258,7 @@ final class GpuTerrain implements Disposable {
                 for (var tunnel : columns || source != tile ? List.<BoardTunnel>of() : BoardTunnel.entrances(scene, tile)) {
                     if (tunnel.bridge()) { continue; }
                     BoardRoad through = GpuRoads.through(shared, tunnel);
-                    for (var patch : GpuRoads.tunnelPatches(tile, through, tunnel)) {
+                    for (var patch : GpuRoads.tunnelPatches(tile, through, tunnel, lod)) {
                         patches.add(new RoadPatch(patch, masks.share(GpuRoads.tunnelMask(tile, through, patch, tunnel)),
                               GpuRoads.tunnelFloor(tunnel, patch), true, tile));
                     }
@@ -5279,7 +5279,7 @@ final class GpuTerrain implements Disposable {
                     // A road on a rock arch lies on its top, as rails do.
                     BoardRoad road = deck.road(tile.coords()).approachMarkings(scene, tile, true)
                           .control(megamek.common.board.HexAppearance.trafficControl(tile.appearance(), "bridgeRoad", deck.roadExits()));
-                    for (var patch : GpuRoads.deckPatches(tile, deck, road)) {
+                    for (var patch : GpuRoads.deckPatches(tile, deck, road, lod)) {
                         check.run();
                         if (patch.shape().isEmpty()) { continue; }
                         patches.add(new RoadPatch(patch, masks.share(GpuRoads.mask(road, patch)),
@@ -5295,7 +5295,7 @@ final class GpuTerrain implements Disposable {
                 var painted = footing.paint(deck);
                 BoardRoad road = painted.road(deck, tile.coords()).approachMarkings(scene, tile, true)
                       .control(megamek.common.board.HexAppearance.trafficControl(tile.appearance(), "bridgeRoad", deck.roadExits()));
-                for (var patch : GpuRoads.deckPatches(tile, deck, road, painted)) {
+                for (var patch : GpuRoads.deckPatches(tile, deck, road, painted, lod)) {
                     check.run();
                     if (patch.shape().isEmpty()) { continue; }
                     patches.add(new RoadPatch(patch, masks.share(GpuRoads.mask(road, patch)),

@@ -388,12 +388,28 @@ final class GpuRoads {
     }
 
     static List<Patch> patches(BoardScene.Tile tile, BoardRoad road) {
+        return patches(tile, road, TerrainLod.FULL);
+    }
+
+    /**
+     * Whether a paved road's lines and symbols are built at this level (#patches): at full and medium detail. From
+     * COARSE's start, 16 px a hex at Low and Medium, a lane line is a fifth of a pixel and an arrow three pixels long.
+     */
+    static boolean paint(TerrainLod lod) { return lod != TerrainLod.COARSE && !lod.distant(); }
+
+    /**
+     * Whether a junction's yellow keep-clear box is built at this level: down to DISTANT, where it still reads as a
+     * patch of colour (about 6 px across at Valencia's opening zoom); not at FAR, where it is about 3.
+     */
+    static boolean clearBox(TerrainLod lod) { return lod != TerrainLod.FAR; }
+
+    private static List<Patch> patches(BoardScene.Tile tile, BoardRoad road, TerrainLod lod) {
         // A junction where nothing needs controls has none whatever is chosen, and a hub never has lights (BoardRoad#trafficControl).
         int exits = tile.roadExits();
         var control = road.trafficControl(exits, SingleLane.control(tile.appearance(), exits, road.single(), road.aprons(),
               road.junction(exits)));
         return patches(tile.coords(), tile.surface(), tile.road(), tile.roadExits(), road, false, slabs(tile, false), control,
-              road.crossing(tile, false));
+              road.crossing(tile, false), lod);
     }
 
     /**
@@ -433,11 +449,16 @@ final class GpuRoads {
 
     /** The deck road's paint: its kind on its own sides ({@link BoardBridge.Deck#road}). */
     static List<Patch> deckPatches(BoardScene.Tile tile, BoardBridge.Deck deck, BoardRoad road) {
+        return deckPatches(tile, deck, road, TerrainLod.FULL);
+    }
+
+    /** The deck road's paint at a level: its markings as that level builds them (#paint, #clearBox). */
+    static List<Patch> deckPatches(BoardScene.Tile tile, BoardBridge.Deck deck, BoardRoad road, TerrainLod lod) {
         // A rock arch carries ordinary ground paint, including loose shoulders and worn ends. Only a built deck
         // clips them to its carriageway; the arch's own top facets already keep the paint off its sides.
         return patches(tile.coords(), tile.surface(), deck.kind(), deck.roadExits(), road, !deck.natural(),
               slabs(tile, true), HexAppearance.trafficControl(tile.appearance(), "bridgeRoad", deck.roadExits()),
-              road.crossing(tile, true));
+              road.crossing(tile, true), lod);
     }
 
     /** Tile pixels a paved deck's asphalt stays solid past its footing on a bare bank, before fading over the apron. */
@@ -462,7 +483,13 @@ final class GpuRoads {
 
     /** A bare bank gets a grounded material apron after the solid deck and its tapered rails have ended. */
     static List<Patch> deckPatches(BoardScene.Tile tile, BoardBridge.Deck deck, BoardRoad road, BoardBridgeFooting footing) {
-        var patches = deckPatches(tile, deck, road);
+        return deckPatches(tile, deck, road, footing, TerrainLod.FULL);
+    }
+
+    /** A footing's deck paint at a level: its markings as that level builds them (#paint, #clearBox). */
+    static List<Patch> deckPatches(BoardScene.Tile tile, BoardBridge.Deck deck, BoardRoad road,
+          BoardBridgeFooting footing, TerrainLod lod) {
+        var patches = deckPatches(tile, deck, road, lod);
         return footing.bareExits() == 0 ? patches : bare(patches, road, paved(deck.kind()));
     }
 
@@ -504,7 +531,13 @@ final class GpuRoads {
      * (BoardRoadGrade#poured) stands on its cast base, whose top shows beside the paint.
      */
     static List<Patch> patches(BoardScene scene, BoardScene.Tile tile, BoardRoad painted, BoardRoad road) {
-        var patches = new ArrayList<>(patches(tile, painted));
+        return patches(scene, tile, painted, road, TerrainLod.FULL);
+    }
+
+    /** A road's paint at a level: its markings as that level builds them (#paint, #clearBox). */
+    static List<Patch> patches(BoardScene scene, BoardScene.Tile tile, BoardRoad painted, BoardRoad road,
+          TerrainLod lod) {
+        var patches = new ArrayList<>(patches(tile, painted, lod));
         var grade = BoardRoadGrade.of(scene, tile, true);
         if (grade != null && grade.poured()) {
             float scale = BoardGeometry.hexScale();
@@ -539,7 +572,7 @@ final class GpuRoads {
      * The paint a road {@link #through} a ground portal carries on past its hex's edge: its verges and markings, on the
      * tunnel's floor, which carries the road's own surface.
      */
-    static List<Patch> tunnelPatches(BoardScene.Tile tile, BoardRoad road, BoardTunnel tunnel) {
+    static List<Patch> tunnelPatches(BoardScene.Tile tile, BoardRoad road, BoardTunnel tunnel, TerrainLod lod) {
         float scale = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
         Path2D.Float outline = new Path2D.Float();
         for (Vector3 corner : tunnelFloor(tunnel)) {
@@ -550,7 +583,7 @@ final class GpuRoads {
         Area floor = new Area(outline);
         String surface = slabs(tile, false) ? SLABS : texture(tile.road());
         List<Patch> result = new ArrayList<>();
-        for (var patch : patches(tile, road)) {
+        for (var patch : patches(tile, road, lod)) {
             if (patch.texture().equals(surface)) { continue; }
             Area shape = new Area(patch.shape());
             shape.intersect(floor);
@@ -631,11 +664,12 @@ final class GpuRoads {
 
     /**
      * {@code deck}: clipped to a built deck's carriageway; {@code slabs}: a paved road laid in colony slabs (#material),
-     * whose own maps carry its kerbs, joints and lamps, without verge or paint.
+     * whose own maps carry its kerbs, joints and lamps, without verge or paint; {@code lod}: which markings a paved
+     * road is given (#paint, #clearBox).
      */
     private static List<Patch> patches(Coords coords, BoardScene.Surface family, BoardRoad.Kind kind, int exits,
           BoardRoad road, boolean deck, boolean slabs, HexAppearance.TrafficControl control,
-          BoardRoad.Crossing crossing) {
+          BoardRoad.Crossing crossing, TerrainLod lod) {
         boolean sand = family == BoardScene.Surface.SAND;
         boolean snow = family == BoardScene.Surface.SNOW;
         boolean paved = kind == BoardRoad.Kind.PAVED || kind == BoardRoad.Kind.ALLEY;
@@ -730,7 +764,7 @@ final class GpuRoads {
             patches.add(new Patch(baseCore, cover, tint, repeat, .075f, new Fade(0, 0, 0, false, join)));
             patches.add(new Patch(baseEdge, cover, tint, repeat, .075f, new Fade(joinOuter, -joinFeather, 0, false, join)));
         }
-        if (kind == BoardRoad.Kind.PAVED && !slabs) {
+        if (kind == BoardRoad.Kind.PAVED && !slabs && clearBox(lod)) {
             var approaches = road.stopApproaches(exits, crossing);
             if (control != HexAppearance.TrafficControl.STOPS) {
                 Area box = keepClear(road, exits, approaches);
@@ -739,6 +773,9 @@ final class GpuRoads {
                     patches.add(new Patch(box, "concrete-ground", new Color(1, .78f, .08f, 1), 1.5f, PAINT_LIFT, null));
                 }
             }
+        }
+        if (kind == BoardRoad.Kind.PAVED && !slabs && paint(lod)) {
+            var approaches = road.stopApproaches(exits, crossing);
             var divider = markings(road, coords, exits);
             divider.shape().add(road.approachLines(exits, crossing.approaches()));
             divider.shape().subtract(crossing.clearance());
@@ -1043,7 +1080,8 @@ final class GpuRoads {
 
     /**
      * Texels a tile unit of a coat's mask: 4 (8.9 cm), but the broad paved wear field, a smooth field, takes
-     * {@link #WEAR_DENSITY}, and 1 at the coarse and distant levels. Paint, markings and the coats' edges keep 4.
+     * {@link #WEAR_DENSITY}, and 1 at the coarse and distant levels. Paint (where a level builds it, #paint, #clearBox)
+     * and the coats' edges keep 4.
      */
     static int maskDensity(Patch patch, TerrainLod lod) {
         if (!(asphalt(patch) && patch.fade() != null && patch.fade().wheels())) { return 4; }
