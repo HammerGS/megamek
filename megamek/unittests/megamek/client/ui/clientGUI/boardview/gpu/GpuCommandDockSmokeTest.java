@@ -1035,6 +1035,100 @@ class GpuCommandDockSmokeTest {
     }
 
     @Test
+    void aGameOnlyBotsPlayHoldsPauseGameContinueAndRequestVictory() {
+        GpuHudTestStage.run(hud -> {
+            hud.size(1920, 1080);
+            GpuPlayers players = mock(GpuPlayers.class);
+            when(source.players()).thenReturn(players);
+            Shot running = watching(new GpuPlayers.Pause(true, false));
+            Dock dock = dock(hud, running);
+            show(hud, dock, running);
+            assertNull(dock.find("dock-waiting"), "the game's own controls replace the waiting box");
+            assertNull(dock.find("dock-more"));
+            assertEquals(List.of("PRINCESS IS MOVING", "PAUSE GAME", "REQUEST VICTORY\u2026"),
+                  List.of(label(dock, "dock-title"), button(dock, "dock-main").getText().toString(),
+                        button(dock, "dock-secondary").getText().toString()));
+            click(hud, button(dock, "dock-main"));
+            verify(players).togglePause();
+            click(hud, button(dock, "dock-secondary"));
+            verify(players).requestVictory();
+            hud.capture("game-running").dispose();
+
+            Shot paused = watching(new GpuPlayers.Pause(true, true));
+            show(hud, dock, paused);
+            assertEquals(List.of("GAME PAUSED", "Princess waits", "CONTINUE"),
+                  List.of(label(dock, "dock-title"), label(dock, "dock-span"),
+                        button(dock, "dock-main").getText().toString()));
+            hud.capture("game-paused").dispose();
+
+            Shot player = new Shot(running.status(), panels(info(), GpuMovePlan.Snapshot.EMPTY,
+                  GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY), running.commands());
+            show(hud, dock, player);
+            assertNotNull(dock.find("dock-waiting"), "a player with units waits as before");
+        });
+    }
+
+    @Test
+    void aRequestedVictoryShowsInTheFootUntilItsRoundEnds() {
+        GpuHudTestStage.run(hud -> {
+            hud.size(1920, 1080);
+            when(source.players()).thenReturn(mock(GpuPlayers.class));
+            GpuPlayers.Pause running = new GpuPlayers.Pause(true, false);
+            GpuPlayers.Victory conceded = new GpuPlayers.Victory(4, false, List.of("Enemy Lance"), List.of());
+            Shot shot = watching(running, conceded);
+            Dock dock = dock(hud, shot);
+            show(hud, dock, shot);
+            assertEquals(List.of("VICTORY REQUESTED", "Victory when round 4 ends", "Enemy Lance conceded"),
+                  List.of(button(dock, "dock-secondary").getText().toString(), label(dock, "dock-foot"),
+                        label(dock, "dock-conceded")));
+            assertTrue(button(dock, "dock-secondary").isDisabled(), "a request is made once");
+            assertTrue(dock.find("dock-foot-icon").isVisible());
+            hud.capture("game-victory-conceded").dispose();
+
+            Shot paused = watching(new GpuPlayers.Pause(true, true), conceded);
+            show(hud, dock, paused);
+            assertEquals("Victory when round 4 ends. Continue to play it out.", label(dock, "dock-foot"));
+            assertEquals("", label(dock, "dock-conceded"));
+            hud.capture("game-victory-paused").dispose();
+
+            Shot waiting = watching(running, new GpuPlayers.Victory(4, false, List.of("Enemy Lance"),
+                  List.of("Clan Wolf")));
+            show(hud, dock, waiting);
+            assertEquals("Victory when round 4 ends, if Clan Wolf concedes", label(dock, "dock-foot"));
+            assertEquals("Enemy Lance conceded", label(dock, "dock-conceded"));
+            hud.capture("game-victory-waiting").dispose();
+
+            Shot lapsed = watching(running, new GpuPlayers.Victory(4, true, List.of(), List.of("Clan Wolf")));
+            show(hud, dock, lapsed);
+            assertEquals(List.of("REQUEST VICTORY\u2026", "Clan Wolf didn't concede. The battle goes on."),
+                  List.of(button(dock, "dock-secondary").getText().toString(), label(dock, "dock-foot")));
+            assertFalse(button(dock, "dock-secondary").isDisabled());
+            hud.capture("game-victory-lapsed").dispose();
+
+            show(hud, dock, watching(running));
+            assertEquals("", label(dock, "dock-foot"));
+            assertFalse(dock.find("dock-foot-icon").isVisible(), "no request, no icon");
+        });
+    }
+
+    /** Princess's movement turn, watched by the local player without units, with the game's pause. */
+    private Shot watching(GpuPlayers.Pause pause) {
+        return watching(pause, GpuPlayers.Victory.NONE);
+    }
+
+    /** {@link #watching(GpuPlayers.Pause)} with the local player's request for victory. */
+    private Shot watching(GpuPlayers.Pause pause, GpuPlayers.Victory victory) {
+        GpuPlayers.PlayerRow local = new GpuPlayers.PlayerRow(LOCAL_PLAYER, "GPU review", 1, 0xFF82E2CE, true, false,
+              false, true, false, false, false, false, false);
+        GpuHudData panels = panels(info(), GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY,
+              GpuPhysicalOptions.Snapshot.EMPTY);
+        GpuHudData shown = new GpuHudData(panels.phase(), panels.move(), panels.fire(), panels.physical(),
+              panels.record(), panels.preview(), panels.chat(), panels.toasts(), panels.los(),
+              new GpuPlayers.Snapshot(List.of(local), pause, null, victory));
+        return new Shot(opponentTurn(GamePhase.MOVEMENT), shown, List.of());
+    }
+
+    @Test
     void confirmationsAnchorWithoutMovingControlsAndToggleSafely() {
         GpuHudTestStage.run(hud -> {
             Shot plan = movement(atlasRoute(), ATLAS);

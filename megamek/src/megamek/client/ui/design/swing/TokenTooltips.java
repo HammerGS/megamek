@@ -1,7 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design.swing;
 
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.util.Locale;
 import javax.swing.JComponent;
+import javax.swing.KeyStroke;
 
 /**
  * The design system's tooltips for Swing (docs/design-system/tokens.md, Tooltips). The MegaMek look and feels draw
@@ -22,6 +26,31 @@ public final class TokenTooltips {
     /** Gives {@code component} the tooltip {@code text} with the shortcut {@code key}, such as "Ctrl+S", in a chip. */
     public static <T extends JComponent> T withKey(T component, String text, String key) {
         return card(component, null, text, key);
+    }
+
+    /**
+     * Gives {@code component} the tooltip {@code text} with {@code key} in a chip, written as {@link #keyText} writes
+     * it. Under a classic theme the tooltip shows {@code text} alone.
+     */
+    public static <T extends JComponent> T withKey(T component, String text, KeyStroke key) {
+        return withKey(component, text, keyText(key));
+    }
+
+    /**
+     * How a shortcut reads in a key chip: the platform's modifier names, then the key, joined by "+", such as
+     * "Ctrl+Shift+S"; arrow keys read as arrows, such as "Alt+←".
+     */
+    public static String keyText(KeyStroke key) {
+        String name = switch (key.getKeyCode()) {
+            case KeyEvent.VK_LEFT, KeyEvent.VK_KP_LEFT -> "←";
+            case KeyEvent.VK_RIGHT, KeyEvent.VK_KP_RIGHT -> "→";
+            case KeyEvent.VK_UP, KeyEvent.VK_KP_UP -> "↑";
+            case KeyEvent.VK_DOWN, KeyEvent.VK_KP_DOWN -> "↓";
+            case KeyEvent.VK_UNDEFINED -> String.valueOf(key.getKeyChar()).toUpperCase(Locale.ROOT);
+            default -> KeyEvent.getKeyText(key.getKeyCode());
+        };
+        String modifiers = InputEvent.getModifiersExText(key.getModifiers());
+        return modifiers.isEmpty() ? name : modifiers + "+" + name;
     }
 
     /**

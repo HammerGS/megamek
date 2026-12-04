@@ -166,7 +166,7 @@ public class CommanderGUI implements IClientGUI, ILocalBots {
         entityListEntries.add(entitiesHeader);
         entityListEntries.setLayout(new BoxLayout(entityListEntries, BoxLayout.Y_AXIS));
         buttonPanel = new BotCommandsPanel(this.client, audioService, controller);
-        buttonPanel.useSpaceForPauseUnpause();
+        buttonPanel.usePauseKeys();
         buttonPanel.setServerPassword(serverPassword);
         buttonPanel.setHexPickingMap(minimap);
 

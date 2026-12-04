@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -10,8 +11,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Cursor.SystemCursor;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
@@ -25,6 +30,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
+import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.DragAndDrop;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
@@ -51,6 +58,7 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.common.force.Force;
 
 /**
  * The lobby's centre column at rest: the forces. Its header holds Random army, Add unit and a ⋮ menu of the force
@@ -65,7 +73,9 @@ import megamek.client.ui.gdx.UiTheme;
  * the menu's place with a Back row. A wide card of the local player's unit also shows Configure, C3 (for a C3 unit) and
  * Delete beside its ⋮, and a double click configures it. In the formations, units and formations are dragged onto a
  * formation, onto a unit in one, or onto the strip that shows at the end to leave their formation, as in the Swing force
- * tree; the card that would take the drop rises under an accent edge.</p>
+ * tree; the card that would take the drop rises under an accent edge. One unit or formation dragged lifts its whole card,
+ * which follows the pointer while the rows of its list slide apart to open a slot where it would land, as in a
+ * reorderable list; dropped there it moves there, and anywhere else the rows close up again.</p>
  */
 final class LobbyForcesPanel {
     /** The views of the view row's switch. */
@@ -82,6 +92,9 @@ final class LobbyForcesPanel {
         void command(Command command);
 
         void sort(int index);
+
+        /** Keeps the units of each formation together in the units view, or sorts them as one list. */
+        void groupByFormation(boolean grouped);
 
         void configure(int unitId);
 
@@ -124,11 +137,14 @@ final class LobbyForcesPanel {
     private final Label unitCount;
     private final UiSegmented views;
     private final UiButton compactToggle;
+    /** Keeps the units of each formation together in the units view, or sorts them as one list. */
+    private final UiButton groupToggle;
+    private final TextTooltip groupTip;
 
     private final UiButton collapseAll;
     private final UiButton expandAll;
     private final Table sortRow = new Table();
-    private final Table list = new Table();
+    private final Table list = new RowList();
     private final ScrollPane scroll;
     private final Table dropStrip;
     private final DragAndDrop dragAndDrop = new DragAndDrop();
@@ -155,6 +171,15 @@ final class LobbyForcesPanel {
     /** The unit menu commands each wide card offers as icons, which its ⋮ menu leaves out. */
     private final Map<Integer, Set<String>> cardCommands = new HashMap<>();
     private final List<Object[]> order = new ArrayList<>();
+    /** The formations view's shown rows and their cards, in list order, for the gaps a drag reorders in. */
+    private final List<Row> shownRows = new ArrayList<>();
+    private final List<Table> rowActors = new ArrayList<>();
+    private final List<Cell<?>> rowCells = new ArrayList<>();
+    /** The unit or formation a drag lifted out of the formations view, from the drag until its rows rest again. */
+    private Lift lift;
+    /** Whether the drag's pointer is over a place that takes the drop, and the pointer the panel last showed. */
+    private boolean dragValid;
+    private SystemCursor cursor = SystemCursor.Arrow;
     /** The card a Shift click runs from: a unit id, or a formation id as its negation less one. */
     private Integer anchor;
     private MenuAnchor pendingMenu;
@@ -190,6 +215,14 @@ final class LobbyForcesPanel {
         kit.tip(compactToggle, true).getActor().setText(Messages.getString("Lobby.forces.compact"));
         // A UiButton never toggles itself, so the click flips the panel's own state and shows it on the button
         UiKit.onChange(compactToggle, () -> compact(!compact));
+        groupToggle = kit.button("button-toggle" + UiTheme.COMPACT, "account-tree", null, null);
+        groupToggle.setName("group-by-formation");
+        groupTip = kit.tip(groupToggle, true);
+        UiKit.onChange(groupToggle, () -> {
+            if (!groupToggle.isDisabled()) {
+                actions.groupByFormation(!shown.grouping().on());
+            }
+        });
 
         collapseAll = kit.button("button-icon" + UiTheme.COMPACT, "unfold-less", null, null);
         kit.tip(collapseAll, true).getActor().setText(Messages.getString("Lobby.forces.collapse"));
@@ -281,6 +314,11 @@ final class LobbyForcesPanel {
         return compactToggle;
     }
 
+    /** The keep-formations-together toggle beside the sort. */
+    UiButton groupToggle() {
+        return groupToggle;
+    }
+
 
     /** For the developer switch: shows the formations. */
     void showFormations() {
@@ -357,11 +395,17 @@ final class LobbyForcesPanel {
                 sortRow.add(kit.typeLabel(Messages.getString("Lobby.forces.sort"), "small", "text.secondary"))
                       .padRight(space("xs"));
                 sortRow.add(sortSelect).minWidth(0);
+                sortRow.add(groupToggle).padLeft(space("xs"));
             }
         }
         if (sortSelect != null && shown.sort() >= 0 && shown.sort() < sortNames.size()) {
             sortSelect.select(shown.sort());
         }
+        LobbyForces.Grouping grouping = shown.grouping();
+        groupToggle.setChecked(grouping.on());
+        groupToggle.setDisabled(grouping.forced());
+        groupTip.getActor().setText(Messages.getString(grouping.forced() ? "Lobby.forces.groupForced"
+              : (grouping.on() ? "Lobby.forces.groupOn" : "Lobby.forces.groupOff")));
         refreshViewTools();
     }
 
@@ -375,6 +419,13 @@ final class LobbyForcesPanel {
         unitMenuButtons.clear();
         cardCommands.clear();
         order.clear();
+        shownRows.clear();
+        rowActors.clear();
+        rowCells.clear();
+        if (lift != null) {
+            lift.ghost.remove();
+            lift = null;
+        }
         if (shown.units().isEmpty() && shown.formations().isEmpty()) {
             list.add(emptyState()).growX().padTop(space("xxxl")).padLeft(space("xl")).padRight(space("xl"));
             return;
@@ -410,12 +461,22 @@ final class LobbyForcesPanel {
 
     private void fillUnits() {
         boolean first = true;
+        boolean grouped = shown.grouping().on();
         for (Owner owner : shown.owners()) {
             list.add(ownerHeader(owner)).growX().padTop(first ? 0 : space("lg")).row();
             first = false;
+            boolean firstBand = true;
+            int previous = Integer.MIN_VALUE;
             for (int id : owner.unitIds()) {
                 LobbyUnit unit = shown.unit(id);
                 if (unit != null) {
+                    int formationId = (shown.formation(unit.forceId()) == null) ? Force.NO_FORCE : unit.forceId();
+                    if (grouped && formationId != previous) {
+                        list.add(formationBand(formationId)).growX().minWidth(0)
+                              .padTop(space(firstBand ? "sm" : "md")).row();
+                        firstBand = false;
+                        previous = formationId;
+                    }
                     Table card = card(unit, owner.self() ? "accent.primary" : owner.enemy() ? "status.danger"
                           : "border.control");
                     float indent = unit.depth() * space("lg");
@@ -423,6 +484,62 @@ final class LobbyForcesPanel {
                 }
             }
         }
+    }
+
+    /**
+     * The line over a block of one formation's units while they are kept together: the formation's name, then the
+     * formations above it, nearest first ("1st Company &lt; 2nd Battalion"), with the whole chain in its tooltip.
+     */
+    private Table formationBand(int formationId) {
+        Table band = new Table();
+        band.left();
+        band.setName(FORMATION_BAND + formationId);
+        band.setTouchable(Touchable.enabled);
+        List<Formation> chain = shown.chain(formationId);
+        if (chain.isEmpty()) {
+            band.add(kit.icon("layers", size("icon.sm"), UiTheme.tokenColor("text.muted"))).size(size("icon.sm"))
+                  .padRight(space("xs"));
+            band.add(kit.typeLabel(Messages.getString("Lobby.forces.noFormation"), "small", "text.muted")).minWidth(0)
+                  .growX();
+            return band;
+        }
+        Formation formation = chain.getLast();
+        band.add(kit.icon("layers", size("icon.sm"), UiTheme.tokenColor(formationSide(formation))))
+              .size(size("icon.sm")).padRight(space("xs"));
+        Label name = kit.typeLabel(formation.shortName(), "body.strong", "text.primary");
+        name.setEllipsis(true);
+        band.add(name).minWidth(0);
+        List<String> parents = new ArrayList<>();
+        for (int index = chain.size() - 2; index >= 0; index--) {
+            parents.add(chain.get(index).shortName());
+        }
+        Label above = kit.typeLabel(String.join(PARENT_SEPARATOR, parents), "small", "text.secondary");
+        above.setEllipsis(true);
+        band.add(above).minWidth(0).growX().padLeft(parents.isEmpty() ? 0 : space("sm"));
+        kit.tip(band, true).getActor().setText(chainText(chain));
+        return band;
+    }
+
+    /** The colour of a formation's side: an enemy's, one the local player may change, or another's. */
+    private static String formationSide(Formation formation) {
+        return formation.enemy() ? "status.danger" : formation.editable() ? "accent.primary" : "text.secondary";
+    }
+
+    /** A formation chain's full names, one to a line, the top-level formation first. */
+    private static String chainText(List<Formation> chain) {
+        return chain.stream().map(Formation::name).collect(Collectors.joining("\n"));
+    }
+
+    /**
+     * The formation a unit sits in, shown on its card while the Units view sorts every unit as one list; null when
+     * the units are kept together under their formation's band, in the Formations view, or for a unit outside any.
+     */
+    private @Nullable List<Formation> cardFormation(LobbyUnit unit) {
+        if (formationsView() || shown.grouping().on()) {
+            return null;
+        }
+        List<Formation> chain = shown.chain(unit.forceId());
+        return chain.isEmpty() ? null : chain;
     }
 
     private void fillFormations() {
@@ -438,8 +555,12 @@ final class LobbyForcesPanel {
                 if (formation == null) {
                     continue;
                 }
-                list.add(formationRow(formation)).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
-                      .padLeft(indent).row();
+                Table formationRow = formationRow(formation);
+                rowCells.add(list.add(formationRow).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
+                      .padLeft(indent));
+                list.row();
+                shownRows.add(row);
+                rowActors.add(formationRow);
                 if (collapsed.contains(formation.id())) {
                     hiddenBelow = row.depth();
                 }
@@ -451,7 +572,11 @@ final class LobbyForcesPanel {
                 Owner owner = shown.owners().stream().filter(o -> o.id() == unit.ownerId()).findFirst().orElse(null);
                 String bar = owner == null ? "border.control" : owner.self() ? "accent.primary"
                       : owner.enemy() ? "status.danger" : "border.control";
-                list.add(card(unit, bar)).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent).row();
+                Table card = card(unit, bar);
+                rowCells.add(list.add(card).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent));
+                list.row();
+                shownRows.add(row);
+                rowActors.add(card);
             }
         }
         // Last, so the cards and formation rows take a drop before the list around them does
@@ -499,7 +624,7 @@ final class LobbyForcesPanel {
             fill();
         });
         row.add(fold).size(size("control.sm")).padRight(space("xs"));
-        String side = formation.enemy() ? "status.danger" : formation.editable() ? "accent.primary" : "text.secondary";
+        String side = formationSide(formation);
         row.add(kit.icon("layers", size("icon.md"), UiTheme.tokenColor(side))).size(size("icon.md"))
               .padRight(space("sm"));
         Table text = new Table();
@@ -570,6 +695,10 @@ final class LobbyForcesPanel {
             }
             if (!unit.pilot().isEmpty() || !unit.skills().isEmpty()) {
                 lines.add(pilotRow(unit)).growX().minWidth(0).padTop(space("xxs")).row();
+            }
+            List<Formation> formation = cardFormation(unit);
+            if (formation != null) {
+                lines.add(formationLine(unit, formation)).growX().minWidth(0).padTop(space("xxs")).row();
             }
             LobbyUnit.Shown tags = unit.shown(LobbyUnit.MAX_TAGS);
             if (!tags.tags().isEmpty()) {
@@ -855,6 +984,21 @@ final class LobbyForcesPanel {
         return row;
     }
 
+    /** A wide card's formation: the formation's icon and short name, with the whole chain in its tooltip. */
+    private Table formationLine(LobbyUnit unit, List<Formation> chain) {
+        Table row = new Table();
+        row.left();
+        row.setName(CARD_FORMATION + unit.id());
+        row.setTouchable(Touchable.enabled);
+        row.add(kit.icon("layers", size("icon.sm"), UiTheme.tokenColor(formationSide(chain.getLast()))))
+              .size(size("icon.sm")).padRight(space("xs"));
+        Label name = kit.typeLabel(chain.getLast().shortName(), "small", "text.secondary");
+        name.setEllipsis(true);
+        row.add(name).minWidth(0);
+        kit.tip(row, true).getActor().setText(chainText(chain));
+        return row;
+    }
+
     /**
      * A compact row's name with as many of its facts as its width holds: the skills, then tonnage and weight class,
      * movement, the pilot and the most important tag. Each fact keeps one width on every row, so they line up down the
@@ -882,6 +1026,17 @@ final class LobbyForcesPanel {
             for (Cell<Label> cell : List.of(skillsCell, weightCell, moveCell, pilotCell, tagCell)) {
                 facts.add(cell);
                 widths.add(cell.getPrefWidth());
+            }
+            // Only while the list sorts every unit as one list; a column the forces never fill would be empty
+            if (!formationsView() && !shown.grouping().on() && !shown.formations().isEmpty()) {
+                List<Formation> chain = cardFormation(unit);
+                Cell<Label> formationCell = fact((chain == null) ? "" : chain.getLast().shortName(), "text.secondary",
+                      size("dialog.sm") / 3);
+                if (chain != null) {
+                    kit.tip(formationCell.getActor(), true).getActor().setText(chainText(chain));
+                }
+                facts.add(formationCell);
+                widths.add(formationCell.getPrefWidth());
             }
             showFacts(0);
         }
@@ -931,6 +1086,11 @@ final class LobbyForcesPanel {
 
     /** The name of a compact row's fact labels, for tests. */
     static final String COMPACT_FACT = "lobby-compact-fact";
+    /** The name of the band over a formation's units, before the formation's id, for tests. */
+    static final String FORMATION_BAND = "lobby-formation-band-";
+    /** The name of a wide card's formation line, before the unit's id, for tests. */
+    static final String CARD_FORMATION = "lobby-unit-formation-";
+    private static final String PARENT_SEPARATOR = " < ";
 
     /** How many of a compact row's facts, {@code widths} wide in order, fit beside a name of {@code nameMin}. */
     static int compactFacts(float width, float nameMin, float gap, List<Float> widths) {
@@ -1047,6 +1207,10 @@ final class LobbyForcesPanel {
               selectedUnits.contains(id) ? "token-card-selected" : "token-card")));
         formationRows.forEach((id, row) -> row.setBackground(kit.skin.getDrawable(
               selectedFormations.contains(id) ? "token-card-selected" : "token-card")));
+        if (lift != null && !lift.landed) {
+            // The lifted card shows the accent edge of the one in hand, selected or not
+            lift.row.setBackground(kit.skin.getDrawable("token-card-selected"));
+        }
     }
 
     // ---- Drag and drop ----
@@ -1060,16 +1224,28 @@ final class LobbyForcesPanel {
                 Drag drag = formation ? new Drag(List.of(), ids) : new Drag(ids, List.of());
                 DragAndDrop.Payload payload = new DragAndDrop.Payload();
                 payload.setObject(drag);
-                Table flying = new Table();
-                flying.setBackground(kit.skin.getDrawable("token-row-lifted"));
-                flying.pad(space("xs"), space("sm"), space("xs"), space("sm"));
-                flying.add(kit.icon(formation ? "layers" : "unit", size("icon.sm"),
-                      UiTheme.tokenColor("text.secondary"))).size(size("icon.sm")).padRight(space("xs"));
-                flying.add(kit.typeLabel(ids.size() == 1 ? name : String.valueOf(ids.size()), "body.strong",
-                      "text.primary"));
-                flying.pack();
-                payload.setDragActor(flying);
-                dragAndDrop.setDragActorPosition(-space("md"), flying.getHeight() / 2);
+                int index = rowActors.indexOf(row);
+                if (lift != null) {
+                    lift.finish();
+                }
+                if (ids.size() == 1 && index >= 0 && list.getStage() != null) {
+                    // One unit or formation lifts its own card, held where the pointer took it
+                    lift = new Lift(drag, row, index);
+                    payload.setDragActor(lift.ghost);
+                    dragAndDrop.setDragActorPosition(row.getWidth() - x, -y);
+                    paintSelection();
+                } else {
+                    Table flying = new Table();
+                    flying.setBackground(kit.skin.getDrawable("token-row-lifted"));
+                    flying.pad(space("xs"), space("sm"), space("xs"), space("sm"));
+                    flying.add(kit.icon(formation ? "layers" : "unit", size("icon.sm"),
+                          UiTheme.tokenColor("text.secondary"))).size(size("icon.sm")).padRight(space("xs"));
+                    flying.add(kit.typeLabel(ids.size() == 1 ? name : String.valueOf(ids.size()), "body.strong",
+                          "text.primary"));
+                    flying.pack();
+                    payload.setDragActor(flying);
+                    dragAndDrop.setDragActorPosition(-space("md"), flying.getHeight() / 2);
+                }
                 dropStrip.setVisible(true);
                 return payload;
             }
@@ -1078,6 +1254,11 @@ final class LobbyForcesPanel {
             public void dragStop(InputEvent event, float x, float y, int pointer, DragAndDrop.Payload payload,
                   DragAndDrop.Target target) {
                 dropStrip.setVisible(false);
+                dragValid = false;
+                cursor(SystemCursor.Arrow);
+                if (lift != null && !lift.landed) {
+                    lift.land();
+                }
             }
         };
     }
@@ -1087,8 +1268,24 @@ final class LobbyForcesPanel {
             @Override
             public boolean drag(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y,
                   int pointer) {
-                if (!(payload.getObject() instanceof Drag drag)
-                      || !LobbyForcesController.accepts(drag.unitIds(), drag.formationIds(), target)
+                dragValid = accepts(payload, x, y);
+                return dragValid;
+            }
+
+            private boolean accepts(DragAndDrop.Payload payload, float x, float y) {
+                if (!(payload.getObject() instanceof Drag drag)) {
+                    return false;
+                }
+                int gap = actor == dropStrip ? -1 : gapAt(actor, x, y);
+                if (place(drag, gap) >= 0) {
+                    lift.aim(gap);
+                    paintSelection();
+                    return true;
+                }
+                if (lift != null && !lift.landed) {
+                    lift.aim(lift.start);
+                }
+                if (!LobbyForcesController.accepts(drag.unitIds(), drag.formationIds(), target)
                       || target.kind() == LobbyForcesController.TargetKind.UNIT
                       && drag.unitIds().contains(target.id())) {
                     return false;
@@ -1101,6 +1298,10 @@ final class LobbyForcesPanel {
 
             @Override
             public void reset(DragAndDrop.Source source, DragAndDrop.Payload payload) {
+                dragValid = false;
+                if (lift != null && !lift.landed) {
+                    lift.aim(lift.start);
+                }
                 if (actor == dropStrip) {
                     dropStrip.setBackground(kit.skin.getDrawable("token-row-slot"));
                 } else if (actor instanceof Table) {
@@ -1110,11 +1311,326 @@ final class LobbyForcesPanel {
 
             @Override
             public void drop(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y, int pointer) {
-                if (payload.getObject() instanceof Drag drag) {
+                if (!(payload.getObject() instanceof Drag drag)) {
+                    return;
+                }
+                int gap = actor == dropStrip ? -1 : gapAt(actor, x, y);
+                int place = place(drag, gap);
+                if (place < 0) {
                     actions.drop(drag.unitIds(), drag.formationIds(), target);
+                } else if (gap != lift.start) {
+                    // Set first: the window may answer the drop with new rows at once, which end the lift
+                    lift.moved = true;
+                    actions.drop(drag.unitIds(), drag.formationIds(), Target.place(place));
                 }
             }
         };
+    }
+
+    /** The place a drop in {@code gap} moves the dragged unit or formation to in its list, or -1. */
+    private int place(Drag drag, int gap) {
+        return gap < 0 ? -1 : LobbyForcesController.place(shown, shownRows, drag.unitIds(), drag.formationIds(), gap);
+    }
+
+    /**
+     * The gap between the formations view's rows that a drop at ({@code x}, {@code y}) on {@code actor} moves the lifted
+     * unit or formation to: an index into the shown rows, its own place being the index of its row; -1 when no unit or
+     * formation is lifted or the pointer is not at a gap of its list.
+     */
+    private int gapAt(Actor actor, float x, float y) {
+        if (lift == null || lift.landed) {
+            return -1;
+        }
+        Vector2 at = actor.localToActorCoordinates(list, new Vector2(x, y));
+        return lift.gapAt(list.getHeight() - at.y);
+    }
+
+    /** Shows the system pointer {@code next}, unless it shows already. */
+    private void cursor(SystemCursor next) {
+        if (next != cursor && Gdx.graphics != null) {
+            cursor = next;
+            Gdx.graphics.setSystemCursor(next);
+        }
+    }
+
+    /** The list of cards and rows; in the formations view, its rows slide out of a lifted card's way. */
+    private final class RowList extends Table {
+        @Override
+        public void layout() {
+            super.layout();
+            if (lift != null) {
+                lift.reposition();
+            }
+        }
+
+        @Override
+        public void act(float delta) {
+            super.act(delta);
+            if (lift != null) {
+                lift.step(delta);
+            }
+            if (dragAndDrop.isDragging()) {
+                cursor(dragValid ? SystemCursor.AllResize : SystemCursor.NotAllowed);
+            }
+        }
+    }
+
+    /**
+     * A unit or formation lifted out of the formations view: its card follows the pointer on a layer above the stage,
+     * its rows below fold away while it flies, and the other rows of the list slide apart to open a slot where it
+     * would land. Dropped in a slot elsewhere, the card glides into it and the rows hold that order until the next
+     * rows come, or for a while if none do (the server refused the move); dropped anywhere else, all glides home.
+     */
+    private final class Lift {
+        /** The slides' rate per second: rows settle visibly in about 150 ms. */
+        private static final float RATE = 20;
+        /** A moved card holds its new place this many seconds when no new rows come. */
+        private static final float HOLD = 1.5f;
+
+        final Drag drag;
+        final Table row;
+        /** The lifted row's index in the shown rows, and the end of the rows it carries. */
+        final int start;
+        final int end;
+        final Ghost ghost;
+        private final Slot slot;
+        /** Each row's offset below its place in the list, and the offset it slides to. */
+        private final float[] offsets;
+        private final float[] aims;
+        /** The landing card's offset beside its place. */
+        private float shiftX;
+        /** The gap the slot is open at; {@link #start} for the lifted row's own place. */
+        private int gap;
+        boolean moved;
+        boolean landed;
+        private boolean returning;
+        private float held;
+
+        Lift(Drag drag, Table row, int start) {
+            this.drag = drag;
+            this.row = row;
+            this.start = start;
+            end = LobbyForcesController.end(shownRows, start);
+            offsets = new float[rowCells.size()];
+            aims = new float[rowCells.size()];
+            gap = start;
+            for (int index = start + 1; index < end; index++) {
+                rowActors.get(index).setVisible(false);
+            }
+            slot = new Slot(kit.skin.getDrawable("token-row-slot"), row.getHeight());
+            slot.setName("lobby-drop-slot");
+            ghost = new Ghost(kit.skin.getDrawable("shadow"));
+            Vector2 corner = row.localToStageCoordinates(new Vector2());
+            ghost.setBounds(corner.x, corner.y, row.getWidth(), row.getHeight());
+            list.getStage().addActor(ghost);
+            // Moved by adding, not removed, so that the drag keeps its touch focus on the card
+            ghost.addActor(row);
+            row.setPosition(0, 0);
+            rowCells.get(start).setActor(slot);
+        }
+
+        /** Opens the slot at {@code to}, a gap in the lifted row's own list. */
+        void aim(int to) {
+            gap = to > start && to <= end ? start : to;
+        }
+
+        /** The gap at {@code depth} below the list's top, as the rows will stand; see {@link LobbyForcesPanel#gapAt(Actor, float, float)}. */
+        int gapAt(float depth) {
+            aim();
+            float slotTop = top(start) + aims[start];
+            if (depth >= slotTop - pad(start) && depth <= slotTop + height(start)) {
+                return gap;
+            }
+            int last = -1;
+            for (int index = 0; index < rowCells.size(); index++) {
+                if (index >= start && index < end) {
+                    continue;
+                }
+                last = index;
+                float top = top(index) + aims[index];
+                float height = height(index);
+                if (depth >= top - pad(index) && depth < top) {
+                    return valid(index);
+                }
+                if (depth >= top && depth <= top + height) {
+                    if (sibling(index)) {
+                        // A unit's halves are the gaps above and below it: dropped on it, it would stay put
+                        return valid(depth < top + height / 2 ? index : index + 1);
+                    }
+                    float edge = Math.min(space("sm"), height / 4);
+                    return depth < top + edge ? valid(index) : depth > top + height - edge ? valid(index + 1) : -1;
+                }
+            }
+            return last >= 0 && depth > top(last) + aims[last] + height(last) ? valid(last + 1) : -1;
+        }
+
+        /** {@code gap} when a drop there moves the lifted row in its list, its own place for its own gaps, or -1. */
+        private int valid(int gap) {
+            int to = gap > start && gap <= end ? start : gap;
+            return place(drag, to) >= 0 ? to : -1;
+        }
+
+        /** Whether the row at {@code index} is a unit in the lifted unit's formation. */
+        private boolean sibling(int index) {
+            Row lifted = shownRows.get(start);
+            Row other = shownRows.get(index);
+            return !lifted.formation() && !other.formation() && lifted.parentId() != Force.NO_FORCE
+                  && other.parentId() == lifted.parentId();
+        }
+
+        private float top(int index) {
+            Cell<?> cell = rowCells.get(index);
+            return list.getHeight() - cell.getActorY() - cell.getActorHeight();
+        }
+
+        private float height(int index) {
+            return rowCells.get(index).getActorHeight();
+        }
+
+        private float pad(int index) {
+            return rowCells.get(index).getComputedPadTop();
+        }
+
+        /**
+         * Every row's aim: the rows the lifted one carries fold away, and the others make room for it at the gap, its
+         * slot or its landed card there; all at rest once it returns.
+         */
+        private void aim() {
+            Arrays.fill(aims, 0);
+            if (returning) {
+                return;
+            }
+            float pad = pad(start);
+            float folded = top(end - 1) + height(end - 1) - (top(start) - pad);
+            float room = pad + height(start);
+            int at = gap == start ? end : gap;
+            for (int index = 0; index < aims.length; index++) {
+                if (index < start || index >= end) {
+                    aims[index] = (index >= end ? -folded : 0) + (index >= at ? room : 0);
+                }
+            }
+            int above = (at == end ? start : at) - 1;
+            float slotTop = (above < 0 ? top(0) - pad(0) : top(above) + height(above) + aims[above]) + pad;
+            aims[start] = slotTop - top(start);
+        }
+
+        /** Slides every row {@code delta} seconds on towards its aim; once a returning lift rests, it ends. */
+        void step(float delta) {
+            aim();
+            float keep = (float) Math.exp(-RATE * delta);
+            boolean resting = true;
+            for (int index = 0; index < offsets.length; index++) {
+                offsets[index] = approach(offsets[index], aims[index], keep);
+                resting &= offsets[index] == aims[index];
+            }
+            shiftX = approach(shiftX, 0, keep);
+            resting &= shiftX == 0;
+            reposition();
+            if (landed && !returning) {
+                held += delta;
+                returning = held >= HOLD;
+            } else if (returning && resting) {
+                finish();
+            }
+        }
+
+        private static float approach(float value, float aim, float keep) {
+            float next = aim + (value - aim) * keep;
+            return Math.abs(next - aim) < 0.1f ? aim : next;
+        }
+
+        /** Puts every row its offset below its place in the list. */
+        void reposition() {
+            for (int index = 0; index < rowCells.size(); index++) {
+                Cell<?> cell = rowCells.get(index);
+                Actor actor = cell.getActor();
+                if (actor != null) {
+                    actor.setPosition(cell.getActorX() + (actor == row ? shiftX : 0),
+                          cell.getActorY() - offsets[index]);
+                }
+            }
+        }
+
+        /** The drag ended: the card goes back into the list where it was let go, then glides to its slot or home. */
+        void land() {
+            landed = true;
+            returning = !moved;
+            Vector2 at = list.stageToLocalCoordinates(ghost.localToStageCoordinates(new Vector2()));
+            Cell<?> cell = rowCells.get(start);
+            cell.setActor(row);
+            ghost.remove();
+            offsets[start] = cell.getActorY() - at.y;
+            shiftX = at.x - cell.getActorX();
+            paintSelection();
+            reposition();
+        }
+
+        /** Ends the lift at once, every row back in its place. */
+        void finish() {
+            if (!landed) {
+                rowCells.get(start).setActor(row);
+                ghost.remove();
+            }
+            for (int index = start + 1; index < end; index++) {
+                rowActors.get(index).setVisible(true);
+            }
+            lift = null;
+            list.invalidate();
+            paintSelection();
+        }
+    }
+
+    /** The lifted card's layer above the stage: its soft shadow under it, the card slightly translucent. */
+    private static final class Ghost extends Group {
+        private static final float SHADOW_DROP = 5;
+        private static final float FADE = .92f;
+        private final Drawable shadow;
+
+        Ghost(Drawable shadow) {
+            this.shadow = shadow;
+            setTransform(false);
+            setTouchable(Touchable.disabled);
+        }
+
+        @Override
+        public void draw(Batch batch, float parentAlpha) {
+            float width = getWidth() + shadow.getLeftWidth() + shadow.getRightWidth();
+            float height = getHeight() + shadow.getBottomHeight() + shadow.getTopHeight();
+            // The shadow's blur reaches beyond the card on every side; a card too small for its corners goes without
+            if (width >= shadow.getMinWidth() && height >= shadow.getMinHeight()) {
+                float previous = batch.getPackedColor();
+                batch.setColor(1, 1, 1, parentAlpha);
+                shadow.draw(batch, getX() - shadow.getLeftWidth(), getY() - SHADOW_DROP - shadow.getBottomHeight(),
+                      width, height);
+                batch.setPackedColor(previous);
+            }
+            super.draw(batch, parentAlpha * FADE);
+        }
+    }
+
+    /** The recessed, outlined slot a lifted card would land in, as tall as the card. */
+    private static final class Slot extends Widget {
+        private final Drawable drawable;
+        private final float height;
+
+        Slot(Drawable drawable, float height) {
+            this.drawable = drawable;
+            this.height = height;
+            setTouchable(Touchable.enabled);
+        }
+
+        @Override
+        public float getPrefHeight() {
+            return height;
+        }
+
+        @Override
+        public void draw(Batch batch, float parentAlpha) {
+            float previous = batch.getPackedColor();
+            batch.setColor(1, 1, 1, parentAlpha * getColor().a);
+            drawable.draw(batch, getX(), getY(), getWidth(), getHeight());
+            batch.setPackedColor(previous);
+        }
     }
 
     // ---- Menus ----

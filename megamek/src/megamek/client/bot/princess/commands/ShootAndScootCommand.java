@@ -35,6 +35,7 @@ package megamek.client.bot.princess.commands;
 import java.util.List;
 
 import megamek.client.bot.Messages;
+import megamek.client.bot.princess.BotOrder;
 import megamek.client.bot.princess.Princess;
 import megamek.server.commands.arguments.Argument;
 import megamek.server.commands.arguments.Arguments;
@@ -60,7 +61,7 @@ public class ShootAndScootCommand implements ChatCommand {
     @Override
     public void execute(Princess princess, Arguments arguments) {
         BooleanArgument scootArgument = arguments.get(SCOOT, BooleanArgument.class);
-        princess.setShootAndScoot(scootArgument.getValue());
+        new BotOrder.ShootAndScoot(scootArgument.getValue()).apply(princess);
         if (scootArgument.getValue()) {
             princess.sendChat(Messages.getString("Princess.command.shootAndScoot.enabled"));
         } else {

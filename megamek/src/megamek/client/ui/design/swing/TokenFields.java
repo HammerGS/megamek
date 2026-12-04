@@ -28,6 +28,8 @@ public final class TokenFields {
     static final int ICON_SEARCH = 0xE8B6;
     static final int ICON_ERROR = 0xE000;
     static final int ICON_WARNING = 0xE002;
+    /** Client property keeping the placeholder of a field given {@link #searchStyle}. */
+    private static final String SEARCH_PLACEHOLDER = "MegaMek.field.searchPlaceholder";
 
     /** A status shown by the edge and an icon; the icon stays when the focus ring replaces the edge. */
     public enum Status {
@@ -71,14 +73,40 @@ public final class TokenFields {
     /** A search field: a search glyph before the text, {@code placeholder} while empty and a clear button after it. */
     public static JTextField search(String placeholder, Size size) {
         JTextField field = text(size);
-        Color glyph = UIManager.getColor("TextField.placeholderForeground");
-        field.putClientProperty(FlatClientProperties.TEXT_FIELD_LEADING_ICON,
-              FontHandler.symbolIcon(ICON_SEARCH, UIUtil.scaleForGUI(Size.COMPACT.iconSize()),
-                    glyph == null ? field.getForeground() : glyph));
+        field.putClientProperty(FlatClientProperties.TEXT_FIELD_LEADING_ICON, searchGlyph(field));
         field.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
         field.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, placeholder);
         field.getAccessibleContext().setAccessibleName(placeholder);
         return field;
+    }
+
+    /**
+     * Makes an existing field, such as a filter beside a table, look like a {@link #search} field while a MegaMek look
+     * and feel is active, keeping its size and listeners. Other look and feels leave it a plain field, so code that also
+     * supports the classic themes can call this; the field follows theme changes.
+     */
+    public static <T extends JTextField> T searchStyle(T field, String placeholder) {
+        boolean styled = field.getClientProperty(SEARCH_PLACEHOLDER) != null;
+        field.putClientProperty(SEARCH_PLACEHOLDER, placeholder);
+        if (!styled) {
+            field.addPropertyChangeListener("UI", event -> applySearchStyle(field));
+        }
+        applySearchStyle(field);
+        return field;
+    }
+
+    private static void applySearchStyle(JTextField field) {
+        boolean active = TokenLafDefaults.isActive();
+        field.putClientProperty(FlatClientProperties.TEXT_FIELD_LEADING_ICON, active ? searchGlyph(field) : null);
+        field.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, active ? true : null);
+        field.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,
+              active ? field.getClientProperty(SEARCH_PLACEHOLDER) : null);
+    }
+
+    private static Icon searchGlyph(JTextField field) {
+        Color glyph = UIManager.getColor("TextField.placeholderForeground");
+        return FontHandler.symbolIcon(ICON_SEARCH, UIUtil.scaleForGUI(Size.COMPACT.iconSize()),
+              glyph == null ? field.getForeground() : glyph);
     }
 
     /** A number field with step buttons. */

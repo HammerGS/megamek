@@ -82,7 +82,6 @@ import megamek.common.enums.AimingMode;
 import megamek.common.enums.ForcedWithdrawalOrder;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
-import megamek.common.equipment.AmmoMounted;
 import megamek.common.equipment.AmmoType;
 import megamek.common.equipment.BombMounted;
 import megamek.common.equipment.EquipmentMode;
@@ -797,25 +796,6 @@ public class Princess extends BotClient {
             return getHoldPositionPath(entity);
         }
         return performPathPostProcessing(bestPath, 0);
-    }
-
-    /**
-     * @param entity The unit to inspect
-     *
-     * @return {@code true} if the entity carries at least one operational (undestroyed) artillery weapon with usable
-     *       ammunition
-     */
-    private boolean isArtilleryWithAmmo(final Entity entity) {
-        for (WeaponMounted weapon : entity.getWeaponList()) {
-            if (weapon.getType().hasFlag(WeaponType.F_ARTILLERY) && !weapon.isDestroyed()) {
-                for (AmmoMounted ammo : entity.getAmmo(weapon)) {
-                    if (ammo.getUsableShotsLeft() > 0) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
     /**
@@ -2198,6 +2178,8 @@ public class Princess extends BotClient {
             actions.add(cameraSpot);
         }
         sendAttackData(entityToFire.getId(), actions);
+        // a single shot ends its fire mission
+        sendStatusIfChanged();
         sendDone(true);
     }
 
@@ -3862,7 +3844,7 @@ public class Princess extends BotClient {
             // advancing into the enemy, and displace when threatened - independent of any global hold order. Off-board
             // artillery cannot move, so it is exempt (it simply keeps firing from off-board); airborne units are exempt
             // because they cannot stand still.
-            if (shootAndScoot && isArtilleryWithAmmo(entity) && !entity.isOffBoard()
+            if (shootAndScoot && BotArtillery.readyGuns(entity) > 0 && !entity.isOffBoard()
                   && !entity.isAirborne() && !entity.isAirborneVTOLorWIGE()) {
                 return getShootAndScootPath(entity);
             }
@@ -5044,7 +5026,7 @@ public class Princess extends BotClient {
 
     /**
      * Reports the standing orders this bot follows outside its behavior settings - hold position, TAG targets,
-     * strategic hexes and its units' waypoints - so allied players can see them.
+     * strategic hexes, its units' waypoints and its artillery's orders - so allied players can see them.
      */
     public void sendStatus() {
         lastSentStatus = buildStatus();
@@ -5053,8 +5035,11 @@ public class Princess extends BotClient {
 
     /** @return this bot's standing orders, as {@link #sendStatus()} reports them. Package-visible for testing. */
     BotStatus buildStatus() {
+        ArtilleryCommandAndControl artillery = getArtilleryCommandAndControl();
         return new BotStatus(getHoldPosition(), new HashSet<>(getDesignatedTagTargets()),
-              new HashSet<>(getStrategicBuildingTargets()), getUnitBehaviorTracker().getWaypoints());
+              new HashSet<>(getStrategicBuildingTargets()), getUnitBehaviorTracker().getWaypoints(),
+              new BotStatus.Artillery(artillery.getArtilleryOrder(), artillery.getAmmo(),
+                    artillery.getArtilleryTargetList(), getShootAndScoot(), getShootAndScootHex()));
     }
 
     /** Reports the standing orders again when they changed on their own, such as a unit reaching its waypoint. */
@@ -5087,6 +5072,11 @@ public class Princess extends BotClient {
             sendDishonoredData();
         }
         sendStatus();
+    }
+
+    @Override
+    protected void receiveBehaviorSettings(BehaviorSettings settings) {
+        setBehaviorSettings(settings);
     }
 
     /** Applies the changes in order. Package-visible for testing. */

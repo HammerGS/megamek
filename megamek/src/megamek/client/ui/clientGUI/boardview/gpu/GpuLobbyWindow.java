@@ -1191,6 +1191,16 @@ public final class GpuLobbyWindow {
         });
     }
 
+    /** Any thread: keeps the units of each formation together, or sorts every unit as one list. */
+    void groupUnits(boolean grouped) {
+        SwingUtilities.invokeLater(() -> {
+            if (!closing) {
+                LobbyServices.of(gui).unitOrder().group(grouped);
+                queueRefresh();
+            }
+        });
+    }
+
     /** Any thread: opens the native Client Settings over the lobby, whose window hides the menu bar that holds them. */
     void openSettings() {
         openSettings(null);
@@ -1829,8 +1839,7 @@ public final class GpuLobbyWindow {
     private LobbyForces.Order unitOrder() {
         try {
             LobbyUnitOrder order = LobbyServices.of(gui).unitOrder();
-            List<Integer> ids = order.sorted().stream().map(Entity::getId).toList();
-            return new LobbyForces.Order(ids, order.names(), order.index());
+            return order.order();
         } catch (RuntimeException failure) {
             LOGGER.warn(failure, "The lobby could not read the unit order");
             return LobbyForces.Order.NONE;

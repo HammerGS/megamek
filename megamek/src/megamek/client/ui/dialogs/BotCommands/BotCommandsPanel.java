@@ -39,7 +39,6 @@ import java.awt.GridLayout;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,18 +60,18 @@ import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
 import megamek.client.AbstractClient;
-import megamek.client.bot.BotClient;
+import megamek.client.GamePause;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
+import megamek.client.bot.princess.BotArtillery;
 import megamek.client.bot.princess.ChatCommands;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.Tactic;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
-import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.audio.AudioService;
 import megamek.client.ui.clientGUI.audio.SoundType;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -90,13 +89,10 @@ import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
-import megamek.common.equipment.AmmoMounted;
-import megamek.common.equipment.WeaponMounted;
-import megamek.common.equipment.WeaponType;
 import megamek.common.event.GameListenerAdapter;
+import megamek.common.event.GamePauseEvent;
 import megamek.common.event.GamePhaseChangeEvent;
 import megamek.common.game.Game;
-import megamek.common.game.IGame;
 import megamek.common.game.InGameObject;
 import megamek.common.options.OptionsConstants;
 import megamek.common.orders.OrderEligibility;
@@ -112,7 +108,6 @@ import megamek.logging.MMLogger;
  */
 public class BotCommandsPanel extends JPanel {
     private static final MMLogger LOGGER = MMLogger.create(BotCommandsPanel.class);
-    private static final GUIPreferences GUIP = GUIPreferences.getInstance();
 
     private final AbstractClient client;
     private final AudioService audioService;
@@ -123,10 +118,7 @@ public class BotCommandsPanel extends JPanel {
     private HexPickingMap hexPickingMap;
     private final MegaMekButton miscButton =
           new MegaMekButton("", SkinSpecification.UIComponents.PhaseDisplayButton.getComp());
-    // This latch is used only to change the state of the button from pause to continue and back
-    private boolean pauseLatch = false;
-    // a watched bots-only game is paused once, as it starts; set again each time the game returns to the lobby
-    private boolean isStartPauseDue = true;
+    private final GamePause gamePause;
     /** How many groups the Move Order menu shows before it scrolls, so a bot with thirty lances still fits. */
     private static final int MOVE_ORDER_SCROLL_THRESHOLD = 20;
     /**
@@ -173,6 +165,7 @@ public class BotCommandsPanel extends JPanel {
         this.audioService = audioService;
         this.controller = controller;
         this.clientGUI = clientGUI;
+        gamePause = new GamePause(client);
 
         this.initialize();
     }
@@ -248,7 +241,7 @@ public class BotCommandsPanel extends JPanel {
             }
             showButtonPopup(moveOrder, () -> createMoveOrderPopup(botPlayer -> true), NO_ORDERABLE_UNITS_KEY);
         });
-        pauseContinue.addActionListener(evt -> pauseUnpause());
+        pauseContinue.addActionListener(evt -> gamePause.toggle());
 
         // Add them to the buttonPanel. With 2 rows set, the grid grows columns as needed.
         this.add(pauseContinue);
@@ -258,85 +251,21 @@ public class BotCommandsPanel extends JPanel {
         // leave an empty gap at the end of the strip in the GUIs that never configure it.
         miscButton.setEnabled(false);
         miscButton.setVisible(false);
-        if (controller != null) {
-            controller.registerCommandAction(KeyCommandBind.UNPAUSE, pauseContinue::isEnabled, this::pauseUnpause);
-            controller.registerCommandAction(KeyCommandBind.PAUSE, pauseContinue::isEnabled, this::pauseUnpause);
-        }
         updateButtonStates();
         client.getGame().addGameListener(new GameListenerAdapter() {
             @Override
             public void gamePhaseChange(GamePhaseChangeEvent event) {
                 updateButtonStates();
-                pauseAtStartWhenWatching(event);
+            }
+
+            @Override
+            public void gamePauseChange(GamePauseEvent event) {
+                updateButtonStates();
+                if (audioService != null) {
+                    audioService.playSound(SoundType.BING_OTHERS_TURN);
+                }
             }
         });
-    }
-
-    /**
-     * Starts a game of bots only, watched by a human, paused: the bots would otherwise deploy and move before the
-     * player can give them a single order (HammerGS, 2026-10-03). Orders are chat commands, which the server handles
-     * while paused, so the player sets roles and routes, then presses Continue.
-     *
-     * <p>Only in the game window, and only with Start bots-only games paused on in the settings: MekHQ's auto-resolve
-     * watches through the Commander window, where nobody would press Continue. Never in a bot's own window (Start >
-     * Connect as a bot): that bot plays on its own, and its window does not hold the game for a person.</p>
-     *
-     * <p>The pause comes once the bots have deployed, so their units are on the board to give orders to (HammerGS,
-     * 2026-10-04): at the first round's initiative report, before any unit moves. Pausing as the game left the lobby
-     * froze it at Receiving Game Data: the server held the clients' replies while the game was still loading.</p>
-     */
-    private void pauseAtStartWhenWatching(GamePhaseChangeEvent event) {
-        GamePhase newPhase = event.getNewPhase();
-        if (newPhase == GamePhase.LOUNGE) {
-            isStartPauseDue = true;
-            return;
-        }
-        if (!isStartPauseDue) {
-            return;
-        }
-        int round = client.getGame().getCurrentRound();
-        if (!isAfterDeployment(newPhase, round)) {
-            if (newPhase.isInitiativeReport() || (newPhase == GamePhase.DEPLOYMENT)) {
-                LOGGER.info("[BotOrders] no start pause yet in {} (round {}): whether to pause is decided after "
-                      + "deployment; the game is not paused", newPhase, round);
-            }
-            return;
-        }
-        isStartPauseDue = false;
-        if (clientGUI == null) {
-            // MekHQ's auto-resolve and the quick game runner watch through the Commander window: nobody is there to
-            // press Continue
-            LOGGER.info("[BotOrders] game starts unpaused: started without the game window, by MekHQ or a runner");
-            return;
-        }
-        if (client instanceof BotClient) {
-            LOGGER.info("[BotOrders] game starts unpaused: this window belongs to a bot, which plays on its own");
-            return;
-        }
-        if (!GUIP.getBotCommandsPauseAtStart()) {
-            LOGGER.info("[BotOrders] game starts unpaused: Start bots-only games paused is off in the settings");
-            return;
-        }
-        if (pauseLatch || !canBePaused()) {
-            LOGGER.info("[BotOrders] game starts unpaused: {}", pauseLatch ? "already paused"
-                  : "a human player has units in it");
-            return;
-        }
-        LOGGER.info("[BotOrders] game paused at its start, in {}: only bots have units, so orders can be given first",
-              newPhase);
-        pauseUnpause();
-    }
-
-    /**
-     * @param phase the phase the game is entering
-     * @param round the game's round
-     *
-     * @return {@code true} for the first moment after the opening deployment and before any unit moves: an initiative
-     *       report of round 1 or later, or a movement phase where a game has no report; the deployment happens in round
-     *       0
-     */
-    static boolean isAfterDeployment(GamePhase phase, int round) {
-        return (round >= 1) && (phase.isInitiativeReport() || (phase == GamePhase.MOVEMENT));
     }
 
     /**
@@ -349,9 +278,12 @@ public class BotCommandsPanel extends JPanel {
         for (MegaMekButton commandButton : popups.keySet()) {
             commandButton.setEnabled(inGame);
         }
-        boolean pauseAllowed = canBePaused();
-        pauseContinue.setEnabled(inGame && pauseAllowed);
-        pauseContinue.setToolTipText(Messages.getString(pauseAllowed
+        boolean paused = gamePause.isPaused();
+        boolean pauseAllowed = gamePause.canPause();
+        pauseContinue.setEnabled(paused || pauseAllowed);
+        pauseContinue.setText(Messages.getString(paused ? "BotCommandPanel.ContinueGame.title"
+              : "BotCommandPanel.PauseGame.title"));
+        pauseContinue.setToolTipText(Messages.getString(paused || pauseAllowed
               ? "BotCommandPanel.PauseGame.tooltip"
               : "BotCommandPanel.PauseGame.unavailable.tooltip"));
     }
@@ -373,17 +305,13 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * @return the Pause/Continue button, a plain command: clicking it pauses or continues a game played by bots only
+     * Registers the pause keys and the space key, which pauses and continues the game: for a window that watches a
+     * game of bots only and has no other use for them.
      */
-    public AbstractButton pauseCommand() {
-        return pauseContinue;
-    }
-
-    /**
-     * Registers the space key to pause and unpause the game.
-     */
-    public void useSpaceForPauseUnpause() {
-        controller.registerCommandAction(KeyCommandBind.CENTER_ON_SELECTED.cmd, this::pauseUnpause);
+    public void usePauseKeys() {
+        controller.registerCommandAction(KeyCommandBind.PAUSE, gamePause::canPause, gamePause::pause);
+        controller.registerCommandAction(KeyCommandBind.UNPAUSE, gamePause::isPaused, gamePause::resume);
+        controller.registerCommandAction(KeyCommandBind.CENTER_ON_SELECTED.cmd, gamePause::toggle);
     }
 
     /**
@@ -619,7 +547,7 @@ public class BotCommandsPanel extends JPanel {
      * bot, since a player may command a mix of on- and off-board artillery bots.
      */
     private void addShootAndScootActions(JMenu botMenu, Player botPlayer) {
-        boolean canScoot = hasMovableArtillery(botPlayer);
+        boolean canScoot = BotArtillery.canScoot(entitiesOf(botPlayer));
         JMenuItem shootAndScootItem = addBotAction(botMenu, botPlayer, "ShootAndScoot", this::enableShootAndScoot);
         JMenuItem stopShootAndScootItem = addBotAction(botMenu, botPlayer, "StopShootAndScoot",
               this::disableShootAndScoot);
@@ -695,36 +623,6 @@ public class BotCommandsPanel extends JPanel {
                       botPlayer.getName(), princessMenuBuilder.unitsFor(botPlayer).size());
             }
         }
-    }
-
-    /**
-     * @param botPlayer The bot to inspect
-     *
-     * @return {@code true} if the bot has at least one on-board artillery unit with usable ammo, i.e. artillery that
-     *       shoot-and-scoot can actually move
-     */
-    private boolean hasMovableArtillery(Player botPlayer) {
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if ((unit instanceof Entity entity) && !entity.isOffBoard() && (countReadyArtilleryWeapons(entity) > 0)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @param botPlayer The bot to inspect
-     *
-     * @return {@code true} if the bot owns at least one unit with an artillery weapon (on or off board), so the
-     *       artillery orders menu is worth offering for it - a bot with no artillery is left out of the popup entirely
-     */
-    private boolean botHasArtillery(Player botPlayer) {
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if ((unit instanceof Entity entity) && entity.hasArtillery()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void enableShootAndScoot(Player botPlayer) {
@@ -1185,7 +1083,7 @@ public class BotCommandsPanel extends JPanel {
             botMenu.add(createCounterBatteryMenu(botPlayer));
             botMenu.addSeparator();
             addShootAndScootActions(botMenu, botPlayer);
-        }, this::botHasArtillery);
+        }, bot -> BotArtillery.hasArtillery(entitiesOf(bot)));
     }
 
     /**
@@ -1229,9 +1127,9 @@ public class BotCommandsPanel extends JPanel {
     private JMenu createCounterBatteryMenu(Player botPlayer) {
         JMenu menu = new JMenu(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.title"));
         menu.setToolTipText(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.tooltip"));
-        Set<SpecialAmmo> loadedAmmo = availableArtilleryAmmo(botPlayer);
+        Set<SpecialAmmo> counterAmmo = BotArtillery.counterBatteryAmmo(availableArtilleryAmmo(botPlayer));
         for (SpecialAmmo ammo : SpecialAmmo.values()) {
-            if (!loadedAmmo.contains(ammo) || (ammo == SpecialAmmo.HOMING) || ammo.isUtility()) {
+            if (!counterAmmo.contains(ammo)) {
                 // only damaging ammo the bot actually carries, and never homing (no off-board TAG to guide it)
                 continue;
             }
@@ -1246,91 +1144,17 @@ public class BotCommandsPanel extends JPanel {
         if (menu.getItemCount() == 0) {
             menu.setEnabled(false);
             menu.setToolTipText(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.noAmmo"));
-        } else if (!hasObservedEnemyBattery(botPlayer)) {
+        } else if (!BotArtillery.hasObservedEnemyBattery(entitiesOf(client.getInGameObjects()), botPlayer)) {
             menu.setEnabled(false);
             menu.setToolTipText(Messages.getString("BotCommandPanel.ArtilleryCounterBattery.noTarget"));
         }
         return menu;
     }
 
-    /**
-     * @param botPlayer The bot to inspect
-     *
-     * @return {@code true} if at least one off-board enemy battery has been observed by the bot's team and is therefore
-     *       a valid counter-battery target
-     */
-    private boolean hasObservedEnemyBattery(Player botPlayer) {
-        for (InGameObject unit : client.getInGameObjects()) {
-            if (!(unit instanceof Entity enemy)) {
-                continue;
-            }
-            Player enemyOwner = enemy.getOwner();
-            if (enemy.isOffBoard()
-                  && (enemyOwner != null) && enemyOwner.isEnemyOf(botPlayer)
-                  && enemy.isOffBoardObserved(botPlayer.getTeam())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Collects the special-ammo types actually loaded (with shots remaining) across all of the given bot's artillery
-     * units, so the fire-mission menu only offers ammo the bot can really fire.
-     *
-     * @param botPlayer The bot whose artillery ammunition is inspected
-     *
-     * @return The set of available special-ammo types (empty if the bot has no loaded artillery ammo)
-     */
+    /** @return the ammo the bot's artillery carries with shots left */
     private Set<SpecialAmmo> availableArtilleryAmmo(Player botPlayer) {
-        Set<SpecialAmmo> available = EnumSet.noneOf(SpecialAmmo.class);
-        boolean nukesAllowed = client.getGame().getOptions().booleanOption(OptionsConstants.ALLOWED_ALLOW_NUKES);
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if (unit instanceof Entity entity) {
-                collectLoadedArtilleryAmmo(entity, nukesAllowed, available);
-            }
-        }
-        return available;
-    }
-
-    /**
-     * Adds to {@code available} every special-ammo category that the given entity has loaded (with shots remaining)
-     * for one of its artillery weapons.
-     *
-     * @param entity       The unit whose artillery weapons are inspected
-     * @param nukesAllowed Whether the nuke game option is enabled (gates Davy Crockett rounds)
-     * @param available    The accumulating set of available special-ammo categories
-     */
-    private void collectLoadedArtilleryAmmo(Entity entity, boolean nukesAllowed, Set<SpecialAmmo> available) {
-        for (WeaponMounted weapon : entity.getWeaponList()) {
-            if (!weapon.getType().hasFlag(WeaponType.F_ARTILLERY)) {
-                continue;
-            }
-            for (AmmoMounted ammo : entity.getAmmo(weapon)) {
-                addUsableAmmoCategory(ammo, nukesAllowed, available);
-            }
-        }
-    }
-
-    /**
-     * Adds the special-ammo category of a single ammo bin to {@code available}, provided the bin has shots remaining
-     * and is not a Davy Crockett round while nukes are disabled.
-     *
-     * @param ammo         The ammo bin to categorize
-     * @param nukesAllowed Whether the nuke game option is enabled (gates Davy Crockett rounds)
-     * @param available    The accumulating set of available special-ammo categories
-     */
-    private void addUsableAmmoCategory(AmmoMounted ammo, boolean nukesAllowed, Set<SpecialAmmo> available) {
-        if (ammo.getUsableShotsLeft() <= 0) {
-            return;
-        }
-        SpecialAmmo category = SpecialAmmo.forMunitions(ammo.getType().getMunitionType());
-        boolean isDisallowedNuke = (category == SpecialAmmo.DAVY_CROCKETT) && !nukesAllowed;
-        if (isDisallowedNuke) {
-            // a tactical nuke only fires when the nuke game option is enabled
-            return;
-        }
-        available.add(category);
+        return BotArtillery.loadedAmmo(entitiesOf(botPlayer),
+              client.getGame().getOptions().booleanOption(OptionsConstants.ALLOWED_ALLOW_NUKES)).keySet();
     }
 
     /**
@@ -1343,64 +1167,13 @@ public class BotCommandsPanel extends JPanel {
      */
     private void promptAndSendFireMission(Player botPlayer, ArtilleryOrder order, SpecialAmmo ammo) {
         // A volley feeds one shot to one tube across distinct hexes, so cap the picks at the bot's available tubes.
-        int maxHexes = (order == ArtilleryOrder.VOLLEY) ? maxArtilleryShots(botPlayer) : 0;
+        int maxHexes = (order == ArtilleryOrder.VOLLEY) ? BotArtillery.maxVolleyHexes(entitiesOf(botPlayer)) : 0;
         pickTargetHexes(Messages.getString("BotCommandPanel.HexPicker.artilleryOrder",
                     artilleryProWord(order), botPlayer.getName()),
               order == ArtilleryOrder.SINGLE,
               maxHexes,
               "BotCommandPanel.ArtilleryTargetPrompt.message",
               targets -> sendArtilleryOrder(botPlayer, order, ammo, targets));
-    }
-
-    /**
-     * Computes the largest number of ready artillery tubes on any single one of the given bot's units. This is the
-     * number of distinct hexes a volley fire mission can usefully target, since each unit feeds one shot to one tube
-     * across distinct hexes.
-     *
-     * @param botPlayer The bot whose artillery units are counted
-     *
-     * @return The most ready artillery weapons on a single unit, or 0 if none (treated as "no limit")
-     */
-    private int maxArtilleryShots(Player botPlayer) {
-        int maxShots = 0;
-        for (InGameObject unit : getUnitsOwnedBy(botPlayer)) {
-            if (unit instanceof Entity entity) {
-                maxShots = Math.max(maxShots, countReadyArtilleryWeapons(entity));
-            }
-        }
-        return maxShots;
-    }
-
-    /**
-     * Counts the artillery weapons on the given entity that have usable ammunition.
-     *
-     * @param entity The unit to inspect
-     *
-     * @return The number of ready artillery weapons
-     */
-    private int countReadyArtilleryWeapons(Entity entity) {
-        int readyWeapons = 0;
-        for (WeaponMounted weapon : entity.getWeaponList()) {
-            if (weapon.getType().hasFlag(WeaponType.F_ARTILLERY) && hasUsableAmmo(entity, weapon)) {
-                readyWeapons++;
-            }
-        }
-        return readyWeapons;
-    }
-
-    /**
-     * @param entity The unit carrying the weapon
-     * @param weapon The artillery weapon
-     *
-     * @return {@code true} if the weapon has at least one ammo bin with shots remaining
-     */
-    private boolean hasUsableAmmo(Entity entity, WeaponMounted weapon) {
-        for (AmmoMounted ammo : entity.getAmmo(weapon)) {
-            if (ammo.getUsableShotsLeft() > 0) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -1574,6 +1347,14 @@ public class BotCommandsPanel extends JPanel {
      *
      * @return The bot's units
      */
+    private List<Entity> entitiesOf(Player botPlayer) {
+        return entitiesOf(getUnitsOwnedBy(botPlayer));
+    }
+
+    private static List<Entity> entitiesOf(Collection<? extends InGameObject> units) {
+        return units.stream().filter(Entity.class::isInstance).map(Entity.class::cast).toList();
+    }
+
     private List<InGameObject> getUnitsOwnedBy(Player botPlayer) {
         return client.getInGameObjects().stream()
               .filter(unit -> unit.getOwnerId() == botPlayer.getId())
@@ -1630,45 +1411,6 @@ public class BotCommandsPanel extends JPanel {
                     Messages.getString("BotCommandPanel.PriorityTarget.title"),
                     playerInGameObject.inGameObject().getId(),
                     playerInGameObject.inGameObject().generalName()));
-    }
-
-    private void pauseUnpause() {
-        if (pauseLatch) {
-            client.sendUnpause();
-            pauseContinue.setText(Messages.getString("BotCommandPanel.PauseGame.title"));
-        } else if (canBePaused()) {
-            client.sendPause();
-            pauseContinue.setText(Messages.getString("BotCommandPanel.ContinueGame.title"));
-        } else {
-            // pausing is not available in this game (a human player still owns units), do nothing
-            return;
-        }
-        if (audioService != null) {
-            audioService.playSound(SoundType.BING_OTHERS_TURN);
-        }
-        pauseLatch = !pauseLatch;
-    }
-
-    private boolean canBePaused() {
-        return isGamePausable(client.getGame());
-    }
-
-    /**
-     * Pausing is only meaningful while a bot-only game is still being watched. It is refused once the game has been
-     * decided - at victory, pausing would only freeze the server waiting to be unpaused and block the hand-off back to
-     * MekHQ (issue #8888) - and whenever a human player still owns units.
-     *
-     * @param game the game to test
-     *
-     * @return {@code true} if the game may be paused right now
-     */
-    static boolean isGamePausable(IGame game) {
-        if (game.getPhase().isVictory()) {
-            return false;
-        }
-        List<Player> nonBots = game.getPlayersList().stream().filter(p -> !p.isBot()).toList();
-        boolean liveUnitsRemaining = nonBots.stream().anyMatch(p -> game.getEntitiesOwnedBy(p) > 0);
-        return !liveUnitsRemaining;
     }
 
     private void sendChatCommand(Player botPlayer, ChatCommands chatCommand) {

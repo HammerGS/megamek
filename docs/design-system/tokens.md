@@ -431,7 +431,15 @@ MegaMek themes (`primary`, `danger`, `quiet`, `icon`, plus `regular` or `compact
 plain Swing buttons. `TokenButtons.style(button, kind, size)` restyles an existing button while migrating a view; it
 sets the look and padding but keeps the button's natural height, because FlatLaf only applies a minimum height to
 buttons with the default margin. Buttons from the factories grow to the size's height themselves.
+`TokenButtons.primaryStyle(button)` only gives an existing button the primary face, keeping its text, font and padding;
+classic themes don't define the style, so apps that keep them (MekHQ) use it to mark a dialog's main action.
 [`SpecialButton`](../../megamek/src/megamek/client/ui/design/swing/SpecialButton.java) paints itself from the tokens.
+Its label is plain text: each `\n` starts a new line, centred and stacked, for a tall or square special button.
+`TokenButtons.gameMasterStyle(button)` marks a Game Master control, such as a GM mode toggle: the `shield-person`
+glyph before its text in `status.gamemaster`, in the label's color while the toggle is on. Under a classic theme the
+button keeps its old look, and it follows theme changes.
+`MMToggleButton` puts a ✓ or ✗ before its label under a classic theme; a MegaMek theme fills a selected toggle
+button itself, so there it shows its plain label in the theme's font, and it follows theme changes.
 
 **libGDX.** [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java) registers the `TextButtonStyle`s
 `button-<kind>` and `button-<kind>-compact` (`button-primary`, `button-secondary`, `button-quiet`, `button-danger`,
@@ -493,9 +501,14 @@ state.
 areas get them through their scroll pane. [`TokenFields`](../../megamek/src/megamek/client/ui/design/swing/TokenFields.java)
 builds regular or compact inputs: `text(size)`, `password(size)`, `search(placeholder, size)` (search glyph, clear
 button, accessible name), `number(model, size)` and `area(textArea)`; `status(input, Status.ERROR)` sets a status.
+`searchStyle(field, placeholder)` gives an existing field the search look while a MegaMek theme is active and leaves it
+plain under the classic themes. `TokenLafDefaults.isActive()` tells such code which kind of theme is on.
 [`TokenFormField`](../../megamek/src/megamek/client/ui/design/swing/TokenFormField.java) is the form field
 (`setHelper`, `setError`, `setWarning`); its label is the input's `labelFor` and its message the input's accessible
-description. Hover comes from one AWT listener (`FieldEdge`) and custom UI delegates (`FieldUIs`, `FieldBorders`),
+description. It drops a trailing colon from its label, so text written for a label on the left can be reused.
+`TokenFormField.column(rows...)` stacks fields `lg` (12) apart, as wide as the form, and `TokenFormField.row(fields...)`
+puts short fields side by side in one row of it, equally wide, `xl` (16) apart and aligned at the top so a message
+under one does not move the others; neither paints a background. Hover comes from one AWT listener (`FieldEdge`) and custom UI delegates (`FieldUIs`, `FieldBorders`),
 because FlatLaf has no hover edge or minimum height for inputs. A read-only spinner is not offered, because its arrows
 still step.
 
@@ -621,7 +634,9 @@ changes; [`TokenTabs`](../../megamek/src/megamek/client/ui/design/swing/TokenTab
 [`TokenSegmented`](../../megamek/src/megamek/client/ui/design/swing/TokenSegmented.java) is the segmented control:
 `new TokenSegmented(size, labels...)`, `getSelectedIndex()`, `setSelectedIndex(i)` (fires nothing) and
 `addActionListener` (user changes only, with the label as the command). Its sections are toggle buttons in a button
-group, announced as radio buttons.
+group, announced as radio buttons. `segment(i).setEnabled(false)` turns off one section, which Left and Right then
+skip. `setMode(Mode.DARK)` pins the mode for a control on a surface that keeps its own, such as MekHQ's always-dark
+map overlay; `setMode(null)` follows the look and feel again.
 
 **libGDX.** [`UiTabs`](../../megamek/src/megamek/client/ui/gdx/UiTabs.java) and
 [`UiSegmented`](../../megamek/src/megamek/client/ui/gdx/UiSegmented.java) share
@@ -794,8 +809,9 @@ carry a shortcut and a title.
   (see [Motion](#motion)).
 
 **Swing.** The MegaMek themes draw every tooltip this way. `TokenTooltips.withKey(component, text, key)` adds a
-shortcut chip; `TokenTooltips.card(component, title, detail, key)` makes an info card. Both set the plain tooltip text
-too, so screen readers and other look and feels still get it.
+shortcut chip; `TokenTooltips.withKey(component, text, keyStroke)` writes a `KeyStroke` as the chip reads it, such as
+"Ctrl+S" or "Alt+←" (`TokenTooltips.keyText`). `TokenTooltips.card(component, title, detail, key)` makes an info card.
+All set the plain tooltip text too, so screen readers and other look and feels still get it.
 
 **libGDX.** `UiKit.tip(actor, true)` gives a hud-v3 tooltip the card: the `token` `TextTooltipStyle` in
 [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java), `small` text in `text.primary` on the `token-tip`
@@ -886,10 +902,12 @@ each item is one line of text.
 | Cells | `sm` (6) apart; the first column's text starts past the marker and the last one ends `sm` (6) inside the row shape. Numbers align right |
 | Header | `overline` labels (upper case) in `text.secondary` on `surface.input`, over a `border.control` line. Each label aligns like its column |
 | Header hover / sorted | `text.primary`; the sorted column adds a `text.primary` chevron `sm` (6) after its label. Dragging a column gives it a `surface.hover` fill |
+| Flagged | A row in a state worth seeing at a glance, such as a deployed unit: its tone's `status.*` color at `tint.hover` strength over `surface.input`, with `text.primary`. Neutral states (set aside, such as mothballed) keep the surface and use `text.secondary` |
 | Empty | A `text.muted` message centered in the first row's place |
 | Disabled | `text.disabled` text and headers, with no hover or marker |
 
 - **The marker means selected**, as in lists. A selected cell has no rectangle of its own: the row is the cursor.
+- **A flag needs words.** A flagged row also names its state, in a status column or a tooltip, so color is never alone.
 - **Sorting.** Click a header to sort by it and again to reverse; the chevron shows the direction.
 - **Keys** are Swing's: Up and Down move, Page Up and Page Down scroll, Shift and Ctrl extend a multiple selection.
 
@@ -900,7 +918,9 @@ each item is one line of text.
 get them without changes. Tables with their own renderers keep their cells' content and get the hover and the marker;
 headers take their alignment from the column's renderer.
 [`TokenTables`](../../megamek/src/megamek/client/ui/design/swing/TokenTables.java)`.emptyText(table, text)` adds the
-empty message.
+empty message; classic themes ignore it and leave the table as it was. `TokenTables.statusBackground(tone)` and
+`statusForeground(tone)` give a flagged row's colors, from a `TokenChips.Tone`, for renderers to use under the MegaMek
+themes.
 
 **libGDX.** Nothing new yet; hud-v3 has no table.
 
@@ -1027,19 +1047,34 @@ that the user moves around or keeps open beside the game open as a **window** wi
 
 **Swing.** Build the content as a
 [`TokenDialogPane`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogPane.java): `status`, `width`,
-`message` or `body`, `extra` and `help`, then the buttons with `cancel`, `secondary` and one of `primary` or `danger`.
+`message` or `body`, `field`, `extra` and `help`, then the buttons with `cancel`, `secondary` and one of `primary` or
+`danger`.
 [`TokenDialogs`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogs.java)`.show(owner, pane)` opens it as a
 card (a [`TokenModalCard`](../../megamek/src/megamek/client/ui/design/swing/TokenModalCard.java) in the window's layered
 pane) and returns the pressed button, or null when cancelled; it waits like a modal dialog. When the window has no
 room for the card it opens a window instead, which `TokenDialogs.window(owner, pane)` also does on request. The
 shortcuts `message`, `confirm` and `confirmDanger` cover the common cases. A form checks its inputs with
 `check(button -> ...)`: giving false keeps the dialog open, so the form can show its errors under the inputs and move
-the focus to the first wrong one; cancelling is never checked. While a card is open
+the focus to the first wrong one; cancelling is never checked. `TokenDialogs.form(owner, title, width, body, action,
+accept)` is the short form for an existing form panel: the body, `action` as the main button, Cancel, and `accept`
+as the check; it gives whether the form was confirmed. It clears the body's panels and check boxes so the card's
+surface shows through them. Like `TokenOptionPane` it opens over the window that has the
+focus, so an existing dialog can turn its `setVisible(true)` into a card under a MegaMek theme. While a card is open
 `UIUtil.isModalDialogDisplayed()` is true, so MegaMek's hotkeys stand down as they do for a modal dialog.
 
 Existing `JOptionPane` dialogs keep their windows but take the footer's layout through the MegaMek themes: the token
 status icons, `xxl` padding, buttons centred, as wide as each other, at least 88 and with the main one first. Their
-titles stay in the title bar. Moving them to `TokenDialogs` gives them the card. Other existing dialog windows take
+titles stay in the title bar. Moving them to `TokenDialogs` gives them the card. Code that also supports the classic
+themes can call [`TokenOptionPane`](../../megamek/src/megamek/client/ui/design/swing/TokenOptionPane.java) instead of
+`JOptionPane`: the same `showMessageDialog`, `showConfirmDialog`, `showInputDialog` and `showOptionDialog` methods with
+the same constants, plus `confirmDanger(owner, message, title, action)`. An input dialog puts a text field, or a
+select for a list of values, under the message as the pane's `field`, full width; an option dialog makes the first
+option the main action and starts the focus on the initial value, so Enter chooses what it chose in `JOptionPane`. With a MegaMek theme they are cards over the window that has the
+focus, or windows when none of the program's windows has it, so they can't hide behind the main window; with a classic
+theme they are `JOptionPane`'s own, owned by `UIUtil.dialogOwner(owner)`. Every other dialog window should be created
+with an owner from `UIUtil.dialogOwner(reference)` (or `dialogOwnerFrame` for APIs that only take a frame): a dialog
+without one belongs to Swing's hidden shared frame and can fall behind the main window while it blocks its input;
+an owned dialog stays above its owner, so it needs no `setAlwaysOnTop`. Other existing dialog windows take
 the same footer from `TokenDialogs.footer(buttons...)`: the buttons restyled with `TokenButtons.style`, the main one
 first, centred `md` apart, as wide as each other, at least 88 wide and `control.md` high, `xl` below the content and
 `xxl` from the window's edges. MegaMek's `AbstractButtonDialog` family uses it; its Host and Connect dialogs are
@@ -1254,7 +1289,11 @@ value whose `onRemove` runs after the chip leaves its parent (`TagChip.removeTag
 [`TokenBadge`](../../megamek/src/megamek/client/ui/design/swing/TokenBadge.java) is the badge: `TokenBadge.count(n)` or
 `TokenBadge.dot()`, then `tone` for a status color; `setCount` changes it and hides it at zero.
 `TokenBadge.attach(button, badge)` returns a holder to add in the button's place, which places the badge and leaves room
-for it.
+for it. `TokenTabs.dot(tabs, index, shown)` shows or hides a dot badge after a tab's title (on its `JLabel` tab
+component if it has one) and returns whether it shows: never under a classic theme, nor on a tab with an icon of its
+own or a tab component other than a label, so the caller can mark the tab its classic way instead. Call it again after a
+theme change. `TokenTabs.count(tabs, index, n, tone)` shows a count badge there instead, by the same rules, and hides
+it at zero: the pill without its ring, since it sits beside the title rather than over a corner.
 
 **libGDX.** `UiKit.chip(text, tone, true)` is the status chip: `Tone.OK`, `WARN` and `BAD` get the check, warning and
 error icons and the `token-chip-success`, `-warning` and `-danger` edges, and `Tone.NORMAL` is the neutral chip;
@@ -1313,7 +1352,10 @@ anything and never takes the focus.
 
 **Swing.** [`TokenToasts`](../../megamek/src/megamek/client/ui/design/swing/TokenToasts.java) holds a view and shows
 toasts over it: `new TokenToasts(view)` goes where the view went, then `show(level, text)` or
-`show(level, text, unitImage)` from any thread, with a `TokenToast.Level`. `clear()` removes them all.
+`show(level, text, unitImage)` from any thread, with a `TokenToast.Level`. `clear()` removes them all. The first
+toasts placed in a window serve all of it: `TokenToasts.of(component)` finds them from any component there, and
+`TokenToasts.notice(owner, level, title, text)` toasts a notice that needs no answer, such as "Campaign saved", or
+shows it as a message dialog under a classic theme or in a window without toasts, such as a dialog.
 [`TokenToast`](../../megamek/src/megamek/client/ui/design/swing/TokenToast.java) is the card, for a host that places
 toasts itself.
 
@@ -1407,7 +1449,7 @@ its geometry and fill, free of GL. Swing has no step chart or arc diagram yet.
 | [`TokenProgressBarUI`](../../megamek/src/megamek/client/ui/design/swing/TokenProgressBarUI.java) | The Swing progress bars |
 | [`TokenSections`](../../megamek/src/megamek/client/ui/design/swing/TokenSections.java), [`TokenTitledBorder`](../../megamek/src/megamek/client/ui/design/swing/TokenTitledBorder.java), [`TokenCollapsibleSection`](../../megamek/src/megamek/client/ui/design/swing/TokenCollapsibleSection.java) | The Swing section headers, titled panels and collapsible sections |
 | [`TokenSplitPaneUI`](../../megamek/src/megamek/client/ui/design/swing/TokenSplitPaneUI.java) | The Swing split panes |
-| [`TokenDialogPane`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogPane.java), [`TokenDialogs`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogs.java), [`TokenModalCard`](../../megamek/src/megamek/client/ui/design/swing/TokenModalCard.java) | The Swing dialogs: content, opening and the modal card |
+| [`TokenDialogPane`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogPane.java), [`TokenDialogs`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogs.java), [`TokenModalCard`](../../megamek/src/megamek/client/ui/design/swing/TokenModalCard.java), [`TokenOptionPane`](../../megamek/src/megamek/client/ui/design/swing/TokenOptionPane.java) | The Swing dialogs: content, opening, the modal card and the `JOptionPane` stand-in |
 | [`TokenStatusCard`](../../megamek/src/megamek/client/ui/design/swing/TokenStatusCard.java) | The Swing status card |
 | [`TokenPanel`](../../megamek/src/megamek/client/ui/design/swing/TokenPanel.java), [`TokenFrameBorder`](../../megamek/src/megamek/client/ui/design/swing/TokenFrameBorder.java), [`TokenFrame`](../../megamek/src/megamek/client/ui/design/swing/TokenFrame.java) | The Swing panel, the frame as a border for existing panels, and the frame painter shared with dialogs |
 | [`TokenChips`](../../megamek/src/megamek/client/ui/design/swing/TokenChips.java), [`TokenBadge`](../../megamek/src/megamek/client/ui/design/swing/TokenBadge.java) | The Swing status, filter and tag chips, and count and dot badges |

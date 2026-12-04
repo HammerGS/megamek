@@ -644,6 +644,10 @@ final class GpuContextMenu implements GpuHud.Component {
         if (current == null || !available(current.commands(), command.id())) {
             return;
         }
+        if (action.type() == MapMenu.UnitActionType.FIRE_MISSION) {
+            state.fireMissionAt(action.playerId(), action.location().coords());
+            return;
+        }
         UnitStatus unit = state.presented(action.entityId());
         if (action.entityId() != Entity.NONE && unit == null) {
             return;

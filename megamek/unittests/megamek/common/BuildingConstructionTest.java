@@ -94,6 +94,17 @@ class BuildingConstructionTest {
         EquipmentType.initializeTypes();
     }
 
+    @Test
+    void facilitiesWeighWithoutABuilding() {
+        // A parts list prices each facility on its own, with no building to size it
+        for (BuildingEquipmentType.Facility facility : BuildingEquipmentType.Facility.values()) {
+            EquipmentType type = EquipmentType.get(facility.internalName());
+            assertDoesNotThrow(() -> type.getTonnage(null, 1.0), facility.name());
+        }
+        assertEquals(0, EquipmentType.get(BuildingEquipmentType.Facility.MODULAR_LINKAGE.internalName())
+              .getTonnage(null, 1.0));
+    }
+
     private BuildingEntity building(int height) {
         var building = new BuildingEntity(BuildingType.HEAVY, IBuilding.FORTRESS);
         building.setEngine(new Engine(0, Engine.NONE, 0));

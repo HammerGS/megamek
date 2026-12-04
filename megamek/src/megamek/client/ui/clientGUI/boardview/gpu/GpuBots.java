@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -17,10 +18,13 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import megamek.client.bot.AIType;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange.Trait;
 import megamek.client.bot.princess.BehaviorSettings;
+import megamek.client.bot.princess.BotArtillery;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.PrincessException;
@@ -38,6 +42,7 @@ import megamek.common.equipment.GunEmplacement;
 import megamek.common.force.Force;
 import megamek.common.game.BotStatus;
 import megamek.common.game.Game;
+import megamek.common.options.OptionsConstants;
 import megamek.common.orders.ContactRule;
 import megamek.common.orders.FormationOrder;
 import megamek.common.orders.FormationPace;
@@ -65,7 +70,8 @@ final class GpuBots {
     static final long NO_REPLY_NANOS = 10_000_000_000L;
 
     /** A part of the sheet a command changes, which shows "Sending…" until the bot reports. */
-    enum Control { PERSONALITY, POSTURE, TACTIC, TRAITS, HOLD, RETREAT, PRIORITY, HEX, IGNORE, BLOOD_FEUD, TAG }
+    enum Control { PERSONALITY, POSTURE, TACTIC, TRAITS, HOLD, RETREAT, PRIORITY, HEX, IGNORE, BLOOD_FEUD, TAG,
+        ARTILLERY, SCOOT }
 
     /** An enemy unit the bot may target, prioritize or ignore. {@code turret}: a gun emplacement or building. */
     record Enemy(int id, String name, int ownerId, boolean turret) { }
@@ -201,6 +207,22 @@ final class GpuBots {
     }
 
     /**
+     * The bot's artillery, as its sheet's Artillery tab shows it: the {@code names} of its guns, the shots left of
+     * each {@code ammo} they have loaded, the loaded ammo fit for {@code counterBattery} fire, how many hexes a volley
+     * reaches ({@code maxVolley}), whether a gun on the board can {@code scoot} and whether an enemy battery off the
+     * board has been spotted.
+     */
+    record Guns(List<String> names, Map<SpecialAmmo, Integer> ammo, Set<SpecialAmmo> counterBattery, int maxVolley,
+          boolean scoot, boolean enemyBattery) {
+        Guns {
+            names = List.copyOf(names);
+            ammo = ammo.isEmpty() ? Map.of() : Collections.unmodifiableMap(new EnumMap<>(ammo));
+            counterBattery = counterBattery.isEmpty() ? Set.of()
+                  : Collections.unmodifiableSet(EnumSet.copyOf(counterBattery));
+        }
+    }
+
+    /**
      * One bot. {@code allied}: not an enemy of the local player (else a game master commands it). {@code behavior} is
      * null until the bot reports its settings. {@code units}, {@code tag} and {@code enemies} are captured only while
      * the sheet is open (0, false and empty otherwise), {@code enemyPlayers} also for an allied bot, whose blood feuds
@@ -208,11 +230,12 @@ final class GpuBots {
      * command waits for the bot's report; {@code noReply} says the last one timed out. {@code lances} and
      * {@code orders} (by unit id) are captured for allied bots only, for the forces panel and the lower-left card, as
      * are the {@code waypoints} of the bot's routes and the {@code phaseLines} on its side's routes (CASPAR).
+     * {@code guns} is captured while the sheet is open, and null for a bot without artillery.
      */
     record BotRow(int id, String name, AIType type, int rgb, boolean allied, int units, boolean tag,
           Behavior behavior, BotStatus status, List<Enemy> enemies, List<EnemyPlayer> enemyPlayers,
           Set<Control> sending, boolean noReply, List<Lance> lances, Map<Integer, Order> orders,
-          List<Waypoint> waypoints, List<String> phaseLines) {
+          List<Waypoint> waypoints, List<String> phaseLines, Guns guns) {
         BotRow {
             enemies = List.copyOf(enemies);
             enemyPlayers = List.copyOf(enemyPlayers);
@@ -221,6 +244,14 @@ final class GpuBots {
             orders = Map.copyOf(orders);
             waypoints = List.copyOf(waypoints);
             phaseLines = List.copyOf(phaseLines);
+        }
+
+        BotRow(int id, String name, AIType type, int rgb, boolean allied, int units, boolean tag,
+              Behavior behavior, BotStatus status, List<Enemy> enemies, List<EnemyPlayer> enemyPlayers,
+              Set<Control> sending, boolean noReply, List<Lance> lances, Map<Integer, Order> orders,
+              List<Waypoint> waypoints, List<String> phaseLines) {
+            this(id, name, type, rgb, allied, units, tag, behavior, status, enemies, enemyPlayers, sending, noReply,
+                  lances, orders, waypoints, phaseLines, null);
         }
 
         BotRow(int id, String name, AIType type, int rgb, boolean allied, int units, boolean tag,
@@ -299,6 +330,7 @@ final class GpuBots {
         Boolean hold;
         CardinalEdge retreat;
         final Map<Integer, Integer> priorities = new HashMap<>();
+        BotStatus.Artillery artillery;
 
         Pending(BotStatus status, long sentAt) {
             this.status = status;
@@ -441,6 +473,11 @@ final class GpuBots {
         void priority(int unitId, int priority) {
             entry.priorities.put(unitId, priority);
         }
+
+        /** The artillery orders asked for, from those asked before or else the ones reported. */
+        void artillery(UnaryOperator<BotStatus.Artillery> change) {
+            entry.artillery = change.apply(entry.artillery == null ? entry.status.artillery() : entry.artillery);
+        }
     }
 
     private BotRow row(Game game, Player local, Player bot, long now,
@@ -462,10 +499,14 @@ final class GpuBots {
         BehaviorSettings settings = game.getBotSettings() == null ? null : game.getBotSettings().get(bot.getName());
         Behavior behavior = settings == null ? null : behavior(settings, asked, reported);
         if (asked != null && asked.hold != null) {
-            status = new BotStatus(asked.hold, status.tagTargets(), status.strategicHexes(), status.waypoints());
+            status = status.withHold(asked.hold);
+        }
+        if (asked != null && asked.artillery != null) {
+            status = status.withArtillery(asked.artillery);
         }
         int units = 0;
         boolean tag = false;
+        Guns guns = null;
         List<Enemy> enemies = List.of();
         List<EnemyPlayer> enemyPlayers = List.of();
         boolean allied = !local.isEnemyOf(bot);
@@ -483,6 +524,7 @@ final class GpuBots {
             }
             enemies.sort(Comparator.comparingInt(Enemy::ownerId).thenComparing(Enemy::name)
                   .thenComparingInt(Enemy::id));
+            guns = guns(game, bot);
         }
         if (sheetOpen || allied) {
             enemyPlayers = game.getPlayersList().stream()
@@ -507,7 +549,21 @@ final class GpuBots {
         return new BotRow(id, bot.getName(), type, bot.getColour().getColour().getRGB(), allied,
               units, tag, behavior, status, enemies, enemyPlayers,
               asked == null ? Set.of() : asked.controls, asked == null && unanswered.containsKey(id), lances, orders,
-              waypoints, phaseLines);
+              waypoints, phaseLines, guns);
+    }
+
+    /** The bot's artillery, or null when none of its units carries any. */
+    private static Guns guns(Game game, Player bot) {
+        List<Entity> all = game.getEntitiesVector();
+        List<Entity> own = all.stream().filter(entity -> entity.getOwnerId() == bot.getId()).toList();
+        if (!BotArtillery.hasArtillery(own)) {
+            return null;
+        }
+        Map<SpecialAmmo, Integer> ammo = BotArtillery.loadedAmmo(own,
+              game.getOptions().booleanOption(OptionsConstants.ALLOWED_ALLOW_NUKES));
+        return new Guns(BotArtillery.gunNames(own), ammo, BotArtillery.counterBatteryAmmo(ammo.keySet()),
+              BotArtillery.maxVolleyHexes(own), BotArtillery.canScoot(own),
+              BotArtillery.hasObservedEnemyBattery(all, bot));
     }
 
     /**

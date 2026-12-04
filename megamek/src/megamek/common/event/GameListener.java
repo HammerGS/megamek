@@ -86,6 +86,14 @@ public interface GameListener extends java.util.EventListener {
     default void gamePollChange(GamePollEvent e) {
     }
 
+    /** The server paused or resumed a game of bots only. */
+    default void gamePauseChange(GamePauseEvent e) {
+    }
+
+    /** The server told of a request for victory: made, conceded to, lapsed, or gone. */
+    default void gameVictoryRequestChange(GameVictoryRequestEvent e) {
+    }
+
     void gameMapQuery(GameMapQueryEvent e);
 
     void gameEntityNew(GameEntityNewEvent e);

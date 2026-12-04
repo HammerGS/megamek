@@ -6,6 +6,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuDialogFixture.dismiss
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuDialogFixture.present;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.onSwing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,6 +52,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.orders.UnitOrderRequest;
 import megamek.common.units.Entity;
+import megamek.common.util.Distractable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -91,6 +93,7 @@ class GpuHexPickTest {
             });
             JDialog controls = onSwing(GpuHexPickTest::controlDialog);
             assertNotNull(controls, "the Legacy 2D board shows the control dialog");
+            assertTrue(display(game).isIgnoringEvents(), "and mutes the phase display, whose clicks the pick takes");
             onSwing(() -> {
                 game.view().mouseAction(FIRST, BoardClientState.BOARD_HEX_CLICK, 0, 1);
                 game.view().mouseAction(SECOND, BoardClientState.BOARD_HEX_CLICK, 0, 1);
@@ -111,15 +114,17 @@ class GpuHexPickTest {
                 String instructions = Messages.getString("BotCommandPanel.HexPicker.instructions",
                       Messages.getString("BotCommandPanel.StrategicTarget.title"));
                 assertEquals(new GpuPlayers.Pick(instructions, ""), pick(game), "the frame carries the pick");
+                assertFalse(display(game).isIgnoringEvents(),
+                      "the phase display goes on under the HUD's pick: its dock commands and turn changes");
 
                 // The HUD's left clicks during a pick (GpuHud.boardClick).
-                game.source().click(FIRST, false, 0);
+                game.source().players().pickHex(FIRST);
                 assertEquals(new GpuPlayers.Pick(instructions,
                       Messages.getString("BotCommandPanel.HexPicker.status", 1, FIRST.getBoardNum())), pick(game));
                 assertTrue(game.source().takeFrame().scene().rangeBorders().stream()
                       .anyMatch(border -> border.coords().equals(FIRST) && border.edges() == 63),
                       "the board highlights the picked hex");
-                game.source().click(SECOND, false, 0);
+                game.source().players().pickHex(SECOND);
                 // The HUD's Done key.
                 game.source().players().endPick(true);
                 assertNull(pick(game), "Done ends the pick");
@@ -142,7 +147,7 @@ class GpuHexPickTest {
             present(game.gui(), game.view(), game.source());
             try {
                 nativeStrategicTarget(game);
-                game.source().click(FIRST, false, 0);
+                game.source().players().pickHex(FIRST);
                 assertNotNull(pick(game));
                 // The HUD's Esc.
                 game.source().players().endPick(false);
@@ -155,7 +160,7 @@ class GpuHexPickTest {
                 nativeStrategicTarget(game);
                 assertNotSame(first, onSwing(() -> game.view().getHexPick()),
                       "one pick at a time: a new order's pick ends the running one");
-                game.source().click(FIRST, false, 0);
+                game.source().players().pickHex(FIRST);
                 assertEquals(1, onSwing(() -> game.view().getWeaponRanges().size()),
                       "and the ended pick takes no clicks");
                 assertNotNull(pick(game));
@@ -199,8 +204,8 @@ class GpuHexPickTest {
                 orders.pickHexes(game.princess().getId(), description);
                 assertEquals(new GpuPlayers.Pick(Messages.getString("BotCommandPanel.HexPicker.instructions",
                       description), ""), pick(game), "the HUD's chip shows the sheet's pick");
-                game.source().click(FIRST, false, 0);
-                game.source().click(SECOND, false, 0);
+                game.source().players().pickHex(FIRST);
+                game.source().players().pickHex(SECOND);
                 game.source().players().endPick(true);
                 assertNull(pick(game), "Done ends the pick");
                 assertEquals(Set.of(new BehaviorChange.StrategicHex(FIRST, true),
@@ -209,11 +214,59 @@ class GpuHexPickTest {
 
                 changes.clear();
                 orders.pickHexes(game.princess().getId(), description);
-                game.source().click(FIRST, false, 0);
+                game.source().players().pickHex(FIRST);
                 game.source().players().endPick(false);
                 assertNull(pick(game), "Cancel ends the pick");
                 assertTrue(changes.isEmpty(), "and adds no hex");
                 assertTrue(game.sent().stream().noneMatch(line -> line.startsWith("order: ")), game.sent().toString());
+            } finally {
+                dismiss();
+            }
+        }
+    }
+
+    @Test
+    void aFireMissionsAimHandsOverEachClickAtOnceAndCancelSaysSo() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(); Session game = onSwing(() -> session(fixture))) {
+            present(game.gui(), game.view(), game.source());
+            try {
+                GpuBotOrders orders = new GpuBotOrders(game.source(), game.source().bots(),
+                      new GpuBotOrders.Sender() {
+                          @Override
+                          public void behavior(int botId, List<BehaviorChange> sent) {
+                              game.sent().add("behavior: " + sent);
+                          }
+
+                          @Override
+                          public void order(int botId, BotOrder order) {
+                              game.sent().add("order: " + order);
+                          }
+
+                          @Override
+                          public void units(List<UnitOrderRequest> orders) {
+                              orders.forEach(request -> game.sent().add("unit: " + request));
+                          }
+                      });
+                List<Coords> aimed = new CopyOnWriteArrayList<>();
+                List<String> cancelled = new CopyOnWriteArrayList<>();
+                orders.aimFire("Fire mission", aimed::add, () -> cancelled.add("cancel"));
+                assertEquals(new GpuPlayers.Pick(Messages.getString("BotCommandPanel.HexPicker.instructions",
+                      "Fire mission"), ""), pick(game), "the HUD's chip shows the aim");
+                game.source().players().pickHex(FIRST);
+                assertNotNull(pick(game), "a click does not end the aim");
+                assertEquals(List.of(FIRST), aimed, "each click is handed over at once");
+                game.source().players().pickHex(SECOND);
+                game.source().players().endPick(true);
+                assertNull(pick(game), "Done ends the aim");
+                assertEquals(List.of(FIRST, SECOND), aimed);
+                assertTrue(cancelled.isEmpty());
+
+                orders.aimFire("Fire mission", aimed::add, () -> cancelled.add("cancel"));
+                game.source().players().endPick(false);
+                assertNull(pick(game), "Cancel ends the aim");
+                assertEquals(List.of("cancel"), cancelled, "and says so");
+                assertTrue(game.sent().stream().noneMatch(line -> line.startsWith("order: ") || line.startsWith("behavior: ")),
+                      "an aim sends nothing: " + game.sent());
             } finally {
                 dismiss();
             }
@@ -236,7 +289,7 @@ class GpuHexPickTest {
                     String instructions = Messages.getString("BotCommandPanel.MoveOrder.pickHint");
                     assertEquals(new GpuPlayers.Pick(instructions, ""), pick(game), "the HUD shows the editor's pick");
                     // The HUD's left clicks during a pick (GpuHud.boardClick).
-                    game.source().click(FIRST, false, 0);
+                    game.source().players().pickHex(FIRST);
                     assertEquals(new GpuPlayers.Pick(instructions,
                           Messages.getString("BotCommandPanel.HexPicker.status", 1, FIRST.getBoardNum())), pick(game),
                           "a board click adds a waypoint");
@@ -294,6 +347,7 @@ class GpuHexPickTest {
         ClientGUI gui = mock(ClientGUI.class);
         when(gui.getClient()).thenReturn(client);
         when(gui.getFrame()).thenReturn(new JFrame());
+        when(gui.getCurrentPanel()).thenReturn(new Display());
         doAnswer(call -> sent.add("toast: " + call.getArgument(1))).when(gui).addToast(any(ToastLevel.class),
               anyString());
         BotCommandsPanel panel = new BotCommandsPanel(client, null, null, gui);
@@ -304,6 +358,29 @@ class GpuHexPickTest {
         when(gui.getBoardState(anyInt())).thenReturn(view);
         GpuBoardSource source = new GpuBoardSource(view, JPanel::new);
         return new Session(gui, view, source, princess, sent);
+    }
+
+    /** A phase display that records being muted, as the client's current panel. */
+    private static final class Display extends JPanel implements Distractable {
+        private volatile boolean muted;
+
+        @Override
+        public boolean isIgnoringEvents() {
+            return muted;
+        }
+
+        @Override
+        public void setIgnoringEvents(boolean distracted) {
+            muted = distracted;
+        }
+
+        @Override
+        public void removeAllListeners() {
+        }
+    }
+
+    private static Display display(Session game) {
+        return (Display) game.gui().getCurrentPanel();
     }
 
     /** EDT: Princess's Strategic Target item in the panel's Targets popup, as the Swing panel shows it. */

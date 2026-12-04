@@ -317,24 +317,6 @@ final class GpuBoardActions {
         return result;
     }
 
-    /** EDT: the bot commands panel's Pause/Continue button as a plain command, or null without the panel. */
-    BoardScene.Command pauseCommand() {
-        BotCommandsPanel bots = botCommandsPanel();
-        if (bots == null) {
-            return null;
-        }
-        AbstractButton pause = bots.pauseCommand();
-        return describe("bot-pause", pause, false, List.of(), () -> {
-            if (pause.isEnabled()) {
-                pause.doClick(0);
-            }
-        });
-    }
-
-    private BotCommandsPanel botCommandsPanel() {
-        return view.getClientgui() == null ? null : view.getClientgui().getBotCommandsPanel();
-    }
-
     /**
      * The native window cannot trigger Swing accelerators, so invoke the current menu item on the EDT. The caller
      * ({@code GpuBoardSource.key}) has already dropped the key if the client ignores hotkeys.

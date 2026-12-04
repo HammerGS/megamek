@@ -914,7 +914,8 @@ class GpuHudInputTest {
         update(moving, picking, null);
         click(GpuHudFixtures.HEX, Entity.NONE, 0);
         click(GpuHudFixtures.HEX, SECOND, 0);
-        verify(source, times(2)).click(GpuHudFixtures.HEX, false, 0);
+        verify(players, times(2)).pickHex(GpuHudFixtures.HEX);
+        verify(source, never()).click(any(), anyBoolean(), anyInt());
         verify(source, never()).hover(any(), anyInt());
         verify(source, never()).selectUnit(anyInt());
 

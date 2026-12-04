@@ -123,6 +123,17 @@ public interface IGameManager {
     /** Finishes outstanding persistence work when the server shuts down. */
     default void shutdown() { }
 
+    /**
+     * Called every few seconds by the server, on its packet handling lock: a game that waits for a client's board to
+     * show the playback stops waiting for it once it has waited too long, so a client that stopped answering cannot
+     * hold the game forever.
+     *
+     * @param nowMillis a monotonic clock, in milliseconds
+     * @param paused    {@code true} while the game is paused; the server then holds the clients' answers on purpose,
+     *                  so the time does not count
+     */
+    default void checkStalledPlayback(long nowMillis, boolean paused) { }
+
     void removeAllEntitiesOwnedBy(Player player);
 
     /**

@@ -90,9 +90,41 @@ public enum PacketCommand {
     /** A packet setting a Client's ready status (S -> C) or updating the Server on the Client's status (C -> S). */
     PLAYER_READY,
 
-    /** A packet telling the server to pause / unpause packet handling (to interrupt a Princess-only game) */
+    /**
+     * Pauses / unpauses the server's packet handling to interrupt a game of bots only (C -> S). The server answers with
+     * the same command to every client, and sends PAUSE to a client that connects while the game is paused (S -> C).
+     */
     PAUSE,
     UNPAUSE,
+
+    /**
+     * Asks the server to pause a game of bots only once its units are on the board, before any of them moves: as it
+     * opens the first initiative report not followed by a deployment (C -> S). The server pauses then, so the bots' Done
+     * for that report waits for Continue.
+     */
+    PAUSE_AT_START,
+
+    /**
+     * Asks the server to pace a game of bots only to this client's playback (C -> S): in each report, the server waits
+     * for the client's Done, which it sends once its board has shown the moves and attacks up to that report. Between
+     * turns it waits for {@link #PLAYBACK_SHOWN}.
+     */
+    PACE_TO_PLAYBACK,
+
+    /**
+     * Sent after a unit's turn of a paced game (see {@link #PACE_TO_PLAYBACK}) to the clients it is paced to, with the
+     * mark's number (S -> C): the server starts the next turn once each has answered {@link #PLAYBACK_SHOWN}.
+     */
+    PLAYBACK_MARK,
+
+    /** The board has shown everything up to the {@link #PLAYBACK_MARK} with this number (C -> S). */
+    PLAYBACK_SHOWN,
+
+    /**
+     * The game's request for victory (S -> C): a {@link megamek.common.game.VictoryRequest} when one is pending or has
+     * just lapsed, no data when there is none.
+     */
+    VICTORY_REQUEST,
 
     CHAT,
     ENTITY_ADD,

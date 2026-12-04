@@ -15,6 +15,8 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 import megamek.client.bot.AIType;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange;
 import megamek.client.bot.princess.BehaviorChange.Trait;
 import megamek.client.bot.princess.BehaviorSettings;
@@ -323,6 +325,64 @@ final class GpuBotOrders {
         });
     }
 
+    /** Gives every gun of the bot {@code order}: fire at will, hold fire, counter-battery or a fire mission. */
+    void artillery(int botId, ArtilleryOrder order, SpecialAmmo ammo, List<Coords> hexes) {
+        List<Coords> targets = List.copyOf(hexes);
+        source.command(() -> {
+            bots.sending(botId, Control.ARTILLERY, asked -> asked.artillery(now -> now.withOrder(order, ammo,
+                  targets)));
+            sender.order(botId, new BotOrder.Artillery(order, ammo, targets));
+        });
+    }
+
+    /**
+     * Starts a pick of any number of hexes on the board for a barrage, shown as {@code description}; Done hands them to
+     * {@code picked} on the EDT, Cancel picks none.
+     */
+    void pickFireHexes(String description, Consumer<List<Coords>> picked) {
+        pick(description, false, picked);
+    }
+
+    /**
+     * Starts an aim of a fire mission on the board, shown as {@code description}: each clicked hex goes to
+     * {@code aimed} at once on the EDT, Cancel runs {@code cancelled}. Done ends it.
+     */
+    void aimFire(String description, Consumer<Coords> aimed, Runnable cancelled) {
+        source.command(() -> {
+            BoardClientState view = source.currentView();
+            ClientGUI gui = view.getClientgui();
+            if (gui != null) {
+                new HexTargetPicker(gui, view, description, aimed, cancelled).start();
+            }
+        });
+    }
+
+    /** Turns shoot-and-scoot on or off; off also drops the hex the guns pull back to. */
+    void shootAndScoot(int botId, boolean scoot) {
+        source.command(() -> {
+            bots.sending(botId, Control.SCOOT, asked -> asked.artillery(now -> now.withScoot(scoot)
+                  .withScootHex(scoot ? now.scootHex() : null)));
+            sender.order(botId, new BotOrder.ShootAndScoot(scoot));
+        });
+    }
+
+    /** Drops the hex the guns pull back to, so they pull back on their own. */
+    void clearScootHex(int botId) {
+        source.command(() -> scootHex(botId, null));
+    }
+
+    /** Starts a pick of the hex the guns pull back to, shown as {@code description}; it turns shoot-and-scoot on. */
+    void pickScootHex(int botId, String description) {
+        pick(description, true, 1, hexes -> scootHex(botId, hexes.get(0)));
+    }
+
+    /** EDT. */
+    private void scootHex(int botId, Coords hex) {
+        bots.sending(botId, Control.SCOOT, asked -> asked.artillery(now -> now.withScootHex(hex)
+              .withScoot(hex != null || now.scoot())));
+        sender.order(botId, new BotOrder.ScootHex(hex));
+    }
+
     // ------------------------------------------------------------------ unit orders (the dock)
 
     /**
@@ -511,13 +571,18 @@ final class GpuBotOrders {
 
     /** Runs a board pick on the EDT; without a client there is no board to pick on. */
     private void pick(String description, boolean single, Consumer<List<Coords>> picked) {
+        pick(description, single, 0, picked);
+    }
+
+    /** Runs a board pick of up to {@code max} hexes (0: any number) on the EDT. */
+    private void pick(String description, boolean single, int max, Consumer<List<Coords>> picked) {
         source.command(() -> {
             BoardClientState view = source.currentView();
             ClientGUI gui = view.getClientgui();
             if (gui == null) {
                 return;
             }
-            new HexTargetPicker(gui, view, description, single, 0, numbers -> picked.accept(hexes(numbers)))
+            new HexTargetPicker(gui, view, description, single, max, numbers -> picked.accept(hexes(numbers)))
                   .start();
         });
     }

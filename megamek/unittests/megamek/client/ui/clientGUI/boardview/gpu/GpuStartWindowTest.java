@@ -144,6 +144,29 @@ class GpuStartWindowTest {
     }
 
     @Test
+    void aFormHasOnlyItsOwnPagesHandler() {
+        GpuStartWindow.Form host = new GpuStartWindow.Form(GpuStartScreen.Page.HOST, null, request -> true, null,
+              null, () -> { });
+        assertEquals("", host.playerName());
+        assertEquals("Ana", new GpuStartWindow.Form(GpuStartScreen.Page.CONNECT, "  Ana ", null, request -> true,
+              null, () -> { }).playerName());
+        assertThrows(IllegalArgumentException.class, () -> new GpuStartWindow.Form(GpuStartScreen.Page.HOST, "Ana",
+              null, request -> true, null, () -> { }));
+        assertThrows(IllegalArgumentException.class, () -> new GpuStartWindow.Form(GpuStartScreen.Page.LOAD, "Ana",
+              request -> true, null, request -> true, () -> { }));
+        assertThrows(IllegalArgumentException.class, () -> new GpuStartWindow.Form(GpuStartScreen.Page.MAIN, "Ana",
+              null, null, null, () -> { }));
+        assertThrows(NullPointerException.class, () -> new GpuStartWindow.Form(GpuStartScreen.Page.LOAD, "Ana",
+              null, null, request -> true, null));
+    }
+
+    @Test
+    void closingAFormWhenNoneIsOpenDoesNothing() throws Exception {
+        SwingUtilities.invokeAndWait(GpuStartWindow::closeForm);
+        SwingUtilities.invokeAndWait(() -> assertFalse(GpuStartWindow.isOpen()));
+    }
+
+    @Test
     void aMenuButtonNeedsALabelAndAnAction() {
         assertThrows(NullPointerException.class,
               () -> new StartMenuItem.Button(null, StartMenuItem.Emphasis.PRIMARY, () -> { }));

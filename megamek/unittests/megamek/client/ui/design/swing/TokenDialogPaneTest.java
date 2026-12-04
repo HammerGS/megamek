@@ -2,6 +2,7 @@
 package megamek.client.ui.design.swing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
@@ -52,6 +55,43 @@ class TokenDialogPaneTest {
         assertTrue(okay.getHeight() >= UIUtil.scaleForGUI(TokenButtons.Size.REGULAR.height()));
         assertTrue(okay.getX() < cancel.getX());
         assertTrue(Math.abs(footer.getWidth() - (cancel.getX() + cancel.getWidth()) - okay.getX()) <= 1);
+    }
+
+    @Test
+    void formKeepsItsCardOpenUntilTheInputsAreAccepted() {
+        boolean[] valid = { false };
+        int[] checks = { 0 };
+        JPanel form = new JPanel();
+        JPanel row = new JPanel();
+        JCheckBox box = new JCheckBox("All");
+        box.setOpaque(true);
+        row.add(box);
+        form.add(row);
+        TokenDialogPane pane = TokenDialogs.formPane("Rename", TokenDialogPane.Width.SMALL, form, "Save",
+              () -> {
+                  checks[0]++;
+                  return valid[0];
+              });
+        List<JButton> closes = new ArrayList<>();
+        pane.assemble(false, closes::add);
+        JButton save = pane.buttons().get(0);
+        JButton cancel = pane.buttons().get(1);
+        assertSame(save, pane.defaultButton());
+        assertFalse(form.isOpaque());
+        assertFalse(row.isOpaque());
+        assertFalse(box.isOpaque());
+
+        save.doClick();
+        assertEquals(List.of(), closes);
+        valid[0] = true;
+        save.doClick();
+        assertEquals(List.of(save), closes);
+        assertEquals(2, checks[0]);
+
+        closes.clear();
+        cancel.doClick();
+        assertEquals(Collections.singletonList(null), closes);
+        assertEquals(2, checks[0]);
     }
 
     @Test

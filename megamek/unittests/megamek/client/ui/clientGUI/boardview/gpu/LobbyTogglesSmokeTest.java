@@ -16,10 +16,12 @@ import java.util.function.Consumer;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.EventListener;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyUnit;
 import megamek.client.lobby.RequisitionDossier;
@@ -66,6 +68,134 @@ class LobbyTogglesSmokeTest {
             assertFalse(forces.compactToggle().isChecked());
             panel.remove();
         });
+    }
+
+    @Test
+    void theGroupToggleShowsTheSnapshotAndLocksUnderAFormationSort() {
+        UiTestStage.run(ui -> {
+            List<Boolean> asked = new ArrayList<>();
+            LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions() {
+                @Override
+                public void groupByFormation(boolean grouped) {
+                    asked.add(grouped);
+                }
+            }, id -> null);
+            forces.attach(ui.stage.getRoot());
+            Table panel = place(ui, forces.panel());
+            forces.show(sorted(new LobbyForces.Grouping(true, false)));
+            ui.draw();
+            assertTrue(forces.groupToggle().isChecked(), "formations are kept together by default");
+            assertFalse(forces.groupToggle().isDisabled());
+
+            click(ui, forces.groupToggle());
+            assertEquals(List.of(false), asked, "a click asks to sort every unit as one list");
+
+            forces.show(sorted(LobbyForces.Grouping.OFF));
+            ui.draw();
+            assertFalse(forces.groupToggle().isChecked(), "the toggle follows the snapshot");
+
+            forces.show(sorted(new LobbyForces.Grouping(true, true)));
+            ui.draw();
+            assertTrue(forces.groupToggle().isChecked(), "a formation sort keeps formations together");
+            assertTrue(forces.groupToggle().isDisabled(), "and the toggle cannot turn that off");
+            assertTrue(forces.groupToggle().isVisible(), "but it stays in place");
+            click(ui, forces.groupToggle());
+            assertEquals(List.of(false), asked, "a locked toggle asks nothing");
+            panel.remove();
+        });
+    }
+
+    @Test
+    void groupedUnitsSitUnderTheirFormationsBandAndUngroupedCardsNameTheirFormation() {
+        UiTestStage.run(ui -> {
+            LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions(), id -> null);
+            forces.attach(ui.stage.getRoot());
+            Table panel = place(ui, forces.panel());
+            forces.show(inFormations(new LobbyForces.Grouping(true, false)));
+            ui.draw();
+            List<String> bands = named(panel, LobbyForcesPanel.FORMATION_BAND);
+            assertEquals(List.of(LobbyForcesPanel.FORMATION_BAND + 12, LobbyForcesPanel.FORMATION_BAND + Force.NO_FORCE),
+                  bands, "one band over each block: the lance's two units, then the unit in no formation");
+            Group lance = panel.findActor(LobbyForcesPanel.FORMATION_BAND + 12);
+            assertEquals(List.of("A-1 Assault Lance", "1st Company < 2nd Battalion"), texts(lance),
+                  "the band shows the lance's short name, then the formations above it, nearest first");
+            assertEquals("2nd Battalion\n1st Company\nA-1 Assault Lance (Heavy Mek Lance (Assault))", tooltip(lance),
+                  "its tooltip has the whole chain with the full names");
+            assertEquals(List.of(Messages.getString("Lobby.forces.noFormation")),
+                  texts(panel.findActor(LobbyForcesPanel.FORMATION_BAND + Force.NO_FORCE)));
+            assertTrue(named(panel, LobbyForcesPanel.CARD_FORMATION).isEmpty(),
+                  "under a band the cards leave their formation out");
+
+            forces.show(inFormations(LobbyForces.Grouping.OFF));
+            ui.draw();
+            assertTrue(named(panel, LobbyForcesPanel.FORMATION_BAND).isEmpty(), "a single list has no bands");
+            assertEquals(List.of(LobbyForcesPanel.CARD_FORMATION + 1, LobbyForcesPanel.CARD_FORMATION + 2),
+                  named(panel, LobbyForcesPanel.CARD_FORMATION), "each card in a formation names it");
+            Group line = panel.findActor(LobbyForcesPanel.CARD_FORMATION + 1);
+            assertEquals(List.of("A-1 Assault Lance"), texts(line));
+            assertEquals("2nd Battalion\n1st Company\nA-1 Assault Lance (Heavy Mek Lance (Assault))", tooltip(line));
+
+            forces.compact(true);
+            panel.setWidth(2400);
+            panel.validate();
+            ui.draw();
+            assertTrue(shownFacts(panel).contains("A-1 Assault Lance"), "a wide compact row names its formation last: "
+                  + shownFacts(panel));
+            panel.remove();
+        });
+    }
+
+    /** Three of one owner's units: two in a lance of a company of a battalion, one in no formation. */
+    private static LobbyForces inFormations(LobbyForces.Grouping grouping) {
+        List<LobbyForces.Formation> formations = List.of(
+              new LobbyForces.Formation(10, "2nd Battalion", 1, "Owner", Force.NO_FORCE, 0, true, false, false, 2,
+                    0, 0, 1),
+              new LobbyForces.Formation(11, "1st Company", 1, "Owner", 10, 1, true, false, false, 2, 0, 0, 1),
+              new LobbyForces.Formation(12, "A-1 Assault Lance (Heavy Mek Lance (Assault))", 1, "Owner", 11, 2, true,
+                    false, false, 2, 0, 0, 2));
+        List<LobbyUnit> units = new ArrayList<>();
+        for (int id = 1; id <= 3; id++) {
+            units.add(new LobbyUnit(id, 1, "Unit " + id, "50 t", "Medium", 50, 1000, "1,000", "Pilot", "4/5",
+                  List.of(), 0, LobbyUnit.Link.NONE, false, null, (id < 3) ? 12 : Force.NO_FORCE, true, false, null));
+        }
+        return new LobbyForces(units, List.of(new LobbyForces.Owner(1, "Owner", true, true, false, false, 3000, 150,
+              List.of(1, 2, 3))), formations, List.of(), List.of("ID", "Formation BV"), 0, grouping);
+    }
+
+    /** The names of the actors under {@code group} that start with {@code prefix}, in order. */
+    private static List<String> named(Group group, String prefix) {
+        List<String> names = new ArrayList<>();
+        for (Actor actor : group.getChildren()) {
+            if (actor.getName() != null && actor.getName().startsWith(prefix)) {
+                names.add(actor.getName());
+            }
+            if (actor instanceof Group inner) {
+                names.addAll(named(inner, prefix));
+            }
+        }
+        return names;
+    }
+
+    /** The texts of the labels under {@code group}, in order. */
+    private static List<String> texts(Group group) {
+        List<String> texts = new ArrayList<>();
+        for (Actor actor : group.getChildren()) {
+            if (actor instanceof Label label) {
+                texts.add(label.getText().toString());
+            } else if (actor instanceof Group inner) {
+                texts.addAll(texts(inner));
+            }
+        }
+        return texts;
+    }
+
+    private static String tooltip(Actor actor) {
+        for (EventListener listener : actor.getListeners()) {
+            if (listener instanceof TextTooltip tip) {
+                return tip.getActor().getText().toString();
+            }
+        }
+        return null;
     }
 
     @Test
@@ -560,6 +690,108 @@ class LobbyTogglesSmokeTest {
         });
     }
 
+    @Test
+    void aUnitDraggedOverItsFormationsFirstUnitOpensASlotThereAndMovesIntoIt() {
+        UiTestStage.run(ui -> {
+            List<LobbyForcesController.Target> drops = new ArrayList<>();
+            LobbyForcesPanel forces = new LobbyForcesPanel(ui.kit, new NoForcesActions() {
+                @Override
+                public void drop(List<Integer> unitIds, List<Integer> formationIds,
+                      LobbyForcesController.Target target) {
+                    assertEquals(List.of(3), unitIds);
+                    drops.add(target);
+                }
+            }, id -> null);
+            forces.attach(ui.stage.getRoot());
+            Table panel = place(ui, forces.panel());
+            forces.show(formationOfThree());
+            forces.showFormations();
+            ui.draw();
+            Actor first = panel.findActor("lobby-unit-1");
+            Actor third = panel.findActor("lobby-unit-3");
+            float firstTop = top(first);
+            float thirdTop = top(third);
+
+            Vector2 start = screen(ui, third, third.getHeight() / 2);
+            Vector2 over = screen(ui, first, first.getHeight() - 2);
+            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+            dragTo(ui, over);
+            run(ui, 0.5f);
+            Actor slot = panel.findActor("lobby-drop-slot");
+            assertTrue(slot != null && slot.isVisible(), "the lifted card's slot shows");
+            assertEquals(firstTop, top(slot), 1, "the slot opens where the first unit stood");
+            assertTrue(top(first) < firstTop - third.getHeight() / 2, "and the first unit slides down out of its way");
+            assertFalse(third.isDescendantOf(panel), "the card itself is lifted out of the list");
+            Vector2 pointer = ui.stage.screenToStageCoordinates(new Vector2(over));
+            Vector2 corner = third.localToStageCoordinates(new Vector2());
+            assertTrue(pointer.y >= corner.y && pointer.y <= corner.y + third.getHeight(),
+                  "and follows the pointer");
+
+            release(ui, over);
+            assertEquals(List.of(LobbyForcesController.Target.place(0)), drops, "the drop moves it to the first place");
+            assertNull(slot.getStage(), "the slot goes with the drag");
+            assertTrue(third.isDescendantOf(panel), "the card lands back in the list");
+            run(ui, 0.5f);
+            assertEquals(firstTop, top(third), 1, "in the slot, until the next rows come");
+
+            forces.show(formationOfThree());
+            ui.draw();
+            first = panel.findActor("lobby-unit-1");
+            third = panel.findActor("lobby-unit-3");
+            assertEquals(thirdTop, top(third), 1, "new rows show at rest");
+            Actor alpha = panel.findActor("lobby-formation-10");
+            Vector2 onAlpha = screen(ui, alpha, alpha.getHeight() / 2);
+            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+            dragTo(ui, onAlpha);
+            run(ui, 0.5f);
+            assertEquals(firstTop, top(first), 1, "over a formation's middle the slot stays home and no row moves");
+            release(ui, onAlpha);
+            assertEquals(LobbyForcesController.Target.formation(10), drops.getLast(), "the drop joins the formation");
+            panel.remove();
+        });
+    }
+
+    private static float top(Actor actor) {
+        return actor.localToStageCoordinates(new Vector2(0, actor.getHeight())).y;
+    }
+
+    private static Vector2 screen(UiTestStage ui, Actor actor, float localY) {
+        return ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2,
+              localY)));
+    }
+
+    private static void dragTo(UiTestStage ui, Vector2 end) {
+        for (int step = 1; step <= 4; step++) {
+            ui.stage.touchDragged(Math.round(end.x), Math.round(end.y + (4 - step) * 6), 0);
+        }
+        ui.draw();
+    }
+
+    /** Lets go past the drag's least time, under which DragAndDrop ignores a drop. */
+    private static void release(UiTestStage ui, Vector2 end) {
+        try {
+            Thread.sleep(300);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        ui.stage.touchDragged(Math.round(end.x), Math.round(end.y), 0);
+        ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Input.Buttons.LEFT);
+        ui.draw();
+    }
+
+    /** One editable formation of the local player's units 1, 2 and 3. */
+    private static LobbyForces formationOfThree() {
+        LobbyForces.Owner owner = new LobbyForces.Owner(1, "Player", true, true, false, false, 3000, 150,
+              List.of(1, 2, 3));
+        LobbyForces.Formation alpha = new LobbyForces.Formation(10, "Alpha", 1, "Player", Force.NO_FORCE, 0, true,
+              false, false, 3, 3000, 150, 3);
+        List<LobbyForces.Row> rows = List.of(new LobbyForces.Row(0, 10, -1, Force.NO_FORCE),
+              new LobbyForces.Row(1, Force.NO_FORCE, 1, 10), new LobbyForces.Row(1, Force.NO_FORCE, 2, 10),
+              new LobbyForces.Row(1, Force.NO_FORCE, 3, 10));
+        return new LobbyForces(List.of(unit(1), unit(2), unit(3)), List.of(owner), List.of(alpha), rows, List.of(),
+              -1);
+    }
+
     private static void rightClick(UiTestStage ui, Actor actor, float localX, float localY) {
         Vector2 point = ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(localX, localY)));
         int x = Math.round(point.x);
@@ -604,6 +836,13 @@ class LobbyTogglesSmokeTest {
         return new LobbyForces(List.of(unit(1), unit(2)), List.of(owner), List.of(), List.of(), List.of(), -1);
     }
 
+    /** {@link #ownedForces()} with orders to choose from, so the sort row shows, kept together as {@code grouping}. */
+    private static LobbyForces sorted(LobbyForces.Grouping grouping) {
+        LobbyForces owned = ownedForces();
+        return new LobbyForces(owned.units(), owned.owners(), List.of(), List.of(), List.of("ID", "Formation BV"), 0,
+              grouping);
+    }
+
     private static final class NoSeatActions implements LobbyGameMasterSeat.SeatActions {
         @Override
         public void claim() {
@@ -625,6 +864,10 @@ class LobbyTogglesSmokeTest {
 
         @Override
         public void sort(int index) {
+        }
+
+        @Override
+        public void groupByFormation(boolean grouped) {
         }
 
         @Override

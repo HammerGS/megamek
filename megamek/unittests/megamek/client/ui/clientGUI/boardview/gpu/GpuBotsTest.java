@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import javax.swing.SwingUtilities;
 
 import megamek.client.bot.AIType;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange;
 import megamek.client.bot.princess.BehaviorChange.Trait;
 import megamek.client.bot.princess.BehaviorSettings;
@@ -37,6 +39,10 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Control;
 import megamek.common.OffBoardDirection;
 import megamek.common.Player;
 import megamek.common.board.Coords;
+import megamek.common.equipment.AmmoMounted;
+import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.Mounted;
+import megamek.common.equipment.WeaponMounted;
 import megamek.common.force.Force;
 import megamek.common.game.BotStatus;
 import megamek.common.loaders.MekFileParser;
@@ -51,7 +57,10 @@ import megamek.common.orders.UnitOrderRequest;
 import megamek.common.orders.UnitOrders;
 import megamek.common.orders.WaypointOrder;
 import megamek.common.orders.WaypointOrder.RoutePlan;
+import megamek.common.units.Crew;
+import megamek.common.units.CrewType;
 import megamek.common.units.Entity;
+import megamek.common.units.Tank;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -526,6 +535,52 @@ class GpuBotsTest {
         }
     }
 
+    @Test
+    void theGunsShowWhileTheSheetIsOpenAndOnlyForABotWithArtillery() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            sheet.bots().setSheetOpen(true);
+            assertNull(GpuTestSupport.onSwing(sheet.bots()::capture).bot(3).guns(), "an Atlas carries no artillery");
+
+            int shots = GpuTestSupport.onSwing(() -> battery(fixture, 11, sheet.princess(), new Coords(4, 4)));
+            GpuBots.Guns guns = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3).guns();
+            assertNotNull(guns);
+            assertEquals(1, guns.names().size());
+            assertEquals(Map.of(SpecialAmmo.STANDARD, shots), guns.ammo());
+            assertEquals(Set.of(SpecialAmmo.STANDARD), guns.counterBattery());
+            assertEquals(1, guns.maxVolley());
+            assertTrue(guns.scoot(), "the battery stands on the board");
+            assertFalse(guns.enemyBattery());
+
+            sheet.bots().setSheetOpen(false);
+            assertNull(GpuTestSupport.onSwing(sheet.bots()::capture).bot(3).guns(), "captured while open only");
+        }
+    }
+
+    @Test
+    void artilleryOrdersShowAsAskedUntilTheBotReports() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Sheet sheet = GpuTestSupport.onSwing(() -> sheet(fixture));
+            List<Coords> hexes = List.of(new Coords(7, 7), new Coords(8, 8));
+            sheet.orders().artillery(3, ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE, hexes);
+            GpuBots.BotRow asked = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3);
+            assertEquals(new BotStatus.Artillery(ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE, hexes, false, null),
+                  asked.status().artillery());
+            assertTrue(asked.sending().contains(Control.ARTILLERY));
+
+            sheet.orders().shootAndScoot(3, true);
+            sheet.orders().clearScootHex(3);
+            sheet.orders().shootAndScoot(3, false);
+            assertEquals(List.of("3 " + new BotOrder.Artillery(ArtilleryOrder.VOLLEY, SpecialAmmo.SMOKE, hexes),
+                  "3 " + new BotOrder.ShootAndScoot(true), "3 " + new BotOrder.ScootHex(null),
+                  "3 " + new BotOrder.ShootAndScoot(false)), sheet.sent());
+            BotStatus.Artillery shown = GpuTestSupport.onSwing(sheet.bots()::capture).bot(3).status().artillery();
+            assertFalse(shown.scoot());
+            assertNull(shown.scootHex());
+            assertEquals(ArtilleryOrder.VOLLEY, shown.order(), "the scoot orders keep the fire mission");
+        }
+    }
+
     /**
      * EDT: the fixture's local player (team 1) with the allied bots Princess (an Atlas, reported settings matching
      * Balanced, a priority target) and Bot Two (no report), the enemy player Opponent with an Atlas, and an enemy bot;
@@ -664,6 +719,24 @@ class GpuBotsTest {
         player.setBot(bot);
         fixture.game.addPlayer(id, player);
         return player;
+    }
+
+    /** EDT: adds a tank with one Long Tom to the game; returns its shots. */
+    private static int battery(GpuBoardFixture fixture, int id, Player owner, Coords position) throws Exception {
+        Tank tank = new Tank();
+        tank.setChassis("Battery");
+        tank.setId(id);
+        tank.setOwner(owner);
+        tank.setCrew(new Crew(CrewType.CREW));
+        tank.setPosition(position);
+        tank.setDeployed(true);
+        WeaponMounted gun = (WeaponMounted) Mounted.createMounted(tank, EquipmentType.get("ISLongTom"));
+        tank.addEquipment(gun, Tank.LOC_FRONT, false);
+        AmmoMounted ammo = (AmmoMounted) Mounted.createMounted(tank, EquipmentType.get("ISLongTom Ammo"));
+        tank.addEquipment(ammo, Tank.LOC_BODY, false);
+        gun.setLinked(ammo);
+        fixture.game.addEntity(tank, false);
+        return ammo.getUsableShotsLeft();
     }
 
     private static void unit(GpuBoardFixture fixture, int id, Player owner, Coords position) throws Exception {

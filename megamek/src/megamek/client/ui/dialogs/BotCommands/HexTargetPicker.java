@@ -71,7 +71,9 @@ import megamek.common.util.Distractable;
  * Done/Cancel; clicking a selected hex again deselects it. While picking, the current phase display is told to ignore
  * events so the same clicks do not also drive unit movement or firing. Picking ends automatically if the game phase
  * changes. Over the GPU battle window, its HUD shows the instructions and status instead of the control dialog and
- * the click toasts, and ends the pick with its Done and Cancel keys.
+ * the click toasts, hands the pick the board's clicks itself, and ends it with its Done and Cancel keys; the phase
+ * display goes on there, as no click reaches it during the pick. An aim hands each clicked hex over at once and
+ * keeps and marks none itself; its caller shows where it aims.
  *
  * @author HammerGS
  */
@@ -86,6 +88,9 @@ public class HexTargetPicker implements BoardHexPick {
     private final boolean singleHex;
     private final int maxHexes;
     private final Consumer<String> onTargetsSelected;
+    // an aim's: each click goes here at once, and Cancel runs onCancel
+    private final Consumer<Coords> onAim;
+    private final Runnable onCancel;
 
     // insertion order matters: waypoints are followed in the order they were picked
     private final Map<Coords, TacticalMark> pickedHexes = new LinkedHashMap<>();
@@ -118,6 +123,24 @@ public class HexTargetPicker implements BoardHexPick {
         this.singleHex = singleHex;
         this.maxHexes = maxHexes;
         this.onTargetsSelected = onTargetsSelected;
+        this.onAim = null;
+        this.onCancel = null;
+    }
+
+    /**
+     * Creates an aim: each clicked hex goes to {@code onAim} at once, Done ends it, and Cancel ends it and runs
+     * {@code onCancel}. A phase change ends it as Done does.
+     */
+    public HexTargetPicker(ClientGUI clientGUI, BoardClientState boardView, String orderDescription,
+          Consumer<Coords> onAim, Runnable onCancel) {
+        this.clientGUI = clientGUI;
+        this.boardView = boardView;
+        this.orderDescription = orderDescription;
+        this.singleHex = false;
+        this.maxHexes = 0;
+        this.onTargetsSelected = targets -> { };
+        this.onAim = onAim;
+        this.onCancel = onCancel;
     }
 
     /**
@@ -126,7 +149,8 @@ public class HexTargetPicker implements BoardHexPick {
     public void start() {
         // first, as it ends a running pick, which lets the phase display go
         boardView.startHexPick(this);
-        if (clientGUI.getCurrentPanel() instanceof Distractable distractable) {
+        inHud = megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.drawsDialogsFor(clientGUI);
+        if (!inHud && (clientGUI.getCurrentPanel() instanceof Distractable distractable)) {
             suppressedDisplay = distractable;
             suppressedDisplay.setIgnoringEvents(true);
         }
@@ -148,13 +172,12 @@ public class HexTargetPicker implements BoardHexPick {
             @Override
             public void gamePhaseChange(GamePhaseChangeEvent event) {
                 if (event.getNewPhase() != GamePhase.UNKNOWN) {
-                    finish(false);
+                    finish(onAim != null);
                 }
             }
         };
         clientGUI.getClient().getGame().addGameListener(phaseChangeListener);
 
-        inHud = megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.drawsDialogsFor(clientGUI);
         if (!inHud) {
             createControlDialog();
         }
@@ -176,6 +199,13 @@ public class HexTargetPicker implements BoardHexPick {
     }
 
     @Override
+    public void click(Coords coords) {
+        if (!finished && (coords != null)) {
+            addHex(coords);
+        }
+    }
+
+    @Override
     public boolean hasHexes() {
         return !pickedHexes.isEmpty();
     }
@@ -193,6 +223,10 @@ public class HexTargetPicker implements BoardHexPick {
     }
 
     private void addHex(Coords coords) {
+        if (onAim != null) {
+            onAim.accept(coords);
+            return;
+        }
         if (pickedHexes.containsKey(coords)) {
             // clicking a selected hex again deselects it
             TacticalMark highlight = pickedHexes.remove(coords);
@@ -305,6 +339,9 @@ public class HexTargetPicker implements BoardHexPick {
         }
         boardView.removeMarks(pickedHexes.values());
         boardView.removeMarks(orderNumbers);
+        if (!sendSelection && (onCancel != null)) {
+            onCancel.run();
+        }
         if (sendSelection && !pickedHexes.isEmpty()) {
             String targets = pickedHexes.keySet().stream()
                   .map(coords -> coords.hexCode(boardView.getBoard()))

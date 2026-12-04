@@ -2,6 +2,7 @@
 package megamek.client.ui.design.swing;
 
 import java.awt.AWTEvent;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Image;
 import java.awt.Point;
@@ -14,9 +15,13 @@ import java.util.List;
 import javax.accessibility.AccessibleContext;
 import javax.swing.JComponent;
 import javax.swing.JLayeredPane;
+import javax.swing.JOptionPane;
+import javax.swing.JRootPane;
+import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
+import jakarta.annotation.Nullable;
 import megamek.client.ui.util.UIUtil;
 
 /**
@@ -25,10 +30,15 @@ import megamek.client.ui.util.UIUtil;
  * so a new one pushes the oldest out at once. Each fades in, stays for its level's time, fades out and leaves; the
  * pointer over a toast pauses it, and its ✕ removes it. Toasts have no pointer listeners of their own, so presses
  * beside the ✕ reach the view underneath.
+ * <p>
+ * The first toasts placed in a window serve the whole window: {@link #of} finds them from any component in it, and
+ * {@link #notice} toasts there or, without them, shows a message dialog.
  */
 public final class TokenToasts extends JLayeredPane {
     /** The most toasts shown at once, as on the board today. */
     public static final int MAX_VISIBLE = 5;
+    /** Root pane client property holding the toasts that serve its window. */
+    private static final String HOST = "MegaMek.toasts";
     private static final int FRAME_MS = 15;
     /** The least time a toast stays after the pointer leaves it, so it can't vanish under a moving pointer. */
     private static final int MIN_AFTER_HOVER_MS = 1000;
@@ -203,15 +213,62 @@ public final class TokenToasts extends JLayeredPane {
         }
     }
 
+    /**
+     * The toasts shown in {@code component}'s window: the nearest {@link TokenToasts} holding it, else the first one
+     * placed in its window. Null when there is none, or when the window isn't showing.
+     */
+    public static @Nullable TokenToasts of(@Nullable Component component) {
+        Component start = component instanceof RootPaneContainer window && window.getRootPane() != null
+              ? window.getRootPane() : component;
+        for (Component c = start; c != null; c = c.getParent()) {
+            if (c instanceof TokenToasts toasts) {
+                return toasts.isShowing() ? toasts : null;
+            }
+            if (c instanceof JRootPane root && root.getClientProperty(HOST) instanceof TokenToasts toasts) {
+                return toasts.isShowing() ? toasts : null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Tells the player {@code text}, which needs no answer: a toast at {@code level} over {@code owner}'s window under
+     * a MegaMek theme, else a message dialog titled {@code title}. Use it for notices such as "Saved"; ask through a
+     * dialog when the player must act on the text. Call it on the event dispatch thread.
+     *
+     * @return whether it showed a toast
+     */
+    public static boolean notice(@Nullable Component owner, TokenToast.Level level, String title, String text) {
+        TokenToasts toasts = TokenLafDefaults.isActive() ? of(owner) : null;
+        if (toasts != null) {
+            toasts.show(level, text);
+            return true;
+        }
+        TokenOptionPane.showMessageDialog(owner, text, title, switch (level) {
+            case WARNING -> JOptionPane.WARNING_MESSAGE;
+            case DANGER -> JOptionPane.ERROR_MESSAGE;
+            default -> JOptionPane.INFORMATION_MESSAGE;
+        });
+        return false;
+    }
+
     @Override
     public void addNotify() {
         super.addNotify();
         Toolkit.getDefaultToolkit().addAWTEventListener(pointer,
               AWTEvent.MOUSE_MOTION_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
+        JRootPane root = SwingUtilities.getRootPane(this);
+        if (root != null && root.getClientProperty(HOST) == null) {
+            root.putClientProperty(HOST, this);
+        }
     }
 
     @Override
     public void removeNotify() {
+        JRootPane root = SwingUtilities.getRootPane(this);
+        if (root != null && root.getClientProperty(HOST) == this) {
+            root.putClientProperty(HOST, null);
+        }
         Toolkit.getDefaultToolkit().removeAWTEventListener(pointer);
         for (Entry entry : entries) {
             entry.stay.stop();

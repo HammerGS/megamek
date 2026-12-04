@@ -44,6 +44,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
@@ -163,10 +164,13 @@ final class GpuBoardOverlay implements Disposable {
     private ModelInstance botRoutes;
     /** What the route mesh shows: the routes, the selected units, the view and the terrain and geometry. */
     private List<BotRouteSpriteHandler.RouteLine> routesShown = List.of();
-    private GpuBotOrderMarks.Roles rolesShown = GpuBotOrderMarks.Roles.EMPTY;
+    private GpuBotOrderMarks.Ground groundShown = GpuBotOrderMarks.Ground.EMPTY;
     private Set<Integer> routesSelected = Set.of();
     /** The names the selected lances' role marks carry, by hex. */
     private List<HexTag> botTags = List.of();
+    /** The fire mission hexes the 3D view hangs chevrons over, and how far their steps down have come. */
+    private List<Strike> strikes = List.of();
+    private float strikeClock;
     private boolean routesTactical;
     private Object routesTiles;
     private int routesRevision;
@@ -270,6 +274,7 @@ final class GpuBoardOverlay implements Disposable {
           GpuHudState state) {
         pulse.advance(Gdx.graphics.getDeltaTime());
         routePulse.advance(Gdx.graphics.getDeltaTime());
+        strikeClock = (strikeClock + Gdx.graphics.getDeltaTime()) % STRIKE_STEP_SECONDS;
         // As the HUD presents it: no route or orders while the player cleared the selection in the turn.
         GpuBoardSource.Frame frame = state.presented(captured);
         GpuHudData panels = frame.panels();
@@ -300,7 +305,7 @@ final class GpuBoardOverlay implements Disposable {
         }
         updateReach();
         GpuBotDock.Target selected = GpuBotDock.target(state);
-        updateBotRoutes(panels.botRoutes(), panels.botRoles(),
+        updateBotRoutes(panels.botRoutes(), GpuBotOrderMarks.withPlanned(panels.botGround(), state.plannedFire),
               selected == null ? Set.of() : Set.copyOf(selected.units()));
         if (sameMeshes) {
             return;
@@ -689,7 +694,8 @@ final class GpuBoardOverlay implements Disposable {
     }
 
     /**
-     * Draws the route, pulse and movement markers through scene geometry. Other overlays retain their depth policy.
+     * Draws the route, pulse and movement markers through scene geometry, then the fire missions' chevrons. Other
+     * overlays retain their depth policy.
      */
     void render(Camera camera) {
         if (scene == null) {
@@ -717,6 +723,7 @@ final class GpuBoardOverlay implements Disposable {
             batch.render(movementMarkers);
         }
         batch.end();
+        renderStrikes(camera);
     }
 
     /** The hex the plotted route's ghost ({@link #renderGhost}) stands on, or null without one. */
@@ -983,39 +990,58 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
-    /** A name the board shows beside a hex. */
-    record HexTag(Coords hex, String text) { }
+    /**
+     * A name the board shows beside a hex; a fire mission hex's also carries its number in the mission ({@code 0} for
+     * none) in the bot's colour.
+     */
+    record HexTag(Coords hex, String text, int number, int rgb) {
+        HexTag(Coords hex, String text) {
+            this(hex, text, 0, 0);
+        }
+    }
 
-    /** The names the selected lances' role marks carry: where a convoy leaves, and each escort place. */
+    /**
+     * The names the bot order marks carry: where a convoy leaves, each escort place, each fire mission hex and each
+     * fallback hex.
+     */
     List<HexTag> botTags() {
         return botTags;
     }
 
+    /** A fire mission hex the chevrons come down on: its ground, the bot's colour and the mark's strength. */
+    record Strike(Vector3 ground, int rgb, float strength) { }
+
+    /** The fire mission hexes shown, for the chevrons over them. */
+    List<Strike> strikes() {
+        return strikes;
+    }
+
     /**
-     * Rebuilds the bot routes' mesh when the routes, the roles' marks, the selected units, the view, the terrain or
-     * geometry changed, and hands the first selected route to its pulse.
+     * Rebuilds the bot routes' mesh when the routes, the other orders on the ground, the selected units, the view, the
+     * terrain or geometry changed, and hands the first selected route to its pulse.
      */
-    private void updateBotRoutes(List<BotRouteSpriteHandler.RouteLine> routes, GpuBotOrderMarks.Roles roles,
+    private void updateBotRoutes(List<BotRouteSpriteHandler.RouteLine> routes, GpuBotOrderMarks.Ground ground,
           Set<Integer> selected) {
         Object tiles = scene == null ? null : scene.tiles();
         int geometry = BoardGeometry.revision();
-        if (routes.equals(routesShown) && roles.equals(rolesShown) && selected.equals(routesSelected)
+        if (routes.equals(routesShown) && ground.equals(groundShown) && selected.equals(routesSelected)
               && tactical == routesTactical && tiles == routesTiles && geometry == routesRevision) {
             return;
         }
         routesShown = routes;
-        rolesShown = roles;
+        groundShown = ground;
         routesSelected = selected;
         routesTactical = tactical;
         routesTiles = tiles;
         routesRevision = geometry;
         botTags = List.of();
+        strikes = List.of();
         routePulse.begin(BoardGeometry.WIDTH / 2);
         if (botRoutes != null) {
             botRoutes.model.dispose();
             botRoutes = null;
         }
-        if (scene == null || routes.isEmpty() && roles.isEmpty()) {
+        if (scene == null || routes.isEmpty() && ground.isEmpty()) {
             return;
         }
         radius = BoardGeometry.WIDTH / 2;
@@ -1030,19 +1056,50 @@ final class GpuBoardOverlay implements Disposable {
             }
         }
         List<HexTag> tags = new ArrayList<>();
-        for (GpuBotOrderMarks.Leave leave : roles.leaves()) {
+        for (GpuBotOrderMarks.Leave leave : ground.leaves()) {
             boolean chosen = leave.unitIds().stream().anyMatch(selected::contains);
             float strength = selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
             if (leave(sink, leave, strength, chosen) && chosen) {
                 tags.add(new HexTag(leave.exit(), Messages.getString("GpuBoard.hud.botOrders.leaves")));
             }
         }
-        for (GpuBotOrderMarks.Place place : roles.places()) {
+        for (GpuBotOrderMarks.Place place : ground.places()) {
             boolean chosen = selected.contains(place.place().unitId());
             float strength = selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
             if (escortPlace(sink, place, strength, chosen) && chosen) {
                 tags.add(new HexTag(place.place().from(),
                       Messages.getString("BotCommandPanel.Role.position." + place.place().position().name())));
+            }
+        }
+        List<Strike> aimed = new ArrayList<>();
+        // a planned hex carries the planned mission's tag, over a mission already fired at it
+        Set<Coords> planned = new HashSet<>();
+        ground.aims().stream().filter(GpuBotOrderMarks.Aim::planned).forEach(aim -> planned.addAll(aim.hexes()));
+        for (GpuBotOrderMarks.Aim aim : ground.aims()) {
+            boolean chosen = aim.planned() || aim.unitIds().stream().anyMatch(selected::contains);
+            float strength = aim.planned() || selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
+            String order = Messages.getString("GpuBoard.hud.bots.artillery." + aim.order().name());
+            String name = aim.planned() ? Messages.getString("GpuBoard.hud.bots.artillery.planned", order) : order;
+            for (int index = 0; index < aim.hexes().size(); index++) {
+                Coords hex = aim.hexes().get(index);
+                Vector3 center = reticle(sink, hex, aim.rgb(), strength, chosen, !aim.planned());
+                if (center == null) {
+                    continue;
+                }
+                if (aim.planned() || !planned.contains(hex)) {
+                    tags.add(new HexTag(hex, name, aim.numbers().get(index), aim.rgb()));
+                }
+                if (!aim.planned()) {
+                    aimed.add(new Strike(center, aim.rgb(), strength));
+                }
+            }
+        }
+        strikes = List.copyOf(aimed);
+        for (GpuBotOrderMarks.Scoot scoot : ground.scoots()) {
+            boolean chosen = scoot.unitIds().stream().anyMatch(selected::contains);
+            float strength = selected.isEmpty() ? ROUTE_SHOWN : chosen ? 1 : ROUTE_FADED;
+            if (scootHex(sink, scoot, selected, strength, chosen)) {
+                tags.add(new HexTag(scoot.hex(), Messages.getString("GpuBoard.hud.botOrders.scoot")));
             }
         }
         botTags = List.copyOf(tags);
@@ -1108,11 +1165,16 @@ final class GpuBoardOverlay implements Disposable {
         }
         Coords escort = place.place().from();
         BoardScene.Tile escortTile = scene.tile(escort);
-        if (escortTile == null || escort.equals(hex)) {
-            return true;
+        if (escortTile != null && !escort.equals(hex)) {
+            tether(sink, escortTile, tile, color);
         }
-        Vector3 from = on(escortTile, BoardGeometry.center(escort, 0), .07f);
-        Vector3 to = on(tile, BoardGeometry.center(hex, 0), .07f);
+        return true;
+    }
+
+    /** A thin dashed line over the ground from a unit's hex toward a hex it is meant to reach, stopping short of both. */
+    private void tether(Sink sink, BoardScene.Tile fromTile, BoardScene.Tile toTile, Color color) {
+        Vector3 from = on(fromTile, BoardGeometry.center(fromTile.coords(), 0), .07f);
+        Vector3 to = on(toTile, BoardGeometry.center(toTile.coords(), 0), .07f);
         float length = from.dst(to) / radius;
         float halfWidth = tactical ? PIXEL : .02f;
         float start = .5f / length;
@@ -1123,6 +1185,178 @@ final class GpuBoardOverlay implements Disposable {
             float b = MathUtils.lerp(start, end, (step + 1) / (float) steps);
             if (b > a) {
                 segment(sink, above(from, to, a, true), above(from, to, b, true), halfWidth, color);
+            }
+        }
+    }
+
+    /**
+     * One fire mission hex: a reticle in the bot's colour, a circle with four ticks across it, so it does not read as
+     * one of the game's own artillery markers; a fired mission's is faintly {@code filled}. Its centre on the ground,
+     * or null when the board does not show the hex.
+     */
+    private @Nullable Vector3 reticle(Sink sink, Coords hex, int rgb, float strength, boolean selected,
+          boolean filled) {
+        BoardScene.Tile tile = scene.tile(hex);
+        if (tile == null) {
+            return null;
+        }
+        Color color = alpha(rgb(rgb), strength);
+        Vector3 center = on(tile, BoardGeometry.center(hex, 0), .08f);
+        float ringRadius = .5f;
+        float halfWidth = tactical ? (selected ? 2.2f : 1.5f) * PIXEL : selected ? .045f : .035f;
+        if (filled) {
+            disc(sink, center, ringRadius, 32, alpha(rgb(rgb), (selected ? .16f : .1f) * strength));
+        }
+        annulus(sink, center, ringRadius - halfWidth, ringRadius + halfWidth, 32, color);
+        for (int side = 0; side < 4; side++) {
+            float angle = side * MathUtils.HALF_PI;
+            Vector3 way = new Vector3(MathUtils.cos(angle), MathUtils.sin(angle), 0).scl(radius);
+            segment(sink, new Vector3(center).mulAdd(way, ringRadius * .65f),
+                  new Vector3(center).mulAdd(way, ringRadius * 1.35f), halfWidth, color);
+        }
+        return center;
+    }
+
+    /** The chevrons fall steadily, one place every this many seconds. */
+    private static final float STRIKE_STEP_SECONDS = 1f;
+    /** In hex radii: the chevron's half width, its arms' height, how far its point drops and how deep it is. */
+    private static final float CHEVRON_HALF_WIDTH = .4f;
+    private static final float CHEVRON_ARM = .13f;
+    private static final float CHEVRON_DROP = .26f;
+    private static final float CHEVRON_DEPTH = .1f;
+    /** In hex radii: the lowest chevron's point over the ground, and the step between chevrons. */
+    private static final float CHEVRON_BASE = .5f;
+    private static final float CHEVRON_STEP = .32f;
+    /** Three chevrons show; a fourth comes in at the top as the lowest leaves. */
+    private static final int CHEVRONS = 3;
+
+    /**
+     * Over each fire mission hex, three solid chevrons in the bot's colour pointing down at it, turned to face the
+     * camera and a little stronger toward the ground; they fall steadily, the lowest fading as a new one comes in at
+     * the top (still with reduced motion). Solid when shown; faded only while another unit's orders are selected. 3D only: the Tactical View looks straight down, where the reticle alone
+     * marks the hex.
+     */
+    private void renderStrikes(Camera camera) {
+        if (tactical || strikes.isEmpty()) {
+            return;
+        }
+        float moved = GUIPreferences.getInstance().getReduceMotion() ? 0 : strikeClock / STRIKE_STEP_SECONDS;
+        float size = BoardGeometry.WIDTH / 2;
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+        Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
+        Gdx.gl.glDepthMask(false);
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        try {
+            for (Strike strike : strikes) {
+                Vector3 facing = new Vector3(camera.position).sub(strike.ground());
+                facing.z = 0;
+                if (facing.len2() < 1e-6f) {
+                    facing.set(-camera.direction.x, -camera.direction.y, 0);
+                }
+                if (facing.len2() < 1e-6f) {
+                    facing.set(0, -1, 0);
+                }
+                facing.nor().scl(size);
+                Vector3 across = new Vector3(facing.y, -facing.x, 0);
+                Color color = rgb(strike.rgb());
+                for (int slot = 0; slot <= CHEVRONS; slot++) {
+                    float place = slot - moved;
+                    float fade = place < 0 ? 1 + place : Math.min(1, CHEVRONS - place);
+                    float near = 1 - .2f * MathUtils.clamp(place / (CHEVRONS - 1), 0, 1);
+                    float opacity = Math.min(1, strike.strength() / ROUTE_SHOWN) * fade * near;
+                    if (opacity > .01f) {
+                        chevron(strike.ground(), facing, across, size, CHEVRON_BASE + place * CHEVRON_STEP, color,
+                              opacity);
+                    }
+                }
+            }
+        } finally {
+            shapes.end();
+            Gdx.gl.glDepthMask(true);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+            Gdx.gl.glDisable(GL20.GL_BLEND);
+        }
+    }
+
+    /**
+     * One chevron pointing down, its point {@code height} hex radii over {@code ground}: a V-shaped slab whose face
+     * looks along {@code facing}, its faces shaded as lit from above so it reads as solid without lighting.
+     */
+    private void chevron(Vector3 ground, Vector3 facing, Vector3 across, float size, float height, Color color,
+          float opacity) {
+        float[] x = { -CHEVRON_HALF_WIDTH, 0, CHEVRON_HALF_WIDTH };
+        float[] top = { CHEVRON_ARM + CHEVRON_DROP, CHEVRON_ARM, CHEVRON_ARM + CHEVRON_DROP };
+        float[] bottom = { CHEVRON_DROP, 0, CHEVRON_DROP };
+        Vector3[] frontTop = new Vector3[3];
+        Vector3[] frontBottom = new Vector3[3];
+        Vector3[] backTop = new Vector3[3];
+        Vector3[] backBottom = new Vector3[3];
+        for (int i = 0; i < 3; i++) {
+            frontTop[i] = chevronPoint(ground, facing, across, size, x[i], height + top[i], CHEVRON_DEPTH / 2);
+            frontBottom[i] = chevronPoint(ground, facing, across, size, x[i], height + bottom[i], CHEVRON_DEPTH / 2);
+            backTop[i] = chevronPoint(ground, facing, across, size, x[i], height + top[i], -CHEVRON_DEPTH / 2);
+            backBottom[i] = chevronPoint(ground, facing, across, size, x[i], height + bottom[i], -CHEVRON_DEPTH / 2);
+        }
+        float back = shade(color, .55f, 0, opacity);
+        float under = shade(color, .45f, 0, opacity);
+        float ends = shade(color, .7f, 0, opacity);
+        float lit = shade(color, 1, .4f, opacity);
+        float face = shade(color, 1, 0, opacity);
+        for (int i = 0; i < 2; i++) {
+            quad(backTop[i], backTop[i + 1], backBottom[i + 1], backBottom[i], back);
+            quad(frontBottom[i], frontBottom[i + 1], backBottom[i + 1], backBottom[i], under);
+        }
+        quad(frontTop[0], frontBottom[0], backBottom[0], backTop[0], ends);
+        quad(frontTop[2], frontBottom[2], backBottom[2], backTop[2], ends);
+        for (int i = 0; i < 2; i++) {
+            quad(frontTop[i], frontTop[i + 1], backTop[i + 1], backTop[i], lit);
+            quad(frontTop[i], frontTop[i + 1], frontBottom[i + 1], frontBottom[i], face);
+        }
+    }
+
+    private static Vector3 chevronPoint(Vector3 ground, Vector3 facing, Vector3 across, float size, float x,
+          float height, float depth) {
+        return new Vector3(ground).mulAdd(across, x).mulAdd(facing, depth).add(0, 0, height * size);
+    }
+
+    /** {@code color} darkened to {@code light}, then lifted {@code lift} of the way to white, at {@code opacity}. */
+    private static float shade(Color color, float light, float lift, float opacity) {
+        float r = color.r * light;
+        float g = color.g * light;
+        float b = color.b * light;
+        return Color.toFloatBits(r + (1 - r) * lift, g + (1 - g) * lift, b + (1 - b) * lift, opacity);
+    }
+
+    private void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float color) {
+        triangle(a, b, c, color);
+        triangle(a, c, d, color);
+    }
+
+    /**
+     * The hex a bot's guns fall back to: tinted, with a dashed border in the bot's colour, and a tether to it from each
+     * selected gun. False when the board does not show the hex.
+     */
+    private boolean scootHex(Sink sink, GpuBotOrderMarks.Scoot scoot, Set<Integer> selected, float strength,
+          boolean chosen) {
+        BoardScene.Tile tile = scene.tile(scoot.hex());
+        Vector3[] fill = fill(scoot.hex());
+        if (tile == null || fill == null) {
+            return false;
+        }
+        Color color = alpha(rgb(scoot.rgb()), strength);
+        sink.fan(fill, alpha(rgb(scoot.rgb()), (chosen ? .14f : .08f) * strength));
+        float halfWidth = tactical ? (chosen ? 1.1f : .8f) * PIXEL : chosen ? .035f : .025f;
+        for (int direction = 0; direction < 6; direction++) {
+            side(sink, tile, direction, halfWidth, true, color);
+        }
+        for (int index = 0; index < scoot.unitIds().size(); index++) {
+            Coords from = scoot.from().get(index);
+            BoardScene.Tile fromTile = scene.tile(from);
+            if (selected.contains(scoot.unitIds().get(index)) && fromTile != null && !from.equals(scoot.hex())) {
+                tether(sink, fromTile, tile, color);
             }
         }
         return true;
@@ -1715,6 +1949,22 @@ final class GpuBoardOverlay implements Disposable {
             sink.triangle(center, new Vector3(center).add(MathUtils.cos(from) * size, MathUtils.sin(from) * size, 0),
                   new Vector3(center).add(MathUtils.cos(to) * size, MathUtils.sin(to) * size, 0), color);
         }
+    }
+
+    /** A flat ring round {@code center}, from {@code inner} to {@code outer} radii. */
+    private void annulus(Sink sink, Vector3 center, float inner, float outer, int segments, Color color) {
+        for (int i = 0; i < segments; i++) {
+            float from = MathUtils.PI2 * i / segments;
+            float to = MathUtils.PI2 * (i + 1) / segments;
+            sink.quad(around(center, from, outer), around(center, to, outer), around(center, to, inner),
+                  around(center, from, inner), color);
+        }
+    }
+
+    /** The point {@code distance} radii from {@code center} at {@code angle}, flat. */
+    private Vector3 around(Vector3 center, float angle, float distance) {
+        return new Vector3(center).add(MathUtils.cos(angle) * distance * radius,
+              MathUtils.sin(angle) * distance * radius, 0);
     }
 
     /** The six corners of a hex scaled by {@code fraction} about its centre, on its surface. */

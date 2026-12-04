@@ -32,6 +32,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JMenuItem;
@@ -180,6 +181,30 @@ class TokenLafDefaultsTest {
             }
         } finally {
             TokenMotion.setReduced(false);
+            if (previous != null) {
+                UIManager.setLookAndFeel(previous);
+            }
+        }
+    }
+
+    @Test
+    void fieldIconsKeepTheSidePadding() throws Exception {
+        String previous = UIManager.getLookAndFeel() == null ? null : UIManager.getLookAndFeel().getClass().getName();
+        try {
+            for (FlatLaf lookAndFeel : List.of(new MegaMekDarkLaf(), new MegaMekLightLaf())) {
+                UIManager.setLookAndFeel(lookAndFeel);
+                for (JTextField field : List.of(TokenFields.search("Find", TokenButtons.Size.REGULAR),
+                      TokenFields.searchStyle(new JPasswordField(), "Find"),
+                      TokenFields.searchStyle(new JFormattedTextField(), "Find"))) {
+                    field.setSize(200, field.getPreferredSize().height);
+                    Insets insets = field.getInsets();
+                    Icon glyph = (Icon) field.getClientProperty(FlatClientProperties.TEXT_FIELD_LEADING_ICON);
+                    int textStart = (int) field.modelToView2D(0).getX();
+                    assertTrue(textStart >= insets.left + glyph.getIconWidth(),
+                          field.getClass().getSimpleName() + " text starts at " + textStart);
+                }
+            }
+        } finally {
             if (previous != null) {
                 UIManager.setLookAndFeel(previous);
             }

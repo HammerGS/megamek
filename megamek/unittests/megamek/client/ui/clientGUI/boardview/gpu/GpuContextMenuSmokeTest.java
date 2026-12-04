@@ -335,6 +335,25 @@ class GpuContextMenuSmokeTest {
     }
 
     @Test
+    void fireMissionHereOpensTheBotsSheetWithTheHex() {
+        GpuHudTestStage.run(hud -> {
+            Menu menu = new Menu(hud).update(hud, frame(MOVEMENT, GpuMovePlan.Snapshot.EMPTY));
+            String label = Messages.getString("GpuBoard.hud.context.fireMission");
+            BoardScene.Command mission = new BoardScene.Command("FIRE_MISSION:31", label, "", true, false, false,
+                  List.of(), () -> { throw new AssertionError("A native unit action must use its presentation"); },
+                  "", null, new MapMenu.UnitAction(MapMenu.UnitActionType.FIRE_MISSION, Entity.NONE,
+                  BoardLocation.of(HEX, 0), 31));
+            menu.menu.open(HEX, Entity.NONE, 700, 600);
+            menu.capture(hud, HEX, Entity.NONE, List.of(group(Messages.getString("Bot.commands.title"), mission)));
+            click(hud, menu.item(label));
+            assertEquals(GpuHudState.Dialog.BOTS, menu.state.dialog);
+            assertEquals(31, menu.state.botSheetId);
+            assertEquals(new GpuHudState.FireHex(31, HEX), menu.state.fireHex);
+            assertFalse(menu.popover.isVisible());
+        });
+    }
+
+    @Test
     void aClearedSelectionKeepsSafeSharedMenusAndCanSelectTheSameActorAgain() {
         GpuHudTestStage.run(hud -> {
             for (GpuBoardSource.Frame phase : List.of(frame(MOVEMENT, move(GpuMovePlan.Mode.AUTO)),

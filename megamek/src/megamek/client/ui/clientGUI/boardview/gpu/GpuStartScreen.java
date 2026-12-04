@@ -82,7 +82,8 @@ import megamek.logging.MMLogger;
  * sliding in at the right with the version at the top left and a tip at the bottom left. Pages such as Host and
  * Connect replace the menu in the same column; Esc goes back. The art and its overlays are drawn once with Java2D and
  * uploaded; the GPU only animates on top of them. The content's {@link StartScreenContent.Ambience} picks the reveal,
- * the grid and the ambience: hexes and rising embers for a battle; for a command post, a star map the view dives
+ * the grid and the ambience: hexes and rising embers for a battle, with beams firing again, fires flickering and heat
+ * haze over them ({@link StartBattleEffects}); for a command post, a star map the view dives
  * through before the art boots up as a hologram, then light shafts, live screens and drifting dust
  * ({@link StartCommandEffects}). Once
  * the intro has played, only the slow ambience moves, at 30 frames a second.
@@ -125,6 +126,8 @@ final class GpuStartScreen extends ApplicationAdapter {
     private final boolean command;
     /** A command post's flipboard, light and screens; null for a battle or when its shaders failed. */
     private StartCommandEffects effects;
+    /** A battle's firing beams, flickering fires and heat haze; null for a command post or when its shaders failed. */
+    private StartBattleEffects battle;
     /** The content's star chart for the star map intro, once it has come. */
     private volatile StartScreenContent.StarChart starChart;
     private final GUIPreferences preferences;
@@ -289,6 +292,12 @@ final class GpuStartScreen extends ApplicationAdapter {
             } else {
                 chartStars();
             }
+        } else {
+            battle = new StartBattleEffects();
+            if (!battle.ready()) {
+                battle.dispose();
+                battle = null;
+            }
         }
         bottomRow = bottomRow();
         stage.addActor(bottomRow);
@@ -296,7 +305,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         stage.addActor(corner);
         tipCard = tipCard();
         stage.addActor(tipCard);
-        showPage(Page.MAIN);
+        GpuStartWindow.Form form = window.form();
+        showPage(form == null ? Page.MAIN : form.page());
         keys();
         dialogs = new LobbyNativeDialogs(kit, stage, motion);
         start = System.nanoTime();
@@ -505,6 +515,11 @@ final class GpuStartScreen extends ApplicationAdapter {
     // ---- The menu ----
 
     void showPage(Page shown) {
+        if (shown == Page.MAIN && isForm()) {
+            // A form's own page is its first; Back and Esc from it leave the form
+            window.leave();
+            return;
+        }
         page = shown;
         pageBackButton = null;
         unitCacheItem = null;
@@ -686,6 +701,18 @@ final class GpuStartScreen extends ApplicationAdapter {
         return backButton(Page.MAIN);
     }
 
+    /** Whether the screen is another program's form, one page shown by itself, rather than a start screen. */
+    boolean isForm() {
+        return window.form() != null;
+    }
+
+    /** The name the pages start with: the form's, when it has one, or the last one played. */
+    String playerName() {
+        GpuStartWindow.Form form = window.form();
+        return form != null && !form.playerName().isEmpty() ? form.playerName()
+              : PreferenceManager.getClientPreferences().getLastPlayerName();
+    }
+
     /** Back, to {@code target}. */
     UiButton backButton(Page target) {
         UiButton back = kit.button("button-secondary", "chevron-left", Messages.getString("StartScreen.back"), null);
@@ -818,6 +845,11 @@ final class GpuStartScreen extends ApplicationAdapter {
         Table row = new Table();
         row.left();
         row.defaults().padRight(6);
+        if (isForm()) {
+            // A form has only its page; the program it belongs to has its own settings, help and quit
+            row.pack();
+            return row;
+        }
         UiButton settings = kit.button("button-quiet-compact", "settings",
               Messages.getString("StartScreen.settings"), null);
         UiKit.onChange(settings, this::settings);
@@ -1150,6 +1182,9 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (effects != null) {
             effects.resize(bw, bh);
         }
+        if (battle != null) {
+            battle.resize(bw, bh);
+        }
         layoutTiles();
         rebuildBackdrop();
         rebuildGreeting();
@@ -1211,6 +1246,9 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (effects != null) {
             findLights();
         }
+        if (battle != null) {
+            findFire();
+        }
     }
 
     /** The art over the dark field, covering the window, in logical units. */
@@ -1240,20 +1278,37 @@ final class GpuStartScreen extends ApplicationAdapter {
     private void findLights() {
         int maskWidth = StartCommandEffects.maskSize(bw);
         int maskHeight = StartCommandEffects.maskSize(bh);
-        BufferedImage shownArt = new BufferedImage(maskWidth, maskHeight, BufferedImage.TYPE_INT_RGB);
+        effects.findLights(shownArt(maskWidth, maskHeight), shownShading(maskWidth, maskHeight));
+    }
+
+    /** A battle's beams and fires, found in the art as it shows, at a smaller size. */
+    private void findFire() {
+        int width = StartBattleEffects.detectSize(bw, bw);
+        int height = StartBattleEffects.detectSize(bh, bw);
+        battle.findFire(shownArt(width, height), shownShading(width, height));
+    }
+
+    /** The art as it shows, {@code width} by {@code height} pixels. */
+    private BufferedImage shownArt(int width, int height) {
+        BufferedImage shownArt = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = shownArt.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g.scale(maskWidth / w, maskHeight / h);
+        g.scale(width / w, height / h);
         drawCoverArt(g);
         g.dispose();
-        BufferedImage shading = new BufferedImage(maskWidth, maskHeight, BufferedImage.TYPE_INT_RGB);
-        g = shading.createGraphics();
-        g.scale(maskWidth / w, maskHeight / h);
+        return shownArt;
+    }
+
+    /** How much the screen shades the art, as white shaded the same way, {@code width} by {@code height} pixels. */
+    private BufferedImage shownShading(int width, int height) {
+        BufferedImage shading = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = shading.createGraphics();
+        g.scale(width / w, height / h);
         g.setColor(java.awt.Color.WHITE);
         g.fillRect(0, 0, (int) w + 1, (int) h + 1);
         drawShading(g);
         g.dispose();
-        effects.findLights(shownArt, shading);
+        return shading;
     }
 
     /** A command post's square plotting grid: faint lines on the tiles' edges, stronger ones and marks every fourth. */
@@ -1454,6 +1509,10 @@ final class GpuStartScreen extends ApplicationAdapter {
             float strength = (float) StartTimeline.ease((t - StartTimeline.REVEAL_END) / AMBIENCE_RAMP);
             effects.drawAmbience(batch, motion ? (float) clock() : 0, strength, scale);
         }
+        if (battle != null && motion) {
+            float strength = (float) StartTimeline.ease((introTime() - StartTimeline.REVEAL_END) / AMBIENCE_RAMP);
+            battle.drawAmbience(batch, backdrop, (float) clock(), strength);
+        }
         drawMotes();
     }
 
@@ -1644,7 +1703,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (dialogs != null) {
             dialogs.dispose();
         }
-        for (Object disposable : new Object[] { stage, batch, shapes, backdrop, logoTexture, effects }) {
+        for (Object disposable : new Object[] { stage, batch, shapes, backdrop, logoTexture, effects, battle }) {
             if (disposable instanceof com.badlogic.gdx.utils.Disposable resource) {
                 resource.dispose();
             }

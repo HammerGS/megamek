@@ -58,6 +58,7 @@ final class GpuInitiativeCard implements GpuHud.Component {
     private final Table slots = new Table();
     private final List<Table> boxes = new ArrayList<>();
     private final Table actions = new Table();
+    private final Cell<Table> actionsCell;
     private final UiButton reroll;
     private final UiButton proceed;
     private List<BoardScene.Command> commands = List.of();
@@ -90,7 +91,7 @@ final class GpuInitiativeCard implements GpuHud.Component {
         onChange(proceed, () -> run(doneId));
         actions.add(reroll).height(ACTION).padRight(6);
         actions.add(proceed).growX().height(ACTION);
-        root.add(actions).growX().padTop(14);
+        actionsCell = root.add(actions).growX().padTop(14);
         body.top().left();
         body.defaults().left().growX();
         caption = ui.caption("");
@@ -156,6 +157,12 @@ final class GpuInitiativeCard implements GpuHud.Component {
         BoardScene.Command done = command(doneId);
         BoardScene.Command again = command(REROLL);
         proceed.setDisabled(done == null || !done.enabled());
+        // In a game of bots only the board sends the report's Done itself, and the dock holds the game's Pause and
+        // Continue; the card only shows the rolls.
+        boolean answers = !inputs.frame().panels().players().pause().offered();
+        if (answers != (actionsCell.getActor() == actions)) {
+            actionsCell.setActor(answers ? actions : null).padTop(answers ? 14 : 0);
+        }
         boolean rerolls = again != null && again.enabled();
         if (rerolls != (reroll.getParent() == actions)) {
             // A hidden reroll leaves the row entirely, so Continue spans the card's full width.
@@ -169,7 +176,7 @@ final class GpuInitiativeCard implements GpuHud.Component {
 
     /** Enter's Continue while the card shows; it carries the phase's only answer. */
     boolean proceed() {
-        if (!root.isVisible()) {
+        if (!root.isVisible() || actionsCell.getActor() != actions) {
             return false;
         }
         if (!proceed.isDisabled()) {

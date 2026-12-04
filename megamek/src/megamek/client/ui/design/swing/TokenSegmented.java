@@ -34,6 +34,7 @@ import javax.swing.KeyStroke;
 
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.ui.FlatUIUtils;
+import jakarta.annotation.Nullable;
 import megamek.client.ui.design.ColorMath;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
@@ -59,6 +60,7 @@ public class TokenSegmented extends JPanel {
     private final List<Segment> segments = new ArrayList<>();
     private final Size size;
     private boolean silent;
+    private Mode fixedMode;
 
     public TokenSegmented(Size size, String... labels) {
         super(null);
@@ -127,6 +129,15 @@ public class TokenSegmented extends JPanel {
 
     public void removeActionListener(ActionListener listener) {
         listenerList.remove(ActionListener.class, listener);
+    }
+
+    /**
+     * Paints in {@code mode} whatever the look and feel, for a control on a surface that keeps its own mode, such as an
+     * always-dark map overlay; null follows the look and feel again.
+     */
+    public void setMode(@Nullable Mode mode) {
+        fixedMode = mode;
+        repaint();
     }
 
     @Override
@@ -318,7 +329,10 @@ public class TokenSegmented extends JPanel {
         return new Color(tokens.color(role, mode), true);
     }
 
-    private static Mode mode() {
+    private Mode mode() {
+        if (fixedMode != null) {
+            return fixedMode;
+        }
         return FlatLaf.isLafDark() ? Mode.DARK : Mode.LIGHT;
     }
 
@@ -380,6 +394,9 @@ public class TokenSegmented extends JPanel {
                 return;
             }
             Segment segment = segments.get(target);
+            if (!segment.isEnabled()) {
+                return;
+            }
             segment.setSelected(true);
             segment.requestFocusInWindow();
         }

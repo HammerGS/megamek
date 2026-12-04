@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.awt.event.InputEvent;
@@ -278,16 +277,14 @@ class GpuHelpMenuPlayersSmokeTest {
     void playersShowEachPlayerAndOpenTheAlliedBotsOrders() {
         GpuHudTestStage.run(hud -> {
             Dialogs dialogs = new Dialogs();
-            GpuPlayersPanel panel = new GpuPlayersPanel(hud.kit, dialogs.source, dialogs.state);
+            GpuPlayersPanel panel = new GpuPlayersPanel(hud.kit, dialogs.state);
             Table root = (Table) panel.actor();
             hud.window.addActor(root);
             List<String> ran = new ArrayList<>();
-            BoardScene.Command pause = new BoardScene.Command("bot-pause", "Pause Game", "Only bots play", false,
-                  false, List.of(), () -> ran.add("pause"));
             GpuPlayers.Snapshot players = new GpuPlayers.Snapshot(List.of(
                   player(0, "GPU review", 1, true, false, false),
                   player(3, "Princess", 1, false, true, true),
-                  player(4, "Opponent", 2, false, false, false)), pause);
+                  player(4, "Opponent", 2, false, false, false)));
             // Only the bot the local player commands gets its orders row; an enemy bot would not be in the snapshot.
             GpuBots.Snapshot bots = new GpuBots.Snapshot(List.of(new GpuBots.BotRow(3, "Princess", AIType.PRINCESS,
                   0xFF82E2CE, true, 4, false, null, BotStatus.NONE, List.of(), List.of(), Set.of(), false)),
@@ -296,12 +293,11 @@ class GpuHelpMenuPlayersSmokeTest {
                   false);
             dialogs.state.dialog = Dialog.PLAYERS;
             panel.update(inputs);
-            verify(dialogs.players).setPanelOpen(true);
             centre(hud, root);
             String waiting = Messages.getString("GpuBoard.hud.players.waiting").toUpperCase();
             String team1 = Messages.getString("GpuBoard.hud.players.team", 1);
             String orders = Messages.getString("GpuBoard.hud.players.botOrders");
-            assertEquals(List.of("PLAYERS", "Pause Game" + OFF, "---", "GPU review", waiting, team1, "---",
+            assertEquals(List.of("PLAYERS", "GPU review", waiting, team1, "---",
                   "Princess", Messages.getString("GpuBoard.hud.players.done").toUpperCase(),
                   team1 + " · " + Messages.getString("GpuBoard.hud.players.bot"), orders,
                   "---", "Opponent", waiting, Messages.getString("GpuBoard.hud.players.team", 2)), lines(root));
@@ -310,13 +306,12 @@ class GpuHelpMenuPlayersSmokeTest {
 
             assertSame(root, hud.stage.getKeyboardFocus());
             hud.stage.keyDown(Input.Keys.DOWN);
-            assertEquals(List.of(orders), highlighted(root), "the unavailable Pause row is skipped");
+            assertEquals(List.of(orders), highlighted(root), "the players are not commands: the orders row is first");
             hud.stage.keyDown(Input.Keys.ENTER);
             assertEquals(Dialog.BOTS, dialogs.state.dialog, "the orders row opens the bot sheet");
             assertEquals(3, dialogs.state.botSheetId, "on that bot");
             assertTrue(ran.isEmpty(), "no chat or Swing command runs");
             panel.update(inputs);
-            verify(dialogs.players).setPanelOpen(false);
 
             // The marks the Swing list shows.
             GpuPlayers.PlayerRow referee = new GpuPlayers.PlayerRow(5, "Referee", 0, 0xFFB9A8FF, false, false,
@@ -362,7 +357,6 @@ class GpuHelpMenuPlayersSmokeTest {
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                 hud.draw();
                 assertTrue(shown(players));
-                verify(dialogs.players).setPanelOpen(true);
                 Rectangle area = GpuHudTestStage.bounds(players);
                 assertEquals(620, area.width, .01f);
                 assertEquals((harness.width() - 620) / 2f, area.x, .01f, "centred");
@@ -372,7 +366,6 @@ class GpuHelpMenuPlayersSmokeTest {
                 assertTrue(hud.keyDown(Input.Keys.K, KeyEvent.VK_K, InputEvent.CTRL_DOWN_MASK));
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                 assertTrue(shown(help) && !shown(players), "one dialog at a time");
-                verify(dialogs.players).setPanelOpen(false);
                 assertTrue(hud.isModal());
                 assertTrue(hud.keyDown(Input.Keys.W, KeyEvent.VK_W, 0), "camera keys stay in the modal");
                 boolean overview = hud.state.overview;

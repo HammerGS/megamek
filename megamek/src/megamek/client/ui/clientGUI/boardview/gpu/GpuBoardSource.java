@@ -742,6 +742,16 @@ final class GpuBoardSource implements BoardSource {
             }
 
             @Override
+            public void gamePauseChange(megamek.common.event.GamePauseEvent event) {
+                onSwing(GpuBoardSource.this::refresh);
+            }
+
+            @Override
+            public void gameVictoryRequestChange(megamek.common.event.GameVictoryRequestEvent event) {
+                onSwing(GpuBoardSource.this::refresh);
+            }
+
+            @Override
             public void gameEntityNew(megamek.common.event.entity.GameEntityNewEvent event) {
                 onSwing(GpuBoardSource.this::refresh);
             }
@@ -1876,7 +1886,8 @@ final class GpuBoardSource implements BoardSource {
         String nextDetails = tipHex != null && board.contains(tipHex)
               ? hexDetails(board.getHex(tipHex), view.getClientgui(), view.getBoardId()) : "";
         // The movement plan before the tactical capture, which leaves out what the plan draws (G4).
-        Coords hover = pointer.coords();
+        // A hex pick takes the board's clicks, so the pointer previews no move or shot meanwhile.
+        Coords hover = view.getHexPick() == null ? pointer.coords() : null;
         GpuMovePlan.Snapshot move = moves.capture(panel, hover, pointer.pointedZ());
         Point light = view.getTerrainLightDirection();
         var rulerSnapshot = los.capture();
@@ -1928,7 +1939,7 @@ final class GpuBoardSource implements BoardSource {
                     this::visible, this::sensorContact),
               chat.capture(), toasts.capture(), rulerSnapshot, players.capture(),
               ownCard == card ? record : ownUnitRecord.capture(ownCard), bots.capture(), botOrders.routes(),
-              botOrders.roles());
+              botOrders.ground());
         if (!nextPanels.equals(panels)) {
             panels = nextPanels;
         }
@@ -1940,7 +1951,7 @@ final class GpuBoardSource implements BoardSource {
             var tools = contextSelectionCleared ? MapMenu.ContextTools.NO_SELECTION
                   : new MapMenu.ContextTools(status.myTurn() && status.phase().isMovement() && move.planner(),
                   move.mode() != GpuMovePlan.Mode.JUMP, status.myTurn() && actorId != Entity.NONE ? actorId : focus,
-                  target != null && !target.primary(), target != null);
+                  target != null && !target.primary(), target != null, false, true);
             nextContext = new BoardScene.Context(contextCoords, contextUnitId,
                   actions.contextCommands(contextCoords, contextUnitId, tools), contextSelectionCleared);
         }

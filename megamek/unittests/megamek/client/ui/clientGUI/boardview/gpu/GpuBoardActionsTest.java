@@ -37,10 +37,17 @@ import megamek.common.board.Board;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.equipment.AmmoMounted;
+import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.Mounted;
+import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.GameTurn;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.BipedMek;
+import megamek.common.units.Crew;
+import megamek.common.units.CrewType;
 import megamek.common.units.Entity;
+import megamek.common.units.Tank;
 import megamek.common.units.Targetable;
 import org.junit.jupiter.api.Test;
 
@@ -382,6 +389,64 @@ class GpuBoardActionsTest {
                 assertTrue(orders.stream().allMatch(action -> action.entityId() == controls.target().getId()
                       && action.location().equals(controls.target().getBoardLocation())));
             });
+        }
+    }
+
+    @Test
+    void anAlliedBotWithArtilleryOffersAFireMissionOnTheNativeBoardOnly() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            Controls controls = controls(fixture);
+            SwingUtilities.invokeAndWait(() -> {
+                Player gunner = bot(fixture, 31, fixture.player.getTeam());
+                Player enemy = bot(fixture, 32, fixture.player.getTeam() + 1);
+                battery(fixture, 61, gunner);
+                battery(fixture, 62, enemy);
+                bot(fixture, 33, fixture.player.getTeam());
+                Coords hex = new Coords(5, 6);
+
+                List<MapMenu.UnitAction> missions = flatten(controls.actions().contextCommands(hex, Entity.NONE,
+                      new MapMenu.ContextTools(false, false, Entity.NONE, false, false, false, true))).stream()
+                      .filter(command -> command.unitAction() != null
+                            && command.unitAction().type() == MapMenu.UnitActionType.FIRE_MISSION
+                            && command.label().equals(Messages.getString("GpuBoard.hud.context.fireMission")))
+                      .map(BoardScene.Command::unitAction).toList();
+                assertEquals(List.of(gunner.getId()), missions.stream().map(MapMenu.UnitAction::playerId).toList(),
+                      "the allied bot with guns only: not the enemy's, not the one without");
+                assertEquals(BoardLocation.of(hex, fixture.view.getBoardId()), missions.get(0).location());
+                assertTrue(flatten(controls.actions().contextCommands(hex, Entity.NONE,
+                      new MapMenu.ContextTools(false, false, Entity.NONE, false, false))).stream()
+                      .noneMatch(command -> command.unitAction() != null
+                            && command.unitAction().type() == MapMenu.UnitActionType.FIRE_MISSION),
+                      "a menu without fire missions offers none");
+            });
+        }
+    }
+
+    private static Player bot(GpuBoardFixture fixture, int id, int team) {
+        Player bot = new Player(id, "Bot " + id);
+        bot.setTeam(team);
+        bot.setBot(true);
+        fixture.game.addPlayer(id, bot);
+        return bot;
+    }
+
+    private static void battery(GpuBoardFixture fixture, int id, Player owner) {
+        try {
+            Tank tank = new Tank();
+            tank.setChassis("Battery");
+            tank.setId(id);
+            tank.setOwner(owner);
+            tank.setCrew(new Crew(CrewType.CREW));
+            tank.setPosition(new Coords(2, 2));
+            tank.setDeployed(true);
+            WeaponMounted gun = (WeaponMounted) Mounted.createMounted(tank, EquipmentType.get("ISLongTom"));
+            tank.addEquipment(gun, Tank.LOC_FRONT, false);
+            AmmoMounted ammo = (AmmoMounted) Mounted.createMounted(tank, EquipmentType.get("ISLongTom Ammo"));
+            tank.addEquipment(ammo, Tank.LOC_BODY, false);
+            gun.setLinked(ammo);
+            fixture.game.addEntity(tank, false);
+        } catch (Exception failure) {
+            throw new IllegalStateException(failure);
         }
     }
 

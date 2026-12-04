@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Graphics;
+import java.awt.Insets;
 import java.awt.LayoutManager;
 import java.awt.Rectangle;
 import javax.swing.JComboBox;
@@ -55,9 +56,51 @@ public final class FieldUIs {
         return false;
     }
 
+    /**
+     * Gives back the side padding FlatLaf takes from a field with a leading or trailing icon or component. FlatLaf
+     * shrinks that side to the top inset, which suits its evenly padded fields; ours are taller with slim vertical
+     * padding, so the icon would sit against the edge.
+     */
+    static Rectangle keepSideInsets(JComponent field, Rectangle iconsRect, boolean left, boolean right) {
+        if (iconsRect == null) {
+            return null;
+        }
+        Insets insets = field.getInsets();
+        if (left) {
+            int taken = insets.left - Math.min(insets.left, insets.top);
+            iconsRect.x += taken;
+            iconsRect.width -= taken;
+        }
+        // Mirrors FlatLaf, which compares the right inset with the left one
+        int rightInset = Math.min(insets.right, insets.top);
+        if (right && rightInset < insets.left) {
+            iconsRect.width -= insets.right - rightInset;
+        }
+        iconsRect.width = Math.max(iconsRect.width, 0);
+        return iconsRect;
+    }
+
+    private static boolean anyVisible(JComponent[] components) {
+        for (JComponent component : components) {
+            if (component != null && component.isVisible()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static class TextField extends FlatTextFieldUI {
         public static ComponentUI createUI(JComponent c) {
             return new TextField();
+        }
+
+        @Override
+        protected Rectangle getIconsRect() {
+            boolean ltr = getComponent().getComponentOrientation().isLeftToRight();
+            boolean leading = hasLeadingIcon() || anyVisible(getLeadingComponents());
+            boolean trailing = hasTrailingIcon() || anyVisible(getTrailingComponents());
+            return keepSideInsets(getComponent(), super.getIconsRect(), ltr ? leading : trailing,
+                  ltr ? trailing : leading);
         }
 
         @Override
@@ -77,6 +120,15 @@ public final class FieldUIs {
         }
 
         @Override
+        protected Rectangle getIconsRect() {
+            boolean ltr = getComponent().getComponentOrientation().isLeftToRight();
+            boolean leading = hasLeadingIcon() || anyVisible(getLeadingComponents());
+            boolean trailing = hasTrailingIcon() || anyVisible(getTrailingComponents());
+            return keepSideInsets(getComponent(), super.getIconsRect(), ltr ? leading : trailing,
+                  ltr ? trailing : leading);
+        }
+
+        @Override
         public Dimension getPreferredSize(JComponent c) {
             return tall(c, super.getPreferredSize(c));
         }
@@ -90,6 +142,15 @@ public final class FieldUIs {
     public static class FormattedTextField extends FlatFormattedTextFieldUI {
         public static ComponentUI createUI(JComponent c) {
             return new FormattedTextField();
+        }
+
+        @Override
+        protected Rectangle getIconsRect() {
+            boolean ltr = getComponent().getComponentOrientation().isLeftToRight();
+            boolean leading = hasLeadingIcon() || anyVisible(getLeadingComponents());
+            boolean trailing = hasTrailingIcon() || anyVisible(getTrailingComponents());
+            return keepSideInsets(getComponent(), super.getIconsRect(), ltr ? leading : trailing,
+                  ltr ? trailing : leading);
         }
 
         @Override

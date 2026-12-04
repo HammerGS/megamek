@@ -69,6 +69,7 @@ import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.client.AbstractClient;
 import megamek.client.Client;
+import megamek.client.GamePause;
 import megamek.client.TimerSingleton;
 import megamek.client.bot.AIType;
 import megamek.client.bot.BotClient;
@@ -329,6 +330,7 @@ public class ClientGUI extends AbstractClientGUI
 
     private final UnitDisplayState unitDisplayState;
     private BotCommandsPanel botCommandsPanel;
+    private GamePause gamePause;
     private CommandBarPanel commandBarPanel;
 
     protected JComponent curPanel;
@@ -652,6 +654,11 @@ public class ClientGUI extends AbstractClientGUI
         return botCommandsPanel;
     }
 
+    /** @return Pause and Continue of a game played by bots only */
+    public GamePause getGamePause() {
+        return gamePause;
+    }
+
     @Override
     public void setDisconnectQuietly(boolean quietly) {
         disconnectQuietly = quietly;
@@ -870,6 +877,15 @@ public class ClientGUI extends AbstractClientGUI
         updateLobbyEquipmentMenuItems();
 
         // The 3D board's Players panel uses this panel's actions (GpuBoardActions); no window shows it
+        gamePause = new GamePause(getClient());
+        // A bot's own window never holds the game: the bot plays on its own
+        gamePause.pauseAtStart(() -> !(client instanceof BotClient) && GUIP.getBotCommandsPauseAtStart());
+        gamePause.paceToPlayback(() -> boardStates().stream().anyMatch(BoardClientState::isMovingUnits),
+              SwingUtilities::invokeLater);
+        if (controller != null) {
+            controller.registerCommandAction(KeyCommandBind.PAUSE, gamePause::canPause, gamePause::pause);
+            controller.registerCommandAction(KeyCommandBind.UNPAUSE, gamePause::isPaused, gamePause::resume);
+        }
         botCommandsPanel = new BotCommandsPanel(getClient(), audioService, controller, this);
         // The command bar holds the Commands button and is the strip the bot commands panel docks into, so it is put
         // in place first; it stays even when the bot commands panel is off or floating.
@@ -3884,7 +3900,7 @@ public class ClientGUI extends AbstractClientGUI
 
     @Override
     public void finishedMovingUnits(BoardViewEvent b) {
-        // ignored
+        gamePause.playbackFinished();
     }
 
     @Override

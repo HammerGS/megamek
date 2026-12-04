@@ -36,6 +36,7 @@ package megamek.server.commands;
 
 import megamek.common.Player;
 import megamek.server.Server;
+import megamek.server.totalWarfare.TWGameManager;
 
 /**
  * Acknowledges another players victory command.
@@ -53,11 +54,14 @@ public class DefeatCommand extends ServerCommand {
           "end of the turn.";
     public static final String note = "note you need to type /defeat again after your opponent declares victory";
 
+    private final TWGameManager gameManager;
+
     /**
      * Creates new DefeatCommand
      */
-    public DefeatCommand(Server server) {
+    public DefeatCommand(Server server, TWGameManager gameManager) {
         super(server, commandName, helpText);
+        this.gameManager = gameManager;
     }
 
     public static String getAdmitsDefeat(String playerName) {
@@ -82,6 +86,7 @@ public class DefeatCommand extends ServerCommand {
         if (server.getGame().isForceVictory()) {
             server.sendServerChat(getAdmitsDefeat(player.getName()));
             player.setAdmitsDefeat(true);
+            gameManager.sendVictoryRequest();
         } else {
             server.sendServerChat(getWantsDefeat(player.getName()));
             server.sendServerChat(connId, note);
