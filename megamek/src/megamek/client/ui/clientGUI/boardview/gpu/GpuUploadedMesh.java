@@ -3,7 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
@@ -12,6 +15,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.glutils.IndexBufferObject;
+import com.badlogic.gdx.graphics.glutils.IndexData;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.glutils.VertexData;
@@ -23,6 +27,7 @@ import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.badlogic.gdx.utils.IntArray;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL31C;
+import org.lwjgl.opengl.GL32C;
 
 /**
  * A static mesh whose vertices live only in their GL buffer: setVertices uploads them and keeps no copy in memory, as
@@ -30,13 +35,54 @@ import org.lwjgl.opengl.GL31C;
  * (getVertices, the radii) come back from the buffer over the span asked; its parts' bounds are the boxes kept as they
  * were uploaded (#keepBox), and page merges copy its ranges buffer to buffer (GpuPropBatch.Merge). Indices keep
  * libGDX's copy: they are small and the merges select ranges by them. Render thread, as every GL call.
+ * <p>A pooled mesh (#pooled) is the same to its readers, but its vertices and indices are runs of a geometry pool's
+ * slab instead of buffers of its own, and it draws from the run's base vertex: the form the draw buckets draw.
  */
 final class GpuUploadedMesh extends Mesh {
     // Exact boxes of its parts by their indices' offset and count, as Mesh#extendBoundingBox finds them.
     private final Map<Long, BoundingBox> boxes = new HashMap<>();
+    /** Its place in a geometry pool; null for a mesh with buffers of its own. */
+    private final GpuGeometryPool.Run run;
 
     GpuUploadedMesh(VertexAttributes attributes, int maxVertices, int maxIndices) {
-        super(new Vertices(attributes, maxVertices), new IndexBufferObject(true, maxIndices), false);
+        super(new Vertices(attributes, maxVertices, null), new IndexBufferObject(true, maxIndices), false);
+        run = null;
+    }
+
+    private GpuUploadedMesh(VertexAttributes attributes, GpuGeometryPool.Run run) {
+        super(new Vertices(attributes, run.vertices(), run), new Indices(run), false);
+        this.run = run;
+    }
+
+    /**
+     * A mesh of exactly {@code vertices} and {@code indices} that lives in {@code pool}. To libGDX it is a mesh like
+     * any other; the draw buckets (GpuBucketBridge) draw its parts together with other meshes' in one call. Null
+     * where the mesh is larger than a slab of the pool.
+     */
+    static GpuUploadedMesh pooled(GpuGeometryPool pool, VertexAttributes attributes, int vertices, int indices) {
+        List<Integer> format = new ArrayList<>();
+        for (VertexAttribute attribute : attributes) {
+            format.addAll(List.of(attribute.numComponents, attribute.type, attribute.normalized ? 1 : 0,
+                  attribute.offset));
+        }
+        GpuGeometryPool.Run run = pool.take(new GpuGeometryPool.Format(attributes.vertexSize, format), vertices,
+              indices);
+        return run == null ? null : new GpuUploadedMesh(attributes, run);
+    }
+
+    GpuGeometryPool.Run run() { return run; }
+
+    @Override
+    public void render(ShaderProgram shader, int primitiveType, int offset, int count, boolean autoBind) {
+        if (run == null) {
+            super.render(shader, primitiveType, offset, count, autoBind);
+            return;
+        }
+        if (count == 0) { return; }
+        if (autoBind) { bind(shader); }
+        GL32C.glDrawElementsBaseVertex(primitiveType, count, GL20.GL_UNSIGNED_SHORT,
+              (long) (run.firstIndex() + offset) * Short.BYTES, run.firstVertex());
+        if (autoBind) { unbind(shader); }
     }
 
     @Override
@@ -69,8 +115,11 @@ final class GpuUploadedMesh extends Mesh {
         boxes.put((long) part.offset << 32 | part.size, box);
     }
 
-    /** Its vertex buffer, which merges copy from. */
-    int vertexBuffer() { return ((Vertices) this.vertices).bufferHandle; }
+    /** Its vertex buffer, which merges copy from; a pooled mesh has none of its own. */
+    int vertexBuffer() {
+        if (run != null) { throw new UnsupportedOperationException("A pooled mesh has no buffer to merge from"); }
+        return ((Vertices) this.vertices).bufferHandle;
+    }
 
     /** Its {@code count} vertices copied from the start of {@code buffer} (a merge's assembly). */
     void setVertices(int buffer, int count) { ((Vertices) this.vertices).copy(buffer, count); }
@@ -148,6 +197,9 @@ final class GpuUploadedMesh extends Mesh {
         private final VertexAttributes attributes;
         private final int maxVertices;
         private final IntArray cachedLocations = new IntArray();
+        // A pooled mesh: its run, and the run's first byte in the slab's buffer.
+        private final GpuGeometryPool.Run run;
+        private final long base;
         // The render thread: a read is a GL call, which a worker cannot make (libGDX's copies could be read anywhere).
         private final Thread owner = Thread.currentThread();
         private int vertices;
@@ -155,9 +207,16 @@ final class GpuUploadedMesh extends Mesh {
         private int bufferHandle;
         private int vaoHandle = -1;
 
-        Vertices(VertexAttributes attributes, int maxVertices) {
+        Vertices(VertexAttributes attributes, int maxVertices, GpuGeometryPool.Run run) {
             this.attributes = attributes;
             this.maxVertices = maxVertices;
+            this.run = run;
+            base = run == null ? 0 : (long) run.firstVertex() * attributes.vertexSize;
+            if (run != null) {
+                // The slab's buffer and its vertex arrays (#bind): none of its own.
+                bufferHandle = run.slab().vertices.handle;
+                return;
+            }
             bufferHandle = Gdx.gl20.glGenBuffer();
             HANDLE.clear();
             Gdx.gl30.glGenVertexArrays(1, HANDLE);
@@ -178,7 +237,7 @@ final class GpuUploadedMesh extends Mesh {
             requireOwner();
             FloatBuffer scratch = staging(count);
             Gdx.gl20.glBindBuffer(GL20.GL_ARRAY_BUFFER, bufferHandle);
-            GL15C.glGetBufferSubData(GL20.GL_ARRAY_BUFFER, (long) from * Float.BYTES, scratch);
+            GL15C.glGetBufferSubData(GL20.GL_ARRAY_BUFFER, base + (long) from * Float.BYTES, scratch);
             scratch.get(out, at, count);
         }
 
@@ -202,13 +261,18 @@ final class GpuUploadedMesh extends Mesh {
         public void setVertices(float[] values, int offset, int count) {
             FloatBuffer scratch = staging(count);
             scratch.put(values, offset, count).flip();
+            vertices = count * Float.BYTES / attributes.vertexSize;
+            if (run != null) {
+                run.slab().vertices.write(run.firstVertex(), scratch);
+                return;
+            }
             Gdx.gl20.glBindBuffer(GL20.GL_ARRAY_BUFFER, bufferHandle);
             Gdx.gl20.glBufferData(GL20.GL_ARRAY_BUFFER, count * Float.BYTES, scratch, GL20.GL_STATIC_DRAW);
-            vertices = count * Float.BYTES / attributes.vertexSize;
         }
 
         /** {@code count} vertices from the start of {@code buffer}, copied on the GPU. */
         void copy(int buffer, int count) {
+            if (run != null) { throw new UnsupportedOperationException("A pooled mesh is not a merge's target"); }
             long bytes = (long) count * attributes.vertexSize;
             Gdx.gl20.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, bufferHandle);
             Gdx.gl20.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, Math.toIntExact(bytes), null, GL20.GL_STATIC_DRAW);
@@ -232,7 +296,7 @@ final class GpuUploadedMesh extends Mesh {
             int floats = vertices * attributes.vertexSize / Float.BYTES;
             FloatBuffer whole = BufferUtils.newFloatBuffer(floats);
             Gdx.gl20.glBindBuffer(GL20.GL_ARRAY_BUFFER, bufferHandle);
-            GL15C.glGetBufferSubData(GL20.GL_ARRAY_BUFFER, 0, whole);
+            GL15C.glGetBufferSubData(GL20.GL_ARRAY_BUFFER, base, whole);
             return whole;
         }
 
@@ -241,8 +305,20 @@ final class GpuUploadedMesh extends Mesh {
 
         @Override
         public void bind(ShaderProgram shader, int[] locations) {
+            if (run != null) {
+                GpuGeometryPool.bind(run.slab(), locations != null ? locations : locations(shader));
+                return;
+            }
             Gdx.gl30.glBindVertexArray(vaoHandle);
             bindAttributes(shader, locations);
+        }
+
+        private int[] locations(ShaderProgram shader) {
+            int[] locations = new int[attributes.size()];
+            for (int i = 0; i < locations.length; i++) {
+                locations[i] = shader.getAttributeLocation(attributes.get(i).alias);
+            }
+            return locations;
         }
 
         private void bindAttributes(ShaderProgram shader, int[] locations) {
@@ -296,6 +372,12 @@ final class GpuUploadedMesh extends Mesh {
 
         @Override
         public void dispose() {
+            if (run != null) {
+                // The run goes back to its slab, once.
+                if (bufferHandle != 0) { run.slab().pool.give(run); }
+                bufferHandle = 0;
+                return;
+            }
             Gdx.gl20.glBindBuffer(GL20.GL_ARRAY_BUFFER, 0);
             Gdx.gl20.glDeleteBuffer(bufferHandle);
             bufferHandle = 0;
@@ -307,5 +389,67 @@ final class GpuUploadedMesh extends Mesh {
                 vaoHandle = -1;
             }
         }
+    }
+
+    /**
+     * A pooled mesh's indices: in its slab's index buffer from the run's first index, with a copy in memory as
+     * libGDX's index buffers keep one (readers select ranges by them). The slab's vertex arrays hold the buffer.
+     */
+    private static final class Indices implements IndexData {
+        private final GpuGeometryPool.Run run;
+        private final ShortBuffer copy;
+
+        Indices(GpuGeometryPool.Run run) {
+            this.run = run;
+            copy = BufferUtils.newShortBuffer(run.indices());
+            copy.limit(0);
+        }
+
+        @Override
+        public int getNumIndices() { return copy.limit(); }
+
+        @Override
+        public int getNumMaxIndices() { return copy.capacity(); }
+
+        @Override
+        public void setIndices(short[] indices, int offset, int count) {
+            copy.clear();
+            copy.put(indices, offset, count).flip();
+            run.slab().indices.write(run.firstIndex(), copy);
+        }
+
+        @Override
+        public void setIndices(ShortBuffer indices) {
+            int position = indices.position();
+            copy.clear();
+            copy.put(indices).flip();
+            indices.position(position);
+            run.slab().indices.write(run.firstIndex(), copy);
+        }
+
+        @Override
+        public void updateIndices(int targetOffset, short[] indices, int offset, int count) {
+            throw new UnsupportedOperationException("A pooled mesh's indices are set once");
+        }
+
+        @Override
+        public ShortBuffer getBuffer() { return copy; }
+
+        @Override
+        public ShortBuffer getBuffer(boolean forWriting) { return copy; }
+
+        @Override
+        public void bind() { }
+
+        @Override
+        public void unbind() { }
+
+        @Override
+        public void invalidate() {
+            throw new UnsupportedOperationException("A pooled mesh cannot restore its indices after a context loss");
+        }
+
+        @Override
+        public void dispose() { }
     }
 }

@@ -316,17 +316,22 @@ final class GpuTerrainLayer {
         }
 
         void upload(Buffer buffer, List<ModelInstance> destination) {
-            upload(buffer, destination, null, null);
+            upload(buffer, destination, null, null, null);
         }
 
+        /** {@code pool}: where the mesh lives, for a layer the draw buckets draw; null: buffers of its own. */
         void upload(Buffer buffer, List<ModelInstance> destination, Map<Coords, TileMesh> tiles,
-              GpuTerrain.Layer layer) {
+              GpuTerrain.Layer layer, GpuGeometryPool pool) {
             ModelBuilder model = new ModelBuilder();
             model.begin();
             // Where buffers copy to buffers (the rule GpuBufferStore keeps), the vertices live on the GPU only and its
             // parts keep their boxes, from the builder's own arrays, which ending it empties but leaves as they are.
-            var uploaded = GpuIndirectInstances.fullContext() ? new GpuUploadedMesh(buffer.builder.getAttributes(),
-                  buffer.builder.getNumVertices(), buffer.builder.getNumIndices()) : null;
+            // A pooled mesh is such a mesh on every context: nothing copies it.
+            var pooled = pool == null ? null : GpuUploadedMesh.pooled(pool, buffer.builder.getAttributes(),
+                  buffer.builder.getNumVertices(), buffer.builder.getNumIndices());
+            var uploaded = pooled != null ? pooled
+                  : GpuIndirectInstances.fullContext() ? new GpuUploadedMesh(buffer.builder.getAttributes(),
+                        buffer.builder.getNumVertices(), buffer.builder.getNumIndices()) : null;
             float[] vertices = buffer.builder.vertexArray();
             short[] indices = buffer.builder.indexArray();
             var mesh = uploaded == null ? buffer.builder.end() : buffer.builder.end(uploaded);
@@ -344,6 +349,8 @@ final class GpuTerrainLayer {
             }
             // MeshBuilder.end() only fills CPU buffers. Bind now so uploads share the refinement budget instead
             // of all landing on the first shadow draw after publication. No shader attributes are needed yet.
+            // A pooled mesh wrote its slab's buffers when it was ended.
+            if (pooled != null) { return; }
             int[] locations = new int[mesh.getVertexAttributes().size()];
             Arrays.fill(locations, -1);
             mesh.bind(null, locations, null);

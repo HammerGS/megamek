@@ -31,6 +31,16 @@ final class GpuBufferStore {
         this.kept = kept;
     }
 
+    /** A store of at least {@code capacity} elements, all free, that never grows: {@link #fit} hands out its runs. */
+    static GpuBufferStore fixed(int bytes, int capacity) {
+        GpuBufferStore store = new GpuBufferStore(bytes, false);
+        store.give(store.take(capacity), capacity);
+        return store;
+    }
+
+    /** Whether no run is taken: the whole capacity is one free run. */
+    boolean empty() { return free.size() == 1 && free.firstEntry().getValue() == capacity; }
+
     /** The first element of a free run of {@code size}, the buffer grown where none is free. */
     int take(int size) {
         int at = fit(size);
@@ -59,7 +69,8 @@ final class GpuBufferStore {
         return fit(size);
     }
 
-    private int fit(int size) {
+    /** The first element of a free run of {@code size}, or -1 where none is free: the buffer is not grown. */
+    int fit(int size) {
         for (Map.Entry<Integer, Integer> range : free.entrySet()) {
             int at = range.getKey(), length = range.getValue();
             if (length < size) { continue; }

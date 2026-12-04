@@ -63,8 +63,11 @@ class GpuRoadBatchSmokeTest {
                                 // Warm the programs and lazy uploads before taking either image/count.
                                 frame.render(terrain, camera, scene);
                                 profiler.enable(); profiler.reset();
+                                // The draw buckets issue their parts as multi-draws the profiler does not see: each
+                                // part counts as a draw here, so splitting a draw into its ranges still shows.
+                                long parts = GpuDrawBuckets.partsDrawn;
                                 frame.render(terrain, camera, scene);
-                                int batched = profiler.getDrawCalls();
+                                int batched = profiler.getDrawCalls() + (int) (GpuDrawBuckets.partsDrawn - parts);
                                 GpuStageTimings.stopCounting(profiler, raw);
                                 byte[] before = ScreenUtils.getFrameBufferPixels(false);
                                 overlays.forEach(o -> o.install(o.separate()));
@@ -72,8 +75,9 @@ class GpuRoadBatchSmokeTest {
                                 byte[] after;
                                 try {
                                     profiler.enable(); profiler.reset();
+                                    parts = GpuDrawBuckets.partsDrawn;
                                     frame.render(terrain, camera, scene);
-                                    separate = profiler.getDrawCalls();
+                                    separate = profiler.getDrawCalls() + (int) (GpuDrawBuckets.partsDrawn - parts);
                                     GpuStageTimings.stopCounting(profiler, raw);
                                     after = ScreenUtils.getFrameBufferPixels(false);
                                 } finally { overlays.forEach(o -> o.install(o.batched())); }
@@ -106,15 +110,22 @@ class GpuRoadBatchSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Road batch parity", failure.get()); }
     }
 
-    private record Overlay(List<ModelInstance> target, List<ModelInstance> batched, List<ModelInstance> separate) {
-        void install(List<ModelInstance> instances) { target.clear(); target.addAll(instances); }
+    private record Overlay(GpuTerrain.GroundResources ground, List<ModelInstance> batched,
+          List<ModelInstance> separate) {
+        /** Swaps the chunk's overlays in place, as the terrain never does: the buckets' rows of them are made again. */
+        void install(List<ModelInstance> instances) {
+            ground.overlays.clear();
+            ground.overlays.addAll(instances);
+            ground.overlayParts = null;
+        }
     }
 
     @SuppressWarnings("unchecked")
     private static List<Overlay> splitRoads(GpuTerrain terrain) throws ReflectiveOperationException {
         List<Overlay> result = new ArrayList<>();
         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-            List<ModelInstance> target = (List<ModelInstance>) GpuTestSupport.field(GpuTestSupport.field(chunk, "ground"), "overlays");
+            GpuTerrain.GroundResources ground = GpuTestSupport.field(chunk, "ground");
+            List<ModelInstance> target = ground.overlays;
             List<ModelInstance> batched = List.copyOf(target);
             Array<Renderable> parts = new Array<>();
             for (Renderable part : GpuTerrainDepth.snapshot(target)) {
@@ -139,7 +150,7 @@ class GpuRoadBatchSmokeTest {
                     for (Renderable part : parts) { output.add(pool.obtain().set(part)); }
                 }
             };
-            result.add(new Overlay(target, batched, List.of(reference)));
+            result.add(new Overlay(ground, batched, List.of(reference)));
         }
         return result;
     }

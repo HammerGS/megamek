@@ -178,8 +178,17 @@ final class GpuTerrain implements Disposable {
     private final GpuRenderableCopies fillCopies = new GpuRenderableCopies();
     /** Whether the installed chunks hold cache tops the cache draws (cachesGround): their programs link in the warm-up. */
     private boolean cacheTops;
-    /** Authored paint of nearby chunks in shared draws: equal images on equal layers (GpuDecalOrder#layer). */
-    private final GpuTerrainPages paintPages = new GpuTerrainPages(part -> true);
+    /**
+     * The buffers of the road coats and the authored paint (GpuDrawBuckets' records): one pool for the far level,
+     * which a chunk keeps for good once built, and one for the levels that come and go. A slab is freed when its
+     * last mesh leaves, so the two are apart: far meshes among the others would hold those slabs for good.
+     */
+    private final GpuGeometryPool farGeometry = new GpuGeometryPool(), detailGeometry = new GpuGeometryPool();
+    /**
+     * Road coats and authored paint in board-wide draws: the parts of one material are one bucket (for paint: equal
+     * images on equal layers, GpuDecalOrder#layer), drawn by one call per slab of the pools.
+     */
+    private final GpuBucketBridge overlayBuckets = new GpuBucketBridge();
     private final GpuWaterPages waterPages = new GpuWaterPages();
     private final GatheringBatch batch = new GatheringBatch(GpuShaderManager.exclusiveProvider("Terrain",
           () -> new TerrainShaders(false)), terrainBatch);
@@ -2404,6 +2413,8 @@ final class GpuTerrain implements Disposable {
         int cacheSince;
         GpuTerrainDepth depthTerrain;
         final List<ModelInstance> overlays = new ArrayList<>();
+        /** The draw buckets' rows of overlays (GpuBucketBridge); null until drawn. */
+        GpuBucketBridge.Parts overlayParts;
         final List<ModelInstance> tilesetScenery = new ArrayList<>();
         final List<ModelInstance> water = new ArrayList<>();
         Array<Renderable> waterRenderables;
@@ -2477,8 +2488,10 @@ final class GpuTerrain implements Disposable {
         float standDiameter;
         boolean standVisible = true;
         final List<ModelInstance> authoredPaint = new ArrayList<>();
-        /** The paint pages' persistent view of authoredPaint; null until drawn after the paint changed. */
+        /** A view of authoredPaint (the ground map, the draw buckets); null until read after the paint changed. */
         Array<Renderable> paintRenderables;
+        /** The draw buckets' rows of paintRenderables (GpuBucketBridge); null until drawn after the paint changed. */
+        GpuBucketBridge.Parts paintParts;
         final List<Prop> props = new ArrayList<>();
         final List<Prop> cutaways = new ArrayList<>();
         /** Transparent board materials' instances (multi-hex buildings' glass): no depth writes, no shadows, no picking. */
@@ -3811,12 +3824,14 @@ final class GpuTerrain implements Disposable {
         // interactive frames once held one frame for 9 s. The link helper's hold none, so those go on (GpuFamilyPrograms).
         if (familyPrograms.configure(environment)) {
             terrainBatch.clear();
+            overlayBuckets.clear();
             startFamilySession();
         }
         boolean session = buildingFamilies();
         if (session || familyPrograms.adopting()) {
             if (familyPrograms.prepare(terrainMaterialPreparation, batch.getShaderProvider(), environment)) {
                 terrainBatch.clear();
+                overlayBuckets.clear();
             }
             if (session) { familySession = familyPrograms.pending() > 0; }
         }
@@ -4469,7 +4484,7 @@ final class GpuTerrain implements Disposable {
             propBatch.dispose();
             terrainPages.dispose();
             topPages.dispose();
-            paintPages.dispose();
+            overlayBuckets.clear();
             waterPages.dispose();
             retiredChunks.addAll(chunks);
             chunks.clear();
@@ -4619,6 +4634,7 @@ final class GpuTerrain implements Disposable {
         target.authoredPaint.clear(); target.authoredPaint.addAll(replacement.authoredPaint);
         replacement.authoredPaint.clear(); replacement.authoredPaint.addAll(old);
         target.paintRenderables = null;
+        target.paintParts = null;
         replacement.tileMeshes.forEach((coords, next) -> {
             TileMesh tile = target.tileMeshes.get(coords);
             tile.paint.clear(); tile.paint.addAll(next.paint);
@@ -6710,7 +6726,9 @@ final class GpuTerrain implements Disposable {
                 Layer layer = Layer.values()[uploadLayer];
                 while (uploadBuffer < batch.buffers.size()) {
                     batch.upload(batch.buffers.get(uploadBuffer++), chunk.models(layer),
-                          layer == Layer.FAR_GROUND ? null : chunk.tileMeshes, layer);
+                          layer == Layer.FAR_GROUND ? null : chunk.tileMeshes, layer,
+                          layer != Layer.OVERLAY && layer != Layer.PAINT ? null
+                                : chunk.lod == TerrainLod.FAR ? farGeometry : detailGeometry);
                     progress.advance();
                     if (System.nanoTime() >= deadline) { return false; }
                 }
@@ -10785,6 +10803,7 @@ final class GpuTerrain implements Disposable {
         // A changed lighting configuration returns every surface to its generic program before anything draws.
         if (familyPrograms.configure(environment)) {
             terrainBatch.clear();
+            overlayBuckets.clear();
             startFamilySession();
         }
         // Cosmetic relief layers are Enhanced-only. Routes belong to both graphics modes.
@@ -10903,27 +10922,38 @@ final class GpuTerrain implements Disposable {
         if (terrain && combatScars) {
             surfaceScars.render(camera, batch, environment, coverScene.height(), this::scarShown, pageDeadline);
         }
-        paintPages.begin(camera);
+        overlayBuckets.begin();
         inView = inView(camera);
         for (int chunkIndex = 0; chunkIndex < chunks.size(); chunkIndex++) {
+            if (!inView.get(chunkIndex)) { continue; }
             Chunk chunk = chunks.get(chunkIndex);
-            boolean visible = inView.get(chunkIndex);
-            if (visible) {
-                // Classic terrain sprites use the same transparent pass as placed paint.
-                Array<Renderable> overlays = hidden(chunk).overlays();
-                if (overlays != null) { renderRetained(overlays, batch, environment); }
-                else { chunk.ground.overlays.forEach(instance -> batch.render(instance, environment)); }
-                chunk.ground.tilesetScenery.forEach(instance -> batch.render(instance, environment));
+            Hidden hidden = hidden(chunk);
+            // A chunk's road coats and paint are rows of the board's buckets, but where hexes of it are hidden.
+            // The chunks are shown in this loop's order, which is the order a bucket draws them in: where coats
+            // of two chunks overlap (a bridge apron across their border), the later chunk's blends over.
+            if (hidden.overlays() != null) { renderRetained(hidden.overlays(), batch, environment); }
+            else {
+                if (!overlayBuckets.current(chunk.ground.overlayParts)) {
+                    chunk.ground.overlayParts = overlayBuckets.parts(GpuTerrainDepth.snapshot(chunk.ground.overlays));
+                }
+                overlayBuckets.show(chunk.ground.overlayParts);
             }
-            if (chunk.paintRenderables == null) { chunk.paintRenderables = GpuTerrainDepth.snapshot(chunk.authoredPaint); }
-            Array<Renderable> paint = hidden(chunk).paint();
-            paintPages.add(chunk.paintRenderables, terrainPage(chunkIndex), visible && paint == null);
-            if (visible && paint != null) { renderRetained(paint, batch, environment); }
+            // Classic terrain sprites use the same transparent pass as placed paint.
+            chunk.ground.tilesetScenery.forEach(instance -> batch.render(instance, environment));
+            if (hidden.paint() != null) { renderRetained(hidden.paint(), batch, environment); }
+            else {
+                if (chunk.paintRenderables == null) {
+                    chunk.paintRenderables = GpuTerrainDepth.snapshot(chunk.authoredPaint);
+                }
+                if (!overlayBuckets.current(chunk.paintParts)) {
+                    chunk.paintParts = overlayBuckets.parts(chunk.paintRenderables);
+                }
+                overlayBuckets.show(chunk.paintParts);
+            }
         }
         if (lifts != null) { lifts.renderOverlays(batch, environment); }
         if (!destruction.isEmpty()) { destruction.overlays(batch, environment); }
-        paintPages.advance(pageDeadline);
-        paintPages.render(batch, environment);
+        overlayBuckets.render(batch, environment);
         batch.end();
     }
 
@@ -12153,7 +12183,9 @@ final class GpuTerrain implements Disposable {
         topPages.dispose();
         materialCache.dispose();
         groundFamilies.dispose();
-        paintPages.dispose();
+        overlayBuckets.dispose();
+        farGeometry.dispose();
+        detailGeometry.dispose();
         waterPages.dispose();
         pickingSurfaces.clear();
         chunks.forEach(Chunk::dispose);
