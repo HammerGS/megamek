@@ -6357,7 +6357,8 @@ final class GpuTerrain implements Disposable {
      * meshes: the chosen support beneath the anchor; where that support has no surface there, its height at the
      * {@code owner} hex centre, as the legacy composition's shared plane did; a missing bridge support at its deck
      * plane ({@link BoardBridge#deckZ}); and only then the sampled ground. A rail rider
-     * stands on the rail top the owner's track draws there ({@link BoardRail#railTop}).
+     * stands on the rail top the owner's track draws there ({@link BoardRail#railTop}); on a guideway, whose shape is
+     * its beam, the bridge support is the beam's carrier plane.
      */
     private float decorationHeight(BoardScene scene, BoardScene.Feature feature, float groundHeight,
           List<BoardSurface.Face> ground, BoardBridge.Shape bridge, List<Prop> supports, float x, float y,
@@ -6366,6 +6367,11 @@ final class GpuTerrain implements Disposable {
         float railTop = owner == null ? 0 : BoardRail.railTop(scene, owner, feature,
               (x - BoardGeometry.centerX(owner.coords())) / scale, (y - BoardGeometry.centerY(owner.coords())) / scale) * scale;
         return railTop + (float) (feature.decoration().placement().level(groundHeight / level, receiver -> {
+            // A guideway's shape is its beam (BoardRail#guideway), which a maglev car wraps: what it carries stands on
+            // the beam's carrier plane, where its route is drawn, as on a deck's top.
+            if (receiver.equals("bridge") && BoardBridge.guideway(owner)) {
+                return BoardRail.level(owner, BoardBridge.guidewayRoute(owner));
+            }
             float height = supportHeight(receiver, ground, bridge, supports, x, y);
             if (!Float.isFinite(height)) {
                 height = supportHeight(receiver, ground, bridge, supports,

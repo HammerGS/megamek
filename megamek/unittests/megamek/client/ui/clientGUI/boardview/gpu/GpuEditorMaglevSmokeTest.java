@@ -46,6 +46,8 @@ class GpuEditorMaglevSmokeTest {
     private static final Map<Coords, String> FIXTURE = new LinkedHashMap<>();
     /** Hexes whose route rides a support that gives the parked cars none, and why they are left out. */
     private static final Map<Coords, String> NO_CARS = new HashMap<>();
+    /** Hexes whose maglev the conversion omits, and why (BoardSceneryLayouts#maglevTerrain, BoardLegacyMaglevTest). */
+    private static final Map<Coords, String> OMITTED = new HashMap<>();
     static {
         FIXTURE.put(new Coords(1, 1), "fluff:9:6");
         FIXTURE.put(new Coords(1, 2), "fluff:9:7");
@@ -66,6 +68,7 @@ class GpuEditorMaglevSmokeTest {
         FIXTURE.put(new Coords(11, 4), "water:1;fluff:9:7");
         NO_CARS.put(new Coords(11, 4), "the route keeps the hex's level above the water, which gives cars no support");
         FIXTURE.put(new Coords(13, 4), "building:2;bldg_elev:2;bldg_cf:50;fluff:9:7");
+        OMITTED.put(new Coords(13, 4), "a maglev over a building is omitted with its riders: one structure per hex");
     }
 
     static Board legacy() {
@@ -78,8 +81,6 @@ class GpuEditorMaglevSmokeTest {
     void convertedMaglevVehiclesRideTheirRouteOnEverySupport() throws Exception {
         Board imported = legacy();
         BoardSceneryLayouts.convert(imported);
-        Map<String, String> assets = new HashMap<>();
-        for (Coords at : FIXTURE.keySet()) { imported.getHex(at).getDecorations().forEach(o -> assets.put(o.id(), o.asset())); }
         BoardScene after = BoardScenes.scene(imported);
         assertTrue(OUTPUT.isDirectory() || OUTPUT.mkdirs());
         render((frame, camera) -> {
@@ -91,11 +92,14 @@ class GpuEditorMaglevSmokeTest {
                 for (Coords at : FIXTURE.keySet()) {
                     String name = FIXTURE.get(at) + " at " + at + ", level height " + levelHeight;
                     var pieces = importedProps.get(at);
-                    var route = pieces.stream().filter(p -> RailRoute.Kind.MAGLEV.asset.equals(assets.get(p.id()))).toList();
-                    assertEquals(1, route.size(), name);
-                    float rail = route.getFirst().bounds().max.z;
+                    // The conversion writes rail terrain: its route is a terrain-owned marker, found by its asset.
+                    var route = pieces.stream().filter(p -> RailRoute.Kind.MAGLEV.asset.equals(p.asset())).toList();
+                    assertEquals(OMITTED.containsKey(at) ? 0 : 1, route.size(),
+                          name + (OMITTED.containsKey(at) ? ": " + OMITTED.get(at) : ""));
+                    // An omitted maglev leaves none of its cars; the parked cars stay.
+                    float rail = route.isEmpty() ? Float.NaN : route.getFirst().bounds().max.z;
                     for (var piece : pieces) {
-                        String asset = assets.get(piece.id());
+                        String asset = piece.asset();
                         if (asset != null && asset.matches("scenery/maglev/(wagon|cab|coupler)")) {
                             // The cars' suspension shoes wrap the 4 px beam down to 1.3 px, the gangway's to 2.3 px.
                             float ride = asset.endsWith("coupler") ? 1.7f : 2.7f;
@@ -250,7 +254,10 @@ class GpuEditorMaglevSmokeTest {
 
     /** The highest point of a hex's scenery, its structures aside. */
     private static float top(List<GpuLegacyImportSmokeTest.Installed> props) {
-        return (float) props.stream().filter(p -> !p.structure() || p.id() != null).mapToDouble(p -> p.bounds().max.z).max().orElseThrow();
+        // A terrain-owned route keeps no object id: its asset names it.
+        return (float) props.stream()
+              .filter(p -> !p.structure() || p.id() != null || RailRoute.Kind.of(p.asset()) != null)
+              .mapToDouble(p -> p.bounds().max.z).max().orElseThrow();
     }
 
     static boolean ready(Actor actor) {

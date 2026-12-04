@@ -740,7 +740,8 @@ class GpuLegacyImportSmokeTest {
         } finally { terrain.dispose(); }
     }
 
-    record Installed(Coords coords, BoundingBox bounds, boolean tree, String id, boolean structure) { }
+    /** {@code asset}: its feature's model, also for a terrain-owned object, which keeps no object {@code id}. */
+    record Installed(Coords coords, BoundingBox bounds, boolean tree, String id, boolean structure, String asset) { }
 
     /** The RGBA pixels of the frame just rendered inside the actor's bounds. */
     private static int[] pixels(com.badlogic.gdx.scenes.scene2d.Actor actor) {
@@ -795,8 +796,10 @@ class GpuLegacyImportSmokeTest {
     }
 
     private static Installed installed(Object prop) throws Exception {
+        var feature = (BoardScene.Feature) GpuTestSupport.field(prop, "decorationFeature");
         return new Installed((Coords) GpuTestSupport.field(prop, "coords"), new BoundingBox((BoundingBox) GpuTestSupport.field(prop, "bounds")),
-              GpuTestSupport.field(prop, "treeAsset") != null, (String) GpuTestSupport.field(prop, "decorationId"), (Boolean) GpuTestSupport.field(prop, "structure"));
+              GpuTestSupport.field(prop, "treeAsset") != null, (String) GpuTestSupport.field(prop, "decorationId"),
+              (Boolean) GpuTestSupport.field(prop, "structure"), feature == null ? null : feature.asset());
     }
 
     private static BoardDecoration object(BoardEditorSession session, String id) throws Exception {
