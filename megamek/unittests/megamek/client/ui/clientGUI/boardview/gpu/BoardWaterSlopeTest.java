@@ -372,7 +372,7 @@ class BoardWaterSlopeTest {
         BoardScene scene = scene(Map.of(high, 1, low, 0), Map.of(high, 2, low, 2));
         for (TerrainLod lod : TerrainLod.values()) {
             BoardSurface surface = new BoardSurface(scene, scene.tile(high), lod);
-            assertEquals(lod != TerrainLod.FAR, surface.waterGeometry().graded()); // FAR: a flat fan at the surface
+            assertTrue(surface.waterGeometry().graded(), "A gentle step slopes at every level, FAR's fan too: " + lod);
             BoardSurface copied = surface.waterGeometry().surface(scene);
             for (var face : surface.waterFaces) {
                 for (Vector3 point : List.of(face.a(), face.b(), face.c(),

@@ -715,6 +715,22 @@ final class BoardSurface {
                     outline[k].lerp(hex[(k + 5) % 6], FAR_MOUTH);
                 }
             }
+            // A mouth into water a gentle step away slopes, as at every finer level (#gradeWaterline): its corners
+            // at the mean of the waters meeting there, which the next hex's fan shares; only a higher step falls.
+            for (int k = 0; k < 6; k++) {
+                int before = (k + 5) % 6;
+                boolean openBefore = (openMouths & 1 << before) != 0, openAfter = (openMouths & 1 << k) != 0;
+                if (openBefore && openAfter) {
+                    List<BoardScene.Tile> joined = cornerWater(scene, k);
+                    float sum = 0;
+                    for (BoardScene.Tile other : joined) { sum += BoardGeometry.waterZ(other); }
+                    outline[k].z = sum / joined.size();
+                } else if (openBefore || openAfter) {
+                    BoardScene.Tile other = neighbor(scene, openBefore ? before : k);
+                    if (waterSlope(tile, other)) { outline[k].z = (surface + BoardGeometry.waterZ(other)) / 2; }
+                }
+                gradedWater |= Math.abs(outline[k].z - surface) > .0001f;
+            }
             waterline = new Vector3[6 * SHORE_SEGMENTS];
             for (int i = 0; i < waterline.length; i++) {
                 int k = i / SHORE_SEGMENTS;
@@ -726,8 +742,10 @@ final class BoardSurface {
                 fan(outline, surface, Finish.TOP);
                 waterFaces.addAll(faces);
                 faces.clear();
+                // A sloping fan's heights are its drawn ones (#waterHeight), as at every finer level.
+                if (gradedWater) { waterSupport = new GpuBiomeVegetation.Support(waterFaces); }
                 farFalls(outline, surface);
-                farCut(surface);
+                farCut(outline);
                 // Today's shore band between the water and the hex's edge, at the waterline, over the bed.
                 for (int e = 0; e < 6; e++) {
                     if (bank[e]) { quad(hex[e], hex[(e + 1) % 6], outline[(e + 1) % 6], outline[e], Finish.SHORE); }
@@ -784,14 +802,15 @@ final class BoardSurface {
     boolean farHex() { return farHex; }
 
     /**
-     * A far water hex's falls (#farTop): on each mouth whose next water lies lower, a straight crest along the
-     * water's outline there (#crests) and a fall from it to the next water's surface (#waterfalls), which today's
-     * waterfall drawing takes: its sheet, back and spray.
+     * A far water hex's falls (#farTop): on each mouth whose next water lies lower, by more than the gentle step that
+     * slopes (#waterSlope), a straight crest along the water's outline there (#crests) and a fall from it to the next
+     * water's surface (#waterfalls), which today's waterfall drawing takes: its sheet, back and spray.
      */
     private void farFalls(Vector3[] outline, float surface) {
         for (int e = 0; e < 6; e++) {
             BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
             if ((openMouths & 1 << e) == 0 || next == null || !next.liquid().present() || next.frozen()) { continue; }
+            if (waterSlope(tile, next)) { continue; }
             float low = BoardGeometry.waterZ(next);
             if (low > surface - .05f * BoardGeometry.level()) { continue; }
             Vector3 a = new Vector3(outline[e]), b = new Vector3(outline[(e + 1) % 6]);
@@ -807,16 +826,17 @@ final class BoardSurface {
 
     /**
      * A far water hex's cut face where the board's edge cuts through it (#farTop): from its far bed corners up to its
-     * surface, as #cut draws today's.
+     * water's corners ({@code outline}, which a sloping mouth beside the edge moves), as #cut draws today's.
      */
-    private void farCut(float surface) {
+    private void farCut(Vector3[] outline) {
         Vector3[] bed = farCorners(scene);
         for (int e = 0; e < 6; e++) {
             BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
             if (next != null && !next.backdrop().present()) { continue; }
             Vector3 a = bed[e], b = bed[(e + 1) % 6];
-            if (a.z >= surface && b.z >= surface) { continue; }
-            Vector3 topA = new Vector3(a.x, a.y, surface), topB = new Vector3(b.x, b.y, surface);
+            float zA = outline[e].z, zB = outline[(e + 1) % 6].z;
+            if (a.z >= zA && b.z >= zB) { continue; }
+            Vector3 topA = new Vector3(a.x, a.y, zA), topB = new Vector3(b.x, b.y, zB);
             cutFaces.add(new Face(new Vector3(a), new Vector3(b), topB, Finish.TOP, e));
             cutFaces.add(new Face(new Vector3(a), new Vector3(topB), topA, Finish.TOP, e));
         }
