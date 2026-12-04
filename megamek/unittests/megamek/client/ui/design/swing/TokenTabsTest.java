@@ -1,7 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design.swing;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -93,6 +95,49 @@ class TokenTabsTest {
 
         UIManager.setLookAndFeel(new FlatDarculaLaf());
         assertFalse(TokenTabs.dot(tabs, 0, true));
+        assertNull(tabs.getIconAt(0));
+    }
+
+    @Test
+    void countShowsAPillAndHidesAtZero() {
+        JTabbedPane tabs = tabs();
+        assertTrue(TokenTabs.count(tabs, 1, 3, TokenBadge.Tone.WARNING));
+        Icon pill = tabs.getIconAt(1);
+        assertInstanceOf(TokenTabs.CountIcon.class, pill);
+        assertEquals("3", ((TokenTabs.CountIcon) pill).shown());
+        assertTrue(pill.getIconWidth() >= pill.getIconHeight());
+
+        assertFalse(TokenTabs.count(tabs, 1, 0, TokenBadge.Tone.WARNING));
+        assertNull(tabs.getIconAt(1));
+    }
+
+    @Test
+    void countCapsWhatItShows() {
+        JTabbedPane tabs = tabs();
+        TokenTabs.count(tabs, 0, 250, TokenBadge.Tone.ACCENT);
+        assertEquals("99+", ((TokenTabs.CountIcon) tabs.getIconAt(0)).shown());
+    }
+
+    @Test
+    void countReplacesADotAndLeavesATabsOwnIcon() {
+        JTabbedPane tabs = tabs();
+        TokenTabs.dot(tabs, 0, true);
+        assertTrue(TokenTabs.count(tabs, 0, 2, TokenBadge.Tone.ACCENT));
+        assertInstanceOf(TokenTabs.CountIcon.class, tabs.getIconAt(0));
+
+        Icon own = new ImageIcon(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB));
+        tabs.setIconAt(1, own);
+        assertFalse(TokenTabs.count(tabs, 1, 2, TokenBadge.Tone.ACCENT));
+        assertSame(own, tabs.getIconAt(1));
+    }
+
+    @Test
+    void countDoesNothingWithAClassicTheme() throws Exception {
+        JTabbedPane tabs = tabs();
+        TokenTabs.count(tabs, 0, 4, TokenBadge.Tone.WARNING);
+
+        UIManager.setLookAndFeel(new FlatDarculaLaf());
+        assertFalse(TokenTabs.count(tabs, 0, 4, TokenBadge.Tone.WARNING));
         assertNull(tabs.getIconAt(0));
     }
 }
