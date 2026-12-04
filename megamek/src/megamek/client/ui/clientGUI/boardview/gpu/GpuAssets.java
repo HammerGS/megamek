@@ -41,11 +41,11 @@ import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
-import megamek.common.board.BoardBillboard;
-import megamek.common.board.BoardFlag;
 import megamek.common.Configuration;
-import megamek.common.board.TilesetScenery;
+import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardFlag;
+import megamek.common.board.TilesetScenery;
 
 /** GL-thread ownership of shared models, repeating terrain materials, and animated liquid frames. */
 final class GpuAssets implements Disposable {
