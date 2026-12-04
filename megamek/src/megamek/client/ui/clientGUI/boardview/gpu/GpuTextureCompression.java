@@ -19,7 +19,6 @@ import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -492,7 +491,6 @@ final class GpuTextureCompression {
         try {
             Path directory = directory();
             Files.createDirectories(directory);
-            pruneOnce(directory);
             Levels first = layers[0];
             int format = first.format(), count = first.data().length;
             byte[] keyValue = keyValue(sources);
@@ -520,6 +518,7 @@ final class GpuTextureCompression {
             }
             temporary = Files.createTempFile(directory, key + "-", ".tmp");
             Files.write(temporary, file.array());
+            pruneFor(directory, total);
             Path target = directory.resolve(key + ".ktx");
             try {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -548,13 +547,23 @@ final class GpuTextureCompression {
               .put(pair).array();
     }
 
-    private static final AtomicBoolean PRUNED = new AtomicBoolean();
+    /** Bytes the cache may take between two prunings, and those written since the last (-1: none yet here). */
+    private static final long PRUNE_STEP = CAPACITY / 16;
+    private static long unpruned = -1;
 
-    /** The cache's first write in a process drops what it holds beyond {@link #CAPACITY}, least recently used first. */
-    private static void pruneOnce(Path directory) {
-        if (PRUNED.getAndSet(true)) { return; }
+    /**
+     * Keeps the cache within {@link #CAPACITY} with {@code bytes} about to be added: at a process's first write and
+     * whenever {@link #PRUNE_STEP} bytes were written since, it keeps the most recently used files up to
+     * {@link #CAPACITY} less {@link #PRUNE_STEP}, so a load that cooks a whole build never takes the cache past it.
+     */
+    private static synchronized void pruneFor(Path directory, long bytes) {
+        if (unpruned >= 0 && unpruned + bytes <= PRUNE_STEP) {
+            unpruned += bytes;
+            return;
+        }
+        unpruned = bytes;
         try {
-            GpuProgramCache.prune(directory, java.time.Instant.now(), GpuProgramCache.UNUSED, CAPACITY);
+            GpuProgramCache.prune(directory, java.time.Instant.now(), GpuProgramCache.UNUSED, CAPACITY - PRUNE_STEP);
         } catch (IOException | RuntimeException failure) {
             LOGGER.debug(failure, "Could not prune the texture cache in {}", directory);
         }

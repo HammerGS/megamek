@@ -178,10 +178,10 @@ final class GodotMaterial {
         return resolved;
     }
 
-    /** The name of the resource without its folder or extension: Material Maker's export prefix. */
     /** The files this material was read from: its resource and, for a ShaderMaterial, its shader. */
     List<File> files() { return kind == Kind.SHADER ? List.of(file, texture("shader")) : List.of(file); }
 
+    /** The name of the resource without its folder or extension: Material Maker's export prefix. */
     String name() {
         String name = file.getName();
         return name.endsWith(".tres") ? name.substring(0, name.length() - ".tres".length()) : name;
