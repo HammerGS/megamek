@@ -54,6 +54,8 @@ final class BoardRoadGrade {
     private final int arms;
     /** A two-way course's stations at its ends and middle; null for arms ramping from a level core. */
     private final BoardRoad course;
+    /** The ground the carriageway levels (BoardRoad#terrainBed), in tile pixels; null without a carriageway. */
+    private final BoardRoad bed;
     private final int first, last;
     private final float firstStation, lastStation;
     /** Where each direction's ramp starts, as a share of its centre-to-edge run (see {@link #rampStart}). */
@@ -124,6 +126,7 @@ final class BoardRoadGrade {
         }
         poured = crossing && !natural;
         track = road != null && BoardRoad.trackBed(scene, tile);
+        bed = road == null ? null : road.terrainBed(scene, tile);
         region = region(scene, tile, road, arms);
         outline = outline(region);
         var box = region.getBounds2D();
@@ -334,6 +337,12 @@ final class BoardRoadGrade {
 
     /** The top of the space the road keeps clear at a world point (see {@link #CLEARANCE}). */
     float clearanceTop(float x, float y) { return height(x, y) + CLEARANCE * BoardGeometry.level(); }
+
+    /** Whether the world point lies on the carriageway itself, inside its bed's edge: no verge or shoulder. */
+    boolean onCarriageway(float x, float y) {
+        float scale = BoardGeometry.hexScale();
+        return bed != null && bed.distance((x - cx) / scale, (y - cy) / scale) < 0;
+    }
 
     /** Whether this grade reserves the world point. */
     boolean contains(float x, float y) {

@@ -617,9 +617,11 @@ final class BoardRoadCut {
                 if (grade != null && grade.poured()) { return top || above; }
                 // A natural top gives way to the road below its headroom down to a fill's depth under it: it would only
                 // lie hidden under the road. Further down it is ground the road passes over, as at a bridge's landing. A
-                // slope or cliff keeps what passes under the road, so its face runs on beneath the road's edge.
-                boolean clear = exactly && natural ? z > surface + headroom
-                      : over[0] + s * (over[1] - over[0]) + t * (over[2] - over[0]) > 0;
+                // slope or cliff keeps what passes under the road, so its face runs on beneath the road's edge. Over
+                // the headroom it stands over the verge only: on the carriageway it would be a block in the road.
+                boolean clear = (exactly && natural ? z > surface + headroom
+                      : over[0] + s * (over[1] - over[0]) + t * (over[2] - over[0]) > 0)
+                      && (grade == null || !grade.onCarriageway(x, y));
                 boolean near = exactly ? z >= surface - fill
                       : under[0] + s * (under[1] - under[0]) + t * (under[2] - under[0]) + fill >= 0;
                 return (natural && top && near || above) && !clear;
