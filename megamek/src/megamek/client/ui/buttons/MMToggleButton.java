@@ -35,14 +35,17 @@ package megamek.client.ui.buttons;
 import java.awt.Color;
 import javax.swing.JToggleButton;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import megamek.MMConstants;
+import megamek.client.ui.design.swing.TokenLafDefaults;
 import megamek.client.ui.util.FlatLafStyleBuilder;
 import megamek.client.ui.util.UIUtil;
 
 /**
  * A JToggleButton that shows a check mark and cross mark to make its selection status clearer. The marks take
  * their colors from {@link UIUtil}, so they stay readable in both UI themes - a deep green on the light theme
- * instead of a pale one that washes out on a light background.
+ * instead of a pale one that washes out on a light background. A MegaMek theme fills a selected toggle button
+ * itself, so there the button shows its plain text in the theme's font.
  *
  * @author Simon (Juliez)
  */
@@ -56,11 +59,12 @@ public class MMToggleButton extends JToggleButton {
     private static final int MARK_LENGTH = "#RRGGBB".length() + CHECK_MARK.length()
           + INTRO.length() + CLOSE.length();
 
+    /** The font style this button set for its marks; set from updateUI(), which the superclass constructor calls. */
+    private Object markFontStyle;
+
     public MMToggleButton(String text) {
         super();
         setText(text);
-        // The standard UI font doesn't show unicode characters (on Win10)
-        new FlatLafStyleBuilder().font(MMConstants.FONT_DIALOG).apply(this);
         addActionListener(event -> setText(getText()));
     }
 
@@ -68,20 +72,40 @@ public class MMToggleButton extends JToggleButton {
         super();
         setText(text);
         setSelected(selection);
-        // The standard UI font doesn't show unicode characters (on Win10)
-        new FlatLafStyleBuilder().font(MMConstants.FONT_DIALOG).apply(this);
         addActionListener(event -> setText(getText()));
     }
 
     @Override
+    public void updateUI() {
+        super.updateUI();
+        Object style = getClientProperty(FlatClientProperties.STYLE);
+        // Leaves alone a style a caller has set
+        if ((style == null) || style.equals(markFontStyle)) {
+            if (TokenLafDefaults.isActive()) {
+                putClientProperty(FlatClientProperties.STYLE, null);
+            } else {
+                // The standard UI font doesn't show unicode characters (on Win10)
+                new FlatLafStyleBuilder().font(MMConstants.FONT_DIALOG).apply(this);
+                markFontStyle = getClientProperty(FlatClientProperties.STYLE);
+            }
+        }
+        String text = getText();
+        if ((text != null) && !text.isEmpty()) {
+            setText(text);
+        }
+    }
+
+    @Override
     public void setText(String text) {
-        if (text.length() > MARK_LENGTH && text.startsWith(INTRO)) {
+        if (text.length() >= MARK_LENGTH && text.startsWith(INTRO)) {
             text = text.substring(MARK_LENGTH);
         }
-        if (isSelected()) {
-            text = INTRO + colorHex(UIUtil.uiGreen()) + CHECK_MARK + CLOSE + text;
-        } else {
-            text = INTRO + colorHex(UIUtil.uiLightRed()) + CROSS_MARK + CLOSE + text;
+        if (!TokenLafDefaults.isActive()) {
+            if (isSelected()) {
+                text = INTRO + colorHex(UIUtil.uiGreen()) + CHECK_MARK + CLOSE + text;
+            } else {
+                text = INTRO + colorHex(UIUtil.uiLightRed()) + CROSS_MARK + CLOSE + text;
+            }
         }
         super.setText(text);
     }
