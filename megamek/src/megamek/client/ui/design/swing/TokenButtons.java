@@ -1,11 +1,16 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design.swing;
 
+import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics;
 import javax.swing.AbstractButton;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JToggleButton;
+import javax.swing.UIManager;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import megamek.client.ui.design.DesignTokens;
@@ -18,6 +23,7 @@ import megamek.client.ui.util.UIUtil;
  * another look and feel the buttons are plain Swing buttons.
  */
 public final class TokenButtons {
+    private static final String GAME_MASTER = "TokenButtons.gameMaster";
     /** The button kinds; each maps to a FlatLaf style class, or none for the default secondary look. */
     public enum Kind {
         /** The one main action of a view: accent face. */
@@ -127,6 +133,68 @@ public final class TokenButtons {
         String classes = kind.styleClass == null ? size.styleClass : kind.styleClass + " " + size.styleClass;
         button.putClientProperty(FlatClientProperties.STYLE_CLASS, classes);
         return kind == Kind.ICON ? button : TokenPresentation.role(button, "button");
+    }
+
+    /**
+     * Marks {@code button} as the Game Master's while a MegaMek look and feel is active: the shield-person glyph before
+     * its text in {@code status.gamemaster}, or in the label's color on the cream face of a button that is on, so the
+     * Game Master's controls read apart from the rest. Other look and feels show the button as it was, so code that
+     * also supports the classic themes can call this; the button follows theme changes. Use it on a button without an
+     * icon of its own.
+     */
+    public static <T extends AbstractButton> T gameMasterStyle(T button) {
+        if (button.getClientProperty(GAME_MASTER) == null) {
+            button.putClientProperty(GAME_MASTER, Boolean.TRUE);
+            button.addPropertyChangeListener("UI", event -> applyGameMasterStyle(button));
+        }
+        applyGameMasterStyle(button);
+        return button;
+    }
+
+    private static void applyGameMasterStyle(AbstractButton button) {
+        boolean active = TokenLafDefaults.isActive();
+        if (active && !(button.getIcon() instanceof GameMasterIcon)) {
+            button.setIcon(new GameMasterIcon());
+        } else if (!active && button.getIcon() instanceof GameMasterIcon) {
+            button.setIcon(null);
+        }
+    }
+
+    /** The Game Master's shield-person glyph at {@code icon.sm}, in the color of the button's state. */
+    static final class GameMasterIcon implements Icon {
+        static final int GLYPH = 0xF650;
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            FontHandler.symbolIcon(GLYPH, size(), color(c)).paintIcon(c, g, x, y);
+        }
+
+        /** {@code status.gamemaster}, the label's color on the cream face of a button that is on, or disabled text. */
+        static Color color(Component c) {
+            if (c instanceof AbstractButton button && !button.isEnabled()) {
+                Color disabled = UIManager.getColor("Button.disabledText");
+                return disabled == null ? button.getForeground() : disabled;
+            }
+            if (c instanceof AbstractButton button && button.isSelected()) {
+                Color onInverse = UIManager.getColor("ToggleButton.selectedForeground");
+                return onInverse == null ? button.getForeground() : onInverse;
+            }
+            return TokenDialogPane.token("status.gamemaster");
+        }
+
+        private static int size() {
+            return UIUtil.scaleForGUI(Size.COMPACT.iconSize());
+        }
+
+        @Override
+        public int getIconWidth() {
+            return size();
+        }
+
+        @Override
+        public int getIconHeight() {
+            return size();
+        }
     }
 
     /**

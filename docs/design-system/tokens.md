@@ -433,6 +433,9 @@ sets the look and padding but keeps the button's natural height, because FlatLaf
 buttons with the default margin. Buttons from the factories grow to the size's height themselves.
 [`SpecialButton`](../../megamek/src/megamek/client/ui/design/swing/SpecialButton.java) paints itself from the tokens.
 Its label is plain text: each `\n` starts a new line, centred and stacked, for a tall or square special button.
+`TokenButtons.gameMasterStyle(button)` marks a Game Master control, such as a GM mode toggle: the `shield-person`
+glyph before its text in `status.gamemaster`, in the label's color while the toggle is on. Under a classic theme the
+button keeps its old look, and it follows theme changes.
 
 **libGDX.** [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java) registers the `TextButtonStyle`s
 `button-<kind>` and `button-<kind>-compact` (`button-primary`, `button-secondary`, `button-quiet`, `button-danger`,
