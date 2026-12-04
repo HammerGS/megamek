@@ -75,10 +75,6 @@ final class GpuBoardTuning {
           new Knob("Ground layer height", BoardAtmosphere.MIN_GROUND_LAYER_HEIGHT, 8, 0.25f, "%.2f"),
           new Knob("Haze", 0, 1, 0.05f, "%.2f"));
 
-    private static final List<Knob> VISIBILITY_KNOBS = List.of(
-          new Knob("Building opacity", 0, 100, 5, "%.0f%%"),
-          new Knob("See-through", 0, 100, 5, "%.0f%%"));
-
     private static final List<Knob> FOV_KNOBS = List.of(
           new Knob("FoV darkness", 0, 100, 5, "%.0f%%"));
 
@@ -162,7 +158,6 @@ final class GpuBoardTuning {
     private final List<Control> pulse;
     private final CheckBox ecmPulse;
     private final List<Control> ecmPulseKnobs;
-    private final List<Control> visibility;
     private final ButtonGroup<TextButton> fovModes;
     private final List<Control> fieldOfView;
     private final ButtonGroup<TextButton> sensorModes;
@@ -467,10 +462,6 @@ final class GpuBoardTuning {
                 applyEcmPulse();
             }
         });
-        section(skin, "Unit visibility");
-        visibility = controls(skin, VISIBILITY_KNOBS, this::applyVisibility, 0);
-        visibility.get(1).slider().addListener(new TextTooltip(
-              "Highlights occluded units with an outline and fill. Set to 0% to turn off.", skin, "menu"));
         section(skin, "Outside field of view");
         fovModes = effectModes(skin, "fov");
         fieldOfView = controls(skin, FOV_KNOBS, this::applyFieldOfView, 0);
@@ -1050,9 +1041,6 @@ final class GpuBoardTuning {
         ecmPulse.setChecked(GpuElectronicWarfare.PULSE);
         setValues(ecmPulseKnobs, new float[] { GpuElectronicWarfare.PULSE_INTENSITY, GpuElectronicWarfare.PULSE_DURATION });
         applyEcmPulse();
-        setValues(visibility, new float[] { GpuTerrain.DEFAULT_BUILDING_OPACITY * 100,
-              GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY * 100 });
-        updateReadings(visibility);
         fovModes.getButtons().get(GpuFieldOfView.FOV_STYLE.ordinal()).setChecked(true);
         setValues(fieldOfView, new float[] { GpuFieldOfView.FOV_DARKNESS * 100 });
         sensorModes.getButtons().get(GpuFieldOfView.SENSOR_STYLE.ordinal()).setChecked(true);
@@ -1404,14 +1392,6 @@ final class GpuBoardTuning {
         return overrideDamage.isChecked() ? value(damage, 0) : -1;
     }
 
-    float buildingOpacity() {
-        return value(visibility, 0) / 100;
-    }
-
-    float seeThrough() {
-        return value(visibility, 1) / 100;
-    }
-
     GpuFieldOfView.Style fovStyle() {
         return (GpuFieldOfView.Style) fovModes.getChecked().getUserObject();
     }
@@ -1555,10 +1535,6 @@ final class GpuBoardTuning {
             UnitFamilyScale.values()[index].UNIT_SCALE = value(familySizes, index);
         }
         updateReadings(familySizes);
-    }
-
-    private void applyVisibility() {
-        updateReadings(visibility);
     }
 
     private void applyGrassHeight() {

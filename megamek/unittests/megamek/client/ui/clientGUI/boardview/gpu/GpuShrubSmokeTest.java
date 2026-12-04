@@ -108,7 +108,7 @@ class GpuShrubSmokeTest {
                             camera.camera.zoom = diameter * Gdx.graphics.getBackBufferHeight()
                                   / Gdx.graphics.getHeight() / GpuTreeLodSmokeTest.PIXELS[lod];
                             camera.update();
-                            terrain.animate(0, List.of(), 1);
+                            terrain.animate(0, List.of());
                             // A level change alone keeps the shadow map until the next refit; redraw it to count
                             // the selected level's geometry.
                             terrain.refreshShadows();

@@ -89,9 +89,10 @@ class GpuTerrainSubmissionSmokeTest {
                     };
                     RenderableSorter grouped = original;
                     try {
-                        for (float opacity : new float[] { 1, .4f }) {
-                            // Set occupancy and water once; neither animation time nor opacity advances during comparisons.
-                            terrain.animate(0, occupants, opacity);
+                        for (boolean tactical : new boolean[] { false, true }) {
+                            // Set occupancy and water once; neither animation time nor occupancy advances during
+                            // comparisons. The Tactical View hides the occupied buildings.
+                            terrain.animate(0, occupants, tactical);
                             for (boolean perspective : new boolean[] { false, true }) {
                                 for (float tilt : new float[] { 0, 54.73561f, 80 }) {
                                     BoardCamera camera = new BoardCamera();
@@ -100,7 +101,8 @@ class GpuTerrainSubmissionSmokeTest {
                                     camera.setIsometric(false);
                                     camera.orbit(45, tilt);
                                     camera.fit(scene);
-                                    String name = (perspective ? "perspective" : "orthographic") + "-" + tilt + "-" + opacity;
+                                    String name = (perspective ? "perspective" : "orthographic") + "-" + tilt
+                                          + (tactical ? "-tactical" : "");
                                     // Warm both submission orders so shader creation, grass and tree caches are settled.
                                     for (RenderableSorter order : List.of(reference, grouped)) {
                                         sorter.set(batch, order);

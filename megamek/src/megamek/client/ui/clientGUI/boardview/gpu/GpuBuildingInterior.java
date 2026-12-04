@@ -318,7 +318,7 @@ final class GpuBuildingInterior {
         return List.copyOf(result);
     }
 
-    /** Extrude the clipped external footprint through the wall stack for the generated cutaway interior. */
+    /** Extrude the clipped external footprint through the wall stack for the generated interior. */
     static Model build(List<Vector3> roof, float height, int levels) {
         if (roof.isEmpty() || height <= 0 || levels < 1) {
             throw new IllegalArgumentException("Building interior needs a footprint and positive height");

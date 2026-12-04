@@ -144,7 +144,8 @@ class GpuIndustrialSmokeTest {
                         var center = BoardGeometry.center(coords, 0);
                         var equipment = BoardIndustrialTest.layout(scene, coords).equipment().getFirst();
                         var unit = new ModelInstance(marker, new Vector3(center).add(0, 0, 6));
-                        terrain.animate(0, List.of(unit), .15f);
+                        // The Tactical View never hides an industrial site a unit stands in: it has no storeys.
+                        terrain.animate(0, List.of(unit), true);
                         var ray = new Ray(new Vector3(center).add(equipment.x() * BoardGeometry.hexScale(),
                               equipment.y() * BoardGeometry.hexScale(), 400),
                               new Vector3(0, 0, -1));
@@ -156,7 +157,7 @@ class GpuIndustrialSmokeTest {
                         assertNotNull(physical);
                         assertTrue(physical.distance() < selection.distance() - 1, "Effects still hit the physical equipment");
                     }
-                    checkNoCutaways(terrain);
+                    checkNothingHidden(terrain);
                     frame.render(terrain, camera, scene);
                     GpuReviewFrame.save(new File(output, "height-" + height + (tactical ? "-tactical" : "-3d") + ".png"));
                     if (!tactical && height == 4) {
@@ -183,7 +184,7 @@ class GpuIndustrialSmokeTest {
                     }
                     camera.zoom(5);
                     frame.render(terrain, camera, scene);
-                    checkNoCutaways(terrain);
+                    checkNothingHidden(terrain);
                     camera.zoom(.2f);
                 }
             }
@@ -208,11 +209,10 @@ class GpuIndustrialSmokeTest {
         }
     }
 
-    private static void checkNoCutaways(GpuTerrain terrain) throws Exception {
+    private static void checkNothingHidden(GpuTerrain terrain) throws Exception {
         int count = 0;
+        assertTrue(((java.util.Set<?>) GpuTestSupport.field(terrain, "hiddenBuildings")).isEmpty());
         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-            assertTrue(((List<?>) GpuTestSupport.field(chunk, "struts")).isEmpty());
-            assertTrue(((java.util.Set<?>) GpuTestSupport.field(chunk, "faded")).isEmpty());
             for (Object prop : (List<?>) GpuTestSupport.field(chunk, "cutaways")) {
                 count++;
                 assertTrue((boolean) GpuTestSupport.field(prop, "industrial"));

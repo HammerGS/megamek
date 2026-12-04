@@ -331,7 +331,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     }
 
     /**
-     * {@code FUEL_TANK}: a fuel tank, a structure without the floors, interior and cutaways of a {@code BUILDING}.
+     * {@code FUEL_TANK}: a fuel tank, a structure without the floors and interior of a {@code BUILDING}.
      * {@code SHAFT}: a Solaris elevator's shaft, which no model draws: the terrain builds its hex's walls as steel.
      */
     enum FeatureKind { PROP, BUILDING, INDUSTRIAL, FUEL_TANK, TREE, LIMB, SCATTER, BOULDER, ROUGH, SCENERY, METAL, SHAFT }

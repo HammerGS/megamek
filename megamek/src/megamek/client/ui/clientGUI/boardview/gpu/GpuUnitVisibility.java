@@ -39,9 +39,6 @@ final class GpuUnitVisibility implements Disposable {
     private final Vector3 corner = new Vector3();
     private Texture unitDepth;
     private FrameBuffer unitColors;
-    /** Outline-only building depth; the scene keeps its cutaways for fog, effects and floor labels. */
-    private Texture buildingDepth;
-    private FrameBuffer buildings;
     private boolean depthCurrent;
     /**
      * In the captures' pixels (x0, y0, x1, y1, the ends exclusive): where the units are this frame (screenBounds),
@@ -165,11 +162,6 @@ final class GpuUnitVisibility implements Disposable {
 
     void render(Camera camera, List<ModelInstance> units, Texture sceneDepth, int bottom, float intensity, float scale,
           UnitBounds.Frame bounds, Texture effectOpacity) {
-        render(camera, units, sceneDepth, bottom, intensity, scale, bounds, effectOpacity, null);
-    }
-
-    void render(Camera camera, List<ModelInstance> units, Texture sceneDepth, int bottom, float intensity, float scale,
-          UnitBounds.Frame bounds, Texture effectOpacity, GpuTerrain terrain) {
         depthCurrent = false;
         if (intensity <= 0 || units.isEmpty()) {
             return;
@@ -204,31 +196,6 @@ final class GpuUnitVisibility implements Disposable {
         System.arraycopy(capture, 0, unitDirty, 0, 4);
         depthCurrent = true;
 
-        boolean buildingCover = terrain != null && terrain.hasFadedBuildings();
-        if (buildingCover) {
-            if (buildings == null) {
-                buildings = GpuAtmosphere.buffer(width, height, false);
-                try {
-                    buildingDepth = GpuAtmosphere.attachDepthTexture(buildings);
-                } catch (RuntimeException failure) {
-                    disposeBuffers();
-                    throw failure;
-                }
-            }
-            buildings.begin();
-            try {
-                Gdx.gl.glDepthMask(true);
-                clear(capture, capture, width, height);
-                // Only where a unit is does the outline pass read the buildings' depth.
-                Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
-                Gdx.gl.glScissor(capture[0], capture[1], capture[2] - capture[0], capture[3] - capture[1]);
-                terrain.renderOutlineDepth(camera);
-            } finally {
-                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
-                buildings.end();
-            }
-        }
-
         HdpiUtils.glViewport(0, bottom, (int) camera.viewportWidth, (int) camera.viewportHeight);
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthMask(false);
@@ -247,8 +214,6 @@ final class GpuUnitVisibility implements Disposable {
             shader.setUniformi("u_sceneDepth", 0);
             shader.setUniformi("u_unitDepth", 1);
             shader.setUniformi("u_unitColors", 2);
-            if (buildingCover) { buildingDepth.bind(4); }
-            shader.setUniformi("u_buildingDepth", buildingCover ? 4 : 0);
             shader.setUniformi("u_effectOpacity", 3);
             shader.setUniformf("u_effectSize", effectOpacity == null ? 0 : effectOpacity.getWidth(),
                   effectOpacity == null ? 0 : effectOpacity.getHeight());
@@ -338,8 +303,6 @@ final class GpuUnitVisibility implements Disposable {
         depthCurrent = false;
         if (unitDepth != null) { unitDepth.dispose(); unitDepth = null; }
         if (unitColors != null) { unitColors.dispose(); unitColors = null; }
-        if (buildingDepth != null) { buildingDepth.dispose(); buildingDepth = null; }
-        if (buildings != null) { buildings.dispose(); buildings = null; }
     }
 
     @Override

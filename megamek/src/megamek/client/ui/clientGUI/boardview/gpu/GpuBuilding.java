@@ -445,7 +445,7 @@ final class GpuBuilding implements Disposable {
     private ModelInstance instance(List<ConnectedKit.Placement> pieces, int lod) {
         Model source = models.get(lod);
         ModelInstance instance = new ModelInstance(source, new String[0]);
-        // Placement materials are needed for cutaway opacity; their textures remain shared.
+        // Placement materials carry its own tint (#tint); their textures remain shared.
         for (var material : source.materials) { instance.materials.add(material.copy()); }
         for (var piece : pieces) {
             Node node = source.getNode(piece.node()).copy();

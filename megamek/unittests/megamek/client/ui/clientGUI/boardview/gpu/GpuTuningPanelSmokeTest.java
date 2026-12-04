@@ -843,12 +843,6 @@ class GpuTuningPanelSmokeTest {
                 assertTrue(GpuRoutePulse.enabled, "and back on");
                 hud.capture("tuning-route-pulse");
 
-                // Unit visibility.
-                hud.drag("Building opacity", 40);
-                hud.drag("See-through", 25);
-                assertEquals(.4f, hud.tuning.buildingOpacity(), NEAR);
-                assertEquals(.25f, hud.tuning.seeThrough(), NEAR);
-
                 // Outside field of view and sensor range: the modes are segments of one choice.
                 for (GpuFieldOfView.Style style : GpuFieldOfView.Style.values()) {
                     hud.click("fov-style-" + style.name());

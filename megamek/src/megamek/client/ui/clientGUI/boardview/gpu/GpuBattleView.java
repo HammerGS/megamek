@@ -1128,7 +1128,6 @@ class GpuBattleView extends ApplicationAdapter {
               || arriving.containsKey(instance)
               || instance.userData instanceof GpuUnitShader.Shown shown && shown.opacity < 1
               || !boardCamera.camera.frustum.boundsInFrustum(unitBounds.get(instance)));
-        float seeThrough = tuning.seeThrough();
         boolean wireframeView = tuning.wireframe() && GpuWireframe.supported();
         // Trees and kit structures dissolve between detail levels, except in the wireframe view, whose depth fill and
         // lines cannot, and under the loading stage, where every prop takes its level at once.
@@ -1148,8 +1147,8 @@ class GpuBattleView extends ApplicationAdapter {
         renderStage("cutaways and light");
         atmosphere.updateLight(boardCamera);
         terrain.setAtmosphere(atmosphere.lighting());
-        // An armed building's roof turret and wall casemates are part of it: unlike a unit inside, they never open it.
-        // Dying meeples neither wade nor open buildings.
+        // An armed building's roof turret and wall casemates are part of it: unlike a unit inside, they never hide it.
+        // Dying meeples neither wade nor hide buildings.
         List<ModelInstance> occupants = new ArrayList<>(unitInstances.values());
         occupants.removeIf(unitGhosts::containsKey);
         for (var unit : scene.units()) {
@@ -1157,9 +1156,9 @@ class GpuBattleView extends ApplicationAdapter {
                 occupants.remove(unitInstances.get(unit.id() + ":" + unit.part()));
             }
         }
-        // An occupied building fades. In the Tactical View, whose ground layer marks its roof, it goes altogether, so no
-        // token is covered.
-        terrain.animate(Gdx.graphics.getDeltaTime(), occupants, boardCamera.tactical() ? 0 : tuning.buildingOpacity());
+        // A building stays solid over a unit inside, which shows by its outline. In the Tactical View, whose ground
+        // layer marks its roof, an occupied building goes altogether, so no token is covered.
+        terrain.animate(Gdx.graphics.getDeltaTime(), occupants, boardCamera.tactical());
         editorPreview.prepare(scene, terrain, ghosts());
         renderStage("geometry shadows");
         // The Tactical View's icons cast nothing.
@@ -1237,9 +1236,9 @@ class GpuBattleView extends ApplicationAdapter {
         if (wireframeView) { wireframe.lines(boardCamera.camera, terrain); }
         renderStage("unit outlines");
         if (boardCamera.tactical()) { unitVisibility.renderDepth(boardCamera.camera, outlined); }
-        unitVisibility.render(boardCamera.camera, outlined, atmosphere.depthTexture(), 0, seeThrough, layoutScale,
-              unitBounds, terrain.columns() || boardCamera.tactical() ? null : terrainEffects.opacityTexture(),
-              terrain);
+        unitVisibility.render(boardCamera.camera, outlined, atmosphere.depthTexture(), 0,
+              GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY, layoutScale, unitBounds,
+              terrain.columns() || boardCamera.tactical() ? null : terrainEffects.opacityTexture());
         Gdx.gl.glDepthRangef(0, 1);
         if (source.isEditor()) { traceOverlay.render(boardCamera, source.trace(), Gdx.graphics.getDeltaTime()); }
         renderStage("tactical overlays");
@@ -3696,7 +3695,7 @@ class GpuBattleView extends ApplicationAdapter {
                 return new Pick(null, Entity.NONE, Float.NaN, false);
             }
             var pickedUnit = pickUnit(x, y);
-            if (pickedUnit == null && tuning.seeThrough() > 0) {
+            if (pickedUnit == null) {
                 // The outline extends slightly beyond the mesh. Direct model hits always take priority.
                 float step = GpuUnitVisibility.OUTLINE_STEP * layoutScale;
                 for (int dx = -1; dx <= 1 && pickedUnit == null; dx++) {

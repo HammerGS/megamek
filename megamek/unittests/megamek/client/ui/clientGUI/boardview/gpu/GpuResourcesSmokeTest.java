@@ -25,12 +25,9 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.JsonReader;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -206,9 +203,6 @@ class GpuResourcesSmokeTest {
 
     private void checkFeatureAndWaterTransparency(GpuSceneTestOutput frame) {
         GpuTerrain terrain = new GpuTerrain();
-        GpuBoardSkin skin = new GpuBoardSkin();
-        GpuBoardTuning tuning = new GpuBoardTuning(skin.skin);
-        Slider opacity = GpuBoardTestUi.tuning(tuning, "Building opacity");
         ModelBatch units = new ModelBatch(GpuUnitShader.provider());
         var model = new ModelBuilder().createBox(14, 14, 10,
               new Material(ColorAttribute.createDiffuse(Color.RED)),
@@ -256,63 +250,30 @@ class GpuResourcesSmokeTest {
                 int red = visible >>> 24;
                 int green = (visible >>> 16) & 255;
                 if (depth < 0) {
-                    GpuBoardTestUi.capture(new File(System.getProperty("megamek.gpu.screenshots"), "building-faded.png"));
-                }
-                assertTrue(red > green + (depth < 0 ? 10 : 45),
-                      "Unit must remain visible inside a feature/water: depth=" + depth + ", pixel=" + Integer.toHexString(visible));
-                if (depth < 0) {
+                    String screenshots = System.getProperty("megamek.gpu.screenshots");
+                    GpuBoardTestUi.capture(new File(screenshots, "building-occupied.png"));
+                    // Nothing fades: the unit inside shows by its outline (GpuUnitVisibilitySmokeTest's building).
+                    assertEquals(obscured, visible, "A unit inside leaves the building's pixels as they were empty");
                     assertTrue((obscured >>> 24) < ((obscured >>> 16) & 255) + 10,
-                          "The unoccupied roof must occlude the red unit: before="
-                          + Integer.toHexString(obscured) + ", after=" + Integer.toHexString(visible));
+                          "The roof must occlude the red unit: " + Integer.toHexString(obscured));
                     int revision = BoardGeometry.revision();
-                    // Calibrate visibility against the same lit unit without floors in front of it. Fixed
-                    // display-byte contrast is not an opacity measure after linear blending and the BRDF.
-                    frame.begin(.035f, .055f, .075f, 1);
-                    units.begin(camera.camera);
-                    units.render(unit, terrain.environment());
-                    units.end();
-                    frame.display();
-                    int uncovered = rgba(camera, new Vector3(center.x, center.y, bed + 10));
-                    int uncoveredContrast = (uncovered >>> 24) - ((uncovered >>> 16) & 255);
-                    int previousContrast = Integer.MAX_VALUE;
-                    for (int percent : new int[] { 0, 25, 75, 100 }) {
-                        opacity.setValue(percent);
-                        terrain.animate(0, List.of(unit), tuning.buildingOpacity());
-                        drawModel(frame, terrain, camera, units, unit, true);
-                        int pixel = rgba(camera, new Vector3(center.x, center.y, bed + 10));
-                        int contrast = (pixel >>> 24) - ((pixel >>> 16) & 255);
-                        assertTrue(contrast < previousContrast, "A stationary unit must respond to live opacity changes");
-                        previousContrast = contrast;
-                        if (percent == 0) {
-                            assertTrue(contrast > 10 && contrast < uncoveredContrast - 2,
-                                  "Hidden walls reveal the unit while upper floors retain some opacity: covered="
-                                        + contrast + ", uncovered=" + uncoveredContrast);
-                        } else if (percent == 100) {
-                            assertEquals(obscured, pixel, "100% restores opaque rendering while the unit remains inside");
-                        }
-                    }
-                    assertEquals(revision, BoardGeometry.revision(), "Opacity must not rebuild board geometry");
-
-                    // Sample a column's top in the opaque pass, then move the red unit directly beneath it.
-                    Vector3 strutTop = strutTop(terrain);
-                    terrain.animate(0, List.of(unit), 0);
-                    drawModel(frame, terrain, camera, units, unit, false);
-                    int solidStrut = rgba(camera, strutTop);
-                    assertTrue(Math.abs((solidStrut >>> 24) - ((solidStrut >>> 16) & 255)) < 20);
-                    unit.transform.setToTranslation(strutTop.x, strutTop.y, bed + 5.5f);
-                    for (float alpha : new float[] { 0, 0.25f, 0.75f }) {
-                        terrain.animate(0, List.of(unit), alpha);
-                        drawModel(frame, terrain, camera, units, unit, false);
-                        assertEquals(solidStrut, rgba(camera, strutTop), "Struts must stay opaque and occlude units below");
-                    }
-                    unit.transform.setToTranslation(center.x, center.y, bed + 5.5f);
-                    tuning.defaults().fire(new ChangeListener.ChangeEvent());
+                    // The Tactical View hides the occupied building whole, so nothing covers the unit.
+                    terrain.animate(0, List.of(unit), true);
+                    drawModel(frame, terrain, camera, units, unit, true);
+                    int shown = rgba(camera, new Vector3(center.x, center.y, bed + 10));
+                    GpuBoardTestUi.capture(new File(screenshots, "building-tactical-occupied.png"));
+                    assertTrue((shown >>> 24) > ((shown >>> 16) & 255) + 45,
+                          "The Tactical View must show the unit inside: pixel=" + Integer.toHexString(shown));
+                    assertEquals(revision, BoardGeometry.revision(), "Occupancy must not rebuild board geometry");
                     terrain.animate(0, List.of());
                     drawModel(frame, terrain, camera, units, unit, false);
                     assertEquals(obscured, rgba(camera, new Vector3(center.x, center.y, bed + 10)),
-                          "Opacity restores when a visible unit leaves");
+                          "The building returns when the unit leaves");
                     terrain.animate(0, List.of(unit));
                     checkSolidFeatureShadows(frame, scene, camera, units, unit, center);
+                } else {
+                    assertTrue(red > green + 45, "Unit must remain visible inside water: depth=" + depth
+                          + ", pixel=" + Integer.toHexString(visible));
                 }
                 camera.setIsometric(true);
                 camera.fit(scene);
@@ -325,33 +286,10 @@ class GpuResourcesSmokeTest {
                 }
             }
         } finally {
-            skin.dispose();
             terrain.dispose();
             units.dispose();
             model.dispose();
         }
-    }
-
-    /** The middle of the highest column top of the interior the building's kit builds, where its storeys stand them. */
-    private static Vector3 strutTop(GpuTerrain terrain) {
-        List<Vector3> points = new ArrayList<>();
-        for (Object chunk : GpuTestSupport.<List<?>>field(terrain, "chunks")) {
-            for (Object struts : GpuTestSupport.<List<?>>field(chunk, "struts")) {
-                ModelInstance columns = GpuTestSupport.field(struts, "instance");
-                for (Vector3 point : GpuTerrain.triangles(columns.nodes, part -> true)) {
-                    points.add(new Vector3(point).mul(columns.transform));
-                }
-            }
-        }
-        float top = points.stream().map(point -> point.z).max(Float::compare)
-              .orElseThrow(() -> new AssertionError("The occupied building has interior columns"));
-        Vector3 corner = points.stream().filter(point -> point.z > top - .01f).findFirst().orElseThrow();
-        // That column's top: the points at its height within a column's width of the first.
-        BoundingBox column = new BoundingBox().inf();
-        for (Vector3 point : points) {
-            if (point.z > top - .01f && Vector2.dst(point.x, point.y, corner.x, corner.y) < 2.5f) { column.ext(point); }
-        }
-        return column.getCenter(new Vector3());
     }
 
     private void checkSolidFeatureShadows(GpuSceneTestOutput frame, BoardScene scene, BoardCamera camera, ModelBatch units,
@@ -359,23 +297,22 @@ class GpuResourcesSmokeTest {
         BoardScene lit = new BoardScene(scene.boardId(), scene.width(), scene.height(), scene.tiles(),
               scene.units(), scene.plannedPath(), scene.selectedId(), scene.phase(), scene.commands(), new BoardScene.Light(38, 0));
         int[] solid = null;
-        for (float opacity : new float[] { 1, 0.95f, 0.5f, 0 }) {
-            // Start with an occupied, already-faded scene, forcing a fresh shadow map for each setting.
+        for (String state : List.of("empty", "occupied", "tactical")) {
+            // A fresh shadow map for each. The unit casts in all three; the last two tell it to the terrain as inside.
             GpuTerrain terrain = new GpuTerrain();
             try {
                 terrain.update(lit);
-                terrain.animate(0, List.of(unit), opacity);
+                terrain.animate(0, state.equals("empty") ? List.of() : List.of(unit), state.equals("tactical"));
                 terrain.renderShadows(camera.camera, List.of(unit));
                 drawModel(frame, terrain, camera, units, unit, false);
                 int[] samples = new int[3];
                 for (int index = 0; index < samples.length; index++) {
                     samples[index] = rgba(camera, new Vector3(center).add(50 + index * 10, 0, 0));
                 }
-                if (opacity == 0) {
-                    // A building faded away fully casts no shadow, as the Tactical View has it.
+                if (state.equals("tactical")) {
                     assertTrue((samples[0] >>> 24) > (solid[0] >>> 24) + 20,
-                          "A building faded away fully must cast no shadow: solid=" + Integer.toHexString(solid[0])
-                                + ", faded=" + Integer.toHexString(samples[0]));
+                          "A building the Tactical View hides must cast no shadow: solid="
+                                + Integer.toHexString(solid[0]) + ", hidden=" + Integer.toHexString(samples[0]));
                     continue;
                 }
                 assertTrue((samples[1] >>> 24) < brightness(camera, new Vector3(center).add(-60, 0, 0)) - 20,
@@ -383,7 +320,7 @@ class GpuResourcesSmokeTest {
                 if (solid == null) {
                     solid = samples;
                 } else {
-                    assertArrayEquals(solid, samples, "Fading must retain the exact solid-building shadow at opacity " + opacity);
+                    assertArrayEquals(solid, samples, "A unit inside must leave the exact solid-building shadow");
                 }
             } finally {
                 terrain.dispose();
@@ -420,10 +357,10 @@ class GpuResourcesSmokeTest {
             int alone = red(camera, point);
             assertTrue(alone > 100 && shown * 10 <= alone, "The canopy must occlude the red unit: " + shown + " of "
                   + alone + " px show");
-            for (float buildingOpacity : new float[] { 0, .5f, 1 }) {
-                terrain.animate(0, List.of(unit), buildingOpacity);
+            for (boolean tactical : new boolean[] { false, true }) {
+                terrain.animate(0, List.of(unit), tactical);
                 drawModel(frame, terrain, camera, units, unit, true);
-                assertEquals(opaque, rgba(camera, point), "Occupancy and building opacity must not fade trees");
+                assertEquals(opaque, rgba(camera, point), "Occupancy must not hide trees, in the Tactical View either");
             }
         } finally {
             terrain.dispose();

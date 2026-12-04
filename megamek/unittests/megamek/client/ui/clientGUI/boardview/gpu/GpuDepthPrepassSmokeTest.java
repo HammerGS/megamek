@@ -570,9 +570,9 @@ class GpuDepthPrepassSmokeTest {
     }
 
     /**
-     * Buildings as occupancy fades them (GpuTerrain.animate), at the building of three or more storeys nearest the
-     * view's centre: a unit inside, then whole again. A faded building blends and stays out of the pre-pass; every other
-     * draw must still match.
+     * Buildings as the Tactical View's occupancy hides them (GpuTerrain.animate), at the building of three or more
+     * storeys nearest the view's centre: a unit inside, then whole again. A hidden building leaves the colour pass and
+     * the pre-pass alike; every other draw must still match.
      */
     private static void checkBuildings(String name, GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera,
           BoardScene scene, View view, GpuStageTimings timings, StringBuilder report, int[] drawn) throws Exception {
@@ -580,21 +580,17 @@ class GpuDepthPrepassSmokeTest {
                     .anyMatch(feature -> feature.kind() == BoardScene.FeatureKind.BUILDING && feature.height() >= 3))
               .min(Comparator.comparingInt(candidate -> candidate.coords().distance(view.centre()))).orElseThrow();
         Model box = new ModelBuilder().createBox(3, 3, 3, new Material(), VertexAttributes.Usage.Position);
-        // Refinement replaces chunks, and with them their fades: the view is settled before any fade.
         GpuCalibrationScenes.settle(terrain, frame, camera, scene);
         try {
             ModelInstance unit = new ModelInstance(box, BoardGeometry.center(tile.coords(), tile.elevation() + 1));
             for (String state : List.of("occupied", "whole again")) {
-                terrain.animate(0, state.equals("occupied") ? List.of(unit) : List.of(), GpuTerrain.DEFAULT_BUILDING_OPACITY);
+                terrain.animate(0, state.equals("occupied") ? List.of(unit) : List.of(), true);
                 GpuCalibrationScenes.settle(terrain, frame, camera, scene);
-                int faded = 0;
-                for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-                    faded += ((Set<?>) GpuTestSupport.field(chunk, "faded")).size();
-                }
-                report.append(String.format(Locale.ROOT, "%s, %s at %s: %d faded props%n", name, state, tile.coords(),
-                      faded));
-                if ((faded > 0) == state.equals("whole again")) {
-                    FAILURES.add(name + ", " + state + ": " + faded + " faded props");
+                int hidden = ((Set<?>) GpuTestSupport.field(terrain, "hiddenBuildings")).size();
+                report.append(String.format(Locale.ROOT, "%s, %s at %s: %d hidden hexes%n", name, state, tile.coords(),
+                      hidden));
+                if ((hidden > 0) == state.equals("whole again")) {
+                    FAILURES.add(name + ", " + state + ": " + hidden + " hidden hexes");
                 }
                 compareSettings(name + ", " + state, terrain, frame, camera, scene, view, timings, report, drawn);
             }
@@ -626,7 +622,7 @@ class GpuDepthPrepassSmokeTest {
                 for (Renderable part : parts) {
                     var surface = part.material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
                     if (surface == null) { continue; }
-                    // An object surface the flag alone keeps out: not a plant's, nor blended, cut away or alpha-tested.
+                    // An object surface the flag alone keeps out: not a plant's, nor blended or alpha-tested.
                     Material flagged = new Material(part.material);
                     flagged.set(surface.occluder(true));
                     if (prepass.invoke(null, flagged) != GpuTerrain.Prepass.OBJECTS) { continue; }

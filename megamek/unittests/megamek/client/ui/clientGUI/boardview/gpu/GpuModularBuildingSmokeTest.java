@@ -17,8 +17,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -218,9 +216,9 @@ class GpuModularBuildingSmokeTest {
                 assertTrue(top >= eaves - BoardGeometry.level() * .1f && top <= eaves + BoardGeometry.level() * .6f,
                       "The kit follows the gameplay height: " + top + " over eaves at " + eaves);
             }
-            checkFloorCutaways(terrain, hangars, frame, camera);
+            checkClosedBuilding(terrain, hangars, frame, camera);
             terrain.update(scene);
-            checkFloorCutaways(terrain, scene, frame, camera);
+            checkClosedBuilding(terrain, scene, frame, camera);
             camera.setIsometric(true);
             camera.fit(scene);
             camera.zoom(.55f);
@@ -246,12 +244,14 @@ class GpuModularBuildingSmokeTest {
                   new com.badlogic.gdx.graphics.g3d.Material(), com.badlogic.gdx.graphics.VertexAttributes.Usage.Position
                         | com.badlogic.gdx.graphics.VertexAttributes.Usage.Normal);
             try {
-                terrain.animate(0, List.of(new ModelInstance(marker, occupant)), .15f);
+                // The Tactical View hides the occupied building.
+                terrain.animate(0, List.of(new ModelInstance(marker, occupant)), true);
                 for (int i = 0; i < 3; i++) { frame.render(terrain, camera, scene); }
-                GpuReviewFrame.save(new File(output, "distant-cutaway.png"));
+                GpuReviewFrame.save(new File(output, "distant-tactical-occupied.png"));
                 camera.zoom(.125f);
                 for (int i = 0; i < 3; i++) { frame.render(terrain, camera, scene); }
-                GpuReviewFrame.save(new File(output, "interior-cutaway.png"));
+                GpuReviewFrame.save(new File(output, "close-tactical-occupied.png"));
+                terrain.animate(0, List.of());
             } finally { marker.dispose(); }
             scene = scene(3, GpuBuildingTest.ASSET);
             terrain.update(scene);
@@ -281,10 +281,13 @@ class GpuModularBuildingSmokeTest {
         return floors;
     }
 
-    private static void checkFloorCutaways(GpuTerrain terrain, BoardScene scene, GpuReviewFrame frame,
+    /**
+     * A closed building has no interior. Units inside on two floors leave it solid, with its picking; the Tactical View
+     * hides the hex, its picking kept.
+     */
+    private static void checkClosedBuilding(GpuTerrain terrain, BoardScene scene, GpuReviewFrame frame,
           BoardCamera camera) throws Exception {
         Coords coords = new Coords(4, 4);
-        assertTrue(floors(terrain, coords).isEmpty(), "A closed building's interior is built when a unit first stands in it");
         Model model = new com.badlogic.gdx.graphics.g3d.utils.ModelBuilder().createBox(8, 8, 10,
               new com.badlogic.gdx.graphics.g3d.Material(), com.badlogic.gdx.graphics.VertexAttributes.Usage.Position
                     | com.badlogic.gdx.graphics.VertexAttributes.Usage.Normal);
@@ -294,62 +297,34 @@ class GpuModularBuildingSmokeTest {
         // The view's programs built: until then a pick finds nothing (GpuTerrain#ready).
         GpuCalibrationScenes.settle(terrain, frame, camera, scene);
         try {
-            checkInteriorCache(terrain, false);
             Ray roofRay = new Ray(BoardGeometry.center(coords, 0).add(0, 0, 400), new Vector3(0, 0, -1));
             var shellHit = terrain.selectionHit(scene, roofRay);
-            // Units on two floors: the hex shows all of its floors, see-through like its shell.
             ModelInstance low = new ModelInstance(model, BoardGeometry.center(coords, 1).add(0, 0, 5.5f));
             ModelInstance high = new ModelInstance(model, BoardGeometry.center(coords, 4).add(0, 0, 5.5f));
-            for (float wallAlpha : new float[] { 0, .5f }) {
-                terrain.animate(0, List.of(low, high), wallAlpha);
-                checkInteriorCache(terrain, true);
-                List<ModelInstance> floors = floors(terrain, coords);
-                assertEquals(1, floors.size(), "A hex's floors are one prop: it shows all of them or none");
-                for (var material : floors.getFirst().materials) {
-                    var blend = material.get(BlendingAttribute.class, BlendingAttribute.Type);
-                    assertNotNull(blend, "The floors turn see-through with their shell");
-                    assertTrue(blend.opacity > wallAlpha && blend.opacity < 1, "The floors remain more visible than the walls");
-                    assertFalse(material.get(DepthTestAttribute.class, DepthTestAttribute.Type).depthMask);
-                }
+            for (boolean tactical : new boolean[] { false, true }) {
+                terrain.animate(0, List.of(low, high), tactical);
+                assertTrue(floors(terrain, coords).isEmpty(), "A closed building has no interior floors");
+                checkNoInterior(terrain);
+                var hidden = (java.util.Set<?>) GpuTestSupport.field(terrain, "hiddenBuildings");
+                assertEquals(tactical, hidden.contains(coords), "Only the Tactical View hides the occupied building");
                 frame.render(terrain, camera, scene);
-                assertEquals(shellHit, terrain.selectionHit(scene, roofRay), "Cutaways must keep the shell's picking geometry");
+                assertEquals(shellHit, terrain.selectionHit(scene, roofRay), "The shell keeps its picking geometry");
             }
             terrain.animate(0, List.of());
-            checkInteriorCache(terrain, false);
-            // At full building opacity nothing fades.
-            terrain.animate(0, List.of(low), 1);
-            checkInteriorCache(terrain, false);
-            for (ModelInstance floor : floors(terrain, coords)) {
-                for (var material : floor.materials) {
-                    assertFalse(material.has(BlendingAttribute.Type), "Leaving restores the floors");
-                }
-            }
         } finally { model.dispose(); }
     }
 
-    static void checkInteriorCache(GpuTerrain terrain, boolean visible) throws Exception {
-        int interiors = 0, floors = 0;
+    /** No snapshot of a closed building holds interior parts (struts, floors), for the colour pass or the shadows. */
+    static void checkNoInterior(GpuTerrain terrain) throws Exception {
         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-            var renderables = new com.badlogic.gdx.utils.Array<com.badlogic.gdx.graphics.g3d.Renderable>();
-            ((com.badlogic.gdx.graphics.g3d.RenderableProvider) GpuTestSupport.field(chunk, "solidProps"))
-                  .getRenderables(renderables, null);
-            for (Object value : (com.badlogic.gdx.utils.Array<?>) GpuTestSupport.field(chunk, "sharedProps")) {
-                renderables.add((com.badlogic.gdx.graphics.g3d.Renderable) value);
-            }
-            for (var part : renderables) {
-                if (part.material.id.equals("struts")) { interiors++; }
-                if (part.material.id.equals("floors")) { floors++; }
-            }
-            for (String field : List.of("sharedShadows", "shadowPropRenderables")) {
+            for (String field : List.of("sharedProps", "sharedShadows", "shadowPropRenderables")) {
                 for (Object value : (com.badlogic.gdx.utils.Array<?>) GpuTestSupport.field(chunk, field)) {
                     var part = (com.badlogic.gdx.graphics.g3d.Renderable) value;
                     assertFalse(part.material.id.equals("struts") || part.material.id.equals("floors"),
-                          "Interiors never cast exterior shadows: the opaque shell does");
+                          "A closed building submits no interior: its shell stands whole");
                 }
             }
         }
-        assertEquals(visible, interiors > 0, "Cutaway struts are submitted only while an occupied shell is faded");
-        assertEquals(0, floors, "A closed building's floors never draw opaque: they blend with its shell");
     }
 
     private static void checkPicking(GpuTerrain terrain, BoardScene scene) {

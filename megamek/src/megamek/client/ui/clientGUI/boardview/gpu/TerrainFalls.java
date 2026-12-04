@@ -297,8 +297,8 @@ final class TerrainFalls {
             bounds.ext(prop.bounds());
         }
         if (pieces != null && pieces.isEmpty()) { return; }
-        // What stands on the structure, not on the ground beside it, comes down with its roof. Its interior floors show
-        // only in a cutaway, which a falling hex never draws (Chunk#cacheProps).
+        // What stands on the structure, not on the ground beside it, comes down with its roof. Its interior floors (a
+        // building that stands open) are hidden by its hex's key with it (GpuTerrain#syncHidden).
         for (Prop prop : mesh.props) {
             if (!rides(prop, bounds)) { continue; }
             if (taking) { carried.add(prop); }
@@ -350,7 +350,7 @@ final class TerrainFalls {
                 if (chunk != null) { supplied.add(chunk); }
             }
         });
-        // What the take does to a chunk besides hiding the hexes by key (a faded structure's outline depth).
+        // What the take does to a chunk besides hiding the hexes by key (a packed structure leaves its packed caches).
         supplied.forEach(terrain::fallen);
         terrain.stampFalls();
     }
@@ -374,7 +374,7 @@ final class TerrainFalls {
             box.ext(corner.set(part.meshPart.center).add(part.meshPart.halfExtents));
         }
         for (NodePart part : node.parts) {
-            // Glass is what blends in the model itself: a building faded around its occupants or the pointer still falls.
+            // Glass is what blends in the model itself.
             Material own = instance.model.getMaterial(part.material.id);
             if (!part.enabled || part.meshPart.primitiveType != GL20.GL_TRIANGLES || part.meshPart.size == 0
                   || !glass && GpuTerrain.blended(own != null ? own : part.material)) { continue; }
@@ -729,9 +729,8 @@ final class TerrainFalls {
     }
 
     /**
-     * A falling piece's copy of a drawn material: solid, whatever fade its building wore, from both sides. It is not
-     * changed once made, so it hashes once: the fall lists look every piece up by its material (a strike's 91,670
-     * parts in one frame).
+     * A falling piece's copy of a drawn material: solid, from both sides. It is not changed once made, so it hashes
+     * once: the fall lists look every piece up by its material (a strike's 91,670 parts in one frame).
      */
     static Material fallMaterial(Material drawn) {
         var copy = new GpuFixedMaterial(drawn);
@@ -1294,7 +1293,7 @@ final class TerrainFalls {
     private static void addSources(Node node, ModelInstance instance, Matrix4 frame, Map<Material, Material> copies,
           List<MeepleShatter.Source> sources) {
         for (NodePart part : node.parts) {
-            // Glass is what blends in the model itself: a building faded around its occupants or the pointer still breaks.
+            // Glass is what blends in the model itself.
             Material own = instance.model.getMaterial(part.material.id);
             if (!part.enabled || part.meshPart.primitiveType != GL20.GL_TRIANGLES || part.meshPart.size == 0
                   || GpuTerrain.blended(own != null ? own : part.material)) { continue; }
@@ -1307,7 +1306,7 @@ final class TerrainFalls {
     }
 
     /**
-     * A piece's copy of a drawn material: solid, whatever fade its building wore; drawn from both sides, as
+     * A piece's copy of a drawn material: solid; drawn from both sides, as
      * a shell open below (a kit storey's floor belongs to its interior) shows its inside when its foot topples over; and
      * on its mesh's UVs, which carry its board UVs once cut.
      */

@@ -521,15 +521,8 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
                     for (Mesh mesh : ((ModelInstance) value).model.meshes) { addOrigin(mesh, category, index); }
                 }
             }
-            for (String cache : List.of("propRenderables", "shadowPropRenderables")) {
-                for (Object value : (Array<?>) field(chunk, cache)) {
-                    addOrigin(((Renderable) value).meshPart.mesh, "props", index);
-                }
-            }
-            for (Object prop : (Set<?>) field(chunk, "faded")) {
-                for (Mesh mesh : ((ModelInstance) field(prop, "instance")).model.meshes) {
-                    addOrigin(mesh, "faded-props", index);
-                }
+            for (Object value : (Array<?>) field(chunk, "shadowPropRenderables")) {
+                addOrigin(((Renderable) value).meshPart.mesh, "props", index);
             }
         }
     }

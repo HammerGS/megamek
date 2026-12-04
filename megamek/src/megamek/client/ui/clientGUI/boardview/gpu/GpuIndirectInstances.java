@@ -95,12 +95,11 @@ final class GpuIndirectInstances implements Disposable {
     /**
      * The passes; each keeps its own commands, as each sees its own lists: standing props, trees and the falling pieces
      * in passes of their own, so that a tree that changes level or a fall that comes or goes does not regroup the
-     * standing buildings; the cutouts' faded texels (FADE, the felled trees' in FALL_FADE) and the faded buildings'
-     * outline depth (OUTLINE).
+     * standing buildings; and the cutouts' faded texels (FADE, the felled trees' in FALL_FADE).
      */
     enum Pass {
-        COLOUR, DEPTH, SHADOW, FALL_COLOUR, FALL_DEPTH, FALL_SHADOW, TREE_COLOUR, TREE_DEPTH, TREE_SHADOW, FADE, FALL_FADE,
-        OUTLINE;
+        COLOUR, DEPTH, SHADOW, FALL_COLOUR, FALL_DEPTH, FALL_SHADOW, TREE_COLOUR, TREE_DEPTH, TREE_SHADOW, FADE,
+        FALL_FADE;
 
         /**
          * Whether its instances stand where they are placed, so that it draws only what its view's camera sees: not the

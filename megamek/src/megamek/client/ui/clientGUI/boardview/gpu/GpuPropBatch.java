@@ -20,7 +20,6 @@ import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelCache;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.Renderable;
-import com.badlogic.gdx.graphics.g3d.RenderableProvider;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.math.Matrix3;
@@ -53,11 +52,6 @@ final class GpuPropBatch implements Disposable {
     void begin() {
         separate.clear();
         if (enabled) { pages.values().forEach(GpuMeshPage::begin); }
-    }
-
-    /** Cutaway caches change with the hovered floor; draw them without replacing a whole static page. */
-    void addDynamic(RenderableProvider props) {
-        props.getRenderables(separate, null);
     }
 
     /** A chunk cache's persistent renderables: a page takes them from its first eligible part on. */

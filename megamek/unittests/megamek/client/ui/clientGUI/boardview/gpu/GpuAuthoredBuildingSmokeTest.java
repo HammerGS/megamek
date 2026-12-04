@@ -162,11 +162,12 @@ class GpuAuthoredBuildingSmokeTest {
                         camera.orbit(0, -15); camera.camera.zoom = .22f;
                         camera.center(BoardGeometry.center(at, 0).add(0, 0, targetZ + 15));
                         var occupant = GpuTestSupport.occupant(at);
-                        terrain.animate(1, List.of(occupant), .25f);
+                        terrain.animate(1, List.of(occupant), true);
                         occupant.model.dispose();
-                        assertFalse(faded(terrain).isEmpty(), "A unit inside opens the shaft to its generated interior");
+                        assertTrue(hidden(terrain).contains(at), "In the Tactical View a unit inside hides the tower");
                         frame.render(terrain, camera, scene);
-                        GpuReviewFrame.save(new File(output, "interior.png"));
+                        GpuReviewFrame.save(new File(output, "tactical-occupied.png"));
+                        terrain.animate(1, List.of());
                     }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) { failure.set(error); }
@@ -440,21 +441,20 @@ class GpuAuthoredBuildingSmokeTest {
                     BoardCamera camera = new BoardCamera(); camera.resize(1200, 900); camera.setIsometric(true);
                     camera.camera.zoom = .22f; camera.center(BoardGeometry.center(low, 1).add(30, 18, 8));
                     terrain.update(original); terrain.animate(1, List.of());
+                    assertEquals(0, floors(terrain), "A closed building shows no interior floors");
                     frame.render(terrain, camera, original); GpuReviewFrame.save(new File(output, "debug-authored.png"));
                     for (Coords at : List.of(low, high)) {
                         var occupant = GpuTestSupport.occupant(at);
-                        terrain.animate(1, List.of(occupant), 0);
+                        terrain.animate(1, List.of(occupant), true);
                         occupant.model.dispose();
-                        assertFalse(faded(terrain).isEmpty(), "A unit inside reveals the runtime floors");
+                        assertTrue(hidden(terrain).contains(at), "In the Tactical View a unit inside hides its share");
                         frame.render(terrain, camera, original);
-                        GpuReviewFrame.save(new File(output, at.equals(low) ? "debug-low-interior.png" : "debug-high-interior.png"));
+                        GpuReviewFrame.save(new File(output,
+                              at.equals(low) ? "debug-low-tactical.png" : "debug-high-tactical.png"));
                     }
                     terrain.update(collapsed); terrain.animate(1, List.of());
-                    boolean open = false;
-                    for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-                        for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) { open |= (boolean) GpuTestSupport.field(prop, "openShell"); }
-                    }
-                    assertTrue(open, "The hex left standing beside a collapsed one shows its floors without a unit");
+                    assertTrue(floors(terrain) > 0,
+                          "The hex left standing beside a collapsed one shows its floors without a unit");
                     frame.render(terrain, camera, collapsed); GpuReviewFrame.save(new File(output, "debug-hex-collapsed.png"));
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) { failure.set(error); }
@@ -469,6 +469,19 @@ class GpuAuthoredBuildingSmokeTest {
         for (int x = 0; x < 24; x++) { for (int y = 0; y < 20; y++) { editor.board().getHex(x, y).setLevel(3); } }
         Coords at = new Coords(11, 9);
         place(editor, at, "hpg-headquarters", 0);
+        // A member beside the anchor collapsed: the building stands open, its hexes with their floors
+        // (GpuAuthoredBuilding#open), which a drag hides until fresh cuts install. A collapse needs the board's
+        // buildings, which a board read from its file has.
+        var file = Files.createTempFile("authored-preview", ".board2");
+        editor.save(file); editor.open(file); Files.delete(file);
+        editor.command(new Command(Action.SELECT_AT, at.getX() + "," + at.getY(), ""), null);
+        String anchor = editor.board().getHex(at).getDecorations().getFirst().id();
+        editor.command(new Command(Action.SELECT_OBJECT, anchor), null);
+        BoardScene whole = capture(editor.board());
+        Coords member = java.util.stream.IntStream.range(0, 6).mapToObj(at::translated)
+              .filter(hex -> whole.tile(hex) != null && whole.tile(hex).cover().reference() != null)
+              .findFirst().orElseThrow();
+        editor.board().collapseBuilding(member);
         BoardScene original = capture(editor.board());
         List<BoardScene> poses = new java.util.ArrayList<>();
         for (var edit : List.of(new Command(Action.OBJECT_VALUE, "x", ".25"), new Command(Action.OBJECT_VALUE, "rotation", "37"),
@@ -487,10 +500,6 @@ class GpuAuthoredBuildingSmokeTest {
                 try {
                     BoardCamera camera = new BoardCamera(); camera.resize(1200, 900); camera.center(BoardGeometry.center(at, 3));
                     terrain.update(original); GpuReviewFrame.settle(terrain, null, original, camera);
-                    // A unit's visit builds its hex's floors, which stay once it has left.
-                    var occupant = GpuTestSupport.occupant(at); occupant.transform.translate(0, 0, 3 * BoardGeometry.level());
-                    terrain.animate(1, List.of(occupant), 0); terrain.animate(1, List.of(), 0);
-                    occupant.model.dispose();
                     var models = new java.util.HashSet<com.badlogic.gdx.graphics.g3d.Model>();
                     var materials = new java.util.IdentityHashMap<Material, Material>();
                     for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
@@ -552,7 +561,7 @@ class GpuAuthoredBuildingSmokeTest {
                             }
                         }
                         assertTrue(shares > 40);
-                        assertTrue(floors > 0, "The visited hex has its floors to hide");
+                        assertTrue(floors > 0, "The open building has its floors to hide");
                         // Some slices contain only unpainted dishes or equipment; the whole building has both kinds.
                         assertTrue(painted > 0, "Authored material metadata must identify its paintable surfaces");
                         assertTrue(fixed > 0, "The building must retain fixed material finishes");
@@ -759,21 +768,26 @@ class GpuAuthoredBuildingSmokeTest {
                     GpuReviewFrame.save(new File(output, "hpg-sensors.png"));
                     camera.camera.zoom = .5f;
                     camera.center(BoardGeometry.center(hpg, 1));
-                    // A unit inside turns the building see-through around its runtime floors; a sealed one stays shut.
+                    // A building stays solid around a unit inside. The Tactical View hides it, a hall without floors
+                    // too; a sealed one, which no unit enters, stays.
                     var occupant = GpuTestSupport.occupant(hpg);
-                    terrain.animate(1, List.of(occupant), .25f);
-                    assertFalse(faded(terrain).isEmpty());
+                    terrain.animate(1, List.of(occupant));
+                    assertTrue(hidden(terrain).isEmpty());
                     frame.render(terrain, camera, original);
-                    GpuReviewFrame.save(new File(output, "interior.png"));
+                    GpuReviewFrame.save(new File(output, "occupied.png"));
+                    terrain.animate(1, List.of(occupant), true);
+                    assertFalse(hidden(terrain).isEmpty());
+                    frame.render(terrain, camera, original);
+                    GpuReviewFrame.save(new File(output, "tactical-occupied.png"));
                     terrain.update(hallScene);
-                    terrain.animate(1, List.of(occupant), .25f);
-                    assertFalse(faded(terrain).isEmpty());
+                    terrain.animate(1, List.of(occupant), true);
+                    assertFalse(hidden(terrain).isEmpty());
                     frame.render(terrain, camera, hallScene);
                     GpuReviewFrame.save(new File(output, "no-floors.png"));
                     terrain.update(sealedScene);
-                    terrain.animate(1, List.of(occupant), .25f);
+                    terrain.animate(1, List.of(occupant), true);
                     occupant.model.dispose();
-                    assertTrue(faded(terrain).isEmpty());
+                    assertTrue(hidden(terrain).isEmpty());
                     frame.render(terrain, camera, sealedScene);
                     GpuReviewFrame.save(new File(output, "no-interiors.png"));
                     terrain.update(collapsed);
@@ -847,9 +861,19 @@ class GpuAuthoredBuildingSmokeTest {
         return scene.get();
     }
 
-    private static List<Object> faded(GpuTerrain terrain) throws Exception {
-        List<Object> result = new java.util.ArrayList<>();
-        for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) { result.addAll((java.util.Set<?>) GpuTestSupport.field(chunk, "faded")); }
-        return result;
+    /** The hexes whose buildings the Tactical View hides (GpuTerrain#hiddenBuildings). */
+    private static java.util.Set<?> hidden(GpuTerrain terrain) {
+        return GpuTestSupport.field(terrain, "hiddenBuildings");
+    }
+
+    /** The installed interior floors: only a building that stands open has them. */
+    private static int floors(GpuTerrain terrain) {
+        int floors = 0;
+        for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
+            for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
+                if ((boolean) GpuTestSupport.field(prop, "floors")) { floors++; }
+            }
+        }
+        return floors;
     }
 }

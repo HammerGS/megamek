@@ -164,12 +164,12 @@ class GpuRoadControlSmokeTest {
           BoardScene scene, File output, String name) throws Exception {
         byte[] on = com.badlogic.gdx.utils.ScreenUtils.getFrameBufferPixels(false);
         GpuReviewFrame.save(new File(output, name + "-amber-on.png"));
-        terrain.animate(.5f, List.of(), 1);
+        terrain.animate(.5f, List.of());
         frame.render(terrain, camera, scene);
         byte[] off = com.badlogic.gdx.utils.ScreenUtils.getFrameBufferPixels(false);
         assertTrue(!java.util.Arrays.equals(on, off), name + ": amber visibly switches off without rebuilding terrain");
         GpuReviewFrame.save(new File(output, name + "-amber-off.png"));
-        terrain.animate(.5f, List.of(), 1);
+        terrain.animate(.5f, List.of());
         frame.render(terrain, camera, scene);
     }
 }

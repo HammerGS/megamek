@@ -104,8 +104,8 @@ final class GpuTestSupport {
     }
 
     /**
-     * A unit's stand-in on the ground of a hex at level 0, for {@link GpuTerrain#animate}: a building around it turns
-     * see-through. The caller disposes its model.
+     * A unit's stand-in on the ground of a hex at level 0, for {@link GpuTerrain#animate}: the Tactical View hides a
+     * building around it. The caller disposes its model.
      */
     static ModelInstance occupant(Coords at) {
         var box = new ModelBuilder().createBox(4, 4, 12, new Material(), VertexAttributes.Usage.Position);

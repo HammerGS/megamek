@@ -80,7 +80,6 @@ final class GpuAssets implements Disposable {
     private final Map<Model, BoundingBox> bounds = new java.util.WeakHashMap<>();
     /** Whether each model, kit or paint file exists, asked once ({@link #isFile}). */
     private final Map<File, Boolean> files = new HashMap<>();
-    private final Map<Interior, Model> interiors = new HashMap<>();
     // By kit: every kit file and generated footprint is read once (ConnectedKit#kit, HabitatKit#kit).
     private final Map<ConnectedKit.Kit, GpuBuilding> buildings = new java.util.IdentityHashMap<>();
     private final Map<BoardIndustrial.Layout, Model> industrial = new HashMap<>();
@@ -104,8 +103,6 @@ final class GpuAssets implements Disposable {
     private final Map<BoardLiquid.Textures, Animation<Texture>> liquids = new HashMap<>();
     private BoardScene.Pixels incline;
     private BoardScene.Pixels highIncline;
-
-    private record Interior(Model shell, int levels) { }
 
     /** Three aligned, repeating maps. Surface channels are height, roughness, occlusion and relief range. */
     record Cliff(Texture color, Texture normal, Texture surface) { }
@@ -1656,10 +1653,6 @@ final class GpuAssets implements Disposable {
             if (livePaints.contains(paint)) { return false; }
             paint.dispose(); return true;
         });
-        interiors.entrySet().removeIf(entry -> {
-            if (liveModels.contains(entry.getKey().shell()) || this.models.containsValue(entry.getKey().shell())) { return false; }
-            entry.getValue().dispose(); return true;
-        });
         authoredBuildings.values().removeIf(slice -> {
             if (slice.levels().stream().anyMatch(liveModels::contains)) { return false; }
             slice.dispose(); return true;
@@ -2137,16 +2130,6 @@ final class GpuAssets implements Disposable {
         return new BoardScene.Pixels(frame);
     }
 
-    /** Interior meshes share the shell's local coordinates; geometry tuning only changes their instance transform. */
-    Model interior(String asset, int levels) {
-        return interior(model(asset), levels);
-    }
-
-    Model interior(Model shell, int levels) {
-        return interiors.computeIfAbsent(new Interior(shell, levels),
-              key -> GpuBuildingInterior.build(key.shell(), key.levels()));
-    }
-
     private static org.w3c.dom.Node child(org.w3c.dom.Node parent, String name) {
         for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node.getNodeName().equals(name)) {
@@ -2172,8 +2155,6 @@ final class GpuAssets implements Disposable {
         authoredBuildings.clear(); GpuAuthoredBuilding.reload();
         buildings.values().forEach(GpuBuilding::dispose);
         buildings.clear();
-        interiors.values().forEach(Model::dispose);
-        interiors.clear();
         models.values().forEach(Model::dispose);
         billboards.values().forEach(levels -> levels.stream().distinct().forEach(Model::dispose)); billboards.clear();
         billboardGhosts.values().forEach(Model::dispose); billboardGhosts.clear();

@@ -71,7 +71,7 @@ final class GpuMarkers implements Disposable {
      */
     static final float TOP_UNIT_MARKER_ARC_START_DEGREES = 15;
     static final float TOP_UNIT_MARKER_ARC_DEGREES = 20;
-    /** Each symbol can opt out independently. The existing See-through intensity slider still applies. */
+    /** Each symbol can opt out independently. */
     static final boolean SENSOR_CONTACT_OUTLINE = true;
     static final boolean COLLAPSE_WARNING_OUTLINE = true;
     static final boolean MINEFIELD_OUTLINE = true;

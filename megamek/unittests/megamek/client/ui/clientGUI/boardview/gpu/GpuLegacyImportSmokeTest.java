@@ -174,9 +174,9 @@ class GpuLegacyImportSmokeTest {
     /**
      * Converted objects draw in game views as in the editor (b13): decoded trees in the tree stand, every other object's
      * parts instanced, a mirrored table's too (in a batch of its own), none packed with the scenery, every object keeping
-     * its id, and faded with an occupied building. 48x48 loaded as a game loads a sheet (the server's sheet loader, then
-     * the game's {@link GpuBoardSource}) has its car parks 0801 and 4211 with their car-park decal rows and seated cars, at
-     * 4211 on the six-level roof.
+     * its id, and hidden with an occupied building in the Tactical View. 48x48 loaded as a game loads a sheet (the
+     * server's sheet loader, then the game's {@link GpuBoardSource}) has its car parks 0801 and 4211 with their
+     * car-park decal rows and seated cars, at 4211 on the six-level roof.
      * Capture {@code b9-48x48-game.png}: 0801 and 4211 side by side.
      */
     @Test
@@ -265,22 +265,26 @@ class GpuLegacyImportSmokeTest {
                           "Only the tilted and stretched tables and the narrow glass roof draw one by one");
                     assertTrue(instanced >= 15, instanced + " instanced parts");
 
-                    // A unit inside the roof's building fades the roof objects with the building.
+                    // In the Tactical View a unit inside the roof's building hides the roof objects with the building.
                     var builder = new ModelBuilder();
                     var unitModel = builder.createBox(4, 4, 4, new Material(ColorAttribute.createDiffuse(Color.RED)),
                           VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal);
                     var unit = new ModelInstance(unitModel);
                     unit.transform.setToTranslation(BoardGeometry.center(ROOF, .5f));
-                    game.animate(0, List.of(unit), .3f);
-                    boolean roofFaded = false;
+                    game.animate(0, List.of(unit), true);
+                    boolean roofObjects = false;
                     for (Object chunk : (List<?>) GpuTestSupport.field(game, "chunks")) {
-                        for (Object prop : (Set<?>) GpuTestSupport.field(chunk, "faded")) {
+                        for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
                             Installed placed = installed(prop);
-                            roofFaded |= placed.coords().equals(ROOF) && placed.bounds().min.z > 2 * BoardGeometry.level() - 1;
+                            roofObjects |= placed.id() != null && placed.coords().equals(ROOF)
+                                  && placed.bounds().min.z > 2 * BoardGeometry.level() - 1;
                         }
                     }
+                    assertTrue(roofObjects, "The building carries objects on its roof");
+                    assertTrue(((Set<?>) GpuTestSupport.field(game, "hiddenBuildings")).contains(ROOF),
+                          "Roof objects hide with their occupied building");
+                    game.animate(0, List.of());
                     unitModel.dispose();
-                    assertTrue(roofFaded, "Roof objects fade with their occupied building");
 
                     // 48x48 in the game view: its roof cars on the roof.
                     var terrain = new GpuTerrain();

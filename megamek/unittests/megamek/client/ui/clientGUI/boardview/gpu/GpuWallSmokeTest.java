@@ -60,7 +60,7 @@ class GpuWallSmokeTest {
                         frame.prepare(terrain, camera, scene);
                         GpuReviewFrame.settle(terrain, null, scene, camera);
                         assertTrue(terrain.ready(scene));
-                        terrain.animate(0, List.of(), .2f);
+                        terrain.animate(0, List.of());
                         for (Coords coords : walls.keySet()) {
                             Vector3 start = BoardGeometry.center(coords, 4).add(.3f, .2f, 40);
                             var ray = new Ray(start, new Vector3(0, 0, -1));
@@ -73,8 +73,10 @@ class GpuWallSmokeTest {
                             assertNotNull(terrain.selectionHit(scene, ray), "The rendered wall remains selectable");
                         }
                         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-                            assertTrue(((List<?>) GpuTestSupport.field(chunk, "struts")).isEmpty(),
-                                  "A solid wall has no fabricated building floors or interior struts");
+                            for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
+                                assertFalse((boolean) GpuTestSupport.field(prop, "floors"),
+                                      "A solid wall has no fabricated building floors");
+                            }
                         }
                         frame.render(terrain, camera, scene);
                         GpuReviewFrame.save(new File(output, classic ? "classic.png" : "enhanced.png"));
