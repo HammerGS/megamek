@@ -36,6 +36,12 @@ public final class TokenLafDefaults {
     /** The widest a tooltip's text runs before it wraps, about 45 characters of small text. */
     private static final int TOOLTIP_MAX_WIDTH = 280;
 
+    /**
+     * UIManager key of the muted text color, for text that stays usable but matters less, such as an option that does
+     * not apply to the item at hand.
+     */
+    public static final String MUTED_FOREGROUND = "MegaMek.mutedForeground";
+
     private final DesignTokens tokens;
     private final Mode mode;
     private final Map<String, String> values = new LinkedHashMap<>();
@@ -329,6 +335,7 @@ public final class TokenLafDefaults {
         values.put(TokenLists.TWO_LINE_HEIGHT, number(tokens.size().get("control.lg")));
         put(TokenLists.HOVER_BACKGROUND, over(hover, input));
         put(TokenLists.MARKER_COLOR, color("selected.primary"));
+        put(MUTED_FOREGROUND, color("text.muted"));
         put(TokenLists.EMPTY_FOREGROUND, color("text.muted"));
         put(TokenLists.DETAIL_FOREGROUND, color("text.secondary"));
         values.put("Tree.selectionArc", rowArc);

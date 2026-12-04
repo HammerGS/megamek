@@ -16,7 +16,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.math.MathUtils;
-
 import megamek.common.units.EntityMovementType;
 
 /** One GL-owned event queue for both cameras. The game remains free to receive updates while it plays. */
