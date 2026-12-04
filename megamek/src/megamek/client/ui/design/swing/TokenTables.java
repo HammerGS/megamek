@@ -33,12 +33,15 @@ public final class TokenTables {
     }
 
     /**
-     * Shows {@code text} in the muted color while {@code table} has no rows. The table then fills its scroll pane, so
-     * the text has somewhere to go.
+     * Shows {@code text} in the muted color while {@code table} has no rows. With a MegaMek look and feel the table
+     * then fills its scroll pane, so the text has somewhere to go; other look and feels leave the table as it was, so
+     * code that also supports the classic themes can call this.
      */
     public static <T extends JTable> T emptyText(T table, String text) {
         table.putClientProperty(TokenLists.EMPTY_TEXT, text);
-        table.setFillsViewportHeight(true);
+        if (table.getUI() instanceof TokenTableUI) {
+            TokenTableUI.fillForEmptyText(table);
+        }
         table.repaint();
         return table;
     }
