@@ -113,6 +113,8 @@ final class GpuGlsl {
     private static final AtomicInteger AFTER_LOADING = new AtomicInteger();
     /** Programs compiled from source while a board showed that linked off the render thread ({@link #deferral}). */
     private static final AtomicInteger DEFERRED = new AtomicInteger();
+    /** Programs requested while a board showed whose binary the program cache held: a warm cache's late programs. */
+    private static final AtomicInteger CACHED = new AtomicInteger();
     /** Render-thread time a presented frame may spend starting deferred links (binary loads, link submissions). */
     private static final long DEFERRAL_BUDGET = 6_000_000;
     private static long deferralSpent;
@@ -127,7 +129,9 @@ final class GpuGlsl {
      * A board view shows its board ({@code true}, once per presented frame) or its loading stage. A program compiled
      * from source while the board shows is counted: {@link #compilesAfterLoading()} when it held the render thread,
      * logged "after-loading" ("after-loading-offscreen" inside {@link #offscreen}) with {@link #TIMING_PROPERTY}; else
-     * {@link #deferredAfterLoading()}, logged "after-loading-deferred". One flag serves every view on the render thread.
+     * {@link #deferredAfterLoading()}, logged "after-loading-deferred". One read from the program cache instead is
+     * counted too, {@link #cachedAfterLoading()}, logged "after-loading-cached": the same late request, which a warm
+     * cache only makes quick. One flag serves every view on the render thread.
      */
     static void presenting(boolean shown) {
         presenting = shown;
@@ -140,6 +144,8 @@ final class GpuGlsl {
     static int compilesAfterLoading() { return AFTER_LOADING.get(); }
 
     static int deferredAfterLoading() { return DEFERRED.get(); }
+
+    static int cachedAfterLoading() { return CACHED.get(); }
 
     /**
      * Intel compiles a program again at its first draw to the other kind of framebuffer than its linking context last
@@ -645,6 +651,10 @@ final class GpuGlsl {
             if (cache == null || !cache.load(program, cacheKey)) { return false; }
             binary = cached = true;
             timing("binary-loaded");
+            if (afterLoading) {
+                CACHED.incrementAndGet();
+                timing("after-loading-cached");
+            }
             return true;
         }
 

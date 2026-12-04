@@ -23,12 +23,14 @@ import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
+import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.MathUtils;
@@ -410,15 +412,38 @@ final class GpuUnitBases implements Disposable {
         render(camera, false);
     }
 
-    private void render(Camera camera, boolean bases) {
-        if (placed.isEmpty()) { return; }
+    /**
+     * Links the program of the bases and badges behind the loading stage (GpuBattleView's warm-up), so that the
+     * Tactical View's first frame links none: a wreck's ring and cross, whose parts are built as every base's and
+     * badge's are.
+     */
+    void prepare() {
+        Shown sample = build(spec(null, false, true, Entity.NONE, Entity.NONE, null, false, List.of(), true),
+              new UnitFootprint.Oval(0, 0, RING, RING, 0), 0);
+        try {
+            for (ModelInstance instance : List.of(sample.baseInstance(), sample.badgeInstance())) {
+                for (Node node : instance.nodes) {
+                    for (NodePart part : node.parts) {
+                        batch().getShaderProvider().getShader(instance.getRenderable(new Renderable(), node, part));
+                    }
+                }
+            }
+        } finally { dispose(sample); }
+    }
+
+    private ModelBatch batch() {
         if (batch == null) {
             // Bases and badges blend into the linear scene before its final display conversion.
             batch = new ModelBatch(GpuShaderManager.provider("Unit bases", GpuUnitShader::provider),
                   (sortCamera, renderables) -> { });
         }
+        return batch;
+    }
+
+    private void render(Camera camera, boolean bases) {
+        if (placed.isEmpty()) { return; }
         float apothem = BoardGeometry.height() / 2;
-        batch.begin(camera);
+        batch().begin(camera);
         for (Shown entry : placed) {
             ModelInstance instance = bases ? entry.baseInstance() : entry.badgeInstance();
             Vector3 at = instance.transform.getTranslation(new Vector3());

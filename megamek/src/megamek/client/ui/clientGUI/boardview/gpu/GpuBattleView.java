@@ -293,9 +293,10 @@ class GpuBattleView extends ApplicationAdapter {
      * The frames after a loading stage that still draw under it, so that the programs they need link before the board
      * shows: the board as it will show and, unless the board makes its entrance, a close view of its centre, whose
      * ground cover and nearest details have programs of their own. Effects that first appear in play link with the
-     * first of them, and the game's units not on the board stand in the middle of each (warmUp, withReserve). Optional
-     * views and settings (the Tactical View, the wireframe view, SMAA, a render resolution below 100%) link their own
-     * programs when they first show, without a loading stage.
+     * first of them, and the game's units not on the board stand in the middle of each (warmUp, withReserve). The
+     * Tactical View's programs link with the first of them too. Optional views and settings (the wireframe view, SMAA,
+     * a render resolution below 100%, another unit display) link their own programs when they first show, without a
+     * loading stage.
      */
     private enum WarmUp { BOARD, CLOSE, PAGES, DONE }
     private WarmUp warmUp = WarmUp.DONE;
@@ -1329,6 +1330,8 @@ class GpuBattleView extends ApplicationAdapter {
                             && unitTextures.holds(Set.of(unit.image()))).findFirst()
                       .ifPresent(unit -> MeepleVisual.prepareIcon(unitBatch, unitTextures.region(unit.image()).getTexture()));
                 markers.prepare(unitBatch);
+                // The Tactical View's bases and badges, drawn into the scene's targets.
+                if (source.isGameplay()) { GpuGlsl.offscreen(unitBases::prepare); }
                 // Probing moves the camera: not while the board makes its entrance. An editor loads what its starting view
                 // draws and the rest when it is asked for: a closer view's programs link while the board shows.
                 if (probed || source.isEditor() || entrancePending || boardCamera.isFraming() || boardCamera.tactical()) {

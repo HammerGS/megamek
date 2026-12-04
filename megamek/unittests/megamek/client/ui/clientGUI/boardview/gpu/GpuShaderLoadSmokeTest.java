@@ -53,7 +53,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * No shader compile holds a frame once the loading stage has gone. A game on Grassland 3, in either quality, shows its overview, a close
  * view, a pan, a volley of a laser, an autocannon and missiles and the Tactical View; then a tank and an infantry
  * platoon that were not on the board deploy, and SMAA, a 75% render resolution and the thermal view are switched on and
- * off. The Tactical View, the thermal (wireframe) view, SMAA and a render resolution below 100% are optional: they
+ * off. The Tactical View links nothing either. The thermal (wireframe) view, SMAA and a render resolution below
+ * 100% are optional: they
  * link their own programs when they first show; their links are not counted, but no loading stage may come back. The 3D editor on the same board opens every Assets category and reveals each of its sections, searches, and
  * paints lava, water, ice, a car, scorch and the board's first building. It also switches Quality from Medium to High, waits for that lighting change's loading stage, and renders
  * fresh model and junction cards. Each phase reports the longest frame after its loading stage and asserts that no
@@ -147,11 +148,9 @@ class GpuShaderLoadSmokeTest {
                                 step++;
                             }
                         } else if (step == 3 && seconds > 25) {
-                            watch.optionalView(true);
                             setTacticalView(true);
                             step++;
                         } else if (step == 4 && seconds > 28) {
-                            watch.optionalView(false);
                             setTacticalView(false);
                             deploy(fixture, late.get(0), new Coords(7, 8));
                             step++;
@@ -536,12 +535,14 @@ class GpuShaderLoadSmokeTest {
         private static final long LONG_FRAME = 100_000_000;
         private final String name;
         private final int compiles, deferred;
+        /** Programs read from the program cache after loading, optional views' included: a warm cache's late ones. */
+        private final int cached = GpuGlsl.cachedAfterLoading();
         private LocalDateTime frameStart;
         private boolean wasLoading = true;
         private long loaded, previous, longest;
         private double longestAt;
         private int frames, loadingAgain;
-        // Links while an optional view shows (the Tactical View, the thermal view), which may link on first use.
+        // Links while an optional view or setting shows (the thermal view, SMAA), which may link on first use.
         private int optionalCompiles, optionalDeferred, optionalStart = -1, optionalDeferredStart;
         /** The editor links what it is asked for in the background: no link may hold a frame or bring a loading stage back. */
         private boolean onDemand;
@@ -604,8 +605,9 @@ class GpuShaderLoadSmokeTest {
             int deferredAfter = GpuGlsl.deferredAfterLoading() - deferred - optionalDeferred;
             String report = String.format(Locale.ROOT,
                   "L1 %s frames=%d longest=%.1f ms at %.1f s compilesAfterLoading=%d deferred=%d loadingAgain=%d"
-                        + " optionalViews=%d+%d", name, frames, longest / 1e6, longestAt, after, deferredAfter, loadingAgain,
-                  optionalCompiles, optionalDeferred);
+                        + " optionalViews=%d+%d fromCache=%d", name, frames, longest / 1e6, longestAt, after,
+                  deferredAfter, loadingAgain, optionalCompiles, optionalDeferred,
+                  GpuGlsl.cachedAfterLoading() - cached);
             LOGGER.info(report);
             System.out.println(report);
             assertEquals(0, after, name + ": shaders compiled on the render thread after the loading stage (see the timing log)");
