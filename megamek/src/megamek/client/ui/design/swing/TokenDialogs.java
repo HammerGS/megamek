@@ -2,22 +2,30 @@
 package megamek.client.ui.design.swing;
 
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.KeyboardFocusManager;
 import java.awt.Window;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.function.BooleanSupplier;
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.JRootPane;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.JToggleButton;
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.swing.TokenDialogPane.Status;
+import megamek.client.ui.design.swing.TokenDialogPane.Width;
 import megamek.client.ui.util.UIUtil;
 
 /**
@@ -151,6 +159,44 @@ public final class TokenDialogs {
         pane.cancel(Messages.getString("Cancel"));
         JButton confirm = pane.danger(action);
         return show(owner, pane) == confirm;
+    }
+
+    /**
+     * Shows {@code body}, a form, with {@code action} as its main button and a Cancel button, and gives whether the user
+     * confirmed it. The main button first runs {@code accept}, which stores the inputs or shows what is wrong with them:
+     * false keeps the form open. The card opens over the program's window that has the focus, where the user is
+     * looking, else over {@code owner}'s, or as a window when it does not fit. The form's panels and check boxes stop
+     * painting their own background so the card's surface shows through. A text field in the form presses the main
+     * button with Enter when it has no action listener of its own.
+     */
+    public static boolean form(Component owner, String title, Width width, JComponent body, String action,
+          BooleanSupplier accept) {
+        TokenDialogPane pane = formPane(title, width, body, action, accept);
+        Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        JButton pressed = show((active != null) ? active : owner, pane);
+        return (pressed != null) && (pressed == pane.defaultButton());
+    }
+
+    static TokenDialogPane formPane(String title, Width width, JComponent body, String action,
+          BooleanSupplier accept) {
+        seeThrough(body);
+        TokenDialogPane pane = new TokenDialogPane(title).width(width).body(body);
+        JButton confirm = pane.primary(action);
+        pane.cancel(Messages.getString("Cancel"));
+        pane.check(button -> (button != confirm) || accept.getAsBoolean());
+        return pane;
+    }
+
+    private static void seeThrough(Component component) {
+        if ((component instanceof JPanel) || (component instanceof JToggleButton)) {
+            ((JComponent) component).setOpaque(false);
+        }
+        if ((component instanceof Container container) && !(component instanceof JComboBox<?>)
+              && !(component instanceof JSpinner) && !(component instanceof JScrollPane)) {
+            for (Component child : container.getComponents()) {
+                seeThrough(child);
+            }
+        }
     }
 
     /** Whether a modal card is showing in any window, so global shortcuts can stand down like for a modal dialog. */

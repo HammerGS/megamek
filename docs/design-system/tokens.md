@@ -1048,7 +1048,11 @@ pane) and returns the pressed button, or null when cancelled; it waits like a mo
 room for the card it opens a window instead, which `TokenDialogs.window(owner, pane)` also does on request. The
 shortcuts `message`, `confirm` and `confirmDanger` cover the common cases. A form checks its inputs with
 `check(button -> ...)`: giving false keeps the dialog open, so the form can show its errors under the inputs and move
-the focus to the first wrong one; cancelling is never checked. While a card is open
+the focus to the first wrong one; cancelling is never checked. `TokenDialogs.form(owner, title, width, body, action,
+accept)` is the short form for an existing form panel: the body, `action` as the main button, Cancel, and `accept`
+as the check; it gives whether the form was confirmed. It clears the body's panels and check boxes so the card's
+surface shows through them. Like `TokenOptionPane` it opens over the window that has the
+focus, so an existing dialog can turn its `setVisible(true)` into a card under a MegaMek theme. While a card is open
 `UIUtil.isModalDialogDisplayed()` is true, so MegaMek's hotkeys stand down as they do for a modal dialog.
 
 Existing `JOptionPane` dialogs keep their windows but take the footer's layout through the MegaMek themes: the token
