@@ -101,6 +101,11 @@ void main() {
 #if !defined(impostorFlag) && defined(normalTextureFlag)
     vec2 du = dFdx(v_diffuseUV), dv = dFdy(v_diffuseUV);
 #endif
+#ifdef diffuseTextureFlag
+    // The coordinate's gradients for the maps read below the alpha test: past a discard, implicit derivatives are
+    // undefined.
+    vec2 uvDx = dFdx(v_diffuseUV), uvDy = dFdy(v_diffuseUV);
+#endif
     surfaceVariance = normalVariance(dFdx(baseNormal), dFdy(baseNormal));
     vec4 diffuse = vec4(1.0);
 #if defined(diffuseTextureFlag) && defined(impostorFlag)
@@ -228,9 +233,9 @@ void main() {
     // Godot's emission: the map times its tint, plus the constant glow.
     vec3 emission = vec3(0.0);
 #if defined(emissiveTextureFlag) && defined(diffuseTextureFlag) && defined(emissiveColorFlag)
-    emission = texture(u_emissiveTexture, v_diffuseUV).rgb * u_emissiveColor.rgb;
+    emission = textureGrad(u_emissiveTexture, v_diffuseUV, uvDx, uvDy).rgb * u_emissiveColor.rgb;
 #elif defined(emissiveTextureFlag) && defined(diffuseTextureFlag)
-    emission = texture(u_emissiveTexture, v_diffuseUV).rgb;
+    emission = textureGrad(u_emissiveTexture, v_diffuseUV, uvDx, uvDy).rgb;
 #elif defined(emissiveColorFlag)
     emission = u_emissiveColor.rgb;
 #endif
@@ -249,7 +254,7 @@ void main() {
     if (u_modelBoard > .5) {
         vec3 finish = vec3(1.0);
 #ifdef diffuseTextureFlag
-        if (u_modelSurface.w > .5) finish = texture(u_modelSurfaceMap, v_diffuseUV).rgb;
+        if (u_modelSurface.w > .5) finish = textureGrad(u_modelSurfaceMap, v_diffuseUV, uvDx, uvDy).rgb;
 #endif
         scatter = u_modelSurface.z * finish.r;
         roughness = u_modelSurface.x * finish.g;
