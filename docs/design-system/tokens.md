@@ -631,7 +631,9 @@ changes; [`TokenTabs`](../../megamek/src/megamek/client/ui/design/swing/TokenTab
 [`TokenSegmented`](../../megamek/src/megamek/client/ui/design/swing/TokenSegmented.java) is the segmented control:
 `new TokenSegmented(size, labels...)`, `getSelectedIndex()`, `setSelectedIndex(i)` (fires nothing) and
 `addActionListener` (user changes only, with the label as the command). Its sections are toggle buttons in a button
-group, announced as radio buttons.
+group, announced as radio buttons. `segment(i).setEnabled(false)` turns off one section, which Left and Right then
+skip. `setMode(Mode.DARK)` pins the mode for a control on a surface that keeps its own, such as MekHQ's always-dark
+map overlay; `setMode(null)` follows the look and feel again.
 
 **libGDX.** [`UiTabs`](../../megamek/src/megamek/client/ui/gdx/UiTabs.java) and
 [`UiSegmented`](../../megamek/src/megamek/client/ui/gdx/UiSegmented.java) share
@@ -804,8 +806,9 @@ carry a shortcut and a title.
   (see [Motion](#motion)).
 
 **Swing.** The MegaMek themes draw every tooltip this way. `TokenTooltips.withKey(component, text, key)` adds a
-shortcut chip; `TokenTooltips.card(component, title, detail, key)` makes an info card. Both set the plain tooltip text
-too, so screen readers and other look and feels still get it.
+shortcut chip; `TokenTooltips.withKey(component, text, keyStroke)` writes a `KeyStroke` as the chip reads it, such as
+"Ctrl+S" or "Alt+←" (`TokenTooltips.keyText`). `TokenTooltips.card(component, title, detail, key)` makes an info card.
+All set the plain tooltip text too, so screen readers and other look and feels still get it.
 
 **libGDX.** `UiKit.tip(actor, true)` gives a hud-v3 tooltip the card: the `token` `TextTooltipStyle` in
 [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java), `small` text in `text.primary` on the `token-tip`
@@ -1278,7 +1281,8 @@ value whose `onRemove` runs after the chip leaves its parent (`TagChip.removeTag
 for it. `TokenTabs.dot(tabs, index, shown)` shows or hides a dot badge after a tab's title (on its `JLabel` tab
 component if it has one) and returns whether it shows: never under a classic theme, nor on a tab with an icon of its
 own or a tab component other than a label, so the caller can mark the tab its classic way instead. Call it again after a
-theme change.
+theme change. `TokenTabs.count(tabs, index, n, tone)` shows a count badge there instead, by the same rules, and hides
+it at zero: the pill without its ring, since it sits beside the title rather than over a corner.
 
 **libGDX.** `UiKit.chip(text, tone, true)` is the status chip: `Tone.OK`, `WARN` and `BAD` get the check, warning and
 error icons and the `token-chip-success`, `-warning` and `-danger` edges, and `Tone.NORMAL` is the neutral chip;
@@ -1337,7 +1341,10 @@ anything and never takes the focus.
 
 **Swing.** [`TokenToasts`](../../megamek/src/megamek/client/ui/design/swing/TokenToasts.java) holds a view and shows
 toasts over it: `new TokenToasts(view)` goes where the view went, then `show(level, text)` or
-`show(level, text, unitImage)` from any thread, with a `TokenToast.Level`. `clear()` removes them all.
+`show(level, text, unitImage)` from any thread, with a `TokenToast.Level`. `clear()` removes them all. The first
+toasts placed in a window serve all of it: `TokenToasts.of(component)` finds them from any component there, and
+`TokenToasts.notice(owner, level, title, text)` toasts a notice that needs no answer, such as "Campaign saved", or
+shows it as a message dialog under a classic theme or in a window without toasts, such as a dialog.
 [`TokenToast`](../../megamek/src/megamek/client/ui/design/swing/TokenToast.java) is the card, for a host that places
 toasts itself.
 
