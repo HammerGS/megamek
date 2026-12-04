@@ -5958,9 +5958,9 @@ final class GpuTerrain implements Disposable {
                 GpuBuilding.tint(instance, feature.colours());
             }
             boolean metal = feature.kind() == BoardScene.FeatureKind.METAL;
-            // A single-model building or fuel tank (no kit assembly): a large occluder the depth pre-pass draws (prepass);
-            // not kit modules, a wall, an industrial structure, a placed object or an interior floor.
-            boolean shell = building == null && wallLayout == null && multiHexLayout == null && !placedObject && !generatedIndustrial
+            // A building (its kit modules too) or a fuel tank: a large occluder the depth pre-pass draws (prepass);
+            // not a wall, an industrial structure, a placed object or an interior floor.
+            boolean shell = wallLayout == null && multiHexLayout == null && !placedObject && !generatedIndustrial
                   && feature.kind() != BoardScene.FeatureKind.INDUSTRIAL
                   && (feature.kind() == BoardScene.FeatureKind.BUILDING || feature.asset().startsWith("buildings/"));
             // Its renderables carry the colours to the instance data and the shader (copy keeps them).

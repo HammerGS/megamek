@@ -27,9 +27,9 @@ enum BoardSwitch {
                 + "curve as the ground does. Up close it costs an integrated graphics chip a few milliseconds a frame. "
                 + "Needs OpenGL 4.0. Switching it rebuilds the board."),
     AMBIENT_OCCLUSION("Ambient occlusion", 0, 1, 1, 0, 0, 0, Applies.PROGRAMS, null,
-          "Darkens the sky light where the ground and the trees hide the sky: cliff feet, hollows, the ground around "
-                + "trunks. Sunlight is unchanged; buildings and units take no part. Switching it rebuilds the board's "
-                + "shaders."),
+          "Darkens the sky light where the ground, the trees and the buildings hide the sky: cliff feet, hollows, the "
+                + "ground around trunks and along building walls. Sunlight is unchanged; units take no part. Switching "
+                + "it rebuilds the board's shaders."),
     SIMPLE_SHADOWS("Simple shadow edges", 0, 1, 1, 1, 1, 0, Applies.DEFINE, "simpleShadowFlag",
           "The sculpted ground compares the sun's shadow map once and models take its fixed soft edge, instead of an "
                 + "edge that hardens toward what casts the shadow and softens away from it; the map then keeps no "

@@ -211,10 +211,8 @@ class GpuDepthPrepassSmokeTest {
                           drawn);
                 }
                 for (int i = 0; i < SETTINGS.size(); i++) {
-                    // A category that never drew would leave its parity untested.
-                    // Only a building without a kit is a shell, and this board's have kits: no shell is no failure.
-                    boolean shellsOnly = SETTINGS.get(i).categories().equals(Set.of(GpuTerrain.Prepass.OBJECTS));
-                    if (!shellsOnly && !Collections.disjoint(SETTINGS.get(i).categories(), present) && drawn[i] == 0) {
+                    // A category that never drew would leave its parity untested: the city's kit modules are shells.
+                    if (!Collections.disjoint(SETTINGS.get(i).categories(), present) && drawn[i] == 0) {
                         FAILURES.add(board + ": the " + SETTINGS.get(i).name() + " setting drew no twin in any view");
                     }
                 }
