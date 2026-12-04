@@ -66,8 +66,7 @@ public final class TokenDialogs {
 
     /** Shows {@code pane} in a modal window titled with its title and gives the pressed button, or null. */
     public static JButton window(Component owner, TokenDialogPane pane) {
-        Window parent = owner == null ? KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()
-              : owner instanceof Window window ? window : SwingUtilities.getWindowAncestor(owner);
+        Window parent = UIUtil.dialogOwner(owner);
         JDialog dialog = new JDialog(parent, pane.title(), JDialog.ModalityType.APPLICATION_MODAL);
         JButton[] result = new JButton[1];
         pane.assemble(false, button -> {
@@ -103,8 +102,7 @@ public final class TokenDialogs {
             new TokenModalCard(root, content).showAndWait();
             return;
         }
-        Window parent = owner == null ? KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()
-              : owner instanceof Window window ? window : SwingUtilities.getWindowAncestor(owner);
+        Window parent = UIUtil.dialogOwner(owner);
         JDialog dialog = new JDialog(parent, card.title(), JDialog.ModalityType.APPLICATION_MODAL);
         card.hostIn(button -> dialog.dispose());
         dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);

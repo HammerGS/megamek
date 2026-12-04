@@ -119,6 +119,58 @@ public final class UIUtil {
         browse(MMConstants.MUL_URL_PREFIX + mulId, parent);
     }
 
+    /**
+     * The window a new dialog should belong to so it always stays above the window it was opened from: the window of
+     * {@code reference} (or {@code reference} itself when it is a window), else the active window, else the most
+     * recently created frame that is showing. A dialog created without an owner belongs to a hidden shared frame and
+     * can fall behind the application's windows, where it keeps blocking their input out of sight.
+     *
+     * @param reference a component in the window the dialog is opened from, or null when there is none at hand
+     *
+     * @return the owner for the dialog, or null when the application shows no window
+     */
+    public static @Nullable Window dialogOwner(@Nullable Component reference) {
+        Window window = (reference == null) ? null
+              : (reference instanceof Window referenceWindow) ? referenceWindow
+              : SwingUtilities.getWindowAncestor(reference);
+        if (window != null) {
+            return window;
+        }
+        Window active = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+        if ((active != null) && active.isShowing()) {
+            return active;
+        }
+        Frame[] frames = Frame.getFrames();
+        for (int i = frames.length - 1; i >= 0; i--) {
+            if (frames[i].isShowing()) {
+                return frames[i];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The frame a new dialog should belong to, for dialogs that only accept a frame: the frame among the owners of
+     * {@link #dialogOwner(Component)}, or null when there is none. Prefer {@link #dialogOwner(Component)} where a
+     * window is accepted, because a dialog owned by a frame can still fall behind another dialog of that frame.
+     */
+    public static @Nullable Frame dialogOwnerFrame(@Nullable Component reference) {
+        Window window = dialogOwner(reference);
+        while ((window != null) && !(window instanceof Frame)) {
+            window = window.getOwner();
+        }
+        if (window != null) {
+            return (Frame) window;
+        }
+        Frame[] frames = Frame.getFrames();
+        for (int i = frames.length - 1; i >= 0; i--) {
+            if (frames[i].isShowing()) {
+                return frames[i];
+            }
+        }
+        return null;
+    }
+
     public static void browse(String url, @Nullable Component parent) {
         try {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
