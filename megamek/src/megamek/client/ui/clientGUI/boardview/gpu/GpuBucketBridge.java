@@ -31,10 +31,13 @@ import com.badlogic.gdx.utils.FloatArray;
 final class GpuBucketBridge implements Disposable {
     private static final float[] IDENTITY = new Matrix4().val;
 
-    /** A list of parts as rows of their buckets, and the parts that are no rows, which draw one by one as before. */
+    /**
+     * A list of parts as rows of their buckets, and the parts that are no rows, which draw one by one as before.
+     * Each row keeps the part it stands for, for a frame that draws no rows (#render).
+     */
     static final class Parts {
         private final List<GpuDrawBuckets.Row> rows = new ArrayList<>();
-        private final Array<Renderable> loose = new Array<>();
+        private final Array<Renderable> rowParts = new Array<>(), loose = new Array<>();
         private final int generation;
 
         private Parts(int generation) { this.generation = generation; }
@@ -118,6 +121,7 @@ final class GpuBucketBridge implements Disposable {
             }
             parts.rows.add(new GpuDrawBuckets.Row(entry(part, place).bucket, run.slab(),
                   run.firstIndex() + part.meshPart.offset, part.meshPart.size, run.firstVertex()));
+            parts.rowParts.add(part);
         }
         return parts;
     }
@@ -148,10 +152,12 @@ final class GpuBucketBridge implements Disposable {
 
     /**
      * Submits the frame: each bucket with rows shown as one part, then the parts that are no rows. The buckets are
-     * filled again only when the lists shown are not last frame's.
+     * filled again only when the lists shown are not last frame's. With {@code rows} false every part is submitted
+     * alone, the rows' too: a perspective view's programs take values per part (GpuTerrain#detail), which a
+     * bucket's one placeholder cannot give.
      */
-    void render(ModelBatch batch, Environment environment) {
-        if (!shown.equals(filled)) {
+    void render(ModelBatch batch, Environment environment, boolean rows) {
+        if (rows && !shown.equals(filled)) {
             for (Entry entry : ordered) { entry.bucket.clear(); }
             for (Parts parts : shown) {
                 for (GpuDrawBuckets.Row row : parts.rows) { row.bucket().add(row); }
@@ -160,17 +166,22 @@ final class GpuBucketBridge implements Disposable {
             filled.addAll(shown);
         }
         for (Entry entry : ordered) {
-            if (entry.bucket.isEmpty()) { continue; }
+            if (!rows || entry.bucket.isEmpty()) { continue; }
             entry.placeholder.shader = null;
             entry.placeholder.environment = environment;
             batch.render(entry.placeholder);
         }
         for (Parts parts : shown) {
-            for (Renderable part : parts.loose) {
-                part.shader = null;
-                part.environment = environment;
-                batch.render(part);
-            }
+            if (!rows) { submit(batch, environment, parts.rowParts); }
+            submit(batch, environment, parts.loose);
+        }
+    }
+
+    private static void submit(ModelBatch batch, Environment environment, Array<Renderable> parts) {
+        for (Renderable part : parts) {
+            part.shader = null;
+            part.environment = environment;
+            batch.render(part);
         }
     }
 

@@ -21,7 +21,10 @@ import org.lwjgl.opengl.GL32C;
  * a chunk border), and they blend in the order the terrain adds its chunks, the same in every run.
  */
 final class GpuDrawBuckets {
-    /** Multi-draw calls issued, and the parts and indices they drew, since the start (draw counts, tests). */
+    /**
+     * Multi-draw calls issued, and the parts and indices drawn from the pool since the start: by them, and by a
+     * pooled mesh's own draws (GpuUploadedMesh#render), which no profiler sees either (draw counts, tests).
+     */
     static long multiDraws, partsDrawn, indicesDrawn;
 
     /** One part: {@code count} indices from {@code firstIndex} of its slab, counted from {@code baseVertex}. */

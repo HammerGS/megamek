@@ -82,6 +82,8 @@ final class GpuUploadedMesh extends Mesh {
         if (autoBind) { bind(shader); }
         GL32C.glDrawElementsBaseVertex(primitiveType, count, GL20.GL_UNSIGNED_SHORT,
               (long) (run.firstIndex() + offset) * Short.BYTES, run.firstVertex());
+        GpuDrawBuckets.partsDrawn++;
+        GpuDrawBuckets.indicesDrawn += count;
         if (autoBind) { unbind(shader); }
     }
 

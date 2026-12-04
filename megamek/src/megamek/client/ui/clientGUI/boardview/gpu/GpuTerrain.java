@@ -10953,7 +10953,8 @@ final class GpuTerrain implements Disposable {
         }
         if (lifts != null) { lifts.renderOverlays(batch, environment); }
         if (!destruction.isEmpty()) { destruction.overlays(batch, environment); }
-        overlayBuckets.render(batch, environment);
+        // A perspective view's programs take values per part (#detail): there the coats and the paint draw one by one.
+        overlayBuckets.render(batch, environment, camera.projection.val[Matrix4.M33] != 0);
         batch.end();
     }
 
