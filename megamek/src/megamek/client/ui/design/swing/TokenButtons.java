@@ -6,6 +6,9 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Rectangle2D;
 import javax.swing.AbstractButton;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -177,7 +180,25 @@ public final class TokenButtons {
 
         @Override
         public void paintIcon(Component c, Graphics g, int x, int y) {
-            FontHandler.symbolIcon(GLYPH, size(), color(c)).paintIcon(c, g, x, y);
+            int size = size();
+            Font font = FontHandler.symbolFont().deriveFont((float) size);
+            String glyph = new String(Character.toChars(GLYPH));
+            Graphics2D graphics = (Graphics2D) g.create();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                      RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                      RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                // Centers the glyph's ink in the icon's square, which Swing centers on the text
+                Rectangle2D ink = font.createGlyphVector(graphics.getFontRenderContext(), glyph).getVisualBounds();
+                graphics.setFont(font);
+                graphics.setColor(color(c));
+                graphics.drawString(glyph, (float) (x + (size - ink.getWidth()) / 2 - ink.getX()),
+                      (float) (y + (size - ink.getHeight()) / 2 - ink.getY()));
+            } finally {
+                graphics.dispose();
+            }
         }
 
         /** {@code status.gamemaster}, the label's color on the cream face of a button that is on, or disabled text. */
