@@ -1055,7 +1055,10 @@ the same constants, plus `confirmDanger(owner, message, title, action)`. An inpu
 select for a list of values, under the message as the pane's `field`, full width; an option dialog makes the first
 option the main action and starts the focus on the initial value, so Enter chooses what it chose in `JOptionPane`. With a MegaMek theme they are cards over the window that has the
 focus, or windows when none of the program's windows has it, so they can't hide behind the main window; with a classic
-theme they are `JOptionPane`'s own. Other existing dialog windows take
+theme they are `JOptionPane`'s own, owned by `UIUtil.dialogOwner(owner)`. Every other dialog window should be created
+with an owner from `UIUtil.dialogOwner(reference)` (or `dialogOwnerFrame` for APIs that only take a frame): a dialog
+without one belongs to Swing's hidden shared frame and can fall behind the main window while it blocks its input;
+an owned dialog stays above its owner, so it needs no `setAlwaysOnTop`. Other existing dialog windows take
 the same footer from `TokenDialogs.footer(buttons...)`: the buttons restyled with `TokenButtons.style`, the main one
 first, centred `md` apart, as wide as each other, at least 88 wide and `control.md` high, `xl` below the content and
 `xxl` from the window's edges. MegaMek's `AbstractButtonDialog` family uses it; its Host and Connect dialogs are

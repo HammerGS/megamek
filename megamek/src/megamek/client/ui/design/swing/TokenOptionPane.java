@@ -62,7 +62,7 @@ public final class TokenOptionPane {
      */
     public static void showMessageDialog(Component owner, Object message, String title, int messageType) {
         if (!TokenLafDefaults.isActive()) {
-            JOptionPane.showMessageDialog(owner, message, title, messageType);
+            JOptionPane.showMessageDialog(UIUtil.dialogOwner(owner), message, title, messageType);
             return;
         }
         onEventThread(() -> {
@@ -95,7 +95,7 @@ public final class TokenOptionPane {
     public static int showConfirmDialog(Component owner, Object message, String title, int optionType,
           int messageType) {
         if (!TokenLafDefaults.isActive()) {
-            return JOptionPane.showConfirmDialog(owner, message, title, optionType, messageType);
+            return JOptionPane.showConfirmDialog(UIUtil.dialogOwner(owner), message, title, optionType, messageType);
         }
         Integer choice = onEventThread(() -> {
             Confirm confirm = Confirm.of(pane(message, title, messageType), optionType, owner);
@@ -111,7 +111,7 @@ public final class TokenOptionPane {
      */
     public static boolean confirmDanger(Component owner, Object message, String title, String action) {
         if (!TokenLafDefaults.isActive()) {
-            return JOptionPane.showConfirmDialog(owner, message, title, JOptionPane.YES_NO_OPTION,
+            return JOptionPane.showConfirmDialog(UIUtil.dialogOwner(owner), message, title, JOptionPane.YES_NO_OPTION,
                   JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
         }
         Boolean confirmed = onEventThread(() -> {
@@ -154,7 +154,7 @@ public final class TokenOptionPane {
     public static Object showInputDialog(Component owner, Object message, String title, int messageType, Icon icon,
           Object[] selectionValues, Object initialSelectionValue) {
         if (!TokenLafDefaults.isActive()) {
-            return JOptionPane.showInputDialog(owner, message, title, messageType, icon, selectionValues,
+            return JOptionPane.showInputDialog(UIUtil.dialogOwner(owner), message, title, messageType, icon, selectionValues,
                   initialSelectionValue);
         }
         return onEventThread(() -> {
@@ -175,7 +175,7 @@ public final class TokenOptionPane {
     public static int showOptionDialog(Component owner, Object message, String title, int optionType,
           int messageType, Icon icon, Object[] options, Object initialValue) {
         if (!TokenLafDefaults.isActive()) {
-            return JOptionPane.showOptionDialog(owner, message, title, optionType, messageType, icon, options,
+            return JOptionPane.showOptionDialog(UIUtil.dialogOwner(owner), message, title, optionType, messageType, icon, options,
                   initialValue);
         }
         if (options == null || options.length == 0) {
