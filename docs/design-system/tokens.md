@@ -438,6 +438,8 @@ Its label is plain text: each `\n` starts a new line, centred and stacked, for a
 `TokenButtons.gameMasterStyle(button)` marks a Game Master control, such as a GM mode toggle: the `shield-person`
 glyph before its text in `status.gamemaster`, in the label's color while the toggle is on. Under a classic theme the
 button keeps its old look, and it follows theme changes.
+`MMToggleButton` puts a ✓ or ✗ before its label under a classic theme; a MegaMek theme fills a selected toggle
+button itself, so there it shows its plain label in the theme's font, and it follows theme changes.
 
 **libGDX.** [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java) registers the `TextButtonStyle`s
 `button-<kind>` and `button-<kind>-compact` (`button-primary`, `button-secondary`, `button-quiet`, `button-danger`,
@@ -1273,7 +1275,10 @@ value whose `onRemove` runs after the chip leaves its parent (`TagChip.removeTag
 [`TokenBadge`](../../megamek/src/megamek/client/ui/design/swing/TokenBadge.java) is the badge: `TokenBadge.count(n)` or
 `TokenBadge.dot()`, then `tone` for a status color; `setCount` changes it and hides it at zero.
 `TokenBadge.attach(button, badge)` returns a holder to add in the button's place, which places the badge and leaves room
-for it.
+for it. `TokenTabs.dot(tabs, index, shown)` shows or hides a dot badge after a tab's title (on its `JLabel` tab
+component if it has one) and returns whether it shows: never under a classic theme, nor on a tab with an icon of its
+own or a tab component other than a label, so the caller can mark the tab its classic way instead. Call it again after a
+theme change.
 
 **libGDX.** `UiKit.chip(text, tone, true)` is the status chip: `Tone.OK`, `WARN` and `BAD` get the check, warning and
 error icons and the `token-chip-success`, `-warning` and `-danger` edges, and `Tone.NORMAL` is the neutral chip;
