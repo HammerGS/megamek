@@ -131,6 +131,8 @@ public class TokenDialogPane extends JPanel {
     private Status status = Status.NONE;
     private Width width = Width.SMALL;
     private JComponent body;
+    private JComponent field;
+    private Component focus;
     private JComponent extra;
     private Runnable help;
     private final List<JButton> buttons = new ArrayList<>();
@@ -173,6 +175,21 @@ public class TokenDialogPane extends JPanel {
     /** Any component as the body, such as a form. */
     public TokenDialogPane body(JComponent body) {
         this.body = body;
+        return this;
+    }
+
+    /**
+     * An input under the body that fills the dialog's width, such as the answer to the question the body asks. It
+     * takes the focus when the dialog opens.
+     */
+    public TokenDialogPane field(JComponent field) {
+        this.field = field;
+        return this;
+    }
+
+    /** Gives the focus to {@code component} when the dialog opens, in place of the usual choice. */
+    TokenDialogPane focus(Component component) {
+        this.focus = component;
         return this;
     }
 
@@ -255,14 +272,21 @@ public class TokenDialogPane extends JPanel {
     }
 
     /**
-     * The component that takes the focus when the dialog opens: Cancel when the main action is destructive, otherwise
-     * the first input of the body, then the main action, then the first button.
+     * The component that takes the focus when the dialog opens: the one given to {@link #focus}, else Cancel when the
+     * main action is destructive, otherwise the first input of the body, then the field, then the main action, then
+     * the first button.
      */
     Component initialFocus() {
+        if (focus != null) {
+            return focus;
+        }
         if (mainIsDanger && !cancels.isEmpty()) {
             return cancels.get(0);
         }
         Component input = body == null ? null : firstFocusable(body);
+        if (input == null && field != null) {
+            input = firstFocusable(field);
+        }
         if (input != null) {
             return input;
         }
@@ -328,17 +352,22 @@ public class TokenDialogPane extends JPanel {
             c.weighty = 0;
             c.fill = GridBagConstraints.HORIZONTAL;
         }
+        if (field != null) {
+            c.insets = new Insets(body == null ? 0 : space("lg"), 0, 0, 0);
+            add(field, c);
+            c.gridy++;
+        }
         if (extra != null) {
             JPanel row = new JPanel(new BorderLayout());
             row.setOpaque(false);
             row.add(extra, BorderLayout.WEST);
-            c.insets = new Insets(body == null ? 0 : xl, 0, 0, 0);
+            c.insets = new Insets(body == null && field == null ? 0 : xl, 0, 0, 0);
             add(row, c);
             c.gridy++;
         }
         List<JButton> ordered = buttons();
         if (!ordered.isEmpty()) {
-            c.insets = new Insets(body == null && extra == null ? 0 : xxl, 0, 0, 0);
+            c.insets = new Insets(body == null && field == null && extra == null ? 0 : xxl, 0, 0, 0);
             add(footer(ordered), c);
         }
         // Keeps the dialog at least its width token wide, whatever the body asks for

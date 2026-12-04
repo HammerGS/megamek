@@ -8,13 +8,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.UIManager;
 import javax.swing.plaf.metal.MetalLookAndFeel;
 
@@ -72,6 +78,52 @@ class TokenOptionPaneTest {
         assertEquals(2, okCancel.pane().buttons().size());
         assertEquals(JOptionPane.OK_OPTION, okCancel.result(okCancel.pane().buttons().get(0)));
         assertEquals(JOptionPane.CANCEL_OPTION, okCancel.result(null));
+    }
+
+    @Test
+    void textInputStartsWithItsValueAndGivesTheTextOnlyForOk() {
+        TokenOptionPane.Input input = TokenOptionPane.Input.of(new TokenDialogPane("Callsign"), null, "Wolf", null);
+        JTextField field = assertInstanceOf(JTextField.class, input.field());
+        assertEquals("Wolf", field.getText());
+        assertSame(field, input.pane().initialFocus());
+        List<JButton> buttons = input.pane().buttons();
+        assertSame(input.accept(), buttons.get(0));
+        assertSame(input.accept(), input.pane().defaultButton());
+        field.setText("Hound");
+        assertEquals("Hound", input.result(input.accept()));
+        assertNull(input.result(buttons.get(1)));
+        assertNull(input.result(null));
+    }
+
+    @Test
+    void selectionInputGivesTheChosenValue() {
+        Object[] values = { "A", "B", "C" };
+        TokenOptionPane.Input input = TokenOptionPane.Input.of(new TokenDialogPane("Quality"), values, "B", null);
+        JComboBox<?> select = assertInstanceOf(JComboBox.class, input.field());
+        assertEquals("B", select.getSelectedItem());
+        select.setSelectedIndex(2);
+        assertEquals("C", input.result(input.accept()));
+        assertNull(input.result(null));
+
+        AtomicBoolean accepted = new AtomicBoolean();
+        input.accept().addActionListener(event -> accepted.set(true));
+        Object enter = select.getInputMap(JComponent.WHEN_FOCUSED)
+              .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+        select.getActionMap().get(enter).actionPerformed(new ActionEvent(select, ActionEvent.ACTION_PERFORMED, ""));
+        assertTrue(accepted.get(), "Enter on the closed select presses OK");
+    }
+
+    @Test
+    void optionsGiveTheirIndexAndTheFocusStartsOnTheInitialOne() {
+        Object[] options = { "Continue", "Cancel" };
+        TokenOptionPane.Options choices = TokenOptionPane.Options.of(new TokenDialogPane("Q"), options, options[1]);
+        List<JButton> buttons = choices.pane().buttons();
+        assertEquals(List.of("Continue", "Cancel"), buttons.stream().map(JButton::getText).toList());
+        assertSame(buttons.get(0), choices.pane().defaultButton());
+        assertSame(buttons.get(1), choices.pane().initialFocus());
+        assertEquals(0, choices.result(buttons.get(0)));
+        assertEquals(1, choices.result(buttons.get(1)));
+        assertEquals(JOptionPane.CLOSED_OPTION, choices.result(null));
     }
 
     @Test
