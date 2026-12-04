@@ -62,6 +62,8 @@ class GpuTreeLodSmokeTest {
                 GpuTerrain terrain = new GpuTerrain();
                 // Grass and undergrowth draw only up close: the counts below compare the tree's levels alone.
                 terrain.setScatterHidden(true);
+                // Medium's relief pre-pass draws the ground a second time where hexes are small; High has it off.
+                terrain.setSwitches(terrain.switches().with(BoardSwitch.RELIEF_PREPASS, false));
                 ModelBatch depth = new ModelBatch(GpuTreeInstances.depthProvider(new DepthShader.Config()));
                 GLProfiler profiler = new GLProfiler(Gdx.graphics);
                 Model occupant = new ModelBuilder().createBox(4, 4, 40, new Material(), VertexAttributes.Usage.Position);

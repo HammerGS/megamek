@@ -58,6 +58,8 @@ class GpuOrchardSmokeTest {
                     BoardGeometry.tune(BoardGeometry.DEFAULTS);
                     // Grass and undergrowth draw only up close: the counts below compare the trees' levels alone.
                     terrain.setScatterHidden(true);
+                    // Medium's relief pre-pass draws the ground a second time where hexes are small; High has it off.
+                    terrain.setSwitches(terrain.switches().with(BoardSwitch.RELIEF_PREPASS, false));
                     profiler.enable();
                     var camera = new BoardCamera();
                     camera.resize(1280, 960);

@@ -53,6 +53,8 @@ class GpuShrubSmokeTest {
                 try (var outputFrame = new GpuSceneTestOutput()) {
                     // Grass and undergrowth draw only up close: the counts below compare the shrubs' levels alone.
                     terrain.setScatterHidden(true);
+                    // Medium's relief pre-pass draws the ground a second time where hexes are small; High has it off.
+                    terrain.setSwitches(terrain.switches().with(BoardSwitch.RELIEF_PREPASS, false));
                     profiler.enable();
                     BoardScene.Pixels ground = new BoardScene.Pixels(ImageIO.read(
                           GpuAssets.tilesetFile("terrain/ground/base_default.png")));
