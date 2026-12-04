@@ -431,6 +431,8 @@ MegaMek themes (`primary`, `danger`, `quiet`, `icon`, plus `regular` or `compact
 plain Swing buttons. `TokenButtons.style(button, kind, size)` restyles an existing button while migrating a view; it
 sets the look and padding but keeps the button's natural height, because FlatLaf only applies a minimum height to
 buttons with the default margin. Buttons from the factories grow to the size's height themselves.
+`TokenButtons.primaryStyle(button)` only gives an existing button the primary face, keeping its text, font and padding;
+classic themes don't define the style, so apps that keep them (MekHQ) use it to mark a dialog's main action.
 [`SpecialButton`](../../megamek/src/megamek/client/ui/design/swing/SpecialButton.java) paints itself from the tokens.
 Its label is plain text: each `\n` starts a new line, centred and stacked, for a tall or square special button.
 `TokenButtons.gameMasterStyle(button)` marks a Game Master control, such as a GM mode toggle: the `shield-person`

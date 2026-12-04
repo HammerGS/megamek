@@ -136,6 +136,17 @@ public final class TokenButtons {
     }
 
     /**
+     * Gives an existing button the primary face while a MegaMek look and feel is active, for the main action of a
+     * dialog that is not yet a {@link TokenDialogPane}. Unlike {@link #style} it keeps the button's text, font and
+     * padding, and other look and feels don't define the style, so code that also supports the classic themes can call
+     * it: there the button looks as it did.
+     */
+    public static <T extends AbstractButton> T primaryStyle(T button) {
+        button.putClientProperty(FlatClientProperties.STYLE_CLASS, Kind.PRIMARY.styleClass);
+        return button;
+    }
+
+    /**
      * Marks {@code button} as the Game Master's while a MegaMek look and feel is active: the shield-person glyph before
      * its text in {@code status.gamemaster}, or in the label's color on the cream face of a button that is on, so the
      * Game Master's controls read apart from the rest. Other look and feels show the button as it was, so code that

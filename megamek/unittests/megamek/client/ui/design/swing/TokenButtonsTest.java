@@ -3,12 +3,15 @@ package megamek.client.ui.design.swing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import javax.swing.JButton;
 import javax.swing.JToggleButton;
 import javax.swing.UIManager;
 import javax.swing.plaf.metal.MetalLookAndFeel;
 
+import com.formdev.flatlaf.FlatDarculaLaf;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +35,21 @@ class TokenButtonsTest {
         if (previous != null) {
             UIManager.setLookAndFeel(previous);
         }
+    }
+
+    @Test
+    void primaryStyleGivesTheMainActionThePrimaryFaceOnlyWithAMegaMekTheme() throws Exception {
+        JButton plain = new JButton("OK");
+        JButton primary = TokenButtons.primaryStyle(new JButton("OK"));
+        assertNotEquals(plain.getBackground(), primary.getBackground());
+        assertEquals(plain.getFont(), primary.getFont());
+        assertEquals(plain.getPreferredSize(), primary.getPreferredSize());
+
+        UIManager.setLookAndFeel(new FlatDarculaLaf());
+        plain = new JButton("OK");
+        primary = TokenButtons.primaryStyle(new JButton("OK"));
+        assertEquals(plain.getBackground(), primary.getBackground());
+        assertEquals(plain.getForeground(), primary.getForeground());
     }
 
     @Test
