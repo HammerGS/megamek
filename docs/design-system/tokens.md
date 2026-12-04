@@ -505,7 +505,10 @@ button, accessible name), `number(model, size)` and `area(textArea)`; `status(in
 plain under the classic themes. `TokenLafDefaults.isActive()` tells such code which kind of theme is on.
 [`TokenFormField`](../../megamek/src/megamek/client/ui/design/swing/TokenFormField.java) is the form field
 (`setHelper`, `setError`, `setWarning`); its label is the input's `labelFor` and its message the input's accessible
-description. Hover comes from one AWT listener (`FieldEdge`) and custom UI delegates (`FieldUIs`, `FieldBorders`),
+description. It drops a trailing colon from its label, so text written for a label on the left can be reused.
+`TokenFormField.column(rows...)` stacks fields `lg` (12) apart, as wide as the form, and `TokenFormField.row(fields...)`
+puts short fields side by side in one row of it, equally wide, `xl` (16) apart and aligned at the top so a message
+under one does not move the others; neither paints a background. Hover comes from one AWT listener (`FieldEdge`) and custom UI delegates (`FieldUIs`, `FieldBorders`),
 because FlatLaf has no hover edge or minimum height for inputs. A read-only spinner is not offered, because its arrows
 still step.
 
@@ -899,10 +902,12 @@ each item is one line of text.
 | Cells | `sm` (6) apart; the first column's text starts past the marker and the last one ends `sm` (6) inside the row shape. Numbers align right |
 | Header | `overline` labels (upper case) in `text.secondary` on `surface.input`, over a `border.control` line. Each label aligns like its column |
 | Header hover / sorted | `text.primary`; the sorted column adds a `text.primary` chevron `sm` (6) after its label. Dragging a column gives it a `surface.hover` fill |
+| Flagged | A row in a state worth seeing at a glance, such as a deployed unit: its tone's `status.*` color at `tint.hover` strength over `surface.input`, with `text.primary`. Neutral states (set aside, such as mothballed) keep the surface and use `text.secondary` |
 | Empty | A `text.muted` message centered in the first row's place |
 | Disabled | `text.disabled` text and headers, with no hover or marker |
 
 - **The marker means selected**, as in lists. A selected cell has no rectangle of its own: the row is the cursor.
+- **A flag needs words.** A flagged row also names its state, in a status column or a tooltip, so color is never alone.
 - **Sorting.** Click a header to sort by it and again to reverse; the chevron shows the direction.
 - **Keys** are Swing's: Up and Down move, Page Up and Page Down scroll, Shift and Ctrl extend a multiple selection.
 
@@ -913,7 +918,9 @@ each item is one line of text.
 get them without changes. Tables with their own renderers keep their cells' content and get the hover and the marker;
 headers take their alignment from the column's renderer.
 [`TokenTables`](../../megamek/src/megamek/client/ui/design/swing/TokenTables.java)`.emptyText(table, text)` adds the
-empty message; classic themes ignore it and leave the table as it was.
+empty message; classic themes ignore it and leave the table as it was. `TokenTables.statusBackground(tone)` and
+`statusForeground(tone)` give a flagged row's colors, from a `TokenChips.Tone`, for renderers to use under the MegaMek
+themes.
 
 **libGDX.** Nothing new yet; hud-v3 has no table.
 

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design.swing;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Insets;
 import javax.swing.JTable;
@@ -9,6 +10,8 @@ import javax.swing.UIManager;
 import javax.swing.table.JTableHeader;
 
 import com.formdev.flatlaf.util.UIScale;
+import megamek.client.ui.design.ColorMath;
+import megamek.client.ui.design.DesignTokens;
 
 /**
  * The design system's tables for Swing (docs/design-system/tokens.md, Tables). The MegaMek look and feels draw every
@@ -44,6 +47,29 @@ public final class TokenTables {
         }
         table.repaint();
         return table;
+    }
+
+    /**
+     * The background of a table row flagged in {@code tone}, such as a deployed unit or an overdue loan: the tone's
+     * status color, as faint as the hover tint, over the table's surface. A {@link TokenChips.Tone#NEUTRAL} row keeps
+     * the surface. Pair it with {@link #statusForeground}, and say the state in words too, in a column or tooltip, so
+     * color is never alone. For renderers that only run under a MegaMek look and feel; the color follows its mode.
+     */
+    public static Color statusBackground(TokenChips.Tone tone) {
+        int surface = TokenDialogPane.token("surface.input").getRGB();
+        if (tone == TokenChips.Tone.NEUTRAL) {
+            return new Color(surface);
+        }
+        int wash = ColorMath.withAlpha(tone.edge().getRGB(), DesignTokens.shipped().alpha("tint.hover"));
+        return new Color(ColorMath.over(wash, surface));
+    }
+
+    /**
+     * The text color of a table row flagged in {@code tone}: the primary text on a status wash, and the secondary text
+     * on a {@link TokenChips.Tone#NEUTRAL} row, which reads as set aside, such as a mothballed unit.
+     */
+    public static Color statusForeground(TokenChips.Tone tone) {
+        return TokenDialogPane.token(tone == TokenChips.Tone.NEUTRAL ? "text.secondary" : "text.primary");
     }
 
     /**

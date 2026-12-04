@@ -1,10 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design.swing;
 
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -33,11 +35,15 @@ public class TokenFormField extends JPanel {
     private Status status = Status.NONE;
     private String statusText;
 
+    /**
+     * A field labelled {@code labelText}. A trailing colon, as in text written for a label on the left, is dropped,
+     * because a label above its input has none.
+     */
     public TokenFormField(String labelText, JComponent input) {
         super(new GridBagLayout());
         this.input = input;
         setOpaque(false);
-        label.setText(labelText);
+        label.setText(withoutColon(labelText));
         label.setLabelFor(target());
         int gap = UIUtil.scaleForGUI(Math.round(DesignTokens.shipped().space().get("xs")));
         GridBagConstraints cell = new GridBagConstraints();
@@ -78,6 +84,60 @@ public class TokenFormField extends JPanel {
 
     public JComponent getInput() {
         return input;
+    }
+
+    /** The label's text. */
+    public String getLabelText() {
+        return label.getText();
+    }
+
+    /**
+     * A form: {@code rows}, such as form fields or {@link #row}s of them, one under the other, {@code lg} (12) apart
+     * and as wide as the form. Its panel paints no background, so it shows the surface it is on.
+     */
+    public static JPanel column(JComponent... rows) {
+        JPanel column = new JPanel(new GridBagLayout());
+        column.setOpaque(false);
+        GridBagConstraints cell = new GridBagConstraints();
+        cell.gridx = 0;
+        cell.weightx = 1;
+        cell.fill = GridBagConstraints.HORIZONTAL;
+        cell.anchor = GridBagConstraints.NORTHWEST;
+        int gap = space("lg");
+        for (int index = 0; index < rows.length; index++) {
+            cell.insets = new Insets(index == 0 ? 0 : gap, 0, 0, 0);
+            column.add(rows[index], cell);
+        }
+        return column;
+    }
+
+    /**
+     * Short fields side by side in one row of a {@link #column}: equally wide, {@code xl} (16) apart and aligned at
+     * the top, so a message under one does not move the others. It paints no background.
+     */
+    public static JPanel row(JComponent... fields) {
+        JPanel row = new JPanel(new GridLayout(1, fields.length, space("xl"), 0));
+        row.setOpaque(false);
+        for (JComponent field : fields) {
+            // Keeps each field at its own height at the top of the row's cell
+            JPanel cell = new JPanel(new BorderLayout());
+            cell.setOpaque(false);
+            cell.add(field, BorderLayout.PAGE_START);
+            row.add(cell);
+        }
+        return row;
+    }
+
+    static String withoutColon(String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.strip();
+        return trimmed.endsWith(":") ? trimmed.substring(0, trimmed.length() - 1).strip() : text;
+    }
+
+    private static int space(String name) {
+        return UIUtil.scaleForGUI(Math.round(DesignTokens.shipped().space().get(name)));
     }
 
     @Override
