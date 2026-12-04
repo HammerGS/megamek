@@ -180,7 +180,7 @@ final class GpuTerrain implements Disposable {
     private final GpuRenderableCopies fillCopies = new GpuRenderableCopies();
     /** Whether the installed chunks hold cache tops the cache draws (cachesGround): their programs link in the warm-up. */
     private boolean cacheTops;
-    /** Authored paint of nearby chunks in shared draws: each chunk numbers its paint draws in painter order. */
+    /** Authored paint of nearby chunks in shared draws: equal images on equal layers (GpuDecalOrder#layer). */
     private final GpuTerrainPages paintPages = new GpuTerrainPages(part -> true);
     private final GpuWaterPages waterPages = new GpuWaterPages();
     private final GatheringBatch batch = new GatheringBatch(GpuShaderManager.exclusiveProvider("Terrain",

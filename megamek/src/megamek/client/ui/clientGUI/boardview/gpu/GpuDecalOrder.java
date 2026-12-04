@@ -17,8 +17,9 @@ final class GpuDecalOrder extends Attribute {
     }
 
     /**
-     * The n-th draw of one chunk's grouped paint. Chunks never paint the same hex, so equal layers of different chunks
-     * may share a draw and need no order between them.
+     * A draw of one chunk's grouped paint that lies over {@code layer} draws sharing a hex with it, each over the
+     * last (GpuTerrainLayer#paintGroups). Draws of one layer share no hex, and chunks never paint the same hex, so
+     * equal layers, of one chunk or of several, may share a draw and need no order between them.
      */
     static GpuDecalOrder layer(int layer) { return new GpuDecalOrder(layer, new Coords(0, 0), ""); }
 

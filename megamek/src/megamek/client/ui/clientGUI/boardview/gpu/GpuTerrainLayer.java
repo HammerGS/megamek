@@ -149,8 +149,10 @@ final class GpuTerrainLayer {
 
     /**
      * Authored decals in painter order, one draw per run of the same material: a decal joins the latest draw of
-     * its texture unless a decal drawn after that one shares a hex with it. One draw blends in index order. The
-     * draws are numbered layers ({@link GpuDecalOrder#layer}), so other chunks' equal draws can share a page.
+     * its texture unless a decal drawn after that one shares a hex with it. One draw blends in index order. A
+     * draw's layer ({@link GpuDecalOrder#layer}) counts the draws under it that share a hex with it, each over the
+     * last: 0 for a decal alone on its hexes, whatever its place in this chunk's list, so the same image has the
+     * same layer in most chunks and a page draws it once. Draws of one layer share no hex and need no order.
      */
     private Map<Material, List<Shape>> paintGroups() {
         var paint = geometry.entrySet().stream().filter(entry -> entry.getKey().has(GpuDecalOrder.TYPE))
@@ -177,10 +179,18 @@ final class GpuTerrainLayer {
         }
         Map<Material, List<Shape>> result = new LinkedHashMap<>();
         geometry.forEach((key, shapes) -> { if (!key.has(GpuDecalOrder.TYPE)) { result.put(key, shapes); } });
-        for (int layer = 0; layer < groups.size(); layer++) {
-            Material key = new Material(groups.get(layer).material());
-            key.set(GpuDecalOrder.layer(layer));
-            result.put(key, groups.get(layer).shapes());
+        int[] layers = new int[groups.size()];
+        for (int i = 0; i < groups.size(); i++) {
+            for (int under = 0; under < i; under++) {
+                if (layers[under] >= layers[i]
+                      && !Collections.disjoint(groups.get(under).hexes(), groups.get(i).hexes())) {
+                    layers[i] = layers[under] + 1;
+                }
+            }
+            Material key = new Material(groups.get(i).material());
+            key.set(GpuDecalOrder.layer(layers[i]));
+            // Two draws of one image on one layer (the later began over another image elsewhere) are one draw.
+            result.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(groups.get(i).shapes());
         }
         return result;
     }
