@@ -384,8 +384,11 @@ class GpuTacticalViewSmokeTest {
         // The 3D view in its 3D Models display, which the Tactical View overrides with icons.
         @SuppressWarnings("unchecked")
         var display = (SelectBox<UnitDisplayMode>) field(GpuBoardTestUi.tuning(view), "unitDisplayMode");
+        var shown = (Map<String, ModelInstance>) field(view, "unitInstances");
         display.setSelected(UnitDisplayMode.MODELS);
-        render(view);
+        // The models stream in (GpuUnitModels#pump): each unit's meeple stands until its model is ready.
+        await(view, fixture, () -> java.util.stream.Stream.of("1:-1", "2:-1").allMatch(key -> shown.get(key) != null
+              && !MeepleVisual.isMeeple(shown.get(key))), "Both models stream in");
         var terrain = (GpuTerrain) field(view, "terrain");
         var bases = (GpuUnitBases) field(view, "unitBases");
         var drawn3d = audit(view);

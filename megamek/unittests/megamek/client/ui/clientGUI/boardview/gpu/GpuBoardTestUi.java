@@ -63,6 +63,12 @@ final class GpuBoardTestUi {
         } while (loading(view) || busy(view));
     }
 
+    /** Whether a unit of the view still waits for its model, its meeple standing meanwhile (GpuUnitModels#pending). */
+    static boolean modelsPending(GpuBattleView view) {
+        GpuUnitModels models = field(view, "unitModels");
+        return models != null && !GpuTestSupport.<java.util.Map<?, ?>>field(models, "waiting").isEmpty();
+    }
+
     /** Whether the view's terrain still has work: a rebuild, a requested build, detail or materials. */
     static boolean busy(GpuBattleView view) {
         GpuTerrain terrain = field(view, "terrain");
