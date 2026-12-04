@@ -35,9 +35,10 @@ final class GpuBoardTestUi {
     /**
      * How long a board may show its loading screen. Its terrain is ready only once every shader program it draws with
      * has linked, and a program the program cache does not hold yet (a changed shader, another driver) compiles behind
-     * the loading screen first.
+     * the loading screen first. From an empty program cache the Iris Xe links about 115 programs in the link helper,
+     * and GpuTacticalViewSmokeTest's first board takes 138-140 s there (2026-12-04, timed row glsl410-02).
      */
-    static final int LOADING_SECONDS = 120;
+    static final int LOADING_SECONDS = 240;
 
     private GpuBoardTestUi() { }
 
