@@ -1030,7 +1030,8 @@ that the user moves around or keeps open beside the game open as a **window** wi
 
 **Swing.** Build the content as a
 [`TokenDialogPane`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogPane.java): `status`, `width`,
-`message` or `body`, `extra` and `help`, then the buttons with `cancel`, `secondary` and one of `primary` or `danger`.
+`message` or `body`, `field`, `extra` and `help`, then the buttons with `cancel`, `secondary` and one of `primary` or
+`danger`.
 [`TokenDialogs`](../../megamek/src/megamek/client/ui/design/swing/TokenDialogs.java)`.show(owner, pane)` opens it as a
 card (a [`TokenModalCard`](../../megamek/src/megamek/client/ui/design/swing/TokenModalCard.java) in the window's layered
 pane) and returns the pressed button, or null when cancelled; it waits like a modal dialog. When the window has no
@@ -1044,8 +1045,10 @@ Existing `JOptionPane` dialogs keep their windows but take the footer's layout t
 status icons, `xxl` padding, buttons centred, as wide as each other, at least 88 and with the main one first. Their
 titles stay in the title bar. Moving them to `TokenDialogs` gives them the card. Code that also supports the classic
 themes can call [`TokenOptionPane`](../../megamek/src/megamek/client/ui/design/swing/TokenOptionPane.java) instead of
-`JOptionPane`: the same `showMessageDialog` and `showConfirmDialog` methods with the same constants, plus
-`confirmDanger(owner, message, title, action)`. With a MegaMek theme they are cards over the window that has the
+`JOptionPane`: the same `showMessageDialog`, `showConfirmDialog`, `showInputDialog` and `showOptionDialog` methods with
+the same constants, plus `confirmDanger(owner, message, title, action)`. An input dialog puts a text field, or a
+select for a list of values, under the message as the pane's `field`, full width; an option dialog makes the first
+option the main action and starts the focus on the initial value, so Enter chooses what it chose in `JOptionPane`. With a MegaMek theme they are cards over the window that has the
 focus, or windows when none of the program's windows has it, so they can't hide behind the main window; with a classic
 theme they are `JOptionPane`'s own. Other existing dialog windows take
 the same footer from `TokenDialogs.footer(buttons...)`: the buttons restyled with `TokenButtons.style`, the main one
