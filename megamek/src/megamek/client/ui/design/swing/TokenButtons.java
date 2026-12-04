@@ -1,11 +1,19 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design.swing;
 
+import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Rectangle2D;
 import javax.swing.AbstractButton;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JToggleButton;
+import javax.swing.UIManager;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import megamek.client.ui.design.DesignTokens;
@@ -18,6 +26,7 @@ import megamek.client.ui.util.UIUtil;
  * another look and feel the buttons are plain Swing buttons.
  */
 public final class TokenButtons {
+    private static final String GAME_MASTER = "TokenButtons.gameMaster";
     /** The button kinds; each maps to a FlatLaf style class, or none for the default secondary look. */
     public enum Kind {
         /** The one main action of a view: accent face. */
@@ -127,6 +136,97 @@ public final class TokenButtons {
         String classes = kind.styleClass == null ? size.styleClass : kind.styleClass + " " + size.styleClass;
         button.putClientProperty(FlatClientProperties.STYLE_CLASS, classes);
         return kind == Kind.ICON ? button : TokenPresentation.role(button, "button");
+    }
+
+    /**
+     * Gives an existing button the primary face while a MegaMek look and feel is active, for the main action of a
+     * dialog that is not yet a {@link TokenDialogPane}. Unlike {@link #style} it keeps the button's text, font and
+     * padding, and other look and feels don't define the style, so code that also supports the classic themes can call
+     * it: there the button looks as it did.
+     */
+    public static <T extends AbstractButton> T primaryStyle(T button) {
+        button.putClientProperty(FlatClientProperties.STYLE_CLASS, Kind.PRIMARY.styleClass);
+        return button;
+    }
+
+    /**
+     * Marks {@code button} as the Game Master's while a MegaMek look and feel is active: the shield-person glyph before
+     * its text in {@code status.gamemaster}, or in the label's color on the cream face of a button that is on, so the
+     * Game Master's controls read apart from the rest. Other look and feels show the button as it was, so code that
+     * also supports the classic themes can call this; the button follows theme changes. Use it on a button without an
+     * icon of its own.
+     */
+    public static <T extends AbstractButton> T gameMasterStyle(T button) {
+        if (button.getClientProperty(GAME_MASTER) == null) {
+            button.putClientProperty(GAME_MASTER, Boolean.TRUE);
+            button.addPropertyChangeListener("UI", event -> applyGameMasterStyle(button));
+        }
+        applyGameMasterStyle(button);
+        return button;
+    }
+
+    private static void applyGameMasterStyle(AbstractButton button) {
+        boolean active = TokenLafDefaults.isActive();
+        if (active && !(button.getIcon() instanceof GameMasterIcon)) {
+            button.setIcon(new GameMasterIcon());
+        } else if (!active && button.getIcon() instanceof GameMasterIcon) {
+            button.setIcon(null);
+        }
+    }
+
+    /** The Game Master's shield-person glyph at {@code icon.sm}, in the color of the button's state. */
+    static final class GameMasterIcon implements Icon {
+        static final int GLYPH = 0xF650;
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            int size = size();
+            Font font = FontHandler.symbolFont().deriveFont((float) size);
+            String glyph = new String(Character.toChars(GLYPH));
+            Graphics2D graphics = (Graphics2D) g.create();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                      RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                      RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                // Centers the glyph's ink in the icon's square, which Swing centers on the text
+                Rectangle2D ink = font.createGlyphVector(graphics.getFontRenderContext(), glyph).getVisualBounds();
+                graphics.setFont(font);
+                graphics.setColor(color(c));
+                graphics.drawString(glyph, (float) (x + (size - ink.getWidth()) / 2 - ink.getX()),
+                      (float) (y + (size - ink.getHeight()) / 2 - ink.getY()));
+            } finally {
+                graphics.dispose();
+            }
+        }
+
+        /** {@code status.gamemaster}, the label's color on the cream face of a button that is on, or disabled text. */
+        static Color color(Component c) {
+            if (c instanceof AbstractButton button && !button.isEnabled()) {
+                Color disabled = UIManager.getColor("Button.disabledText");
+                return disabled == null ? button.getForeground() : disabled;
+            }
+            if (c instanceof AbstractButton button && button.isSelected()) {
+                Color onInverse = UIManager.getColor("ToggleButton.selectedForeground");
+                return onInverse == null ? button.getForeground() : onInverse;
+            }
+            return TokenDialogPane.token("status.gamemaster");
+        }
+
+        private static int size() {
+            return UIUtil.scaleForGUI(Size.COMPACT.iconSize());
+        }
+
+        @Override
+        public int getIconWidth() {
+            return size();
+        }
+
+        @Override
+        public int getIconHeight() {
+            return size();
+        }
     }
 
     /**
