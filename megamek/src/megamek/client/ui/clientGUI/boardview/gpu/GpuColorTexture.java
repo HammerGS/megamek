@@ -176,6 +176,12 @@ final class GpuColorTexture {
         return true;
     }
 
+    /** The linear value of an sRGB code, as the sampler decodes it. */
+    static float linearCode(byte code) { return DECODE[code & 255]; }
+
+    /** The sRGB code of a linear value ({@link #encode}). */
+    static int srgbCode(float linear) { return encode(linear); }
+
     /** The sRGB code of a linear value: as rounding GpuColor.display's, by a search of ENCODE. */
     private static int encode(float linear) {
         int low = 0, high = ENCODE.length;

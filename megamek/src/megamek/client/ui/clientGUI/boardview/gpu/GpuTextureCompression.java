@@ -45,14 +45,18 @@ import org.lwjgl.system.MemoryUtil;
  * RGBA8 as before.
  * <p>
  * The board's material arrays (GpuAssets) are cooked into the same cache: each unit of layers as the upload takes it
- * (RGBA8, a data array's own mips with it), keyed by the code that cooks ({@link #cookKey}) and what the layers
- * are, the files the cooking read listed in the file with their contents' digests ({@link #recording}): a later load
- * reads the file and decodes nothing, and a source whose contents changed, or a new build, cooks again. The cache keeps
- * at most {@link #CAPACITY} bytes, least recently used first, as the program cache does.
+ * (colour BC3 in sRGB where the card has it, data RGBA8 with its mips), keyed by the code that cooks
+ * ({@link #cookKey}) and what the layers are, the files the cooking read listed in the file with their contents'
+ * digests ({@link #recording}): a later load reads the file and decodes nothing, and a source whose contents
+ * changed, or a new build, cooks again. The cache keeps at most {@link #CAPACITY} bytes, least recently used first,
+ * as the program cache does.
  */
 final class GpuTextureCompression {
     private static final MMLogger LOGGER = MMLogger.create(GpuTextureCompression.class);
-    /** {@code -Dmegamek.gpu.compressedTextures=false} makes every model texture RGBA8, as a driver without the formats has it. */
+    /**
+     * {@code -Dmegamek.gpu.compressedTextures=false} makes every model texture and material colour array RGBA8, as a
+     * driver without the formats has it.
+     */
     static final boolean ON = Boolean.parseBoolean(System.getProperty("megamek.gpu.compressedTextures", "true"));
     /** {@code -Dmegamek.gpu.textureCacheDir=...} keeps the files elsewhere, as the program cache's property does. */
     static final String DIRECTORY_PROPERTY = "megamek.gpu.textureCacheDir";
@@ -90,15 +94,7 @@ final class GpuTextureCompression {
      */
     static Kind kind(int usage, boolean paint) {
         if (!ON) { return null; }
-        if (s3tc == null) {
-            s3tc = Gdx.graphics.supportsExtension("GL_EXT_texture_compression_s3tc");
-            srgb = s3tc && Gdx.graphics.supportsExtension("GL_EXT_texture_sRGB");
-            // stb_dxt's first call fills its tables: here, before the pool's threads call it together.
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                STBDXT.stb_compress_dxt_block(stack.calloc(16), stack.calloc(64), true, STBDXT.STB_DXT_HIGHQUAL);
-            }
-            LOGGER.info("Compressed model textures: S3TC {}, its sRGB forms {}, RGTC core", s3tc, srgb);
-        }
+        detect();
         // RGTC (BC4, BC5) is core since GL 3.0.
         return switch (usage) {
             case ModelTexture.USAGE_DIFFUSE -> srgb ? paint ? Kind.PAINT : Kind.COLOR : null;
@@ -108,6 +104,25 @@ final class GpuTextureCompression {
             case GpuMaterialMaps.HEIGHT_USAGE -> Kind.HEIGHT;
             default -> null;
         };
+    }
+
+    /** The material colour arrays' format: BC3 in sRGB (height in alpha), or 0 where they stay RGBA8. GL thread. */
+    static int colorArrayFormat() {
+        if (!ON) { return 0; }
+        detect();
+        return srgb ? BC3_SRGB : 0;
+    }
+
+    private static synchronized void detect() {
+        if (s3tc != null) { return; }
+        boolean dxt = Gdx.graphics.supportsExtension("GL_EXT_texture_compression_s3tc");
+        srgb = dxt && Gdx.graphics.supportsExtension("GL_EXT_texture_sRGB");
+        s3tc = dxt;
+        // stb_dxt's first call fills its tables: here, before the pool's threads call it together.
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            STBDXT.stb_compress_dxt_block(stack.calloc(16), stack.calloc(64), true, STBDXT.STB_DXT_HIGHQUAL);
+        }
+        LOGGER.info("Compressed textures: S3TC {}, its sRGB forms {}, RGTC core", s3tc, srgb);
     }
 
     /**
@@ -254,6 +269,23 @@ final class GpuTextureCompression {
     static void writeArray(String key, Levels[] layers, Collection<Source> sources) {
         COOKED.incrementAndGet();
         write(key, layers, true, sources);
+    }
+
+    /**
+     * Levels of a colour array's layer, level 0 given: RGB averaged in linear light and alpha as it is, as
+     * glGenerateMipmap averages an sRGB texture, all of them encoded in {@code format}.
+     */
+    static ByteBuffer[] colorArrayLevels(ByteBuffer level0, int width, int height, int format) {
+        byte[] rgba = new byte[width * height * 4];
+        level0.get(level0.position(), rgba);
+        byte[][] levels = boxLevels(rgba, width, height, true);
+        ByteBuffer[] data = new ByteBuffer[levels.length];
+        for (int level = 0, w = width, h = height; level < levels.length; level++) {
+            data[level] = encode(levels[level], w, h, format);
+            w = Math.max(1, w / 2);
+            h = Math.max(1, h / 2);
+        }
+        return data;
     }
 
     /** A full mip chain's length. */
@@ -408,6 +440,11 @@ final class GpuTextureCompression {
     private static byte[][] dataLevels(Pixmap image, byte[] rgba) {
         int width = image.getWidth(), height = image.getHeight();
         image.dispose();
+        return boxLevels(rgba, width, height, false);
+    }
+
+    /** Level 0 and box-filtered levels below it; {@code srgb}: RGB averaged in linear light. */
+    private static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
         var levels = new ArrayList<byte[]>();
         levels.add(rgba);
         while (width > 1 || height > 1) {
@@ -417,9 +454,19 @@ final class GpuTextureCompression {
                 int y0 = Math.min(2 * y, height - 1) * width, y1 = Math.min(2 * y + 1, height - 1) * width;
                 for (int x = 0; x < w; x++) {
                     int x0 = Math.min(2 * x, width - 1), x1 = Math.min(2 * x + 1, width - 1);
-                    for (int c = 0; c < 4; c++) {
-                        next[(y * w + x) * 4 + c] = (byte) (((from[(y0 + x0) * 4 + c] & 255) + (from[(y0 + x1) * 4 + c] & 255)
-                              + (from[(y1 + x0) * 4 + c] & 255) + (from[(y1 + x1) * 4 + c] & 255) + 2) >> 2);
+                    int a = (y0 + x0) * 4, b = (y0 + x1) * 4, c = (y1 + x0) * 4, d = (y1 + x1) * 4;
+                    int at = (y * w + x) * 4;
+                    for (int channel = 0; channel < 4; channel++) {
+                        if (srgb && channel < 3) {
+                            float sum = GpuColorTexture.linearCode(from[a + channel])
+                                  + GpuColorTexture.linearCode(from[b + channel])
+                                  + GpuColorTexture.linearCode(from[c + channel])
+                                  + GpuColorTexture.linearCode(from[d + channel]);
+                            next[at + channel] = (byte) GpuColorTexture.srgbCode(.25f * sum);
+                        } else {
+                            next[at + channel] = (byte) (((from[a + channel] & 255) + (from[b + channel] & 255)
+                                  + (from[c + channel] & 255) + (from[d + channel] & 255) + 2) >> 2);
+                        }
                     }
                 }
             }

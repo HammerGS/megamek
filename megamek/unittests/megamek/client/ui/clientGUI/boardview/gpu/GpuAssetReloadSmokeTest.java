@@ -239,9 +239,12 @@ class GpuAssetReloadSmokeTest {
                                   "A catalogue edit reaches the road's repeat after Reload assets");
                             int grassLayer = sculptLayers.indexOf("grassland-ground") * 2;
                             assertTrue(grassLayer >= 0);
-                            // FBO readback returns stored bytes: RGB is now encoded sRGB; height, normal and AO stay raw.
+                            // Readback returns stored bytes: RGB is now encoded sRGB; height, normal and AO stay
+                            // raw. The colour array is BC3 in sRGB (GpuTextureCompression#colorArrayFormat): block
+                            // compression may move the uniform colour by up to 2 of 255 levels, where the maps
+                            // before the edit differ by far more (their first grass texel 103, 104, 48, height 41).
                             assertArrayEquals(new float[] { 16f / 255f, 128f / 255f, 224f / 255f, 64f / 255f },
-                                  arrayPixel(sculpt.color(), grassLayer / 2), .0006f);
+                                  arrayPixel(sculpt.color(), grassLayer / 2), 2f / 255);
                             assertArrayEquals(new float[] { 64f / 255f, 192f / 255f, 240f / 255f, 96f / 255f },
                                   arrayPixel(sculpt.data(), grassLayer / 2), .0006f);
                             assertEquals(0, originalRoughness.getTextureObjectHandle(), "Old roughness arrays must be released");
@@ -532,8 +535,24 @@ class GpuAssetReloadSmokeTest {
         assertTrue(javax.imageio.ImageIO.write(image, "png", file.toFile()));
     }
 
-    /** Read one real array layer without allocating a copy of the entire terrain array. */
+    /**
+     * Read one real array layer's first texel: an uncompressed array through a framebuffer, without a copy of the whole
+     * terrain array; a compressed one from its level 0, which the driver decompresses.
+     */
     private static float[] arrayPixel(TextureArray array, int layer) {
+        array.bind();
+        int target2d = org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY;
+        if (GL11.glGetTexLevelParameteri(target2d, 0, org.lwjgl.opengl.GL13.GL_TEXTURE_COMPRESSED) != 0) {
+            // A block-compressed colour array (BC3, GpuTextureCompression#colorArrayFormat) cannot be a framebuffer
+            // attachment: its level 0 is read whole, decompressed by the driver, its sRGB bytes as stored.
+            int width = GL11.glGetTexLevelParameteri(target2d, 0, GL11.GL_TEXTURE_WIDTH);
+            int height = GL11.glGetTexLevelParameteri(target2d, 0, GL11.GL_TEXTURE_HEIGHT);
+            var texels = org.lwjgl.BufferUtils.createByteBuffer(width * height * array.getDepth() * 4);
+            GL11.glGetTexImage(target2d, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, texels);
+            int at = layer * width * height * 4;
+            return new float[] { (texels.get(at) & 255) / 255f, (texels.get(at + 1) & 255) / 255f,
+                  (texels.get(at + 2) & 255) / 255f, (texels.get(at + 3) & 255) / 255f };
+        }
         int read = GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_READ_FRAMEBUFFER_BINDING);
         int draw = GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int target = org.lwjgl.opengl.GL30.glGenFramebuffers();

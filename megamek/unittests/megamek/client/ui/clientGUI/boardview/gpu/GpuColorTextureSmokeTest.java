@@ -594,11 +594,13 @@ class GpuColorTextureSmokeTest {
     /** The owned colour and data arrays of colour/data layer pairs, as the asset loader prepares and uploads them. */
     private static GpuAssets.MaterialArrays materialArrays(List<GpuAssets.Layer> layers)
           throws ReflectiveOperationException {
-        var start = GpuAssets.class.getDeclaredMethod("startedArrays", List.class, int.class, List.class, List.class);
+        var start = GpuAssets.class.getDeclaredMethod("startedArrays", List.class, int.class, List.class, List.class,
+              int.class);
         var upload = GpuAssets.class.getDeclaredMethod("arrays", start.getReturnType());
         start.setAccessible(true);
         upload.setAccessible(true);
-        return (GpuAssets.MaterialArrays) upload.invoke(null, start.invoke(null, layers, 2, List.of(), List.of()));
+        // Colour stored as RGBA8 (format 0), as without compressed formats: its texels are compared exactly.
+        return (GpuAssets.MaterialArrays) upload.invoke(null, start.invoke(null, layers, 2, List.of(), List.of(), 0));
     }
 
     /** A repeating-array layer of one image, at the dimensions its header declares. */
@@ -860,8 +862,10 @@ class GpuColorTextureSmokeTest {
                         var combined = assets.sculptArray(List.of("earth"));
                         float[] color = texture.read(separate.color(), .5f, .5f, 0, 0);
                         float[] normal = texture.read(separate.normal(), .5f, .5f, 0, 0);
+                        // The array holds its colour BC3 in sRGB (GpuTextureCompression#colorArrayFormat), the separate
+                        // material RGBA8: block compression moves a texel by up to 2 of 255 levels.
                         org.junit.jupiter.api.Assertions.assertArrayEquals(color,
-                              array.read(combined.color(), .5f, .5f, 0, 0), .001f, "Complete color pair");
+                              array.read(combined.color(), .5f, .5f, 0, 0), 2f / 255, "Complete color pair");
                         org.junit.jupiter.api.Assertions.assertArrayEquals(normal,
                               array.read(combined.data(), .5f, .5f, 0, 0), .001f, "Complete normal pair");
                         assertEquals(3, assets.sculptTile("earth"));
