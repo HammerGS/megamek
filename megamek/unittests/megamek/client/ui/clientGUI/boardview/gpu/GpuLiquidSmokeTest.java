@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,15 +112,27 @@ class GpuLiquidSmokeTest {
                 terrain.renderShadows(camera.camera, List.of());
                 // Detail refinement and water-page builds must finish before the animation comparison starts.
                 GpuReviewFrame.settle(terrain, null, scene, camera);
+                // The first frame drawn twice must match, so the motion counted below is the animation: a placeholder
+                // made mid-draw once replaced a bound texture in the first frame only. Motion is counted in linear
+                // radiance: calm procedural water moves by less than a display step at most samples (12 of 49).
+                List<float[]> first = linearSamples(surface, terrain, camera, scene, true);
+                List<float[]> again = linearSamples(surface, terrain, camera, scene, true);
                 List<int[]> before = samples(surface, terrain, camera, scene, true);
                 GpuBoardTestUi.capture(new File(output, "liquids-" + (procedural ? "procedural" : shader ? "shader" : "gif")
                       + "-" + (isometric ? "isometric" : "top") + ".png"));
                 terrain.animate(1.25f, List.of());
+                List<float[]> moved = linearSamples(surface, terrain, camera, scene, true);
                 List<int[]> after = samples(surface, terrain, camera, scene, true);
                 for (int family = 0; family < LIQUIDS.size() - 1; family++) {
+                    assertArrayEquals(first.get(family), again.get(family), "Liquid " + family + " drawn alike twice");
                     int changed = 0;
-                    for (int pixel = 0; pixel < before.get(family).length; pixel++) {
-                        if (before.get(family)[pixel] != after.get(family)[pixel]) { changed++; }
+                    for (int sample = 0; sample < first.get(family).length; sample += 3) {
+                        for (int channel = 0; channel < 3; channel++) {
+                            if (first.get(family)[sample + channel] != moved.get(family)[sample + channel]) {
+                                changed++;
+                                break;
+                            }
+                        }
                     }
                     assertTrue(changed > 15, "Animated liquid " + family + ", shader=" + shader + ": " + changed);
                 }
