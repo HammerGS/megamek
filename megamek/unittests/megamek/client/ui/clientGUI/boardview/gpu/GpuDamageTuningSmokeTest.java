@@ -198,7 +198,8 @@ class GpuDamageTuningSmokeTest {
         // Meks show as meeples by default; per-location damage is the location model's.
         SelectBox<UnitDisplayMode> display = GpuBoardTestUi.tuning(view, "tuning-unit-display");
         display.setSelected(UnitDisplayMode.MODELS);
-        view.render();
+        // The models stream in (GpuUnitModels#pump): the damage checks read them once they are in.
+        GpuBoardTestUi.awaitModels(view);
         var actual = displayedDamage(view, 1);
         assertEquals(UnitDamageDisplay.Stage.ARMOR_STRIPPED, actual.stages().get("LT"));
 
@@ -278,7 +279,7 @@ class GpuDamageTuningSmokeTest {
         view.render();
         // Defaults also brings back the Mek meeple.
         display.setSelected(UnitDisplayMode.MODELS);
-        view.render();
+        GpuBoardTestUi.awaitModels(view);
         assertEquals(actual, displayedDamage(view, 1), "Defaults restores actual damage after the destroyed preview");
         SwingUtilities.invokeAndWait(() -> assertEquals(actual, UnitModelSelection.damage(fixture.entity)));
         SwingUtilities.invokeAndWait(() -> assertEquals(28, ((ConvInfantry) fixture.game.getEntity(3)).getActiveTroopers()));

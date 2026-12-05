@@ -276,6 +276,9 @@ class GpuLivePlaybackSmokeTest {
             GpuBoardTestUi.<SelectBox<UnitDisplayMode>>tuning(live.view, "tuning-unit-display")
                   .setSelected(UnitDisplayMode.MODELS);
             live.zoom(new Coords(5, 3), hexPixels);
+            // The models stream in (GpuUnitModels#pump): the walk starts once the Atlas stands as its model.
+            assertTrue(play.until(() -> live.model(ATLAS) != null && !MeepleVisual.isMeeple(live.model(ATLAS))),
+                  "The Atlas's model streams in");
             float growth = UnitScreenScale.factor(live.hexPixels());
             assertEquals(hexPixels < UnitScreenScale.threshold ? 2 : 1, growth, .001f);
             GpuBoardSource.Frame base = live.frame.get();

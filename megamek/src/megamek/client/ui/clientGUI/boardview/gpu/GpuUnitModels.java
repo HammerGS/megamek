@@ -323,8 +323,12 @@ final class GpuUnitModels implements Disposable {
             return cached.model();
         }
         if (deferred && selection.state() != null) {
-            // The board shows: assembled at once while the frame has time and every asset is made (a refit, a squad's
-            // losses, a second switch); otherwise it waits for pump, its meeple standing meanwhile.
+            // The board shows: assembled at once while the frame has time and every asset is made (a second switch);
+            // otherwise it waits for pump, its meeple standing meanwhile. A unit already shown as an assembly of the
+            // same kind (a squad's losses, a refit) is assembled at once whatever the budget when its assets are made:
+            // a formation's lost figures fall as casualties only where one assembly replaces the other
+            // (GpuBattleView's update), never through a meeple standing between them.
+            boolean again = cached != null && cached.meeple() == meeple;
             var unit = waiting.get(key);
             if (unit == null || !unit.wanted.matches(selection, meeple)) {
                 if (cached != null) {
@@ -332,7 +336,7 @@ final class GpuUnitModels implements Disposable {
                     assemblies.remove(key);
                 }
                 unit = new Waiting(assembly(selection, meeple, null), selection);
-                if (!spent() && attempt(key, unit)) {
+                if ((again || !spent()) && attempt(key, unit)) {
                     waiting.remove(key);
                     return assemblies.get(key).model();
                 }

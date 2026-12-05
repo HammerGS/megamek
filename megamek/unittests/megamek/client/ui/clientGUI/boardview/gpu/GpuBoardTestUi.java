@@ -69,6 +69,19 @@ final class GpuBoardTestUi {
         return models != null && !GpuTestSupport.<java.util.Map<?, ?>>field(models, "waiting").isEmpty();
     }
 
+    /**
+     * Render until no unit waits for its model: a shown board's models stream in (GpuUnitModels#pump), each unit's
+     * meeple standing meanwhile, so a check of a unit's model reads it only once it is in. At least one frame, which
+     * applies a display choice made before the call.
+     */
+    static void awaitModels(GpuBattleView view) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOADING_SECONDS);
+        do {
+            assertTrue(System.nanoTime() < deadline, "Unit models must stream in");
+            view.render();
+        } while (modelsPending(view));
+    }
+
     /** Whether the view's terrain still has work: a rebuild, a requested build, detail or materials. */
     static boolean busy(GpuBattleView view) {
         GpuTerrain terrain = field(view, "terrain");
