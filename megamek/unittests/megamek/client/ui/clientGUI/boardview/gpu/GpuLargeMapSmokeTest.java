@@ -31,6 +31,8 @@ class GpuLargeMapSmokeTest {
                 private double closeupMillis;
                 private GLProfiler profiler;
                 private int overviewDraws;
+                private int chunksDrawn;
+                private int overviewChunks;
 
                 @Override
                 public void create() {
@@ -49,8 +51,16 @@ class GpuLargeMapSmokeTest {
                         if (frames() == 89 || frames() == 164) {
                             profiler.reset();
                             profiler.enable();
+                            // Culling is read from the chunks that submit parts, not from the GL draw count: draw
+                            // buckets issue one call for a material's parts across the board, so an overview's draws
+                            // no longer grow with its chunks and fall below a full-detail close-up's.
+                            try (var audit = new GpuDrawCallAudit(this)) {
+                                super.render();
+                                chunksDrawn = audit.chunksDrawn();
+                            }
+                        } else {
+                            super.render();
                         }
-                        super.render();
                         var runtime = Runtime.getRuntime();
                         peakHeap = Math.max(peakHeap, runtime.totalMemory() - runtime.freeMemory());
                         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -68,6 +78,7 @@ class GpuLargeMapSmokeTest {
                         }
                         if (frames() == 90) {
                             overviewDraws = profiler.getDrawCalls();
+                            overviewChunks = chunksDrawn;
                             profiler.disable();
                             GpuBoardTestUi.capture(new File(output, "large-map-isometric.png"));
                             boardCamera.center(BoardGeometry.center(new megamek.common.board.Coords(100, 100), 0));
@@ -76,12 +87,16 @@ class GpuLargeMapSmokeTest {
                         if (frames() == 165) {
                             int closeupDraws = profiler.getDrawCalls();
                             profiler.disable();
-                            assertTrue(closeupDraws < overviewDraws / 4,
-                                  "Closeups must cull offscreen chunks: " + closeupDraws + " vs " + overviewDraws);
+                            assertTrue(overviewChunks > 0 && chunksDrawn > 0 && chunksDrawn < overviewChunks / 4,
+                                  "Closeups must cull offscreen chunks: " + chunksDrawn + " chunks drawn vs "
+                                        + overviewChunks + " in the overview");
                             GpuBoardTestUi.capture(new File(output, "large-map-closeup.png"));
-                            System.out.printf("200x200 native: %.2fs total, overview %.1fms/frame (%d draws), "
-                                        + "closeup %.1fms/frame (%d draws), peak sampled heap %.1f / %.0f MiB, %s%n",
-                                  (now - started) / 1e9, overviewMillis / 50, overviewDraws, closeupMillis / 50, closeupDraws,
+                            System.out.printf("200x200 native: %.2fs total, "
+                                        + "overview %.1fms/frame (%d chunks, %d GL draws), "
+                                        + "closeup %.1fms/frame (%d chunks, %d GL draws), "
+                                        + "peak sampled heap %.1f / %.0f MiB, %s%n",
+                                  (now - started) / 1e9, overviewMillis / 50, overviewChunks, overviewDraws,
+                                  closeupMillis / 50, chunksDrawn, closeupDraws,
                                   peakHeap / 1048576.0, runtime.maxMemory() / 1048576.0,
                                   Gdx.gl.glGetString(GL20.GL_RENDERER));
                             // Outside the timing windows: distinguish retained data from temporary build garbage.

@@ -430,6 +430,16 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
         return result;
     }
 
+    /**
+     * The chunks that had a part of their own submitted (ground, coats, scatter, water, packed props), over the passes:
+     * how much of the board the view drew, however its parts were then batched.
+     */
+    int chunksDrawn() {
+        Set<Integer> chunks = new HashSet<>();
+        rows.values().forEach(counts -> chunks.addAll(counts.chunks));
+        return chunks.size();
+    }
+
     /** The audited draws from {@code category} whose material has an attribute of {@code type}, over the passes. */
     int draws(String category, long type) {
         return rows.entrySet().stream()
