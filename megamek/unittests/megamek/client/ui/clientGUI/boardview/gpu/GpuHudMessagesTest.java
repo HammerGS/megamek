@@ -221,6 +221,8 @@ class GpuHudMessagesTest {
     @Test
     void aHudToastGoesThroughTheClientsOneToastEntryPoint() throws Exception {
         ClientGUI gui = mock(ClientGUI.class);
+        // Every ClientGUI has its client: the players' list reads its victory request (GpuPlayers#victory).
+        when(gui.getClient()).thenReturn(mock(Client.class));
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             BoardClientState view = spy(fixture.view);
             doReturn(gui).when(view).getClientgui();

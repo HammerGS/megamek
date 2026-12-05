@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
+import megamek.client.Client;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.event.BoardViewListenerAdapter;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -215,6 +216,8 @@ class GpuModalBridgeTest {
         // This client ignores hotkeys, as it does while its non-modal Help or accessibility window is open.
         ClientGUI gui = mock(ClientGUI.class);
         when(gui.shouldIgnoreHotKeys()).thenReturn(true);
+        // Every ClientGUI has its client: the players' list reads its victory request (GpuPlayers#victory).
+        when(gui.getClient()).thenReturn(mock(Client.class));
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             List<Integer> boardEvents = new CopyOnWriteArrayList<>();
             GpuBoardSource source = onSwing(() -> {

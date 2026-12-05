@@ -46,6 +46,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class RecentFilesStoreTest {
 
@@ -82,17 +83,18 @@ class RecentFilesStoreTest {
     }
 
     @Test
-    void testWellformed() throws URISyntaxException, IOException {
-        // good json should give results.
+    void testWellformed(@TempDir Path tempDir) throws URISyntaxException, IOException {
+        // good json should give results. A copy: touching an entry rewrites the store's file.
         Path resourceDir = Path.of(Objects.requireNonNull(getClass().getClassLoader().getResource("searches")).toURI());
-        final Path wellformedFile = Path.of(String.valueOf(resourceDir), "wellformed-recent-files-store.json");
+        Path resource = Path.of(String.valueOf(resourceDir), "wellformed-recent-files-store.json");
+        final Path wellformedFile = Files.copy(resource, tempDir.resolve(resource.getFileName()));
         RecentFilesStore store = new RecentFilesStore(wellformedFile);
         assertEquals(8, store.getRecentFiles().size(), "should have 8 results");
         // Not testing MAXENTRIES, value is arbitrary and unimportant
         store.touch(store.getRecentFiles().getFirst());
         assertEquals(8, store.getRecentFiles().size(), "should still have 8 results");
         Path last = store.getRecentFiles().getLast();
-        store.touch(last); // will change the tested file, but it doesn't matter
+        store.touch(last);
         assertEquals(last, store.getRecentFiles().getFirst(), "last entry should have moved up to first");
     }
 }

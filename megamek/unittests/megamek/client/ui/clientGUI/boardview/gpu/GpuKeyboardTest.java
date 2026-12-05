@@ -191,7 +191,9 @@ class GpuKeyboardTest {
 
     @Test
     void botPauseShortcutsUseTheSameAvailabilityAsTheActualPanel() throws Exception {
-        SwingUtilities.invokeAndWait(() -> new BotCommandsPanel(client, null, controller, gui));
+        // The game window registers its GamePause's Pause and Continue for these keys (ClientGUI#initialize), which a
+        // mocked ClientGUI cannot: the panel registers the same actions of its own GamePause, as the Commander window.
+        SwingUtilities.invokeAndWait(() -> new BotCommandsPanel(client, null, controller, gui).usePauseKeys());
         press(KeyCommandBind.PAUSE);
         verify(client, never()).sendPause();
         SwingUtilities.invokeAndWait(() -> {
@@ -200,6 +202,8 @@ class GpuKeyboardTest {
         });
         press(KeyCommandBind.PAUSE);
         verify(client).sendPause();
+        // Continue is offered once the server holds the game paused (GamePause#isPaused).
+        when(client.isGamePaused()).thenReturn(true);
         press(KeyCommandBind.UNPAUSE);
         verify(client).sendUnpause();
     }

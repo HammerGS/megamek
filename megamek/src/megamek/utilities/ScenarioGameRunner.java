@@ -100,7 +100,9 @@ public class ScenarioGameRunner {
 
     static {
         MekSummaryCache.getInstance();
-        ObjectInputFilter.Config.setSerialFilter(new SanityInputFilter());
+        if (ObjectInputFilter.Config.getSerialFilter() == null) {
+            ObjectInputFilter.Config.setSerialFilter(new SanityInputFilter());
+        }
     }
 
     private final Server server;
