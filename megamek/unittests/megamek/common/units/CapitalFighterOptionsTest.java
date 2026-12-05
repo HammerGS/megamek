@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import megamek.common.Player;
+import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;
 import megamek.common.options.GameOptions;
@@ -138,6 +139,80 @@ class CapitalFighterOptionsTest {
 
         // The lobby filter is: .filter(e -> !e.isCapitalFighter())
         assertTrue(!fighter.isCapitalFighter());
+    }
+
+    @Test
+    @DisplayName("In play, a lone fighter can take on another lone fighter to form a squadron")
+    void loneFightersCanJoinInPlay() {
+        setCapitalFighterOption(true);
+        AeroSpaceFighter wingman = addFighter();
+        game.setPhase(GamePhase.MOVEMENT);
+
+        assertTrue(FighterSquadron.canFlyInSquadron(fighter));
+        assertTrue(fighter.canLoad(wingman));
+    }
+
+    @Test
+    @DisplayName("In play, a squadron can take on a lone fighter")
+    void squadronCanTakeALoneFighterInPlay() {
+        setCapitalFighterOption(true);
+        FighterSquadron squadron = addSquadronOf(addFighter());
+        game.setPhase(GamePhase.MOVEMENT);
+
+        assertTrue(squadron.canLoad(fighter));
+    }
+
+    @Test
+    @DisplayName("A squadron may itself join or be joined, although it is not a fighter")
+    void squadronMayFlyInASquadron() {
+        setCapitalFighterOption(true);
+        FighterSquadron squadron = addSquadronOf(addFighter());
+
+        assertFalse(squadron.isFighter(), "the check must not rely on isFighter() for a squadron");
+        assertTrue(FighterSquadron.canFlyInSquadron(squadron));
+    }
+
+    @Test
+    @DisplayName("A unit that is not a fighter or a squadron may not join one")
+    void otherUnitsMayNotFlyInASquadron() {
+        setCapitalFighterOption(true);
+        Dropship dropShip = new Dropship();
+        dropShip.setId(game.getNextEntityId());
+        dropShip.setOwner(player);
+        game.addEntity(dropShip);
+
+        assertFalse(FighterSquadron.canFlyInSquadron(dropShip));
+    }
+
+    @Test
+    @DisplayName("A lone fighter cannot take on another in the lobby or during deployment")
+    void loneFightersCannotJoinBeforePlay() {
+        setCapitalFighterOption(true);
+        AeroSpaceFighter wingman = addFighter();
+
+        game.setPhase(GamePhase.LOUNGE);
+        assertFalse(fighter.canLoad(wingman));
+        game.setPhase(GamePhase.DEPLOYMENT);
+        assertFalse(fighter.canLoad(wingman));
+    }
+
+    @Test
+    @DisplayName("With Capital Fighters off, fighters cannot join at all")
+    void fightersCannotJoinWithTheOptionOff() {
+        setCapitalFighterOption(false);
+        AeroSpaceFighter wingman = addFighter();
+        game.setPhase(GamePhase.MOVEMENT);
+
+        assertFalse(FighterSquadron.canFlyInSquadron(fighter));
+        assertFalse(fighter.canLoad(wingman));
+    }
+
+    @Test
+    @DisplayName("A fighter that is not in a game yet can be asked without an error")
+    void fighterOutsideAGameCannotJoinAndDoesNotFail() {
+        AeroSpaceFighter outsideAnyGame = new AeroSpaceFighter();
+
+        assertFalse(outsideAnyGame.canLoad(fighter));
     }
 
     @Test
