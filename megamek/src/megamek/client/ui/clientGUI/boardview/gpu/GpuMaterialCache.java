@@ -749,6 +749,11 @@ final class GpuMaterialCache {
         return twins.computeIfAbsent(top, GpuMaterialCache::cachedTwin);
     }
 
+    /** What {@link #material} answers by in {@code chunk} this frame: 1 where its tops draw cached, 2 its walls. */
+    int cached(int chunk) {
+        return !active ? 0 : (cachedChunks.contains(chunk) ? 1 : 0) | (cachedWalls.contains(chunk) ? 2 : 0);
+    }
+
     /** A top as its fill draws it: the generic program's, whatever family program the top draws with directly. */
     Material fillMaterial(Material top) {
         return generics.computeIfAbsent(top, material -> {

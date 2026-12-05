@@ -27,7 +27,6 @@ import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.badlogic.gdx.utils.IntArray;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL31C;
-import org.lwjgl.opengl.GL32C;
 
 /**
  * A static mesh whose vertices live only in their GL buffer: setVertices uploads them and keeps no copy in memory, as
@@ -36,7 +35,7 @@ import org.lwjgl.opengl.GL32C;
  * were uploaded (#keepBox), and page merges copy its ranges buffer to buffer (GpuPropBatch.Merge). Indices keep
  * libGDX's copy: they are small and the merges select ranges by them. Render thread, as every GL call.
  * <p>A pooled mesh (#pooled) is the same to its readers, but its vertices and indices are runs of a geometry pool's
- * slab instead of buffers of its own, and it draws from the run's base vertex: the form the draw buckets draw.
+ * slab instead of buffers of its own: the form the draw buckets draw.
  */
 final class GpuUploadedMesh extends Mesh {
     // Exact boxes of its parts by their indices' offset and count, as Mesh#extendBoundingBox finds them.
@@ -56,8 +55,7 @@ final class GpuUploadedMesh extends Mesh {
 
     /**
      * A mesh of exactly {@code vertices} and {@code indices} that lives in {@code pool}. To libGDX it is a mesh like
-     * any other; the draw buckets (GpuBucketBridge) draw its parts together with other meshes' in one call. Null
-     * where the mesh is larger than a slab of the pool.
+     * any other; the draw buckets (GpuBucketBridge) draw its parts together with other meshes' in one call.
      */
     static GpuUploadedMesh pooled(GpuGeometryPool pool, VertexAttributes attributes, int vertices, int indices) {
         List<Integer> format = new ArrayList<>();
@@ -67,7 +65,7 @@ final class GpuUploadedMesh extends Mesh {
         }
         GpuGeometryPool.Run run = pool.take(new GpuGeometryPool.Format(attributes.vertexSize, format), vertices,
               indices);
-        return run == null ? null : new GpuUploadedMesh(attributes, run);
+        return new GpuUploadedMesh(attributes, run);
     }
 
     GpuGeometryPool.Run run() { return run; }
@@ -80,10 +78,8 @@ final class GpuUploadedMesh extends Mesh {
         }
         if (count == 0) { return; }
         if (autoBind) { bind(shader); }
-        GL32C.glDrawElementsBaseVertex(primitiveType, count, GL20.GL_UNSIGNED_SHORT,
-              (long) (run.firstIndex() + offset) * Short.BYTES, run.firstVertex());
-        GpuDrawBuckets.partsDrawn++;
-        GpuDrawBuckets.indicesDrawn += count;
+        Gdx.gl20.glDrawElements(primitiveType, count, GL20.GL_UNSIGNED_SHORT,
+              (run.firstIndex() + offset) * Short.BYTES);
         if (autoBind) { unbind(shader); }
     }
 
@@ -394,10 +390,13 @@ final class GpuUploadedMesh extends Mesh {
     }
 
     /**
-     * A pooled mesh's indices: in its slab's index buffer from the run's first index, with a copy in memory as
-     * libGDX's index buffers keep one (readers select ranges by them). The slab's vertex arrays hold the buffer.
+     * A pooled mesh's indices: in its slab's index buffer from the run's first index, where they name the slab's
+     * vertices (each plus the run's first vertex), with a copy in memory as libGDX's index buffers keep one, which
+     * names the mesh's own vertices (readers select ranges by them). The slab's vertex arrays hold the buffer.
      */
     private static final class Indices implements IndexData {
+        // One staging buffer for the slab's values, as large as the largest so far (render thread only).
+        private static ShortBuffer staging = BufferUtils.newShortBuffer(0);
         private final GpuGeometryPool.Run run;
         private final ShortBuffer copy;
 
@@ -417,7 +416,18 @@ final class GpuUploadedMesh extends Mesh {
         public void setIndices(short[] indices, int offset, int count) {
             copy.clear();
             copy.put(indices, offset, count).flip();
-            run.slab().indices.write(run.firstIndex(), copy);
+            write();
+        }
+
+        private void write() {
+            int count = copy.limit(), first = run.firstVertex();
+            if (staging.capacity() < count) {
+                staging = BufferUtils.newShortBuffer(Math.max(count, staging.capacity() * 2));
+            }
+            staging.clear();
+            for (int i = 0; i < count; i++) { staging.put((short) (Short.toUnsignedInt(copy.get(i)) + first)); }
+            staging.flip();
+            run.slab().indices.write(run.firstIndex(), staging);
         }
 
         @Override
@@ -426,7 +436,7 @@ final class GpuUploadedMesh extends Mesh {
             copy.clear();
             copy.put(indices).flip();
             indices.position(position);
-            run.slab().indices.write(run.firstIndex(), copy);
+            write();
         }
 
         @Override

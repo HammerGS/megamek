@@ -129,9 +129,17 @@ final class GpuTerrainBatch implements RenderableSorter {
         });
     }
 
-    /** The draw audit inspects the actual ranges rather than counting a material group as one hardware draw. */
+    /**
+     * The draw audit inspects the actual ranges rather than counting a material group, or a draw bucket's
+     * placeholder (GpuBucketBridge), as one hardware draw.
+     */
     static Iterable<Renderable> ranges(Renderable part) {
-        return part.shader instanceof Group group ? group.parts : List.of(part);
+        Array<Renderable> ranges = new Array<>();
+        for (Renderable range : part.shader instanceof Group group ? group.parts : Array.with(part)) {
+            Array<Renderable> rows = GpuBucketBridge.rows(range);
+            if (rows == null) { ranges.add(range); } else { ranges.addAll(rows); }
+        }
+        return ranges;
     }
 
     private static final class Group implements Shader {

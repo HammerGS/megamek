@@ -6,6 +6,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -13,6 +15,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.Environment;
+import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -33,7 +36,7 @@ final class GpuBucketBridge implements Disposable {
 
     /**
      * A list of parts as rows of their buckets, and the parts that are no rows, which draw one by one as before.
-     * Each row keeps the part it stands for, for a frame that draws no rows (#render).
+     * Each row keeps the part it stands for, in the material it draws in, for a frame that draws no rows (#render).
      */
     static final class Parts {
         private final List<GpuDrawBuckets.Row> rows = new ArrayList<>();
@@ -73,6 +76,17 @@ final class GpuBucketBridge implements Disposable {
             bound = new int[layout.size()];
         }
 
+        /** The parts the bucket's rows stand for this frame, in the order it draws them. */
+        Array<Renderable> rows() {
+            Array<Renderable> parts = new Array<>();
+            for (Parts list : filled) {
+                for (int i = 0; i < list.rows.size(); i++) {
+                    if (list.rows.get(i).bucket() == bucket) { parts.add(list.rowParts.get(i)); }
+                }
+            }
+            return parts;
+        }
+
         @Override
         public void bind(ShaderProgram shader, int[] locations, int[] instanceLocations) {
             // libGDX lends its own array: kept by value.
@@ -99,15 +113,47 @@ final class GpuBucketBridge implements Disposable {
     private final List<Entry> ordered = new ArrayList<>();
     private final List<Parts> shown = new ArrayList<>(), filled = new ArrayList<>();
     private int generation;
+    private boolean enabled = true;
+
+    /** Off: every part is submitted alone, as in a perspective view; benchmarks and tests compare the two. */
+    void setEnabled(boolean value) { enabled = value; }
+
+    /**
+     * The parts a bucket's placeholder stands for this frame, with its program and environment, as the bucket draws
+     * them; null for any other part (GpuTerrainBatch#ranges).
+     */
+    static Array<Renderable> rows(Renderable part) {
+        if (!(part.meshPart.mesh instanceof BucketMesh mesh)) { return null; }
+        Array<Renderable> rows = mesh.rows();
+        for (Renderable row : rows) {
+            row.shader = part.shader;
+            row.environment = part.environment;
+        }
+        return rows;
+    }
 
     /** The rows of {@code source}'s parts, in their order; kept by their owner while {@link #current}. */
-    Parts parts(Array<Renderable> source) {
+    Parts parts(Array<Renderable> source) { return parts(source, part -> true, part -> part.material); }
+
+    /**
+     * As {@link #parts(Array)}: only the parts {@code rows} accepts become rows, and each part draws in the material
+     * {@code materials} names for it (a level top's cached twin), as a row or alone. Empty parts are left out.
+     */
+    Parts parts(Array<Renderable> source, Predicate<Renderable> rows, Function<Renderable, Material> materials) {
         Parts parts = new Parts(generation);
         FloatArray coatLayers = new FloatArray();
-        for (Renderable part : source) {
+        for (Renderable original : source) {
+            // An empty part (a paint draw whose decal found no receiving face here) draws nothing.
+            if (original.meshPart.size <= 0) { continue; }
+            Renderable part = original;
+            Material material = materials.apply(original);
+            if (material != original.material) {
+                part = new Renderable().set(original);
+                part.material = material;
+            }
             GpuGeometryPool.Run run = part.meshPart.mesh instanceof GpuUploadedMesh mesh ? mesh.run() : null;
-            if (run == null || part.meshPart.size <= 0 || part.meshPart.primitiveType != GL20.GL_TRIANGLES
-                  || part.bones != null || !Arrays.equals(part.worldTransform.val, IDENTITY)) {
+            if (run == null || part.meshPart.primitiveType != GL20.GL_TRIANGLES || part.bones != null
+                  || !Arrays.equals(part.worldTransform.val, IDENTITY) || !rows.test(original)) {
                 parts.loose.add(part);
                 continue;
             }
@@ -120,7 +166,7 @@ final class GpuBucketBridge implements Disposable {
                 coatLayers.add(layer);
             }
             parts.rows.add(new GpuDrawBuckets.Row(entry(part, place).bucket, run.slab(),
-                  run.firstIndex() + part.meshPart.offset, part.meshPart.size, run.firstVertex()));
+                  run.firstIndex() + part.meshPart.offset, part.meshPart.size));
             parts.rowParts.add(part);
         }
         return parts;
@@ -157,6 +203,7 @@ final class GpuBucketBridge implements Disposable {
      * bucket's one placeholder cannot give.
      */
     void render(ModelBatch batch, Environment environment, boolean rows) {
+        rows &= enabled;
         if (rows && !shown.equals(filled)) {
             for (Entry entry : ordered) { entry.bucket.clear(); }
             for (Parts parts : shown) {

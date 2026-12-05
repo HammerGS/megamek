@@ -726,9 +726,9 @@ class GpuTacticalViewSmokeTest {
         try (var audit = new GpuDrawCallAudit(view)) {
             view.render();
             drawn = audit.totals();
-            // The chunks' own opaque draws or, once the board settled, the terrain pages' that merge them.
+            // The chunks' own opaque parts, alone or as rows of the ground's draw buckets (GpuTerrainBatch#ranges).
             long deck = Attribute.getAttributeType("boardBridgeDeck");
-            decks = audit.draws("opaque", deck) + audit.draws("terrain-paged", deck);
+            decks = audit.draws("opaque", deck);
         }
         for (String source : List.of("grass", "scatter")) {
             assertEquals(0, drawn.getOrDefault(source, 0), "The Tactical View draws no " + source + ": " + drawn);

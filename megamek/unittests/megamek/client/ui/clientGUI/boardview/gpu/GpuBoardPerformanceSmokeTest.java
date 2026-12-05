@@ -274,7 +274,7 @@ class GpuBoardPerformanceSmokeTest {
             throw new IllegalArgumentException("Family GPU attribution needs at least sixteen separate diagnostic frames");
         }
         int scenarioFrames = warmupFrames + sampleFrames;
-        boolean comparePages = Boolean.getBoolean("megamek.gpu.performanceComparePages");
+        boolean compareBuckets = Boolean.getBoolean("megamek.gpu.performanceCompareBuckets");
         boolean compareCache = Boolean.getBoolean("megamek.gpu.performanceCompareMaterialCache");
         // High, Medium, Medium, High in one GL context, so other work on the machine weighs on both alike.
         boolean compareQuality = Boolean.getBoolean("megamek.gpu.performanceCompareQuality");
@@ -292,11 +292,14 @@ class GpuBoardPerformanceSmokeTest {
         // The Tactical View's overview, close and moving scenarios after the 3D view's, in the same JVM.
         int views = Boolean.getBoolean("megamek.gpu.performanceOverviewOnly") ? 1
               : Boolean.getBoolean("megamek.gpu.performanceTactical") ? 6 : 3;
-        int comparisons = (comparePages ? 1 : 0) + (compareCache ? 1 : 0) + (compareShaders ? 1 : 0) + (compareQuality ? 1 : 0);
+        int comparisons = (compareBuckets ? 1 : 0) + (compareCache ? 1 : 0) + (compareShaders ? 1 : 0)
+              + (compareQuality ? 1 : 0);
         if (comparisons > 1 || comparisons > 0 && graphics.size() > 1) {
-            throw new IllegalArgumentException("One comparison per run: terrain pages, material cache, shaders, quality or graphics");
+            throw new IllegalArgumentException(
+                  "One comparison per run: ground buckets, material cache, shaders, quality or graphics");
         }
-        int variants = compareShaders || compareQuality ? 4 : comparePages || compareCache ? 2 : Math.max(1, graphics.size());
+        int variants = compareShaders || compareQuality ? 4
+              : compareBuckets || compareCache ? 2 : Math.max(1, graphics.size());
         var preferences = GUIPreferences.getInstance();
         BoardGraphics savedGraphics = preferences.getBoardGraphics();
         String savedAa = preferences.getBoardAntiAliasing();
@@ -487,7 +490,7 @@ class GpuBoardPerformanceSmokeTest {
                         }
                         // Overview, close and moving: in the 3D view, then (views 3-5) in the Tactical View.
                         int shot = view % 3;
-                        if (configureFrame && comparePages && phase == 0) { setPages(this, variant == 1); }
+                        if (configureFrame && compareBuckets && phase == 0) { setBuckets(this, variant == 1); }
                         if (configureFrame && compareCache && phase == 0) {
                             CheckBox cache = GpuBoardTestUi.tuning(GpuBoardTestUi.tuning(this), "tuning-terrain-cache");
                             cache.setChecked(variant == 1);
@@ -529,7 +532,7 @@ class GpuBoardPerformanceSmokeTest {
                             boardCamera.pan(BoardGeometry.WIDTH * .25f * 45 / scenarioFrames, 0);
                         }
                         String scenario = (view >= 3 ? "tactical-" : "") + (shot == 0 ? "overview" : shot == 1 ? "close" : "moving");
-                        if (comparePages) { scenario += variant == 0 ? "-original" : "-pages"; }
+                        if (compareBuckets) { scenario += variant == 0 ? "-original" : "-buckets"; }
                         if (compareCache) { scenario += variant == 0 ? "-cache-off" : "-cache-on"; }
                         if (compareShaders) {
                             scenario += (variant == 0 || variant == 3 ? "-baseline-" : "-candidate-") + variant;
@@ -883,13 +886,13 @@ class GpuBoardPerformanceSmokeTest {
         return (GpuTerrain) field.get(view);
     }
 
-    private static void setPages(GpuBattleView view, boolean enabled) throws Exception {
-        var field = GpuTerrain.class.getDeclaredField("terrainPages");
-        field.setAccessible(true);
-        Object pages = field.get(terrain(view));
-        var method = pages.getClass().getDeclaredMethod("setEnabled", boolean.class);
-        method.setAccessible(true);
-        method.invoke(pages, enabled);
+    /** The ground's and the tops' draw buckets on, or every part of theirs drawn alone. */
+    private static void setBuckets(GpuBattleView view, boolean enabled) throws Exception {
+        for (String name : List.of("groundBuckets", "topBuckets")) {
+            var field = GpuTerrain.class.getDeclaredField(name);
+            field.setAccessible(true);
+            ((GpuBucketBridge) field.get(terrain(view))).setEnabled(enabled);
+        }
     }
 
     /** Optional reproducible camera readout: span, viewport-centre world position, azimuth and tilt. */
@@ -967,14 +970,21 @@ class GpuBoardPerformanceSmokeTest {
         var runtime = Runtime.getRuntime();
         System.out.printf("PERF full-%s heapAfterGc=%.1f MiB installed=%s%n", scenario,
               (runtime.totalMemory() - runtime.freeMemory()) / 1048576.0, levels);
-        for (String name : List.of("propBatch", "terrainPages")) {
-            var cacheField = GpuTerrain.class.getDeclaredField(name);
-            cacheField.setAccessible(true);
-            Object cache = cacheField.get(terrain(view));
-            var rebuilds = cache.getClass().getDeclaredMethod("rebuilds");
-            rebuilds.setAccessible(true);
-            System.out.printf("PERF full-%s %s builds=%s geometryMiB=%.3f (CPU and GPU each store a copy)%n",
-                  scenario, name, rebuilds.invoke(cache), GpuDrawCallAudit.pageBytes(cache) / 1048576.0);
+        var cacheField = GpuTerrain.class.getDeclaredField("propBatch");
+        cacheField.setAccessible(true);
+        Object cache = cacheField.get(terrain(view));
+        var rebuilds = cache.getClass().getDeclaredMethod("rebuilds");
+        rebuilds.setAccessible(true);
+        System.out.printf("PERF full-%s propBatch builds=%s geometryMiB=%.3f (CPU and GPU each store a copy)%n",
+              scenario, rebuilds.invoke(cache), GpuDrawCallAudit.pageBytes(cache) / 1048576.0);
+        // The ground's geometry lives in two pools of slabs (GpuGeometryPool): nothing is merged or copied.
+        for (String name : List.of("farGround", "detailGround")) {
+            var poolField = GpuTerrain.class.getDeclaredField(name);
+            poolField.setAccessible(true);
+            var usage = ((GpuGeometryPool) poolField.get(terrain(view))).usage();
+            System.out.printf("PERF full-%s %s slabs=%d heldMiB=%.3f vertexMiB=%.3f indices=%d (on the GPU only)%n",
+                  scenario, name, usage.slabs(), usage.slabBytes() / 1048576.0, usage.vertexBytes() / 1048576.0,
+                  usage.indices());
         }
     }
 

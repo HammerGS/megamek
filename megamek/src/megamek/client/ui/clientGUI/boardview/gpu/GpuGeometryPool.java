@@ -14,17 +14,20 @@ import org.lwjgl.opengl.GL30C;
 /**
  * Shared GL buffers for static geometry (the draw records, GpuDrawBuckets): per vertex format, slabs of a fixed size,
  * each one vertex buffer and one 16-bit index buffer that never grow. Nothing is copied buffer to buffer, so one code
- * path serves GL 4.1 to 4.6. A mesh takes one run of vertices and one of indices in a slab; its indices count from the
- * run's first vertex, the base vertex of its draws. Parts of many meshes in one slab draw with one call. Plain GL:
- * formats, buffer names and ints. Render thread.
+ * path serves GL 4.1 to 4.6. A mesh takes one run of vertices and one of indices in a slab; a slab holds at most
+ * 65,536 vertices, so the indices in its buffer name the slab's vertices (the mesh's own index plus its run's first
+ * vertex) and a draw needs no base vertex. Parts of many meshes in one slab draw with one call. Plain GL: formats,
+ * buffer names and ints. Render thread.
  */
 final class GpuGeometryPool {
     /**
-     * A slab's fixed budget: 2 MB of vertices and 131,072 indices (0.25 MB). Small, because a slab stays while one
-     * mesh lives in it; a mesh that fits no slab is not pooled (#take). A pool is for meshes that leave together:
-     * the terrain keeps one for the far level, which chunks keep for good, and one for the levels that come and go.
+     * A slab's fixed budget: 2 MB of vertices (fewer where 65,536 vertices take less) and 65,536 indices (0.125 MB):
+     * the ground and the road coats hold about one index a vertex. Small, because a slab stays while one mesh lives
+     * in it; a mesh that fits no slab gets one of its own size (#take). A pool is for meshes that leave together: the
+     * terrain keeps one for the far level, which chunks keep for good, and one for the levels that come and go.
      */
-    static final int SLAB_VERTEX_BYTES = 2 << 20, SLAB_INDICES = 1 << 17;
+    static final int SLAB_VERTEX_BYTES = 2 << 20, SLAB_INDICES = 1 << 16;
+    private static final int INDEXED = 1 << 16;
 
     /** A vertex format: bytes a vertex and, per attribute, components, GL type, normalized (1 or 0), byte offset. */
     record Format(int stride, List<Integer> attributes) { }
@@ -33,39 +36,45 @@ final class GpuGeometryPool {
     static final class Slab {
         final GpuGeometryPool pool;
         final Format format;
-        final GpuBufferStore vertices, indices = GpuBufferStore.fixed(Short.BYTES, SLAB_INDICES);
+        final GpuBufferStore vertices, indices;
+        private final long bytes;
         private final List<int[]> locations = new ArrayList<>();
         private final List<Integer> arrays = new ArrayList<>();
 
-        private Slab(GpuGeometryPool pool, Format format) {
+        private Slab(GpuGeometryPool pool, Format format, int vertices, int indices) {
             this.pool = pool;
             this.format = format;
-            vertices = GpuBufferStore.fixed(format.stride(), SLAB_VERTEX_BYTES / format.stride());
+            this.vertices = GpuBufferStore.fixed(format.stride(), vertices);
+            this.indices = GpuBufferStore.fixed(Short.BYTES, indices);
+            bytes = (long) vertices * format.stride() + (long) indices * Short.BYTES;
         }
     }
 
-    /** A mesh's place in a slab: its first vertex (the base vertex of its draws) and its first index. */
+    /** A mesh's place in a slab: its first vertex (which its indices in the slab count from) and its first index. */
     record Run(Slab slab, int firstVertex, int vertices, int firstIndex, int indices) { }
 
-    /** What the pool holds: its slabs (each the fixed budget) and what the runs in use take of them. */
+    /** What the pool holds: its slabs' bytes, and what the runs in use take of them. */
     record Usage(int slabs, long slabBytes, long vertexBytes, long indices) { }
 
     private final Map<Format, List<Slab>> slabs = new HashMap<>();
-    private long vertexBytes, indices;
+    private long slabBytes, vertexBytes, indices;
 
     /**
      * A run of {@code vertices} and {@code indices} in the first slab of {@code format} with room, else in a new
-     * slab; null for a mesh larger than a slab, which keeps buffers of its own.
+     * slab: of the fixed budget, or of the mesh's own size where it is larger than that (a chunk's full-detail
+     * ground), which the slab then leaves with.
      */
     Run take(Format format, int vertices, int indices) {
-        if (vertices > SLAB_VERTEX_BYTES / format.stride() || indices > SLAB_INDICES) { return null; }
         List<Slab> list = slabs.computeIfAbsent(format, key -> new ArrayList<>());
         for (Slab slab : list) {
             Run run = take(slab, vertices, indices);
             if (run != null) { return run; }
         }
-        Slab slab = new Slab(this, format);
+        int budget = Math.min(INDEXED, SLAB_VERTEX_BYTES / format.stride());
+        Slab slab = vertices > budget || indices > SLAB_INDICES ? new Slab(this, format, vertices, indices)
+              : new Slab(this, format, budget, SLAB_INDICES);
         list.add(slab);
+        slabBytes += slab.bytes;
         return take(slab, vertices, indices);
     }
 
@@ -93,7 +102,10 @@ final class GpuGeometryPool {
         vertexBytes -= (long) run.vertices() * slab.format.stride();
         indices -= run.indices();
         List<Slab> list = slabs.get(slab.format);
-        if (list != null && slab.vertices.empty() && slab.indices.empty() && list.remove(slab)) { dispose(slab); }
+        if (list != null && slab.vertices.empty() && slab.indices.empty() && list.remove(slab)) {
+            slabBytes -= slab.bytes;
+            dispose(slab);
+        }
     }
 
     private static void dispose(Slab slab) {
@@ -132,11 +144,12 @@ final class GpuGeometryPool {
 
     Usage usage() {
         int count = slabs.values().stream().mapToInt(List::size).sum();
-        return new Usage(count, (long) count * (SLAB_VERTEX_BYTES + SLAB_INDICES * Short.BYTES), vertexBytes, indices);
+        return new Usage(count, slabBytes, vertexBytes, indices);
     }
 
     void dispose() {
         for (List<Slab> list : slabs.values()) { list.forEach(GpuGeometryPool::dispose); }
         slabs.clear();
+        slabBytes = 0;
     }
 }

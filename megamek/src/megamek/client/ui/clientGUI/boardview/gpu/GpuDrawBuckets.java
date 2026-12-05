@@ -8,7 +8,7 @@ import java.util.List;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL32C;
+import org.lwjgl.opengl.GL14C;
 
 /**
  * The draw records: a row is one part of a mesh in the geometry pool, and a bucket is the rows that draw with one
@@ -21,20 +21,17 @@ import org.lwjgl.opengl.GL32C;
  * a chunk border), and they blend in the order the terrain adds its chunks, the same in every run.
  */
 final class GpuDrawBuckets {
-    /**
-     * Multi-draw calls issued, and the parts and indices drawn from the pool since the start: by them, and by a
-     * pooled mesh's own draws (GpuUploadedMesh#render), which no profiler sees either (draw counts, tests).
-     */
+    /** Multi-draw calls issued, and the parts and indices they drew, since the start (draw counts, tests). */
     static long multiDraws, partsDrawn, indicesDrawn;
 
-    /** One part: {@code count} indices from {@code firstIndex} of its slab, counted from {@code baseVertex}. */
-    record Row(Bucket bucket, GpuGeometryPool.Slab slab, int firstIndex, int count, int baseVertex) { }
+    /** One part: {@code count} indices from {@code firstIndex} of its slab. */
+    record Row(Bucket bucket, GpuGeometryPool.Slab slab, int firstIndex, int count) { }
 
     /** A run of a bucket's rows in one slab, as a multi-draw's arguments. */
     private static final class Batch {
         GpuGeometryPool.Slab slab;
         // Positions stay 0 and limits at the capacity, but for the draw, which sees the first {@code size} values.
-        IntBuffer counts = BufferUtils.createIntBuffer(16), bases = BufferUtils.createIntBuffer(16);
+        IntBuffer counts = BufferUtils.createIntBuffer(16);
         PointerBuffer offsets = BufferUtils.createPointerBuffer(16);
         int size;
         long indices;
@@ -44,11 +41,9 @@ final class GpuDrawBuckets {
             if (size == counts.capacity()) {
                 int grown = size * 2;
                 counts = BufferUtils.createIntBuffer(grown).put(counts).clear();
-                bases = BufferUtils.createIntBuffer(grown).put(bases).clear();
                 offsets = BufferUtils.createPointerBuffer(grown).put(offsets).clear();
             }
             counts.put(size, row.count());
-            bases.put(size, row.baseVertex());
             offsets.put(size, (long) row.firstIndex() * Short.BYTES);
             size++;
         }
@@ -89,12 +84,9 @@ final class GpuDrawBuckets {
                 GpuGeometryPool.bind(batch.slab, locations);
                 batch.counts.limit(batch.size);
                 batch.offsets.limit(batch.size);
-                batch.bases.limit(batch.size);
-                GL32C.glMultiDrawElementsBaseVertex(primitive, batch.counts, GL11C.GL_UNSIGNED_SHORT, batch.offsets,
-                      batch.bases);
+                GL14C.glMultiDrawElements(primitive, batch.counts, GL11C.GL_UNSIGNED_SHORT, batch.offsets);
                 batch.counts.clear();
                 batch.offsets.clear();
-                batch.bases.clear();
                 multiDraws++;
                 partsDrawn += batch.size;
                 indicesDrawn += batch.indices;

@@ -142,7 +142,7 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
     private final Map<Long, String> masks = new LinkedHashMap<>();
     private String stage = "unlabelled";
     private boolean indexed;
-    private long terrainPageBytes;
+    private long groundPoolBytes;
     private final FamilyTiming timing;
 
     GpuDrawCallAudit(GpuBattleView view) { this(view, false); }
@@ -440,8 +440,8 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
     void report(String scenario) {
         System.out.printf("DRAW AUDIT %s: terrain colour ModelBatch only; stage/category submitted draws=%s%n",
               scenario, categories);
-        System.out.printf("DRAW AUDIT terrainPageGeometry=%.3f MiB (vertex/index capacity; CPU and GPU each store a copy)%n",
-              terrainPageBytes / 1048576.0);
+        System.out.printf("DRAW AUDIT groundPoolGeometry=%.3f MiB (the slabs of the ground's pools, on the GPU only)%n",
+              groundPoolBytes / 1048576.0);
         System.out.println("pass,source,family,shader,materialMask,environmentMask,vertexMask,blended,draws,indices,"
               + "meshes,usedVertices,vertexCapacity,maxMeshVertices,meshesAt48k,meshesAt65532,materialValues,"
               + "repeatedMaterialDraws,knownChunks,knownChunkDraws,chunkMaterialBuckets,sameChunkMaterialExtraDraws,"
@@ -502,15 +502,11 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
                 }
             }
         }
-        Object terrainPages = field(terrain, "terrainPages", true);
-        if (terrainPages != null) {
-            for (Object page : ((Map<?, ?>) field(terrainPages, "pages")).values()) {
-                for (Object value : (Array<?>) field(page, "cached")) {
-                    Mesh mesh = ((Renderable) value).meshPart.mesh;
-                    addOrigin(mesh, "terrain-paged", -1);
-                }
-            }
-            terrainPageBytes = pageBytes(terrainPages);
+        // The ground draws from the draw buckets, whose rows GpuTerrainBatch#ranges gives as the chunks' own parts
+        // ("opaque" below); its geometry lives in two pools.
+        for (String pool : List.of("farGround", "detailGround")) {
+            Object ground = field(terrain, pool, true);
+            if (ground != null) { groundPoolBytes += ((GpuGeometryPool) ground).usage().slabBytes(); }
         }
         List<?> chunks = (List<?>) field(terrain, "chunks");
         for (int index = 0; index < chunks.size(); index++) {

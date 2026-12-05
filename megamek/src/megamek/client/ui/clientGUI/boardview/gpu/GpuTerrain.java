@@ -165,9 +165,6 @@ final class GpuTerrain implements Disposable {
     private final GpuTerrainBatch terrainBatch = new GpuTerrainBatch(material -> material.has(Ground.TYPE)
           && !material.has(GpuLiquidShader.Frame.TYPE) && !material.has(GpuWaterShader.TYPE), this::shaderGroup,
           material -> this.fieldMorphs.bind(material), material -> GpuFamilyPrograms.order(material, Sculpt.TYPE));
-    private final GpuTerrainPages terrainPages = new GpuTerrainPages(terrainBatch::eligible);
-    /** The ground material cache's tops (GpuMaterialCache) in shared draws of their own, which switch programs. */
-    private final GpuTerrainPages topPages = new GpuTerrainPages(terrainBatch::eligible);
     private final GpuMaterialCache materialCache = new GpuMaterialCache();
     /** The compact ground material's table (-Dmegamek.gpu.compactGround), uploaded with the first program that reads it. */
     private final GroundFamilies groundFamilies = new GroundFamilies();
@@ -184,10 +181,26 @@ final class GpuTerrain implements Disposable {
      */
     private final GpuGeometryPool farGeometry = new GpuGeometryPool(), detailGeometry = new GpuGeometryPool();
     /**
+     * The opaque ground's buffers, far level and the others as above. Apart from the coats' and the paint's: paint
+     * has a ground layout, and among ground meshes one paint bucket would cross many more slabs (a draw each).
+     */
+    private final GpuGeometryPool farGround = new GpuGeometryPool(), detailGround = new GpuGeometryPool();
+    /**
      * Road coats and authored paint in board-wide draws: the parts of one material are one bucket (for paint: equal
      * images on equal layers, GpuDecalOrder#layer), drawn by one call per slab of the pools.
      */
     private final GpuBucketBridge overlayBuckets = new GpuBucketBridge();
+    /**
+     * The opaque ground in board-wide draws, and the ground material cache's tops and charted walls
+     * (GpuMaterialCache) in draws of their own, which switch programs: the parts of one material are one bucket. An
+     * orthographic view draws the buckets; a perspective view's programs take values per part (#detail), and a
+     * height-field chunk binds its own record (TerrainField), so there every part is submitted alone.
+     */
+    private final GpuBucketBridge groundBuckets = new GpuBucketBridge(), topBuckets = new GpuBucketBridge();
+    /** The chunks near to far along the view (#groundOrder), and what the order was taken for. */
+    private int[] groundOrder = new int[0];
+    private final Vector3 groundDirection = new Vector3();
+    private int groundRows;
     private final GpuWaterPages waterPages = new GpuWaterPages();
     private final GatheringBatch batch = new GatheringBatch(GpuShaderManager.exclusiveProvider("Terrain",
           () -> new TerrainShaders(false)), terrainBatch);
@@ -2414,6 +2427,12 @@ final class GpuTerrain implements Disposable {
         final List<ModelInstance> overlays = new ArrayList<>();
         /** The draw buckets' rows of overlays (GpuBucketBridge); null until drawn. */
         GpuBucketBridge.Parts overlayParts;
+        /**
+         * The draw buckets' rows of #terrainRenderables and of #topRenderables; the tops' as the ground material
+         * cache had the chunk when they were made (#topState, GpuMaterialCache#cached). Null until drawn.
+         */
+        GpuBucketBridge.Parts terrainParts, topParts;
+        int topState;
         final List<ModelInstance> tilesetScenery = new ArrayList<>();
         final List<ModelInstance> water = new ArrayList<>();
         Array<Renderable> waterRenderables;
@@ -3823,14 +3842,14 @@ final class GpuTerrain implements Disposable {
         // interactive frames once held one frame for 9 s. The link helper's hold none, so those go on (GpuFamilyPrograms).
         if (familyPrograms.configure(environment)) {
             terrainBatch.clear();
-            overlayBuckets.clear();
+            clearBuckets();
             startFamilySession();
         }
         boolean session = buildingFamilies();
         if (session || familyPrograms.adopting()) {
             if (familyPrograms.prepare(terrainMaterialPreparation, batch.getShaderProvider(), environment)) {
                 terrainBatch.clear();
-                overlayBuckets.clear();
+                clearBuckets();
             }
             if (session) { familySession = familyPrograms.pending() > 0; }
         }
@@ -4481,9 +4500,7 @@ final class GpuTerrain implements Disposable {
         List<Chunk> edited = new ArrayList<>();
         if (plan.all()) {
             propBatch.dispose();
-            terrainPages.dispose();
-            topPages.dispose();
-            overlayBuckets.clear();
+            clearBuckets();
             waterPages.dispose();
             retiredChunks.addAll(chunks);
             chunks.clear();
@@ -6725,9 +6742,7 @@ final class GpuTerrain implements Disposable {
                 Layer layer = Layer.values()[uploadLayer];
                 while (uploadBuffer < batch.buffers.size()) {
                     batch.upload(batch.buffers.get(uploadBuffer++), chunk.models(layer),
-                          layer == Layer.FAR_GROUND ? null : chunk.tileMeshes, layer,
-                          layer != Layer.OVERLAY && layer != Layer.PAINT ? null
-                                : chunk.lod == TerrainLod.FAR ? farGeometry : detailGeometry);
+                          layer == Layer.FAR_GROUND ? null : chunk.tileMeshes, layer, geometryPool(layer, chunk.lod));
                     progress.advance();
                     if (System.nanoTime() >= deadline) { return false; }
                 }
@@ -6756,7 +6771,8 @@ final class GpuTerrain implements Disposable {
                 }
             }
             chunk.ground.terrainRenderables = GpuTerrainDepth.snapshot(chunk.ground.opaque);
-            // Cache tops and charted walls draw on terrain pages of their own (topPages): their draws switch programs.
+            chunk.ground.terrainParts = chunk.ground.topParts = null;
+            // Cache tops and charted walls draw in buckets of their own (topBuckets): their draws switch programs.
             chunk.ground.topRenderables.clear();
             chunk.ground.topBounds.inf();
             // A family that declares a finish draws its ground direct: the cache's pages hold no emission.
@@ -7590,6 +7606,7 @@ final class GpuTerrain implements Disposable {
                 chunk.ground.terrainRenderables = far ? chunk.ground.farTerrain : chunk.ground.nearTerrain;
                 chunk.ground.topRenderables.clear();
                 chunk.ground.topRenderables.addAll(far ? chunk.ground.farTops : chunk.ground.nearTops);
+                chunk.ground.terrainParts = chunk.ground.topParts = null;
                 chunk.ground.depthTerrain = far ? chunk.ground.farDepth : chunk.ground.nearDepth;
             }
             // The map casts the ground the view draws (GpuTerrainShadows#invalidate(BoundingBox)).
@@ -10487,20 +10504,18 @@ final class GpuTerrain implements Disposable {
     int prepassDraws() { return prepassDraws; }
 
     /**
-     * Native checks: whether a prop, terrain or top page the last frame showed has a merge still to make. A merge changes
+     * Native checks: whether a prop page the last frame showed has a merge still to make. A merge changes
      * the draw order, so where surfaces tie in depth, a few pixels change when it lands. Scar and paint overlays are
      * excluded from opaque-scene readiness.
      */
     boolean pagesMerging() {
-        return propBatch.merging() || terrainPages.merging() || topPages.merging() || levelsPending;
+        return propBatch.merging() || levelsPending;
     }
 
     /** Loading can spend a full CPU frame preparing the existing visible batches before handing over to play. */
     void prewarmPages() {
         long deadline = System.nanoTime() + 16_000_000;
         propBatch.advance(deadline);
-        terrainPages.advance(deadline);
-        topPages.advance(deadline);
     }
 
     /** In render's colour stage: whether a depth pre-pass drew, so the scene depth holds its surfaces. */
@@ -10765,10 +10780,72 @@ final class GpuTerrain implements Disposable {
         }
     }
 
-    /** The terrain page of a chunk: a fixed square of {@link GpuTerrainPages#CHUNKS_PER_PAGE} chunks a side. */
-    private int terrainPage(int chunkIndex) {
-        int size = GpuTerrainPages.CHUNKS_PER_PAGE, rows = (chunkRows + size - 1) / size;
-        return chunkIndex / chunkRows / size * rows + chunkIndex % chunkRows / size;
+    /** The pool a layer's meshes live in at a level (the draw buckets' layers); null: buffers of their own. */
+    private GpuGeometryPool geometryPool(Layer layer, TerrainLod lod) {
+        boolean far = lod == TerrainLod.FAR;
+        return switch (layer) {
+            case SOLID -> far ? farGround : detailGround;
+            case OVERLAY, PAINT -> far ? farGeometry : detailGeometry;
+            default -> null;
+        };
+    }
+
+    /** Forgets every draw bucket: materials changed in place, or their chunks left (GpuBucketBridge#clear). */
+    private void clearBuckets() {
+        groundBuckets.clear();
+        topBuckets.clear();
+        overlayBuckets.clear();
+    }
+
+    /**
+     * The chunks near to far along {@code camera}'s direction, by their place on the board: the order a ground
+     * bucket draws its rows in, so the ground behind a hill fails the depth test instead of being shaded, also where
+     * no depth pre-pass draws. It follows the view's direction alone: panning and zooming keep it.
+     */
+    private int[] groundOrder(Camera camera) {
+        if (groundOrder.length != chunks.size() || groundRows != chunkRows
+              || !groundDirection.equals(camera.direction)) {
+            groundDirection.set(camera.direction);
+            groundRows = chunkRows;
+            float[] depth = new float[chunks.size()];
+            Integer[] order = new Integer[depth.length];
+            Vector3 centre = new Vector3();
+            for (int i = 0; i < depth.length; i++) {
+                depth[i] = chunks.get(i).bounds.getCenter(centre).dot(camera.direction.x, camera.direction.y, 0);
+                order[i] = i;
+            }
+            // A stable sort: chunks at one depth stay in the board's order.
+            Arrays.sort(order, (left, right) -> Float.compare(depth[left], depth[right]));
+            groundOrder = Arrays.stream(order).mapToInt(Integer::intValue).toArray();
+        }
+        return groundOrder;
+    }
+
+    /**
+     * Shows the opaque ground and the tops of the chunks in view to their buckets (#groundOrder), but where hexes of
+     * a chunk are hidden (render draws what is left of it). A chunk's rows are made on first show; its tops' again
+     * when the ground material cache starts or stops covering it, which changes the material they draw in.
+     */
+    private void showGround(Camera camera, java.util.BitSet inView) {
+        for (int chunkIndex : groundOrder(camera)) {
+            if (!inView.get(chunkIndex)) { continue; }
+            Chunk chunk = chunks.get(chunkIndex);
+            if (hidden(chunk).ground() != null) { continue; }
+            GroundResources ground = chunk.ground;
+            if (!groundBuckets.current(ground.terrainParts)) {
+                ground.terrainParts = groundBuckets.parts(ground.terrainRenderables, terrainBatch::eligible,
+                      part -> part.material);
+            }
+            groundBuckets.show(ground.terrainParts);
+            if (ground.topRenderables.isEmpty()) { continue; }
+            int cached = materialCache.cached(chunkIndex);
+            if (!topBuckets.current(ground.topParts) || ground.topState != cached) {
+                ground.topParts = topBuckets.parts(ground.topRenderables, terrainBatch::eligible,
+                      part -> materialCache.material(chunkIndex, part.material));
+                ground.topState = cached;
+            }
+            topBuckets.show(ground.topParts);
+        }
     }
 
     /** The prop page of a chunk: a fixed square of {@link GpuPropBatch#CHUNKS_PER_PAGE} chunks a side. */
@@ -10802,7 +10879,7 @@ final class GpuTerrain implements Disposable {
         // A changed lighting configuration returns every surface to its generic program before anything draws.
         if (familyPrograms.configure(environment)) {
             terrainBatch.clear();
-            overlayBuckets.clear();
+            clearBuckets();
             startFamilySession();
         }
         // Cosmetic relief layers are Enhanced-only. Routes belong to both graphics modes.
@@ -10836,8 +10913,9 @@ final class GpuTerrain implements Disposable {
         indirect.begin(GpuIndirectInstances.Pass.COLOUR);
         indirect.begin(GpuIndirectInstances.Pass.TREE_COLOUR);
         propBatch.begin();
-        terrainPages.begin(camera);
-        topPages.begin(camera);
+        boolean orthographic = camera.projection.val[Matrix4.M33] != 0;
+        groundBuckets.begin();
+        topBuckets.begin();
         java.util.BitSet inView = inView(camera);
         for (int chunkIndex = 0; chunkIndex < chunks.size(); chunkIndex++) {
             Chunk chunk = chunks.get(chunkIndex);
@@ -10847,10 +10925,8 @@ final class GpuTerrain implements Disposable {
             boolean standVisible = terrain && !scatterHidden && visible && chunk.standVisible;
             Hidden hidden = hidden(chunk);
             boolean packed = !hidden.props();
-            // The 3D relief, or the Classic columns, in the chunk's opaque layer.
-            int page = terrainPage(chunkIndex);
-            terrainPages.add(chunk.ground.terrainRenderables, page, visible && hidden.ground() == null);
-            topPages.add(chunk.ground.topRenderables, page, chunkIndex, visible && hidden.ground() == null);
+            // The 3D relief, or the Classic columns, in the chunk's opaque layer: its buckets' rows (showGround), but
+            // where hexes of it are hidden.
             if (visible && hidden.ground() != null) { renderRetained(hidden.ground(), batch, environment); }
             int propPage = propPage(chunkIndex);
             propBatch.add(chunk.shadowPropRenderables, propPage, visible && packed);
@@ -10888,19 +10964,18 @@ final class GpuTerrain implements Disposable {
         }
         long pageDeadline = System.nanoTime() + GpuMeshPage.BUILD_NANOS;
         propBatch.advance(pageDeadline);
-        terrainPages.advance(pageDeadline);
-        topPages.advance(pageDeadline);
         long remainingPageNanos = Math.max(0, pageDeadline - System.nanoTime());
         // Trees first: the opaque sorter keeps this order of shaders, so the ground hidden under crowns fails the depth
         // test instead of being shaded and painted over.
         renderIndirect(GpuIndirectInstances.Pass.TREE_COLOUR, batch, environment);
         renderIndirect(GpuIndirectInstances.Pass.COLOUR, batch, environment);
         writeShadowLists();
-        // One share of the frame for every page merge: props, terrain, scars and paint (GpuMeshPage.BUILD_NANOS).
+        // One share of the frame for every page merge: props and scars (GpuMeshPage.BUILD_NANOS).
         propBatch.render(batch, environment);
-        terrainPages.render(batch, environment);
-        // Each chunk's covered tops/walls take their cached twins; equal adjacent ranges still share one draw.
-        topPages.render(batch, environment, materialCache::material);
+        // The ground, then the tops and walls, each chunk's covered ones in their cached twins.
+        showGround(camera, inView);
+        groundBuckets.render(batch, environment, orthographic && !TerrainField.ON);
+        topBuckets.render(batch, environment, orthographic && !TerrainField.ON);
         // The depth pre-pass: hidden colour fragments then fail the depth test before they shade. Not on the Classic columns.
         // The gather, the draw order and both flushes stay as they were.
         if (prepassStage != null) { prepassStage.run(); }
@@ -10953,7 +11028,7 @@ final class GpuTerrain implements Disposable {
         if (lifts != null) { lifts.renderOverlays(batch, environment); }
         if (!destruction.isEmpty()) { destruction.overlays(batch, environment); }
         // A perspective view's programs take values per part (#detail): there the coats and the paint draw one by one.
-        overlayBuckets.render(batch, environment, camera.projection.val[Matrix4.M33] != 0);
+        overlayBuckets.render(batch, environment, orthographic);
         batch.end();
     }
 
@@ -12179,13 +12254,15 @@ final class GpuTerrain implements Disposable {
         propBatch.dispose();
         fungus.dispose();
         geysers.dispose();
-        terrainPages.dispose();
-        topPages.dispose();
         materialCache.dispose();
         groundFamilies.dispose();
+        groundBuckets.dispose();
+        topBuckets.dispose();
         overlayBuckets.dispose();
         farGeometry.dispose();
         detailGeometry.dispose();
+        farGround.dispose();
+        detailGround.dispose();
         waterPages.dispose();
         pickingSurfaces.clear();
         chunks.forEach(Chunk::dispose);
