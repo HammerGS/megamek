@@ -54,6 +54,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 
+import megamek.client.AbstractClient;
 import megamek.client.Client;
 import megamek.client.commands.ClientCommand;
 import megamek.client.ui.Messages;
@@ -293,7 +294,9 @@ public class ChatterBox implements KeyListener {
     @Override
     public void keyPressed(KeyEvent ev) {
         if (ev.getKeyCode() == KeyEvent.VK_ENTER) {
-            history.addFirst(inputField.getText());
+            if (!AbstractClient.isAdminLogin(inputField.getText())) {
+                history.addFirst(inputField.getText());
+            }
             historyBookmark = -1;
 
             submit(inputField.getText());

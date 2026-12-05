@@ -132,7 +132,8 @@ public final class GameManagerSaveHelper implements AutoCloseable {
             Snapshot snapshot = snapshot(gameManager.getGame());
             writer.execute(() -> {
                 try {
-                    Files.createDirectories(directory);
+                    // the name may include folders below the savegames directory (e.g. campaign/turn3)
+                    Files.createDirectories(requested.getParent());
                     Path target = maximumSaves > 0 ? AutosaveService.uniquePath(requested) : requested;
                     writeSnapshot(target, snapshot);
                     if (maximumSaves > 0) { AutosaveService.prune(target, maximumSaves); }

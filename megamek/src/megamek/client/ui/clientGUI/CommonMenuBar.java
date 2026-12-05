@@ -97,6 +97,9 @@ public class CommonMenuBar extends JMenuBar implements ActionListener, IPreferen
     private final JMenuItem gameQSave = new JMenuItem(getString("CommonMenuBar.fileGameQuickSave"));
     private final JMenuItem gameQLoad = new JMenuItem(getString("CommonMenuBar.fileGameQuickLoad"));
     private final JMenuItem gameSaveServer = new JMenuItem(getString("CommonMenuBar.fileGameSaveServer"));
+    private final JMenuItem gameLoadServer = new JMenuItem(getString("CommonMenuBar.fileGameLoadServer"));
+    private final JMenuItem gameScenarioServer = new JMenuItem(getString("CommonMenuBar.fileGameScenarioServer"));
+    private final JMenuItem gameServerAdmin = new JMenuItem(getString("CommonMenuBar.fileGameServerAdmin"));
     private final JCheckBoxMenuItem gameRoundReport = new JCheckBoxMenuItem(getString("CommonMenuBar.viewRoundReport"));
     private final JMenuItem gameEditBots = new JMenuItem(getString("CommonMenuBar.editBots"));
     /** Asks for the Game Master role; only shown while nobody holds it and the game allows one. */
@@ -242,6 +245,9 @@ public class CommonMenuBar extends JMenuBar implements ActionListener, IPreferen
         initMenuItem(gameQSave, menu, FILE_GAME_QUICK_SAVE);
         initMenuItem(gameQLoad, menu, FILE_GAME_QUICK_LOAD);
         initMenuItem(gameSaveServer, menu, FILE_GAME_SAVE_SERVER);
+        initMenuItem(gameLoadServer, menu, FILE_GAME_LOAD_SERVER);
+        initMenuItem(gameScenarioServer, menu, FILE_GAME_SCENARIO_SERVER);
+        initMenuItem(gameServerAdmin, menu, FILE_GAME_SERVER_ADMIN);
 
         // Create the Unit List sub-menu.
         menu = new JMenu(Messages.getString("CommonMenuBar.GameMenu"));
@@ -540,6 +546,11 @@ public class CommonMenuBar extends JMenuBar implements ActionListener, IPreferen
 
         gameSave.setEnabled(isLobby || (isInGame && canSave));
         gameSaveServer.setEnabled(isLobby || (isInGame && canSave));
+        // loading on the server replaces the game for everyone, so it is offered in the lobby only
+        gameLoadServer.setEnabled(isLobby);
+        gameScenarioServer.setEnabled(isLobby);
+        // the server admin can log in and look after the server in any phase
+        gameServerAdmin.setEnabled(true);
         gameQSave.setEnabled(isLobby || (isInGame && canSave));
         gameEditBots.setEnabled(isLobby || (isInGame && canSave));
         // the all-units equipment shortcuts belong to lobby setup, and only where their game option is on

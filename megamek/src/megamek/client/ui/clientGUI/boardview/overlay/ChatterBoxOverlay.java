@@ -56,6 +56,7 @@ import java.util.List;
 import javax.swing.Timer;
 
 import megamek.MMConstants;
+import megamek.client.AbstractClient;
 import megamek.client.Client;
 import megamek.client.ui.IDisplayable;
 import megamek.client.ui.clientGUI.ChatterBox;
@@ -943,7 +944,9 @@ public class ChatterBoxOverlay implements KeyListener, IDisplayable, IPreference
         if (StringUtility.isNullOrBlank(line)) {
             return false;
         }
-        cb.history.addFirst(line);
+        if (!AbstractClient.isAdminLogin(line)) {
+            cb.history.addFirst(line);
+        }
         cb.historyBookmark = -1;
 
         if (cb.history.size() > ChatterBox.MAX_HISTORY) {
