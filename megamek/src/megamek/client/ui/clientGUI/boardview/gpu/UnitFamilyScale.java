@@ -74,10 +74,15 @@ enum UnitFamilyScale {
 
     /** Resolve per placement: legacy meshes can be shared by Meks of different weight classes. */
     UnitFamilyScale forUnit(BoardScene.Unit unit) {
-        if (this != MEK || unit.model() == null || unit.model().state() == null) {
+        return unit.model() == null ? this : forState(unit.model().state());
+    }
+
+    /** Resolves a Mek family by the weight class of the state's anatomy. */
+    UnitFamilyScale forState(UnitModelState state) {
+        if (this != MEK || state == null) {
             return this;
         }
-        var anatomy = unit.model().state().structure().anatomy();
+        var anatomy = state.structure().anatomy();
         if (anatomy == null) {
             return this;
         }

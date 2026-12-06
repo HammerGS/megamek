@@ -46,7 +46,12 @@ final class MeepleAnimator {
         var form = UnitConversion.form(unit);
         // Converted LAMs and vehicle-mode QuadVees occupy one level, even though their construction is still a Mek.
         if (form != null && form.mode() != 0) { return 1; }
-        return anatomy == null ? unit.height() : anatomy.superHeavy() ? 3 : 2;
+        return standingHeight(anatomy, unit.height());
+    }
+
+    /** The levels a Mek of this anatomy stands; any other unit stands {@code height}, its own. */
+    static float standingHeight(UnitModelState.MekAnatomy anatomy, float height) {
+        return anatomy == null ? height : anatomy.superHeavy() ? 3 : 2;
     }
 
     /**
@@ -56,11 +61,31 @@ final class MeepleAnimator {
      */
     static float meepleHeightScale(BoardScene.Unit unit, UnitFamilyScale family) {
         var anatomy = unit.model() == null || unit.model().state() == null ? null : unit.model().state().structure().anatomy();
+        return meepleHeightScale(anatomy, family);
+    }
+
+    static float meepleHeightScale(UnitModelState.MekAnatomy anatomy, UnitFamilyScale family) {
         if (anatomy == null || anatomy.miniatureHeightScale() == null || anatomy.superHeavy()) {
             return family.meepleHeightScale();
         }
         return UnitFamilyScale.MEK_ASSAULT.meepleHeightScale() * anatomy.miniatureHeightScale();
     }
+
+    /**
+     * A one-hex token's size at rest, standing {@code height} levels: horizontally (x and y) and vertically (z), the
+     * scale {@link #place} gives it on the board.
+     */
+    static Vector3 restScale(UnitModelState state, float height) {
+        var family = state.structure().family().forState(state);
+        var anatomy = state.structure().anatomy();
+        float horizontal = BoardGeometry.unitScale() * family.meepleScale();
+        float vertical = standingHeight(anatomy, height) * BoardGeometry.level() * BoardGeometry.unitHeightScale()
+              / MeepleVisual.HEIGHT * family.meepleScale() * meepleHeightScale(anatomy, family);
+        return new Vector3(horizontal, horizontal, vertical);
+    }
+
+    /** Stands the token on {@code floor}, as {@link #place} does. */
+    static void stand(ModelInstance instance, float floor) { support(instance, floor); }
 
     static float bounce(UnitMotion.Sample motion) {
         if (!motion.moving() || (motion.type() != EntityMovementType.MOVE_WALK
