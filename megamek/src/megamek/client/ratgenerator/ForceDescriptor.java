@@ -2701,6 +2701,32 @@ public class ForceDescriptor {
         this.weightClass = weightClass;
     }
 
+    /**
+     * The weight classes a force of a unit type can be asked for, out of Light, Medium, Heavy and Assault, lightest
+     * first.
+     *
+     * <p>Aerospace fighters stop at Heavy: the fighter rules have no Assault option, and an Assault Squadron built no
+     * Flights. VTOLs and conventional fighters are not picked by weight, and DropShips, JumpShips, WarShips, Small
+     * Craft and space stations have size classes of their own, so they get none.</p>
+     *
+     * @param unitType the unit type, or {@code null} for a combined-arms force
+     *
+     * @return the weight classes to offer, empty when none of them applies
+     */
+    public static List<Integer> weightClassesFor(@Nullable Integer unitType) {
+        List<Integer> all = List.of(EntityWeightClass.WEIGHT_LIGHT, EntityWeightClass.WEIGHT_MEDIUM,
+              EntityWeightClass.WEIGHT_HEAVY, EntityWeightClass.WEIGHT_ASSAULT);
+        if (unitType == null) {
+            return all;
+        }
+        return switch (unitType) {
+            case UnitType.AEROSPACE_FIGHTER -> all.subList(0, 3);
+            case UnitType.VTOL, UnitType.CONV_FIGHTER, UnitType.SMALL_CRAFT, UnitType.DROPSHIP, UnitType.JUMPSHIP,
+                 UnitType.WARSHIP, UnitType.SPACE_STATION -> List.of();
+            default -> all;
+        };
+    }
+
     /** Per-cluster-type weight budget for this node, keyed by unit type, or {@code null} if none. */
     public Map<Integer, WeightTarget> getWeightTargets() {
         return weightTargets;

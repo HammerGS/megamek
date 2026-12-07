@@ -1723,27 +1723,15 @@ public class ForceGeneratorOptionsView extends JPanel implements FocusListener, 
     }
 
     /**
-     * The weight classes a unit type comes in, out of Light, Medium, Heavy and Assault, lightest first.
-     *
-     * <p>Aerospace fighters stop at Heavy. VTOLs and conventional fighters are not picked by weight, and DropShips,
-     * JumpShips, WarShips, Small Craft and space stations have size classes of their own, so they get none and
-     * Target Weight is greyed out for them.</p>
+     * The weight classes a unit type comes in, as {@link ForceDescriptor#weightClassesFor} lists them; a unit type
+     * with none has Target Weight greyed out.
      *
      * @param unitType the unit type picked, or {@code null} for a combined-arms force
      *
      * @return the weight classes to offer, empty when none of them applies
      */
     static List<Integer> weightClassesFor(@Nullable Integer unitType) {
-        if (unitType == null) {
-            return ALL_TARGET_WEIGHTS;
-        }
-        return switch (unitType) {
-            case UnitType.AEROSPACE_FIGHTER -> List.of(EntityWeightClass.WEIGHT_LIGHT,
-                  EntityWeightClass.WEIGHT_MEDIUM, EntityWeightClass.WEIGHT_HEAVY);
-            case UnitType.VTOL, UnitType.CONV_FIGHTER, UnitType.SMALL_CRAFT, UnitType.DROPSHIP, UnitType.JUMPSHIP,
-                 UnitType.WARSHIP, UnitType.SPACE_STATION -> List.of();
-            default -> ALL_TARGET_WEIGHTS;
-        };
+        return ForceDescriptor.weightClassesFor(unitType);
     }
 
     /**
