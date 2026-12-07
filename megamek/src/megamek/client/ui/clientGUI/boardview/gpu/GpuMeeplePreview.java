@@ -190,7 +190,8 @@ public final class GpuMeeplePreview implements Disposable {
         float radius = BoardGeometry.width() * .5f;
         float tall = BASE_LEVELS * BoardGeometry.level();
         if (token != null) {
-            tall += UnitBounds.world(token).getHeight();
+            // Its upright extent, which a turn about the vertical leaves alone
+            tall += UnitBounds.world(token).getDepth();
         }
         var center = new Vector3(0, 0, tall * .4f);
         float reach = (float) Math.sqrt(radius * radius + tall * tall * .36f);
