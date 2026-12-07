@@ -402,6 +402,11 @@ public class ForceNode extends RulesetNode {
         this.echelon = echelon;
     }
 
+    /** Whether a force {@code fd} describes, asking for attachments, would have any attached at this node. */
+    public boolean attaches(ForceDescriptor fd) {
+        return attached.stream().anyMatch(node -> node.matches(fd));
+    }
+
     public String getEchelonName() {
         return echelonName;
     }

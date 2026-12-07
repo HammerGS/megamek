@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,9 +56,13 @@ public final class GpuMeepleTable implements Disposable {
     /** A unit on the table: {@code key} names it between shows, {@code token} is what stands on hex {@code hex}. */
     public record Piece(Object key, @Nullable GpuMeeplePreview.Token token, Coords hex) {}
 
-    /** A token's model, shared by every piece that shows it. */
+    /**
+     * A token's model, shared by every piece that shows it, and its own texture: a design coming or going repacks
+     * nothing another shows, so the rest of the table stays as it is drawn.
+     */
     private static final class Visual {
         GpuUnitModel model;
+        @Nullable GpuTextures<BoardScene.Pixels> textures;
         final Vector3 scale = new Vector3();
         float lift;
     }
@@ -84,7 +87,6 @@ public final class GpuMeepleTable implements Disposable {
         }
     }
 
-    private final GpuTextures<BoardScene.Pixels> textures = new GpuTextures<>(false, true);
     private final GpuUnitCamouflage camouflage = new GpuUnitCamouflage();
     private final GpuEnvironmentLighting environmentLighting = new GpuEnvironmentLighting();
     private final Model base;
@@ -92,7 +94,6 @@ public final class GpuMeepleTable implements Disposable {
     private final Map<GpuMeeplePreview.Token, Visual> visuals = new IdentityHashMap<>();
     private final Map<Object, Placed> placed = new LinkedHashMap<>();
     private final List<Placed> drawOrder = new ArrayList<>();
-    private boolean texturesStale;
     private ModelBatch batch;
     private GpuSceneDisplay display;
     private Environment light;
@@ -159,17 +160,13 @@ public final class GpuMeepleTable implements Disposable {
                 used.add(piece.piece.token());
             }
         }
-        boolean dropped = visuals.keySet().removeIf(token -> {
+        visuals.keySet().removeIf(token -> {
             if (used.contains(token)) {
                 return false;
             }
-            Visual visual = visuals.get(token);
-            if (visual != null && visual.model != null) {
-                visual.model.dispose();
-            }
+            release(visuals.get(token));
             return true;
         });
-        texturesStale = dropped || !visuals.keySet().containsAll(used);
         for (GpuMeeplePreview.Token token : used) {
             visuals.computeIfAbsent(token, key -> new Visual());
         }
@@ -315,28 +312,6 @@ public final class GpuMeepleTable implements Disposable {
 
     /** Packs the tokens new to the table, then builds as many as the frame's budget allows. */
     private void build() {
-        if (texturesStale) {
-            Map<BoardScene.Pixels, BoardScene.Pixels> images = new HashMap<>();
-            visuals.keySet().forEach(token -> images.put(token.pixels, token.pixels));
-            Set<BoardScene.Pixels> moved = textures.updateRegions(images);
-            if (!moved.isEmpty()) {
-                // Their meshes hold the old UVs: rebuild them, and the pieces that show them
-                visuals.forEach((token, visual) -> {
-                    if (visual.model != null && moved.contains(token.pixels)) {
-                        visual.model.dispose();
-                        visual.model = null;
-                    }
-                });
-                placed.values().forEach(piece -> {
-                    Visual visual = piece.piece.token() == null ? null : visuals.get(piece.piece.token());
-                    if (visual != null && visual.model == null) {
-                        piece.token = null;
-                        piece.tokenShown = null;
-                    }
-                });
-            }
-            texturesStale = false;
-        }
         long start = TimeUtils.millis();
         int index = 0;
         for (Placed piece : placed.values()) {
@@ -350,7 +325,9 @@ public final class GpuMeepleTable implements Disposable {
             }
             Visual visual = visuals.get(token);
             if (visual.model == null) {
-                visual.model = GpuUnitModel.meeple(token.pixels, textures.region(token.pixels));
+                visual.textures = new GpuTextures<>(false, true);
+                visual.textures.update(Map.of(token.pixels, token.pixels));
+                visual.model = GpuUnitModel.meeple(token.pixels, visual.textures.region(token.pixels));
                 var probe = new ModelInstance(visual.model.instance.model);
                 visual.scale.set(MeepleAnimator.restScale(token.state, token.height));
                 probe.transform.setToScaling(visual.scale);
@@ -368,6 +345,19 @@ public final class GpuMeepleTable implements Disposable {
             shown.bottom = bounds.min.z;
             shown.top = bounds.max.z;
             shown.materializeStart = TimeUtils.millis();
+        }
+    }
+
+    private static void release(@Nullable Visual visual) {
+        if (visual == null) {
+            return;
+        }
+        if (visual.model != null) {
+            visual.model.dispose();
+        }
+        if (visual.textures != null) {
+            visual.textures.update(Map.of());
+            visual.textures.dispose();
         }
     }
 
@@ -506,9 +496,7 @@ public final class GpuMeepleTable implements Disposable {
     @Override
     public void dispose() {
         show(List.of());
-        textures.update(Map.of());
         releaseBuffers();
-        textures.dispose();
         camouflage.dispose();
         base.dispose();
         selectedBase.dispose();
