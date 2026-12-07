@@ -51,7 +51,7 @@ public class ClientServerCommandLineParser extends AbstractCommandLineParser {
 
     private String saveGameFileName;
     private String scenarioFileName;
-    private String masterPasswordFile;
+    private String adminKeyFile;
     private int port;
     private boolean useDefaults;
     private String password;
@@ -124,10 +124,10 @@ public class ClientServerCommandLineParser extends AbstractCommandLineParser {
     }
 
     /**
-     * @return the master password key file named with -master_password_file, or {@code null} to use the default
+     * @return the admin key file named with -master_password_file, or {@code null} to use the default
      */
-    public @Nullable String getMasterPasswordFile() {
-        return masterPasswordFile;
+    public @Nullable String getAdminKeyFile() {
+        return adminKeyFile;
     }
 
     /**
@@ -219,7 +219,7 @@ public class ClientServerCommandLineParser extends AbstractCommandLineParser {
                                 break;
                             case MASTER_PASSWORD_FILE:
                                 nextToken();
-                                masterPasswordFile = literal("master password key file name expected");
+                                adminKeyFile = literal("master password key file name expected");
                                 break;
                             case DATA_DIR:
                                 nextToken();
