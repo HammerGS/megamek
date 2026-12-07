@@ -40,7 +40,7 @@ import megamek.common.util.ImageUtil;
  */
 public final class GpuMeeplePreview implements Disposable {
     /** How thick the hex is, in levels. */
-    private static final float BASE_LEVELS = .7f;
+    static final float BASE_LEVELS = .7f;
     /** The rim's share of the hex's radius. */
     private static final float RIM = .045f;
     private static final float FIELD_OF_VIEW = 28;
@@ -49,9 +49,9 @@ public final class GpuMeeplePreview implements Disposable {
 
     /** A unit as the board would show it: its token artwork and paint, read off the GL thread. */
     public static final class Token {
-        private final BoardScene.Pixels pixels;
-        private final UnitModelState state;
-        private final float height;
+        final BoardScene.Pixels pixels;
+        final UnitModelState state;
+        final float height;
 
         private Token(BoardScene.Pixels pixels, UnitModelState state, float height) {
             this.pixels = pixels;
@@ -147,7 +147,7 @@ public final class GpuMeeplePreview implements Disposable {
         }
         if (batch == null) {
             batch = new ModelBatch(GpuShaderManager.provider("Meeple preview", GpuUnitShader::provider));
-            light = lighting();
+            light = lighting(environmentLighting);
         }
         var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
         float top = BASE_LEVELS * BoardGeometry.level();
@@ -207,7 +207,8 @@ public final class GpuMeeplePreview implements Disposable {
         return camera;
     }
 
-    private Environment lighting() {
+    /** The board's default daylight, as a model batch lights by; {@code environmentLighting} is its owner's. */
+    static Environment lighting(GpuEnvironmentLighting environmentLighting) {
         var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
         var result = new Environment();
         environmentLighting.set(lighting);
@@ -219,7 +220,7 @@ public final class GpuMeeplePreview implements Disposable {
     }
 
     /** A board hex, centred on the origin, standing from z = 0 to its thickness. */
-    private static Model hexBase(Color ground, Color side, Color rim) {
+    static Model hexBase(Color ground, Color side, Color rim) {
         float thickness = BASE_LEVELS * BoardGeometry.level();
         var corners = new Vector3[6];
         var inner = new Vector3[6];
