@@ -200,12 +200,12 @@ together. A region that cannot fit is skipped in favour of another complete one.
 Wall regions outside the page table are excluded before admission, and an
 unaddressable top window does not spend time building unusable pages.
 
-Material selection uses chunk IDs independently of the 4×4-chunk mesh pages.
-`GpuMeshPage` selects cached/direct materials over its existing source index
-ranges, merging adjacent ranges with the same material. Mixed coverage adds draws
-where needed; complete coverage retains merged draws. Camera motion and changing
-cache coverage do not rebuild buffers or mutate the original materials. Unmerged,
-oversized and replacement sources use the same material selection.
+Material selection is per chunk. A chunk's tops and walls are rows of the draw
+bucket of the material they draw in (`GpuBucketBridge`): the cached twin while the
+cache covers the chunk (`GpuMaterialCache.cached`), their own material otherwise.
+A change of coverage makes that chunk's rows again; camera motion and changing
+coverage change no buffer and never the original materials. A part outside the
+geometry pool draws alone in the same selection.
 
 The page pool is sized once a load, behind the loading stage: the render-size
 estimate of the tops, twice that on a board with charted walls (a close view on
@@ -586,8 +586,7 @@ cached, RTX 4070 and Iris Xe, `48x48.board` (a city) and `16x17 Fire And Ice 2`:
 
 What the build does about it:
 
-- A closed building's floors and struts are built when a unit first stands in its hex, not at load
-  (`GpuTerrain#showInterior`), kit or authored; only a building that stands open builds them with its chunk.
+- A closed building has no interior; only a building that stands open builds its floors, with its chunk.
 - Loading frames are not held for the monitor's refresh (`GpuBattleView.pace`): a frame that built a slice is followed
   at once, one that only waited by the next at 60 a second. A new board's slice is 16 ms.
 - A new chunk's road masks pack into their atlas's pages on the worker that prepared it (`Prepared.packed`).
@@ -1236,8 +1235,8 @@ become a flat face, so the switch dissolves.
 In the live view a kit structure that changes level dissolves into it over `TreeLod.DISSOLVE` (0.25 s of the terrain
 clock) from the frame its chunk's lists first draw the new level: it draws at both, which keep complementary pixels of
 one screen pattern (`level-dissolve.glsl`, the trees' too), its cutouts' fading texels with it. Meanwhile its chunk's kit
-parts draw in groups whose programs discard (`GpuIndirectInstances`), which parts at rest never pay. Shadows, a faded
-building (a unit inside), captures, previews and the wireframe view switch at once. An authored building with levels
+parts draw in groups whose programs discard (`GpuIndirectInstances`), which parts at rest never pay. Shadows,
+captures, previews and the wireframe view switch at once. An authored building with levels
 dissolves the same way in its chunk's placed objects' list (`GpuTerrain.Chunk#dissolveObjects`), its shadows from the
 level it takes at rest; one with blended glass switches at once. A pass draws its groups in an order
 of their contents (`GpuIndirectInstances#drawOrder`), so coplanar faces keep their tie winners through a dissolve and
@@ -1302,10 +1301,11 @@ a dome's fall links two programs ("model cloud shadow instanced", deferred), as 
 | `GpuTerrainBatch` | Compatible terrain material state during opaque submission. |
 | `GpuOpaqueSorter` | Ordering of opaque renderables to keep compatible work together. |
 | `GpuPropBatch` | Static opaque prop ranges with compatible state. |
-| `GpuTerrainPages`, `GpuMeshPage` | Small ranges from nearby chunks in persistent page buffers. |
-| `GpuIndirectInstances` | Every instanced draw of the board (building parts, placed objects, trees, fades, outlines, falling pieces): each part's geometry once in a pool of its vertex layout, every placement in one board-wide instance buffer, written only when a snapshot changes; a pass regroups its visible instances part by part (a compute pass) only when its visible snapshots change, and draws one multi-draw indirect per material, layout and mirror. The view's passes cull each instance on the GPU where the camera sees a drawn chunk only in part; the shadow map's always. A part no list holds stays placed until the scene commit, so zooming across levels and back places nothing. On OpenGL 4.1 the same pools and lists draw a command at a time. 48x48 city, 1080p Medium: see ROADMAP A1 for the measured numbers per stage (render() on the RTX 4070 62-78 ms before stage 1, 5-6 ms now in every view; Iris Xe close view 87-93 ms CPU before, about 10 ms now). |
+| `GpuMeshPage`, `GpuTerrainPages` | Small ranges from nearby chunks in persistent page buffers: props, water, surface scars. |
+| `GpuGeometryPool`, `GpuDrawBuckets`, `GpuBucketBridge` | The ground, its level tops, the road coats and the authored paint: meshes in shared slabs (2 MB of vertices, 65,536 indices), all parts of one material in one bucket, drawn by one multi-draw per slab. In a perspective view every part draws alone. |
+| `GpuIndirectInstances` | Every instanced draw of the board (building parts, placed objects, trees, fades, falling pieces): each part's geometry once in a pool of its vertex layout, every placement in one board-wide instance buffer, written only when a snapshot changes; a pass regroups its visible instances part by part (a compute pass) only when its visible snapshots change, and draws one multi-draw indirect per material, layout and mirror. The view's passes cull each instance on the GPU where the camera sees a drawn chunk only in part; the shadow map's always. A part no list holds stays placed until the scene commit, so zooming across levels and back places nothing. On OpenGL 4.1 the same pools and lists draw a command at a time. 48x48 city, 1080p Medium: see ROADMAP A1 for the measured numbers per stage (render() on the RTX 4070 62-78 ms before stage 1, 5-6 ms now in every view; Iris Xe close view 87-93 ms CPU before, about 10 ms now). |
 | `GpuTreeInstances`, `GpuInstancedMesh` | Trees: each chunk's stand keeps its trees per species by size; each tree takes the level its own projected diameter asks (`Stand.detail`), and its lists (`GpuTreeInstances.list`, drawn by `GpuIndirectInstances`) hold each species and level's run, written again only when a run changes (a dissolve changes it twice: when it begins and when its old level drops the tree). In the live view a tree that changes level dissolves into it over `TreeLod.DISSOLVE` (0.25 s of the terrain clock): meanwhile it draws at both levels, which keep complementary pixels of one screen pattern (`level-dissolve.glsl`, and the depth twin alike), and holds the level it takes, so a reversed or continued zoom starts the next dissolve only after this one (larger trees wait for it too, as none takes a coarser level than a smaller one). Captures and previews, whose clock stands still between frames, and the wireframe view switch at once; the shadow map keeps its own levels without a dissolve. `GpuInstancedMesh` draws ground cover's runs, the hex grid and labels and biome vegetation. |
-| `TerrainLod` | Ground sampling per level, chosen by projected hex size (64/24/6 px; FAR below 8 px at every preset) with hysteresis. `BoardRelief` already emits six-triangle fans for ordinary planar hex tops at every LOD. Shaped cliff/coast boundaries retain their shared samples; concave outlines use polygon triangulation. Rounded cliff tops refine interior shading samples at the same playing height, so the six-triangle budget applies to ordinary tops without those rims. Dressing, slopes and walls have separate geometry costs. The earlier 573-face flat-ground measurement predates this implementation and is not a current cost or a pending optimization. Measure the installed scene before changing sample counts or thresholds. |
+| `TerrainLod` | Ground sampling per level, chosen by projected hex size (64/8/6 px, times the preset's detail scale: at Medium MEDIUM down to 24 px a hex, below the play zooms where COARSE's banks, cliffs and rocks showed as a pop; FAR below 8 px at every preset) with hysteresis. `BoardRelief` already emits six-triangle fans for ordinary planar hex tops at every LOD. Shaped cliff/coast boundaries retain their shared samples; concave outlines use polygon triangulation. Rounded cliff tops refine interior shading samples at the same playing height, so the six-triangle budget applies to ordinary tops without those rims. Dressing, slopes and walls have separate geometry costs. The earlier 573-face flat-ground measurement predates this implementation and is not a current cost or a pending optimization. Measure the installed scene before changing sample counts or thresholds. |
 | `TreeLod` | Five tree levels by projected diameter (80/48/24/4 px, 10% hysteresis): the near mesh, two decimated meshes, below 24 px an impostor and below 4 px none. There the ground takes the crowns' colour (`GpuCanopy`, `terrain-canopy.glsl`): per hex the crowns' mean colour and the share of the hex they cover, read once a species from its own impostor's top-view frames and summed over the hex's standing trees, kept as one texel a hex in the local lights' texture between the falls' slots and the hex table (which stays its last rows), and mixed into the sculpted ground's albedo between hex centres. The tint comes in from twice that size down to it, by the standing trees' mean diameter, so a tree dissolves over ground already tinted; the trees' shadows go at the same size. Only a board with woods compiles it (`canopyFlag`, a feature of the lighting key as biomes are). The impostor: one quad (2 triangles) turned toward each pass's own camera (colour, depth, shadow), each pixel showing the nearest of 32 renders of the far mesh it replaces (8 directions at 10, 35.26, 60 and 90 degrees above the horizon, `impostor-frames.glsl`): its unlit colour, and its surface's normal and depth, with which each texel is lit and takes its shadow at that surface (`mm-data/tools/prepare_tree_lods.py -- impostors`). The quad is alpha-tested, so it shadows and picks like the meshes; each texel writes its surface's depth, and the quad itself takes the depth of its plant's front (`impostorFrontZ`) with conservative depth (`depth_greater` from GLSL 4.20), so the early depth test stays on. Against the earlier crossed cards (12 triangles), measured on the Iris Xe at Medium before texels wrote their own depth (2026-11-08, cards/frames/frames/cards): every tree and city view within its run-to-run spread, e.g. far forest 16.9 vs 16.8 ms. Far and middle views were primitive-bound (halving the window changed frame time little), so fewer triangles, not cheaper shading, is what pays there. A tree-only vertex shader without the scene shader's per-vertex light loops, shadow projection and fog was tried and measured identical (the driver already discards that unused work), so trees keep the shared vertex shader. |
 | `GpuTerrainDepth` | Depth-only ranges borrowing finished chunk meshes and materials. |
 
@@ -1327,10 +1327,10 @@ in a ten-second drag. Uploading each in a merge step of its own, apart from the
 copy or with smaller or dynamic meshes, only moved that cost to other frames:
 over-budget frames stayed at 9-16 per drag in every variant.
 
-Unit cutaways retain the chunk's complete opaque source in the static page.
-While a chunk is opened, its original ranges are hidden and its existing cutaway
-cache is drawn separately; `GpuSmallObjectSmokeTest` checks that occupancy
-repacks no page.
+The Tactical View hides an occupied building's instanced parts by its hex's key
+(`GpuTerrain#syncHidden`); only a structure drawn from a model of its own leaves
+its chunk's packed caches, which repacks that page. `GpuSmallObjectSmokeTest`
+checks that hiding a placed object repacks no page.
 
 Page grouping is used for orthographic rendering. Perspective keeps the original
 ranges and their projected-detail uniforms. Large meshes and ineligible material
@@ -1639,16 +1639,16 @@ samples. These are local runs on a shared laptop, not general guarantees.
 After the decal batch (emblems and standard car parks imported as decals), every
 placed decal was its own draw in every chunk it reached: imported Valencia drew 398
 paint draws at the overview, and the imported editor's opaque draws rose from 2,898
-to 3,098. Two changes in `GpuTerrain` bring them to 84:
+to 3,098. Two changes in `GpuTerrain` bring them down:
 
 - `Layer.paintGroups`: a chunk draws its paint in painter order, one draw per run of
   the same image. A decal joins the latest draw of its image unless a decal of another
   image drawn after that one shares a hex with it; one draw blends its triangles in
   index order. The draws are numbered (`GpuDecalOrder.layer`): 398 to 150 draws, 149
   being the sum of distinct images per chunk.
-- `paintPages`: chunks never paint the same hex, so the same numbered draw of nearby
-  chunks merges in `GpuTerrainPages` (isometric camera only, like the terrain pages):
-  150 to 84 draws. A paint edit rebuilds only its page.
+- Draw buckets: chunks never paint the same hex, so the same numbered draw of every
+  chunk in view is one bucket (`GpuBucketBridge`; orthographic views), issued as one
+  multi-draw per slab of the geometry pool. A paint edit uploads only its chunk's mesh.
 
 `GpuDecalBatchingSmokeTest` checks that a decal painted between two decals of another
 image stays under the later one in the paged view. In `GpuDecalReviewSmokeTest` the 39

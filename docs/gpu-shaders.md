@@ -308,21 +308,22 @@ outer sides left out) must cover more than 0.45 of its hexes' area (`GpuTerrain.
 are prepared. Such a chunk marks its relief materials (`Ground.cliffs`, `Prepass.CLIFFS`), so their draws stay apart
 from other chunks' in shared pages and batches and use the same programs. Their colour draws then test `GL_LEQUAL`
 without writing depth, so hidden leaves and ground are not shaded. It draws building shells too, the walls and roofs of
-buildings and fuel tanks other than kit buildings: their surfaces carry `GpuModelMaterial.occluder`, so each of their
-draws takes its program's objects twin (`Prepass.OBJECTS`), which links behind the loading stage, while a hex is at least
-16 pixels wide on screen (`TreeLod.PREPASS_OBJECTS`, ±10 %); further out they draw as before and keep their twins, so a
-zoom links nothing. Ambient occlusion sees the shells only while they are pre-passed, so ground occlusion beside
-buildings changes slightly across that gate. Every other prop stays out, also where it shares a shell's program: kit buildings' instanced
-modules, walls, industrial structures, steel structures, rubble, fortifications and placed objects. With every object's
-program twinned, the pre-pass took 5 ms in Valencia City's middle view and 16 to 18 ms in its fitted view on an Iris Xe,
-for 1 to 1.5 ms of colour shading saved. Each pre-passed generic program has a depth twin with
+buildings, kit buildings' modules included, and fuel tanks: their surfaces carry `GpuModelMaterial.occluder`, so each
+of their draws takes its program's objects twin (`Prepass.OBJECTS`), which links behind the loading stage, while a hex
+is at least 16 pixels wide on screen (`TreeLod.PREPASS_OBJECTS`, ±10 %); further out they draw as before and keep
+their twins, so a zoom links nothing. Ambient occlusion sees the shells only while they are pre-passed, so ground
+occlusion beside buildings changes slightly across that gate. Every other prop stays out, also where it shares a
+shell's program: walls, industrial structures, steel structures, rubble, fortifications and placed objects. With every
+object's program twinned, the pre-pass took 5 ms in Valencia City's middle view and 16 to 18 ms in its fitted view
+on an Iris Xe, for 1 to 1.5 ms of colour shading saved. Each pre-passed generic program has a depth twin with
 the same prefix and vertex stage, which its family programs share. Twins are programs beside the colour programs,
 outside the family programs' capacity, and link behind the loading stage with the generic programs, every tree detail
 level included. Every terrain vertex stage declares `gl_Position` invariant, and a cutout's vertex stage also the alpha
 test's inputs (`foliage-coverage.glsl`); below GLSL 4.20, `terrain-foliage.frag` declares those inputs invariant too
 (`coverageIn`). An instanced tree's twins, its solid parts' included, run `terrain-foliage.frag` to its alpha test and
 its dissolve between detail levels (`level-dissolve.glsl`), so they keep the pixels its colour draw keeps. A kit
-structure's parts dissolving between levels draw without a twin (kit modules are no occluders anyway). The frame's single gather, draw order and flushes do not change. A draw without a twin, a variant that
+structure's parts dissolving between levels draw without a twin. The frame's single gather, draw order and flushes do
+not change. A draw without a twin, a variant that
 appears later and a shader edit's replacements draw as before until the warm-up pairs them. The Tactical View, the
 Classic columns and the wireframe draw without it. `-Dmegamek.gpu.depthPrepass=false` turns it off; `=all` adds the
 other chunks' relief, for measurements only, since on an Iris Xe their twins cost about what they save. On NVIDIA the
@@ -330,16 +331,16 @@ frames are bit-identical with and without the pre-pass. On an Iris Xe, `GL_EQUAL
 edges and tufts (5 to 2133 of a 1080p view's 2.07 million) and on cliff relief (0 to 5), others each frame, so a still
 camera's frames differ. With `GL_LEQUAL` they repeat exactly (Grassland 3, City Districts, Sand Drift 1, Dome Vent 2).
 City Districts' view took 21.3 to 22.3 ms at `GL_EQUAL` and 22.05 to 23.36 ms at `GL_LEQUAL`, about 0.7 ms on the means
-within a spread of about 1 ms. Only a building without a kit is a shell; City Districts, City (Skyscraper) and the 48 by
-48 city draw kit buildings. Those stay out of the pre-pass: with their modules in it, on an Iris Xe at 1080p and Medium,
-the 48 by 48 city's fitted view went from 39.3 to 45.8 ms and its middle view from 56.9 to 60.8 ms (runs of 55 to 71 ms),
-and City Districts' and City (Skyscraper)'s views stayed within their runs' spread, although the middle view's shaded
-samples of the instanced model program fell from 3.7 to 1.9 million. On an Iris Xe at 1080p the 40
-by 40 forest's middle view draws in 32 ms instead of 53.5 ms; the cliff chunks take the Box Canyon's middle view from
-19.2 to 13.5 ms and the calibration board's from 22.2 to 20.7 ms, leave the Jotun Mountains' unchanged within its
-rounds' spread of about 1 ms, and the 48 by 48 city and Grassland 3 have none. Grass and the crops' plants stay out: they
-shade about 1.55 fragments per visible pixel, and on an Iris Xe their twins saved about 1 ms on the Farmland board's views
-and cost about 1 ms on Mesa City's grass. `GpuDepthPrepassSmokeTest` checks the
+within a spread of about 1 ms. Kit buildings (City Districts, City (Skyscraper), the 48 by 48 city) are shells too: on
+an RTX 4070 Laptop at 3840 by 2160 and High, the 48 by 48 city's play views (62 and 80 px a hex) spend 6.6 to 7.0 ms
+on the pre-pass and the props instead of 7.3 to 7.6 ms and frame in 14.9 to 15.2 ms instead of 16.0 to 16.6 ms, and
+Valencia City's 3.8 to 5.1 ms instead of 4.3 to 5.4 ms; on an Iris Xe at 1080p and Medium their frame intervals stay
+within their runs' spread (Valencia City's play view, at 80 px a hex, 10.5 to 12.3 ms against 9.6 to 13.7 ms). On an
+Iris Xe at 1080p the 40 by 40 forest's middle view draws in 32 ms instead of 53.5 ms; the cliff chunks take the Box
+Canyon's middle view from 19.2 to 13.5 ms and the calibration board's from 22.2 to 20.7 ms, leave the Jotun
+Mountains' unchanged within its rounds' spread of about 1 ms, and the 48 by 48 city and Grassland 3 have none. Grass
+and the crops' plants stay out: they shade about 1.55 fragments per visible pixel, and on an Iris Xe their twins saved
+about 1 ms on the Farmland board's views and cost about 1 ms on Mesa City's grass. `GpuDepthPrepassSmokeTest` checks the
 parity and shader edits; `GpuDepthPrepassBenchmarkSmokeTest` times it.
 
 Ambient occlusion (`GpuAmbientOcclusion`; the Display page's Ambient occlusion, off until switched on, and its

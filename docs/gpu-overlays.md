@@ -16,7 +16,7 @@ change how already-visible information is displayed.
 | `UnitAnnotations`, `GpuHexText` | Present unit annotations and board text with the relevant placement/visibility rules. |
 | `GpuHexGrid` | Draw the shared hex border pattern through the completed scene in top view. |
 | `GpuUnitVisibility` | Draw the screen-space outline/fill for eligible units occluded by the scene. |
-| `GpuTerrain` | Fade occupied non-tree props and maintain their cutaway/depth state. |
+| `GpuTerrain` | Hide occupied buildings whole in the Tactical View. |
 
 The shared descriptor/painter classes live beside the GPU package in
 `client/ui/clientGUI/boardview`. Native draw and placement classes live in
@@ -179,17 +179,15 @@ by the same animation ([HUD](gpu-hud.md#5-the-tactical-view)); labels hang from
 the ring's north point and picking is the meeple's. This is separate from the
 anonymous sensor symbol and from the flat sprite fallback for a missing 3D asset.
 
-## Building cutaways and see-through outlines
+## Occupied buildings and see-through outlines
 
-A visible unit overlapping a non-tree prop's bounds can fade that prop. Hovering opens nothing.
-`GpuTerrain` uses animated bounds, so movement and flight height affect occupancy.
-Walls use the chosen building opacity; interior struts remain opaque. All of the hex's floors fade
-together, with an opacity one quarter of the way from the wall opacity to fully opaque.
-Faded surfaces stop writing camera depth, while buildings retain their full
-solid shadows. Leaving the prop restores its ordinary opacity/depth state.
-This is a bounds-based presentation effect, not physical collision.
+Buildings stay fully opaque over the units inside them in every 3D view; such a
+unit shows only by its outline. In the Tactical View a hex whose building prop's
+bounds a visible unit's animated bounds overlap hides its building props whole
+(shell, placed objects, cutouts, interior floors), shadows included, so no token
+is covered. This is a bounds-based presentation effect, not physical collision.
 
-Trees retain opaque geometry. `GpuUnitVisibility` instead compares the nearest
+Trees retain opaque geometry. `GpuUnitVisibility` compares the nearest
 posed unit surface with scene depth and draws a team-colored outline and faint
 fill where an eligible unit is obscured. It also uses this frame's terrain-smoke
 opacity. Units omitted by gameplay visibility never enter the capture.
@@ -200,8 +198,9 @@ comparison uses the rendered position and a depth tolerance, avoiding highlights
 from the unit's own rear faces or depth quantization. Sensor contacts retain
 anonymous geometry and their fixed highlight color.
 
-The outline runs after atmosphere/weather and before tactical annotations.
-Its capture targets resize with the viewport; zero strength skips the work.
-`GpuBattleView` shares current posed bounds across culling, cutaways, shadows
-and outlines, refreshing them after animation. Marker outline switches use the
-same see-through strength without changing gameplay visibility.
+The outline runs after atmosphere/weather and before tactical annotations, at
+one strength (`GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY`); its capture targets
+resize with the viewport. `GpuBattleView` shares current posed bounds across
+culling, occupancy, shadows and outlines, refreshing them after animation.
+Marker outline switches use the same outline without changing gameplay
+visibility.

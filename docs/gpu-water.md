@@ -310,8 +310,11 @@ foam dense where it is fresh and frays it into lace; from afar the lace fades
 rather than hardening into patches. Detail maps stay fixed in the world: turning them with the wind would
 sweep them across the whole board whenever it changed.
 
-`waterWaveEnergy` (`water-wave.glsl`) gives each cascade's share at a point and is
-used by the vertex and fragment stages alike. Long waves need depth, room across
+`waterWaveEnergy` (`water-wave.glsl`) gives each cascade's share at a point: the
+water's own part (bank, depth, current) times the fetch's part (open water across
+and upwind). The open surface takes the fetch's part, the broad noise and the gusts,
+which vary only over tens of metres, from its vertices (`water-waves.vert`); a fall's
+sheet reads them per pixel. Long waves need depth, room across
 the water and open water upwind (`GpuWaterExposure`); bays, narrows and shallows
 keep only chop and ripples, and every cascade dies out at a real bank. Water that
 reaches the board edge continues past it: the exposure map repeats the edge hexes

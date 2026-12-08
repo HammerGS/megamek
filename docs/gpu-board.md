@@ -460,7 +460,7 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   (`GpuTerrain.columnFeature`), standing on their shared carrier or column (`GpuTerrain.GroundView`).
   Tileset decals and sprites, authored paint and tactical markings follow that supporting surface.
 - **Shared.** Everything else is the Enhanced path: the opaque layer draws, casts and receives shadows through the
-  terrain pages and the depth snapshot, the liquid layer through the transparent pass, liquids animate with the
+  ground's draw buckets and the depth snapshot, the liquid layer through the transparent pass, liquids animate with the
   terrain's clocks, picking and overlay draping (`GpuTerrain.tacticalSurface`) read the supporting carrier or column, the wireframe draws it,
   and an edit rebuilds only the chunks it touches; the change scan also notices the tileset art, tileset
   decals and sprites, which only a Classic build reads. Classic chunks have one level of detail, so the camera never
@@ -528,8 +528,9 @@ one draw rule. The terrain does not follow the view: the 3D Graphics setting cho
   movement step markers, the tactical text (movement steps, heat-map turns, crane countdowns), the board's markers (`GpuMarkers`:
   collapse warnings, incoming strikes, minefields, objectives) and incoming rounds' target hexes. What paints an area or a path lies
   under them: route lines and pulses (they test at exactly `ICON_DEPTH`), range borders, tints and hatching.
-- **Buildings.** An occupied building fades away fully (opacity 0): `GpuTerrain` then counts it as no cover and draws no
-  shadow from it, and the ground layer marks its roof. Hovering opens none.
+- **Buildings.** An occupied building's hex hides its building props whole (shell, placed objects, cutouts, interior
+  floors; no blending), which cast no shadow, and the ground layer marks its roof. Every other view draws buildings
+  opaque over the units inside, which show by their outlines.
 - **Overlays.** The ground layer of `GpuHexGrid` marks cliffs (including Cliff Top exits, by `BoardRim.high`), 1- and
   2-level steps, woods, roofs with their CF, water by depth, smoke and fire.
 - **Look.** The fixed north-west light (`BoardAtmosphere.TACTICAL`) replaces the hour's, with clear air and no weather;

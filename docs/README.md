@@ -17,7 +17,7 @@ The feature guides explain the implementation boundaries and asset contracts.
 | [Unit models](unit-models.md) | Model selection, rigid rigs, equipment, animation, damage, support and detail. |
 | [Battle Armor attachments](battle-armor-attachments.md) | Carrier grips, boarding/release and packet/playback ordering. |
 | [UI and controls](controls-and-interaction.md) | Phase commands, input routing, native panels and tactical overlays. |
-| [Overlays and occlusion](gpu-overlays.md) | Tactical geometry, field of view, point markers, labels, cutaways and see-through outlines. |
+| [Overlays and occlusion](gpu-overlays.md) | Tactical geometry, field of view, point markers, labels, occupied buildings and see-through outlines. |
 | [Attack controls](gpu-attack-controls.md) | Weapon/target selection, pending orders, range walls and attack arrows. |
 | [Map editor](3d-board-editor.md) | The 3D board editor: session, tools, gestures, undo, native files and legacy conversion. |
 | [Map markers](map-editor-3d.md) | Shared hex-marker placement and the editor's hidden-terrain annotations. |

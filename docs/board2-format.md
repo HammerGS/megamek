@@ -267,8 +267,8 @@ same position.
 
 `interiors` can be omitted/`default`, `yes`, `noFloors`, or `no`. The default is `yes`, except hangars use `noFloors`
 and domes use `no`. `noFloors` leaves a ground hall and usable roof without intermediate usable floors; it does not
-shorten the exterior or remove repeated wall modules. `no` prevents entry, keeps roof access, and disables interior
-cutaways. This gameplay setting is retained by headless loading.
+shorten the exterior or remove repeated wall modules. `no` prevents entry, keeps roof access, and builds no interior
+floors. This gameplay setting is retained by headless loading.
 
 Invisible GLB structural solids define coverage and heights; visual ornaments do not. At least 50% projected hex
 coverage makes a building hex. The largest exposed roof area determines its single height; equal areas choose the

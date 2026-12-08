@@ -173,7 +173,7 @@ pair up, a wall with more than two weapons holds several casemates side by side 
 of the face, and each sits at the middle of its floor with its back on the hex-edge facade
 (`GpuUnitModel.walls`). The roof turret and casemates merge into one model per hex, and the
 shot of a wall weapon leaves from its own hex's casemate. A building's own turret and
-casemates do not open its walls as a unit inside would. No shipped building has wall
+casemates never hide it in the Tactical View as a unit inside does. No shipped building has wall
 weapons; the test fort and large building do (`testresources/.../units`). Fixed/pintle
 distinctions remain integration work. Existing Mek/vehicle selections are unchanged. Extend
 their authored profiles and sockets through this same format when that art is ready.

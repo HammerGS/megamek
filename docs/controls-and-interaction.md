@@ -87,7 +87,7 @@ Terrain tints and lines that
 span hexes have their own placement requirements, so changing one overlay should not
 redefine the board's physical surface or flatten every annotation.
 [Overlays and occlusion](gpu-overlays.md) covers field-of-view masks, raised
-symbols, labels, building cutaways and unit outlines.
+symbols, labels, occupied buildings and unit outlines.
 
 [KeyCommandBind](../megamek/src/megamek/client/ui/util/KeyCommandBind.java) defines key
 bindings; `MegaMekController` dispatches them to the active handlers.
