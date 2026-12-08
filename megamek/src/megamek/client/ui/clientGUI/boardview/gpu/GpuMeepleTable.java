@@ -50,8 +50,6 @@ public final class GpuMeepleTable implements Disposable {
     private static final long BUILD_BUDGET_MILLIS = 6;
     /** The share of the remaining way the framing closes in a second. */
     private static final float FRAMING_RATE = 9;
-    /** A unit's heading toward the viewer, in degrees clockwise from north as the board turns units. */
-    private static final float FACING_VIEWER = 180;
 
     /** A unit on the table: {@code key} names it between shows, {@code token} is what stands on hex {@code hex}. */
     public record Piece(Object key, @Nullable GpuMeeplePreview.Token token, Coords hex) {}
@@ -403,7 +401,7 @@ public final class GpuMeepleTable implements Disposable {
         Vector3 center = center(piece.piece.hex());
         // Facing south, toward the viewer, as the board turns a unit to face the bottom of the map
         piece.token.transform.setToTranslation(center.x, center.y, center.z + visual.lift)
-              .rotate(Vector3.Z, -FACING_VIEWER).scale(visual.scale.x, visual.scale.y, visual.scale.z);
+              .rotate(Vector3.Z, -GpuMeeplePreview.FACING_VIEWER).scale(visual.scale.x, visual.scale.y, visual.scale.z);
     }
 
     /** A camera from the south that fits the framed rectangle, pieces standing on it included, in the picture. */

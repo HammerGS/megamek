@@ -39,6 +39,8 @@ import megamek.common.util.ImageUtil;
  * daylight) on a turntable. GL thread, but {@link #prepare}; owns its textures, models and buffers.
  */
 public final class GpuMeeplePreview implements Disposable {
+    /** A unit's heading toward the viewer, in degrees clockwise from north as the board turns units. */
+    static final float FACING_VIEWER = 180;
     /** How thick the hex is, in levels. */
     static final float BASE_LEVELS = .7f;
     /** The rim's share of the hex's radius. */
@@ -152,8 +154,8 @@ public final class GpuMeeplePreview implements Disposable {
         var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
         float top = BASE_LEVELS * BoardGeometry.level();
         if (token != null) {
-            token.transform.setToTranslation(0, 0, top + tokenLift).rotate(Vector3.Z, -turn).scale(tokenScale.x,
-                  tokenScale.y, tokenScale.z);
+            token.transform.setToTranslation(0, 0, top + tokenLift).rotate(Vector3.Z, -FACING_VIEWER - turn)
+                  .scale(tokenScale.x, tokenScale.y, tokenScale.z);
         }
         var camera = camera(width, height);
         hex.transform.setToRotation(Vector3.Z, -turn);
