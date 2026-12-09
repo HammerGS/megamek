@@ -38,7 +38,14 @@ final class BoardIndustrial {
     private static final Color COPPER = new Color(.74f, .5f, .3f, 1);
     private static final Color YELLOW = new Color(.88f, .66f, .23f, 1);
     private static final Color FAN = new Color(Color.WHITE);
+    /** A generator's casing from afar: its dark sides and their steel louvres as one tone. */
+    private static final Color LOUVRED = new Color(DARK).lerp(STEEL, .2f);
     private static final int SIDES = 16;
+    /**
+     * Its levels of detail: the near one, and the far one, each machine as its plain solid in its own colours and the
+     * pipes between them as three-sided runs on bare posts, their bends mitred, without footings and valves.
+     */
+    static final int LODS = 2;
 
     private BoardIndustrial() { }
 
@@ -128,15 +135,16 @@ final class BoardIndustrial {
         return new Port(direction, joint.x, joint.y, z, run.x, run.y, own);
     }
 
-    /** The same triangles feed GPU upload, physical picking and cosmetic obstacle clearance. */
-    static ModelData model(Layout layout) { return model(layout, 1, 1); }
+    /** The near level's triangles feed GPU upload, physical picking and cosmetic obstacle clearance. */
+    static ModelData model(Layout layout) { return model(layout, 1, 1, 0); }
 
     /**
      * {@code paintCoverage} and {@code steelCoverage} widen the paint and steel textures' planar repeats with their
-     * textures (GpuAssets.coverage); 1 keeps the authored repeat.
+     * textures (GpuAssets.coverage); 1 keeps the authored repeat. {@code lod}: its level of detail ({@link #LODS}).
      */
-    static ModelData model(Layout layout, float paintCoverage, float steelCoverage) {
-        Mesh mesh = new Mesh(paintCoverage, steelCoverage);
+    static ModelData model(Layout layout, float paintCoverage, float steelCoverage, int lod) {
+        if (lod < 0 || lod >= LODS) { throw new IllegalArgumentException("Invalid industrial LOD: " + lod); }
+        Mesh mesh = new Mesh(paintCoverage, steelCoverage, lod);
         for (Equipment equipment : layout.equipment()) { machine(mesh, equipment); }
         for (Connection connection : layout.connections()) {
             Vector3 a = attachment(connection.from(), connection.height()), b = attachment(connection.to(), connection.height());
@@ -154,6 +162,7 @@ final class BoardIndustrial {
             mesh.pipe(COPPER, .65f, nozzle, v(side * 26, equipment.y(), nozzle.z),
                   v(side * 26, equipment.y(), z), v(side * 26, y, z));
             if (nozzle.z != z) { support(mesh, side * 26, equipment.y(), nozzle.z); }
+            if (mesh.hull()) { continue; }
             mesh.box(side * 26, y, z / 2, 1.3f, 1.3f, z, DARK);
             mesh.tube(v(side * 26, y, z), v(side * 26, y, z + .8f), 1.2f, STEEL, 8);
         }
@@ -164,14 +173,15 @@ final class BoardIndustrial {
             Vector3 neck = new Vector3(end).mulAdd(outward, -6);
             Vector3 nozzle = attachment(port.source(), port.z());
             mesh.pipe(COPPER, 1.1f, nozzle, v(nozzle.x, y, nozzle.z), v(nozzle.x, y, port.z()), end);
+            if (mesh.hull()) { continue; }
             mesh.tube(new Vector3(end).mulAdd(outward, -1), new Vector3(end).mulAdd(outward, -.5f), 1.5f, STEEL, 10);
             // The elevated section has a real footing on its own hex, even when the other hex is higher.
             support(mesh, nozzle.x, y, Math.max(port.z(), nozzle.z));
             if (neck.dst2(v(nozzle.x, y, port.z())) > 36) { support(mesh, neck.x, neck.y, port.z()); }
         }
         mesh.supports.forEach((point, height) -> {
-            mesh.box(point.x(), point.y(), .4f, 2, 2, .8f, STEEL);
-            mesh.box(point.x(), point.y(), height / 2, .8f, .8f, height, DARK);
+            if (!mesh.hull()) { mesh.box(point.x(), point.y(), .4f, 2, 2, .8f, STEEL); }
+            mesh.box(point.x(), point.y(), height / 2, .8f, .8f, height, DARK, !mesh.hull());
         });
         return mesh.data();
     }
@@ -208,6 +218,10 @@ final class BoardIndustrial {
     private static void machine(Mesh mesh, Equipment e) {
         float x = e.x(), y = e.y(), r = e.radius(), h = e.height();
         Color paint = e.machine() == Machine.COLUMN || e.detail() % 2 == 0 ? IVORY : TEAL;
+        if (mesh.hull()) {
+            hull(mesh, e, paint);
+            return;
+        }
         switch (e.machine()) {
             case COOLER -> {
                 // A flared cooling chimney, with a visibly open mouth, instead of another capped silo.
@@ -336,12 +350,73 @@ final class BoardIndustrial {
         }
     }
 
+    /**
+     * A machine at the farthest level: its plain solid, in the colours its faces show from afar, standing as wide and
+     * as high as the near one, so its outline and its shadow stay.
+     */
+    private static void hull(Mesh mesh, Equipment e, Color paint) {
+        float x = e.x(), y = e.y(), r = e.radius(), h = e.height();
+        switch (e.machine()) {
+            case COOLER -> {
+                float[] zs = { 0, .28f, .6f, 1 };
+                float[] rs = { 1, .78f, .56f, .82f };
+                for (int i = 1; i < zs.length; i++) {
+                    mesh.frustum(x, y, h * zs[i - 1], r * rs[i - 1], h * zs[i], r * rs[i], IVORY);
+                }
+                mesh.frustum(x, y, h, r * .82f, h, r * .68f, STEEL);
+                mesh.frustum(x, y, h, r * .68f, h * .8f, r * .52f, DARK);
+                mesh.disc(x, y, h * .8f, r * .52f, DARK, true);
+            }
+            case GENERATOR -> {
+                // The casing's steel louvres cover about a fifth of its dark sides.
+                mesh.box(x, y, (h - 2.2f) / 2, r * 2, r * 2.4f, h - 2.2f, LOUVRED, false);
+                mesh.box(x, y, h - 1.1f, r * 1.9f, r * 2.3f, 2.2f, TEAL, false);
+                fan(mesh, x, y, h, r);
+            }
+            case SILO, COLUMN -> {
+                float capHeight = Math.min(h * .27f, e.cap() == Cap.CONE ? r * 1.05f : r * .55f);
+                mesh.frustum(x, y, 0, r, h - capHeight, r, paint);
+                cap(mesh, x, y, r, h - capHeight, h, e.cap(), paint);
+            }
+            case REACTOR -> {
+                mesh.frustum(x, y, 0, r * .52f, h * .15f, r * .52f, STEEL);
+                mesh.frustum(x, y, h * .15f, r * .52f, h * .43f, r, TEAL);
+                mesh.frustum(x, y, h * .43f, r, h * .76f, r, TEAL);
+                mesh.frustum(x, y, h * .76f, r, h * .92f, r * .28f, IVORY);
+                mesh.cylinder(x, y, h * .92f, h, r * .28f, COPPER);
+            }
+            case EXCHANGER -> {
+                int count = exchangerCount(h, r);
+                float length = r * 4.5f;
+                for (int i = 0; i < count; i++) {
+                    float z = (i + .5f) * h / count, radius = Math.min(r, h / count * .42f);
+                    mesh.tube(v(x, y - length / 2, z), v(x, y + length / 2, z), radius, IVORY, SIDES);
+                }
+                mesh.box(x, y, .7f, r * 2.5f, length, 1.4f, DARK);
+            }
+            case FLARE -> {
+                mesh.frustum(x, y, 0, r, h, r, COPPER);
+                mesh.cylinder(x, y, h - Math.min(3, h * .2f), h, r * 1.6f, DARK);
+                // Its lattice shows as its three legs.
+                for (int corner = 0; corner < 3; corner++) {
+                    float a = corner * (float) Math.PI * 2 / 3;
+                    mesh.tube(v(x + 8 * cos(a), y + 8 * sin(a), .7f), v(x + 5 * cos(a), y + 5 * sin(a), h * .9f), .6f,
+                          STEEL, 6);
+                }
+            }
+        }
+        if (e.machine() != Machine.FLARE && e.machine() != Machine.COOLER) {
+            mesh.box(x, y - r * .85f, h * .36f, r * .7f, r * .45f, Math.min(3, h * .15f), YELLOW);
+        }
+    }
+
     private static void cap(Mesh mesh, float x, float y, float r, float bottom, float top, Cap cap, Color paint) {
+        int rings = mesh.hull() ? 2 : 6;
         switch (cap) {
             case CONE -> mesh.frustum(x, y, bottom, r, top, 0, paint);
             case DOME -> {
-                for (int i = 0; i < 6; i++) {
-                    float a = i * (float) Math.PI / 12, b = (i + 1) * (float) Math.PI / 12;
+                for (int i = 0; i < rings; i++) {
+                    float a = i * (float) Math.PI / (2 * rings), b = (i + 1) * (float) Math.PI / (2 * rings);
                     mesh.frustum(x, y, bottom + (top - bottom) * sin(a), r * cos(a),
                           bottom + (top - bottom) * sin(b), Math.max(0, r * cos(b)), paint);
                 }
@@ -382,11 +457,26 @@ final class BoardIndustrial {
         final ShortArray metalIndices = new ShortArray();
         final ShortArray fanIndices = new ShortArray();
         final float paintCoverage, steelCoverage;
+        final int lod;
+        /** A round's sides at this level, and how much wider its corners stand: its flats lie where the near one's do. */
+        final int sides;
+        final float wide;
 
-        Mesh(float paintCoverage, float steelCoverage) {
+        Mesh(float paintCoverage, float steelCoverage, int lod) {
             this.paintCoverage = paintCoverage;
             this.steelCoverage = steelCoverage;
+            this.lod = lod;
+            sides = hull() ? 8 : SIDES;
+            wide = (float) (Math.cos(Math.PI / SIDES) / Math.cos(Math.PI / sides));
         }
+
+        boolean hull() { return lod > 0; }
+
+        /** A tube's or a pipe's sides at this level, {@code near} at the near one. */
+        int sides(int near) { return !hull() ? near : near >= SIDES ? 6 : 3; }
+
+        /** A pipe's radius in the far level's three sides, so it shows as thick from most sides. */
+        float girth(float radius, int near) { return sides(near) == 3 ? radius * 1.2f : radius; }
 
         void vertex(Vector3 p, Vector3 normal, Color color) {
             vertex(p, normal, color, textureU(p, normal), textureV(p, normal));
@@ -448,8 +538,11 @@ final class BoardIndustrial {
         }
 
         void disc(float x, float y, float z, float r, Color color, boolean up) {
-            for (int i = 0; i < SIDES; i++) {
-                float a = i * (float) Math.PI * 2 / SIDES, b = (i + 1) * (float) Math.PI * 2 / SIDES;
+            // A machine's underside lies on the ground: the farthest level leaves it out.
+            if (hull() && !up) { return; }
+            r *= wide;
+            for (int i = 0; i < sides; i++) {
+                float a = i * (float) Math.PI * 2 / sides, b = (i + 1) * (float) Math.PI * 2 / sides;
                 Vector3 n = v(0, 0, up ? 1 : -1), p = v(x + r * cos(a), y + r * sin(a), z),
                       q = v(x + r * cos(b), y + r * sin(b), z);
                 vertex(v(x, y, z), n, color); vertex(up ? p : q, n, color); vertex(up ? q : p, n, color);
@@ -457,8 +550,9 @@ final class BoardIndustrial {
         }
 
         void frustum(float x, float y, float z0, float r0, float z1, float r1, Color color) {
-            for (int i = 0; i < SIDES; i++) {
-                float a = i * (float) Math.PI * 2 / SIDES, b = (i + 1) * (float) Math.PI * 2 / SIDES;
+            r0 *= wide; r1 *= wide;
+            for (int i = 0; i < sides; i++) {
+                float a = i * (float) Math.PI * 2 / sides, b = (i + 1) * (float) Math.PI * 2 / sides;
                 Vector3 n0 = v((z1 - z0) * cos(a), (z1 - z0) * sin(a), r0 - r1).nor();
                 Vector3 n1 = v((z1 - z0) * cos(b), (z1 - z0) * sin(b), r0 - r1).nor();
                 Vector3 p = v(x + r0 * cos(a), y + r0 * sin(a), z0), q = v(x + r0 * cos(b), y + r0 * sin(b), z0),
@@ -484,7 +578,7 @@ final class BoardIndustrial {
 
         void tube(Vector3 a, Vector3 b, float radius, Color color, int sides, boolean startCap, boolean endCap) {
             if (a.dst2(b) < .00001f) { return; }
-            sweep(List.of(a, b), radius, color, sides, startCap, endCap);
+            sweep(List.of(a, b), girth(radius, sides), color, sides(sides), startCap, endCap);
         }
 
         /** Adjacent bends share the same ring, so curved pipes have no gaps or buried end caps at their joints. */
@@ -544,6 +638,11 @@ final class BoardIndustrial {
                 Vector3 corner = anchors.get(i);
                 Vector3 incoming = new Vector3(anchors.get(i - 1)).sub(corner);
                 Vector3 outgoing = new Vector3(anchors.get(i + 1)).sub(corner);
+                // The far level's pipes turn in one mitre.
+                if (hull()) {
+                    path.add(corner);
+                    continue;
+                }
                 float bend = Math.min(radius * 2, Math.min(incoming.len(), outgoing.len()) * .3f);
                 Vector3 a = new Vector3(corner).mulAdd(incoming.nor(), bend);
                 Vector3 b = new Vector3(corner).mulAdd(outgoing.nor(), bend);
@@ -557,7 +656,7 @@ final class BoardIndustrial {
             for (int i = path.size() - 1; i > 0; i--) {
                 if (path.get(i).epsilonEquals(path.get(i - 1), .001f)) { path.remove(i); }
             }
-            if (path.size() > 1) { sweep(path, radius, color, 8, true, true); }
+            if (path.size() > 1) { sweep(path, girth(radius, 8), color, sides(8), true, true); }
         }
 
         ModelData data() {

@@ -182,7 +182,7 @@ class GpuBuildingMaterialsSmokeTest {
                     assertEquals(BoardScene.Surface.GRASS, tile.surface());
                     if (BoardIndustrial.supports(feature)) {
                         // A generator key is not a standalone GLB: inspect the actual generated plant.
-                        var model = assets.industrial(BoardIndustrial.layout(scene, tile, feature));
+                        var model = assets.industrialLevels(BoardIndustrial.layout(scene, tile, feature)).getFirst();
                         for (var material : model.materials) {
                             var diffuse = material.get(TextureAttribute.class, TextureAttribute.Diffuse);
                             assertNotNull(diffuse, feature.asset() + " " + material.id);

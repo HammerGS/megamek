@@ -75,8 +75,9 @@ class GpuIndustrialSmokeTest {
                 for (int height : new int[] { 1, 7, 10 }) {
                     var scene = BoardIndustrialTest.scene(Map.of(BoardIndustrialTest.CENTER, family), height, 0);
                     var layout = BoardIndustrialTest.layout(scene, BoardIndustrialTest.CENTER);
-                    var model = assets.industrial(layout);
-                    assertSame(model, assets.industrial(layout), "Unchanged layouts reuse their GPU model");
+                    var model = assets.industrialLevels(layout).getFirst();
+                    assertSame(model, assets.industrialLevels(layout).getFirst(),
+                          "Unchanged layouts reuse their GPU model");
                     assertEquals(height * 18, model.calculateBoundingBox(new BoundingBox()).max.z, .001f);
                     for (var material : model.materials) {
                         if (material.id.equals("fan")) {

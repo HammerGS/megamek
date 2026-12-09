@@ -84,7 +84,7 @@ final class GpuAssets implements Disposable {
     private final Map<File, Boolean> files = new HashMap<>();
     // By kit: every kit file and generated footprint is read once (ConnectedKit#kit, HabitatKit#kit).
     private final Map<ConnectedKit.Kit, GpuBuilding> buildings = new java.util.IdentityHashMap<>();
-    private final Map<BoardIndustrial.Layout, Model> industrial = new HashMap<>();
+    private final Map<BoardIndustrial.Layout, List<Model>> industrial = new HashMap<>();
     /** Each share building share's levels and glass (BoardMultiHexBuilding), retired with the other generated models. */
     private record MultiHex(List<Model> levels, Model glass) { }
     private final Map<BoardMultiHexBuilding.Layout, MultiHex> multiHexes = new HashMap<>();
@@ -1666,7 +1666,11 @@ final class GpuAssets implements Disposable {
         java.util.Set<Model> liveModels = new java.util.HashSet<>();
         for (Live live : users.values()) { liveBuildings.addAll(live.buildings()); liveModels.addAll(live.models()); }
         this.buildings.values().forEach(building -> building.retain(liveBuildings));
-        retain(this.industrial, liveModels);
+        this.industrial.values().removeIf(levels -> {
+            if (levels.stream().anyMatch(liveModels::contains)) { return false; }
+            levels.stream().distinct().forEach(Model::dispose);
+            return true;
+        });
         multiHexes.values().removeIf(share -> {
             if (share.levels().stream().anyMatch(liveModels::contains) || liveModels.contains(share.glass())) { return false; }
             dispose(share);
@@ -1707,24 +1711,34 @@ final class GpuAssets implements Disposable {
     /** A disposed borrower draws nothing; the next {@link #retain} retires what only it drew. */
     void release(Object user) { users.remove(user); }
 
-    Model industrial(BoardIndustrial.Layout layout) {
+    /**
+     * A plant's models by the level a prop takes (TreeLod#PROPS): its near one down to where a plant is 24 px wide,
+     * then its far one (BoardIndustrial#LODS).
+     */
+    List<Model> industrialLevels(BoardIndustrial.Layout layout) {
         return industrial.computeIfAbsent(layout, key -> {
-            // Textures are asset-owned; decode before allocating native mesh buffers.
-            Texture paint = material("structures/industrial/paint"), steel = material("structures/industrial/steel");
-            // Their planar repeats widen with their textures (GpuMaterialCatalog); the fan is fitted to its opening.
-            var data = BoardIndustrial.model(key, coverage("structures/industrial/paint"), coverage("structures/industrial/steel"));
-            Texture fan = data.materials.size > 2 ? material("structures/industrial/fan") : null;
-            Model model = new Model(data);
-            for (var surface : model.materials) {
-                // An opaque diffuse material with its finish stays eligible for the existing prop batch.
-                String name = surface.id.equals("fan") ? "structures/industrial/fan"
-                      : surface.id.equals("paint") ? "structures/industrial/paint" : "structures/industrial/steel";
-                surface.set(TextureAttribute.createDiffuse(surface.id.equals("fan") ? fan
-                      : surface.id.equals("paint") ? paint : steel));
-                finish(name, surface);
-            }
-            return model;
+            Model near = industrial(key, 0);
+            return List.of(near, near, industrial(key, 1));
         });
+    }
+
+    private Model industrial(BoardIndustrial.Layout layout, int lod) {
+        // Textures are asset-owned; decode before allocating native mesh buffers.
+        Texture paint = material("structures/industrial/paint"), steel = material("structures/industrial/steel");
+        // Their planar repeats widen with their textures (GpuMaterialCatalog); the fan is fitted to its opening.
+        var data = BoardIndustrial.model(layout, coverage("structures/industrial/paint"),
+              coverage("structures/industrial/steel"), lod);
+        Texture fan = data.materials.size > 2 ? material("structures/industrial/fan") : null;
+        Model model = new Model(data);
+        for (var surface : model.materials) {
+            // An opaque diffuse material with its finish stays eligible for the existing prop batch.
+            String name = surface.id.equals("fan") ? "structures/industrial/fan"
+                  : surface.id.equals("paint") ? "structures/industrial/paint" : "structures/industrial/steel";
+            surface.set(TextureAttribute.createDiffuse(surface.id.equals("fan") ? fan
+                  : surface.id.equals("paint") ? paint : steel));
+            finish(name, surface);
+        }
+        return model;
     }
 
     /** Procedural models belong to this renderer and survive while installed or cached chunks use them. */
@@ -2182,7 +2196,7 @@ final class GpuAssets implements Disposable {
     public void dispose() {
         routes.values().forEach(Model::dispose);
         routes.clear();
-        industrial.values().forEach(Model::dispose);
+        industrial.values().forEach(levels -> levels.stream().distinct().forEach(Model::dispose));
         industrial.clear();
         multiHexes.values().forEach(GpuAssets::dispose);
         multiHexes.clear();

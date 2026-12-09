@@ -1894,14 +1894,16 @@ final class GpuTerrain implements Disposable {
          * The one level rule of every prop outside the tree stands: the larger side of the placed bounds, up to
          * {@link TreeLod#PROPS_SIDE}, on screen against {@link TreeLod#PROPS}, so both camera views choose alike. A kit's hex
          * (one with a building) counts a hex's width instead, so every kit hex switches at one zoom: no building stands
-         * half near, half far. Picking stays on the near level ({@link #pickingModel}); shadows draw the chosen level
+         * half near, half far; so does an industrial plant, whose chunk's plants are one merge (GpuTerrain#plantCache).
+         * Picking stays on the near level ({@link #pickingModel}); shadows draw the chosen level
          * from the chunk's next cache. A tree of the stand takes its level there, each by its own size
          * (GpuTreeInstances.Stand#detail).
          */
         boolean detail(float pixelsPerUnit) {
             int count = lodCount();
             if (count < 2 || standTree()) { return false; }
-            float side = building != null ? BoardGeometry.width() : Math.max(bounds.getWidth(), bounds.getHeight());
+            float side = building != null || cachedPlant ? BoardGeometry.width()
+                  : Math.max(bounds.getWidth(), bounds.getHeight());
             lod = Math.min(count - 1, TreeLod.prop(side, pixelsPerUnit, lod));
             Model next = building != null ? building.model(lod) : levels.get(lod);
             if (instance.model == next) { return false; }
@@ -5818,7 +5820,7 @@ final class GpuTerrain implements Disposable {
                         : BoardBillboard.ASSET.equals(feature.asset()) ? assets.billboardLevels(feature.decoration().billboard(),
                               BoardBillboardMesh.legs(feature.decoration(), tile.elevation()))
                         : assets.objectLevels(feature.asset()))
-                  : generatedIndustrial ? List.of(assets.industrial(BoardIndustrial.layout(scene, tile, feature)))
+                  : generatedIndustrial ? assets.industrialLevels(BoardIndustrial.layout(scene, tile, feature))
                   : wallLayout != null ? assets.wallLevels(wallLayout)
                   : multiHexLayout != null ? assets.multiHexLevels(multiHexLayout)
                   : building != null ? List.of(building.model(0))
@@ -11610,7 +11612,9 @@ final class GpuTerrain implements Disposable {
             if (!falls.holds(prop) && prop.detail(chunk.levelScale)) {
                 levelBudgetSpent = System.nanoTime() >= deadline;
                 falls.store(prop);
-                if (chunk.loose(prop)) { chunk.objectLevelsTaken = true; }
+                // Its chunk's plants merge again at their levels the next time it draws them (addPlants).
+                if (prop.cachedPlant) { chunk.plantCache = null; }
+                else if (chunk.loose(prop)) { chunk.objectLevelsTaken = true; }
                 else {
                     chunk.packedLevelsTaken = true;
                     if (prop.lod < level && !chunk.levelsFiner) {
