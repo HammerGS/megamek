@@ -4234,20 +4234,24 @@ final class BoardSurface {
             }
             if (low >= top) { continue; }
             int walled = quayWalls.size();
-            // The walls are faces of the hex, bound to no side of it: a wall face of a side beside water is cut by every
-            // triangle of that water it crosses (GpuWaterCover), and a chain crosses the water hex from end to end.
+            // In open water the walls are that basin's quay, whole under its water (GpuWaterCover#coveredPolygons), so
+            // they stand on the side toward it; over lower ground they are poured walls, bound to no side.
             // The last one closes the top's side on the fitted line: where that line runs on past the hex's corner over
             // water, the top would stand open toward the land.
+            boolean water = GpuTerrain.openWater(across) != null;
             for (int i = 0; i < polygon.size(); i++) {
                 Vector3 p = new Vector3(polygon.get(i)).add(0, 0, top);
                 Vector3 q = new Vector3(polygon.get((i + 1) % polygon.size())).add(0, 0, top);
                 Vector3 pl = new Vector3(p.x, p.y, low), ql = new Vector3(q.x, q.y, low);
                 // Facing out of the hex, away from its middle; the closing one faces it.
                 boolean out = (p.x - center.x) * (q.y - p.y) + (p.y - center.y) * (p.x - q.x) > 0 == i + 1 < polygon.size();
-                quayWalls.add(out ? new Face(p, pl, ql, Finish.WALL, -1) : new Face(p, ql, pl, Finish.WALL, -1));
-                quayWalls.add(out ? new Face(p, ql, q, Finish.WALL, -1) : new Face(p, q, ql, Finish.WALL, -1));
+                int side = water ? edge : -1;
+                quayWalls.add(out ? new Face(p, pl, ql, Finish.WALL, side) : new Face(p, ql, pl, Finish.WALL, side));
+                quayWalls.add(out ? new Face(p, ql, q, Finish.WALL, side) : new Face(p, q, ql, Finish.WALL, side));
             }
-            faces.addAll(quayWalls.subList(walled, quayWalls.size()));
+            List<Face> walls = quayWalls.subList(walled, quayWalls.size());
+            if (water) { relief.submergedWalls(walls, low); } else { relief.castWalls(walls); }
+            faces.addAll(walls);
         }
     }
 

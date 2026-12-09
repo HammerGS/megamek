@@ -6028,7 +6028,8 @@ final class GpuTerrain implements Disposable {
             boolean crystal = feature.asset().startsWith("crystal/");
             float plantingRadius = coral ? build.coralRootRadii.computeIfAbsent(model,
                   key -> coralRootRadius(key, bounds.min.z + rootInset)) * coralScale
-                        * (float) Math.max(feature.stretch().x(), feature.stretch().y()) : BoardRelief.metres(.8f);
+                        * (float) Math.max(feature.stretch().x(), feature.stretch().y())
+                  : BoardRelief.metres(BoardRelief.TREE_ROOM);
             boolean packedColony = feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
                   && feature.decoration() == null && BoardFeatures.rigid(feature.asset());
             var colony = packedColony ? BoardPlantFootprint.of(feature, colonyShapes) : null;
@@ -6061,8 +6062,11 @@ final class GpuTerrain implements Disposable {
                 if (naturalPlant) {
                     // A tree stands on its hex's own ground, never over a receding rim or a transition's slope.
                     // Roadside cover keeps its captured route clearance instead of being pulled toward the carriageway.
-                    float[] spot = plantingSurface.relief.settle(px, py, crystal ? 0 :
-                          coral && tile.road() != BoardRoad.Kind.NONE ? BoardRelief.metres(.8f) : plantingRadius);
+                    float room = crystal ? 0
+                          : coral && tile.road() != BoardRoad.Kind.NONE ? BoardRelief.metres(.8f) : plantingRadius;
+                    // A paved tree stands in its planting pit; a colony looking for room elsewhere has left its own.
+                    float[] spot = attempt == 0 ? plantingSurface.relief.treeSpot(feature, px, py, room)
+                          : plantingSurface.relief.settle(px, py, room);
                     px = spot[0]; py = spot[1];
                 }
                 base = naturalPlant ? plantingSurface.height(px, py) : ground.height(px, py);
@@ -6382,7 +6386,16 @@ final class GpuTerrain implements Disposable {
             boolean plate = BoardFeatures.shaft(tile) && !build.chunk.columns && uv.uy() == 0 && uv.vx() == 0;
             Material material = plate ? platePaint(texture, stamp.owner(), object, uv) : material(texture, true);
             // Paint shares a support plane, writes no depth, and blends in explicit painter order.
-            material.set(new GpuDecalOrder(stamp));
+            material.set(new GpuDecalOrder(stamp, false));
+            // A decal's own ground (a car park's asphalt) is the road's material in the road's world mapping, as on
+            // a deck or in a tunnel, so its grain and shading are the carriageway's beside it.
+            String fill = megamek.common.board.BoardDecalArt.footprint(object.asset()).fill();
+            if (fill != null && !plate) {
+                Material road = roadMaterial(fill.substring("roads/".length()), true);
+                road.set(new BridgeDeck(assets.roadCoverage(fill)));
+                road.set(new GpuDecalOrder(stamp, true));
+                build.layers.get(Layer.PAINT).addTriangles(road, meshes -> fillTriangles(meshes, faces));
+            }
             // Both camera presentations draw this one mesh; Classic terrain sprites have their own layer.
             build.layers.get(Layer.PAINT).addTriangles(material, meshes -> {
                 if (plate) { plateTriangles(meshes, object, faces); } else { paintTriangles(meshes, stamp.owner(), object, faces); }
@@ -6403,6 +6416,17 @@ final class GpuTerrain implements Disposable {
 
     /** Paint lies this far above the faces it is projected on, drawn and picked. */
     private static float paintLift() { return (BoardDecals.LIFT + .02f) * BoardGeometry.hexScale(); }
+
+    /** A decal's own ground on its paint {@code faces} ({@link #paintFaces}): mapped from the world by its material. */
+    private static void fillTriangles(Supplier<MeshPartBuilder> meshes, List<BoardSurface.Face> faces) {
+        float lift = paintLift();
+        for (var face : faces) {
+            var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+            meshes.get().triangle(vertex(new Vector3(face.a()).add(0, 0, lift), normal, 0, 0, Color.WHITE),
+                  vertex(new Vector3(face.b()).add(0, 0, lift), normal, 0, 0, Color.WHITE),
+                  vertex(new Vector3(face.c()).add(0, 0, lift), normal, 0, 0, Color.WHITE));
+        }
+    }
 
     /** The triangles of the decal {@code object} of {@code owner} on its paint {@code faces} ({@link #paintFaces}). */
     private static void paintTriangles(Supplier<MeshPartBuilder> meshes, Coords owner,

@@ -702,7 +702,8 @@ final class GpuRoads {
         Area tail = new Area(core);
         tail.intersect(road.endZone(track ? 0 : endFade));
         core.subtract(tail);
-        if (paved && !deck && !slabs) {
+        // Paving runs up to the asphalt itself: loose stone gathers only where a road has soft ground beside it.
+        if (paved && !deck && !slabs && family != BoardScene.Surface.CONCRETE) {
             Area verge = road.footprint(BoardRoad.SHOULDER);
             verge.subtract(road.footprint(-FEATHER));
             // Snow and sand verges fade into the same ground beside the road, so they keep its scale.

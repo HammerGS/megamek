@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -324,6 +325,8 @@ final class BoardRelief {
     private final Vector3[][] rims = new Vector3[6][];
     /** The shared top boundary, also used to keep a bank inside the actual relief beside a cliff. */
     private List<Vector3> outline;
+    /** The planting pits of this hex's paved trees, once asked for (#pitted). */
+    private Map<BoardScene.Feature, Pit> pitted;
     private int[] outlineStarts;
     /** A water hex's waterline, counter-clockwise and {@link BoardSurface#SHORE_SEGMENTS} per edge; null on land. */
     private Vector3[] waterline;
@@ -3739,14 +3742,34 @@ final class BoardRelief {
             }
         }
         for (var entry : normals.entrySet()) {
-            Shade ground = groundShade(entry.getKey());
-            float rim = cliffVertices.contains(entry.getKey())
-                  ? Math.max(0, entry.getKey().z - cliffFeet.get(entry.getKey())) / metres(1) : ground.rim();
-            shades.put(entry.getKey(), new Shade(entry.getValue().nor(),
-                  cliffVertices.contains(entry.getKey()) ? Kind.SUBMERGED_CLIFF : Kind.GROUND, ground.occlusion(),
-                  ground.level(), rim, ground.foot(), ground.tint()));
+            Vector3 p = entry.getKey(), normal = entry.getValue().nor();
+            if (cliffVertices.contains(p)) {
+                shades.put(p, submerged(p, normal, cliffFeet.get(p)));
+                continue;
+            }
+            Shade ground = groundShade(p);
+            shades.put(p, new Shade(normal, Kind.GROUND, ground.occlusion(), ground.level(), ground.rim(),
+                  ground.foot(), ground.tint()));
         }
         destination.addAll(strip);
+    }
+
+    /** A submerged wall's shade at {@code p}: its hex's ground there, the wall's normal, its height above its foot. */
+    private Shade submerged(Vector3 p, Vector3 normal, float foot) {
+        Shade ground = groundShade(p);
+        return new Shade(normal, Kind.SUBMERGED_CLIFF, ground.occlusion(), ground.level(),
+              Math.max(0, p.z - foot) / metres(1), ground.foot(), ground.tint());
+    }
+
+    /**
+     * Shades the walls a quay's extension stands on in open water (BoardSurface#quay) as the basin's own quay walls
+     * (#bank): submerged, down to the bed at {@code foot}.
+     */
+    void submergedWalls(List<BoardSurface.Face> faces, float foot) {
+        for (BoardSurface.Face face : faces) {
+            Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+            for (Vector3 p : List.of(face.a(), face.b(), face.c())) { shades.put(p, submerged(p, normal, foot)); }
+        }
     }
 
     /**
@@ -4597,24 +4620,10 @@ final class BoardRelief {
      * what stands on it, so the tree and any unit keep the game level.
      */
     private void pits(List<BoardSurface.Face> destination) {
-        if (!detail.formations() || !self.sculpted() || tile.surface() != BoardScene.Surface.CONCRETE) { return; }
+        if (!detail.formations()) { return; }
         float m = metres(1);
-        List<BoardScene.Feature> trees = tile.features().stream()
-              .filter(feature -> feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()).toList();
-        // Every pit of a stand has the same size, small enough that no two of them touch.
-        float spacing = Float.POSITIVE_INFINITY;
-        for (int i = 0; i < trees.size(); i++) {
-            for (int j = i + 1; j < trees.size(); j++) {
-                spacing = Math.min(spacing, BoardGeometry.hexScale() * Math.max(Math.abs(trees.get(i).x() - trees.get(j).x()),
-                      Math.abs(trees.get(i).y() - trees.get(j).y())));
-            }
-        }
-        for (BoardScene.Feature feature : trees) {
-            float x = BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale();
-            float y = BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale();
-            // Sized to the drawn crown, whose trunk is wider than life too.
-            float outer = Math.min(m * (1 + .45f * feature.scale()), .46f * spacing), inner = outer - m * .25f;
-            if (margin(x, y, -1) < outer * 1.45f) { continue; }
+        for (Pit pit : pitted().values()) {
+            float x = pit.x(), y = pit.y(), outer = pit.half(), inner = outer - m * .25f;
             float ground = topHeight(destination, x, y), kerb = ground + m * .12f, soil = ground + m * .05f;
             float[][] square = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
             for (int k = 0; k < 4; k++) {
@@ -4634,6 +4643,68 @@ final class BoardRelief {
                       new Vector3(x + b[0] * inner, y + b[1] * inner, soil), new Vector3(x, y, soil + m * .05f));
             }
         }
+    }
+
+    /** The room in metres a tree keeps from the outline of its hex's top (#settle). */
+    static final float TREE_ROOM = .8f;
+
+    /** A paved tree's planting pit: its middle, where the tree stands, and its half width. */
+    private record Pit(float x, float y, float half) { }
+
+    /** The room a pit keeps from its hex's sides and its top's outline, in half widths: its corner and some paving. */
+    private static final float PIT_ROOM = 1.45f;
+
+    /**
+     * The pits of this hex's paved trees (#pits), each far enough inside the top's outline that its whole square lies
+     * on the paving: a quay or a rim that cuts into the hex moves the tree and its pit in together. A tree too near a
+     * hex side, or on a top with no room for its pit, has none.
+     */
+    private Map<BoardScene.Feature, Pit> pitted() {
+        if (pitted != null) { return pitted; }
+        pitted = new LinkedHashMap<>();
+        if (!self.sculpted() || tile.surface() != BoardScene.Surface.CONCRETE) { return pitted; }
+        float m = metres(1), scale = BoardGeometry.hexScale();
+        List<BoardScene.Feature> trees = tile.features().stream()
+              .filter(feature -> feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()).toList();
+        // Every pit of a stand has the same size, small enough that no two of them touch.
+        float spacing = Float.POSITIVE_INFINITY;
+        for (int i = 0; i < trees.size(); i++) {
+            for (int j = i + 1; j < trees.size(); j++) {
+                spacing = Math.min(spacing, scale * Math.max(Math.abs(trees.get(i).x() - trees.get(j).x()),
+                      Math.abs(trees.get(i).y() - trees.get(j).y())));
+            }
+        }
+        float half = Float.POSITIVE_INFINITY;
+        for (BoardScene.Feature feature : trees) {
+            float x = BoardGeometry.centerX(tile.coords()) + feature.x() * scale;
+            float y = BoardGeometry.centerY(tile.coords()) + feature.y() * scale;
+            // Sized to the drawn crown, whose trunk is wider than life too.
+            float outer = Math.min(m * (1 + .45f * feature.scale()), .46f * spacing);
+            if (margin(x, y, -1) < outer * PIT_ROOM) { continue; }
+            // A tree with room for its pit stays where it was planted; one moved in keeps a step of paving more
+            // between its kerb and the quay or rim.
+            float room = Math.max(m * TREE_ROOM, outer * PIT_ROOM);
+            if (clearance(x, y) < room) { room += m * .3f; }
+            float[] spot = settle(x, y, room);
+            if (clearance(spot[0], spot[1]) < room) { continue; }
+            // Trees moved in may stand nearer each other than they were planted.
+            for (Pit other : pitted.values()) {
+                half = Math.min(half, .46f * Math.max(Math.abs(other.x() - spot[0]), Math.abs(other.y() - spot[1])));
+            }
+            pitted.put(feature, new Pit(spot[0], spot[1], outer));
+        }
+        float widest = half;
+        pitted.replaceAll((feature, pit) -> pit.half() <= widest ? pit : new Pit(pit.x(), pit.y(), widest));
+        return pitted;
+    }
+
+    /**
+     * Where the tree {@code feature} planted at (x, y) stands: in its pit on paving (#pitted), else as #settle places
+     * it, {@code room} inside its hex's top.
+     */
+    float[] treeSpot(BoardScene.Feature feature, float x, float y, float room) {
+        Pit pit = pitted().get(feature);
+        return pit == null ? settle(x, y, room) : settle(pit.x(), pit.y(), room);
     }
 
     /**

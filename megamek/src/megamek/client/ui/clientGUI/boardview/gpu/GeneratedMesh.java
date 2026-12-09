@@ -189,6 +189,51 @@ final class GeneratedMesh {
         }
     }
 
+    /**
+     * The pieces of this mesh that reach {@code line}: of its triangles joined through shared corners, whatever their
+     * materials, those with a corner within {@code reach} of where {@code line} is 0.
+     */
+    GeneratedMesh joined(Keep line, double reach) {
+        record Corner(int x, int y, int z) { }
+        int stride = RigidGlb.STRIDE, count = 0;
+        for (FloatArray part : parts.values()) { count += part.size / (3 * stride); }
+        int[] group = new int[count];
+        boolean[] reaches = new boolean[count];
+        Map<Corner, Integer> first = new HashMap<>();
+        int triangle = 0;
+        for (FloatArray part : parts.values()) {
+            for (int start = 0; start < part.size; start += 3 * stride, triangle++) {
+                group[triangle] = triangle;
+                for (int at = start; at < start + 3 * stride; at += stride) {
+                    float x = part.items[at], y = part.items[at + 1], z = part.items[at + 2];
+                    reaches[triangle] |= Math.abs(line.at(x, y)) < reach;
+                    Integer other = first.putIfAbsent(
+                          new Corner(Math.round(x * 256), Math.round(y * 256), Math.round(z * 256)), triangle);
+                    if (other != null) { group[root(group, triangle)] = root(group, other); }
+                }
+            }
+        }
+        boolean[] kept = new boolean[count];
+        for (int i = 0; i < count; i++) { kept[root(group, i)] |= reaches[i]; }
+        var result = new GeneratedMesh(lod);
+        triangle = 0;
+        for (var entry : parts.entrySet()) {
+            FloatArray part = entry.getValue();
+            for (int start = 0; start < part.size; start += 3 * stride, triangle++) {
+                if (kept[root(group, triangle)]) {
+                    result.parts.computeIfAbsent(entry.getKey(), ignored -> new FloatArray())
+                          .addAll(part.items, start, 3 * stride);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static int root(int[] group, int index) {
+        while (group[index] != index) { index = group[index] = group[group[index]]; }
+        return index;
+    }
+
     /** The part of a triangle over the hex (its outline about the centre), attributes interpolated. */
     void clipped(String material, List<float[]> hex, float[] a, float[] b, float[] c) {
         List<float[]> polygon = List.of(a, b, c);

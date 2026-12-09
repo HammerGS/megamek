@@ -312,17 +312,19 @@ final class GpuWaterCover {
         boolean bank = (face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE)
               && a != null && b != null && c != null && a.kind() == BoardRelief.Kind.GROUND
               && b.kind() == a.kind() && c.kind() == a.kind();
-        if (surface.tile.liquid().present() && !surface.tile.liquid().molten()
-              && (bank || submergedCliff(a) && submergedCliff(b) && submergedCliff(c))) {
+        boolean submerged = submergedCliff(a) && submergedCliff(b) && submergedCliff(c);
+        // A quay's extension stands in the water past its side (BoardSurface#quay): its walls are that basin's.
+        BoardSurface basin = surface.tile.liquid().present() ? surface : submerged ? waters.past(surface, face) : null;
+        if (basin != null && !basin.tile.liquid().molten() && (bank || submerged)) {
             // An emerged bank needs its pool's height too: soil and damp gravel begin above the water, while
             // absorption still uses actual depth. Clipping it to the wet footprint erased that dry-side transition.
             // The pool's vertical bed boundaries also retain this reference: their projection can lie behind an
             // undercut, where an XY coverage test cannot decide submersion. Exterior cliffs still use clipping.
             // Frozen banks need the same material reference, including when neighbouring ground materials blend.
-            float shore = GpuWaterShader.palette(surface.tile.liquid());
-            polygonConsumer.accept(List.of(GpuTerrain.sculptVertex(face.a(), a, shore, surface),
-                  GpuTerrain.sculptVertex(face.b(), b, shore, surface),
-                  GpuTerrain.sculptVertex(face.c(), c, shore, surface)));
+            float shore = GpuWaterShader.palette(basin.tile.liquid());
+            polygonConsumer.accept(List.of(GpuTerrain.sculptVertex(face.a(), a, shore, basin),
+                  GpuTerrain.sculptVertex(face.b(), b, shore, basin),
+                  GpuTerrain.sculptVertex(face.c(), c, shore, basin)));
             return;
         }
         // Exterior walls stand outside the basin. A recess beneath the upper pool's footprint is still solid
@@ -331,6 +333,16 @@ final class GpuWaterCover {
         int ceiling = cliff(a) && cliff(b) && cliff(c) ? surface.tile.elevation() : Integer.MAX_VALUE;
         coveredPolygons(face, waters, ceiling,
               p -> GpuTerrain.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
+    }
+
+    /** The water of these past the side that a land hex's {@code face} stands on, or null. */
+    private BoardSurface past(BoardSurface surface, BoardSurface.Face face) {
+        if (face.landEdge() < 0) { return null; }
+        Coords across = surface.tile.coords().translated(BoardGeometry.edgeDirection(face.landEdge()));
+        for (WaterTop top : tops) {
+            if (top.water().tile.coords().equals(across)) { return top.water(); }
+        }
+        return null;
     }
 
     private static boolean submergedCliff(BoardRelief.Shade shade) {
