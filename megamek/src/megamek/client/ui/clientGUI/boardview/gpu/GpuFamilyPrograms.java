@@ -448,7 +448,7 @@ final class GpuFamilyPrograms {
         return new float[] { sculpt.value, slots[0], slots[1], slots[2], slots[3] };
     }
 
-    /** A marker in the id, as the material cache's and tessellation's, whose suffixes follow it (isTop, curved). */
+    /** A marker in the id, as tessellation's, whose suffix follows it (curved). */
     private static final String FLAT = "#flat";
     /**
      * The height every vertex normal of a level top reaches. Between such unit normals a pixel's normal stays this

@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Predicate;
 
 import com.badlogic.gdx.Gdx;
@@ -15,7 +14,6 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.Environment;
-import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -133,27 +131,21 @@ final class GpuBucketBridge implements Disposable {
     }
 
     /** The rows of {@code source}'s parts, in their order; kept by their owner while {@link #current}. */
-    Parts parts(Array<Renderable> source) { return parts(source, part -> true, part -> part.material); }
+    Parts parts(Array<Renderable> source) { return parts(source, part -> true); }
 
     /**
-     * As {@link #parts(Array)}: only the parts {@code rows} accepts become rows, and each part draws in the material
-     * {@code materials} names for it (a level top's cached twin), as a row or alone. Empty parts are left out.
+     * As {@link #parts(Array)}: only the parts {@code rows} accepts become rows; the others draw alone. Empty parts
+     * are left out.
      */
-    Parts parts(Array<Renderable> source, Predicate<Renderable> rows, Function<Renderable, Material> materials) {
+    Parts parts(Array<Renderable> source, Predicate<Renderable> rows) {
         Parts parts = new Parts(generation);
         FloatArray coatLayers = new FloatArray();
-        for (Renderable original : source) {
+        for (Renderable part : source) {
             // An empty part (a paint draw whose decal found no receiving face here) draws nothing.
-            if (original.meshPart.size <= 0) { continue; }
-            Renderable part = original;
-            Material material = materials.apply(original);
-            if (material != original.material) {
-                part = new Renderable().set(original);
-                part.material = material;
-            }
+            if (part.meshPart.size <= 0) { continue; }
             GpuGeometryPool.Run run = part.meshPart.mesh instanceof GpuUploadedMesh mesh ? mesh.run() : null;
             if (run == null || part.meshPart.primitiveType != GL20.GL_TRIANGLES || part.bones != null
-                  || !Arrays.equals(part.worldTransform.val, IDENTITY) || !rows.test(original)) {
+                  || !Arrays.equals(part.worldTransform.val, IDENTITY) || !rows.test(part)) {
                 parts.loose.add(part);
                 continue;
             }

@@ -7,7 +7,7 @@ import java.util.Arrays;
  * A height-field hex's ground mesh ({@link TerrainField}), written on the chunk's preparation worker from its
  * {@link ChunkField.Block}: interleaved vertices in {@link TerrainField#LAYOUT}'s order (position 3, packed data 1,
  * normal 3, uv 2, field role 1, field parent 4) and 16-bit triangle indices, in two groups: the merged level tops,
- * which the ground material cache can draw, and everything else (sloping cover, step faces, walls), drawn directly.
+ * which draw in their flat material (GpuFamilyPrograms#flat), and everything else (sloping cover, step faces, walls).
  * The vertex data are today's sculpted contract ({@link GpuTerrain#shadeColor}): a sample in both a top and a step
  * face is written once for each.
  */
@@ -49,7 +49,7 @@ final class ChunkMesh {
         direct.triangles(block.ground(), false);
         direct.bank(block.faces());
         direct.walls(block.walls(), untaken);
-        // Level tops under water carry it too, so they stay off the cached tops' materials.
+        // Level tops under the hex's own water carry it too: they draw in its own material, not the flat one.
         (own ? direct : tops).triangles(block.levelTops(), false);
         return new Hex(direct.vertices(), direct.indices(), tops.vertices(), tops.indices(), block.bounds(), palette);
     }

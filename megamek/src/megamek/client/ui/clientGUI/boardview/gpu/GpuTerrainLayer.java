@@ -233,7 +233,6 @@ final class GpuTerrainLayer {
             if (material.has(Sculpt.TYPE) && GpuTessellation.curved(material)) {
                 attributes = GpuTessellation.contacts(attributes);
             }
-            if (GpuMaterialCache.isWall(material)) { attributes = GpuMaterialCache.chartLayout(attributes); }
             if (TerrainField.isField(material)) { attributes = TerrainField.layout(material, attributes); }
             current = active.computeIfAbsent(attributes, key -> {
                 Buffer buffer = new Buffer(key);

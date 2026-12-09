@@ -40,7 +40,6 @@ class GpuSurfaceBlendTest {
               new java.util.HashMap<>());
         int pinned = 0, curved = 0;
         var groups = new ArrayList<>(plan.blended().entrySet());
-        groups.addAll(plan.blendedTops().entrySet());
         for (var group : groups) {
             var plain = new MeshBuilder();
             var tessellated = new MeshBuilder();

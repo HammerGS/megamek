@@ -36,7 +36,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
@@ -275,7 +274,6 @@ class GpuBoardPerformanceSmokeTest {
         }
         int scenarioFrames = warmupFrames + sampleFrames;
         boolean compareBuckets = Boolean.getBoolean("megamek.gpu.performanceCompareBuckets");
-        boolean compareCache = Boolean.getBoolean("megamek.gpu.performanceCompareMaterialCache");
         // High, Medium, Medium, High in one GL context, so other work on the machine weighs on both alike.
         boolean compareQuality = Boolean.getBoolean("megamek.gpu.performanceCompareQuality");
         // Each comparison runs High, this level, this level, High.
@@ -283,7 +281,6 @@ class GpuBoardPerformanceSmokeTest {
               System.getProperty("megamek.gpu.performanceComparedQuality", "MEDIUM"));
         Map<String, String> shaderBaseline = shaderSources(System.getProperty("megamek.gpu.performanceCompareShaders"));
         boolean compareShaders = !shaderBaseline.isEmpty();
-        boolean waitForCache = compareCache || compareShaders || Boolean.getBoolean("megamek.gpu.performanceMaterialCache");
         // The 3D Graphics of the run's variants, the first also loads the board (for example CLASSIC,ENHANCED); none
         // keeps the saved choice. Each variant runs every scenario, the first variant's before the second's: the one
         // switch rebuilds the terrain behind the loading stage, within the second variant's first overview warm-up
@@ -292,14 +289,13 @@ class GpuBoardPerformanceSmokeTest {
         // The Tactical View's overview, close and moving scenarios after the 3D view's, in the same JVM.
         int views = Boolean.getBoolean("megamek.gpu.performanceOverviewOnly") ? 1
               : Boolean.getBoolean("megamek.gpu.performanceTactical") ? 6 : 3;
-        int comparisons = (compareBuckets ? 1 : 0) + (compareCache ? 1 : 0) + (compareShaders ? 1 : 0)
-              + (compareQuality ? 1 : 0);
+        int comparisons = (compareBuckets ? 1 : 0) + (compareShaders ? 1 : 0) + (compareQuality ? 1 : 0);
         if (comparisons > 1 || comparisons > 0 && graphics.size() > 1) {
             throw new IllegalArgumentException(
-                  "One comparison per run: ground buckets, material cache, shaders, quality or graphics");
+                  "One comparison per run: ground buckets, shaders, quality or graphics");
         }
         int variants = compareShaders || compareQuality ? 4
-              : compareBuckets || compareCache ? 2 : Math.max(1, graphics.size());
+              : compareBuckets ? 2 : Math.max(1, graphics.size());
         var preferences = GUIPreferences.getInstance();
         BoardGraphics savedGraphics = preferences.getBoardGraphics();
         String savedAa = preferences.getBoardAntiAliasing();
@@ -412,10 +408,6 @@ class GpuBoardPerformanceSmokeTest {
                     assertEquals(width, Gdx.graphics.getBackBufferWidth(), "Requested physical framebuffer width");
                     assertEquals(height, Gdx.graphics.getBackBufferHeight(), "Requested physical framebuffer height");
                     var tuning = GpuBoardTestUi.tuning(this);
-                    if (System.getProperty("megamek.gpu.performanceMaterialCache") != null) {
-                        CheckBox cache = GpuBoardTestUi.tuning(tuning, "tuning-terrain-cache");
-                        cache.setChecked(Boolean.getBoolean("megamek.gpu.performanceMaterialCache"));
-                    }
                     if (pinnedSettings) {
                         assertEquals(1, BoardCamera.renderScale);
                         assertEquals(false, tuning.antiAliasing());
@@ -491,10 +483,6 @@ class GpuBoardPerformanceSmokeTest {
                         // Overview, close and moving: in the 3D view, then (views 3-5) in the Tactical View.
                         int shot = view % 3;
                         if (configureFrame && compareBuckets && phase == 0) { setBuckets(this, variant == 1); }
-                        if (configureFrame && compareCache && phase == 0) {
-                            CheckBox cache = GpuBoardTestUi.tuning(GpuBoardTestUi.tuning(this), "tuning-terrain-cache");
-                            cache.setChecked(variant == 1);
-                        }
                         BoardGraphics shown = graphics.isEmpty() ? null : graphics.get(Math.min(variant, graphics.size() - 1));
                         if (configureFrame && variant > 0 && view == 0 && phase == 0) {
                             // The next variant starts from the 3D view's fitted overview, as the first did.
@@ -533,7 +521,6 @@ class GpuBoardPerformanceSmokeTest {
                         }
                         String scenario = (view >= 3 ? "tactical-" : "") + (shot == 0 ? "overview" : shot == 1 ? "close" : "moving");
                         if (compareBuckets) { scenario += variant == 0 ? "-original" : "-buckets"; }
-                        if (compareCache) { scenario += variant == 0 ? "-cache-off" : "-cache-on"; }
                         if (compareShaders) {
                             scenario += (variant == 0 || variant == 3 ? "-baseline-" : "-candidate-") + variant;
                         }
@@ -627,19 +614,17 @@ class GpuBoardPerformanceSmokeTest {
                         boolean pendingDetail = phase < drawCountFrame && shot != 2
                               && (frame == 0 ? frames() == 0 : detailPending(this, benchmarkScene));
                         if (phase < drawCountFrame && shot != 2
-                              && (phase == 0 || detailFrames > 0 || pendingDetail
-                                    || frame > 0 && waitForCache && cachePending(terrain(this)))) {
-                            detailQuietFrames = pendingDetail
-                                  || frame > 0 && waitForCache && cachePending(terrain(this)) ? 0 : detailQuietFrames + 1;
+                              && (phase == 0 || detailFrames > 0 || pendingDetail)) {
+                            detailQuietFrames = pendingDetail ? 0 : detailQuietFrames + 1;
                             detailFrames++;
                             detailSubmissions.add((submitted - start) / 1e6);
                             if (Boolean.getBoolean("megamek.gpu.performanceLoadProgress")
                                   && submitted - loadReported >= 10_000_000_000L) {
                                 loadReported = submitted;
                                 GpuTerrain loading = terrain(this);
-                                System.out.printf("PERF loading elapsed=%.1fs progress=%d shaders=%s details=%s cache=%s%n",
+                                System.out.printf("PERF loading elapsed=%.1fs progress=%d shaders=%s details=%s%n",
                                       (submitted - detailStarted) / 1e9, loading.buildProgress(), loading.shaderProgress(),
-                                      loading.buildDetails(), loading.materialCacheStatus());
+                                      loading.buildDetails());
                             }
                             boolean withinDeadline = System.nanoTime() - detailStarted < settleNanos;
                             if (!withinDeadline) { recordPendingDetail(this, benchmarkScene, boardCamera, scenario); }
@@ -703,18 +688,6 @@ class GpuBoardPerformanceSmokeTest {
                             Files.writeString(new File(output, "performance-full-" + scenario + "-timings.txt").toPath(), report);
                             memory(this, scenario);
                             System.out.println("PERF " + boardCamera.readout());
-                            System.out.println("PERF " + terrain(this).materialCacheReport());
-                            if (compareCache && variant == 1 && shot == 0) {
-                                var cache = terrain(this).materialCacheStatus();
-                                String expected = System.getProperty("megamek.gpu.performanceCacheCoverage", "");
-                                if (expected.equals("partial")) {
-                                    assertTrue(cache.cachedTopChunks() + cache.cachedWallChunks() > 0,
-                                          "A constrained view must actually draw cached regions: " + cache);
-                                    assertTrue(!terrain(this).materialCacheComplete(), "This fixture must exercise partial coverage");
-                                } else if (expected.equals("full")) {
-                                    assertTrue(terrain(this).materialCacheComplete(), "Expected full cache coverage: " + cache);
-                                }
-                            }
                             if (familyFrames > 0 && shot != 2) {
                                 // No query wrappers, attribution work or readbacks enter the normal measured frames.
                                 measuring = false;
@@ -744,16 +717,6 @@ class GpuBoardPerformanceSmokeTest {
                                     Files.writeString(new File(output, "performance-full-" + scenario + "-pipeline.txt").toPath(),
                                           counts);
                                 } finally { pipelineStatistics = null; }
-                            }
-                            if (compareCache) {
-                                // Readback and debug frames stay outside both timing and draw-count samples.
-                                measuring = timingFrame = false;
-                                CheckBox debug = GpuBoardTestUi.tuning(GpuBoardTestUi.tuning(this),
-                                      "tuning-terrain-cache-debug");
-                                debug.setChecked(true);
-                                super.render();
-                                GpuBoardTestUi.capture(new File(output, "performance-full-" + scenario + "-debug.png"));
-                                debug.setChecked(false);
                             }
                             if (view == 2 && Boolean.getBoolean("megamek.gpu.performanceFarPan")) {
                                 // Extra visual regression capture, after all performance samples are complete.
@@ -886,13 +849,11 @@ class GpuBoardPerformanceSmokeTest {
         return (GpuTerrain) field.get(view);
     }
 
-    /** The ground's and the tops' draw buckets on, or every part of theirs drawn alone. */
+    /** The ground's draw buckets on, or every part of theirs drawn alone. */
     private static void setBuckets(GpuBattleView view, boolean enabled) throws Exception {
-        for (String name : List.of("groundBuckets", "topBuckets")) {
-            var field = GpuTerrain.class.getDeclaredField(name);
-            field.setAccessible(true);
-            ((GpuBucketBridge) field.get(terrain(view))).setEnabled(enabled);
-        }
+        var field = GpuTerrain.class.getDeclaredField("groundBuckets");
+        field.setAccessible(true);
+        ((GpuBucketBridge) field.get(terrain(view))).setEnabled(enabled);
     }
 
     /** Optional reproducible camera readout: span, viewport-centre world position, azimuth and tilt. */
@@ -909,11 +870,6 @@ class GpuBoardPerformanceSmokeTest {
         camera.center(centre);
         Vector3 shown = new Vector3(camera.camera.position).mulAdd(camera.camera.direction, camera.camera.pivotDepth);
         camera.center(new Vector3(camera.focus).add(centre).sub(shown));
-    }
-
-    private static boolean cachePending(GpuTerrain terrain) {
-        var status = terrain.materialCacheStatus();
-        return status.active() && status.pages().current() < status.pages().needed();
     }
 
     private static boolean detailPending(GpuBattleView view, BoardScene scene) throws Exception {

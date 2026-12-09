@@ -256,7 +256,7 @@ class GpuScatterSmokeTest {
 
     /**
      * Draws the views until their deferred work has settled: prop pages merge only after their sources held for
-     * GpuMeshPage.SETTLE_FRAMES frames, then a little each frame, and the ground material cache fills its pages.
+     * GpuMeshPage.SETTLE_FRAMES frames, then a little each frame.
      */
     private static void settle(Camera camera, GpuTerrain... terrains) {
         for (int frame = 0; frame < 2 * GpuMeshPage.SETTLE_FRAMES; frame++) {

@@ -45,8 +45,8 @@ final class TerrainField {
           new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_fieldParent", 14), bytes("a_fieldCover", 11),
           bytes("a_fieldCoverParent", 9), bytes("a_fieldCoverCut", 10));
     /**
-     * The binding of the morph's block (FieldMorph, std140, three vec4 a draw). Uniform-block bindings so far: 1 and 2
-     * the material cache's page tables (GpuMaterialCache), 3 the compact ground's table (GroundFamilies), 7 this. Part 2
+     * The binding of the morph's block (FieldMorph, std140, three vec4 a draw). Uniform-block bindings so far: 3 the
+     * compact ground's table (GroundFamilies), 7 this. Part 2
      * folds it into its per-draw block BoardDraw (binding 5), as three of its vec4.
      */
     static final int MORPH_BINDING = 7;

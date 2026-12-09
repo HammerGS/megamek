@@ -981,8 +981,6 @@ final class GpuShaderWarmup {
                 // A game shows combat scars, the editor none (GpuBattleView: the source's gameplay).
                 terrain.setCombatScars(!lighting.editable);
                 terrain.setLightingStages(lighting.biomes, lighting.crystals);
-                // GpuBoardTuning's default.
-                terrain.setMaterialCache(GpuMaterialCache.ENABLED && GpuMaterialCache.SPLIT);
                 if (atmosphere == null) {
                     atmosphere = new GpuAtmosphere(BoardAtmosphere.DEFAULTS, GpuAtmosphere.Options.DEFAULTS);
                     occlusion = new GpuAmbientOcclusion();

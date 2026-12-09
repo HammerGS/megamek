@@ -187,10 +187,6 @@ final class GpuTuningPanel implements GpuHud.Component {
         for (int i = 1; i < tabs.buttons.size(); i++) { tabs.getCell(tabs.buttons.get(i)).padLeft(14); }
         tabs.left().pad(2, 14, 0, 14);
         frame.add(tabs).growX().row();
-        // Resolve the cache after the scene has drawn, only while its page is attached; before mirroring its labels.
-        shows.add(() -> {
-            if (root.findActor("tuning-display") != null) { tuning.showTerrainCacheStatus(); }
-        });
         List<ScrollPane> pages = List.of(page("tuning-display", mirror(tuning.displayRows())),
               page("tuning-board", mirror(tuning.boardRows())),
               page("tuning-atmosphere", mirror(tuning.atmosphereRows())),

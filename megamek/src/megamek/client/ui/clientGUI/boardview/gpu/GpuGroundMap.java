@@ -78,15 +78,13 @@ final class GpuGroundMap implements Disposable {
          * no blade can stand there.
          */
         @SafeVarargs
-        final void chunk(BoundingBox bounds, Array<Renderable> terrain, Array<Renderable> tops, Array<Renderable> roads,
+        final void chunk(BoundingBox bounds, Array<Renderable> terrain, Array<Renderable> roads,
               Array<Renderable> paint, Array<Renderable> water, Array<Renderable>... objects) {
-            if (terrain == null || !every && !grows(terrain) && !grows(tops)) { return; }
+            if (terrain == null || !every && !grows(terrain)) { return; }
             bottom = Math.min(bottom, bounds.min.z);
             top = Math.max(top, bounds.max.z);
-            for (Array<Renderable> solid : java.util.List.of(terrain, tops)) {
-                for (Renderable part : solid) {
-                    (part.material.has(GpuTerrain.Sculpt.TYPE) ? ground : this.objects).add(part);
-                }
+            for (Renderable part : terrain) {
+                (part.material.has(GpuTerrain.Sculpt.TYPE) ? ground : this.objects).add(part);
             }
             this.roads.addAll(roads);
             if (paint != null) { this.paint.addAll(paint); }

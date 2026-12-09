@@ -89,10 +89,9 @@ class GpuTerrainScalingSmokeTest {
                               Gdx.gl.glGetString(GL20.GL_RENDERER), (System.nanoTime() - start) / 1e6);
                         ModelBatch batch = (ModelBatch) GpuTestSupport.field(terrain, "batch");
                         GpuTerrainBatch grouping = (GpuTerrainBatch) batch.getRenderableSorter();
-                        // The ground's and the tops' draw buckets: off, every part draws alone.
+                        // The ground's draw buckets: off, every part draws alone.
                         List<GpuBucketBridge> buckets = List.of(
-                              (GpuBucketBridge) GpuTestSupport.field(terrain, "groundBuckets"),
-                              (GpuBucketBridge) GpuTestSupport.field(terrain, "topBuckets"));
+                              (GpuBucketBridge) GpuTestSupport.field(terrain, "groundBuckets"));
                         if (cost) {
                             for (String view : new String[] { "overview", "medium", "close" }) {
                                 if (!view.equals("overview")) {

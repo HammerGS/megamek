@@ -520,8 +520,7 @@ class GpuSceneryColourSmokeTest {
             hex.setDecorations(hex.getDecorations().stream().map(o -> o.withColours(BoardDecoration.Colours.NONE)).toList());
         }
         BoardScene coloured = BoardScenes.scene(board), plain = BoardScenes.scene(uniform);
-        // Another hex of the cars' chunk changes (not its level, which moves the chunk's wall charts and rebuilds every
-        // hex); then one recoloured car moves, keeping its colours.
+        // Another hex of the cars' chunk changes; then one recoloured car moves, keeping its colours.
         board.setHex(edit, new Hex(0, "rough:1", ""));
         BoardScene edited = BoardScenes.scene(board);
         var lot = board.getHex(cars).duplicate();

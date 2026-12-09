@@ -10,7 +10,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
@@ -104,13 +103,6 @@ final class GpuBoardTuning {
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
     private final CheckBox normalMaps;
-    private final CheckBox terrainCache;
-    private final CheckBox terrainCacheDebug;
-    private final Label terrainCacheLegend;
-    private final Label terrainCacheState;
-    private final Label terrainCacheDetails;
-    private Supplier<GpuMaterialCache.Status> terrainCacheStatus = () -> null;
-    private GpuMaterialCache.Status shownTerrainCache;
     private final SelectBox<UnitDisplayMode> unitDisplayMode;
     private final CheckBox vsync;
     /** Windowed or Fullscreen; the view switches the window and shows its state here every frame. */
@@ -372,35 +364,6 @@ final class GpuBoardTuning {
             rows.add(cardPending).colspan(3).left().height(18).row();
             updateGraphicsCard();
         }
-        section(skin, "Terrain cache");
-        terrainCache = newCheckbox(skin, "Enable terrain cache", "tuning-terrain-cache");
-        rows.add(terrainCache).colspan(2).left().height(20);
-        terrainCacheDebug = newCheckbox(skin, "Debug", "tuning-terrain-cache-debug");
-        rows.add(terrainCacheDebug).left().height(20).row();
-        terrainCacheDebug.addListener(new TextTooltip("Tint sculpted ground by the material actually drawn: red"
-              + " means direct rendering; other colours identify the cache level. L0 is finest; each next level doubles"
-              + " the ground texel size. Water surfaces and objects keep their normal appearance. This switch starts"
-              + " off and is never saved.", skin, "menu"));
-        terrainCache.setChecked(GpuMaterialCache.ENABLED && GpuMaterialCache.SPLIT);
-        terrainCache.setDisabled(!GpuMaterialCache.ENABLED || !GpuMaterialCache.SPLIT);
-        terrainCache.addListener(new TextTooltip("Live A/B comparison: off draws ground materials directly and pauses"
-              + " cache fills. Allocated memory and cached pages are retained for switching back. This session only;"
-              + " startup materialCache/materialCacheSplit overrides still apply.", skin, "menu"));
-        terrainCacheState = new Label("Waiting for terrain", skin, "small");
-        terrainCacheState.setName("tuning-terrain-cache-state");
-        rows.add(terrainCacheState).colspan(3).growX().row();
-        terrainCacheDetails = new Label("", skin, "small");
-        terrainCacheDetails.setName("tuning-terrain-cache-details");
-        terrainCacheDetails.addListener(new TextTooltip("GPU allocation is estimated from texture formats, mip levels,"
-              + " build targets and page tables; driver overhead and other terrain resources are excluded. Occupied"
-              + " slots include spare pages used during rebuilds. Progress counts current pages admitted for this view,"
-              + " not the whole board or elapsed rebuild time. A terrain chunk uses the cache only when all its pages"
-              + " are readable. Pages outside capacity or table coverage draw directly."
-              + " Stale pages outside the view wait until needed again.", skin, "menu"));
-        rows.add(terrainCacheDetails).colspan(3).growX().row();
-        terrainCacheLegend = new Label("", skin, "small");
-        terrainCacheLegend.setName("tuning-terrain-cache-legend");
-        rows.add(terrainCacheLegend).colspan(3).growX().row();
         rows = general;
         section(skin, "Unit family sizes");
         familySizes = controls(skin, Arrays.stream(UnitFamilyScale.values())
@@ -1136,51 +1099,8 @@ final class GpuBoardTuning {
         return normalMaps.isChecked();
     }
 
-    boolean terrainCache() { return terrainCache.isChecked(); }
-
     /** The Display page's VSync choice, which the window follows while a board shows (GpuBattleView#pace). */
     boolean vsync() { return vsync.isChecked(); }
-
-    boolean terrainCacheDebug() { return terrainCacheDebug.isChecked(); }
-
-    /** The current renderer, resolved on the render thread so an asset reload cannot leave a disposed cache here. */
-    void terrainCacheStatus(Supplier<GpuMaterialCache.Status> status) { terrainCacheStatus = status; }
-
-    /** Called only while Display is visible, after the frame's rendering; these labels never drive cache state. */
-    void showTerrainCacheStatus() {
-        terrainCacheLegend.setText(terrainCacheDebug() ? "Ground: red = direct rendering\n"
-              + "Cached: L0 green · L1 cyan · L2 blue\n"
-              + "L3 violet · L4 magenta · L5 yellow · L6 orange\n"
-              + "Water surfaces and objects are not tinted." : "");
-        var status = terrainCacheStatus.get();
-        if (status == null) {
-            shownTerrainCache = null;
-            terrainCacheState.setText("Waiting for terrain");
-            terrainCacheDetails.setText("");
-            return;
-        }
-        if (status.equals(shownTerrainCache)) { return; }
-        shownTerrainCache = status;
-        var pages = status.pages();
-        String progress = status.active() && pages.needed() > 0
-              ? String.format(Locale.ROOT, "\nAdmitted pages built: %d%% (%d / %d pages current)",
-                    100L * pages.current() / pages.needed(), pages.current(), pages.needed()) : "";
-        terrainCacheState.setText(status.state() + progress);
-        String coverage = status.active()
-              ? String.format(Locale.ROOT, "\nView: %d / %d pages admitted · level %d\nPrefetch pending: %d",
-                    status.admitted(), status.requested(), status.level(), pages.prefetchPending()) : "";
-        if (status.wallsOutside() > 0) { coverage += "\nWall pages outside table: " + status.wallsOutside(); }
-        if (status.active()) {
-            coverage += String.format(Locale.ROOT, "\nChunks using cache: tops %d / %d · walls %d / %d",
-                  status.cachedTopChunks(), status.topChunks(), status.cachedWallChunks(), status.wallChunks());
-        }
-        terrainCacheDetails.setText(String.format(Locale.ROOT,
-              "GPU allocation (est.): %.1f MiB\nPage storage: %.1f MiB · occupied: %.1f MiB"
-                    + "\nSlots: %d / %d · stale: %d · building: %d\nCapacity: %s%s",
-              status.allocatedBytes() / 1048576.0, pages.capacity() * status.pageBytes() / 1048576.0,
-              pages.occupied() * status.pageBytes() / 1048576.0, pages.occupied(), pages.capacity(),
-              pages.stale(), pages.building(), status.capacityReason(), coverage));
-    }
 
     /** Sets the window's conditions editor, which "Planetary conditions..." opens. */
     void conditionsEditor(GpuAtmosphereControls.Editor editor) {

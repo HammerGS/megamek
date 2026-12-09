@@ -106,15 +106,12 @@ final class GpuSurfaceScars implements Disposable {
     }
 
     /**
-     * The receiver's layout key (getMaskWithSizePacked) of a mesh's attributes: a patch's without its page UV, and a
-     * charted wall's without its chart (GpuMaterialCache.CHART), which only the cache's own programs read (they tell
-     * walls apart themselves).
+     * The receiver's layout key (getMaskWithSizePacked) of a mesh's attributes: a patch's without its page UV.
      */
     static long receiverLayout(VertexAttributes attributes) {
         long mask = 0;
         int count = 0;
         for (int i = 0, end = attributes.size() - (patch(attributes) ? 1 : 0); i < end; i++) {
-            if (attributes.get(i).alias.equals(GpuMaterialCache.CHART)) { continue; }
             mask |= attributes.get(i).usage;
             count++;
         }

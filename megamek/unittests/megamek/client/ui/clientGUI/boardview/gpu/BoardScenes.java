@@ -643,11 +643,10 @@ final class BoardScenes {
         return installedScene.get();
     }
 
-    /** The ground's blended triangles as drawn: the plan's groups and its tops, which the material cache can hold. */
+    /** The ground's blended triangles as drawn: the plan's groups. */
     static List<GpuSurfaceBlend.Triangle> blendedTriangles(GpuTerrain.SculptPlan plan) {
         List<GpuSurfaceBlend.Triangle> triangles = new ArrayList<>();
         plan.blended().values().forEach(triangles::addAll);
-        plan.blendedTops().values().forEach(triangles::addAll);
         return triangles;
     }
 

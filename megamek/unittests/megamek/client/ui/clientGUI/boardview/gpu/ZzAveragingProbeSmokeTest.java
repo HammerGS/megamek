@@ -55,7 +55,6 @@ class ZzAveragingProbeSmokeTest {
                     GpuCalibrationScenes.prepare(terrain, frame, camera, scene);
                     terrain.setGrass(false);
                     terrain.setSmallObjects(false);
-                    terrain.setMaterialCache(false);
                     camera.setIsometric(false);
                     double close = mean(terrain, frame, camera, scene, .1f, 1);
                     double far = mean(terrain, frame, camera, scene, .8f, 8);

@@ -29,7 +29,7 @@ final class GroundFamilies {
      */
     static final boolean ON = Boolean.getBoolean("megamek.gpu.compactGround") || TerrainField.ON;
     static final String BLOCK = "BoardMaterials";
-    /** The block's binding: 1 and 2 are the material cache's page tables (GpuMaterialCache). */
+    /** The block's binding. */
     static final int BINDING = 3;
     /** The table's rows (GROUND_FAMILIES in the shader): one a surface family. */
     static final int COUNT = BoardScene.Surface.values().length;

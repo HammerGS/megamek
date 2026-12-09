@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
  * mesh's attributes to its inputs by that key, so the second of two takes the first's data and leaves its own input
  * unbound (the scar patches' page UV and the height field's parent cover weights both had generic unit 9). The layouts
  * are read from the code: every static layout a class of the board renderer declares, and what every static method
- * that makes a layout from a layout (a wall's chart, tessellation contacts, the patches' page UV) makes of them, each
+ * that makes a layout from a layout (tessellation contacts, the patches' page UV) makes of them, each
  * maker once, two deep. A program's own map is checked where it is made (GpuSurfaceScars#requireDistinct).
  */
 class GpuVertexUnitsTest {

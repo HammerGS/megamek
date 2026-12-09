@@ -483,7 +483,6 @@ class GpuBattleView extends ApplicationAdapter {
         theme = loadingTheme == null ? GpuBoardSkin.forScene() : loadingTheme;
         loadingTheme = null;
         tuning = new GpuBoardTuning(theme.skin, source, boardCamera);
-        tuning.terrainCacheStatus(() -> terrain == null ? null : terrain.materialCacheStatus());
         // The switch resizes and redraws the window: after the HUD's event, not inside it.
         tuning.onDisplayMode(fullscreen -> Gdx.app.postRunnable(() -> setFullscreen(fullscreen)));
         // Before the scene renderers: the atmosphere starts with the board's conditions, as the first frame sets them.
@@ -927,10 +926,6 @@ class GpuBattleView extends ApplicationAdapter {
         atmosphere.updateLight(boardCamera);
         terrain.setAtmosphere(atmosphere.lighting());
         atmosphere.configureClouds(terrain, scene);
-        // The temporary close-up only discovers programs. Baking pages for it would evict the user's view.
-        terrain.setMaterialCache(tuning.terrainCache());
-        terrain.pauseMaterialCache(warmUp == WarmUp.CLOSE);
-        terrain.setMaterialCacheDebug(tuning.terrainCacheDebug());
         terrain.setGravity(atmosphereSettings.gravity());
         terrain.setVacuum(atmosphereSettings.pressure().isVacuum());
         // The 3D Graphics choose what the terrain builds; the first frame already has the saved choice, and a switch

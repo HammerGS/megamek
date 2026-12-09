@@ -825,19 +825,22 @@ final class GpuAssets implements Disposable {
      */
     record Spread(int normal, int target, int channel, float tile) { }
 
+    /** The close view's pixel, metres: the look every zoom averages (closeLevel; terrain-sculpt.frag's relief). */
+    static final float CLOSE_PIXEL = .1f;
+
     /**
-     * The mip level the close view ({@link GpuMaterialCache#CLOSE_PIXEL}, the look every zoom averages) reads of a
+     * The mip level the close view ({@link #CLOSE_PIXEL}) reads of a
      * {@code width}-texel map repeating every {@code tile} metres: the finer of the two its trilinear filter blends, so
      * every coarser level carries all the spread the close view averages.
      */
     static int closeLevel(int width, float tile) {
-        return Math.max(0, (int) Math.floor(Math.log(GpuMaterialCache.CLOSE_PIXEL * width / tile) / Math.log(2) + 1e-4));
+        return Math.max(0, (int) Math.floor(Math.log(CLOSE_PIXEL * width / tile) / Math.log(2) + 1e-4));
     }
 
     /**
      * The GGX alpha^2 (roughness^4, light-model.glsl) that unit normals averaging to length l add to their own mean: a
      * von Mises-Fisher lobe of concentration kappa = l (3 - l^2) / (1 - l^2) adds 1 / (2 kappa), and normals that cancel
-     * read fully rough, as the ground material cache widens its alpha^2 (filteredAlpha2, terrain-sculpt.frag).
+     * read fully rough.
      * Agreement within the float sums' rounding (1e-6, finer than two neighbouring 8-bit normals) adds nothing: the
      * fourth root would turn it into visible roughness on a smooth surface.
      */

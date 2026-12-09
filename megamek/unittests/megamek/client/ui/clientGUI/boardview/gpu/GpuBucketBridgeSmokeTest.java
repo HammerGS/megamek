@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The draw buckets with a material chosen per chunk, as the ground's level tops draw in the material cache's twins:
+ * The draw buckets with a material chosen per chunk:
  * pixels against the parts drawn alone, the draws issued, the sources and the pool across a change of selection, an
  * edited chunk, and a part outside the pool.
  */
@@ -78,22 +78,33 @@ class GpuBucketBridgeSmokeTest {
         return new Source(model, GpuTerrainDepth.snapshot(List.of(new ModelInstance(model))));
     }
 
-    /** The chunks and their rows, made again when a chunk's source or its selection changed (GpuTerrain#showGround). */
+    /** The chunks and their rows, made again when a chunk's source or its selection changed. */
     private static final class Chunks {
         final List<Source> sources = new ArrayList<>();
-        final Material cached = new Material("ground#cached", ColorAttribute.createDiffuse(Color.GREEN));
+        final Material other = new Material("ground#other", ColorAttribute.createDiffuse(Color.GREEN));
         private final GpuBucketBridge.Parts[] parts = new GpuBucketBridge.Parts[8];
         private final Source[] partsOf = new Source[8];
-        private final boolean[] partsCached = new boolean[8];
+        private final boolean[] partsSelected = new boolean[8];
 
         GpuBucketBridge.Parts parts(GpuBucketBridge bridge, int chunk, boolean selected) {
             Source source = sources.get(chunk);
-            if (!bridge.current(parts[chunk]) || partsOf[chunk] != source || partsCached[chunk] != selected) {
-                parts[chunk] = bridge.parts(source.parts(), part -> true, part -> selected ? cached : part.material);
+            if (!bridge.current(parts[chunk]) || partsOf[chunk] != source || partsSelected[chunk] != selected) {
+                parts[chunk] = bridge.parts(selected ? inOther(source.parts()) : source.parts());
                 partsOf[chunk] = source;
-                partsCached[chunk] = selected;
+                partsSelected[chunk] = selected;
             }
             return parts[chunk];
+        }
+
+        /** Copies of {@code parts} in the other material: their sources keep their own. */
+        private Array<Renderable> inOther(Array<Renderable> parts) {
+            Array<Renderable> copies = new Array<>();
+            for (Renderable part : parts) {
+                Renderable copy = new Renderable().set(part);
+                copy.material = other;
+                copies.add(copy);
+            }
+            return copies;
         }
     }
 
@@ -133,10 +144,6 @@ class GpuBucketBridgeSmokeTest {
             draws(batch, bridge, camera, chunks, -1, mixed, profiler, 2, 8, 0);
             draws(batch, bridge, camera, chunks, -1, all, profiler, 1, 8, 0);
             draws(batch, bridge, camera, chunks, 0b00001011, mixed, profiler, 2, 3, 0);
-            for (Source source : chunks.sources) {
-                assertEquals(Color.YELLOW, source.parts().first().material.get(ColorAttribute.class,
-                      ColorAttribute.Diffuse).color, "Selecting a cache material never mutates a source");
-            }
             assertEquals(loaded, pool.usage(), "A selection changes rows, never the pool's buffers");
 
             // An edited chunk: its new mesh's rows, at once.

@@ -889,7 +889,6 @@ tasks.register('gpuBoardLargeMapTest', Test) {
     systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
     // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
     systemProperty 'megamek.gpu.shaderWarmup', 'false'
-    systemProperty 'megamek.gpu.materialCacheFillAtOnce', 'true'
 }
 
 // Explicit opt-in: requires an actual desktop OpenGL context, unlike the regular geometry/source tests.
@@ -916,8 +915,6 @@ tasks.register('gpuBoardSmoke', Test) {
     systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
     // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
     systemProperty 'megamek.gpu.shaderWarmup', 'false'
-    // Every frame a test reads shows the ground material cache built, never its stand-ins (GpuMaterialCache).
-    systemProperty 'megamek.gpu.materialCacheFillAtOnce', 'true'
     systemProperties System.properties.findAll { it.key.toString().startsWith('megamek.gpu.') }
     outputs.upToDateWhen { false }
 }
