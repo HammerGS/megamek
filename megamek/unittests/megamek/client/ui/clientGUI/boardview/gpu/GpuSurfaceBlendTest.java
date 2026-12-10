@@ -48,10 +48,12 @@ class GpuSurfaceBlendTest {
                         | VertexAttributes.Usage.TextureCoordinates);
             plain.begin(attributes, GL20.GL_TRIANGLES);
             tessellated.begin(GpuTessellation.contacts(attributes), GL20.GL_TRIANGLES);
+            Map<GpuTessellation.Values, Short> plainVertices = new java.util.HashMap<>();
+            Map<GpuTessellation.Values, Short> contactVertices = new java.util.HashMap<>();
             for (var triangle : group.getValue()) {
                 if (blended) {
-                    triangle.write(plain, group.getKey(), null);
-                    triangle.write(tessellated, group.getKey(), surface);
+                    triangle.write(plain, group.getKey(), null, plainVertices);
+                    triangle.write(tessellated, group.getKey(), surface, contactVertices);
                 } else {
                     for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
                         plain.vertex(point.vertex());

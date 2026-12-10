@@ -127,13 +127,18 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     record Triangle(Point a, Point b, Point c) {
-        /** {@code surface}: what keeps a vertex fixed in a curved layout (GpuTessellation.contacts); null in a plain one. */
-        void write(MeshPartBuilder mesh, Palette palette, BoardSurface surface) {
-            mesh.triangle(write(mesh, a, palette, surface), write(mesh, b, palette, surface),
-                  write(mesh, c, palette, surface));
+        /**
+         * {@code surface}: what keeps a vertex fixed in a curved layout (GpuTessellation.contacts); null in a plain
+         * one. {@code written}: the mesh's vertices, each written once (GpuTessellation.Values).
+         */
+        void write(MeshPartBuilder mesh, Palette palette, BoardSurface surface,
+              Map<GpuTessellation.Values, Short> written) {
+            mesh.triangle(write(mesh, a, palette, surface, written), write(mesh, b, palette, surface, written),
+                  write(mesh, c, palette, surface, written));
         }
 
-        private static short write(MeshPartBuilder mesh, Point point, Palette palette, BoardSurface surface) {
+        private static short write(MeshPartBuilder mesh, Point point, Palette palette, BoardSurface surface,
+              Map<GpuTessellation.Values, Short> written) {
             var v = point.vertex();
             var cover = point.cover();
             var foot = point.foot();
@@ -142,7 +147,8 @@ final class GpuSurfaceBlend extends Attribute {
                   slot(cover, palette.second(), palette), slot(cover, palette.third(), palette), cover.interpolation(),
                   foot.weight(palette.base()), slot(foot, palette.first(), palette), slot(foot, palette.second(), palette),
                   slot(foot, palette.third(), palette) };
-            return GpuTessellation.vertex(mesh, surface != null && surface.fixedTessellation(v.position), values);
+            boolean fixed = surface != null && surface.fixedTessellation(v.position);
+            return GpuTessellation.vertex(mesh, fixed, written, values);
         }
 
         /** Unused slots repeat the base family and carry nothing. */

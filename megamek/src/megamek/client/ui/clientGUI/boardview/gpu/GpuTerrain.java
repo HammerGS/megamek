@@ -7255,13 +7255,16 @@ final class GpuTerrain implements Disposable {
                     GpuSurfaceBlend.appendPolygon(groups, surface.family(face), polygon,
                           p -> sampler.sample(p.x, p.y, p.z), spacing);
                 };
-                if (Float.isNaN(shore)) {
-                    GpuWaterCover.coveredPolygons(face, waters, Integer.MAX_VALUE, vertices, blend);
-                } else {
-                    // The entire bed shares one water plane. Its surface's internal diagonals add no information
-                    // here; clipping against them would turn a six-triangle floor into hundreds of slivers.
-                    blend.accept(List.of(vertices.apply(face.a()), vertices.apply(face.b()), vertices.apply(face.c())));
-                }
+                // The entire bed shares one water plane. Its surface's internal diagonals add no information
+                // here; clipping against them would turn a six-triangle floor into hundreds of slivers. So does a
+                // shallow pool's face that only level water at its own height reaches: wet or dry, the stamp
+                // above gives its ground that one height.
+                var corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()), vertices.apply(face.c()));
+                if (!Float.isNaN(shore) || tile.waterDepth() == 0
+                      && corners.stream().allMatch(v -> v.color.b < .125f && v.color.a >= .25f)
+                      && waters.oneLevel(face, corners, surface)) {
+                    blend.accept(corners);
+                } else { GpuWaterCover.coveredPolygons(face, waters, Integer.MAX_VALUE, vertices, blend); }
             }
             bed.clear();
         }
@@ -7716,13 +7719,16 @@ final class GpuTerrain implements Disposable {
           boolean boundary, List<GpuSurfaceBlend.Triangle> triangles, BoardSurface surface) {
         if (triangles.isEmpty()) { return; }
         solid.addTriangles(material, meshes -> {
+            // Each distinct vertex once a mesh: a face's pieces share their points, and faces their corners.
+            var shared = new GpuTessellation.Written();
             for (var triangle : triangles) {
                 MeshPartBuilder mesh = meshes.get();
-                if (boundary) { triangle.write(mesh, palette, surface); }
+                var written = shared.in(mesh);
+                if (boundary) { triangle.write(mesh, palette, surface, written); }
                 else {
-                    mesh.triangle(GpuTessellation.vertex(mesh, triangle.a().vertex(), surface),
-                          GpuTessellation.vertex(mesh, triangle.b().vertex(), surface),
-                          GpuTessellation.vertex(mesh, triangle.c().vertex(), surface));
+                    mesh.triangle(GpuTessellation.vertex(mesh, triangle.a().vertex(), surface, written),
+                          GpuTessellation.vertex(mesh, triangle.b().vertex(), surface, written),
+                          GpuTessellation.vertex(mesh, triangle.c().vertex(), surface, written));
                 }
             }
         });
@@ -7926,12 +7932,14 @@ final class GpuTerrain implements Disposable {
         MeshPartBuilder previous = null;
         Function<Vector3, Short> vertex = null;
         Map<BoardSurface, GpuWaterCover> coverage = new java.util.IdentityHashMap<>();
+        // The pieces of the faces water cuts share their points, each written once a mesh.
+        var pieces = new GpuTessellation.Written();
         for (BoardSurface.Face face : faces) {
             BoardSurface water = GpuWaterCover.clippingWater(surface, face, scene, surfaces);
             if (water != null) {
                 GpuWaterCover waters = coverage.computeIfAbsent(water,
                       own -> GpuWaterCover.coveringWaters(scene, own, surfaces));
-                GpuWaterCover.coveredFace(triangles, surface, face, waters);
+                GpuWaterCover.coveredFace(triangles, surface, face, waters, pieces);
                 continue;
             }
             MeshPartBuilder mesh = triangles.get();
