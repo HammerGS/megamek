@@ -2963,7 +2963,7 @@ final class GpuTerrain implements Disposable {
         PlantCache plantCache;
         /**
          * Its plants are no longer that merge's (other levels, or the merge is the version before's), and it waits for
-         * the frame that makes theirs (GpuTerrain#takePlants).
+         * theirs to be merged and for its frame (GpuTerrain#takePlants).
          */
         boolean plantsChanged, plantsWaiting;
 
@@ -4522,6 +4522,7 @@ final class GpuTerrain implements Disposable {
         trees.meshes(placed);
         destruction.treeMeshes(placed);
         indirect.retain(placed);
+        endPlantJobs();
         assets.retain(this, liveBuildings, liveIndustrial, liveRoutes);
         updateLight(scene.light());
     }
@@ -8440,11 +8441,11 @@ final class GpuTerrain implements Disposable {
         hideBuildings(tactical ? occupiedBuildings(units) : Set.of());
         clock += delta;
         frames++;
-        // The first chunk that waits for its plants' merge takes this frame's.
+        // The first chunk whose plants' merge is ready takes this frame's turn (takePlants).
         for (Chunk chunk : chunks) {
             if (chunk.plantsWaiting) {
                 takePlants(chunk);
-                break;
+                if (!chunk.plantsWaiting) { break; }
             }
         }
         magmaClock += delta * (float) Math.sqrt(gravity / BoardAtmosphere.STANDARD_GRAVITY);
@@ -11165,40 +11166,30 @@ final class GpuTerrain implements Disposable {
 
     /** The plant merges the chunks draw, by their plants: shared by the versions of a chunk. */
     private final Map<List<PlantPlace>, PlantCache> plantCaches = new HashMap<>();
+    /** The merges being made on a worker, by their plants (#takePlants). */
+    private final Map<List<PlantPlace>, CompletableFuture<List<GpuPropBatch.Packed>>> plantJobs = new HashMap<>();
 
-    /** The frame a live view last made a plant merge in, and the frame of the last commit (#plantCache). */
+    /** The frame a live view last installed a plant merge in, and the frame of the last commit (#takePlants). */
     private long plantMergeFrame = -1, plantCommitFrame = -2;
 
     /**
      * The chunk's plant merge to {@code pass}, made (or found) when the chunk first draws it and again once its plants
-     * took other levels. A live view makes one new merge a frame, but for the frames that first draw a commit's
-     * terrain: a pan across Valencia's plants made seven in one frame, 0.5 to 1 s on the Iris Xe. A chunk whose turn
-     * has not come draws the merge it has, a new chunk none.
+     * took other levels. A chunk that waits for it draws the merge it has, a new chunk none.
      */
     private void addPlants(GpuIndirectInstances.Pass pass, Chunk chunk) {
         if (chunk.plantCache == null || chunk.plantsChanged) { takePlants(chunk); }
         if (chunk.plantCache != null && chunk.plantCache.list() != null) { indirect.add(pass, chunk.plantCache.list()); }
     }
 
-    /** The chunk takes its plants' merge, or waits where this frame's is made: a frame's first takes it (#animate). */
-    private void takePlants(Chunk chunk) {
-        PlantCache made = plantCache(chunk);
-        if (made == null) {
-            chunk.plantsWaiting = true;
-            return;
-        }
-        // The shadow map may have drawn the chunk without its plants: it redraws as for a refined chunk.
-        if (chunk.plantsWaiting && chunk.plantCache == null) { shadowMap.refined(chunk.bounds); }
-        chunk.plantCache = made;
-        chunk.plantsChanged = chunk.plantsWaiting = false;
-    }
-
     /**
-     * The merge of the chunk's plants, keyed by them; a new one is written into the pools at once, which copy its
-     * geometry, and its libGDX meshes are released then (the commit keeps the ranges placed while a kept chunk draws
-     * the merge). Null where it is not made yet and this frame has made its one (#addPlants).
+     * The chunk takes the merge of its plants, keyed by them. A live view has a worker merge them (GpuPropBatch#packed:
+     * 20-86 ms a chunk on the render thread of the RTX 4070 machine, 70-170 ms with the Iris Xe, and a pan across
+     * Valencia's plants asked for seven in one frame) and installs one finished merge a frame, which only uploads it;
+     * the chunk waits until then, and the first waiting chunk whose merge is ready takes the next frame's turn
+     * (#animate). Captures and previews, and the frames that first draw a commit's terrain, merge and install at
+     * once. The pools copy the geometry; the commit keeps it placed while a kept chunk draws the merge.
      */
-    private PlantCache plantCache(Chunk chunk) {
+    private void takePlants(Chunk chunk) {
         List<PlantPlace> key = new ArrayList<>();
         List<ModelInstance> instances = new ArrayList<>();
         for (Prop prop : chunk.cutaways) {
@@ -11206,21 +11197,64 @@ final class GpuTerrain implements Disposable {
             key.add(new PlantPlace(prop.instance.model, Arrays.toString(prop.instance.transform.val)));
             instances.add(prop.instance);
         }
-        if (!instances.isEmpty() && !plantCaches.containsKey(key)) {
-            if (dissolveLevels && plantMergeFrame == frames && frames > plantCommitFrame + 1) { return null; }
-            plantMergeFrame = frames;
+        PlantCache made = plantCaches.get(key);
+        if (made == null) {
+            boolean atOnce = instances.isEmpty() || !dissolveLevels || frames <= plantCommitFrame + 1;
+            CompletableFuture<List<GpuPropBatch.Packed>> job = plantJobs.get(key);
+            if (job == null) {
+                List<GpuPropBatch.Run> runs = GpuPropBatch.runs(instances);
+                if (runs == null) {
+                    // Parts a worker cannot merge are merged here.
+                    Array<Renderable> parts = new Array<>();
+                    GpuPropBatch.cache(parts, builder -> builder.addAll(instances));
+                    made = plantCache(parts);
+                } else {
+                    job = atOnce ? CompletableFuture.completedFuture(GpuPropBatch.packed(runs))
+                          : CompletableFuture.supplyAsync(() -> GpuPropBatch.packed(runs));
+                    plantJobs.put(key, job);
+                }
+            }
+            if (made == null && (atOnce || job.isDone() && plantMergeFrame != frames)) {
+                made = plantCache(job.join());
+                plantJobs.remove(key);
+                if (!atOnce) { plantMergeFrame = frames; }
+            }
+            if (made == null) {
+                chunk.plantsWaiting = true;
+                return;
+            }
+            plantCaches.put(key, made);
         }
-        return plantCaches.computeIfAbsent(key, ignored -> {
-            Array<Renderable> parts = new Array<>();
-            if (instances.isEmpty()) { return new PlantCache(parts, null); }
-            GpuPropBatch.cache(parts, builder -> builder.addAll(instances));
-            Chunk.opaqueMaterials(parts);
-            GpuIndirectInstances.Instances list = indirect.list(null, parts, 0, parts, null, null, true);
-            java.util.Set<Mesh> meshes = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Renderable part : parts) { meshes.add(part.meshPart.mesh); }
-            meshes.forEach(Mesh::dispose);
-            return new PlantCache(parts, list);
-        });
+        // The shadow map may have drawn the chunk without its plants: it redraws as for a refined chunk.
+        if (chunk.plantsWaiting && chunk.plantCache == null) { shadowMap.refined(chunk.bounds); }
+        chunk.plantCache = made;
+        chunk.plantsChanged = chunk.plantsWaiting = false;
+    }
+
+    /** A finished merge in the pools: its meshes only name its geometry there from now on. */
+    private PlantCache plantCache(List<GpuPropBatch.Packed> merged) {
+        Array<Renderable> parts = new Array<>();
+        if (merged.isEmpty()) { return new PlantCache(parts, null); }
+        for (GpuPropBatch.Packed packed : merged) { parts.add(new GpuIndirectInstances.Prepared(packed).part()); }
+        return plantCache(parts);
+    }
+
+    private PlantCache plantCache(Array<Renderable> parts) {
+        Chunk.opaqueMaterials(parts);
+        GpuIndirectInstances.Instances list = indirect.list(null, parts, 0, parts, null, null, true);
+        java.util.Set<Mesh> meshes = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Renderable part : parts) { meshes.add(part.meshPart.mesh); }
+        meshes.forEach(Mesh::dispose);
+        return new PlantCache(parts, list);
+    }
+
+    /**
+     * Waits for the merges on the workers and drops them: before plant models may be retired, whose meshes they read.
+     * A chunk that waited for one asks again.
+     */
+    private void endPlantJobs() {
+        plantJobs.values().forEach(CompletableFuture::join);
+        plantJobs.clear();
     }
 
     /**
@@ -11875,6 +11909,7 @@ final class GpuTerrain implements Disposable {
         destruction.dispose();
         depthBatch.dispose();
         shadowMap.dispose();
+        endPlantJobs();
         if (ownsAssets) { assets.dispose(); } else { assets.release(this); }
         rainNoise.dispose();
         surfaceNoise.dispose();

@@ -352,6 +352,32 @@ final class GpuIndirectInstances implements Disposable {
     /** A part's place in its pool. */
     private record Range(Mesh mesh, int offset, int size) { }
 
+    /**
+     * A mesh that stands for geometry packed already as the pools hold it (GpuPropBatch#packed, made off the render
+     * thread): a list of its part ({@link #part}) uploads the vertices and indices as they are and lets go of them.
+     * It holds nothing else and draws nothing; like any part's mesh it names its geometry in the pools (#retain).
+     */
+    static final class Prepared extends Mesh {
+        private GpuPropBatch.Packed packed;
+        private final int indices;
+
+        Prepared(GpuPropBatch.Packed packed) {
+            super(true, 0, 0, packed.layout());
+            this.packed = packed;
+            indices = packed.indices().remaining();
+        }
+
+        /** The part that draws all of it with its material, in world space. */
+        Renderable part() {
+            Renderable part = new Renderable();
+            part.material = packed.material();
+            part.meshPart.mesh = this;
+            part.meshPart.primitiveType = GL20.GL_TRIANGLES;
+            part.meshPart.size = indices;
+            return part;
+        }
+    }
+
     private static final class Geometry {
         final Range key;
         final Pool pool;
@@ -1043,11 +1069,16 @@ final class GpuIndirectInstances implements Disposable {
         Range key = new Range(part.mesh, part.offset, part.size);
         Geometry geometry = geometriesByRange.get(key);
         if (geometry != null) { return geometry; }
+        GpuPropBatch.Packed packed = part.mesh instanceof Prepared prepared ? prepared.packed : null;
+        if (part.mesh instanceof Prepared && packed == null) {
+            throw new IllegalStateException("Prepared geometry is placed once, by its only list");
+        }
         FloatArray vertices = new FloatArray();
         ShortArray indices = new ShortArray();
-        GpuTreeInstances.compact(part, vertices, indices);
+        if (packed == null) { GpuTreeInstances.compact(part, vertices, indices); }
         VertexAttributes layout = part.mesh.getVertexAttributes();
-        int count = vertices.size / (layout.vertexSize / Float.BYTES), vertex = -1;
+        int values = packed == null ? vertices.size : packed.vertices().remaining();
+        int count = values / (layout.vertexSize / Float.BYTES), vertex = -1;
         List<Pool> blocks = pools.computeIfAbsent(layout, made -> new ArrayList<>(List.of(new Pool(made, 0, 0))));
         Pool pool = null;
         for (int block = 0; block < blocks.size() && vertex < 0; block++) {
@@ -1062,16 +1093,23 @@ final class GpuIndirectInstances implements Disposable {
         }
         geometry = new Geometry(key, pool, nextGeometry++);
         geometry.vertices = count;
-        geometry.indices = indices.size;
+        geometry.indices = packed == null ? indices.size : packed.indices().remaining();
         geometry.vertex = vertex;
         geometry.index = pool.indices.take(geometry.indices);
-        pool.vertices.write(geometry.vertex, floats(vertices));
-        if (shorts.capacity() < indices.size) { shorts = BufferUtils.newShortBuffer(indices.size * 2); }
-        shorts.clear();
-        shorts.put(indices.items, 0, indices.size).flip();
-        pool.indices.write(geometry.index, shorts);
         geometry.bound = bounds.take(1);
-        bounds.write(geometry.bound, floats(sphere(vertices, pool.layout)));
+        if (packed == null) {
+            pool.vertices.write(geometry.vertex, floats(vertices));
+            if (shorts.capacity() < indices.size) { shorts = BufferUtils.newShortBuffer(indices.size * 2); }
+            shorts.clear();
+            shorts.put(indices.items, 0, indices.size).flip();
+            pool.indices.write(geometry.index, shorts);
+            bounds.write(geometry.bound, floats(sphere(vertices, pool.layout)));
+        } else {
+            pool.vertices.write(geometry.vertex, packed.vertices());
+            pool.indices.write(geometry.index, packed.indices());
+            bounds.write(geometry.bound, floats(sphere(packed.min(), packed.max())));
+            ((Prepared) part.mesh).packed = null;
+        }
         geometriesByRange.put(key, geometry);
         if (placingPieces) { piecesPlaced++; }
         return geometry;
@@ -1089,6 +1127,11 @@ final class GpuIndirectInstances implements Disposable {
                 max[axis] = Math.max(max[axis], vertices.items[v + axis]);
             }
         }
+        return sphere(min, max);
+    }
+
+    /** The sphere around a box, centre and radius; none of an empty one. */
+    private static FloatArray sphere(float[] min, float[] max) {
         FloatArray result = new FloatArray(4);
         if (min[0] > max[0]) {
             result.add(0, 0, 0, 0);

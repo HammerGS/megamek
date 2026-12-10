@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -135,14 +137,7 @@ final class GpuPropBatch implements Disposable {
 
         Merge(Array<Renderable> source) {
             ordered = new Array<>(source);
-            // Level tops (GpuFamilyPrograms.flat) compare equal to their material, so the sort alone would leave them
-            // interleaved with it chunk by chunk, a run each: after it, each forms one run.
-            ModelCache.Sorter sorter = new ModelCache.Sorter();
-            ordered.sort((a, b) -> {
-                int order = sorter.compare(a, b);
-                return order != 0 ? order
-                      : Boolean.compare(GpuFamilyPrograms.isFlat(a.material), GpuFamilyPrograms.isFlat(b.material));
-            });
+            sort(ordered);
             boolean gpu = false;
             for (Renderable part : ordered) { gpu |= part.meshPart.mesh instanceof GpuUploadedMesh; }
             onGpu = gpu;
@@ -214,9 +209,7 @@ final class GpuPropBatch implements Disposable {
                 attributes = mesh.getVertexAttributes();
                 material = null;
             }
-            // Level tops keep their own program, though their attributes are the same (GpuFamilyPrograms.flat).
-            if (material == null || !material.same(value.material, true)
-                  || GpuFamilyPrograms.isFlat(material) != GpuFamilyPrograms.isFlat(value.material)) {
+            if (material == null || !sameMaterial(material, value.material)) {
                 combined = new Renderable();
                 combined.material = material = value.material;
                 combined.meshPart.primitiveType = GL20.GL_TRIANGLES;
@@ -291,7 +284,7 @@ final class GpuPropBatch implements Disposable {
         }
 
         /** The float offsets of the layout's normal, tangent and binormal: what turns with a placed part. */
-        private static int[] directions(VertexAttributes layout) {
+        static int[] directions(VertexAttributes layout) {
             IntArray result = new IntArray(3);
             for (int usage : new int[] { VertexAttributes.Usage.Normal, VertexAttributes.Usage.Tangent,
                   VertexAttributes.Usage.BiNormal }) {
@@ -394,6 +387,153 @@ final class GpuPropBatch implements Disposable {
             destination.clear();
             throw failure;
         }
+    }
+
+    /** A merge's order: parts of one layout and material follow one another. */
+    private static void sort(Array<Renderable> parts) {
+        // Level tops (GpuFamilyPrograms.flat) compare equal to their material, so the sort alone would leave them
+        // interleaved with it chunk by chunk, a run each: after it, each forms one run.
+        ModelCache.Sorter sorter = new ModelCache.Sorter();
+        parts.sort((a, b) -> {
+            int order = sorter.compare(a, b);
+            return order != 0 ? order
+                  : Boolean.compare(GpuFamilyPrograms.isFlat(a.material), GpuFamilyPrograms.isFlat(b.material));
+        });
+    }
+
+    /** Whether two parts draw as one: level tops keep their own program, though their attributes are the same. */
+    private static boolean sameMaterial(Material a, Material b) {
+        return a.same(b, true) && GpuFamilyPrograms.isFlat(a) == GpuFamilyPrograms.isFlat(b);
+    }
+
+    /** A range of a mesh held in memory, placed by {@code transform} (a copy): what {@link #packed} reads. */
+    record Placed(Mesh mesh, int offset, int size, Matrix4 transform) { }
+
+    /** Placed ranges of one layout that draw with one material, in their order. */
+    record Run(Material material, VertexAttributes layout, List<Placed> parts) { }
+
+    /**
+     * A mesh as GpuIndirectInstances' pools hold one, in world space: {@code vertices} of {@code layout}, every one
+     * referenced, numbered as {@code indices} first reach them, and their box.
+     */
+    record Packed(Material material, VertexAttributes layout, FloatBuffer vertices, ShortBuffer indices,
+          float[] min, float[] max) { }
+
+    /**
+     * The instances' parts as {@link #packed} merges them, in a merge's order ({@link Merge}): runs of one layout and
+     * material. Null where a part is not indexed triangles of a mesh held in memory, which {@link #cache} merges.
+     * Render thread: the materials and layouts are compared here, not by the worker.
+     */
+    static List<Run> runs(List<ModelInstance> instances) {
+        Array<Renderable> parts = GpuTerrainDepth.snapshot(instances);
+        for (Renderable part : parts) {
+            Mesh mesh = part.meshPart.mesh;
+            if (part.bones != null || part.meshPart.primitiveType != GL20.GL_TRIANGLES || mesh.getNumIndices() == 0
+                  || mesh instanceof GpuUploadedMesh) { return null; }
+        }
+        sort(parts);
+        List<Run> runs = new ArrayList<>();
+        Run run = null;
+        for (Renderable part : parts) {
+            VertexAttributes layout = part.meshPart.mesh.getVertexAttributes();
+            if (run == null || !run.layout().equals(layout) || !sameMaterial(run.material(), part.material)) {
+                runs.add(run = new Run(part.material, layout, new ArrayList<>()));
+            }
+            run.parts().add(new Placed(part.meshPart.mesh, part.meshPart.offset, part.meshPart.size,
+                  new Matrix4(part.worldTransform)));
+        }
+        return runs;
+    }
+
+    /**
+     * The runs merged in world space, each into as few meshes as 65,536 vertices a mesh allow: what {@link #cache}
+     * makes of the same parts, as the pools take it (GpuIndirectInstances.Prepared). It reads the meshes' buffers
+     * without moving their positions, compares no material and touches no GL, so a worker thread may run it while the
+     * meshes live; their normals, tangents and binormals turn with them, as MeshBuilder turns them.
+     */
+    static List<Packed> packed(List<Run> runs) {
+        List<Packed> result = new ArrayList<>();
+        Vector3 point = new Vector3();
+        Matrix3 turn = new Matrix3();
+        ShortArray source = new ShortArray();
+        IntArray renumbered = new IntArray();
+        for (Run run : runs) {
+            VertexAttributes layout = run.layout();
+            int stride = layout.vertexSize / Float.BYTES;
+            int position = layout.findByUsage(VertexAttributes.Usage.Position).offset / Float.BYTES;
+            int[] turned = Merge.directions(layout);
+            float[] vertex = new float[stride];
+            FloatArray vertices = new FloatArray();
+            ShortArray indices = new ShortArray();
+            float[] min = new float[3], max = new float[3];
+            Arrays.fill(min, Float.MAX_VALUE);
+            Arrays.fill(max, -Float.MAX_VALUE);
+            for (Placed part : run.parts()) {
+                ShortBuffer meshIndices = part.mesh().getIndicesBuffer(false);
+                FloatBuffer meshVertices = part.mesh().getVerticesBuffer(false);
+                short[] read = source.setSize(part.size());
+                meshIndices.get(part.offset(), read, 0, part.size());
+                int first = 65535, last = 0;
+                for (int i = 0; i < part.size(); i++) {
+                    first = Math.min(first, Short.toUnsignedInt(read[i]));
+                    last = Math.max(last, Short.toUnsignedInt(read[i]));
+                }
+                int[] index = renumbered.setSize(last - first + 1);
+                Arrays.fill(index, 0, last - first + 1, -1);
+                int referenced = 0;
+                for (int i = 0; i < part.size(); i++) {
+                    int at = Short.toUnsignedInt(read[i]) - first;
+                    if (index[at] < 0) { index[at] = 0; referenced++; }
+                }
+                if (vertices.size / stride + referenced > 65536) {
+                    result.add(packed(run, vertices, indices, min, max));
+                    vertices.clear();
+                    indices.clear();
+                    Arrays.fill(min, Float.MAX_VALUE);
+                    Arrays.fill(max, -Float.MAX_VALUE);
+                }
+                Arrays.fill(index, 0, last - first + 1, -1);
+                boolean placed = !Arrays.equals(part.transform().val, IDENTITY);
+                if (placed) { turn.set(part.transform()).inv().transpose(); }
+                for (int i = 0; i < part.size(); i++) {
+                    int at = Short.toUnsignedInt(read[i]) - first;
+                    if (index[at] < 0) {
+                        index[at] = vertices.size / stride;
+                        meshVertices.get((first + at) * stride, vertex, 0, stride);
+                        if (placed) {
+                            point.set(vertex[position], vertex[position + 1], vertex[position + 2])
+                                  .mul(part.transform());
+                            vertex[position] = point.x;
+                            vertex[position + 1] = point.y;
+                            vertex[position + 2] = point.z;
+                            for (int direction : turned) {
+                                point.set(vertex[direction], vertex[direction + 1], vertex[direction + 2])
+                                      .mul(turn).nor();
+                                vertex[direction] = point.x;
+                                vertex[direction + 1] = point.y;
+                                vertex[direction + 2] = point.z;
+                            }
+                        }
+                        for (int axis = 0; axis < 3; axis++) {
+                            min[axis] = Math.min(min[axis], vertex[position + axis]);
+                            max[axis] = Math.max(max[axis], vertex[position + axis]);
+                        }
+                        vertices.addAll(vertex, 0, stride);
+                    }
+                    indices.add((short) index[at]);
+                }
+            }
+            if (indices.size > 0) { result.add(packed(run, vertices, indices, min, max)); }
+        }
+        return result;
+    }
+
+    private static Packed packed(Run run, FloatArray vertices, ShortArray indices, float[] min, float[] max) {
+        FloatBuffer floats = com.badlogic.gdx.utils.BufferUtils.newFloatBuffer(vertices.size);
+        floats.put(vertices.items, 0, vertices.size).flip();
+        ShortBuffer shorts = com.badlogic.gdx.utils.BufferUtils.newShortBuffer(indices.size);
+        shorts.put(indices.items, 0, indices.size).flip();
+        return new Packed(run.material(), run.layout(), floats, shorts, min.clone(), max.clone());
     }
 
     static void disposeMeshes(Array<Renderable> renderables) {
