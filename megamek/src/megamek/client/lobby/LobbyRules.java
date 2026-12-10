@@ -3,11 +3,13 @@ package megamek.client.lobby;
 
 import static megamek.common.bays.Bay.UNSET_BAY;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.common.Player;
 import megamek.common.battleArmor.BattleArmorHandlesTank;
@@ -18,6 +20,7 @@ import megamek.common.game.Game;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
 import megamek.common.units.FighterSquadron;
+import megamek.common.units.FighterSquadronRules;
 
 /** The lobby's rules for starting positions, blind drop and loading units, independent of any view. */
 public final class LobbyRules {
@@ -119,6 +122,16 @@ public final class LobbyRules {
     /** Returns true if the given entities all belong to the same player. */
     public static boolean haveSingleOwner(Collection<Entity> entities) {
         return entities.stream().mapToInt(e -> e.getOwner().getId()).distinct().count() == 1;
+    }
+
+    /** @return why these units may not join the squadron (see {@link FighterSquadronRules}), or {@code null} */
+    private static @Nullable LobbyError squadronLoadError(FighterSquadron squadron, Collection<Entity> entities) {
+        if (entities.stream().anyMatch(FighterSquadron.class::isInstance)) {
+            return LobbyError.ONLY_FIGHTERS;
+        }
+        List<Entity> members = new ArrayList<>(entities);
+        members.add(squadron);
+        return LobbyError.of(FighterSquadronRules.checkFormation(members, squadron.getMaxSize()));
     }
 
     /**
@@ -265,10 +278,12 @@ public final class LobbyRules {
                     }
                 }
             }
-            if (loader instanceof FighterSquadron &&
-                  entities.stream().anyMatch(e -> !e.isFighter() || e instanceof FighterSquadron)) {
-                errorMessage = "Only aerospace and conventional fighters can join squadrons.";
-                hasEnoughCargoCapacity = false;
+            if (loader instanceof FighterSquadron squadron) {
+                LobbyError squadronError = squadronLoadError(squadron, entities);
+                if (squadronError != null) {
+                    errorMessage = squadronError.message();
+                    hasEnoughCargoCapacity = false;
+                }
             }
         }
 

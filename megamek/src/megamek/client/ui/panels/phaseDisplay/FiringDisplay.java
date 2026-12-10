@@ -1894,9 +1894,9 @@ public class FiringDisplay extends AttackPhaseDisplay implements WeaponDeclarati
               AimingMode.NONE, false);
     }
 
-    /** @return whether the aimed shot handler aims at a location and allows the weapon to aim */
+    /** @return whether the aimed shot handler aims at a location the weapon can reach and allows the weapon to aim */
     private boolean isAimingWith(WeaponMounted weapon) {
-        return !ash.getAimingMode().isNone() && ash.isAimingAtLocation() && ash.allowAimedShotWith(weapon);
+        return !ash.getAimingMode().isNone() && ash.isAimingAtLocationFor(weapon) && ash.allowAimedShotWith(weapon);
     }
 
     /**
@@ -2094,7 +2094,7 @@ public class FiringDisplay extends AttackPhaseDisplay implements WeaponDeclarati
 
             if (!ash.getAimingMode().isNone()) {
                 boolean aiming = isAimingWith(weapon);
-                ash.setEnableAll(aiming);
+                ash.setEnableFor(weapon);
                 clientgui.getUnitDisplayState().setTarget(target, aiming
                       ? Messages.getFormattedString("MekDisplay.AimingAt", ash.getAimingLocation()) : null);
                 ash.setPartialCover(toHit.getCover());

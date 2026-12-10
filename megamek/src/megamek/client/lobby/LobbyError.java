@@ -5,6 +5,7 @@ import java.text.MessageFormat;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
+import megamek.common.units.FighterSquadronRules;
 
 /**
  * The messages the lobby shows when it refuses a command. Each one carries either its literal text or the key of its
@@ -29,6 +30,7 @@ public enum LobbyError {
           + "Every other selected unit must be a trailer."),
     NO_SUCH_BAY("The unit does not have that bay."),
     SQUADRON_TOO_MANY(null, "FighterSquadron.toomany", null),
+    SQUADRON_MIXED_KINDS(null, "FighterSquadron.mixedKinds", null),
     ONLY_FIGHTERS("Only aerospace and conventional fighters can join squadrons."),
     LOAD_ONLY_ALLIED("Can only load units that are allied with each other."),
     EXCEED_C3_CAPACITY("Connecting the selected units exceed this C3 system's capacity."),
@@ -69,6 +71,16 @@ public enum LobbyError {
         this.text = text;
         this.messageKey = messageKey;
         this.titleKey = titleKey;
+    }
+
+    /** @return the message for a squadron the rules refuse, or {@code null} when they allow it */
+    public static @Nullable LobbyError of(FighterSquadronRules.Refusal refusal) {
+        return switch (refusal) {
+            case NOT_A_FIGHTER -> ONLY_FIGHTERS;
+            case MIXED_KINDS -> SQUADRON_MIXED_KINDS;
+            case TOO_MANY -> SQUADRON_TOO_MANY;
+            case NONE -> null;
+        };
     }
 
     /**

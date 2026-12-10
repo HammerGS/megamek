@@ -49,6 +49,7 @@ import java.lang.reflect.Method;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Vector;
 
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -63,6 +64,7 @@ import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.MiscType;
 import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
+import megamek.common.moves.MoveStep;
 import megamek.common.units.AeroSpaceFighter;
 import megamek.common.units.BipedMek;
 import megamek.common.units.ConvInfantry;
@@ -71,6 +73,8 @@ import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Mek;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
+import megamek.common.units.Terrain;
+import megamek.common.units.Terrains;
 import megamek.common.units.VTOL;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -663,6 +667,62 @@ class MovementDisplayTest {
         Method method = MovementDisplay.class.getDeclaredMethod("changeEntryHeight", Entity.class, boolean.class);
         method.setAccessible(true);
         return (boolean) method.invoke(movementDisplay, entity, up);
+    }
+
+    @Test
+    @DisplayName("water-breach confirmation checks only a jump's landing hex")
+    void waterBreachConfirmationChecksOnlyJumpLandingHex() throws Exception {
+        setGameField(movementDisplay, game);
+        BipedMek mek = mock(BipedMek.class);
+        when(mek.getInternal(Mek.LOC_HEAD)).thenReturn(1);
+        when(mek.getArmor(Mek.LOC_HEAD)).thenReturn(0);
+
+        Coords crossedWater = new Coords(1, 1);
+        Coords dryLanding = new Coords(2, 2);
+        Coords waterLanding = new Coords(2, 1);
+        game.getBoard().getHex(crossedWater).addTerrain(new Terrain(Terrains.WATER, 1));
+        game.getBoard().getHex(waterLanding).addTerrain(new Terrain(Terrains.WATER, 1));
+
+        MoveStep waterStep = moveStep(crossedWater, -1);
+        MoveStep dryLandingStep = moveStep(dryLanding, 0);
+        MovePath jumpOverWater = mock(MovePath.class);
+        when(jumpOverWater.isJumping()).thenReturn(true);
+        when(jumpOverWater.getLastStep()).thenReturn(dryLandingStep);
+        when(jumpOverWater.getStepVector()).thenReturn(new Vector<>(List.of(waterStep, dryLandingStep)));
+
+        assertFalse(waterBreachWarning(mek, jumpOverWater),
+                    "Crossing water during a jump should not warn when the unit lands dry.");
+
+        MoveStep waterLandingStep = moveStep(waterLanding, -1);
+        MovePath jumpIntoWater = mock(MovePath.class);
+        when(jumpIntoWater.isJumping()).thenReturn(true);
+        when(jumpIntoWater.getLastStep()).thenReturn(waterLandingStep);
+        when(jumpIntoWater.getStepVector()).thenReturn(new Vector<>(List.of(waterStep, waterLandingStep)));
+
+        assertTrue(waterBreachWarning(mek, jumpIntoWater),
+                   "A jump that lands underwater should still warn.");
+
+        MovePath walkThroughWater = mock(MovePath.class);
+        when(walkThroughWater.isJumping()).thenReturn(false);
+        when(walkThroughWater.getStepVector()).thenReturn(new Vector<>(List.of(waterStep, dryLandingStep)));
+
+        assertTrue(waterBreachWarning(mek, walkThroughWater),
+                   "Non-jump movement should still warn when it enters water.");
+    }
+
+    private MoveStep moveStep(Coords position, int elevation) {
+        MoveStep step = mock(MoveStep.class);
+        when(step.getPosition()).thenReturn(position);
+        when(step.getBoardId()).thenReturn(game.getBoard().getBoardId());
+        when(step.getElevation()).thenReturn(elevation);
+        return step;
+    }
+
+    private boolean waterBreachWarning(Entity entity, MovePath movePath) throws Exception {
+        Method method = MovementDisplay.class.getDeclaredMethod("movesIntoWaterThatWouldDestroyIt",
+                                                                 Entity.class, MovePath.class);
+        method.setAccessible(true);
+        return (boolean) method.invoke(movementDisplay, entity, movePath);
     }
 
     private static void setField(Object target,

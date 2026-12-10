@@ -74,6 +74,7 @@ import megamek.common.units.Terrains;
 import megamek.common.units.TrainLayout;
 import megamek.common.util.fileUtils.MegaMekFile;
 import megamek.logging.MMLogger;
+import megamek.utilities.BoardsTagger;
 
 public class Board implements Serializable {
 
@@ -1548,6 +1549,7 @@ public class Board implements Serializable {
      */
     public void save(OutputStream os,
                      boolean includeLicense) {
+        BoardsTagger.updateAutoTags(this);
         if (requiresNativeFormat()) {
             try { BoardFile.write(this, os); }
             catch (IOException failure) { throw new UncheckedIOException(failure); }

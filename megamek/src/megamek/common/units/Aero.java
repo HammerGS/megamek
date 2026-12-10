@@ -2413,7 +2413,8 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
               unit.isCapitalFighter() &&
               (getId() != unit.getId()) &&
               !getGame().getPhase().isDeployment()) {
-            return true;
+            int maxSize = FighterSquadronRules.maxSize(gameOptions());
+            return FighterSquadronRules.checkJoin(this, unit, maxSize) == FighterSquadronRules.Refusal.NONE;
         }
 
         return super.canLoad(unit, checkFalse);
@@ -2610,6 +2611,11 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
 
     @Override
     public boolean isDmgHeavy() {
+        return isDmgHeavy(true);
+    }
+
+    @Override
+    public boolean isDmgHeavy(boolean checkCrew) {
         double armorPercent = getArmorRemainingPercent();
         if ((armorPercent <= 0.33) && (armorPercent != IArmorState.ARMOR_NA)) {
             LOGGER.debug("{} Heavily Damaged: Armour Remaining percent of {} is less than or equal to 0.33.",
@@ -2621,7 +2627,7 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
                   getDisplayName(),
                   getInternalRemainingPercent());
             return true;
-        } else if ((getCrew() != null) && (getCrew().getHits() == 3)) {
+        } else if (checkCrew && (getCrew() != null) && (getCrew().getHits() == 3)) {
             LOGGER.debug("{} Moderately Damaged: The crew has taken a minimum of three hits.", getDisplayName());
             return true;
         }
@@ -2644,6 +2650,11 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
 
     @Override
     public boolean isDmgModerate() {
+        return isDmgModerate(true);
+    }
+
+    @Override
+    public boolean isDmgModerate(boolean checkCrew) {
         double armorPercent = getArmorRemainingPercent();
         if ((armorPercent <= 0.5) && (armorPercent != IArmorState.ARMOR_NA)) {
             LOGGER.debug("{} Moderately Damaged: Armour Remaining percent of {} is less than or equal to 0.50.",
@@ -2655,7 +2666,7 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
                   getDisplayName(),
                   getInternalRemainingPercent());
             return true;
-        } else if ((getCrew() != null) && (getCrew().getHits() == 2)) {
+        } else if (checkCrew && (getCrew() != null) && (getCrew().getHits() == 2)) {
             LOGGER.debug("{} Moderately Damaged: The crew has taken a minimum of two hits.", getDisplayName());
             return true;
         }
@@ -2677,6 +2688,11 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
 
     @Override
     public boolean isDmgLight() {
+        return isDmgLight(true);
+    }
+
+    @Override
+    public boolean isDmgLight(boolean checkCrew) {
         double armorPercent = getArmorRemainingPercent();
         if ((armorPercent <= 0.75) && (armorPercent != IArmorState.ARMOR_NA)) {
             LOGGER.debug("{} Lightly Damaged: Armour Remaining percent of {} is less than or equal to 0.75.",
@@ -2688,7 +2704,7 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
                   getDisplayName(),
                   getInternalRemainingPercent());
             return true;
-        } else if ((getCrew() != null) && (getCrew().getHits() == 1)) {
+        } else if (checkCrew && (getCrew() != null) && (getCrew().getHits() == 1)) {
             LOGGER.debug("{} Lightly Damaged: The crew has taken a minimum of one hit.", getDisplayName());
             return true;
         }
@@ -3175,6 +3191,10 @@ public abstract class Aero extends Entity implements IAero, IBomber, ActiveHeatS
         // The round refers to the last game; engines that are still destroyed count as lost before this game starts,
         // and repaired ones as not lost at all
         enginesLostRound = (engineHits >= getMaxEngineHits()) ? 0 : Integer.MAX_VALUE;
+        // Crew hits already taken this battle, an ejection under way and altitude still to lose refer to the last game
+        ignoredCrewHits = 0;
+        ejecting = false;
+        altLoss = 0;
     }
 
     @Override

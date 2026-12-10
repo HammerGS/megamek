@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2015-2025 The MegaMek Team. All Rights Reserved.
+ * Copyright (C) 2015-2026 The MegaMek Team. All Rights Reserved.
  *
  * This file is part of MegaMek.
  *
@@ -268,7 +268,7 @@ public class ExtraPanel extends PicMap implements ActionListener, ItemListener {
 
         c.weightx = 1;
         c.weighty = 1;
-        panelMain.add(new Label(" "), c);
+        panelMain.add(new JLabel(" "), c);
 
         setLayout(new BorderLayout());
         add(panelMain, BorderLayout.NORTH);

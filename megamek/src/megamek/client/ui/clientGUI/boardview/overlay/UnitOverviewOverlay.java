@@ -633,7 +633,9 @@ public class UnitOverviewOverlay implements IDisplayable, IPreferenceChangeListe
             clientgui.getCurrentBoardState().ifPresent(BoardClientState::refreshDisplayables);
         }
     }
-    @Override
-    public void dispose() { GUIP.removePreferenceChangeListener(this); }
 
+    @Override
+    public void dispose() {
+        GUIP.removePreferenceChangeListener(this);
+    }
 }
