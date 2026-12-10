@@ -52,12 +52,13 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * Every instanced draw of the board: building parts, placed objects, trees, fades, outlines and falling pieces, drawn
- * GPU-driven. The parts' geometry lives once in a pool per vertex layout; every placement lives in one board-wide
- * instance buffer, written when a snapshot of parts is first drawn or changes ({@link Instances}), never per frame.
- * When a pass's visible snapshots change, or the instances it hides by key ({@link #hide}), its instances are gathered
- * part by part into the pass's own buffer and one command per part is written ({@link #renderables}); a
- * pass drawn for a camera keeps only the instances it can see ({@link #cull}); a still view does neither. A pass draws
- * one renderable per material, layout and mirror (a group): one program and one {@code glMultiDrawElementsIndirect}.
+ * GPU-driven. The parts' geometry lives once in a pool per vertex layout, in blocks ({@link Pool}); every placement
+ * lives in one board-wide instance buffer, written when a snapshot of parts is first drawn or changes
+ * ({@link Instances}), never per frame. When a pass's visible snapshots change, or the instances it hides by key
+ * ({@link #hide}), its instances are gathered part by part into the pass's own buffer and one command per part is
+ * written ({@link #renderables}); a pass drawn for a camera keeps only the instances it can see ({@link #cull}); a still
+ * view does neither. A pass draws one renderable per material, pool block and mirror (a group): one program and one
+ * {@code glMultiDrawElementsIndirect}.
  * (A command per part and snapshot instead cost the Iris Xe more GPU time than the same draws one by one: 31,000
  * commands for the city.)
  * <p>
@@ -145,17 +146,29 @@ final class GpuIndirectInstances implements Disposable {
     /** Lists written so far: an unchanged view writes none (the terrain's statistics, its tests). */
     private long writes;
 
-    /** One vertex layout's parts: their vertices, indices and the vertex array that draws them with the instances. */
+    /**
+     * A block of one vertex layout's parts: their vertices, indices and the vertex arrays that draw them with the
+     * instances. A layout's first block grows as it fills, so a small board holds little; once it holds
+     * {@link #BLOCK_BYTES} the layout takes further blocks whole, which are never copied (#geometry).
+     */
     private final class Pool {
         final VertexAttributes layout, instanceLayout;
+        /** Its place among its layout's blocks. */
+        final int block;
         final GpuBufferStore vertices, indices = new GpuBufferStore(Short.BYTES, !full);
         final View[] views = new View[Pass.values().length * 4];
         private final Binding[] bindings = new Binding[Pass.values().length * 2];
 
-        Pool(VertexAttributes layout) {
+        /** {@code whole}: the vertices a block made at its full size holds, 0 for a layout's first, which grows. */
+        Pool(VertexAttributes layout, int block, int whole) {
             this.layout = layout;
+            this.block = block;
             instanceLayout = GpuTreeInstances.instanceAttributes(layout);
-            vertices = new GpuBufferStore(layout.vertexSize, !full);
+            vertices = whole == 0 ? new GpuBufferStore(layout.vertexSize, !full)
+                  : GpuBufferStore.fixed(layout.vertexSize, whole);
+            // Room for the indices a full block's parts have had (1.2 to 1.4 a vertex on the city and on Valencia);
+            // parts with more grow it.
+            if (whole > 0) { indices.give(indices.take(whole * 3 / 2), whole * 3 / 2); }
         }
 
         View view(Pass pass, boolean mirrored, boolean plain) {
@@ -353,9 +366,8 @@ final class GpuIndirectInstances implements Disposable {
         }
     }
 
-    /** One multi-draw a pass: its parts' material (a copy), pool and mirror, and whether they dissolve (#list). */
-    private record Key(Material material, VertexAttributes layout, boolean mirrored, boolean dissolves,
-          boolean plain) { }
+    /** One multi-draw a pass: its parts' material (a copy), pool block and mirror, and whether they dissolve (#list). */
+    private record Key(Material material, Pool pool, boolean mirrored, boolean dissolves, boolean plain) { }
 
     private final class Group {
         final Key key;
@@ -369,9 +381,9 @@ final class GpuIndirectInstances implements Disposable {
         final List<List<Part>> parts = new ArrayList<>();
         int users;
 
-        Group(Key key, Pool pool, int id) {
+        Group(Key key, int id) {
             this.key = key;
-            this.pool = pool;
+            pool = key.pool();
             this.id = id;
             content = content(key);
             // A plain group keeps its part's material, so the providers pick the programs the part's own mesh would.
@@ -522,7 +534,12 @@ final class GpuIndirectInstances implements Disposable {
         int[] commands = new int[0];
     }
 
-    private final Map<VertexAttributes, Pool> pools = new HashMap<>();
+    /**
+     * Bytes of vertices in a pool block made whole. Valencia's industrial plants fill 635 MB of one layout; grown as one
+     * buffer, its last three copies (325 to 635 MB) froze a pan on the Iris Xe for 0.7 to 1.1 s each.
+     */
+    private static final int BLOCK_BYTES = 64 << 20;
+    private final Map<VertexAttributes, List<Pool>> pools = new HashMap<>();
     private final Map<Range, Geometry> geometriesByRange = new HashMap<>();
     private final Map<Key, Group> groupsByKey = new HashMap<>();
     private final GpuBufferStore instances;
@@ -779,8 +796,11 @@ final class GpuIndirectInstances implements Disposable {
     /** Bytes of the parts' pools and of the board's instance buffer. */
     long bytes() {
         long total = (long) instances.capacity * instances.bytes;
-        for (Pool pool : pools.values()) {
-            total += (long) pool.vertices.capacity * pool.vertices.bytes + (long) pool.indices.capacity * pool.indices.bytes;
+        for (List<Pool> blocks : pools.values()) {
+            for (Pool pool : blocks) {
+                total += (long) pool.vertices.capacity * pool.vertices.bytes
+                      + (long) pool.indices.capacity * pool.indices.bytes;
+            }
         }
         return total;
     }
@@ -859,19 +879,20 @@ final class GpuIndirectInstances implements Disposable {
         List<Group> distinctGroups = new ArrayList<>();
         // Falling pieces count their parts placed (a fall's take places none); trees' records place none of theirs.
         placingPieces = pieces != null && parts instanceof Parts;
-        // A list's parts share few materials and meshes: each pair's group is found once a write (a strike's falls
-        // write 91,670 parts, whose keys hash every attribute of a material and of a vertex layout).
-        Map<Material, Map<Mesh, Group[]>> found = new IdentityHashMap<>();
+        // A list's parts share few materials and pool blocks: each pair's group is found once a write (a strike's falls
+        // write 91,670 parts, whose keys hash every attribute of a material).
+        Map<Material, Map<Pool, Group[]>> found = new IdentityHashMap<>();
         for (int i = 0; i < count; i++) {
             Renderable part = parts.part(i);
             boolean mirrored = parts.mirrored(i), dissolves = parts.dissolves(i);
             // By mirror, and whether it dissolves.
             int variant = (mirrored ? 1 : 0) + (dissolves ? 2 : 0);
+            partGeometries[i] = geometry(part.meshPart);
+            Pool pool = partGeometries[i].pool;
             Group[] variants = found.computeIfAbsent(part.material, material -> new IdentityHashMap<>())
-                  .computeIfAbsent(part.meshPart.mesh, mesh -> new Group[4]);
-            if (variants[variant] == null) { variants[variant] = group(part, mirrored, dissolves, parts.plain()); }
+                  .computeIfAbsent(pool, block -> new Group[4]);
+            if (variants[variant] == null) { variants[variant] = group(part, pool, mirrored, dissolves, parts.plain()); }
             partGroups[i] = variants[variant];
-            partGeometries[i] = geometry(part.meshPart, partGroups[i].pool);
             if (groupRanks.putIfAbsent(partGroups[i], -1) == null) { distinctGroups.add(partGroups[i]); }
             geometryRanks.putIfAbsent(partGeometries[i].id, -1);
         }
@@ -950,6 +971,7 @@ final class GpuIndirectInstances implements Disposable {
     private static int drawOrder(Group a, Group b) {
         int order = Integer.compare(a.content, b.content);
         if (order == 0) { order = Boolean.compare(a.key.dissolves(), b.key.dissolves()); }
+        if (order == 0) { order = Integer.compare(a.pool.block, b.pool.block); }
         return order != 0 ? order : Integer.compare(a.id, b.id);
     }
 
@@ -965,7 +987,7 @@ final class GpuIndirectInstances implements Disposable {
         int content = id.matches("mtl\\d+") ? 0 : id.hashCode();
         for (Attribute attribute : key.material()) { content += attribute(attribute); }
         // By index: a layout's iterator is shared, and another thread may be walking the same mesh's layout.
-        VertexAttributes layout = key.layout();
+        VertexAttributes layout = key.pool().layout;
         for (int i = 0; i < layout.size(); i++) {
             VertexAttribute attribute = layout.get(i);
             content = 31 * content + attribute.alias.hashCode() + 7 * attribute.usage + attribute.numComponents;
@@ -1000,31 +1022,48 @@ final class GpuIndirectInstances implements Disposable {
     /** An enum's ordinal, -1 for none. */
     private static int ordinal(Enum<?> value) { return value == null ? -1 : value.ordinal(); }
 
-    private Group group(Renderable part, boolean mirrored, boolean dissolves, boolean plain) {
-        VertexAttributes layout = part.meshPart.mesh.getVertexAttributes();
+    private Group group(Renderable part, Pool pool, boolean mirrored, boolean dissolves, boolean plain) {
         // The key keeps a copy: the part's material may change after its snapshot.
-        Key key = new Key(part.material, layout, mirrored, dissolves, plain);
+        Key key = new Key(part.material, pool, mirrored, dissolves, plain);
         Group group = groupsByKey.get(key);
         if (group == null) {
-            Key kept = new Key(new Material(part.material), layout, mirrored, dissolves, plain);
-            group = new Group(kept, pools.computeIfAbsent(layout, Pool::new), nextGroup++);
+            Key kept = new Key(new Material(part.material), pool, mirrored, dissolves, plain);
+            group = new Group(kept, nextGroup++);
             groupsByKey.put(kept, group);
         }
         return group;
     }
 
-    /** The part's place in its pool, compacted and written at its first use (GpuTreeInstances#compact). */
-    private Geometry geometry(MeshPart part, Pool pool) {
+    /**
+     * The part's place in a pool block of its layout, compacted and written at its first use
+     * (GpuTreeInstances#compact): in the first block with room for its vertices, else in the layout's first block,
+     * grown, while that holds less than a whole block, else in a new whole block.
+     */
+    private Geometry geometry(MeshPart part) {
         Range key = new Range(part.mesh, part.offset, part.size);
         Geometry geometry = geometriesByRange.get(key);
         if (geometry != null) { return geometry; }
         FloatArray vertices = new FloatArray();
         ShortArray indices = new ShortArray();
         GpuTreeInstances.compact(part, vertices, indices);
+        VertexAttributes layout = part.mesh.getVertexAttributes();
+        int count = vertices.size / (layout.vertexSize / Float.BYTES), vertex = -1;
+        List<Pool> blocks = pools.computeIfAbsent(layout, made -> new ArrayList<>(List.of(new Pool(made, 0, 0))));
+        Pool pool = null;
+        for (int block = 0; block < blocks.size() && vertex < 0; block++) {
+            pool = blocks.get(block);
+            vertex = pool.vertices.fit(count);
+        }
+        if (vertex < 0) {
+            int whole = BLOCK_BYTES / layout.vertexSize;
+            pool = blocks.get(0);
+            if (pool.vertices.capacity >= whole) { blocks.add(pool = new Pool(layout, blocks.size(), whole)); }
+            vertex = pool.vertices.take(count);
+        }
         geometry = new Geometry(key, pool, nextGeometry++);
-        geometry.vertices = vertices.size / (pool.layout.vertexSize / Float.BYTES);
+        geometry.vertices = count;
         geometry.indices = indices.size;
-        geometry.vertex = pool.vertices.take(geometry.vertices);
+        geometry.vertex = vertex;
         geometry.index = pool.indices.take(geometry.indices);
         pool.vertices.write(geometry.vertex, floats(vertices));
         if (shorts.capacity() < indices.size) { shorts = BufferUtils.newShortBuffer(indices.size * 2); }
@@ -1411,7 +1450,7 @@ final class GpuIndirectInstances implements Disposable {
     @Override
     public void dispose() {
         disposed = true;
-        pools.values().forEach(Pool::dispose);
+        pools.values().forEach(blocks -> blocks.forEach(Pool::dispose));
         pools.clear();
         instances.dispose();
         records.dispose();
