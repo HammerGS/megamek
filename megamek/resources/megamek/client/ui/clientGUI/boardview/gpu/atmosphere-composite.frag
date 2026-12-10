@@ -10,6 +10,9 @@ precision highp float;
 #define DEPTH gl_FragDepth
 #endif
 in vec2 v_uv;
+#ifdef VERTEX_BACKDROP
+in vec3 v_backdrop; // the UI's backdrop at this height on screen (atmosphere-grade.glsl backdropAt)
+#endif
 uniform sampler2D u_scene;
 uniform sampler2D u_depth;
 uniform sampler2D u_waterDepth;
@@ -25,9 +28,6 @@ uniform vec2 u_fogSize;
 uniform float u_edgeScale;
 uniform vec3 u_sky;
 uniform vec3 u_horizon;
-uniform vec3 u_backdropSky;
-uniform vec3 u_backdropHorizon;
-uniform float u_backdropExposure; // Positive: UI-authored backdrop with user EV only. Zero: incident lighting sky.
 uniform float u_transparentBackground;
 uniform vec3 u_spaceBackdrop; // Enabled, viewing aspect ratio, camera-relative sun/sky.
 uniform vec4 u_frame; // This target's part of the whole picture as uv offset and scale: a print tile's, else (0, 0, 1, 1).
@@ -71,11 +71,27 @@ float atmosphereDepthAt(vec2 uv) {
 // ATMOSPHERE_GLARE
 // SPACE_SKY
 
+// The UI's backdrop behind this pixel, as scene radiance.
+vec3 backdrop() {
+    #ifdef VERTEX_BACKDROP
+        return v_backdrop;
+    #else
+        return backdropAt(v_uv.y);
+    #endif
+}
+
 void main() {
     float depth = depthAt(v_uv);
-    float surfaceDepth = u_fogEnabled > 0.5 || u_sand.x > 0.0 ? atmosphereDepthAt(v_uv) : depth;
     vec4 scene = texture(u_scene, v_uv);
     scene.rgb = loadScene(scene.rgb);
+#ifdef plainFrameFlag
+    // The plain frame (GpuAtmosphere#plainFrame): the scene over the UI's backdrop. What the rest of this pass adds is
+    // off there: fog, sand, weather, heat, depth cues, glare, a flash, the field of view, space and the print's cutout.
+    float coverage = depth < 1.0 ? 1.0 : clamp(scene.a, 0.0, 1.0);
+    vec3 color = scene.rgb + (backdrop() - u_sky) * (1.0 - coverage);
+    vec3 linear = gradeScene(max(color, vec3(0.0)), coverage);
+#else
+    float surfaceDepth = u_fogEnabled > 0.5 || u_sand.x > 0.0 ? atmosphereDepthAt(v_uv) : depth;
     if (u_depthCues.x > 0.0 && depth < 1.0) {
         // Depth cues: what lies behind the view's focus hazes with its depth there; the focus and all in front of it
         // keep their colour.
@@ -128,9 +144,7 @@ void main() {
     vec3 sky = u_environmentImage.x > .5 ? imageEnvironment(skyDirection, 0.0) : mix(u_horizon, u_sky, skyBlend);
     if (u_backdropExposure > 0.0 && u_transparentBackground < .5 && coverage < 1.0) {
         // The illustration uses the reference UI's screen-space gradient in every camera mode.
-        vec3 authored = mix(u_backdropHorizon, u_backdropSky, smoothstep(0.0, 1.0, v_uv.y));
-        sky = backdropRadiance(authored, u_backdropExposure * (1.0 + u_lightning))
-              / max(u_exposure * (1.0 + u_lightning), 1e-8);
+        sky = backdrop();
     }
     if (u_spaceBackdrop.x > .5 && u_transparentBackground < .5 && coverage < 1.0) {
         vec3 direction = normalize(world(1.0) - world(0.0));
@@ -202,13 +216,16 @@ void main() {
         linear += u_flash.rgb * (.4 + 3.0 * exp(-dot(offset, offset) * u_flash.a)) * lensCoverage;
     }
     if (u_transparentBackground > 0.5) linear = coverage > 0.0 ? linear / coverage : vec3(0.0);
+#endif
     color = displayScene(linear);
     // Board camera presentation; isolated material previews share only the color conversion.
     vec2 edge = (v_uv - 0.5) * 2.0;
     color *= 1.0 - 0.09 * dot(edge, edge) * 0.5 * u_vignette;
+#ifndef plainFrameFlag
     if (u_fovEnabled > 0.5) color = fieldOfView(color, depth);
     // Display contrast may lift black, but an empty print pixel must remain empty.
     if (u_transparentBackground > 0.5 && coverage == 0.0) color = vec3(0.0);
+#endif
     fragColor = vec4(color, mix(1.0, coverage, u_transparentBackground));
     // Reuse the scene's hardware depth for tactical occlusion in this same draw.
     DEPTH = depth;
