@@ -2366,8 +2366,8 @@ final class GpuTerrain implements Disposable {
         GpuTerrainDepth nearDepth, farDepth;
         GpuTerrainDepth depthTerrain;
         final List<ModelInstance> overlays = new ArrayList<>();
-        /** The draw buckets' rows of overlays (GpuBucketBridge); null until drawn. */
-        GpuBucketBridge.Parts overlayParts;
+        /** The draw buckets' rows of overlays (GpuBucketBridge), and without the roads' lines; null until drawn. */
+        GpuBucketBridge.Parts overlayParts, linelessParts;
         /** The draw buckets' rows of #terrainRenderables; null until drawn. */
         GpuBucketBridge.Parts terrainParts;
         final List<ModelInstance> tilesetScenery = new ArrayList<>();
@@ -10609,10 +10609,7 @@ final class GpuTerrain implements Disposable {
             // of two chunks overlap (a bridge apron across their border), the later chunk's blends over.
             if (hidden.overlays() != null) { renderRetained(hidden.overlays(), batch, environment); }
             else {
-                if (!overlayBuckets.current(chunk.ground.overlayParts)) {
-                    chunk.ground.overlayParts = overlayBuckets.parts(GpuTerrainDepth.snapshot(chunk.ground.overlays));
-                }
-                overlayBuckets.show(chunk.ground.overlayParts);
+                overlayBuckets.show(overlayParts(chunk, GpuRoads.linesShown(chunkPixels(camera, chunkIndex))));
             }
             // Classic terrain sprites use the same transparent pass as placed paint.
             chunk.ground.tilesetScenery.forEach(instance -> batch.render(instance, environment));
@@ -10632,6 +10629,22 @@ final class GpuTerrain implements Disposable {
         // A perspective view's programs take values per part (#detail): there the coats and the paint draw one by one.
         overlayBuckets.render(batch, environment, orthographic);
         batch.end();
+    }
+
+    /** The rows of the chunk's road coats, with the roads' lines or without (GpuRoads#linesShown). */
+    private GpuBucketBridge.Parts overlayParts(Chunk chunk, boolean linesShown) {
+        GroundResources ground = chunk.ground;
+        if (!overlayBuckets.current(ground.overlayParts)) {
+            ground.overlayParts = overlayBuckets.parts(GpuTerrainDepth.snapshot(ground.overlays));
+            // Both at once: a zoom past the lines' size, which every chunk passes in one frame, then makes neither.
+            List<TileRange> lines = new ArrayList<>();
+            for (TileMesh tile : chunk.tileMeshes.values()) {
+                for (TileRange range : tile.ranges) { if (GpuRoads.lines(range.material())) { lines.add(range); } }
+            }
+            Array<Renderable> rest = without(chunk, lines, Layer.OVERLAY);
+            ground.linelessParts = rest == null ? ground.overlayParts : overlayBuckets.parts(rest);
+        }
+        return linesShown ? ground.overlayParts : ground.linelessParts;
     }
 
     /**

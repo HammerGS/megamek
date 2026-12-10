@@ -140,6 +140,8 @@ final class GpuBucketBridge implements Disposable {
     Parts parts(Array<Renderable> source, Predicate<Renderable> rows) {
         Parts parts = new Parts(generation);
         FloatArray coatLayers = new FloatArray();
+        Renderable last = null;
+        Entry entry = null;
         for (Renderable part : source) {
             // An empty part (a paint draw whose decal found no receiving face here) draws nothing.
             if (part.meshPart.size <= 0) { continue; }
@@ -149,15 +151,20 @@ final class GpuBucketBridge implements Disposable {
                 parts.loose.add(part);
                 continue;
             }
-            int place = 0;
-            if (part.material.has(GpuRoads.Mask.TYPE)) {
-                float layer = GpuRoads.layer(part.material);
-                for (int i = 0; i < coatLayers.size; i++) {
-                    if (coatLayers.get(i) == layer) { place++; }
+            // Another piece of the part before (GpuTerrain#without) is the next row of its bucket.
+            if (last == null || part.material != last.material || part.meshPart.mesh != last.meshPart.mesh) {
+                int place = 0;
+                if (part.material.has(GpuRoads.Mask.TYPE)) {
+                    float layer = GpuRoads.layer(part.material);
+                    for (int i = 0; i < coatLayers.size; i++) {
+                        if (coatLayers.get(i) == layer) { place++; }
+                    }
+                    coatLayers.add(layer);
                 }
-                coatLayers.add(layer);
+                entry = entry(part, place);
             }
-            parts.rows.add(new GpuDrawBuckets.Row(entry(part, place).bucket, run.slab(),
+            last = part;
+            parts.rows.add(new GpuDrawBuckets.Row(entry.bucket, run.slab(),
                   run.firstIndex() + part.meshPart.offset, part.meshPart.size));
             parts.rowParts.add(part);
         }

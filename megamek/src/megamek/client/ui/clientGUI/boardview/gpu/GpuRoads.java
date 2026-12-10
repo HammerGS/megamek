@@ -172,13 +172,22 @@ final class GpuRoads {
     private static final class Surface extends FloatAttribute {
         static final long TYPE = GpuAttributeTypes.ROAD_SURFACE;
         final float lift;
-        Surface(float transition, float lift) { super(TYPE, transition); this.lift = lift; }
-        @Override public Surface copy() { return new Surface(value, lift); }
-        @Override public int hashCode() { return 31 * super.hashCode() + Float.floatToIntBits(lift); }
+        /** Whether the coat is lines and symbols ({@link #linesShown}). */
+        final boolean lines;
+        Surface(float transition, float lift, boolean lines) {
+            super(TYPE, transition);
+            this.lift = lift;
+            this.lines = lines;
+        }
+        @Override public Surface copy() { return new Surface(value, lift, lines); }
+        @Override public int hashCode() {
+            return 31 * (31 * super.hashCode() + Float.floatToIntBits(lift)) + Boolean.hashCode(lines);
+        }
         @Override public int compareTo(Attribute other) {
             if (type != other.type) { return Long.compare(type, other.type); }
-            int transition = Float.compare(value, ((Surface) other).value);
-            return transition != 0 ? transition : Float.compare(lift, ((Surface) other).lift);
+            Surface surface = (Surface) other;
+            int transition = Float.compare(value, surface.value), height = Float.compare(lift, surface.lift);
+            return transition != 0 ? transition : height != 0 ? height : Boolean.compare(lines, surface.lines);
         }
     }
     /** A road material's own draw: its surface map, and its place in {@link #MATERIALS}, which finds its finish. */
@@ -294,7 +303,15 @@ final class GpuRoads {
               GpuShaderSource.read("road-mask.vert") + "\nvoid main() {\nroadMaskCoordinates();\n");
     }
 
-    static FloatAttribute attribute(Patch patch) { return new Surface(finish(patch), patch.lift()); }
+    static FloatAttribute attribute(Patch patch) {
+        return new Surface(finish(patch), patch.lift(), paint(patch) && !patch.tint().equals(CLEAR_BOX));
+    }
+
+    /** Whether a coat's material paints a road's lines and symbols ({@link #linesShown}). */
+    static boolean lines(Material coat) {
+        Surface surface = coat.get(Surface.class, TYPE);
+        return surface != null && surface.lines;
+    }
 
     private static float finish(Patch patch) {
         boolean transition = patch.fade() != null && patch.fade().join() != null && !track(patch);
@@ -340,6 +357,8 @@ final class GpuRoads {
 
     /** Markings lie over the asphalt and its wear, under nothing. */
     private static final float PAINT_LIFT = .065f;
+    /** A junction's keep-clear box's paint. */
+    private static final Color CLEAR_BOX = new Color(1, .78f, .08f, 1);
 
     /**
      * A merged coat's vertex colour: its maps (a {@link #MATERIALS} index, or their count plus a sculpt material's index), its
@@ -356,14 +375,14 @@ final class GpuRoads {
         Material shared = new Material(material);
         shared.set(new TextureAttribute(Mask.TYPE, mask.textureDescription));
         // A merged coat's finish is in its vertices, and its lift orders it within the chunk's one draw.
-        if (shared.has(Coats.TYPE)) { shared.set(new Surface(0, 0)); }
+        if (shared.has(Coats.TYPE)) { shared.set(new Surface(0, 0, false)); }
         return shared;
     }
 
     /** A merged draw's continuation in another mesh starts at the given coat's lift, which orders it after the first. */
     static Material lifted(Material batch, Material coat) {
         Material continued = new Material(batch);
-        continued.set(new Surface(0, layer(coat)));
+        continued.set(new Surface(0, layer(coat), false));
         return continued;
     }
 
@@ -391,10 +410,20 @@ final class GpuRoads {
         return patches(tile, road, TerrainLod.FULL);
     }
 
+    /** The detail scale (BoardSwitch#DETAIL_SCALE) by whose levels every preset drops its roads' lines: Medium's. */
+    private static final float LINE_SCALE = BoardSwitches.of(BoardSwitches.Preset.MEDIUM).get(BoardSwitch.DETAIL_SCALE);
+
     /**
-     * Whether a paved road's lines and symbols are built at this level (#patches): at full and medium detail. From
-     * COARSE's start, 16 px a hex at Low and Medium, a lane line is a fifth of a pixel and an arrow three pixels long.
+     * Whether a paved road's lines and symbols are drawn where a hex is {@code pixels} wide on screen, at every preset:
+     * down to where Low and Medium leave MEDIUM for COARSE (TerrainLod#select; 21.6 px a hex), where a lane line is a
+     * fifth of a pixel and an arrow three pixels long. COARSE builds none (#paint); where a hex keeps MEDIUM further
+     * out, as at High, its chunk draws without them (GpuTerrain#overlayParts).
      */
+    static boolean linesShown(float pixels) {
+        return paint(TerrainLod.select(pixels, TerrainLod.MEDIUM, LINE_SCALE));
+    }
+
+    /** Whether this level builds a paved road's lines and symbols (#patches): full and medium detail. */
     static boolean paint(TerrainLod lod) { return lod != TerrainLod.COARSE && !lod.distant(); }
 
     /**
@@ -771,7 +800,7 @@ final class GpuRoads {
                 Area box = keepClear(road, exits, approaches);
                 box.subtract(crossing.clearance());
                 if (!box.isEmpty()) {
-                    patches.add(new Patch(box, "concrete-ground", new Color(1, .78f, .08f, 1), 1.5f, PAINT_LIFT, null));
+                    patches.add(new Patch(box, "concrete-ground", CLEAR_BOX, 1.5f, PAINT_LIFT, null));
                 }
             }
         }
