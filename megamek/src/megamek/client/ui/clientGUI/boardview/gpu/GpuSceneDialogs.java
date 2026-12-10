@@ -14,6 +14,7 @@ import java.awt.Window;
 import java.awt.event.AWTEventListener;
 import java.awt.event.ComponentEvent;
 import java.awt.event.WindowEvent;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,8 +22,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
+import javax.swing.filechooser.FileNameExtensionFilter;
 
 import jakarta.annotation.Nullable;
 
@@ -122,6 +125,17 @@ public final class GpuSceneDialogs {
         if (owner != null) {
             owner.releaseAll();
         }
+    }
+
+    /**
+     * Any thread: asks the player for a file to open in the system's dialog, starting in {@code directory}, or where the
+     * system starts for null, and showing the files {@code filter} lets through. The scene's input is blocked while it
+     * shows; {@code chosen} gets the file on the Swing thread, or null when they cancel.
+     */
+    public void openFile(@Nullable File directory, String title, FileNameExtensionFilter filter,
+          Consumer<File> chosen) {
+        SystemFileDialog.show(new SystemFileDialog.Request(directory, title, filter, false), this::nativeOwner,
+              host::frame, this::setBlocked, choice -> chosen.accept(choice == null ? null : choice.file()));
     }
 
     /** The native window's owner for dialogs, once the scene has started; null where the platform has none. */

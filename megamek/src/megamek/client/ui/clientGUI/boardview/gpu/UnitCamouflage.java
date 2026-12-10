@@ -33,7 +33,7 @@ final class UnitCamouflage {
               selection.twist(), selection.damage(), new UnitModelState(state.structure(), resolve(state.appearance()), state.pose()));
     }
 
-    private UnitModelState.Appearance resolve(UnitModelState.Appearance appearance) {
+    UnitModelState.Appearance resolve(UnitModelState.Appearance appearance) {
         Map<Integer, UnitModelState.Appearance> fighters = new HashMap<>();
         appearance.fighters().forEach((id, member) -> fighters.put(id, resolve(member)));
         var camo = appearance.camo();
