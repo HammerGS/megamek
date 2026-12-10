@@ -2961,6 +2961,11 @@ final class GpuTerrain implements Disposable {
         Array<Renderable> shellParts = new Array<>();
         /** The merge of its plants it draws, owned by the terrain (GpuTerrain#plantCaches). */
         PlantCache plantCache;
+        /**
+         * Its plants are no longer that merge's (other levels, or the merge is the version before's), and it waits for
+         * the frame that makes theirs (GpuTerrain#takePlants).
+         */
+        boolean plantsChanged, plantsWaiting;
 
         /** Placed objects are never packed: {@link #cacheDecorations} draws them. Nor are structures about to fall. */
         private void cacheProps(Array<Renderable> destination) {
@@ -4400,6 +4405,7 @@ final class GpuTerrain implements Disposable {
 
     private void commitRebuild() {
         scarSurfaceRevision++;
+        plantCommitFrame = frames;
         BoardScene scene = rebuild.request.scene();
         UpdatePlan plan = rebuild.plan;
         if (plan.all()) {
@@ -4751,6 +4757,9 @@ final class GpuTerrain implements Disposable {
         scarSurfaceRevision++;
         flagScene++;
         Chunk old = chunks.set(index, next);
+        // The version before's plants draw until its own merge is made (takePlants).
+        next.plantCache = old.plantCache;
+        next.plantsChanged = true;
         canopyStale = true;
         groundCover.installed(old.bounds);
         groundCover.installed(next.bounds);
@@ -8431,6 +8440,13 @@ final class GpuTerrain implements Disposable {
         hideBuildings(tactical ? occupiedBuildings(units) : Set.of());
         clock += delta;
         frames++;
+        // The first chunk that waits for its plants' merge takes this frame's.
+        for (Chunk chunk : chunks) {
+            if (chunk.plantsWaiting) {
+                takePlants(chunk);
+                break;
+            }
+        }
         magmaClock += delta * (float) Math.sqrt(gravity / BoardAtmosphere.STANDARD_GRAVITY);
         // A shared, continuous gust clock: stronger wind moves faster without rephasing when the slider changes.
         vegetationPhase = (vegetationPhase + delta * (.65f + 3.35f * wind.z)) % MathUtils.PI2;
@@ -11150,16 +11166,37 @@ final class GpuTerrain implements Disposable {
     /** The plant merges the chunks draw, by their plants: shared by the versions of a chunk. */
     private final Map<List<PlantPlace>, PlantCache> plantCaches = new HashMap<>();
 
-    /** The chunk's plant merge to {@code pass}, made (or found) the first time the chunk draws it. */
+    /** The frame a live view last made a plant merge in, and the frame of the last commit (#plantCache). */
+    private long plantMergeFrame = -1, plantCommitFrame = -2;
+
+    /**
+     * The chunk's plant merge to {@code pass}, made (or found) when the chunk first draws it and again once its plants
+     * took other levels. A live view makes one new merge a frame, but for the frames that first draw a commit's
+     * terrain: a pan across Valencia's plants made seven in one frame, 0.5 to 1 s on the Iris Xe. A chunk whose turn
+     * has not come draws the merge it has, a new chunk none.
+     */
     private void addPlants(GpuIndirectInstances.Pass pass, Chunk chunk) {
-        if (chunk.plantCache == null) { chunk.plantCache = plantCache(chunk); }
-        if (chunk.plantCache.list() != null) { indirect.add(pass, chunk.plantCache.list()); }
+        if (chunk.plantCache == null || chunk.plantsChanged) { takePlants(chunk); }
+        if (chunk.plantCache != null && chunk.plantCache.list() != null) { indirect.add(pass, chunk.plantCache.list()); }
+    }
+
+    /** The chunk takes its plants' merge, or waits where this frame's is made: a frame's first takes it (#animate). */
+    private void takePlants(Chunk chunk) {
+        PlantCache made = plantCache(chunk);
+        if (made == null) {
+            chunk.plantsWaiting = true;
+            return;
+        }
+        // The shadow map may have drawn the chunk without its plants: it redraws as for a refined chunk.
+        if (chunk.plantsWaiting && chunk.plantCache == null) { shadowMap.refined(chunk.bounds); }
+        chunk.plantCache = made;
+        chunk.plantsChanged = chunk.plantsWaiting = false;
     }
 
     /**
      * The merge of the chunk's plants, keyed by them; a new one is written into the pools at once, which copy its
      * geometry, and its libGDX meshes are released then (the commit keeps the ranges placed while a kept chunk draws
-     * the merge).
+     * the merge). Null where it is not made yet and this frame has made its one (#addPlants).
      */
     private PlantCache plantCache(Chunk chunk) {
         List<PlantPlace> key = new ArrayList<>();
@@ -11168,6 +11205,10 @@ final class GpuTerrain implements Disposable {
             if (!prop.cachedPlant) { continue; }
             key.add(new PlantPlace(prop.instance.model, Arrays.toString(prop.instance.transform.val)));
             instances.add(prop.instance);
+        }
+        if (!instances.isEmpty() && !plantCaches.containsKey(key)) {
+            if (dissolveLevels && plantMergeFrame == frames && frames > plantCommitFrame + 1) { return null; }
+            plantMergeFrame = frames;
         }
         return plantCaches.computeIfAbsent(key, ignored -> {
             Array<Renderable> parts = new Array<>();
@@ -11621,7 +11662,7 @@ final class GpuTerrain implements Disposable {
                 levelBudgetSpent = System.nanoTime() >= deadline;
                 falls.store(prop);
                 // Its chunk's plants merge again at their levels the next time it draws them (addPlants).
-                if (prop.cachedPlant) { chunk.plantCache = null; }
+                if (prop.cachedPlant) { chunk.plantsChanged = true; }
                 else if (chunk.loose(prop)) { chunk.objectLevelsTaken = true; }
                 else {
                     chunk.packedLevelsTaken = true;
