@@ -1763,6 +1763,8 @@ final class GpuTerrain implements Disposable {
         boolean cachedPlant;
         /** Cosmetic cover, including instanced fungi; excluded from wireframe fill and lines. */
         private boolean scatter;
+        /** A placed object: neither a route's, a plant nor a geyser. Its level counts its height ({@link #detail}). */
+        private boolean placed;
         /** A placed object under a quarter hex, which zoomed-out views skip ({@link GpuTerrain#drawn}). */
         private boolean small;
         /**
@@ -1895,6 +1897,9 @@ final class GpuTerrain implements Disposable {
          * {@link TreeLod#PROPS_SIDE}, on screen against {@link TreeLod#PROPS}, so both camera views choose alike. A kit's hex
          * (one with a building) counts a hex's width instead, so every kit hex switches at one zoom: no building stands
          * half near, half far; so does an industrial plant, whose chunk's plants are one merge (GpuTerrain#plantCache).
+         * A placed object counts its height too (a sign's plan is a third of its height, a mast's a tenth: by their
+         * plan they took their far levels while hundreds of pixels tall), and a small one has a fourth level
+         * ({@link TreeLod#SMALL_PROPS}).
          * Picking stays on the near level ({@link #pickingModel}); shadows draw the chosen level
          * from the chunk's next cache. A tree of the stand takes its level there, each by its own size
          * (GpuTreeInstances.Stand#detail).
@@ -1903,8 +1908,8 @@ final class GpuTerrain implements Disposable {
             int count = lodCount();
             if (count < 2 || standTree()) { return false; }
             float side = building != null || cachedPlant ? BoardGeometry.width()
-                  : Math.max(bounds.getWidth(), bounds.getHeight());
-            lod = Math.min(count - 1, TreeLod.prop(side, pixelsPerUnit, lod));
+                  : Math.max(Math.max(bounds.getWidth(), bounds.getHeight()), placed ? bounds.getDepth() : 0);
+            lod = Math.min(count - 1, TreeLod.prop(side, pixelsPerUnit, lod, small));
             Model next = building != null ? building.model(lod) : levels.get(lod);
             if (instance.model == next) { return false; }
             instance = level(lod, instance);
@@ -6077,8 +6082,9 @@ final class GpuTerrain implements Disposable {
             }
             prop.scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
             // Placed objects, from either file format, under a quarter hex: zoomed-out views skip them (drawn).
-            prop.small = authored == null && object != null && !BoardRail.route(feature)
-                  && !standTree && !foliageModel(model) && geyser == null
+            prop.placed = authored == null && object != null && !BoardRail.route(feature)
+                  && !standTree && !foliageModel(model) && geyser == null;
+            prop.small = prop.placed
                   && bounds.getDimensions(new Vector3()).len() < TreeLod.SMALL_OBJECT * BoardGeometry.width();
             prop.decorationId = editable ? object.id() : null;
             if (authored != null) {

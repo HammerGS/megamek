@@ -7,13 +7,20 @@ package megamek.client.ui.clientGUI.boardview.gpu;
  * stand have five levels by their own diameter: the near mesh, two simpler meshes, the impostor and, below the last
  * threshold, none: the ground takes their crowns' colour there (GpuCanopy). Scatter plants have three meshes and below
  * the last threshold none ({@link #SCATTER}). Every other prop
- * (buildings, scenery, placed objects) and the effect volumes have three by their larger side ({@link #prop}).
+ * (buildings, scenery, placed objects) and the effect volumes have three by their larger side ({@link #prop}), a
+ * small placed object a fourth ({@link #SMALL_PROPS}).
  */
 final class TreeLod {
     private static final float[] PIXELS = { 80, 48, 24, 4 };
     /** A tree's impostor: its last level that draws. */
     static final int IMPOSTOR = 3;
     static final float[] PROPS = { 80, 24 };
+    /**
+     * A small placed object's levels (GpuTerrain.Prop.small): the props', and a fourth under 8 pixels. A bench, a sign
+     * or a parked car is that small in most views, hundreds at once, and its third level must still pass for the
+     * object at 24 pixels (object_lods.py makes the fourth of a file that lacks one).
+     */
+    static final float[] SMALL_PROPS = { 80, 24, 8 };
     /**
      * A scatter plant's levels by its own diameter (scatter_lods.py keeps each far level's coverage at its threshold):
      * below the last it draws nothing, into which it dissolves as a tree does into its impostor.
@@ -81,9 +88,9 @@ final class TreeLod {
         return species.startsWith("scatter/") ? SCATTER : PIXELS;
     }
 
-    /** The level of a building or placed object with this larger side, in world units, at this scale. */
-    static int prop(float side, float pixelsPerUnit, int previous) {
-        return level(PROPS, Math.min(side, PROPS_SIDE) * pixelsPerUnit, previous);
+    /** The level of a building or placed object, small or not, with this larger side (world units) at this scale. */
+    static int prop(float side, float pixelsPerUnit, int previous, boolean small) {
+        return level(small ? SMALL_PROPS : PROPS, Math.min(side, PROPS_SIDE) * pixelsPerUnit, previous);
     }
 
     static String asset(String name, int level) {

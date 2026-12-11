@@ -1338,7 +1338,7 @@ final class GpuAssets implements Disposable {
     List<Model> levels(String name) {
         List<Model> known = plainLevels.get(name);
         if (known != null) { return known; }
-        List<Model> levels = List.copyOf(propLevels(level -> lodModel(name, level)));
+        List<Model> levels = List.copyOf(propLevels(TreeLod.PROPS, level -> lodModel(name, level)));
         // Only a model file's own models live as long as these assets: the marked box and generated models do not.
         if (modelFiles.containsKey(levels.getFirst())) { plainLevels.put(name, levels); }
         return levels;
@@ -1351,13 +1351,13 @@ final class GpuAssets implements Disposable {
      */
     List<Model> levels(String name, megamek.common.board.BoardDecoration.Colours colours, String label) {
         return colours.slots().isEmpty() && label.isEmpty() ? levels(name)
-              : propLevels(level -> model(name, colours, label, level));
+              : propLevels(TreeLod.PROPS, level -> model(name, colours, label, level));
     }
 
-    /** The levels of the props' rule, without the trailing repeats of a file that lacks its last ones. */
-    private static List<Model> propLevels(java.util.function.IntFunction<Model> mesh) {
-        List<Model> result = new ArrayList<>(TreeLod.PROPS.length + 1);
-        for (int level = 0; level <= TreeLod.PROPS.length; level++) { result.add(mesh.apply(level)); }
+    /** The levels of a rule's thresholds, without the trailing repeats of a file that lacks its last ones. */
+    private static List<Model> propLevels(float[] thresholds, java.util.function.IntFunction<Model> mesh) {
+        List<Model> result = new ArrayList<>(thresholds.length + 1);
+        for (int level = 0; level <= thresholds.length; level++) { result.add(mesh.apply(level)); }
         while (result.size() > 1 && result.getLast() == result.get(result.size() - 2)) { result.removeLast(); }
         return result;
     }
@@ -1472,9 +1472,14 @@ final class GpuAssets implements Disposable {
         return levels.indexOf(levels.get(level));
     }
 
-    /** A placed object's mesh per level, each {@link #slotted}: {@link #levels} for the placed objects' shared meshes. */
+    /**
+     * A placed object's mesh per level, each {@link #slotted}: {@link #levels} for the placed objects' shared meshes,
+     * with the fourth level a small object draws ({@link TreeLod#SMALL_PROPS}). A plant's file has none: its fourth
+     * is its impostor (TreeLod#IMPOSTOR), which only a stand draws.
+     */
     List<Model> objectLevels(String name) {
-        return propLevels(level -> slotted(name, level));
+        return propLevels(GpuTerrain.foliageModel(slotted(name)) ? TreeLod.PROPS : TreeLod.SMALL_PROPS,
+              level -> slotted(name, level));
     }
 
     private record FlagKey(String id, BoardFlag artwork, BoardDecoration.Colours colours) {
