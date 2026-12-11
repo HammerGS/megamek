@@ -5,6 +5,7 @@ import static megamek.client.ui.gdx.UiKit.onChange;
 import static megamek.client.ui.gdx.UiKit.text;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -201,6 +202,11 @@ final class GpuCommandDock implements GpuHud.Component {
     /** Walk-on step 2's way back to step 1: the head's Setup mini, in its cell after the span. */
     private final UiButton entrySetup;
     private Cell<UiButton> entrySetupCell;
+    /** The plan head's "Next to move: Marauder [Tab]": the unit MegaMek's next-unit key selects, at the head's right. */
+    private final Table nextUp = new Table();
+    private final Label nextName;
+    private final Label nextKey;
+    private Cell<Table> nextUpCell;
     private final Table row1 = new Table();
     private final Table row2 = new Table();
     private final Table foot = new Table();
@@ -361,6 +367,14 @@ final class GpuCommandDock implements GpuHud.Component {
         span = ui.label("", "hud-small", 11.5f, Color.WHITE);
         span.setEllipsis(true);
         span.setName("dock-span");
+        nextUp.setName("dock-next-up");
+        nextUp.add(ui.label(text("GpuBoard.hud.dock.nextUp"), "hud-small", 11.5f, UiTheme.MUTED));
+        nextName = ui.label("", "hud-medium", 11.5f, UiTheme.TEXT);
+        nextName.setEllipsis(true);
+        nextName.setName("dock-next-name");
+        nextUp.add(nextName).padLeft(4).minWidth(0);
+        nextKey = ui.chip("", UiKit.Tone.NORMAL);
+        nextUp.add(nextKey).padLeft(6);
         stop = button("hud-mini", null, text("GpuBoard.hud.dock.stop"), null, "dock-stop");
         onChange(stop, this::stop);
         entrySetup = button("hud-mini", null, text("GpuBoard.hud.move.entry.setup"), null, "dock-entry-setup");
@@ -837,6 +851,7 @@ final class GpuCommandDock implements GpuHud.Component {
         head.add(title).left().minWidth(0);
         head.add().expandX();
         head.add(span).right().minWidth(0);
+        nextUpCell = head.add((Table) null).right().minWidth(0);
         // Walk-on step 2: Setup takes the unit back to setting up its entry; showPlan fills the cell.
         entrySetupCell = head.add((UiButton) null).padLeft(0);
         // A unit that converts (a LAM, a QuadVee, a Mek with tracks) chooses its mode in the head, before it moves,
@@ -1084,6 +1099,7 @@ final class GpuCommandDock implements GpuHud.Component {
               && walkOnEntry().unitId() == move.entityId();
         span(entering ? walkOnPrompt(unit) : entered ? entryHex(unit) : "",
               entering ? UiTheme.AMBER : UiTheme.MUTED);
+        showNextUp(entering || entered ? null : nextToMove(inputs.frame().status(), move.entityId()));
         if ((entrySetupCell.getActor() != null) != entered) {
             entrySetupCell.setActor(entered ? entrySetup : null).padLeft(entered ? 8 : 0);
         }
@@ -1312,7 +1328,7 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuBattleStatus.UnitStatus unit = state.presented(slot.entityId());
         head(inputs.frame().status().phase().isMovement()
               ? text("GpuBoard.hud.dock.opponentMoving", slot.playerName())
-              : text("GpuBoard.hud.phase.opponentTurn", slot.playerName()), slot.side() == GpuBattleStatus.Side.ENEMY);
+              : playerTurn(slot), slot.side() == GpuBattleStatus.Side.ENEMY);
         span(name(unit), UiTheme.MINT);
         waitingLabel.setText(UiTheme.upper(text("GpuBoard.hud.dock.waitingForOpponent")));
         GpuFireOrders.Snapshot fire = inputs.frame().panels().fire();
@@ -1338,7 +1354,7 @@ final class GpuCommandDock implements GpuHud.Component {
             box = "GpuBoard.hud.dock.resolvingMove";
         } else if (!status.myTurn() && slot != null) {
             head(status.phase().isMovement() ? text("GpuBoard.hud.dock.opponentMoving", slot.playerName())
-                  : text("GpuBoard.hud.phase.opponentTurn", slot.playerName()),
+                  : playerTurn(slot),
                   slot.side() == GpuBattleStatus.Side.ENEMY);
             span(name(state.presented(slot.entityId())), UiTheme.MINT);
             box = state.playbackBusy() ? "GpuBoard.hud.dock.resolving" : "GpuBoard.hud.dock.waitingForOpponent";
@@ -2531,6 +2547,37 @@ final class GpuCommandDock implements GpuHud.Component {
     private void head(String text, boolean foe) {
         title.setText(UiTheme.upper(text));
         title.setColor(foe ? UiTheme.CORAL : UiTheme.TEXT);
+    }
+
+    /** Another player's turn as the phase header names it: "Princess turn", or "Opponent turn" without a name. */
+    private static String playerTurn(GpuBattleStatus.Slot slot) {
+        return slot.playerName().isEmpty() ? text("GpuBoard.hud.phase.opponentTurn")
+              : text("GpuBoard.hud.phase.playerTurn", slot.playerName());
+    }
+
+    /**
+     * The own unit MegaMek's next-unit key selects after the given one, as {@code Game.getNextEntityNum} finds it:
+     * the first by id after it, wrapping round, that the local turn accepts; null when no other unit can move now.
+     */
+    static GpuBattleStatus.UnitStatus nextToMove(GpuBattleStatus.Snapshot status, int entityId) {
+        List<GpuBattleStatus.UnitStatus> movable = status.units().stream()
+              .filter(unit -> unit.side() == GpuBattleStatus.Side.OWN && unit.canActNow() && unit.id() != entityId)
+              .sorted(Comparator.comparingInt(GpuBattleStatus.UnitStatus::id)).toList();
+        return movable.stream().filter(unit -> unit.id() > entityId).findFirst()
+              .orElse(movable.isEmpty() ? null : movable.getFirst());
+    }
+
+    /** Names the next unit to move at the head's right, with the key that selects it; null hides it. */
+    private void showNextUp(GpuBattleStatus.UnitStatus next) {
+        if (next != null) {
+            nextName.setText(name(next));
+            String key = GpuHintLine.key(inputs.preferences(), KeyCommandBind.NEXT_UNIT);
+            nextKey.setText(UiTheme.upper(key));
+            nextKey.setVisible(!key.isEmpty());
+        }
+        if ((nextUpCell.getActor() != null) != (next != null)) {
+            nextUpCell.setActor(next == null ? null : nextUp).padLeft(next == null ? 0 : 10);
+        }
     }
 
     private void span(String text, Color color) {

@@ -142,6 +142,7 @@ public class GUIPreferences extends PreferenceStoreProxy {
     /** The Tactical View's ground layer lightens each hex by its level. */
     public static final String TACTICAL_LEVEL_SHADING = "TacticalLevelShading";
     public static final String TACTICAL_BOT_ORDERS = "TacticalBotOrders";
+    public static final String TACTICAL_MOVE_STATUS = "TacticalMoveStatus";
     /** The boards draw the lines between units: C3 networks, spotting for indirect fire and TAG (View menu). */
     public static final String SHOW_UNIT_LINKS = "ShowUnitLinks";
     public static final String BOARD_DARKEN_MAP_AT_NIGHT = "BoardDarkenMapAtNight";
@@ -780,6 +781,7 @@ public class GUIPreferences extends PreferenceStoreProxy {
         store.setDefault(TACTICAL_REAR_ARCS, true);
         store.setDefault(TACTICAL_LEVEL_SHADING, false);
         store.setDefault(TACTICAL_BOT_ORDERS, true);
+        store.setDefault(TACTICAL_MOVE_STATUS, true);
         store.setDefault(SHOW_UNIT_LINKS, true);
         store.setDefault(BOARD_DARKEN_MAP_AT_NIGHT, true);
         store.setDefault(BOARD_TRANSLUCENT_HIDDEN_UNITS, true);
@@ -3748,6 +3750,15 @@ public class GUIPreferences extends PreferenceStoreProxy {
 
     public void toggleTacticalBotOrders() {
         store.setValue(TACTICAL_BOT_ORDERS, !getTacticalBotOrders());
+    }
+
+    /** Whether the board marks, in the movement phase, which units still move and how the others moved. */
+    public boolean getTacticalMoveStatus() {
+        return store.getBoolean(TACTICAL_MOVE_STATUS);
+    }
+
+    public void toggleTacticalMoveStatus() {
+        store.setValue(TACTICAL_MOVE_STATUS, !getTacticalMoveStatus());
     }
 
     public boolean getShowUnitLinks() {

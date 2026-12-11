@@ -29,7 +29,9 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
+import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -142,6 +144,11 @@ final class GpuForcesPanel implements GpuHud.Component {
     private final Table railHead = new Table();
     private final Cell<Table> headCell;
     private final Label summary;
+    /** "to move" after the count of units still to act, while any is. */
+    private final Label summaryVerb;
+    private final Table pendingToggle = new Table();
+    private final Drawable pressedFill;
+    private final TextTooltip pendingTip;
     private final Label railCount;
     private final Container<Actor> railDisc = new Container<>();
     private final Container<Actor> openDisc = new Container<>();
@@ -214,11 +221,29 @@ final class GpuForcesPanel implements GpuHud.Component {
         openHead.setName("forces-head");
         openHead.pad(0, 12, 0, 6);
         openHead.add(ui.label(UiTheme.upper(text("GpuBoard.hud.forces.yourForce")), "hud-title", 14, UiTheme.TEXT))
-              .padRight(8);
+              .padRight(4);
         summary = ui.label("", "hud-medium", 12, UiTheme.MUTED);
         summary.setName("forces-summary");
-        openHead.add(openDisc).padRight(5);
-        openHead.add(summary).growX().left();
+        summaryVerb = ui.label("", "hud-medium", 12, UiTheme.MUTED);
+        pressedFill = ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.MINT, .16f));
+        // The count of units still to act doubles as the To move filter, for any force size; the order stays fixed.
+        pendingToggle.setName("forces-pending-toggle");
+        pendingToggle.pad(2, 5, 2, 6);
+        pendingToggle.add(openDisc).minWidth(Value.prefWidth).padRight(5);
+        pendingToggle.add(summary);
+        // A narrow panel shows the count only: the word fits whole or not at all.
+        pendingToggle.add(GpuHudKit.wholeOrNothing(summaryVerb)).minWidth(0).padLeft(4);
+        pendingTip = ui.tip(pendingToggle);
+        pendingToggle.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                if (pendingToggle.getTouchable() == Touchable.enabled) {
+                    filter = filter == Filter.PENDING ? Filter.ALL : Filter.PENDING;
+                }
+            }
+        });
+        openHead.add(pendingToggle).left().minWidth(0);
+        openHead.add().growX();
         openHead.add(searchToggle).size(28).padLeft(2);
         openHead.add(pin).size(28).padLeft(2);
         openHead.add(overview).size(28).padLeft(2);
@@ -383,25 +408,38 @@ final class GpuForcesPanel implements GpuHud.Component {
             label.setText(count);
             label.setColor(waiting ? UiTheme.TEXT : UiTheme.MUTED);
         }
+        if (!waiting && filter == Filter.PENDING) {
+            // Nothing left to act: the To move filter would list nothing.
+            filter = Filter.ALL;
+        }
+        boolean big = force.size() > COMPANY;
+        // Only the chips of a force larger than a company offer Damaged; the header's count offers To move.
+        Filter active = !waiting && shown.filter() == Filter.PENDING || !big && shown.filter() == Filter.DAMAGED
+              ? Filter.ALL : shown.filter();
+        boolean filtered = active == Filter.PENDING;
+        summaryVerb.setText(waiting ? text(verb) : "");
+        summaryVerb.setColor(filtered ? UiTheme.MINT : UiTheme.MUTED);
+        pendingToggle.setTouchable(waiting ? Touchable.enabled : Touchable.disabled);
+        pendingToggle.setBackground(filtered ? pressedFill : null);
+        pendingTip.getActor().setText(waiting ? text(filtered ? "GpuBoard.hud.forces.showAllTip"
+              : "GpuBoard.hud.forces.showPendingTip", text(verb)) : "");
         railDisc.setActor(waiting ? disc(UiTheme.AMBER) : null);
         openDisc.setActor(waiting ? disc(UiTheme.AMBER) : null);
         stripCount.setText(pending > 0 ? text("GpuBoard.hud.forces.stripPending", pending) : "");
 
-        boolean big = force.size() > COMPANY;
         if (big) {
             chipButtons.get(Filter.ALL).setText(text(Filter.ALL.key, force.size()));
             chipButtons.get(Filter.PENDING).setText(text(Filter.PENDING.key,
                   force.stream().filter(UnitStatus::pending).count()));
             chipButtons.get(Filter.DAMAGED).setText(text(Filter.DAMAGED.key,
                   force.stream().filter(GpuForcesPanel::damaged).count()));
-            chipButtons.forEach((each, chip) -> chip.pressed(each == shown.filter()));
+            chipButtons.forEach((each, chip) -> chip.pressed(each == active));
             chipsSpacer.height(chips.getPrefHeight());
         }
         Actor chipsShown = !big ? null : shown.folded() ? chipsSpacer : chips;
         if (chipsCell.getActor() != chipsShown) {
             chipsCell.setActor(chipsShown);
         }
-        Filter active = big ? shown.filter() : Filter.ALL;
         List<UnitStatus> listed = force.stream().filter(this::matches).filter(unit -> passes(unit, active)).toList();
         // The own formations and allied players first, then each allied bot's lances in the bot's order.
         Map<String, List<UnitStatus>> groups = GpuHudKit.groups(listed, this::groupKey,
@@ -505,7 +543,7 @@ final class GpuForcesPanel implements GpuHud.Component {
     }
 
     /** The phase's verb for the units still to act ("to move"), or null in a phase in which none acts in turn. */
-    private static String verb(GamePhase phase) {
+    static String verb(GamePhase phase) {
         if (phase.isDeployment()) {
             return "GpuBoard.hud.forces.verbDeploy";
         } else if (phase.isMovement()) {
@@ -587,7 +625,8 @@ final class GpuForcesPanel implements GpuHud.Component {
 
     /** The unit's state, which its tag (open) and dot (rail) show. */
     /** WAITING: it deploys this round, but not in the local player's next turn (GpuDeployment#waits). */
-    private enum State { NONE, NOW, PENDING, WAITING, DONE, DESTROYED }
+    /** CANNOT: it stands on the board in the movement phase with no turn left, before it moved (shut down, immobile). */
+    private enum State { NONE, NOW, PENDING, WAITING, DONE, CANNOT, DESTROYED }
 
     private State stateOf(UnitStatus unit) {
         GamePhase phase = shown.status().phase();
@@ -601,8 +640,21 @@ final class GpuForcesPanel implements GpuHud.Component {
             return State.WAITING;
         } else if (unit.pending() && verb(phase) != null) {
             return State.PENDING;
+        } else if (phase.isMovement() && unit.position() != null) {
+            return State.CANNOT;
         }
         return State.NONE;
+    }
+
+    /**
+     * Why a unit cannot move: its most severe status word that keeps it from moving (shut down, immobile, stuck, a
+     * stunned or dead crew), else "Not eligible".
+     */
+    private static String cannotMove(UnitStatus unit) {
+        return unit.statusWords().stream().filter(word -> word.severity() == UnitStatusWords.Severity.WARNING
+                    || word.severity() == UnitStatusWords.Severity.CAUTION)
+              .map(UnitStatusWords.StatusWord::label).findFirst()
+              .orElseGet(() -> text("GpuBoard.hud.forces.notEligible"));
     }
 
     /**
@@ -617,6 +669,8 @@ final class GpuForcesPanel implements GpuHud.Component {
             return new Line(text("GpuBoard.hud.state.shutDown"), Tone.BAD);
         } else if (UnitRow.prone(unit)) {
             return new Line(text("GpuBoard.hud.state.prone"), Tone.BAD);
+        } else if (stateOf(unit) == State.CANNOT) {
+            return new Line(cannotMove(unit), Tone.BAD);
         }
         boolean acting = unit.id() == acting();
         if (phase.isMovement() && !acting && GpuDeployment.waits(unit)) {
@@ -641,6 +695,8 @@ final class GpuForcesPanel implements GpuHud.Component {
             String moved = text("GpuBoard.hud.forces.moved", unit.moved(), unit.hexesMoved());
             return new Line(unit.tmmShown() ? moved + SEPARATOR + String.format(Locale.ROOT, "%+d", unit.tmm())
                   : moved, Tone.OK);
+        } else if (phase.isMovement() && unit.done()) {
+            return new Line(text("GpuBoard.hud.forces.held"), Tone.OK);
         }
         return new Line(text("GpuBoard.hud.forces.mp", unit.walk(), unit.run(), unit.jump()), Tone.NORMAL);
     }
@@ -862,6 +918,9 @@ final class GpuForcesPanel implements GpuHud.Component {
                 } else {
                     line.add().growX();
                     count.setText(verb == null ? text("GpuBoard.hud.forces.groupCount", members.size())
+                          : left == 0 && members.stream().allMatch(unit -> unit.destroyed()
+                                || stateOf(unit) == State.DONE) ? text(verb.replace(".verb", ".all"))
+                          : left == 0 ? text("GpuBoard.hud.forces.groupCount", members.size())
                           : text("GpuBoard.hud.forces.pendingOf", left, members.size(), text(verb)));
                     count.setColor(waiting ? UiTheme.MINT : UiTheme.MUTED);
                     line.add(count).padLeft(6);
@@ -949,7 +1008,16 @@ final class GpuForcesPanel implements GpuHud.Component {
             model.setEllipsis(true);
             pilot.setEllipsis(true);
             detail.setEllipsis(true);
-            Table line1 = new Table();
+            Table line1 = new Table() {
+                @Override
+                public void layout() {
+                    if (tag.getActor() instanceof GpuHudKit.Badge badge && badge.fit(getWidth() - name.getPrefWidth()
+                          - 4 - marker.getPrefWidth() - 6 - model.getPrefWidth() - 6 - leader.getPrefWidth() - 6)) {
+                        invalidate();
+                    }
+                    super.layout();
+                }
+            };
             line1.add(name).minWidth(0);
             line1.add(marker).padLeft(4);
             line1.add(model).growX().minWidth(0).padLeft(6).left();
@@ -1053,7 +1121,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             }
             highlight = unit.id() != shown.card() ? 0 : unit.id() == shown.focus() ? 1 : 2;
             pickable = !GpuDeployment.unpickable(shown.status(), unit);
-            getColor().a = unit.destroyed() ? .38f : state == State.DONE ? .62f
+            getColor().a = unit.destroyed() ? .38f : state == State.DONE || state == State.CANNOT ? .62f
                   : state == State.WAITING || !pickable ? .5f : 1;
             String tips = shown.status().phase().isMovement() ? "GpuBoard.hud.move.waitTip."
                   : "GpuBoard.hud.deploy.waitTip.";
@@ -1077,6 +1145,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         }
 
         private Actor tag(State state) {
+            String verb = verb(shown.status().phase());
             return switch (state) {
                 case DESTROYED -> ui.label(UiTheme.upper(text("GpuBoard.hud.state.destroyed")), "hud-mini", 10,
                       UiTheme.CORAL);
@@ -1087,8 +1156,12 @@ final class GpuForcesPanel implements GpuHud.Component {
                     chip.pad(0, 5, 0, 5);
                     yield chip;
                 }
-                case DONE -> ui.icon("check", 14, UiTheme.MUTED);
-                case PENDING -> disc(UiTheme.AMBER);
+                case DONE -> verb == null ? ui.icon("check", 14, UiTheme.MUTED)
+                      : kit.badge(ui.icon("check", 12, UiTheme.MUTED), text(verb.replace(".verb", ".done")),
+                      UiTheme.MUTED);
+                case PENDING -> kit.badge(disc(UiTheme.AMBER), text(verb), UiTheme.AMBER);
+                case CANNOT -> ui.label(UiTheme.upper(text("GpuBoard.hud.forces.cantMove")), "hud-mini", 10,
+                      UiTheme.CORAL);
                 case WAITING, NONE -> null;
             };
         }
@@ -1099,6 +1172,7 @@ final class GpuForcesPanel implements GpuHud.Component {
                 case NOW -> disc(UiTheme.MINT);
                 case DONE -> ui.icon("check", 11, UiTheme.MUTED);
                 case PENDING -> disc(UiTheme.AMBER);
+                case CANNOT -> disc(UiTheme.CORAL);
                 case WAITING, NONE -> null;
             };
         }

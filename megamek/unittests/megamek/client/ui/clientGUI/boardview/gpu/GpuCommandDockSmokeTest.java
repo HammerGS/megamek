@@ -49,6 +49,7 @@ import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.common.OffBoardDirection;
 import megamek.common.ResolvedAttack;
@@ -494,7 +495,7 @@ class GpuCommandDockSmokeTest {
             verify(fire, times(2)).stopResolve();
             // H33: the own focus unit's draft, read-only on another player's firing turn, in the foot.
             show(hud, dock, opponent(GamePhase.FIRING, GpuMovePlan.Snapshot.EMPTY, draft(2)));
-            assertEquals(List.of("OPPONENT TURN \u00B7 PRINCESS", "Timber Wolf", "Atlas \u00B7 2 weapon attacks"),
+            assertEquals(List.of("PRINCESS TURN", "Timber Wolf", "Atlas \u00B7 2 weapon attacks"),
                   List.of(label(dock, "dock-title"), label(dock, "dock-span"), label(dock, "dock-foot-bold")));
             assertNull(dock.find("dock-stop"));
 
@@ -813,6 +814,27 @@ class GpuCommandDockSmokeTest {
             Dock dock = dock(hud, plan);
             show(hud, dock, plan);
             assertEquals("", label(dock, "dock-span"));
+            // Only the Atlas can move now: no other unit is next.
+            assertNull(dock.find("dock-next-up"));
+            // With the Marauder and the Panther free to move too, the head names the one the next-unit key selects:
+            // the next by id, wrapping round after the last, with the key that selects it.
+            List<GpuBattleStatus.UnitStatus> free = plan.status().units().stream()
+                  .map(unit -> unit.id() == MARAUDER || unit.id() == PANTHER ? movable(unit) : unit).toList();
+            GpuBattleStatus.Snapshot freeStatus = new GpuBattleStatus.Snapshot(plan.status().round(),
+                  plan.status().phase(), true, plan.status().localPlayerId(), ATLAS, plan.status().turns(), 0, free,
+                  List.of(), false);
+            GpuBoardSource.UiPreferences tab = GpuHudFixtures.with(plan.preferences(), Map.of("binds",
+                  plan.preferences().binds().stream().map(bind -> bind.command() == KeyCommandBind.NEXT_UNIT
+                        ? new GpuBoardSource.Bind(bind.command(), bind.keyCode(), bind.modifiers(), "Tab") : bind)
+                        .toList()));
+            show(hud, dock, new Shot(freeStatus, plan.panels(), plan.commands(), plan.reports(), plan.playback(),
+                  tab));
+            assertEquals(List.of("Marauder", "TAB"), List.of(label(dock, "dock-next-name"),
+                  ((Label) ((Table) dock.find("dock-next-up")).getChildren().get(2)).getText().toString()));
+            hud.capture("g6-movement-next-up").dispose();
+            assertEquals(GpuHudFixtures.ATLAS, GpuCommandDock.nextToMove(freeStatus, PANTHER).id());
+            show(hud, dock, plan);
+            assertNull(dock.find("dock-next-up"));
             UiButton backwards = button(dock, "dock-mode-back");
             assertFalse(backwards.isChecked());
             click(hud, backwards);
@@ -1952,6 +1974,18 @@ class GpuCommandDockSmokeTest {
         Label label = dock.find(name);
         assertNotNull(label, name);
         return label.getText().toString();
+    }
+
+    /** The unit free to move in the local player's turn. */
+    private static GpuBattleStatus.UnitStatus movable(GpuBattleStatus.UnitStatus unit) {
+        return new GpuBattleStatus.UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(),
+              unit.chassis(), unit.model(), unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(),
+              unit.gunnery(), unit.piloting(), unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(),
+              unit.heatCapacity(), unit.walk(), unit.run(), unit.jump(), unit.moved(), unit.mpUsed(),
+              unit.hexesMoved(), unit.facing(), unit.tmm(), true, true, false, false, unit.damageLevel(),
+              unit.destroyedLocations(), unit.heatEffects(), unit.position(), unit.boardId(), unit.icon(),
+              unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(), unit.statusTiles(),
+              unit.label(), unit.marks(), unit.twist(), unit.moveRgb(), unit.tmmShown());
     }
 
     private static UiButton button(Dock dock, String name) {
