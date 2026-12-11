@@ -221,6 +221,11 @@ final class GpuNameplates implements GpuHud.Component {
             scene.units().stream().filter(unit -> unit.attachment() != null).forEach(unit -> riders.add(unit.id()));
         }
         boolean moveStatus = status.phase().isMovement() && inputs.preferences().overlays().moveStatus();
+        // The acting Mek's planned stand reads on its plate, on the hex it stands up in: "PRONE · STAND 7+".
+        GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
+        GpuStandUp stand = plan.active() ? plan.traits().stand() : null;
+        String standing = stand == null || !stand.planned() ? "" : UiTheme.upper(stand.chosen().rolls()
+              ? text("GpuBoard.hud.stand.marker", stand.chosen().label()) : text("GpuBoard.hud.stand.markerFree"));
         for (UnitStatus unit : units) {
             Vector2 head = view.unitHeads().get(unit.id());
             boolean hovered = view.hoveredUnit() == unit.id();
@@ -229,6 +234,11 @@ final class GpuNameplates implements GpuHud.Component {
             }
             boolean enemy = unit.side() == GpuBattleStatus.Side.ENEMY;
             List<String> orders = unit.sensorContact() || unit.destroyed() ? List.of() : botTags(bots, unit);
+            if (!standing.isEmpty() && unit.id() == plan.entityId()) {
+                List<String> withStand = new ArrayList<>(orders);
+                withStand.add(standing);
+                orders = withStand;
+            }
             boolean tagged = unit.id() == state.focus() || hovered || all || unit.id() == state.inspected
                   || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty();
             String sub = tagged && !unit.sensorContact() ? sub(unit, hovered && enemy ? focus : null, fire, orders)

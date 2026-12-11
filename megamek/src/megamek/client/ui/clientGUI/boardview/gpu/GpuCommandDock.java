@@ -29,6 +29,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.utils.Align;
+import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.GameCommandsMenu;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
@@ -237,6 +238,26 @@ final class GpuCommandDock implements GpuHud.Component {
      */
     private final UiButton context;
     private final TextTooltip contextTip;
+    /** The context slot's second line while it stands a Mek up: the stand's MP and roll ("2 MP · 7+"). */
+    private final Label contextCost;
+    private final Cell<Label> contextCostCell;
+    /** A down Mek's stand, Normal or Careful (TO:AR careful stand), in the head where the game offers both. */
+    private final Table standChoice = new Table();
+    private final UiButton standNormal;
+    private final UiButton standCareful;
+    private Cell<Table> standChoiceCell;
+    /**
+     * What the stand means, above Confirm: its cost before it is planned, what a failed roll does once it is, or why
+     * the Mek can't stand. Hidden while there is nothing to say.
+     */
+    private final Table standNote = new Table();
+    private final UiKit.Icon standNoteIcon;
+    private final Label standNoteText;
+    private final Cell<Actor> standNoteCell;
+    /** The note's color as last shown, so its look is built only when it changes. */
+    private Color standNoteColor;
+    private final TextButton.TextButtonStyle secondaryStyle;
+    private final TextButton.TextButtonStyle leadingStyle;
     private final TextButton.TextButtonStyle plainStyle;
     private final TextButton.TextButtonStyle autoStyle;
     /**
@@ -396,6 +417,10 @@ final class GpuCommandDock implements GpuHud.Component {
         secondary = button("hud", null, "", null, "dock-secondary");
         secondary.pad(0, 14, 0, 14);
         onChange(secondary, this::secondary);
+        secondaryStyle = secondary.getStyle();
+        // A Mek that can't stand holds: Hold position takes the main button's fill at its own size.
+        leadingStyle = new TextButton.TextButtonStyle(ui.skin.get("hud-main", TextButton.TextButtonStyle.class));
+        leadingStyle.font = secondaryStyle.font;
         mainTip = ui.tip(main);
         main.removeListener(mainTip);
         secondaryTip = ui.tip(secondary);
@@ -422,8 +447,28 @@ final class GpuCommandDock implements GpuHud.Component {
         context = button("hud", GpuMoveContext.icon(GpuMoveContext.GET_UP), null, "", "dock-context");
         context.pad(0, 4, 0, 4);
         UiKit.size(context.details.getFirst(), "hud-sub", 9);
-        onChange(context, () -> run(contextCommand()));
+        contextCost = ui.label("", "hud-sub", 8.5f, Color.WHITE);
+        contextCost.setName("dock-context-cost");
+        contextCost.setEllipsis(true);
+        context.details.add(contextCost);
+        context.row();
+        contextCostCell = context.add((Label) null).minWidth(0);
+        onChange(context, this::pressContext);
         contextTip = ui.tip(context);
+        standNormal = button("hud-mini", null, "", null, "dock-stand-normal");
+        onChange(standNormal, () -> source.moves().standCarefully(false));
+        standCareful = button("hud-mini", null, "", null, "dock-stand-careful");
+        onChange(standCareful, () -> source.moves().standCarefully(true));
+        standChoice.add(ui.label(text("GpuBoard.hud.stand.choice"), "hud-small", 11, UiTheme.MUTED)).padRight(6);
+        standChoice.add(standNormal);
+        standChoice.add(standCareful).padLeft(SEGMENT);
+        standNoteIcon = ui.icon("info", 13, UiTheme.MUTED);
+        standNoteText = ui.label("", "hud-small", 11.5f, UiTheme.ACCENT);
+        standNoteText.setName("dock-stand-note");
+        standNoteText.setWrap(true);
+        standNote.pad(5, 9, 5, 9);
+        standNote.add(standNoteIcon).top().padTop(1).padRight(7);
+        standNote.add(standNoteText).growX().minWidth(0).left();
         goDown = button("hud", "chevron-down", null, null, "dock-go-down");
         goDown.pad(0);
         goDownTip = ui.tip(goDown);
@@ -593,6 +638,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         row1Cell = root.add((Actor) null).growX();
         root.row();
+        standNoteCell = root.add((Actor) null).growX();
+        root.row();
         row2Cell = root.add((Actor) null).growX();
         root.row();
         travelCell = root.add((Actor) null).growX();
@@ -677,7 +724,7 @@ final class GpuCommandDock implements GpuHud.Component {
               secondaryShown, stopShown,
               variant == Variant.PLAN && panels.move().route().isEmpty(), stepsShown(),
               variant == Variant.PLAN && command(BACK_UP) != null,
-              variant == Variant.PLAN && contextCommand() != null,
+              variant == Variant.PLAN && (contextCommand() != null || stand() != null),
               (variant == Variant.GENERIC || entry) && deployHeight.choice(placingActor()) != null,
               variant == Variant.PLAN && jumpShown(), planned && elevationShown(),
               variant == Variant.PLAN && panels.move().traits().runs(),
@@ -701,6 +748,9 @@ final class GpuCommandDock implements GpuHud.Component {
             mainLine("");
         }
         footIcon(null, null);
+        if (variant != Variant.PLAN) {
+            showStand(null, "");
+        }
         switch (variant) {
             case INITIATIVE -> showInitiative();
             case ENTRY -> showEntry();
@@ -851,6 +901,7 @@ final class GpuCommandDock implements GpuHud.Component {
         head.add(title).left().minWidth(0);
         head.add().expandX();
         head.add(span).right().minWidth(0);
+        standChoiceCell = head.add((Table) null).right();
         nextUpCell = head.add((Table) null).right().minWidth(0);
         // Walk-on step 2: Setup takes the unit back to setting up its entry; showPlan fills the cell.
         entrySetupCell = head.add((UiButton) null).padLeft(0);
@@ -1097,9 +1148,13 @@ final class GpuCommandDock implements GpuHud.Component {
         // A walk-on unit that entered names its entry hex, and goes back to setting it up with Setup.
         boolean entered = walkOnEntry().stage() == GpuBoardSource.EntryStage.ENTERED
               && walkOnEntry().unitId() == move.entityId();
-        span(entering ? walkOnPrompt(unit) : entered ? entryHex(unit) : "",
+        span(entering ? walkOnPrompt(unit) : entered ? entryHex(unit) : standSpan(move.traits().stand()),
               entering ? UiTheme.AMBER : UiTheme.MUTED);
-        showNextUp(entering || entered ? null : nextToMove(inputs.frame().status(), move.entityId()));
+        GpuStandUp stand = entering ? null : move.traits().stand();
+        boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
+        boolean down = stand != null && !stand.able();
+        showStand(stand, name(unit));
+        showNextUp(entering || entered || choosing ? null : nextToMove(inputs.frame().status(), move.entityId()));
         if ((entrySetupCell.getActor() != null) != entered) {
             entrySetupCell.setActor(entered ? entrySetup : null).padLeft(entered ? 8 : 0);
         }
@@ -1118,8 +1173,9 @@ final class GpuCommandDock implements GpuHud.Component {
             button.details.getFirst().setText(text("GpuBoard.hud.dock.mp", mp));
             boolean explicit = move.explicit() && move.mode() == mode;
             button.pressed(explicit);
-            // A gait MegaMek refuses now (a unit down cannot jump) is disabled in its place, unless it is chosen.
-            button.setDisabled(entering || !explicit && switch (mode) {
+            // A gait MegaMek refuses now (a unit down cannot jump) is disabled in its place, unless it is chosen; a Mek
+            // that can't stand has none.
+            button.setDisabled(entering || down || !explicit && switch (mode) {
                 case JUMP -> unit == null || unit.jump() <= 0 || jump != null && !jump.enabled();
                 case BACK -> !enabled(command(BACK_UP));
                 default -> false;
@@ -1302,6 +1358,15 @@ final class GpuCommandDock implements GpuHud.Component {
      * the unit's situation is outlined as the route's gait is, so what the unit needs stands out.
      */
     private void showContext() {
+        GpuStandUp stand = stand();
+        if (stand != null) {
+            showStandSlot(stand);
+            return;
+        }
+        if (contextCostCell.getActor() != null) {
+            contextCostCell.setActor(null);
+        }
+        context.pressed(false);
         BoardScene.Command command = contextCommand();
         if (command == null) {
             return;
@@ -1317,6 +1382,131 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         contextTip.getActor().setText(getUp ? text("GpuBoard.hud.dock.standUpTip")
               : command.enabled() ? command.label() : text("GpuBoard.hud.dock.unavailable"));
+    }
+
+    /** The plan's stand of a down Mek, or null: then the context slot shows a MegaMek command. */
+    private @Nullable GpuStandUp stand() {
+        return variant == Variant.PLAN && inputs != null ? inputs.frame().panels().move().traits().stand() : null;
+    }
+
+    /** The context slot: a down Mek's stand in the plan, else the MegaMek command GpuMoveContext picks. */
+    private void pressContext() {
+        if (stand() != null) {
+            source.moves().toggleStand();
+        } else {
+            run(contextCommand());
+        }
+    }
+
+    /**
+     * The context slot of a down Mek: Stand up (Rise from hull down) with its MP and roll; Standing, pressed, once the
+     * plan stands; disabled with why while it can't stand. The tooltip breaks the roll down.
+     */
+    private void showStandSlot(GpuStandUp stand) {
+        String icon = !stand.able() ? "cancel" : stand.planned() ? "check" : stand.rise() ? "arrow-up" : "stand-up";
+        ((Image) context.icons.getFirst()).setDrawable(ui.skin.getDrawable("icon-" + icon));
+        context.details.getFirst().setText(text(stand.planned() ? "GpuBoard.hud.stand.standing"
+              : stand.rise() ? "GpuBoard.hud.stand.rise" : "GpuBoard.hud.stand.standUp"));
+        contextCost.setText(stand.able() ? standCost(stand) : text("GpuBoard.hud.stand.cant"));
+        if (contextCostCell.getActor() == null) {
+            contextCostCell.setActor(contextCost);
+        }
+        context.setDisabled(!stand.able());
+        context.pressed(stand.planned());
+        TextButton.TextButtonStyle style = stand.able() && !stand.planned() ? autoStyle : plainStyle;
+        if (context.getStyle() != style) {
+            context.setStyle(style);
+        }
+        contextTip.getActor().setText(standTip(stand));
+    }
+
+    /** "Prone · click a hex to stand and go there" for a down Mek, its stance alone while it can't stand. */
+    private static String standSpan(@Nullable GpuStandUp stand) {
+        if (stand == null || stand.planned() || stand.able() && stand.carefulRoll() != null) {
+            return "";
+        }
+        String down = stand.rise() ? "HullDown" : "Prone";
+        return text(stand.able() ? "GpuBoard.hud.stand.hint" + down : "GpuBoard.hud.stand.stance" + down);
+    }
+
+    /** "2 MP · 7+", "2 MP · no roll", or "2 MP" for a rise without a roll. */
+    private static String standCost(GpuStandUp stand) {
+        GpuStandUp.Roll roll = stand.chosen();
+        return stand.rise() && !roll.rolls() ? text("GpuBoard.hud.stand.costMp", roll.mp())
+              : text("GpuBoard.hud.stand.cost", roll.mp(), roll.label());
+    }
+
+    /** The stand's roll broken down, its odds and cost, and what a click does; or why the Mek can't stand. */
+    private static String standTip(GpuStandUp stand) {
+        if (!stand.able()) {
+            return text("GpuBoard.hud.stand.cannot", stand.why());
+        }
+        GpuStandUp.Roll roll = stand.chosen();
+        List<String> lines = new ArrayList<>();
+        lines.add(text("GpuBoard.hud.stand.tipTitle"));
+        roll.modifiers().forEach(line -> lines.add(line.replace("\t", "  ")));
+        lines.add(roll.rolls() ? text("GpuBoard.hud.stand.tipNeeds", roll.label(), roll.odds())
+              : text("GpuBoard.hud.stand.tipFree"));
+        lines.add(text("GpuBoard.hud.stand.tipCost", roll.mp()));
+        lines.add(text(stand.planned() ? "GpuBoard.hud.stand.tipRemove" : "GpuBoard.hud.stand.tipAdd"));
+        return String.join("\n", lines);
+    }
+
+    /**
+     * A down Mek's stand around the context slot: the head's Normal or Careful choice and its hint, the note above
+     * Confirm, and Hold position as the main action while it can't stand. A null stand hides them all.
+     */
+    private void showStand(@Nullable GpuStandUp stand, String name) {
+        boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
+        if (choosing) {
+            standNormal.setText(UiTheme.upper(text("GpuBoard.hud.stand.normal", stand.normal().label(),
+                  stand.normal().odds())));
+            standCareful.setText(UiTheme.upper(text("GpuBoard.hud.stand.careful", stand.carefulRoll().label(),
+                  stand.carefulRoll().odds())));
+            standNormal.pressed(!stand.careful());
+            standCareful.pressed(stand.careful());
+        }
+        if ((standChoiceCell.getActor() != null) != choosing) {
+            standChoiceCell.setActor(choosing ? standChoice : null).padLeft(choosing ? 10 : 0);
+        }
+        String note = null;
+        Color color = UiTheme.ACCENT;
+        String icon = "info";
+        if (stand != null) {
+            GpuStandUp.Roll roll = stand.chosen();
+            String down = stand.rise() ? "Rise" : "Stand";
+            if (!stand.able()) {
+                note = text("GpuBoard.hud.stand.noteBlocked", stand.why(), name);
+                color = UiTheme.CORAL;
+                icon = "cancel";
+            } else if (!stand.planned()) {
+                note = roll.rolls() ? text("GpuBoard.hud.stand.note" + down, roll.mp(), roll.label(), roll.odds())
+                      : text("GpuBoard.hud.stand.note" + down + "Free", roll.mp());
+            } else if (roll.rolls()) {
+                note = text(stand.retry() ? "GpuBoard.hud.stand.noteRetry" : "GpuBoard.hud.stand.noteRisk",
+                      roll.label(), name);
+                color = UiTheme.AMBER;
+                icon = "warn";
+            }
+        }
+        if (note != null) {
+            standNoteText.setText(note);
+            if (color != standNoteColor) {
+                standNoteColor = color;
+                standNoteText.setColor(color);
+                standNoteIcon.setDrawable(ui.skin.getDrawable("icon-" + icon));
+                standNoteIcon.setColor(color == UiTheme.ACCENT ? UiTheme.MUTED : color);
+                standNote.setBackground(ui.skin.newDrawable("button-auto",
+                      new Color(color.r, color.g, color.b, color == UiTheme.ACCENT ? .22f : .6f)));
+            }
+        }
+        if ((standNoteCell.getActor() != null) != (note != null)) {
+            standNoteCell.setActor(note == null ? null : standNote).padBottom(note == null ? 0 : GAP);
+        }
+        TextButton.TextButtonStyle hold = stand != null && !stand.able() ? leadingStyle : secondaryStyle;
+        if (secondary.getStyle() != hold) {
+            secondary.setStyle(hold);
+        }
     }
 
     /**
@@ -2406,7 +2596,11 @@ final class GpuCommandDock implements GpuHud.Component {
     private Set<String> moveShown() {
         Set<String> shown = new HashSet<>(MOVE_SHOWN);
         BoardScene.Command shownContext = contextCommand();
-        if (shownContext != null) {
+        // The context slot stands a down Mek up in the plan; MegaMek's Get Up would throw the route away. Its stance
+        // command (Go prone) stays in More.
+        if (stand() != null) {
+            shown.add(GpuMoveContext.GET_UP);
+        } else if (shownContext != null) {
             shown.add(shownContext.id());
         }
         if ((variant == Variant.PLAN || variant == Variant.FLIGHT)

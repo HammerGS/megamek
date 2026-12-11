@@ -101,7 +101,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         context.setName("move-confirm-context");
         context.getLabel().setEllipsis(true);
         context.getCell(context.getLabel()).minWidth(0);
-        UiKit.onChange(context, () -> run(contextId));
+        UiKit.onChange(context, this::pressContext);
         clear = ui.button("hud-confirm-clear", "close", null, null);
         clear.setName("move-confirm-clear");
         clearTip = ui.tip(clear).getActor();
@@ -222,6 +222,16 @@ final class GpuMoveConfirm implements GpuHud.Component {
 
     private static boolean usable(BoardScene.Command command) {
         return command != null && command.enabled();
+    }
+
+    /** The chip's situation command; a down Mek's Stand up stands it in the plan, keeping the route, as the dock's. */
+    private void pressContext() {
+        if (contextId.equals(GpuMoveContext.GET_UP) && inputs != null
+              && inputs.frame().panels().move().traits().stand() != null) {
+            source.moves().toggleStand();
+        } else {
+            run(contextId);
+        }
     }
 
     private static String label(BoardScene.Command command) {

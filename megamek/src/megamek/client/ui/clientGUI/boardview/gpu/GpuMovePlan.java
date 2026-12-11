@@ -92,12 +92,20 @@ final class GpuMovePlan implements AutoCloseable {
      * UMU or SCUBA unit's UMU MP and on the ground a glider ProtoMek's or WiGE vehicle's 1 MP, which also leaves it
      * no run; -1 when the unit's walk MP stands. {@code forms}: the modes a unit that converts
      * (a LAM, a QuadVee, a Mek with tracks) chooses between before it moves ({@link Form}), empty for every other unit.
-     * {@code altitude}: its {@code elevation} is a flight's altitude.
+     * {@code altitude}: its {@code elevation} is a flight's altitude. {@code stand}: a Mek down at the start of its
+     * move and its stand in the plan ({@link GpuStandUp}), null for every other unit.
      */
     record Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-          @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
+          @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
+          @Nullable GpuStandUp stand) {
        /** A Mek with jump jets: the gaits Walk, Run and Jump. */
        static final Traits MEK = new Traits(false, true, false, 0, false);
+
+       /** A unit standing at the start of its move. */
+       Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
+             @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
+           this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null);
+       }
 
        /** A ground unit's traits, without flight, that runs and doesn't dive. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering) {
@@ -182,6 +190,12 @@ final class GpuMovePlan implements AutoCloseable {
         /** Whether the plan converts the unit to another mode, which is a move to confirm even without a route. */
         boolean converting() {
             return forms.stream().anyMatch(form -> form.planned() && !form.start());
+        }
+
+        /** These traits with the unit's stand. */
+        Traits withStand(@Nullable GpuStandUp stand) {
+            return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
+                  altitude, stand);
         }
     }
 
@@ -373,6 +387,13 @@ final class GpuMovePlan implements AutoCloseable {
     /** A wanted hover route: the hovered hex and floor for one plan and mode. */
     private record HoverKey(Coords hex, Integer elevation, PathKey plan, Mode mode) { }
 
+    /**
+     * What a Mek's stand depends on: its path, whether it is down, its MP, careful flag and whether MegaMek offers Get
+     * Up.
+     */
+    private record StandKey(int entityId, PathKey plan, boolean prone, boolean hullDown, int walk, int run,
+          boolean careful, boolean available) { }
+
     /** One undo step: the plan before a command. EDT only; never published. */
     private record Entry(MovePath path, List<Integer> pins, Mode landMode, int gear, boolean external) { }
 
@@ -394,6 +415,8 @@ final class GpuMovePlan implements AutoCloseable {
     // Derived values, each with its change key; the path searches run in one coalesced job (E rule 9).
     private PathKey factsKey;
     private Facts facts;
+    private StandKey standKey;
+    private GpuStandUp stand;
     private EnvelopeKey envelopeKey;
     private MovementDisplay.Envelope envelope = MovementDisplay.Envelope.NONE;
     private MovementDisplay.Envelope bandsSource;
@@ -459,6 +482,9 @@ final class GpuMovePlan implements AutoCloseable {
         // the HUD's height stepper chooses (MovementDisplay.entryHeights), as deployment's.
         Traits traits = Traits.of(entity, path, !planner && (flight != null || aloft
               ? !entity.isDeployed() && !md.isSelectingHex() : entering(md, entity)), flight, md.isConvertEnabled());
+        if (flight == null && !aloft) {
+            traits = traits.withStand(stand(md, key, entity));
+        }
         Snapshot next = new Snapshot(true, planner, planner && external, entityId, mode, explicit,
               label(mode, traits.vehicle()), shown.route(), hovered, planner ? pinned(path) : List.of(),
               shown.destination(), shown.facing(), shown.cost(), shown.budget(), shown.type(),
@@ -582,6 +608,73 @@ final class GpuMovePlan implements AutoCloseable {
     /** Esc and "Clear route": back to the mode's start. */
     void clearRoute() {
         command(this::clear);
+    }
+
+    /**
+     * A Mek down: stands it up in the plan, normally or carefully as {@link #standCarefully} chose, after any turns it
+     * plotted; with the stand planned, takes the stand and the route after it back. MegaMek's Get Up clears the route
+     * and asks about a careful stand in a dialog; the plan keeps the route and the dock asks inline.
+     */
+    void toggleStand() {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            GpuStandUp stand = GpuStandUp.of(path.getEntity(), path, available(md, MoveCommand.MOVE_GET_UP));
+            if (stand == null) {
+                return;
+            }
+            Entry before = entry(md);
+            int at = GpuStandUp.index(path);
+            if (at >= 0) {
+                md.truncateTo(Math.max(base(path), at));
+                keepPins(md.getPlannedMovement().length());
+            } else if (stand.able()) {
+                md.plotPath(path.clone().addStep(stand.careful() ? MoveStepType.CAREFUL_STAND : MoveStepType.GET_UP));
+            } else {
+                toast(md, "GpuBoard.hud.stand.cannot", stand.why());
+                return;
+            }
+            record(md, before);
+        });
+    }
+
+    /**
+     * TO:AR careful stand, where the game allows it: the Mek stands carefully (all its walk MP, -2 to the roll) or
+     * normally. A planned stand changes in place and the route after it stays as far as the MP left reach.
+     */
+    void standCarefully(boolean careful) {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            Entity entity = path.getEntity();
+            GpuStandUp stand = GpuStandUp.of(entity, path, available(md, MoveCommand.MOVE_GET_UP));
+            if ((stand == null) || (stand.carefulRoll() == null) || (stand.careful() == careful)) {
+                return;
+            }
+            Entry before = entry(md);
+            entity.setCarefulStand(careful);
+            int at = GpuStandUp.index(path);
+            if (at >= 0) {
+                MovePath rebuilt = path.clone();
+                while (rebuilt.length() > at) {
+                    rebuilt.removeLastStep();
+                }
+                rebuilt.addStep(careful ? MoveStepType.CAREFUL_STAND : MoveStepType.GET_UP);
+                for (int i = at + 1; i < path.length(); i++) {
+                    rebuilt.addStep(path.getStep(i).getType());
+                }
+                rebuilt.clipToPossible();
+                if (rebuilt.length() < path.length()) {
+                    toast(md, "GpuBoard.hud.stand.cut");
+                }
+                md.plotPath(rebuilt);
+                keepPins(rebuilt.length());
+            }
+            record(md, before);
+        });
+    }
+
+    /** Drops the pins past a path cut to {@code length} steps. */
+    private void keepPins(int length) {
+        pins = pins.stream().filter(pin -> pin <= length).toList();
     }
 
     /**
@@ -977,6 +1070,12 @@ final class GpuMovePlan implements AutoCloseable {
             return;
         }
         if (!steps(entry.path()).equals(steps(md.getPlannedMovement()))) {
+            // The entity's careful flag follows the restored stand, as later steps compile with it (MoveStep).
+            int stand = GpuStandUp.index(entry.path());
+            if (stand >= 0) {
+                entry.path().getEntity().setCarefulStand(
+                      entry.path().getStep(stand).getType() == MoveStepType.CAREFUL_STAND);
+            }
             md.plotPath(entry.path());
         }
         pins = entry.pins();
@@ -1321,6 +1420,17 @@ final class GpuMovePlan implements AutoCloseable {
               .map(step -> new StepKey(step.getType(), step.getPosition(), step.getBoardId(), step.getFacing(),
                     step.getElevation(), step.getAltitude(), step.getMovementMode()))
               .toList();
+    }
+
+    /** The Mek's stand ({@link GpuStandUp}), computed again only when its path, flag or Get Up changed. */
+    private @Nullable GpuStandUp stand(MovementDisplay md, PathKey key, Entity entity) {
+        StandKey wanted = new StandKey(entity.getId(), key, entity.isProne(), entity.isHullDown(),
+              entity.getWalkMP(), entity.getRunMP(), entity.isCarefulStand(), available(md, MoveCommand.MOVE_GET_UP));
+        if (!wanted.equals(standKey)) {
+            stand = GpuStandUp.of(entity, md.getPlannedMovement(), wanted.available());
+            standKey = wanted;
+        }
+        return stand;
     }
 
     /** The facts of the path, computed again only when it changed. */

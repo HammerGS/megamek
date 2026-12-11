@@ -299,27 +299,74 @@ class GpuCommandDockSmokeTest {
             clickAndShow(hud, dock, skipHidden, "dock-secondary");
             assertEquals(List.of(DONE), ran);
 
-            // A unit down stands first: the context slot, a tool as narrow as the turns, shows Stand up's glyph and
-            // caption and runs MegaMek's Get Up; the gaits keep their places, Jump disabled. Standing, the slot offers
-            // the stance (Prone) in its place and Get Up waits among More's unavailable commands.
+            // A Mek down plans its stand (GpuStandUp): the context slot, a tool as narrow as the turns, shows Stand up
+            // with its MP and roll, the span says how to stand and go, the note above Confirm what standing costs, and
+            // a click puts the stand in the plan instead of running MegaMek's Get Up. The gaits keep their places,
+            // Jump disabled; Get Up is not among More's commands.
             ran.clear();
-            Shot down = withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true);
+            GpuStandUp.Roll normal = new GpuStandUp.Roll(2, 7, List.of("Base\t5", "Prone\t+2"));
+            GpuStandUp.Roll careful = new GpuStandUp.Roll(3, 5, List.of("Base\t5", "Careful stand\t-2"));
+            Shot down = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true),
+                  new GpuStandUp(false, false, false, normal, null, true, null));
             show(hud, dock, down);
             hud.capture("g6-stand-up").dispose();
             Rectangle slot = GpuHudTestStage.bounds(button(dock, "dock-context"));
             assertEquals("Stand up", button(dock, "dock-context").details.getFirst().getText().toString());
+            assertEquals("2 MP \u00B7 7+", label(dock, "dock-context-cost"));
+            assertEquals("Prone \u00B7 click a hex to stand and go there", label(dock, "dock-span"));
+            assertEquals("Standing costs 2 MP and a 7+ piloting roll (58%). Hold position stays prone.",
+                  label(dock, "dock-stand-note"));
+            assertNull(dock.find("dock-stand-careful"), "no careful choice without TacOps careful standing");
             assertTrue(slot.width < GpuHudTestStage.bounds(button(dock, "dock-mode-walk")).width,
                   "the context slot is narrower than a gait");
             assertTrue(button(dock, "dock-mode-jump").isDisabled());
-            assertNotNull(dock.find("dock-mode-walk"));
+            assertFalse(button(dock, "dock-mode-walk").isDisabled());
             assertTrue(dock.dock().more() == null || Stream.concat(dock.dock().more().items().stream(),
                   dock.dock().more().commands().stream()).noneMatch(command -> command.id().equals(GET_UP)));
             clickAndShow(hud, dock, down, "dock-context");
-            assertEquals(List.of(GET_UP), ran);
+            verify(moves).toggleStand();
+            assertEquals(List.of(), ran);
+
+            // TacOps careful standing: the head offers Normal or Careful with their odds; the span steps aside.
+            Shot choosing = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true),
+                  new GpuStandUp(false, false, false, normal, careful, true, null));
+            show(hud, dock, choosing);
+            hud.capture("g6-stand-careful").dispose();
+            assertEquals("NORMAL 7+ \u00B7 58%", button(dock, "dock-stand-normal").getText().toString());
+            assertEquals("CAREFUL 5+ \u00B7 83%", button(dock, "dock-stand-careful").getText().toString());
+            assertTrue(button(dock, "dock-stand-normal").isChecked());
+            assertEquals("", label(dock, "dock-span"));
+            clickAndShow(hud, dock, choosing, "dock-stand-careful");
+            verify(moves).standCarefully(true);
+
+            // Planned, the slot is pressed and reads Standing; the note warns of the fall, and that a failed normal
+            // stand leaves the turn to try again.
+            Shot planned = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
+                  new GpuStandUp(false, true, false, normal, null, true, null));
+            show(hud, dock, planned);
+            assertEquals("Standing", button(dock, "dock-context").details.getFirst().getText().toString());
+            assertTrue(button(dock, "dock-context").isChecked());
+            assertTrue(label(dock, "dock-stand-note").startsWith("Stands first, 7+. If it fails, "));
+            assertTrue(label(dock, "dock-stand-note").endsWith("then may try again with the MP it has left."));
+
+            // A Mek that can't stand: the slot is disabled and says so, the note says why, the gaits are disabled and
+            // Hold position leads.
+            Shot stuck = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
+                  new GpuStandUp(false, false, false, normal, null, true, "it is stuck"));
+            show(hud, dock, stuck);
+            hud.capture("g6-stand-blocked").dispose();
+            assertTrue(button(dock, "dock-context").isDisabled());
+            assertEquals("can't", label(dock, "dock-context-cost"));
+            assertTrue(label(dock, "dock-stand-note").startsWith("Can't stand: it is stuck. "));
+            assertTrue(button(dock, "dock-mode-walk").isDisabled());
+            assertEquals("Prone", label(dock, "dock-span"));
             Shot standing = withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false);
             show(hud, dock, standing);
             assertEquals("Prone", button(dock, "dock-context").details.getFirst().getText().toString());
-            assertEquals(slot, GpuHudTestStage.bounds(button(dock, "dock-context")), "the slot does not move");
+            // The slot keeps its place in the row; the stand's note above Confirm made the dock taller.
+            Rectangle stance = GpuHudTestStage.bounds(button(dock, "dock-context"));
+            assertEquals(slot.x, stance.x, "the slot does not move");
+            assertEquals(slot.width, stance.width, "the slot keeps its width");
             // Get Up and Hull Down unavailable: More holds only the turns.
             assertEquals(TURNS, usable(dock));
 
@@ -1756,6 +1803,12 @@ class GpuCommandDockSmokeTest {
               ? new BoardScene.Command(command.id(), command.label(), command.detail(), true, command.commit(),
               command.boardTool(), command.children(), command.action(), command.shortcut(), command.selected(),
               command.unitAction()) : command).toList());
+    }
+
+    /** The shot whose plan is the Atlas down, without a route, with {@code stand}. */
+    private Shot withStand(Shot shot, GpuStandUp stand) {
+        return withPlan(shot, traits(explicit(GpuMovePlan.Mode.AUTO, ""), GpuMovePlan.Traits.MEK.withStand(stand)),
+              shot.commands());
     }
 
     /**

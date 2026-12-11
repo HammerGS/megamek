@@ -49,6 +49,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -622,8 +623,32 @@ class GpuNameplatesSmokeTest {
                   Entity.NONE);
             assertEquals(7, plates.pip(PANTHER).getHeight());
             assertFalse(dotted(plates.tag(ATLAS)));
+
+            // The acting Atlas's planned stand reads on its plate, on the hex it stands in, and only once planned.
+            GpuStandUp.Roll roll = new GpuStandUp.Roll(2, 7, List.of());
+            plates.state.allNameplates = false;
+            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null)), heads,
+                  false, Entity.NONE);
+            assertFalse(line(plates.tag(ATLAS), 2).contains("STAND"), "An unplanned stand reads nowhere");
+            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null)), heads,
+                  false, Entity.NONE);
+            assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND 7+"), line(plates.tag(ATLAS), 2));
+            plates.update(hud, moving, standing(new GpuStandUp(true, true, false,
+                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null)), heads, false,
+                  Entity.NONE);
+            assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND"), "A stand without a roll");
             plates.dispose();
         });
+    }
+
+    /** The Atlas's plan without a route, its stand as given. */
+    private static GpuHudData standing(GpuStandUp stand) {
+        GpuMovePlan.Snapshot plan = new GpuMovePlan.Snapshot(true, true, false, ATLAS, GpuMovePlan.Mode.AUTO, false,
+              "", List.of(), List.of(), List.of(), null, 0, 0, 3, EntityMovementType.MOVE_NONE, "", false, 0, 0, true,
+              List.of(), false, false, true, Map.of(), Set.of(), 0, false, false,
+              GpuMovePlan.Traits.MEK.withStand(stand));
+        return GpuHudFixtures.panels(plan, GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY,
+              GpuUnitRecord.Snapshot.EMPTY);
     }
 
     @Test

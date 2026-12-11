@@ -59,6 +59,7 @@ import megamek.common.game.GameTurn;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.moves.MovePath;
 import megamek.common.moves.MoveStep;
+import megamek.common.options.OptionsConstants;
 import megamek.common.rules.RulesManager;
 import megamek.common.rules.core.CoreRulesManager;
 import megamek.common.rules.totalwarfare.TWRulesManager;
@@ -630,6 +631,62 @@ class GpuMovePlanTest {
                 assertFalse(selected.canUndo());
             }
         }
+    }
+
+    /**
+     * A prone Mek's stand is part of the plan: Stand up puts MegaMek's Get Up first, a plotted route keeps it, the
+     * careful choice swaps it for a careful stand without losing the route, and Stand up again takes it, and the route
+     * after it, out.
+     */
+    @Test
+    void aProneMekPlansItsStand() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getOptions()
+                      .getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_CAREFUL_STAND).setValue(true);
+                moving.unit.setProne(true);
+                moving.display.selectEntity(moving.unit.getId());
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            GpuStandUp down = shown(moving).traits().stand();
+            assertNotNull(down, "A prone Mek has a stand");
+            assertTrue(down.able());
+            assertFalse(down.planned());
+            assertTrue(down.normal().rolls());
+            assertNotNull(down.carefulRoll(), "Careful standing is on and the Sagittaire walks 3");
+            assertTrue(down.carefulRoll().target() < down.normal().target(), "A careful stand is easier");
+
+            plan.toggleStand();
+            assertTrue(shown(moving).traits().stand().planned());
+            assertEquals(List.of(MoveStepType.GET_UP), stepTypes(moving));
+            plan.planTo(NORTH_1, 0, false);
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst());
+            assertEquals(NORTH_1, shown(moving).destination());
+
+            // The careful stand spends the walk MP: the route after it is cut, and undo brings it back.
+            plan.standCarefully(true);
+            GpuStandUp careful = shown(moving).traits().stand();
+            assertTrue(careful.planned() && careful.careful());
+            assertEquals(List.of(MoveStepType.CAREFUL_STAND), stepTypes(moving));
+            assertFalse(careful.retry(), "A failed careful stand ends the move");
+            plan.undo();
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst());
+            assertFalse(onSwing(moving.unit::isCarefulStand), "Undo stands normally again");
+            assertEquals(NORTH_1, shown(moving).destination(), "Undo restores the route after the stand");
+
+            plan.toggleStand();
+            assertFalse(shown(moving).traits().stand().planned());
+            assertEquals(List.of(), stepTypes(moving));
+            plan.undo();
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst(), "Undo puts the stand back");
+        }
+    }
+
+    private static List<MoveStepType> stepTypes(GpuMovementFixture moving) throws Exception {
+        settle();
+        return onSwing(() -> moving.display.getPlannedMovement().getStepVector().stream().map(MoveStep::getType)
+              .toList());
     }
 
     /** G20: a non-planner aerospace unit's route is MegaMek's path; the plan's commands leave it alone. */
