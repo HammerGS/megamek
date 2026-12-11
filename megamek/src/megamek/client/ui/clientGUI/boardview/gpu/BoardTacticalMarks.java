@@ -103,8 +103,11 @@ final class BoardTacticalMarks {
             }
             marks(graphics, view, marks.stream()
                   .filter(mark -> !isArea(mark) && !(mark instanceof TacticalMark.RouteDot)).toList());
-            if (!planner) { marks(graphics, view, view.getPathSteps()); }
-            marks(graphics, view, view.getFlightPath());
+            // The plan draws a flight's owed hexes in place of MegaMek's flight path indicator.
+            if (!planner) {
+                marks(graphics, view, view.getPathSteps());
+                marks(graphics, view, view.getFlightPath());
+            }
             BoardTactical captured = graphics.snapshot();
             // Compare on Swing after drawing everything, keeping unchanged snapshots cheap on the GL thread.
             if (!captured.equals(previous)) { previous = captured; }

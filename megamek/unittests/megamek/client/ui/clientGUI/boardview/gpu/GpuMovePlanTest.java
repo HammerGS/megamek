@@ -209,7 +209,7 @@ class GpuMovePlanTest {
         fighter.setBoardId(board.getBoardId());
         fighter.setPosition(new Coords(1, 1));
         fighter.setAltitude(0);
-        GpuMovePlan.Flight flight = new GpuMovePlan.Flight(0, 0, 3, 0, 3, 5, 0);
+        GpuFlight flight = new GpuFlight(0, 0, 3, 0, 3, 5, 0);
 
         GpuMovePlan.Traits aloft = GpuMovePlan.Traits.of(fighter, new MovePath(game, fighter), false, flight);
         assertTrue(aloft.elevates() && aloft.altitude(), "Over a ground map it flies at an altitude");
@@ -719,6 +719,49 @@ class GpuMovePlanTest {
             plan.planTo(new Coords(4, 8), 0, false);
             plan.setMode(Mode.WALK);
             assertEquals(path, shown(moving).route().stream().map(Step::coords).toList());
+        }
+    }
+
+    /**
+     * A flight owes its velocity's hexes straight ahead: they run to the map's edge, where it would fly off with the
+     * rest unused. Its turns wait for the hexes a ground map wants first; Fly on flies the owed hexes and one undo takes
+     * them back.
+     */
+    @Test
+    void aFlightOwesItsHexesStraightAheadAndFliesThemOnInOneUndo() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            onSwing(() -> {
+                for (int type : new int[] { BoardViewEvent.BOARD_HEX_DRAGGED, BoardViewEvent.BOARD_HEX_CLICKED }) {
+                    moving.display.hexMoused(new BoardViewEvent(moving.board.view, new Coords(4, 9), type, 0,
+                          MouseEvent.BUTTON1));
+                }
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            GpuFlight flight = shown(moving).traits().flight();
+            assertEquals(3, flight.flown());
+            assertEquals(48, flight.total(), "Velocity 3 is 48 hexes on a ground map");
+            List<Coords> owed = flight.owed().stream().map(GpuFlight.Owed::coords).toList();
+            assertEquals(new Coords(4, 8), owed.getFirst());
+            assertEquals(new Coords(4, 0), owed.getLast());
+            assertNotNull(flight.exit());
+            assertEquals(GpuFlight.Edge.NORTH, flight.exit().edge());
+            assertEquals(new Coords(4, 0), flight.exit().from());
+            assertEquals(45 - owed.size(), flight.exit().unused());
+            assertFalse(flight.turnLeft().able(), "A ground map wants 8 hexes before the first turn");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.turn.briefIn", 5), flight.turnLeft().brief());
+            assertEquals(GpuFlight.Mark.NONE, flight.owed().getFirst().mark());
+            assertTrue(flight.owed().stream().anyMatch(hex -> hex.mark() != GpuFlight.Mark.NONE),
+                  "Turns open up along the way");
+
+            plan.flyOn();
+            GpuFlight on = shown(moving).traits().flight();
+            assertEquals(List.of(), on.owed());
+            assertEquals(new Coords(4, 0), shown(moving).route().getLast().coords());
+            assertEquals(flight.exit().unused(), on.exit().unused(), "The edge leaves the same hexes unused");
+            plan.undo();
+            assertEquals(new Coords(4, 9), shown(moving).route().getLast().coords(), "One undo takes Fly on back");
         }
     }
 

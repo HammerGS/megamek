@@ -243,7 +243,9 @@ public final class UiTheme implements Disposable {
           // The movement dock's context slot: accessibility_new (stand up), security (take cover), construction (dig
           // in), back_hand (shake off), logout (unload) and download (drop cargo); prone and hull-down are the badges'.
           Map.entry("stand-up", 0xE92C), Map.entry("cover", 0xE32A), Map.entry("dig-in", 0xEA3C),
-          Map.entry("shake-off", 0xE764), Map.entry("unload", 0xE9BA), Map.entry("drop-cargo", 0xF090));
+          Map.entry("shake-off", 0xE764), Map.entry("unload", 0xE9BA), Map.entry("drop-cargo", 0xF090),
+          // The flight dock: turn_left and turn_right (a flight's turns) and flight_takeoff (leaving the map)
+          Map.entry("turn-left", 0xEBA6), Map.entry("turn-right", 0xEBAB), Map.entry("fly-off", 0xE905));
     /**
      * Icons the prototype draws filled. The shipped font has no filled named instance, so their outlines are closed:
      * every texel that the glyph's outline encloses becomes opaque.

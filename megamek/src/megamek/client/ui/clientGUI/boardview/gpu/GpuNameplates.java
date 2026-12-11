@@ -226,6 +226,11 @@ final class GpuNameplates implements GpuHud.Component {
         GpuStandUp stand = plan.active() ? plan.traits().stand() : null;
         String standing = stand == null || !stand.planned() ? "" : UiTheme.upper(stand.chosen().rolls()
               ? text("GpuBoard.hud.stand.marker", stand.chosen().label()) : text("GpuBoard.hud.stand.markerFree"));
+        // A flight's plate reads where the plan leaves it: "ALT 5 · VEL 3".
+        GpuFlight flight = plan.active() ? plan.traits().flight() : null;
+        List<String> flying = flight == null || plan.traits().entering() ? List.of()
+              : List.of(UiTheme.upper(text("GpuBoard.hud.flight.chipAlt", plan.traits().elevation())),
+              UiTheme.upper(text("GpuBoard.hud.flight.chipVel", flight.velocity())));
         for (UnitStatus unit : units) {
             Vector2 head = view.unitHeads().get(unit.id());
             boolean hovered = view.hoveredUnit() == unit.id();
@@ -238,6 +243,11 @@ final class GpuNameplates implements GpuHud.Component {
                 List<String> withStand = new ArrayList<>(orders);
                 withStand.add(standing);
                 orders = withStand;
+            }
+            if (!flying.isEmpty() && unit.id() == plan.entityId()) {
+                List<String> withFlight = new ArrayList<>(orders);
+                withFlight.addAll(flying);
+                orders = withFlight;
             }
             boolean tagged = unit.id() == state.focus() || hovered || all || unit.id() == state.inspected
                   || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty();

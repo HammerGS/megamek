@@ -1007,60 +1007,114 @@ class GpuCommandDockSmokeTest {
     void aerospaceFliesByVelocityThrustTurnsAndAltitude() {
         GpuHudTestStage.run(hud -> {
             hud.size(1920, 1080);
-            // An airborne fighter (TW aerospace movement): MegaMek plots its path, the dock sets its velocity, turns
-            // and altitude; Accelerate, Decelerate, Turn and the altitude steps are not in More.
+            // An airborne fighter on a ground map (TW aerospace movement): MegaMek plots its path, the dock sets its
+            // velocity, its priced turns and altitude; Accelerate, Decelerate, Turn and the altitude steps are not in
+            // More. It owes 40 hexes: the main button says so and Fly on flies the 3 straight ahead.
             List<BoardScene.Command> aeroCommands = List.of(command("moveNext", "Next Unit", true),
                   command("moveTurn", "Turn", true), command("MoveAccelerate", "Accelerate", true),
                   command("MoveDecelerate", "Decelerate", false), command("MoveAccNext", "Accelerate next", true),
                   command("moveRaiseElevation", "Go Up", true), command("moveLowerElevation", "Go Down", true),
-                  command("MoveEvadeAero", "Evade", true), command(DONE, "Move", true),
-                  command(GpuBoardActions.CLEAR_ID, "Clear", true));
-            GpuMovePlan.Traits flying = new GpuMovePlan.Traits(false, false, true, 5, false,
-                  new GpuMovePlan.Flight(3, 4, 4, 1, 5, 8, 40));
-            GpuMovePlan.Snapshot flight = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
-                  GpuMovePlan.Mode.OTHER, false, "", List.of(), List.of(), List.of(), null, 2, 1, 5,
-                  EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), true, false, true, Map.of(),
-                  Set.of(), 0, true, false, flying);
-            Shot aero = withPlan(movement(atlasRoute(), ATLAS), flight, aeroCommands);
+                  command("MoveEvadeAero", "Evade", true), command("MoveOff", "Fly Off", true),
+                  command(DONE, "Move", true), command(GpuBoardActions.CLEAR_ID, "Clear", true));
+            List<GpuFlight.Owed> owed = List.of(new GpuFlight.Owed(new Coords(4, 3), 0, 0, GpuFlight.Mark.NONE),
+                  new GpuFlight.Owed(new Coords(4, 2), 0, 0, GpuFlight.Mark.FREE),
+                  new GpuFlight.Owed(new Coords(4, 1), 0, 0, GpuFlight.Mark.THRUST));
+            GpuFlight flying = new GpuFlight(3, 4, 4, 1, 5, 8, 40, 16, 24, new GpuFlight.Turn(true, 1, null, null),
+                  new GpuFlight.Turn(false, 0, "Fly 2 more hexes straight before turning again.", "In 2 hexes"),
+                  owed, null, List.of(), 40, 2);
+            Shot aero = flight(flying, aeroCommands);
             Dock dock = dock(hud, aero);
             show(hud, dock, aero);
             assertNull(dock.find("dock-mode-walk"), "a flight has no gaits");
             assertEquals("3\u21924", label(dock, "dock-velocity-value"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.hexes", 64), label(dock, "dock-velocity-hexes"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.scale", 16), label(dock, "dock-span"));
             assertFalse(button(dock, "dock-accelerate").isDisabled());
             assertTrue(button(dock, "dock-decelerate").isDisabled());
-            assertTrue(turnUsable(dock), "MegaMek's Turn, in More");
+            assertFalse(button(dock, "dock-turn-left").isDisabled());
+            assertEquals("1 THRUST", button(dock, "dock-turn-left").details.getFirst().getText().toString());
+            assertTrue(button(dock, "dock-turn-right").isDisabled());
+            assertEquals("IN 2 HEXES", button(dock, "dock-turn-right").details.getFirst().getText().toString());
+            assertFalse(turnUsable(dock), "the turns are in the row, not in More");
             assertEquals("5", label(dock, "dock-elevation-value"));
-            assertFalse(button(dock, "dock-undo").isDisabled());
-            assertFalse(button(dock, "dock-main").isDisabled());
-            assertEquals(Messages.getString("GpuBoard.hud.dock.flightCost", 1, 5), label(dock, "dock-foot-bold"));
-            assertEquals(Messages.getString("GpuBoard.hud.dock.flightToGo", 40), label(dock, "dock-span"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.thrust", 1, 5), label(dock, "dock-thrust"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.flown", 24, 64), label(dock, "dock-flown"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.toGo", 40), label(dock, "dock-flown-togo"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteTurnCost", 1) + " "
+                  + Messages.getString("GpuBoard.hud.flight.noteNextFree", 2), label(dock, "dock-stand-note"));
+            assertTrue(button(dock, "dock-main").isDisabled(), "a fighter flies its whole velocity first");
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyMore", 40)),
+                  button(dock, "dock-main").getText().toString());
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyOn") + " \u2191"),
+                  button(dock, "dock-secondary").getText().toString());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.foot", "N") + " · "
+                  + Messages.getString("GpuBoard.hud.flight.fuelBurns", 40, 2), label(dock, "dock-foot"));
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-flight").dispose();
             for (int[] size : new int[][] { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 } }) {
                 hud.size(size[0], size[1]);
                 show(hud, dock, aero);
-                for (String name : List.of("dock-accelerate", "dock-decelerate")) {
+                for (String name : List.of("dock-accelerate", "dock-decelerate", "dock-turn-left", "dock-turn-right")) {
                     Label caption = button(dock, name).getLabel();
                     assertTrue(caption.getPrefWidth() <= caption.getWidth() + .5f,
                           name + " fits its caption at " + size[0] + "x" + size[1] + ": " + caption.getPrefWidth()
                                 + " in " + caption.getWidth() + ", dock " + dock.root().getWidth());
                 }
+                hud.capture("g6-movement-flight-" + size[0]).dispose();
             }
             hud.size(1920, 1080);
             show(hud, dock, aero);
             click(hud, button(dock, "dock-accelerate"));
             assertEquals(List.of("MoveAccelerate"), ran);
             ran.clear();
+            click(hud, button(dock, "dock-turn-left"));
+            verify(moves).turn(-1);
+            click(hud, button(dock, "dock-secondary"));
+            verify(moves).flyOn();
             click(hud, button(dock, "dock-main"));
-            assertEquals(List.of(DONE), ran);
-            ran.clear();
+            assertEquals(List.of(), ran, "nothing to confirm while hexes are owed");
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
-            assertEquals(List.of("MORE MOVEMENT", "TURN LEFT", "TURN RIGHT", "ACCELERATE NEXT", "EVADE"),
-                  texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "EVADE", "FLY OFF"), texts(dock.drawer()));
+            click(hud, button(dock, "dock-more"));
+
+            // At the north edge with velocity left: the main button flies off.
+            GpuFlight edge = new GpuFlight(3, 3, 1, 0, 5, 8, 10, 16, 38, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+                  List.of(), new GpuFlight.Exit(GpuFlight.Edge.NORTH, new Coords(4, 0), 10), List.of(), -1, -1);
+            Shot atEdge = flight(edge, aeroCommands);
+            show(hud, dock, atEdge);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteAtEdge",
+                  Messages.getString("GpuBoard.hud.flight.edge.north"), 10), label(dock, "dock-stand-note"));
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertEquals("FLY OFF", button(dock, "dock-main").getText().toString());
+            hud.capture("g6-movement-flight-edge").dispose();
+            click(hud, button(dock, "dock-main"));
+            assertEquals(List.of("MoveOff"), ran);
+            ran.clear();
+
+            // Velocity 0 stalls: the note warns in coral, and the move can be confirmed.
+            GpuFlight stall = new GpuFlight(1, 0, 0, 1, 5, 8, 0, 16, 0, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+                  List.of(), null, List.of(new GpuFlight.Roll(GpuFlight.Risk.STALL, 8)), -1, -1);
+            Shot stalling = flight(stall, aeroCommands);
+            show(hud, dock, stalling);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteStall"), label(dock, "dock-stand-note"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.flownNone"), label(dock, "dock-flown"));
+            assertFalse(button(dock, "dock-main").isDisabled());
+            hud.capture("g6-movement-flight-stall").dispose();
+            click(hud, button(dock, "dock-main"));
+            assertEquals(List.of(DONE), ran);
         });
     }
 
+    /** The fighter of the flight test, plotting {@code flight}. */
+    private Shot flight(GpuFlight flight, List<BoardScene.Command> commands) {
+        GpuMovePlan.Traits flying = new GpuMovePlan.Traits(false, false, true, 5, false, flight);
+        GpuMovePlan.Snapshot plan = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
+              GpuMovePlan.Mode.OTHER, false, "", List.of(), List.of(), List.of(), null, 0, 1, 5,
+              EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), true, false, true, Map.of(),
+              Set.of(), 0, true, false, flying);
+        return withPlan(movement(atlasRoute(), ATLAS), plan, commands);
+    }
     /** The plan with {@code traits}: the unit's kind, gaits and elevation. */
     private static GpuMovePlan.Snapshot traits(GpuMovePlan.Snapshot p, GpuMovePlan.Traits traits) {
         return new GpuMovePlan.Snapshot(p.active(), p.planner(), p.external(), p.entityId(), p.mode(), p.explicit(),

@@ -51,6 +51,8 @@ final class GpuMoveConfirm implements GpuHud.Component {
     private static final String GO_UP = MoveCommand.MOVE_RAISE_ELEVATION.getCmd();
     private static final String GO_DOWN = MoveCommand.MOVE_LOWER_ELEVATION.getCmd();
     private static final String TURN = MoveCommand.MOVE_TURN.getCmd();
+    /** How far the fly-off tag stands above the hex the flight leaves the map from, clear of its exit arrow. */
+    private static final float FLY_OFF_LIFT = 22;
 
     private final GpuHudState state;
     private final GpuBoardSource source;
@@ -74,6 +76,9 @@ final class GpuMoveConfirm implements GpuHud.Component {
     private final GpuBoardChip.HeightRow stepper;
     /** The height choice the stepper steps while the unit sets up its entry, deployment's {@link GpuDeployHeight}. */
     private final GpuDeployHeight deployHeight;
+    /** Where a flight's owed hexes leave the map, an amber tag: "FLIES OFF · 18 HEXES UNUSED". */
+    private final Table flyOff = new Table();
+    private final Label flyOffLabel;
     /** The walk-on unit whose entry height the stepper chooses now, or -1 while it plots Go up and Go down. */
     private int placingId = -1;
     private GpuHud.Inputs inputs;
@@ -117,6 +122,15 @@ final class GpuMoveConfirm implements GpuHud.Component {
         stepper = new GpuBoardChip.HeightRow(ui, "move-confirm-height", (step, wrap) ->
               stepHeight(wrap ? null : step > 0 ? GO_UP : GO_DOWN, step, wrap));
         root.addActor(stepper);
+        flyOff.setName("move-confirm-fly-off-box");
+        flyOff.setBackground(ui.skin.getDrawable("deploy-tag"));
+        flyOff.setTouchable(Touchable.disabled);
+        flyOff.add(ui.icon("fly-off", 12, UiTheme.AMBER)).padRight(5);
+        flyOffLabel = ui.label("", "hud-button", 10, UiTheme.AMBER);
+        flyOffLabel.setName("move-confirm-fly-off");
+        flyOff.add(flyOffLabel);
+        flyOff.setVisible(false);
+        root.addActor(flyOff);
     }
 
     @Override
@@ -127,6 +141,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
     @Override
     public void update(GpuHud.Inputs inputs) {
         this.inputs = inputs;
+        showFlyOff(inputs);
         Ghost ghost = ghost(inputs);
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         boolean flight = move.traits().flight() != null;
@@ -310,9 +325,21 @@ final class GpuMoveConfirm implements GpuHud.Component {
             home = onBoard && coords.equals(unit.position());
         }
         BoardScene.Tile tile = scene.tile(coords);
-        if (tile == null) {
+        Vector2 point = tile == null ? null : screen(inputs, tile, level);
+        if (point == null) {
             return null;
         }
+        Rectangle rect = inputs.view().unitRects().get(move.entityId());
+        return new Ghost(point, rect == null ? 0 : rect.width, rect == null ? 0 : rect.height,
+              inputs.view().tactical(), home);
+    }
+
+    /**
+     * The point at {@code level} over {@code tile} in the HUD's coordinates (y up), on its surface in the Tactical View
+     * or at its own level; null off screen.
+     */
+    private Vector2 screen(GpuHud.Inputs inputs, BoardScene.Tile tile, float level) {
+        Coords coords = tile.coords();
         Vector3 world = inputs.view().tactical() || level == tile.elevation()
               ? new Vector3(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords), BoardGeometry.surfaceZ(tile))
               : BoardGeometry.center(coords, level);
@@ -321,10 +348,39 @@ final class GpuMoveConfirm implements GpuHud.Component {
         if (point == null || parent == null || parent.getWidth() <= 0) {
             return null;
         }
-        point.scl(parent.getWidth() / camera.camera.viewportWidth, parent.getHeight() / camera.camera.viewportHeight);
-        Rectangle rect = inputs.view().unitRects().get(move.entityId());
-        return new Ghost(point, rect == null ? 0 : rect.width, rect == null ? 0 : rect.height,
-              inputs.view().tactical(), home);
+        return point.scl(parent.getWidth() / camera.camera.viewportWidth,
+              parent.getHeight() / camera.camera.viewportHeight);
+    }
+
+    /**
+     * The fly-off tag over the hex where the acting flight's owed hexes leave the map, in the player's own movement
+     * turn while no dialog or forces overview covers the board.
+     */
+    private void showFlyOff(GpuHud.Inputs inputs) {
+        BoardScene scene = inputs.frame().scene();
+        GpuBattleStatus.Snapshot status = inputs.frame().status();
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        GpuFlight flight = move.active() ? move.traits().flight() : null;
+        GpuFlight.Exit exit = flight == null || move.traits().entering() ? null : flight.exit();
+        BoardScene.Tile tile = exit == null || scene == null ? null : scene.tile(exit.from());
+        GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, move.entityId());
+        boolean shown = tile != null && camera != null && inputs.dialog() == null && !state.overview
+              && status.myTurn() && status.phase().isMovement() && !state.turnLocked(status) && unit != null
+              && unit.boardId() == scene.boardId();
+        Vector2 point = null;
+        if (shown) {
+            BoardScene.Unit drawn = drawn(scene, move.entityId());
+            float level = !move.route().isEmpty() ? move.route().getLast().level()
+                  : drawn == null ? tile.elevation() : drawn.location().elevation();
+            point = screen(inputs, tile, level);
+        }
+        flyOff.setVisible(point != null);
+        if (point == null) {
+            return;
+        }
+        flyOffLabel.setText(UiTheme.upper(text("GpuBoard.hud.flight.tag", exit.unused())));
+        flyOff.pack();
+        flyOff.setPosition(Math.round(point.x - flyOff.getWidth() / 2), Math.round(point.y + FLY_OFF_LIFT));
     }
 
     /** The scene's unit {@code id} (its first part), or null. */

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,6 +42,9 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import megamek.client.event.BoardViewEvent;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
@@ -53,8 +57,10 @@ import megamek.common.ResolvedAttack;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.IAero;
 import megamek.common.units.Mek;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -118,6 +124,83 @@ class GpuLiveBoardSpaceSmokeTest {
                 verifyUnchangedRecaptures(live, 20);
                 live.view.setTacticalView(false);
                 verifyMinimapFollowsPlayback(live);
+            });
+        }
+    }
+
+    /**
+     * An airborne fighter flies 3 of the 48 hexes its velocity owes: the overlay dots the owed hexes straight ahead to
+     * the north edge, an amber tag there says it flies off with the rest unused, and its plate reads ALT and VEL.
+     */
+    @Test
+    void aFlightShowsItsOwedHexesItsPlateAndWhereItFliesOff() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            GpuBoardFixture board = moving.board;
+            int fighterId = 5;
+            onSwing(() -> {
+                board.entity.setDone(true);
+                Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk"))
+                      .getEntity();
+                ((IAero) fighter).setCurrentVelocity(3);
+                ((IAero) fighter).setNextVelocity(3);
+                fighter.setAltitude(5);
+                fighter.setId(fighterId);
+                fighter.setOwner(board.player);
+                fighter.setPosition(new Coords(4, 12));
+                fighter.setFacing(0);
+                fighter.setDeployed(true);
+                board.game.addEntity(fighter, false);
+                board.panel = moving.display;
+                moving.display.selectEntity(fighterId);
+                for (int type : new int[] { BoardViewEvent.BOARD_HEX_DRAGGED, BoardViewEvent.BOARD_HEX_CLICKED }) {
+                    moving.display.hexMoused(new BoardViewEvent(board.view, new Coords(4, 9), type, 0,
+                          MouseEvent.BUTTON1));
+                }
+                board.source.setVisibleArea(new Rectangle(0, 0, 16, 17));
+                board.source.refresh();
+                return null;
+            });
+            settle();
+            run(board.source, live -> {
+                live.publish();
+                live.draw(20, .1f);
+                GpuMovePlan.Snapshot move = live.frame.get().panels().move();
+                GpuFlight flight = move.traits().flight();
+                assertNotNull(flight, "The fighter's flight");
+                assertNotNull(flight.exit(), "Its owed hexes leave the map");
+                live.zoom(new Coords(4, 5), 70);
+                live.capture("i1b-movement-flight.png");
+                Actor tag = live.actor("move-confirm-fly-off");
+                assertTrue(GpuBoardTestUi.shown(tag), "The fly-off tag");
+                assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.tag", flight.exit().unused())),
+                      ((Label) tag).getText().toString());
+                Actor box = tag.getParent();
+                Vector2 corner = box.localToStageCoordinates(new Vector2());
+                Vector2 exit = live.hex(flight.exit().from());
+                assertEquals(exit.x, corner.x + box.getWidth() / 2, 1.5f, "The tag stands over the hex it leaves from");
+                String plate = String.join(" ", GpuBoardTestUi.texts(live.actor("nameplate-" + fighterId)));
+                assertTrue(plate.contains("ALT 5") && plate.contains("VEL 3"), () -> "The plate's flight: " + plate);
+
+                // The owed hexes are dotted on the board, from straight above.
+                live.camera().orbit(0, -BoardCamera.MAX_TILT);
+                live.zoom(new Coords(4, 5), 70);
+                live.show(live.overlayOnly(move));
+                Pixmap planned = live.board();
+                live.show(live.overlayOnly(GpuMovePlan.Snapshot.EMPTY));
+                Pixmap idle = live.board();
+                try {
+                    for (Coords owed : List.of(new Coords(4, 7), new Coords(4, 3))) {
+                        assertTrue(live.difference(planned, idle, owed) > 10, owed + ": an owed hex's dots");
+                    }
+                } finally {
+                    planned.dispose();
+                    idle.dispose();
+                }
+                live.publish();
+                live.view.setTacticalView(true);
+                live.draw(5, .1f);
+                live.zoom(new Coords(4, 5), 70);
+                live.capture("i1b-movement-flight-tactical.png");
             });
         }
     }

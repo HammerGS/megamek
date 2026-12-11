@@ -29,7 +29,6 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widget.MegaMekButton;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
-import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.MoveStepType;
@@ -84,7 +83,7 @@ final class GpuMovePlan implements AutoCloseable {
      * (VTOL, WiGE, submarine movement), so it changes elevation as part of its move; {@code elevation} is the plan's
      * final elevation. {@code entering}: a walk-on unit not on the board yet, in a planner gear; MegaMek's click on an
      * entry hex places it, and the planner takes over from there. {@code flight}: an airborne aerospace unit's
-     * velocity and thrust ({@link Flight}), null for every other unit; it elevates, and {@code elevation} is the
+     * velocity and thrust ({@link GpuFlight}), null for every other unit; it elevates, and {@code elevation} is the
      * plan's final altitude. Its {@code entering} needs no planner gear: MegaMek plots its whole move. {@code runs}:
      * it has a faster gait than its walk (infantry and battle armor move at one speed, unless TacOps fast infantry
      * movement gives them a run). {@code dives}: it moves under water (a submarine, SCUBA infantry or UMU battle
@@ -96,14 +95,14 @@ final class GpuMovePlan implements AutoCloseable {
      * move and its stand in the plan ({@link GpuStandUp}), null for every other unit.
      */
     record Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-          @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
+          @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
           @Nullable GpuStandUp stand) {
        /** A Mek with jump jets: the gaits Walk, Run and Jump. */
        static final Traits MEK = new Traits(false, true, false, 0, false);
 
        /** A unit standing at the start of its move. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
+             @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null);
        }
 
@@ -113,13 +112,13 @@ final class GpuMovePlan implements AutoCloseable {
        }
 
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight) {
+             @Nullable GpuFlight flight) {
            this(vehicle, jumps, elevates, elevation, entering, flight, true, false, -1);
        }
 
        /** A unit that doesn't convert. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight, boolean runs, boolean dives, int walk) {
+             @Nullable GpuFlight flight, boolean runs, boolean dives, int walk) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, List.of());
        }
 
@@ -129,18 +128,18 @@ final class GpuMovePlan implements AutoCloseable {
 
        /** A unit whose elevation is an altitude only while it flies. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms) {
+             @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, flight != null);
        }
 
        /**
         * @param convertible whether MegaMek's Convert command is enabled now (the unit may still change its mode)
         */
-       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable Flight flight) {
+       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable GpuFlight flight) {
            return of(entity, path, entering, flight, false);
        }
 
-       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable Flight flight,
+       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable GpuFlight flight,
              boolean convertible) {
            List<Form> forms = Form.of(entity, path, convertible && !entering);
            if (flight != null) {
@@ -273,21 +272,6 @@ final class GpuMovePlan implements AutoCloseable {
         }
     }
 
-    /**
-     * An airborne aerospace unit's flight in the plan (TW aerospace movement): {@code start} is its velocity before
-     * the move and {@code velocity} the path's final one, of which {@code left} is still to be flown (on a ground map
-     * a velocity point is 16 hexes); {@code thrust} is the thrust the path spends of {@code safe} (the safe thrust)
-     * and {@code max} (the maximum, overthrust beyond the safe). {@code togo} is the hexes the velocity still carries
-     * it, as MegaMek's flight path indicator counts them.
-     */
-    record Flight(int start, int velocity, int left, int thrust, int safe, int max, int togo) {
-        static Flight of(IAero aero, Entity entity, MovePath path, boolean ground) {
-            int hexes = path.getFinalVelocity() * (ground ? 16 : 1) - path.getHexesMoved();
-            return new Flight(aero.getCurrentVelocity(), path.getFinalVelocity(), path.getFinalVelocityLeft(),
-                  path.getMpUsed(), entity.getWalkMP(), entity.getRunMP(), Math.max(0, hexes));
-        }
-    }
-
     /** Whether the plan draws its route on the board: the planner's and a flight's, which MegaMek plots. */
     static boolean drawsRoute(Snapshot move) {
         return move.active() && (move.planner() || move.traits().flight() != null);
@@ -394,6 +378,9 @@ final class GpuMovePlan implements AutoCloseable {
     private record StandKey(int entityId, PathKey plan, boolean prone, boolean hullDown, int walk, int run,
           boolean careful, boolean available) { }
 
+    /** What a flight depends on: its path and the unit's velocity, thrust, fuel and structure. */
+    private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si) { }
+
     /** One undo step: the plan before a command. EDT only; never published. */
     private record Entry(MovePath path, List<Integer> pins, Mode landMode, int gear, boolean external) { }
 
@@ -417,6 +404,11 @@ final class GpuMovePlan implements AutoCloseable {
     private Facts facts;
     private StandKey standKey;
     private GpuStandUp stand;
+    private FlightKey flightKey;
+    private GpuFlight cachedFlight;
+    // Fly on's path before and after: Undo takes the whole run back while the path is still that one.
+    private MovePath flownFrom;
+    private PathKey flownTo;
     private EnvelopeKey envelopeKey;
     private MovementDisplay.Envelope envelope = MovementDisplay.Envelope.NONE;
     private MovementDisplay.Envelope bandsSource;
@@ -477,7 +469,7 @@ final class GpuMovePlan implements AutoCloseable {
         List<Step> hovered = (planner && shown.route().isEmpty()) ? hover(md, key, hover, elevation, reach) : List.of();
         boolean explicit = planner && (mode != Mode.AUTO);
         boolean aloft = md.isSettingUpEntry() && entity.isAero();
-        Flight flight = aloft ? null : flight(entity, path);
+        GpuFlight flight = aloft ? null : flight(entity, path, key);
         // An aerospace unit setting up its entry does so as a ground unit does; its altitude is the placement height
         // the HUD's height stepper chooses (MovementDisplay.entryHeights), as deployment's.
         Traits traits = Traits.of(entity, path, !planner && (flight != null || aloft
@@ -594,13 +586,34 @@ final class GpuMovePlan implements AutoCloseable {
         command(md -> switchMode(md, mode));
     }
 
-    /** G11: undoes the last plan command; in flight, MegaMek's last step (its Backspace). */
+    /** G11: undoes the last plan command; in flight, MegaMek's last step (its Backspace), or a whole Fly on. */
     void undo() {
         command(this::undoStep);
         flight(md -> {
             MovePath path = md.getPlannedMovement();
-            if (path.length() > base(path)) {
+            if ((flownFrom != null) && key(md).equals(flownTo)) {
+                md.plotPath(flownFrom);
+            } else if (path.length() > base(path)) {
                 md.undoStep();
+            }
+            flownFrom = null;
+            flownTo = null;
+        });
+    }
+
+    /**
+     * Flies the hexes the velocity still owes straight ahead, up to the map's edge (TW: a fighter flies its whole
+     * velocity). One Undo takes the run back.
+     */
+    void flyOn() {
+        flight(md -> {
+            MovePath path = md.getPlannedMovement();
+            MovePath on = GpuFlight.flownOn(path);
+            if (on != null) {
+                MovePath before = path.clone();
+                md.plotPath(on);
+                flownFrom = before;
+                flownTo = key(md);
             }
         });
     }
@@ -1174,6 +1187,8 @@ final class GpuMovePlan implements AutoCloseable {
         hoverWanted = null;
         hoverKey = null;
         hoverRoute = List.of();
+        flownFrom = null;
+        flownTo = null;
     }
 
     /**
@@ -1214,12 +1229,18 @@ final class GpuMovePlan implements AutoCloseable {
      * The flight of an airborne aerospace unit that moves by TW's velocity and thrust (MegaMek's CMD_AERO buttons),
      * null for every other unit, a landed one and vector movement (advanced, its own buttons). MegaMek plots its path.
      */
-    private @Nullable Flight flight(Entity entity, @Nullable MovePath path) {
+    private @Nullable GpuFlight flight(Entity entity, @Nullable MovePath path, PathKey key) {
         if ((path == null) || !flies(entity)) {
             return null;
         }
-        Board board = source.currentView().game.getBoard(entity);
-        return Flight.of((IAero) entity, entity, path, (board == null) || board.isGround());
+        IAero aero = (IAero) entity;
+        FlightKey wanted = new FlightKey(entity.getId(), key, aero.getCurrentVelocity(), entity.getWalkMP(),
+              entity.getRunMP(), aero.getCurrentFuel(), aero.getSI());
+        if (!wanted.equals(flightKey)) {
+            cachedFlight = GpuFlight.of(aero, entity, path, source.currentView().game.getBoard(entity));
+            flightKey = wanted;
+        }
+        return cachedFlight;
     }
 
     private boolean flies(Entity entity) {
