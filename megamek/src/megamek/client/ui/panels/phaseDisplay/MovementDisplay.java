@@ -2163,18 +2163,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
         gear = MovementDisplay.GEAR_LAND;
 
         if (anchor != null) {
-            // Press escape once
-            // entity.isAero will check if a unit is a LAM in Fighter mode
-            if ((currentlySelectedEntity instanceof IAero aero) && (currentlySelectedEntity.isAero())) {
-                currentlySelectedEntity.setAltitude(anchor.elevation());
-                if (anchor.elevation() == 0) {
-                    aero.land();
-                } else {
-                    aero.liftOff(anchor.elevation());
-                }
-            } else {
-                currentlySelectedEntity.setElevation(anchor.elevation());
-            }
+            // Press escape once. Restore the placement the same way the deploy click applied it, so an aero
+            // unit at altitude 0 on a space map stays in flight instead of being landed as a ground unit.
+            new DeploymentHelper(clientgui).applyDeploymentElevation(currentlySelectedEntity,
+                                                                     game.getBoard(anchor.boardId()),
+                                                                     anchor.elevation());
             currentlySelectedEntity.setPosition(anchor.coords());
             currentlySelectedEntity.setBoardId(anchor.boardId());
             currentlySelectedEntity.setFacing(anchor.facing());
@@ -2852,18 +2845,25 @@ public class MovementDisplay extends ActionPhaseDisplay {
         if (!EnvironmentalSealingRules.wouldBeDestroyedByWaterBreach(movingEntity)) {
             return false;
         }
+        if (movePath.isJumping()) {
+            MoveStep landingStep = movePath.getLastStep();
+            return (landingStep != null) && stepGoesUnderWater(landingStep);
+        }
         for (MoveStep step : movePath.getStepVector()) {
-            Hex hex = game.getHex(step.getPosition(), step.getBoardId());
-            boolean goesUnderTheSurface = (hex != null)
-                                          && (hex.terrainLevel(Terrains.WATER) > 0)
-                                          && (step.getElevation() < hex.getLevel());
-            if (goesUnderTheSurface) {
+            if (stepGoesUnderWater(step)) {
                 LOGGER.debug("[EnvironmentalSealing] {}: warning about a doomed move - a location has no armour "
                              + "left and hex {} puts it under water", movingEntity.getShortName(), step.getPosition());
                 return true;
             }
         }
         return false;
+    }
+
+    private boolean stepGoesUnderWater(MoveStep step) {
+        Hex hex = game.getHex(step.getPosition(), step.getBoardId());
+        return (hex != null)
+               && (hex.terrainLevel(Terrains.WATER) > 0)
+               && (step.getElevation() < hex.getLevel());
     }
 
     private boolean checkNags() {

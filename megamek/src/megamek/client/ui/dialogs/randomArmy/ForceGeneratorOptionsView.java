@@ -142,6 +142,7 @@ public class ForceGeneratorOptionsView extends JPanel implements FocusListener, 
     private JComboBox<InfantryClass> cbInfantryClass;
     private JLabel lblWeightClass;
     private JCheckBox chkDetachments;
+    private JCheckBox chkNoSalvage;
     private JPanel panGenerateOptions;
 
     private final DefaultListCellRenderer factionRenderer = new CBRenderer<FactionRecord>(Messages.getString(
@@ -626,6 +627,9 @@ public class ForceGeneratorOptionsView extends JPanel implements FocusListener, 
         // Turning detachments off withdraws the aerospace and infantry formations, so the editor has to be rebuilt.
         chkDetachments.addActionListener(this);
         panGenerateOptions.add(chkDetachments);
+        chkNoSalvage = new JCheckBox(Messages.getString("ForceGeneratorDialog.noSalvage"));
+        chkNoSalvage.setToolTipText(Messages.getString("ForceGeneratorDialog.noSalvage.tooltip"));
+        panGenerateOptions.add(chkNoSalvage);
         // Behind a button rather than inline: which formations a force offers depends on the selections above, so
         // the list is a couple of dozen rows that would crowd out everything else on an already dense panel.
         btnFormationMix = new JButton(Messages.getString("ForceGeneratorDialog.formationMix.button"));
@@ -1116,6 +1120,7 @@ public class ForceGeneratorOptionsView extends JPanel implements FocusListener, 
         fd.setWeightClass(selectedWeight instanceof Integer ? (Integer) selectedWeight : null);
         fd.setInfantryClass(selectedInfantryClass());
         fd.setAttachments(chkDetachments.isSelected());
+        fd.setSalvageExcluded(chkNoSalvage.isSelected());
         panMissionRoleFilters.applyTo(fd, forceDesc.getUnitType());
 
         // Internal storage uses fraction (0.0–N.0+); the textbox shows percentage (0–N00).
@@ -1723,27 +1728,15 @@ public class ForceGeneratorOptionsView extends JPanel implements FocusListener, 
     }
 
     /**
-     * The weight classes a unit type comes in, out of Light, Medium, Heavy and Assault, lightest first.
-     *
-     * <p>Aerospace fighters stop at Heavy. VTOLs and conventional fighters are not picked by weight, and DropShips,
-     * JumpShips, WarShips, Small Craft and space stations have size classes of their own, so they get none and
-     * Target Weight is greyed out for them.</p>
+     * The weight classes a unit type comes in, as {@link ForceDescriptor#weightClassesFor} lists them; a unit type
+     * with none has Target Weight greyed out.
      *
      * @param unitType the unit type picked, or {@code null} for a combined-arms force
      *
      * @return the weight classes to offer, empty when none of them applies
      */
     static List<Integer> weightClassesFor(@Nullable Integer unitType) {
-        if (unitType == null) {
-            return ALL_TARGET_WEIGHTS;
-        }
-        return switch (unitType) {
-            case UnitType.AEROSPACE_FIGHTER -> List.of(EntityWeightClass.WEIGHT_LIGHT,
-                  EntityWeightClass.WEIGHT_MEDIUM, EntityWeightClass.WEIGHT_HEAVY);
-            case UnitType.VTOL, UnitType.CONV_FIGHTER, UnitType.SMALL_CRAFT, UnitType.DROPSHIP, UnitType.JUMPSHIP,
-                 UnitType.WARSHIP, UnitType.SPACE_STATION -> List.of();
-            default -> ALL_TARGET_WEIGHTS;
-        };
+        return ForceDescriptor.weightClassesFor(unitType);
     }
 
     /**
@@ -2585,6 +2578,16 @@ public class ForceGeneratorOptionsView extends JPanel implements FocusListener, 
         chkDetachments.setSelected(selected);
         refreshInlineFormationMixEditor();
         fireSelectionListeners();
+    }
+
+    /** @return {@code true} if units are generated with no other faction's salvage mixed in */
+    public boolean isNoSalvageSelected() {
+        return chkNoSalvage.isSelected();
+    }
+
+    /** @param selected {@code true} to generate every unit from the faction's own tables, with no salvage */
+    public void setNoSalvageSelected(boolean selected) {
+        chkNoSalvage.setSelected(selected);
     }
 
     /** Opens the formation mix editor for the force the current selections describe, as its button does. */

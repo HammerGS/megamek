@@ -78,9 +78,9 @@ public final class ForceEdits {
     }
 
     /**
-     * Stamps the unit type onto a command whose resolved name is only its echelon, so it reads "Battle Armor
-     * Battalion" rather than "Battalion". A name that already carries the unit type, or a command with no unit type
-     * or echelon name, is left as it is.
+     * Stamps the unit type onto a command whose resolved name is blank or only its echelon, so it reads "Battle Armor
+     * Battalion" rather than "Battalion". A name the ruleset chose, such as "Heavy Assault Regiment", or a command
+     * with no unit type or echelon name, is left as it is.
      */
     public static void ensureDescriptiveName(ForceDescriptor descriptor) {
         Ruleset ruleset = Ruleset.findRuleset(descriptor);
@@ -91,7 +91,8 @@ public final class ForceEdits {
         }
         String unitTypeName = UnitType.getTypeDisplayableName(unitType);
         String displayName = descriptor.parseName();
-        if ((displayName != null) && displayName.contains(unitTypeName)) {
+        if ((displayName != null) && !displayName.isBlank()
+              && !displayName.trim().equalsIgnoreCase(echelonName.trim())) {
             return;
         }
         descriptor.setName(unitTypeName + " " + echelonName);

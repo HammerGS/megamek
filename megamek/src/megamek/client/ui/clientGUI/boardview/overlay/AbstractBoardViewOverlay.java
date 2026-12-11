@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2020-2025 The MegaMek Team. All Rights Reserved.
+ * Copyright (C) 2020-2026 The MegaMek Team. All Rights Reserved.
  *
  * This file is part of MegaMek.
  *
@@ -87,7 +87,6 @@ public abstract class AbstractBoardViewOverlay implements IDisplayable, IPrefere
     /** The current game phase. */
     protected GamePhase currentPhase;
     protected final Game currentGame;
-    private final GameListener gameListener;
 
     protected final Font font;
 
@@ -96,6 +95,7 @@ public abstract class AbstractBoardViewOverlay implements IDisplayable, IPrefere
     private boolean sliding;
     private int overlayWidth = 500;
     private int overlayHeight = 500;
+    private final GameListener gameListener;
 
     public AbstractBoardViewOverlay(BoardClientState boardView, Font font) {
         this.font = font;
@@ -123,13 +123,6 @@ public abstract class AbstractBoardViewOverlay implements IDisplayable, IPrefere
         currentGame.addGameListener(gameListener);
         GUIPreferences.getInstance().addPreferenceChangeListener(this);
         KeyBindParser.addPreferenceChangeListener(this);
-    }
-
-    @Override
-    public void dispose() {
-        currentGame.removeGameListener(gameListener);
-        GUIPreferences.getInstance().removePreferenceChangeListener(this);
-        KeyBindParser.removePreferenceChangeListener(this);
     }
 
     protected void addHeader(List<String> lines) {
@@ -359,6 +352,18 @@ public abstract class AbstractBoardViewOverlay implements IDisplayable, IPrefere
                 setDirty();
                 break;
         }
+    }
+
+    /**
+     * Unregisters from the game, the GUI preferences and the key bindings. The preferences and key bindings live for
+     * the whole application, so while this overlay stays registered there it keeps its board view and game in memory
+     * (issue #9789).
+     */
+    @Override
+    public void dispose() {
+        currentGame.removeGameListener(gameListener);
+        GUIPreferences.getInstance().removePreferenceChangeListener(this);
+        KeyBindParser.removePreferenceChangeListener(this);
     }
 
     /** Makes the BoardView redraw, updating the overlay in the process. */

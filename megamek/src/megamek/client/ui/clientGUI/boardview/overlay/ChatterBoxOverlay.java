@@ -1,7 +1,7 @@
 /*
  * Copyright (C) 2000-2002 Ben Mazur (bmazur@sev.org)
  * Copyright (C) 2013 Edward Cullen (eddy@obsessedcomputers.co.uk)
- * Copyright (C) 2009-2025 The MegaMek Team. All Rights Reserved.
+ * Copyright (C) 2009-2026 The MegaMek Team. All Rights Reserved.
  *
  * This file is part of MegaMek.
  *
@@ -69,6 +69,7 @@ import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widget.picmap.PMUtil;
 import megamek.codeUtilities.StringUtility;
 import megamek.common.Configuration;
+import megamek.common.event.GameListener;
 import megamek.common.event.GameListenerAdapter;
 import megamek.common.event.entity.GameEntityChangeEvent;
 import megamek.common.event.entity.GameEntityNewEvent;
@@ -160,7 +161,7 @@ public class ChatterBoxOverlay implements KeyListener, IDisplayable, IPreference
 
     private boolean cursorVisible = true;
     private final Timer cursorBlinkTimer;
-    private final megamek.common.event.GameListener gameListener;
+    private final GameListener gameListener;
     private Runnable unregisterCancel = () -> { };
     private record Artwork(int width, int height, int rows, int scroll, int barHeight, int barOffset,
           Font font, String input, boolean minimized, List<String> messages, double scaleX, double scaleY) { }
@@ -1020,6 +1021,11 @@ public class ChatterBoxOverlay implements KeyListener, IDisplayable, IPreference
         }
     }
 
+    /**
+     * Stops the cursor blink timer and unregisters from the game and the GUI preferences. A running Swing timer and
+     * the preferences both outlive the board view, so either one alone keeps it and its game in memory (issue #9789).
+     */
+    @Override
     public void dispose() {
         stopCursorBlinking();
         client.getGame().removeGameListener(gameListener);

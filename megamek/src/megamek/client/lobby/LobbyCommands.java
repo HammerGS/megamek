@@ -29,6 +29,7 @@ import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.generator.RandomCallsignGenerator;
 import megamek.client.generator.RandomGenderGenerator;
 import megamek.client.generator.RandomNameGenerator;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.UnitRecipients;
 import megamek.common.Player;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
@@ -56,6 +57,7 @@ import megamek.common.strategicBattleSystems.SBFFormationConverter;
 import megamek.common.units.Crew;
 import megamek.common.units.Entity;
 import megamek.common.units.FighterSquadron;
+import megamek.common.units.FighterSquadronRules;
 import megamek.common.units.IBomber;
 import megamek.common.units.LandAirMek;
 import megamek.common.units.UnitType;
@@ -1862,35 +1864,39 @@ public class LobbyCommands {
     }
 
     /**
-     * Creates a fighter squadron from the given list of entities. Checks if all entities are fighters and if the number
-     * of entities does not exceed squadron capacity. Asks for a squadron name.
+     * Creates a fighter squadron from the given list of entities. Checks that they may form a squadron (see
+     * {@link FighterSquadronRules}), warns about fighters without a same-type partner, and asks for a squadron name.
      */
     public void createSquadron(Collection<Entity> entities) {
         if (!validateUpdate(entities)) {
-            return;
-        }
-        if (entities.stream().anyMatch(e -> !e.isFighter() || e instanceof FighterSquadron)) {
-            asks().error(LobbyError.ONLY_FIGHTERS);
             return;
         }
         if (!areAllied(entities)) {
             asks().error(LobbyError.LOAD_ONLY_ALLIED);
             return;
         }
-        boolean largeSquadrons = game().getOptions()
-              .booleanOption(OptionsConstants.ADVANCED_AERO_RULES_ALLOW_LARGE_SQUADRONS);
-        if ((!largeSquadrons && entities.size() > FighterSquadron.MAX_SIZE)
-              || entities.size() > FighterSquadron.ALTERNATE_MAX_SIZE) {
-            asks().error(LobbyError.SQUADRON_TOO_MANY);
+        LobbyError refusal = LobbyError.of(FighterSquadronRules.checkNewSquadron(entities,
+              FighterSquadronRules.maxSize(game().getOptions())));
+        if (refusal != null) {
+            asks().error(refusal);
+            return;
         }
 
         // Ask for a squadron name, then actually create the squadron
-        asks().chooseSquadronDesignation(name -> {
+        Runnable form = () -> asks().chooseSquadronDesignation(name -> {
             FighterSquadron fs = new FighterSquadron(name);
             fs.setOwner(createSquadronOwner(entities));
             List<Integer> fighterIds = entities.stream().map(Entity::getId).collect(Collectors.toList());
             Objects.requireNonNull(correctSender(fs)).sendAddSquadron(fs, fighterIds);
         });
+        List<String> unpairedTypes = FighterSquadronRules.unpairedTypes(entities);
+        if (unpairedTypes.isEmpty()) {
+            form.run();
+        } else {
+            // Each pair of fighters should be the same type (SO:AAR p.25); the player may form the squadron anyway
+            asks().confirm(Messages.getString("FighterSquadron.unpairedTitle"),
+                  Messages.getString("FighterSquadron.unpaired", String.join(", ", unpairedTypes)), form);
+        }
     }
 
     /**

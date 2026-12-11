@@ -292,7 +292,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             return;
         }
 
-        startClient(playerName, MMConstants.LOCALHOST, server.getPort());
+        startClient(playerName, MMConstants.LOCALHOST, server.getPort(), GameType.TW, true);
         if (client == null) {
             // A game nobody could join; the next one may take its port
             server.die();
@@ -371,12 +371,13 @@ public class MegaMekGUI implements IPreferenceChangeListener {
         return new TWGameManager();
     }
 
-    private IClientGUI getClientGUI(GameType gameType, IClient client, MegaMekController controller) {
+    private IClientGUI getClientGUI(GameType gameType, IClient client, MegaMekController controller,
+          boolean hostedLocally) {
         if (gameType == GameType.SBF) {
             return new SBFClientGUI((SBFClient) client, controller);
         }
 
-        return new ClientGUI((Client) client, controller);
+        return new ClientGUI((Client) client, controller, hostedLocally);
     }
 
     private IClient getClient(GameType gameType, String playerName, String host, int port) {
@@ -392,6 +393,11 @@ public class MegaMekGUI implements IPreferenceChangeListener {
     }
 
     public void startClient(String playerName, String serverAddress, int port, GameType gameType) {
+        startClient(playerName, serverAddress, port, gameType, false);
+    }
+
+    private void startClient(String playerName, String serverAddress, int port, GameType gameType,
+          boolean hostedLocally) {
         try {
             playerName = Server.validatePlayerName(playerName);
             serverAddress = Server.validateServerAddress(serverAddress);
@@ -406,7 +412,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
         // delete PilotToolTip cache
         PilotToolTip.deleteImageCache();
         client = getClient(gameType, playerName, serverAddress, port);
-        IClientGUI gui = getClientGUI(gameType, client, controller);
+        IClientGUI gui = getClientGUI(gameType, client, controller, hostedLocally);
         controller.clientGUI = gui;
         frame.setCursor(new Cursor(Cursor.WAIT_CURSOR));
         gui.initialize();
@@ -535,7 +541,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
         }
         server.setGame(game);
         scenario.applyDamage(gameManager);
-        startClient(request.playerName(), MMConstants.LOCALHOST, port, scenario.getGameType());
+        startClient(request.playerName(), MMConstants.LOCALHOST, port, scenario.getGameType(), true);
         if (client == null) {
             // The server has the briefing's game now; the briefing makes it again before it starts another
             server.die();

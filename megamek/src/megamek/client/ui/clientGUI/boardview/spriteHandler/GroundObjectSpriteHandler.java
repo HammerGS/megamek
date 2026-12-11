@@ -73,7 +73,8 @@ public class GroundObjectSpriteHandler extends BoardViewSpriteHandler implements
     private static final Color NEUTRAL_COLOR = Color.WHITE;
 
     /** A destroyed objective's flag: grey, so a wreck reads differently from any point still in play. */
-    private static final Color DESTROYED_COLOR = Color.DARK_GRAY;
+    // a light grey that belongs to nobody, so the wreck still shows on dark terrain
+    private static final Color DESTROYED_COLOR = new Color(150, 150, 150);
 
     /** Exponent applied to a point's progress fraction before it tints the colour; below 1 front-loads. */
     private static final double TINT_CURVE_EXPONENT = 0.5;

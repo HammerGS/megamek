@@ -82,7 +82,7 @@ public class BoardsTagger {
      * deleting tags that no longer apply to a board or that got renamed. If the suffix is changed, this tool will not
      * remove tags with the old suffix before applying new ones, so those must be handled manually.
      */
-    private static final String AUTO_SUFFIX = " (Auto)";
+    public static final String AUTO_SUFFIX = " (Auto)";
 
     public enum Tags {
         TAG_LIGHT_FOREST("LightForest"),

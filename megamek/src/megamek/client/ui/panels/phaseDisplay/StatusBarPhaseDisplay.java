@@ -338,7 +338,9 @@ public abstract class StatusBarPhaseDisplay extends AbstractPhaseDisplay
     }
 
     public void startTimer() {
-        turnTimer = TurnTimer.init(this, clientGUI.getClient());
+        if (turnTimer == null) {
+            turnTimer = TurnTimer.init(this, clientGUI.getClient());
+        }
     }
 
     public void stopTimer() {
@@ -346,6 +348,15 @@ public abstract class StatusBarPhaseDisplay extends AbstractPhaseDisplay
             turnTimer.stopTimer();
             turnTimer = null;
         }
+    }
+
+    /**
+     * Stops listening to the GUI preferences and key bindings. Both live for the whole application, so while this
+     * display stays registered there it keeps its game window and game in memory (issue #9789).
+     */
+    public void removePreferenceListeners() {
+        GUIP.removePreferenceChangeListener(this);
+        KeyBindParser.removePreferenceChangeListener(this);
     }
 
     public void extendTimer() {
