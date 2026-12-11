@@ -374,7 +374,12 @@ class GpuLiveBoardSpaceSmokeTest {
         assertTrue(GpuBoardTestUi.shown(north), "The Tactical View's north mark");
         Vector2 corner = north.localToStageCoordinates(new Vector2());
         assertEquals(live.hud.stage.getWidth() / 2, corner.x + north.getWidth() / 2, 1, "Centred in the window");
-        assertEquals(GpuUtilityBar.NORTH_TOP, live.hud.stage.getHeight() - corner.y - north.getHeight(), 1);
+        // At NORTH_TOP, or lower under the phase header's chip slot when the header reaches past it (GpuHud's layout).
+        float northTop = live.hud.stage.getHeight() - corner.y - north.getHeight();
+        assertTrue(northTop >= GpuUtilityBar.NORTH_TOP - 1, "The north mark is at or below its top: " + northTop);
+        Actor header = live.actor("phase-header");
+        float headerBottom = live.hud.stage.getHeight() - header.localToStageCoordinates(new Vector2()).y;
+        assertTrue(northTop > headerBottom, "and clear of the phase header: " + northTop + " v " + headerBottom);
         GpuHud.HudView view = live.hudView();
         assertTrue(view.tactical());
         for (int id : List.of(SAGITTAIRE, ATLAS, ARCHER)) {
