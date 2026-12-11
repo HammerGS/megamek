@@ -37,6 +37,7 @@ import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import com.badlogic.gdx.utils.LongMap;
 import com.badlogic.gdx.utils.ShortArray;
 import megamek.logging.MMLogger;
 import org.lwjgl.opengl.GL;
@@ -354,8 +355,9 @@ final class GpuIndirectInstances implements Disposable {
 
     /**
      * A mesh that stands for geometry packed already as the pools hold it (GpuPropBatch#packed, made off the render
-     * thread): a list of its part ({@link #part}) uploads the vertices and indices as they are and lets go of them.
-     * It holds nothing else and draws nothing; like any part's mesh it names its geometry in the pools (#retain).
+     * thread): placing its part ({@link #part}, {@link #place}) uploads the vertices and indices as they are. It
+     * holds nothing else and draws nothing; like any part's mesh it names its geometry in the pools (#retain), and
+     * it keeps the packed data until it is disposed, as a commit may free a part placed ahead of its list.
      */
     static final class Prepared extends Mesh {
         private GpuPropBatch.Packed packed;
@@ -365,6 +367,17 @@ final class GpuIndirectInstances implements Disposable {
             super(true, 0, 0, packed.layout());
             this.packed = packed;
             indices = packed.indices().remaining();
+        }
+
+        /** The bytes its part's placement uploads. */
+        int bytes() {
+            return packed.vertices().remaining() * Float.BYTES + packed.indices().remaining() * Short.BYTES;
+        }
+
+        @Override
+        public void dispose() {
+            packed = null;
+            super.dispose();
         }
 
         /** The part that draws all of it with its material, in world space. */
@@ -513,8 +526,6 @@ final class GpuIndirectInstances implements Disposable {
         if (list != null) { list.release(); }
     }
 
-    /** A pass's part: its group and geometry. */
-    private record PartKey(int group, int geometry) { }
 
     /** One part of a pass: one command, over its runs' instances copied together. */
     private static final class Part {
@@ -538,7 +549,8 @@ final class GpuIndirectInstances implements Disposable {
         /** Each list's selection of its parts this frame ({@link #add}), null for all; and those drawn. */
         final List<BitSet> shown = new ArrayList<>(), drawnShown = new ArrayList<>();
         final List<Group> groups = new ArrayList<>();
-        final Map<PartKey, Part> parts = new HashMap<>();
+        /** A pass's parts by group and geometry (the group's id in the high half, the geometry's in the low). */
+        final LongMap<Part> parts = new LongMap<>();
         final Array<Renderable> renderables = new Array<>();
         final IntArray buffers = new IntArray(), firsts = new IntArray();
         int output, outputCapacity, outputGeneration, jobs;
@@ -836,6 +848,12 @@ final class GpuIndirectInstances implements Disposable {
         return geometriesByRange.containsKey(new Range(part.meshPart.mesh, part.meshPart.offset, part.meshPart.size));
     }
 
+    /**
+     * Places the part's geometry in its pool ahead of the list that will draw it, so that its upload takes a frame of
+     * its own. A commit before that list frees it again (#retain); the list then places it anew.
+     */
+    void place(Renderable part) { geometry(part.meshPart); }
+
     /** Parts placed in the pools by pieces lists so far, each a compacted copy of its mesh range (a take places none). */
     int piecesPlaced() { return piecesPlaced; }
 
@@ -1071,7 +1089,7 @@ final class GpuIndirectInstances implements Disposable {
         if (geometry != null) { return geometry; }
         GpuPropBatch.Packed packed = part.mesh instanceof Prepared prepared ? prepared.packed : null;
         if (part.mesh instanceof Prepared && packed == null) {
-            throw new IllegalStateException("Prepared geometry is placed once, by its only list");
+            throw new IllegalStateException("Prepared geometry is placed before its mesh is disposed");
         }
         FloatArray vertices = new FloatArray();
         ShortArray indices = new ShortArray();
@@ -1108,7 +1126,6 @@ final class GpuIndirectInstances implements Disposable {
             pool.vertices.write(geometry.vertex, packed.vertices());
             pool.indices.write(geometry.index, packed.indices());
             bounds.write(geometry.bound, floats(sphere(packed.min(), packed.max())));
-            ((Prepared) part.mesh).packed = null;
         }
         geometriesByRange.put(key, geometry);
         if (placingPieces) { piecesPlaced++; }
@@ -1251,7 +1268,7 @@ final class GpuIndirectInstances implements Disposable {
         // Draw order decides which of two coplanar faces shows: the groups go in an order of what they draw, not of when
         // they were made (#drawOrder).
         drawn.groups.sort(GpuIndirectInstances::drawOrder);
-        int commands = drawn.parts.size();
+        int commands = drawn.parts.size;
         if (drawn.commands.length < commands * COMMAND) { drawn.commands = new int[commands * COMMAND * 2]; }
         int[] jobs = new int[runs * 4], partInfo = new int[commands * 4];
         drawn.renderables.clear();
@@ -1379,7 +1396,7 @@ final class GpuIndirectInstances implements Disposable {
 
     /** The pass's part of this group and geometry, made and placed in its group's commands at its first run. */
     private Part part(Drawn drawn, Pass pass, Group group, Geometry geometry) {
-        PartKey key = new PartKey(group.id, geometry.id);
+        long key = (long) group.id << 32 | geometry.id & 0xffffffffL;
         Part part = drawn.parts.get(key);
         if (part == null) {
             drawn.parts.put(key, part = new Part(geometry));

@@ -274,7 +274,7 @@ final class GpuTerrainShadows implements Disposable {
         // A unit changed since the map last drew it: new, moved or posed anew.
         int[] poses = new int[units.size()];
         boolean[] moved = new boolean[units.size()];
-        boolean changed = shadowDirty || !regions.isEmpty() || !shadowProjectionValid
+        boolean changed = shadowDirty || !regions.isEmpty() || !shadowProjectionValid || moving
               || units.size() != shadowModels.size() || !(nearValid && farValid);
         for (int index = 0; index < units.size(); index++) {
             ModelInstance unit = units.get(index);
@@ -310,21 +310,42 @@ final class GpuTerrainShadows implements Disposable {
         fitShadowToReceivers(bounds, wholeFit, bounds, shadow.direction);
         float side = nearSide(view);
         Vector3 focus = Float.isNaN(side) ? null : focus((BoardProjectionCamera) view);
-        if (!fitLayer(near, focus, side, view, bounds)) { nearValid = false; }
+        // A map that only moved keeps its cache, moved with it (scroll); any other refit draws it whole.
+        remember(nearBefore, near);
+        boolean nearMoved = !fitLayer(near, focus, side, view, bounds) && nearValid;
+        int[] nearShift = nearMoved ? shift(nearBefore, near) : null;
+        if (nearMoved && nearShift == null) { nearValid = false; }
         // A perspective view reaches its horizon, which only the board-wide fit holds.
         boolean perspective = view instanceof BoardProjectionCamera board && board.perspective;
+        remember(farBefore, far);
+        int[] farShift = null;
         if (!fitLayer(far, perspective ? null : focus, side * OUTER, null, bounds)) {
             shadow.farMoved();
-            farValid = false;
+            farShift = farValid && !farShared ? shift(farBefore, far) : null;
+            if (farShift == null) { farValid = false; }
         }
         shadowViewPresent = view != null;
         if (view != null) { shadowView.set(view.combined); }
         // Both on the board-wide fit (the whole board in view): one map, drawn once, in both halves.
         boolean one = sameFit(near, far);
         if (!one && farShared) { farValid = false; }
-        if (!changed && nearValid && farValid) { return; }
+        if (!changed && nearValid && farValid && nearShift == null && farShift == null && !moving) { return; }
         Gdx.gl.glDepthMask(true);
         if (shadowDirty) { nearValid = farValid = false; }
+        if (nearValid && nearShift != null) { nearTerrain = scroll(nearTerrain, near, nearShift, nearStrips); }
+        if (farValid && farShift != null && !one) { farTerrain = scroll(farTerrain, far, farShift, farStrips); }
+        if (!nearValid) { nearStrips.clear(); }
+        if (!farValid || one) { farStrips.clear(); }
+        // A live view's moved maps take one waiting strip a frame, the near map's first: where both maps moved in one
+        // frame, four strips' casters made it the pan's longest.
+        if (!nearStrips.isEmpty()) { strip(nearTerrain, near, nearStrips); }
+        else if (!farStrips.isEmpty()) { strip(farTerrain, far, farStrips); }
+        if (nearShift != null || !nearStrips.isEmpty() || moving) {
+            shadowBase = null;
+            if (one) { farBase = null; }
+        }
+        if (farShift != null || !farStrips.isEmpty() || moving) { farBase = null; }
+        moving = !nearStrips.isEmpty() || !farStrips.isEmpty();
         // Where structures' pieces began to cast (invalidate(region)), and refined chunks outside the near map: each
         // cache redrawn there alone, and its half copied whole.
         for (BoundingBox region : regions) {
@@ -551,6 +572,9 @@ final class GpuTerrainShadows implements Disposable {
     private void disposeCaches() {
         if (nearTerrain != null) { nearTerrain.dispose(); nearTerrain = null; }
         if (farTerrain != null) { farTerrain.dispose(); farTerrain = null; }
+        if (spare != null) { spare.dispose(); spare = null; }
+        nearStrips.clear();
+        farStrips.clear();
         nearValid = farValid = false;
         shadowBase = farBase = null;
     }
@@ -682,6 +706,101 @@ final class GpuTerrainShadows implements Disposable {
         }
     }
 
+    /** Each map's camera before a refit ({@link #shift}); the buffer a moved cache is copied into ({@link #scroll}). */
+    private final GpuShadowLight.SlabCamera nearBefore = new GpuShadowLight.SlabCamera(),
+          farBefore = new GpuShadowLight.SlabCamera();
+    private FrameBuffer spare;
+    /** A live view draws a moved map's new strips one a frame ({@link #scroll}); captures and previews at once. */
+    boolean spread;
+    /**
+     * Each map's strips that a move brought in and that are not drawn yet (x0, y0, x1, y1 texels), and whether a cache
+     * changed in the last pass's strips or still has strips to draw: the texture takes the caches again.
+     */
+    private final List<int[]> nearStrips = new ArrayList<>(), farStrips = new ArrayList<>();
+    private boolean moving;
+
+    /**
+     * The whole texels (right, up) a map moved by where it only moved: the same light, texel and slab, whose depth is
+     * the casters' height wherever the map lies (GpuShadowLight.SlabCamera), with part of the old map still inside.
+     * Null for any other refit, and for a light that does not take the slab.
+     */
+    private int[] shift(Camera from, GpuShadowLight.SlabCamera to) {
+        if (!GpuShadowLight.slab(to.direction) || !from.direction.equals(to.direction) || !from.up.equals(to.up)
+              || from.viewportWidth != to.viewportWidth || from.viewportHeight != to.viewportHeight
+              || from.near != to.near || from.far != to.far) { return null; }
+        Vector3 right = new Vector3(to.direction).crs(to.up).nor();
+        Vector3 moved = new Vector3(to.position).sub(from.position);
+        float x = moved.dot(right) * resolution / to.viewportWidth;
+        float y = moved.dot(to.up) * resolution / to.viewportHeight;
+        int dx = Math.round(x), dy = Math.round(y), reach = resolution - 2 * SHADOW_TILE;
+        // Both fits are snapped to texels: a part of a texel is not a move the cache can follow.
+        if (Math.abs(x - dx) > .01f || Math.abs(y - dy) > .01f || Math.abs(dx) >= reach || Math.abs(dy) >= reach) {
+            return null;
+        }
+        return new int[] { dx, dy };
+    }
+
+    /**
+     * A cache whose map moved by {@code shift} texels: its terrain still inside the map is copied to where it now
+     * lies, and the strips the move brought in join {@code strips}, the map's strips still to draw, which move with
+     * it; they read as unshadowed until drawn. Without {@link #spread} they are all drawn here ({@link #redraw}).
+     * So a pan draws the casters into its new strips alone, instead of the whole map at every refit (the near map
+     * about every sixth frame and the outer every 17th where a frame pans a hex at 80 px a hex). The buffer that now
+     * holds the map; the one it replaces waits for the next move.
+     */
+    private FrameBuffer scroll(FrameBuffer cache, GpuShadowLight.SlabCamera camera, int[] shift, List<int[]> strips) {
+        FrameBuffer moved = spare == null ? GpuShadowLight.depthBuffer(resolution, resolution) : spare;
+        spare = cache;
+        int dx = shift[0], dy = shift[1];
+        // Where the old map's drawn texels (all but its clear edge) lie in the new one.
+        int x0 = dx < 0 ? 1 - dx : 0, x1 = dx > 0 ? resolution - 1 - dx : resolution;
+        int y0 = dy < 0 ? 1 - dy : 0, y1 = dy > 0 ? resolution - 1 - dy : resolution;
+        GpuShadowLight.moveDepth(cache, moved, x0 + dx, y0 + dy, x1 + dx, y1 + dy, x0, y0);
+        strips.removeIf(strip -> {
+            strip[0] = Math.clamp(strip[0] - dx, 0, resolution);
+            strip[1] = Math.clamp(strip[1] - dy, 0, resolution);
+            strip[2] = Math.clamp(strip[2] - dx, 0, resolution);
+            strip[3] = Math.clamp(strip[3] - dy, 0, resolution);
+            return strip[0] >= strip[2] || strip[1] >= strip[3];
+        });
+        if (x0 > 0) { strips.add(new int[] { 0, 0, x0, resolution }); }
+        if (x1 < resolution) { strips.add(new int[] { x1, 0, resolution, resolution }); }
+        if (y0 > 0) { strips.add(new int[] { 0, 0, resolution, y0 }); }
+        if (y1 < resolution) { strips.add(new int[] { 0, y1, resolution, resolution }); }
+        clear(moved, strips);
+        while (!spread && !strips.isEmpty()) { strip(moved, camera, strips); }
+        return moved;
+    }
+
+    /** Draws the first of a map's waiting strips. */
+    private void strip(FrameBuffer cache, GpuShadowLight.SlabCamera camera, List<int[]> strips) {
+        redraw(cache, camera, strips.removeFirst());
+        clear(cache, List.of());
+    }
+
+    /** Clears these rectangles of a cache, and its edge, which a whole draw leaves clear too (terrainInto). */
+    private void clear(FrameBuffer cache, List<int[]> rectangles) {
+        cache.begin();
+        try {
+            Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+            Gdx.gl.glDepthMask(true);
+            Gdx.gl.glClearDepthf(1);
+            int last = resolution - 1;
+            for (int[] edge : new int[][] { { 0, 0, resolution, 1 }, { 0, last, resolution, resolution },
+                  { 0, 0, 1, resolution }, { last, 0, resolution, resolution } }) {
+                Gdx.gl.glScissor(edge[0], edge[1], edge[2] - edge[0], edge[3] - edge[1]);
+                Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+            }
+            for (int[] rectangle : rectangles) {
+                Gdx.gl.glScissor(rectangle[0], rectangle[1], rectangle[2] - rectangle[0], rectangle[3] - rectangle[1]);
+                Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+            }
+        } finally {
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+            cache.end();
+        }
+    }
+
     /** The light's camera for a region's redraw ({@link #redraw}), and the narrower one whose frustum culls for it. */
     private final GpuShadowLight.SlabCamera regionCamera = new GpuShadowLight.SlabCamera(),
           narrowCamera = new GpuShadowLight.SlabCamera();
@@ -803,6 +922,7 @@ final class GpuTerrainShadows implements Disposable {
     public void dispose() {
         if (nearTerrain != null) { nearTerrain.dispose(); }
         if (farTerrain != null) { farTerrain.dispose(); }
+        if (spare != null) { spare.dispose(); }
         if (shadow != null) {
             shadow.dispose();
         }

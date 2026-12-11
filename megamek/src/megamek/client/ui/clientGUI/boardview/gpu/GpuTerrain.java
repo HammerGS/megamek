@@ -2968,9 +2968,11 @@ final class GpuTerrain implements Disposable {
         PlantCache plantCache;
         /**
          * Its plants are no longer that merge's (other levels, or the merge is the version before's), and it waits for
-         * theirs to be merged and for its frame (GpuTerrain#takePlants).
+         * theirs to be merged and uploaded (GpuTerrain#takePlants).
          */
         boolean plantsChanged, plantsWaiting;
+        /** What its plants' merge goes by (GpuTerrain#plantCaches); null until asked, and again when they change. */
+        List<PlantPlace> plantKey;
 
         /** Placed objects are never packed: {@link #cacheDecorations} draws them. Nor are structures about to fall. */
         private void cacheProps(Array<Renderable> destination) {
@@ -4792,7 +4794,10 @@ final class GpuTerrain implements Disposable {
         }
         terrainBatch.clear();
         pickingSurfaces.clear();
-        detailPixelsPerUnit = Float.NaN;
+        // It alone takes the view's scale (updateDetail): every chunk again walked the whole board's props for each
+        // chunk a pan brought in.
+        next.levelScale = Float.NaN;
+        scalesDue = true;
         // A refined chunk casts its terrain at finer detail. The cached shadow serves until refinement settles
         // (GpuTerrainShadows.render): drawing every chunk and tree again for each one cost 3-6 ms a time on an Iris Xe.
         shadowMap.refined(next.bounds);
@@ -6942,7 +6947,6 @@ final class GpuTerrain implements Disposable {
             // Its props show these tiles' placements; an editor preview applies only later changes.
             chunk.editorTiles = scene.tiles();
             progress.advance();
-            detailPixelsPerUnit = Float.NaN;
         }
     }
 
@@ -7047,6 +7051,11 @@ final class GpuTerrain implements Disposable {
     private final GpuCanopy canopy = new GpuCanopy();
     /** Whether the installed trees changed since the canopy's table was last written (#canopyTable). */
     private boolean canopyStale = true;
+    /** The table (#canopyHexes) and, by chunk, the version it holds with its trees' count and summed diameters. */
+    private float[] canopyValues = new float[0];
+    private Chunk[] canopyChunks = new Chunk[0];
+    private double[] canopyDiameters = new double[0];
+    private int[] canopyTrees = new int[0];
     private List<BoardScene.Tile> canopyTiles;
     private boolean canopyPresent;
     /** The standing trees' mean diameter, in world units (#canopyHexes): the size the tint's fade goes by. */
@@ -7105,34 +7114,51 @@ final class GpuTerrain implements Disposable {
     float[] canopyHexes() {
         if (coverScene == null) { return new float[0]; }
         int width = coverScene.width();
-        float[] result = new float[width * coverScene.height() * 4];
+        if (canopyValues.length != width * coverScene.height() * 4 || canopyChunks.length != chunks.size()) {
+            canopyValues = new float[width * coverScene.height() * 4];
+            canopyChunks = new Chunk[chunks.size()];
+            canopyDiameters = new double[chunks.size()];
+            canopyTrees = new int[chunks.size()];
+        }
         // A regular hexagon: three quarters of its bounding rectangle.
         float hexArea = BoardGeometry.width() * BoardGeometry.height() * .75f;
         double diameters = 0;
         int trees = 0;
-        for (Chunk chunk : chunks) {
-            for (var entry : chunk.tileMeshes.entrySet()) {
-                var hex = new GpuCanopy.Hex();
-                for (Prop prop : entry.getValue().props) {
-                    if (prop.treeAsset == null || prop.scatter || !prop.standing()) { continue; }
-                    // The species' far level: its impostor's quad, whose atlas holds the frames (#foliage).
-                    TextureAttribute diffuse = null;
-                    for (Material material : assets.lodModel(prop.treeAsset, TreeLod.IMPOSTOR).materials) {
-                        if (material.id.equals("impostor")) {
-                            diffuse = (TextureAttribute) material.get(TextureAttribute.Diffuse);
+        for (int index = 0; index < chunks.size(); index++) {
+            Chunk chunk = chunks.get(index);
+            // Only the chunks replaced since the table was last written are read again: a pan replaces a detail version
+            // every frame or two, and each read every hex of the board (83-90 ms of a pan across Valencia).
+            if (canopyChunks[index] != chunk) {
+                canopyChunks[index] = chunk;
+                canopyDiameters[index] = 0;
+                canopyTrees[index] = 0;
+                for (var entry : chunk.tileMeshes.entrySet()) {
+                    var hex = new GpuCanopy.Hex();
+                    for (Prop prop : entry.getValue().props) {
+                        if (prop.treeAsset == null || prop.scatter || !prop.standing()) { continue; }
+                        // The species' far level: its impostor's quad, whose atlas holds the frames (#foliage).
+                        TextureAttribute diffuse = null;
+                        for (Material material : assets.lodModel(prop.treeAsset, TreeLod.IMPOSTOR).materials) {
+                            if (material.id.equals("impostor")) {
+                                diffuse = (TextureAttribute) material.get(TextureAttribute.Diffuse);
+                            }
                         }
+                        if (diffuse == null) { continue; }
+                        Texture atlas = (Texture) diffuse.textureDescription.texture;
+                        hex.add(canopy.species(prop.treeAsset, atlas), prop.treeDiameter);
+                        canopyDiameters[index] += prop.treeDiameter;
+                        canopyTrees[index]++;
                     }
-                    if (diffuse == null) { continue; }
-                    Texture atlas = (Texture) diffuse.textureDescription.texture;
-                    hex.add(canopy.species(prop.treeAsset, atlas), prop.treeDiameter);
-                    diameters += prop.treeDiameter;
-                    trees++;
+                    int at = (entry.getKey().getX() + entry.getKey().getY() * width) * 4;
+                    Arrays.fill(canopyValues, at, at + 4, 0);
+                    hex.write(hexArea, canopyValues, at);
                 }
-                hex.write(hexArea, result, (entry.getKey().getX() + entry.getKey().getY() * width) * 4);
             }
+            diameters += canopyDiameters[index];
+            trees += canopyTrees[index];
         }
         canopyDiameter = trees == 0 ? 0 : (float) (diameters / trees);
-        return result;
+        return canopyValues;
     }
 
     BoardPlants planted(Coords coords) {
@@ -8447,12 +8473,9 @@ final class GpuTerrain implements Disposable {
         hideBuildings(tactical ? occupiedBuildings(units) : Set.of());
         clock += delta;
         frames++;
-        // The first chunk whose plants' merge is ready takes this frame's turn (takePlants).
+        // The chunks that wait for their plants' merge take this frame's share of uploads in turn (takePlants).
         for (Chunk chunk : chunks) {
-            if (chunk.plantsWaiting) {
-                takePlants(chunk);
-                if (!chunk.plantsWaiting) { break; }
-            }
+            if (chunk.plantsWaiting) { takePlants(chunk); }
         }
         magmaClock += delta * (float) Math.sqrt(gravity / BoardAtmosphere.STANDARD_GRAVITY);
         // A shared, continuous gust clock: stronger wind moves faster without rephasing when the slider changes.
@@ -11185,11 +11208,23 @@ final class GpuTerrain implements Disposable {
 
     /** The plant merges the chunks draw, by their plants: shared by the versions of a chunk. */
     private final Map<List<PlantPlace>, PlantCache> plantCaches = new HashMap<>();
-    /** The merges being made on a worker, by their plants (#takePlants). */
-    private final Map<List<PlantPlace>, CompletableFuture<List<GpuPropBatch.Packed>>> plantJobs = new HashMap<>();
+    /** A chunk's merge on its way: the worker's result, then its parts and how many of them are in the pools. */
+    private static final class PlantJob {
+        final CompletableFuture<List<GpuPropBatch.Packed>> merged;
+        Array<Renderable> parts;
+        int placed;
 
-    /** The frame a live view last installed a plant merge in, and the frame of the last commit (#takePlants). */
-    private long plantMergeFrame = -1, plantCommitFrame = -2;
+        PlantJob(CompletableFuture<List<GpuPropBatch.Packed>> merged) { this.merged = merged; }
+    }
+
+    /** The merges on their way, by their plants (#takePlants). */
+    private final Map<List<PlantPlace>, PlantJob> plantJobs = new HashMap<>();
+
+    /** Bytes of plant merges a live view uploads a frame (#installPlants): at least one part of a merge. */
+    private static final int PLANT_FRAME_BYTES = 4 << 20;
+    /** The frame the bytes below were uploaded in, and the frame of the last commit (#takePlants). */
+    private long plantFrame = -1, plantCommitFrame = -2;
+    private int plantFrameBytes;
 
     /**
      * The chunk's plant merge to {@code pass}, made (or found) when the chunk first draws it and again once its plants
@@ -11203,24 +11238,30 @@ final class GpuTerrain implements Disposable {
     /**
      * The chunk takes the merge of its plants, keyed by them. A live view has a worker merge them (GpuPropBatch#packed:
      * 20-86 ms a chunk on the render thread of the RTX 4070 machine, 70-170 ms with the Iris Xe, and a pan across
-     * Valencia's plants asked for seven in one frame) and installs one finished merge a frame, which only uploads it;
-     * the chunk waits until then, and the first waiting chunk whose merge is ready takes the next frame's turn
-     * (#animate). Captures and previews, and the frames that first draw a commit's terrain, merge and install at
-     * once. The pools copy the geometry; the commit keeps it placed while a kept chunk draws the merge.
+     * Valencia's plants asked for seven in one frame) and uploads the finished merge a part at a time, within
+     * {@link #PLANT_FRAME_BYTES} a frame (a chunk's merge is 5 to 18 MB); the chunk waits until its merge is in, and
+     * the waiting chunks take each frame's share in turn (#animate). Captures and previews, and the frames that first
+     * draw a commit's terrain, merge and upload at once. The pools copy the geometry; the commit keeps it placed
+     * while a kept chunk draws the merge.
      */
     private void takePlants(Chunk chunk) {
-        List<PlantPlace> key = new ArrayList<>();
-        List<ModelInstance> instances = new ArrayList<>();
-        for (Prop prop : chunk.cutaways) {
-            if (!prop.cachedPlant) { continue; }
-            key.add(new PlantPlace(prop.instance.model, Arrays.toString(prop.instance.transform.val)));
-            instances.add(prop.instance);
+        if (chunk.plantKey == null) {
+            chunk.plantKey = new ArrayList<>();
+            for (Prop prop : chunk.cutaways) {
+                if (!prop.cachedPlant) { continue; }
+                chunk.plantKey.add(new PlantPlace(prop.instance.model, Arrays.toString(prop.instance.transform.val)));
+            }
         }
+        List<PlantPlace> key = chunk.plantKey;
         PlantCache made = plantCaches.get(key);
         if (made == null) {
-            boolean atOnce = instances.isEmpty() || !dissolveLevels || frames <= plantCommitFrame + 1;
-            CompletableFuture<List<GpuPropBatch.Packed>> job = plantJobs.get(key);
+            boolean atOnce = key.isEmpty() || !dissolveLevels || frames <= plantCommitFrame + 1;
+            PlantJob job = plantJobs.get(key);
             if (job == null) {
+                List<ModelInstance> instances = new ArrayList<>();
+                for (Prop prop : chunk.cutaways) {
+                    if (prop.cachedPlant) { instances.add(prop.instance); }
+                }
                 List<GpuPropBatch.Run> runs = GpuPropBatch.runs(instances);
                 if (runs == null) {
                     // Parts a worker cannot merge are merged here.
@@ -11228,15 +11269,14 @@ final class GpuTerrain implements Disposable {
                     GpuPropBatch.cache(parts, builder -> builder.addAll(instances));
                     made = plantCache(parts);
                 } else {
-                    job = atOnce ? CompletableFuture.completedFuture(GpuPropBatch.packed(runs))
-                          : CompletableFuture.supplyAsync(() -> GpuPropBatch.packed(runs));
+                    job = new PlantJob(atOnce ? CompletableFuture.completedFuture(GpuPropBatch.packed(runs))
+                          : CompletableFuture.supplyAsync(() -> GpuPropBatch.packed(runs)));
                     plantJobs.put(key, job);
                 }
             }
-            if (made == null && (atOnce || job.isDone() && plantMergeFrame != frames)) {
-                made = plantCache(job.join());
-                plantJobs.remove(key);
-                if (!atOnce) { plantMergeFrame = frames; }
+            if (made == null && (atOnce || job.merged.isDone())) {
+                made = installPlants(job, atOnce);
+                if (made != null) { plantJobs.remove(key); }
             }
             if (made == null) {
                 chunk.plantsWaiting = true;
@@ -11250,14 +11290,33 @@ final class GpuTerrain implements Disposable {
         chunk.plantsChanged = chunk.plantsWaiting = false;
     }
 
-    /** A finished merge in the pools: its meshes only name its geometry there from now on. */
-    private PlantCache plantCache(List<GpuPropBatch.Packed> merged) {
-        Array<Renderable> parts = new Array<>();
-        if (merged.isEmpty()) { return new PlantCache(parts, null); }
-        for (GpuPropBatch.Packed packed : merged) { parts.add(new GpuIndirectInstances.Prepared(packed).part()); }
-        return plantCache(parts);
+    /**
+     * A finished merge's parts go into the pools, each an upload, while this frame's share of bytes lasts; then their
+     * list is written, which uploads no geometry. Null until then.
+     */
+    private PlantCache installPlants(PlantJob job, boolean atOnce) {
+        if (job.parts == null) {
+            job.parts = new Array<>();
+            for (GpuPropBatch.Packed packed : job.merged.join()) {
+                job.parts.add(new GpuIndirectInstances.Prepared(packed).part());
+            }
+        }
+        if (job.parts.isEmpty()) { return new PlantCache(job.parts, null); }
+        if (plantFrame != frames) {
+            plantFrame = frames;
+            plantFrameBytes = 0;
+        }
+        for (; job.placed < job.parts.size; job.placed++) {
+            Renderable part = job.parts.get(job.placed);
+            int bytes = ((GpuIndirectInstances.Prepared) part.meshPart.mesh).bytes();
+            if (!atOnce && plantFrameBytes > 0 && plantFrameBytes + bytes > PLANT_FRAME_BYTES) { return null; }
+            indirect.place(part);
+            plantFrameBytes += bytes;
+        }
+        return plantCache(job.parts);
     }
 
+    /** A merge's parts as the chunks draw them: their list, their meshes only naming their geometry from now on. */
     private PlantCache plantCache(Array<Renderable> parts) {
         Chunk.opaqueMaterials(parts);
         GpuIndirectInstances.Instances list = indirect.list(null, parts, 0, parts, null, null, true);
@@ -11272,7 +11331,10 @@ final class GpuTerrain implements Disposable {
      * A chunk that waited for one asks again.
      */
     private void endPlantJobs() {
-        plantJobs.values().forEach(CompletableFuture::join);
+        for (PlantJob job : plantJobs.values()) {
+            job.merged.join();
+            if (job.parts != null) { job.parts.forEach(part -> part.meshPart.mesh.dispose()); }
+        }
         plantJobs.clear();
     }
 
@@ -11592,6 +11654,7 @@ final class GpuTerrain implements Disposable {
         // Where structures' pieces began to cast since (GpuDestruction#casting): the cached map is redrawn there.
         syncHidden();
         shadowMap.invalidate(destruction.takenSince());
+        shadowMap.spread = dissolveLevels;
         shadowMap.render(view, units, shadowBounds, environment.shadowMap != null,
               atmosphere == null || atmosphere.hasDirectLight(), !environmentLighting.has(BoardSwitch.SIMPLE_SHADOWS));
         if (environmentLighting.crystals != null) {
@@ -11625,10 +11688,17 @@ final class GpuTerrain implements Disposable {
                 treesSettle = 0;
                 for (Chunk chunk : chunks) { detailTrees(chunk, pixelsPerUnit); }
             }
+            if (scalesDue) {
+                scalesDue = false;
+                for (Chunk chunk : chunks) {
+                    if (Float.isNaN(chunk.levelScale)) { scale(chunk, pixelsPerUnit); }
+                }
+            }
             takeLevels(camera);
             return;
         }
         detailPixelsPerUnit = pixelsPerUnit;
+        scalesDue = false;
         treesSettle = 0;
         // Small placed objects hide while a hex is under TreeLod.SMALL_OBJECTS pixels; perspective views keep them, like
         // grass. A crossing alone does not redraw the shadow map: the objects and their shadows are at most a few
@@ -11646,16 +11716,7 @@ final class GpuTerrain implements Disposable {
                 // A chunk uses its nearest possible depth, preserving detail for all of its trees and scatter.
                 pixelsPerUnit = BoardCamera.pixelsPerUnit(camera, nearest(camera, chunk.bounds, nearest));
             }
-            // Baked scatter stays while its largest piece is a pixel or more across (nobody sees a smaller stone go); the
-            // scatter stand's plants leave by their own levels (TreeLod#SCATTER) before the stand does. Scatter this
-            // small casts a shadow under a texel: its appearance waits for the next refit.
-            chunk.scatterVisible = chunk.scatterDiameter * pixelsPerUnit >= (chunk.scatterVisible ? 1 : 1.5f);
-            chunk.standVisible = chunk.standDiameter * pixelsPerUnit >= (chunk.standVisible ? 2 : 3);
-            chunk.levelScale = pixelsPerUnit;
-            // Its props from the first: those taken at an earlier scale take this one too.
-            chunk.levelsWaiting = true;
-            chunk.levelsNext = 0;
-            detailTrees(chunk, pixelsPerUnit);
+            scale(chunk, pixelsPerUnit);
         }
         takeLevels(camera);
         // Felled trees take the scale at their own nearest depth, as a chunk's do.
@@ -11663,6 +11724,23 @@ final class GpuTerrain implements Disposable {
             pixelsPerUnit = BoardCamera.pixelsPerUnit(camera, nearest(camera, destruction.bounds(new BoundingBox()), nearest));
         }
         destruction.detail(pixelsPerUnit);
+    }
+
+    /** A chunk the camera installed has yet to take the view's scale (its Chunk#levelScale is NaN): {@link #scale}. */
+    private boolean scalesDue;
+
+    /** A chunk at a view's scale: whether its scatter and its stands show, its trees' levels, and its props' to take. */
+    private void scale(Chunk chunk, float pixelsPerUnit) {
+        // Baked scatter stays while its largest piece is a pixel or more across (nobody sees a smaller stone go); the
+        // scatter stand's plants leave by their own levels (TreeLod#SCATTER) before the stand does. Scatter this
+        // small casts a shadow under a texel: its appearance waits for the next refit.
+        chunk.scatterVisible = chunk.scatterDiameter * pixelsPerUnit >= (chunk.scatterVisible ? 1 : 1.5f);
+        chunk.standVisible = chunk.standDiameter * pixelsPerUnit >= (chunk.standVisible ? 2 : 3);
+        chunk.levelScale = pixelsPerUnit;
+        // Its props from the first: those taken at an earlier scale take this one too.
+        chunk.levelsWaiting = true;
+        chunk.levelsNext = 0;
+        detailTrees(chunk, pixelsPerUnit);
     }
 
     /** Frame time a live view gives its chunks to take their props' new levels ({@link #takeLevels}). */
@@ -11715,7 +11793,10 @@ final class GpuTerrain implements Disposable {
                 levelBudgetSpent = System.nanoTime() >= deadline;
                 falls.store(prop);
                 // Its chunk's plants merge again at their levels the next time it draws them (addPlants).
-                if (prop.cachedPlant) { chunk.plantsChanged = true; }
+                if (prop.cachedPlant) {
+                    chunk.plantsChanged = true;
+                    chunk.plantKey = null;
+                }
                 else if (chunk.loose(prop)) { chunk.objectLevelsTaken = true; }
                 else {
                     chunk.packedLevelsTaken = true;

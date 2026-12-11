@@ -293,6 +293,11 @@ final class GpuShadowLight extends DirectionalShadowLight {
         DepthBuffer.copy(from, to, runs, y);
     }
 
+    /** Copies the depth texels from x0, y0 to x1, y1 of {@code from} into {@code to} from {@code x}, {@code y} on. */
+    static void moveDepth(FrameBuffer from, FrameBuffer to, int x0, int y0, int x1, int y1, int x, int y) {
+        DepthBuffer.move(from, to, x0, y0, x1, y1, x, y);
+    }
+
     /** libGDX 1.14.2 otherwise attaches a lone texture as COLOR_ATTACHMENT0, even for a depth specification. */
     private static final class DepthBuffer extends FrameBuffer {
         DepthBuffer(GLFrameBuffer.FrameBufferBuilder builder) { super(builder); }
@@ -305,6 +310,17 @@ final class GpuShadowLight extends DirectionalShadowLight {
                 Gdx.gl30.glBlitFramebuffer(x0, y0, x1, y1, x0, y0 + y, x1, y1 + y, GL20.GL_DEPTH_BUFFER_BIT,
                       GL20.GL_NEAREST);
             }
+            Gdx.gl.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, defaultFramebufferHandle);
+            Gdx.gl.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, defaultFramebufferHandle);
+        }
+
+        static void move(FrameBuffer from, FrameBuffer to, int x0, int y0, int x1, int y1, int x, int y) {
+            // A blit honours the scissor.
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+            Gdx.gl.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, from.getFramebufferHandle());
+            Gdx.gl.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, to.getFramebufferHandle());
+            Gdx.gl30.glBlitFramebuffer(x0, y0, x1, y1, x, y, x + x1 - x0, y + y1 - y0, GL20.GL_DEPTH_BUFFER_BIT,
+                  GL20.GL_NEAREST);
             Gdx.gl.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, defaultFramebufferHandle);
             Gdx.gl.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, defaultFramebufferHandle);
         }

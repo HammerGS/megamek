@@ -543,12 +543,18 @@ final class GpuHexText implements Disposable {
         built.values().forEach(chunks -> mergedCells.addAll(chunks.keySet()));
     }
 
+    /** Frames the layout rests before its chunks' meshes merge ({@link #build}). */
+    private static final int MERGE_REST = 30;
+    /** Frames since a chunk was last laid out or let go. */
+    private int rested;
+
     /**
      * The labels the view shows, and no others: a terrain chunk in view that is not laid out, or left out labels that
      * can be read now, is laid out, nearest the view's middle first, until the frame's {@code budget} (ns) is spent
      * (a chunk's layout goes on in the next frame where the budget cut it: {@link #lay}); a chunk out of view, or
      * whose laid-out labels are all too small to read now, is let go. A view too far out to read any label so lays
-     * out and keeps none. With the layout at rest, what is left of the budget goes to the merge ({@link #merge}).
+     * out and keeps none. Once the layout has rested {@link #MERGE_REST} frames, what is left of the budget goes to
+     * the merge ({@link #merge}).
      */
     private void build(Camera camera, long budget) {
         if (font == null) { return; }
@@ -565,6 +571,7 @@ final class GpuHexText implements Disposable {
         }
         // A chunk cut short that the view no longer wants gives up what it has.
         if (laying != null && !wanted.contains(laying)) { gone.add(laying); }
+        rested = wanted.isEmpty() && gone.isEmpty() ? rested + 1 : 0;
         if (wanted.isEmpty() && gone.isEmpty() && fresh.isEmpty() && dead.isEmpty() && trash.isEmpty()) { return; }
         forget(gone);
         long deadline = budget == Long.MAX_VALUE ? Long.MAX_VALUE : System.nanoTime() + budget;
@@ -582,8 +589,9 @@ final class GpuHexText implements Disposable {
         for (Coords cell : wanted) {
             if (!lay(cell, null, deadline) || System.nanoTime() >= deadline) { return; }
         }
-        // A frame that laid chunks out leaves the merge to the next one: a mesh's upload is a frame's step by itself.
-        if (wanted.isEmpty() || budget == Long.MAX_VALUE) { merge(deadline); }
+        // The merge waits until the layout has rested: a pan lays out or lets go a chunk every few frames, and each
+        // began a merge of the whole view's labels that the next one dropped. A print merges at once.
+        if (rested >= MERGE_REST || budget == Long.MAX_VALUE) { merge(deadline); }
         // Meshes no longer drawn are freed with what is left of the budget, one at least.
         while (!trash.isEmpty()) {
             trash.removeLast().mesh.dispose();
