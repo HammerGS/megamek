@@ -6,6 +6,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.onSwing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -651,6 +652,8 @@ class GpuMovePlanTest {
             GpuMovePlan plan = plan(moving);
             GpuStandUp down = shown(moving).traits().stand();
             assertNotNull(down, "A prone Mek has a stand");
+            assertEquals("not while down", shown(moving).traits().held().jump(), "A Mek down can't jump");
+            assertNull(shown(moving).traits().held().move(), "but it may stand and walk");
             assertTrue(down.able());
             assertFalse(down.planned());
             assertTrue(down.normal().rolls());

@@ -961,6 +961,26 @@ class GpuCommandDockSmokeTest {
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-tank").dispose();
 
+            // An immobile tank keeps its gaits in place, disabled, each saying why instead of its MP; a Mek whose jump
+            // MP are gone keeps Jump, disabled with its reason, and walks as before.
+            Shot immobile = withPlan(movement(atlasRoute(), ATLAS), traits(atlasRoute(),
+                  tankTraits.withHeld(new GpuMovePlan.Held("immobile", null))), tankCommands);
+            show(hud, dock, immobile);
+            hud.capture("g6-movement-immobile").dispose();
+            for (String gait : List.of("dock-mode-walk", "dock-mode-run", "dock-mode-back")) {
+                assertTrue(button(dock, gait).isDisabled(), gait);
+                assertEquals("immobile", button(dock, gait).details.getFirst().getText().toString(), gait);
+            }
+            Shot jetless = withPlan(movement(atlasRoute(), ATLAS), traits(atlasRoute(),
+                  GpuMovePlan.Traits.MEK.withHeld(new GpuMovePlan.Held(null, "no jump MP"))), tankCommands);
+            dock = dock(hud, jetless);
+            show(hud, dock, jetless);
+            assertTrue(button(dock, "dock-mode-jump").isDisabled());
+            assertEquals("no jump MP", button(dock, "dock-mode-jump").details.getFirst().getText().toString());
+            assertFalse(button(dock, "dock-mode-walk").isDisabled());
+            assertTrue(button(dock, "dock-mode-walk").details.getFirst().getText().toString().endsWith(" MP"));
+            dock = dock(hud, tank);
+
             // The tank walking on, before MegaMek's click on its entry hex: the plan's layout, its gaits and turns
             // disabled until it enters, and the prompt in the span.
             GpuMovePlan.Snapshot waiting = new GpuMovePlan.Snapshot(true, false, false, ATLAS,

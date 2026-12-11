@@ -1248,6 +1248,7 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuMovePlan.Band band = route ? move.route().getLast().band() : null;
         BoardScene.Command jump = command(JUMP);
         boolean vehicle = move.traits().vehicle();
+        GpuMovePlan.Held held = move.traits().held();
         for (int i = 0; i < MODES.size(); i++) {
             GpuMovePlan.Mode mode = MODES.get(i);
             UiButton button = modes.get(i);
@@ -1257,16 +1258,20 @@ final class GpuCommandDock implements GpuHud.Component {
                 case RUN -> unit.run();
                 default -> String.valueOf(unit.jump());
             };
-            button.details.getFirst().setText(text("GpuBoard.hud.dock.mp", mp));
             boolean explicit = move.explicit() && move.mode() == mode;
             button.pressed(explicit);
+            // Why a gait the unit has is out this turn (immobile, stuck, down for Jump), written in place of its MP.
+            String why = held.move() != null ? held.move() : mode == GpuMovePlan.Mode.JUMP ? held.jump() : null;
             // A gait MegaMek refuses now (a unit down cannot jump) is disabled in its place, unless it is chosen; a Mek
             // that can't stand has none.
-            button.setDisabled(entering || down || !explicit && switch (mode) {
+            boolean disabled = entering || down || !explicit && (why != null || switch (mode) {
                 case JUMP -> unit == null || unit.jump() <= 0 || jump != null && !jump.enabled();
                 case BACK -> !enabled(command(BACK_UP));
                 default -> false;
             });
+            button.setDisabled(disabled);
+            button.details.getFirst().setText(disabled && why != null && !entering && !down ? why
+                  : text("GpuBoard.hud.dock.mp", mp));
             // The route's last band is outlined (plan G2); Run covers boosted running and sprinting.
             boolean auto = !move.explicit() && band != null && switch (mode) {
                 case WALK -> band == GpuMovePlan.Band.WALK;

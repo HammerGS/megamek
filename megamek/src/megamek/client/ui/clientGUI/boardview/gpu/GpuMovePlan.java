@@ -92,18 +92,20 @@ final class GpuMovePlan implements AutoCloseable {
      * no run; -1 when the unit's walk MP stands. {@code forms}: the modes a unit that converts
      * (a LAM, a QuadVee, a Mek with tracks) chooses between before it moves ({@link Form}), empty for every other unit.
      * {@code altitude}: its {@code elevation} is a flight's altitude. {@code stand}: a Mek down at the start of its
-     * move and its stand in the plan ({@link GpuStandUp}), null for every other unit.
+     * move and its stand in the plan ({@link GpuStandUp}), null for every other unit. {@code held}: why the gaits it
+     * has are out this turn ({@link Held}).
      */
     record Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
           @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
-          @Nullable GpuStandUp stand) {
+          @Nullable GpuStandUp stand, Held held) {
        /** A Mek with jump jets: the gaits Walk, Run and Jump. */
        static final Traits MEK = new Traits(false, true, false, 0, false);
 
-       /** A unit standing at the start of its move. */
+       /** A unit standing at the start of its move, nothing holding its gaits. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
              @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
-           this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null);
+           this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null,
+                 Held.NONE);
        }
 
        /** A ground unit's traits, without flight, that runs and doesn't dive. */
@@ -168,7 +170,7 @@ final class GpuMovePlan implements AutoCloseable {
            boolean vehicle = forms.isEmpty() ? vehicle(entity)
                  : entity instanceof QuadVee && movement.isTrackedOrWheeled();
            return new Traits(vehicle, jumps, elevates, path.getFinalElevation(), entering, null, runs && !grounded,
-                 dives, walk, forms);
+                 dives, walk, forms).withHeld(Held.of(entity));
        }
 
         static boolean vehicle(Entity entity) {
@@ -194,7 +196,38 @@ final class GpuMovePlan implements AutoCloseable {
         /** These traits with the unit's stand. */
         Traits withStand(@Nullable GpuStandUp stand) {
             return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
-                  altitude, stand);
+                  altitude, stand, held);
+        }
+
+        /** These traits with what holds the unit's gaits. */
+        Traits withHeld(Held held) {
+            return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
+                  altitude, stand, held);
+        }
+    }
+
+    /**
+     * Why a gait the unit has is out this turn, which the dock writes on it in place of its MP: {@code move} for every
+     * gait (an immobile or stuck unit), {@code jump} for Jump alone (MegaMek's reasons a unit with jump MP can't
+     * jump: down, damaged jets, a LAM out of Mek mode). Null while the gait is free.
+     */
+    record Held(@Nullable String move, @Nullable String jump) {
+        static final Held NONE = new Held(null, null);
+
+        static Held of(Entity entity) {
+            String move = entity.isImmobile() ? "immobile" : entity.isStuck() ? "stuck" : null;
+            String jump = entity.isProne() ? "down"
+                  : entity instanceof LandAirMek lam && lam.getConversionMode() != LandAirMek.CONV_MODE_MEK
+                  ? "mekOnly"
+                  : entity.isStuck() && !entity.canUnstickByJumping() ? "stuck"
+                  : entity.isImmobileForJump() ? "immobile"
+                  : entity.getJumpMP() <= 0 && !(entity instanceof Mek mek && mek.getMechanicalJumpBoosterMP() > 0)
+                  ? "jets" : null;
+            return new Held(why(move), why(jump));
+        }
+
+        private static @Nullable String why(@Nullable String key) {
+            return key == null ? null : Messages.getString("GpuBoard.hud.dock.held." + key);
         }
     }
 
