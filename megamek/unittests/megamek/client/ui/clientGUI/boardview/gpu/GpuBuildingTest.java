@@ -14,7 +14,7 @@ import megamek.common.board.TilesetScenery;
 import org.junit.jupiter.api.Test;
 
 class GpuBuildingTest {
-    static final String ASSET = "buildings/standard/fortress-light";
+    static final String ASSET = "buildings/standard/building-light@battlements";
 
     /** A fresh copy of {@code asset}'s generated kit's levels of detail, which a test may change; none kept cached. */
     static List<ModelData> lods(String asset) {

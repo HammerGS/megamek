@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 @Tag("on-demand")
 class GpuConnectedKitSmokeTest {
     private static final List<String> LOOKS = List.of("buildings/standard/building-light",
-          "buildings/standard/fortress-light", "building/lunar-habitat");
+          "buildings/standard/building-light@battlements", "building/lunar-habitat");
     private static final int BLOCK = 7, WIDTH = BLOCK * 3, ROWS = 10, HEIGHT = ROWS * 2;
 
     @Test

@@ -876,7 +876,7 @@ public final class BoardSceneryLayouts {
      * becomes a lunar habitat, except a round one glazed over most of its hexes (skylights or glass roofs), which is a
      * glass dome: a full ring of hexes round a centre holds most of it. Two full rings make it a biodome. A dome's
      * glazing objects go, since the dome is its glass; the tokens stay for the 2D board. The old sealed buildings of
-     * Mars and volcano boards use glass domes. Fortresses, hangars and gun emplacements keep their class kits.
+     * Mars and volcano boards use glass domes. Hangars and gun emplacements keep their class kits.
      */
     private static void themedBuildings(Board board, List<Coords> hexes) {
         Set<Coords> done = new HashSet<>();
@@ -933,10 +933,11 @@ public final class BoardSceneryLayouts {
         return result;
     }
 
-    /** A standard sealed building, excluding explicit art. */
+    /** A sealed building with an ordinary building's look (TilesetScenery#ordinaryLook), excluding explicit art. */
     private static boolean themedBuilding(Hex hex) {
         return ("lunar".equals(hex.getTheme()) || "mars".equals(hex.getTheme()) || "volcano".equals(hex.getTheme()))
-              && hex.containsTerrain(Terrains.BUILDING) && hex.terrainLevel(Terrains.BLDG_CLASS) <= 0
+              && hex.containsTerrain(Terrains.BUILDING)
+              && TilesetScenery.ordinaryLook(hex.terrainLevel(Terrains.BLDG_CLASS))
               && hex.terrainLevel(Terrains.BUILDING) != megamek.common.enums.BuildingType.WALL.getTypeValue()
               && hex.getTerrain(Terrains.BUILDING).getExits() < 64
               && !hex.containsTerrain(Terrains.BLDG_FLUFF)

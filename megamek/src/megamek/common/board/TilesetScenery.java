@@ -213,7 +213,7 @@ public final class TilesetScenery {
     /**
      * The standard modular kit is determined by gameplay class and weight ({@link #buildingWeight}), independently of
      * height and connections: {@code buildings/standard/<class>-<weight>}, an ordinary building's class written
-     * {@code building}.
+     * {@code building}. A fortress is a rule, not a look: it draws its weight's ordinary building ({@link #className}).
      */
     public static String genericBuilding(Hex hex) {
         if (!hex.containsTerrain(Terrains.BUILDING)) { return null; }
@@ -304,15 +304,20 @@ public final class TilesetScenery {
         return name != null && kitVariants(asset).indexOf(name) > 0 ? asset + "@" + name : asset;
     }
 
-    /** A building class as a kit's spec names it (a variant's {@code class}); null for an ordinary building. */
+    /**
+     * A building class as a kit's spec names it (a variant's {@code class}); null for a class with no look of its own:
+     * an ordinary building, and a fortress, which the rules alone tell from one.
+     */
     private static String className(int buildingClass) {
         return switch (buildingClass) {
             case IBuilding.HANGAR -> "hangar";
-            case IBuilding.FORTRESS -> "fortress";
             case IBuilding.GUN_EMPLACEMENT -> "gun-emplacement";
             default -> null;
         };
     }
+
+    /** Whether a building of this class looks as an ordinary building does: every class with no look of its own. */
+    public static boolean ordinaryLook(int buildingClass) { return className(buildingClass) == null; }
 
     /**
      * The variant a building of {@code buildingClass} draws of the generated kit {@code asset}: its {@code stored} one

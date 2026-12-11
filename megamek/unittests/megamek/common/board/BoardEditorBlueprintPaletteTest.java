@@ -196,8 +196,8 @@ class BoardEditorBlueprintPaletteTest {
     @Test
     void buildingClassesAndWallsHaveACardPerWeight() {
         var editor = new megamek.client.ui.boardeditor.BoardEditorSession();
-        int[] classes = { 0, 2, 1, 3 };
-        List<String> sections = List.of("standard", "fortresses", "hangars", "gun-emplacements");
+        int[] classes = { 0, 1, 3 };
+        List<String> sections = List.of("standard", "hangars", "gun-emplacements");
         for (int family = 0; family < sections.size(); family++) {
             var cards = section("buildings/" + sections.get(family)).cards();
             assertEquals(List.of("Civilian", "Light", "Medium", "Heavy", "Hardened", "Castle Brian"),
