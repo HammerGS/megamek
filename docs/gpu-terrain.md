@@ -110,13 +110,14 @@ instead, as is one whose author chose sandbags (`HexAppearance.Fortification`, `
 `BoardFeatures.onGround`): sandbag walls 1.83 m high round the hex,
 open at the same corner and hide, with a firing notch (a top bag left out) at each of five fire positions and a
 revetment round the centre for vehicles. It digs nothing; the same stands put its troops behind the notches, a
-hull-down tank and the transports in the revetment and a waiting tank toward the hide, all on the pavement. Near, a
-wall is one shell of whole bags, nothing modelled behind its faces, each bag a photographed one projected onto it (the
-`fortified-sandbag` material, made from two photographic studies by `sandbag_atlas.py`): the bags whose outline shows
-are modelled pillows (the top course, the ends, a notch's), the rest flat faces under the material's strong relief;
-bags turn round its corners, and at its ends one bag sags over the shorter course below it before the courses above
-rake back half a bag each; about 12,000 triangles. Further out it is a prism with the photographs on its faces, its
-ends sloped alike.
+hull-down tank and the transports in the revetment and a waiting tank toward the hide, all on the pavement.
+`tools/board-models/military/build_sandbags.py` lays two rows of sacks per course. A sack under another course
+uses ten triangles for its bowed outer face. Exposed sacks keep the smooth normals of a denser cloth profile
+over the crown and around the folded ends. At each stepped end one sack drapes over the shorter course below.
+An inset shell keeps daylight out of the joints. `sandbag_atlas.py` bakes the pinched seams and contact shadows
+into eight cloth variants from two photographic studies, with separate bands for distant walls and tops.
+All three levels share the bends, openings and course layout. The near mesh has 15,910 triangles. Around 80
+and 24 pixels across the emplacement, tapered shells take over with 432 and 196 triangles respectively.
 
 Each earthwork keeps within a hexagon short of its hex's edges. On a level hex it draws at full size; beside a step,
 cliff or shore its top stops short of, it shrinks across (not in depth) about its anchor until it keeps inside the top
