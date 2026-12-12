@@ -6,9 +6,12 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -23,6 +26,7 @@ final class VulkanTextures {
     static final int SIZE = 512;
     static final int LEVELS = GpuTextureCompression.levelCount(SIZE, SIZE);
 
+    private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final ByteBuffer albedo, finish, normal;
 
@@ -32,6 +36,7 @@ final class VulkanTextures {
         return new VulkanTextures(materials);
     }
 
+    int cachedLayers() { return hits.get(); }
     int layers() { return slots.size(); }
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return albedo.duplicate(); }
@@ -65,12 +70,63 @@ final class VulkanTextures {
         albedo = ByteBuffer.allocateDirect(offset(LEVELS, layers(), 4));
         finish = ByteBuffer.allocateDirect(albedo.capacity());
         normal = ByteBuffer.allocateDirect(offset(LEVELS, layers(), 2));
-        var auxiliary = ByteBuffer.allocateDirect(SIZE * SIZE * 4);
-        for (int slot = 0; slot < layers(); slot++) {
-            var m = unique.get(slot);
-            color(slot, m);
-            finish(slot, m, auxiliary);
+        // Limit simultaneous decodes of full-size source maps. Workers write disjoint absolute layer slices.
+        int workers = Math.min(unique.size(), Math.min(4, GpuTerrain.DEFAULT_WORKERS));
+        var next = new AtomicInteger();
+        IntStream.range(0, workers).parallel().forEach(worker -> {
+            ByteBuffer scratch = null;
+            for (int slot; (slot = next.getAndIncrement()) < unique.size(); ) {
+                var m = unique.get(slot);
+                var key = cacheKey(m);
+                if (key != null && restore(key, slot, m.normal() != null)) {
+                    hits.incrementAndGet();
+                    continue;
+                }
+                if (scratch == null) { scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4); }
+                prepare(key, slot, m, scratch);
+            }
+        });
+    }
+
+    private static String cacheKey(VulkanModel.Material m) {
+        var parts = new ArrayList<>(List.of("Vulkan material " + SIZE, new Maps(m).toString()));
+        for (var image : new RigidGlb.Image[] { m.albedo(), m.normal(), m.finish(), m.occlusion() }) {
+            // Embedded images retain their path and index even when a GLB is edited.
+            if (image != null && image.encoded() != null) { parts.add(GpuTextureCompression.digest(image.encoded())); }
         }
+        return GpuTextureCompression.cookKey(parts);
+    }
+
+    private boolean restore(String key, int slot, boolean mapped) {
+        var kept = GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, SIZE, SIZE, LEVELS, mapped ? 3 : 2);
+        if (kept == null) { return false; }
+        for (int level = 0; level < LEVELS; level++) {
+            layer(albedo, level, slot).put(kept[0].data()[level]);
+            layer(finish, level, slot).put(kept[1].data()[level]);
+        }
+        normals(slot, mapped ? kept[2].data() : null);
+        return true;
+    }
+
+    /** Keep all maps in one source-checked KTX. Normal mip levels are already RGBA before packing XY for Vulkan. */
+    private void prepare(String key, int slot, VulkanModel.Material m, ByteBuffer scratch) {
+        var files = new LinkedHashSet<GpuTextureCompression.Source>();
+        var directions = GpuTextureCompression.recording(files, () -> {
+            color(slot, m);
+            return finish(slot, m, scratch);
+        });
+        normals(slot, directions);
+        if (key == null) { return; }
+        var maps = new GpuTextureCompression.Levels[directions == null ? 2 : 3];
+        for (int i = 0; i < maps.length; i++) {
+            ByteBuffer[] levels = directions;
+            if (i < 2) {
+                levels = new ByteBuffer[LEVELS];
+                for (int j = 0; j < LEVELS; j++) { levels[j] = layer(i == 0 ? albedo : finish, j, slot); }
+            }
+            maps[i] = new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, SIZE, SIZE, levels);
+        }
+        GpuTextureCompression.writeArray(key, maps, files);
     }
 
     private ByteBuffer layer(ByteBuffer buffer, int level, int slot) {
@@ -124,7 +180,7 @@ final class VulkanTextures {
         }
     }
 
-    private void finish(int slot, VulkanModel.Material m, ByteBuffer auxiliary) {
+    private ByteBuffer[] finish(int slot, VulkanModel.Material m, ByteBuffer auxiliary) {
         var base = layer(finish, 0, slot);
         pixels(base, m.finish(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE);
         pixels(auxiliary, m.occlusion(), ModelTexture.USAGE_AMBIENT);
@@ -132,25 +188,33 @@ final class VulkanTextures {
             base.put(at + 3, m.finish() == null ? 0 : base.get(at));
             base.put(at, auxiliary.get(at));
         }
+        ByteBuffer[] directions = null;
         List<ByteBuffer> chain;
         if (m.normal() != null) {
             pixels(auxiliary, m.normal(), ModelTexture.USAGE_NORMAL);
             // Keep the mean direction unit length before dropping Z, as for BC5 model normals.
             // The model path box-filters roughness independently through the last mip.
             var mips = GpuAssets.mipmaps(List.of(auxiliary, base), SIZE, SIZE, new int[] { -1, 1 }, LEVELS - 1);
-            for (int level = 0; level < LEVELS; level++) {
-                var source = level == 0 ? auxiliary : mips.getFirst().get(level - 1);
-                var xy = layer(normal, level, slot);
-                for (int at = 0; at < source.capacity(); at += 4) { xy.put(source.get(at)).put(source.get(at + 1)); }
-            }
+            directions = new ByteBuffer[LEVELS];
+            directions[0] = auxiliary;
+            for (int i = 1; i < LEVELS; i++) { directions[i] = mips.getFirst().get(i - 1); }
             chain = mips.get(1);
         } else {
-            for (int level = 0; level < LEVELS; level++) {
-                var xy = layer(normal, level, slot);
-                while (xy.hasRemaining()) { xy.putShort((short) 0x8080); }
-            }
             chain = GpuAssets.mipmaps(List.of(base), SIZE, SIZE, new int[] { -1 }, 0).getFirst();
         }
         for (int i = 1; i < LEVELS; i++) { layer(finish, i, slot).put(chain.get(i - 1)); }
+        return directions;
+    }
+
+    private void normals(int slot, ByteBuffer[] directions) {
+        for (int level = 0; level < LEVELS; level++) {
+            var xy = layer(normal, level, slot);
+            if (directions == null) {
+                while (xy.hasRemaining()) { xy.putShort((short) 0x8080); }
+            } else {
+                var source = directions[level];
+                for (int at = 0; at < source.capacity(); at += 4) { xy.put(source.get(at)).put(source.get(at + 1)); }
+            }
+        }
     }
 }

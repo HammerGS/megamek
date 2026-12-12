@@ -1,0 +1,202 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.glfw.GLFW.*;
+
+import java.awt.event.InputEvent;
+import java.util.ArrayDeque;
+import java.util.EnumSet;
+import java.util.function.BiConsumer;
+
+import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.util.KeyCommandBind;
+import org.lwjgl.system.Callback;
+
+/** GLFW gestures for the standalone board. The board camera owns the pose, framing and motion. */
+final class VulkanInput implements AutoCloseable {
+    private final long window;
+    private final BoardScene scene;
+    private final BoardCamera camera;
+    private final BiConsumer<Integer, Integer> pick;
+    private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
+    private final ArrayDeque<Integer> presses = new ArrayDeque<>();
+    private final int[] width = new int[1], height = new int[1];
+    private final float[] dpiX = new float[1], dpiY = new float[1];
+    private final double[] x = new double[1], y = new double[1];
+    private int button = -1;
+    private boolean dragged, orbiting, clicked;
+    private float scale, logicalScale = 1;
+    private double previous, lastX, lastY, panX, panY, orbitX, orbitY, wheel, clickX, clickY;
+
+    VulkanInput(long window, BoardScene scene, BoardCamera camera, BiConsumer<Integer, Integer> pick) {
+        this.window = window;
+        this.scene = scene;
+        this.camera = camera;
+        this.pick = pick;
+        previous = glfwGetTime();
+        try {
+            glfwSetMouseButtonCallback(window, this::button);
+            glfwSetCursorPosCallback(window, (handle, x, y) -> drag(x, y));
+            glfwSetScrollCallback(window, (handle, horizontal, vertical) -> wheel -= vertical);
+            glfwSetKeyCallback(window, this::key);
+            glfwSetWindowFocusCallback(window, (handle, focused) -> {
+                if (!focused) {
+                    release();
+                    held.clear();
+                    presses.clear();
+                    clicked = false;
+                    panX = panY = orbitX = orbitY = wheel = 0;
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private void button(long window, int pressed, int action, int mods) {
+        // GLFW and BoardCameraControls both use 0, 1, 2 for left, right and middle.
+        if (action == GLFW_PRESS && button == -1
+              && (pressed == GLFW_MOUSE_BUTTON_LEFT || BoardCameraControls.cameraButton(pressed))) {
+            glfwGetCursorPos(window, x, y);
+            lastX = x[0];
+            lastY = y[0];
+            button = pressed;
+            orbiting = BoardCameraControls.orbits(pressed, (mods & GLFW_MOD_SHIFT) != 0 ? InputEvent.SHIFT_DOWN_MASK : 0);
+        } else if (action == GLFW_RELEASE && pressed == button) {
+            if (!dragged && button == GLFW_MOUSE_BUTTON_LEFT) {
+                glfwGetCursorPos(window, x, y);
+                clickX = x[0];
+                clickY = y[0];
+                clicked = true;
+            }
+            release();
+        }
+    }
+
+    private void drag(double x, double y) {
+        if (button == -1) { return; }
+        double dx = x - lastX, dy = y - lastY;
+        if (!dragged && Math.abs(dx) + Math.abs(dy) < BoardCameraControls.DRAG_THRESHOLD * logicalScale) { return; }
+        boolean capture = !dragged && orbiting;
+        dragged = true;
+        lastX = x;
+        lastY = y;
+        if (orbiting) {
+            orbitX += dx;
+            orbitY += dy;
+            if (capture) { glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED); }
+        } else if (BoardCameraControls.cameraButton(button)) {
+            panX += dx;
+            panY += dy;
+        }
+    }
+
+    private void release() {
+        button = -1;
+        if (dragged && orbiting) { glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL); }
+        dragged = orbiting = false;
+    }
+
+    private void key(long window, int key, int scan, int action, int mods) {
+        if (action == GLFW_REPEAT) { return; }
+        var command = switch (key) {
+            case GLFW_KEY_W -> KeyCommandBind.SCROLL_NORTH;
+            case GLFW_KEY_S -> KeyCommandBind.SCROLL_SOUTH;
+            case GLFW_KEY_A -> KeyCommandBind.SCROLL_WEST;
+            case GLFW_KEY_D -> KeyCommandBind.SCROLL_EAST;
+            case GLFW_KEY_Q -> KeyCommandBind.CAMERA_ROTATE_LEFT;
+            case GLFW_KEY_E -> KeyCommandBind.CAMERA_ROTATE_RIGHT;
+            case GLFW_KEY_PAGE_UP -> KeyCommandBind.CAMERA_TILT_UP;
+            case GLFW_KEY_PAGE_DOWN -> KeyCommandBind.CAMERA_TILT_DOWN;
+            default -> null;
+        };
+        if (action == GLFW_RELEASE) {
+            if (command != null) { held.remove(command); }
+        } else if (key == GLFW_KEY_ESCAPE) {
+            glfwSetWindowShouldClose(window, true);
+        } else if ((mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) == 0) {
+            if (command != null) {
+                held.add(command);
+            } else {
+                presses.add(key);
+            }
+        }
+    }
+
+    /** After polling, apply input in framebuffer pixels. Picks use a top-left origin, zoom uses bottom-left. */
+    void update(int framebufferWidth, int framebufferHeight) {
+        glfwGetWindowSize(window, width, height);
+        if (framebufferWidth <= 0 || framebufferHeight <= 0 || width[0] <= 0 || height[0] <= 0) { return; }
+        float sx = (float) framebufferWidth / width[0], sy = (float) framebufferHeight / height[0];
+        glfwGetWindowContentScale(window, dpiX, dpiY);
+        logicalScale = DisplayScale.calculate(width[0], height[0], Math.max(dpiX[0], dpiY[0]), sx, 1);
+        if (scale != sx * logicalScale || camera.camera.viewportWidth != framebufferWidth
+              || camera.camera.viewportHeight != framebufferHeight) {
+            scale = sx * logicalScale;
+            camera.resize(framebufferWidth, framebufferHeight, scene, scale);
+        }
+        double now = glfwGetTime();
+        float elapsed = (float) Math.min(now - previous, .1);
+        previous = now;
+        camera.advance(elapsed);
+        while (!presses.isEmpty()) {
+            switch (presses.remove()) {
+                case GLFW_KEY_HOME -> camera.reset(scene);
+                case GLFW_KEY_END -> camera.fit(scene);
+                case GLFW_KEY_Z -> camera.toggleOverview(scene);
+                case GLFW_KEY_T -> camera.setTactical(!camera.tactical(), scene);
+                case GLFW_KEY_I -> {
+                    camera.setTactical(false, scene);
+                    camera.setIsometric(true);
+                }
+                case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> camera.zoom(1 / GpuBattleView.ZOOM_STEP);
+                case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> camera.zoom(GpuBattleView.ZOOM_STEP);
+            }
+        }
+        if (!held.isEmpty()) {
+            boolean shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS
+                  || glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+            float speed = BoardCameraControls.speed(shift ? InputEvent.SHIFT_DOWN_MASK : 0);
+            BoardCameraControls.move(camera, held, elapsed * speed);
+        }
+        if (panX != 0 || panY != 0) {
+            BoardCameraControls.drag(camera, false, (float) (panX * sx), (float) (panY * sy), scale);
+            panX = panY = 0;
+        }
+        if (orbitX != 0 || orbitY != 0) {
+            BoardCameraControls.drag(camera, true, (float) (orbitX * sx), (float) (orbitY * sy), scale);
+            orbitX = orbitY = 0;
+        }
+        if (wheel != 0) {
+            float factor = GpuBattleView.wheelZoom((float) wheel);
+            if (dragged && orbiting) {
+                camera.zoom(factor);
+            } else {
+                glfwGetCursorPos(window, x, y);
+                camera.zoomAt(factor, (float) (x[0] * sx), framebufferHeight - (float) (y[0] * sy));
+            }
+            wheel = 0;
+        }
+        if (clicked) {
+            clicked = false;
+            if (clickX >= 0 && clickX < width[0] && clickY >= 0 && clickY < height[0]) {
+                pick.accept((int) (clickX * sx), (int) (clickY * sy));
+            }
+        }
+    }
+
+    private static void free(Callback callback) {
+        if (callback != null) { callback.free(); }
+    }
+
+    @Override
+    public void close() {
+        release();
+        free(glfwSetWindowFocusCallback(window, null));
+        free(glfwSetKeyCallback(window, null));
+        free(glfwSetScrollCallback(window, null));
+        free(glfwSetCursorPosCallback(window, null));
+        free(glfwSetMouseButtonCallback(window, null));
+    }
+}

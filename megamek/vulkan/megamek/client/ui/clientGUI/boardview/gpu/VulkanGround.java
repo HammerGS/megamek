@@ -1,0 +1,182 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
+import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
+
+/** Emits an Enhanced chunk's opaque terrain from the same CPU preparation as drawing and picking. */
+final class VulkanGround {
+    private static final String[] GROUND = new String[BoardScene.Surface.values().length];
+    private static final String[] WALL = new String[GROUND.length];
+    static {
+        for (var family : BoardScene.Surface.values()) {
+            GROUND[family.ordinal()] = "terrain/surfaces/" + GpuTerrain.groundMaterial(family);
+            WALL[family.ordinal()] = "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+        }
+    }
+
+    private VulkanGround() { }
+
+    /** Consume borrowed coordinates immediately. Null normals request a flat face normal. */
+    interface Sink {
+        void triangle(Coords owner, String material, Vector3 a, Vector3 b, Vector3 c,
+              Vector3 na, Vector3 nb, Vector3 nc);
+
+        /** Single-material draws take the strongest family at the centroid. The full weights stay available here. */
+        default void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t) {
+            int family = stronger(t, palette.base(), palette.first());
+            family = stronger(t, family, palette.second());
+            family = stronger(t, family, palette.third());
+            var a = t.a().vertex();
+            var b = t.b().vertex();
+            var c = t.c().vertex();
+            // GpuTerrain.shadeColor encodes cliffs above the foliage range, followed by pits and rocks.
+            boolean wall = a.color.b > .375f;
+            triangle(owner, material(family, wall), a.position, b.position, c.position, a.normal, b.normal, c.normal);
+        }
+    }
+
+    private static int stronger(GpuSurfaceBlend.Triangle t, int a, int b) {
+        if (a == b) { return a; }
+        var x = t.a().cover();
+        var y = t.b().cover();
+        var z = t.c().cover();
+        return x.weight(a) + y.weight(a) + z.weight(a) >= x.weight(b) + y.weight(b) + z.weight(b) ? a : b;
+    }
+
+    static String material(int family, boolean wall) {
+        // Volcanic crust and bank are additional blend roles beyond the ordinary terrain families.
+        if (family >= BoardSurfaceBlend.CRUST) { family = BoardScene.Surface.VOLCANO.ordinal(); }
+        return (wall ? WALL : GROUND)[family];
+    }
+
+    static void emit(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink) {
+        // surfaces() and bridgeShapes() can include borrowed neighbours. Only topography owns the chunk's hexes.
+        var owners = new ArrayList<>(prepared.topography().keySet());
+        owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
+        var waters = new IdentityHashMap<BoardSurface, GpuWaterCover>();
+        for (Coords owner : owners) {
+            var tile = scene.tile(owner);
+            var surface = prepared.surfaces().get(owner);
+            if (prepared.reused().contains(owner) || surface == null) { continue; }
+            if (!tile.backdrop().present()) {
+                var plan = prepared.sculpts().get(owner);
+                if (plan == null) {
+                    plain(scene, prepared, sink, surface);
+                } else {
+                    blends(sink, owner, plan.blended());
+                    // The sculpt plan already partitions the walls among its formed and blended faces.
+                    for (var face : plan.formed()) {
+                        var water = GpuWaterCover.clippingWater(surface, face, scene, prepared.surfaces());
+                        if (water == null) {
+                            sculpt(sink, surface, face, Map.of());
+                        } else {
+                            var cover = waters.computeIfAbsent(water,
+                                  key -> GpuWaterCover.coveringWaters(scene, key, prepared.surfaces()));
+                            String name = faceMaterial(surface, face);
+                            GpuWaterCover.coveredPolygons(surface, face, cover, polygon ->
+                                  GpuWaterCover.fan(polygon, t -> vertices(sink, owner, name, t)));
+                        }
+                    }
+                    for (var face : plan.ground()) { sculpt(sink, surface, face, Map.of()); }
+                    for (var face : plan.bed()) { sculpt(sink, surface, face, plan.bedNormals()); }
+                }
+                for (var face : surface.containmentWalls) { concrete(sink, owner, face); }
+                for (var face : surface.pouredWalls) { concrete(sink, owner, face); }
+            }
+            var shape = prepared.bridgeShapes().get(owner);
+            if (shape != null) { bridge(sink, owner, shape, prepared.bridges().get(owner)); }
+        }
+    }
+
+    private static void blends(Sink sink, Coords owner,
+          Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups) {
+        groups.forEach((palette, triangles) -> {
+            for (var triangle : triangles) { sink.blended(owner, palette, triangle); }
+        });
+    }
+
+    private static void vertices(Sink sink, Coords owner, String name, List<VertexInfo> t) {
+        var a = t.get(0);
+        var b = t.get(1);
+        var c = t.get(2);
+        sink.triangle(owner, name, a.position, b.position, c.position, a.normal, b.normal, c.normal);
+    }
+
+    private static String faceMaterial(BoardSurface surface, BoardSurface.Face face) {
+        var shade = surface.relief.shade(face.a());
+        boolean wall = shade == null ? face.finish() == BoardSurface.Finish.WALL
+              : shade.kind().cliff() || shade.kind() == BoardRelief.Kind.ROCK
+                    || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
+        return material(surface.family(face).ordinal(), wall);
+    }
+
+    private static Vector3 normal(BoardSurface surface, Vector3 point, Map<Vector3, Vector3> fallback) {
+        var shade = surface.relief.shade(point);
+        return shade == null ? fallback.get(point) : shade.normal();
+    }
+
+    private static void sculpt(Sink sink, BoardSurface surface, BoardSurface.Face f, Map<Vector3, Vector3> fallback) {
+        Vector3 a = normal(surface, f.a(), fallback);
+        Vector3 b = normal(surface, f.b(), fallback);
+        Vector3 c = normal(surface, f.c(), fallback);
+        if (a == null || b == null || c == null) { a = b = c = null; }
+        sink.triangle(surface.tile.coords(), faceMaterial(surface, f), f.a(), f.b(), f.c(), a, b, c);
+    }
+
+    private static void concrete(Sink sink, Coords owner, BoardSurface.Face face) {
+        sink.triangle(owner, GROUND[BoardScene.Surface.CONCRETE.ordinal()], face.a(), face.b(), face.c(),
+              null, null, null);
+    }
+
+    private static void plain(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink, BoardSurface surface) {
+        var tile = surface.tile;
+        Coords owner = tile.coords();
+        var tops = new ArrayList<BoardSurface.Face>();
+        for (var f : surface.faces) {
+            if (f.scatter() || f.finish() == BoardSurface.Finish.ROUGH || f.finish() == BoardSurface.Finish.DUG
+                  || f.finish() == BoardSurface.Finish.ICE) { continue; }
+            if (surface.bridgeSupport(f)) {
+                concrete(sink, owner, f);
+            } else if (f.finish() == BoardSurface.Finish.OUTCROP
+                  || surface.farHex() && f.finish() != BoardSurface.Finish.TOP) {
+                sculpt(sink, surface, f, Map.of());
+            } else { tops.add(f); }
+        }
+        if (!tops.isEmpty()) {
+            var normals = BoardSurface.vertexNormals(tops);
+            float spacing = GpuSurfaceBlend.spacing(surface.farHex() ? TerrainLod.FAR : TerrainLod.FULL);
+            blends(sink, owner, GpuSurfaceBlend.prepare(scene, tile, tops, p -> new VertexInfo()
+                  .setPos(p).setNor(normals.get(p)).setUV(99, 99)
+                  .setCol(1, (tile.elevation() + 64) / 255f, 0, 1), spacing));
+        }
+        for (var walls : prepared.walls().getOrDefault(owner, Map.of()).values()) {
+            for (var face : walls) { wall(sink, surface, face); }
+        }
+        for (var face : surface.retainingWalls) { wall(sink, surface, face); }
+    }
+
+    private static void wall(Sink sink, BoardSurface surface, BoardSurface.Face face) {
+        if (surface.bridgeSupport(face)) { concrete(sink, surface.tile.coords(), face); }
+        else { sculpt(sink, surface, face, Map.of()); }
+    }
+
+    private static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck) {
+        int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
+        var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
+              .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()) : null;
+        for (var f : shape.facets()) {
+            String name = material(family, deck.natural() && f.part() != BoardBridge.Part.TOP);
+            sink.triangle(owner, name, f.a(), f.b(), f.c(),
+                  normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),
+                  normals == null ? f.normal() : normals.get(f.c()));
+        }
+    }
+}

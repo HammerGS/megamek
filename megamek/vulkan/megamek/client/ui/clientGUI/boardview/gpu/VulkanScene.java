@@ -1,0 +1,228 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.math.collision.Ray;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
+import megamek.common.board.Coords;
+import org.megamek.render.InstancePass;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanIndexedBatch;
+import org.megamek.render.vulkan.VulkanInstancePass;
+import org.megamek.render.vulkan.VulkanUploads;
+
+/** One CPU revision of the board. Its graphics arrays can be released after staging. */
+final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink {
+    record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, float floor) {
+        BoardGeometry.Hit hit(Ray ray) {
+            return BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
+        }
+    }
+
+    record Batch(float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds, int[] commands) {
+        int uploadBytes(VulkanDevice gpu) {
+            return VulkanIndexedBatch.uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands);
+        }
+
+        VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass pass, VulkanUploads uploads, boolean offsets) {
+            return new VulkanIndexedBatch(gpu, pass, uploads, vertices, indices, instances, jobs, parts, bounds, commands, offsets);
+        }
+    }
+
+    record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks, BoundingBox box) { }
+
+    private record Group(VulkanModel model, FloatArray records) { }
+    private record Draw(int start, int count, int base, int first, int instances) { }
+    private record Surface(VulkanModel.Material material, float scale, int index) { }
+
+    private final BoardScene scene;
+    private final GpuAssets assets = new GpuAssets();
+    private final Map<String, Surface> surfaces = new LinkedHashMap<>();
+    private final Map<RigidGlb.Data, Group> placements = new LinkedHashMap<>();
+    private final FloatArray vertices = new FloatArray(), instances = new FloatArray(), bounds = new FloatArray();
+    private final IntArray indices = new IntArray();
+    private final List<Draw> draws = new ArrayList<>();
+    private final Map<GeneratedMesh.Weld, Integer> welded = new HashMap<>();
+    private final BoundingBox extent = new BoundingBox().inf(), box = new BoundingBox().inf();
+    private final Vector3 center = new Vector3(), face = new Vector3(), edge = new Vector3();
+    private final Matrix4 identity = new Matrix4();
+    private Coords owner;
+    private int firstIndex;
+
+    private VulkanScene(BoardScene scene) { this.scene = scene; }
+
+    static Revision prepare(BoardScene scene, BoardCamera camera) {
+        var builder = new VulkanScene(scene);
+        float pixels = BoardCamera.pixelsPerUnit(camera.camera);
+        var lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
+        int detail = TreeLod.prop(BoardGeometry.width(), pixels, 0, false);
+        var props = new VulkanProps(detail, builder);
+        var settings = TerrainSettings.capture();
+        float floor = BoardGeometry.floor(scene);
+        var currents = BoardFlow.calculate(scene);
+        var masks = new GpuRoads.Masks();
+        var roads = new VulkanRoads(builder.assets);
+        var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
+        for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
+            for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {
+                var prepared = GpuTerrain.prepare(scene, x, y, floor, lod, currents, settings, Set.of(), Map.of(),
+                      () -> { }, new TerrainLoadProgress(), masks);
+                picking.putAll(prepared.topography());
+                VulkanGround.emit(scene, prepared, builder);
+                props.collect(scene, prepared);
+                roads.collect(prepared);
+            }
+        }
+        var atlas = roads.pack(builder);
+        builder.endHex();
+        return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas);
+    }
+
+    static int id(BoardScene scene, Coords owner) {
+        return 1 + owner.getX() * scene.height() + owner.getY();
+    }
+
+    private Surface surface(String name) {
+        var source = new RigidGlb.Data();
+        RigidGlb.boardMaterial(source, name, name);
+        var material = VulkanModel.Material.read(source, source.materials.first());
+        float repeat = name.startsWith("roads/") ? BoardRelief.detailMetres(1) * assets.roadCoverage(name)
+              : BoardRelief.metres(assets.sculptTile(name.substring("terrain/surfaces/".length())));
+        return new Surface(material, 1 / repeat, surfaces.size());
+    }
+
+    private void beginHex(Coords next) {
+        if (!next.equals(owner)) {
+            endHex();
+            owner = next;
+        }
+    }
+
+    @Override
+    public void triangle(Coords at, String material, Vector3 a, Vector3 b, Vector3 c,
+          Vector3 na, Vector3 nb, Vector3 nc) {
+        beginHex(at);
+        var layer = surfaces.computeIfAbsent(material, this::surface);
+        face.set(b).sub(a).crs(edge.set(c).sub(a));
+        if (face.isZero()) { return; }
+        face.nor();
+        // Vertical faces retain metre scale along elevation. Adjacent top faces share their planar UVs.
+        int axis = Math.abs(face.z) >= .5f ? 2 : Math.abs(face.x) >= Math.abs(face.y) ? 0 : 1;
+        point(a, na, layer, axis);
+        point(b, nb, layer, axis);
+        point(c, nc, layer, axis);
+    }
+
+    private void point(Vector3 p, Vector3 n, Surface layer, int axis) {
+        if (n == null || n.isZero()) { n = face; }
+        float u = axis == 0 ? p.y : p.x;
+        float v = axis == 2 ? -p.y : -p.z;
+        int start = vertices.size;
+        vertices.add(p.x, p.y, p.z);
+        vertices.add(n.x, n.y, n.z);
+        vertices.add(u * layer.scale(), v * layer.scale());
+        vertices.add(1, 1, 1, 1);
+        vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+        Integer index = welded.putIfAbsent(new GeneratedMesh.Weld(vertices.items, start, 16), start / 16);
+        if (index != null) {
+            vertices.truncate(start);
+            indices.add(index);
+        } else {
+            indices.add(start / 16);
+            box.ext(p);
+        }
+    }
+
+    @Override
+    public void patch(Coords at, String name, float[] data, int count, short[] order, int length) {
+        beginHex(at);
+        var layer = surfaces.computeIfAbsent(name, this::surface);
+        int base = vertices.size / 16;
+        for (int i = 0; i < count * 16; i += 16) {
+            box.ext(data[i], data[i + 1], data[i + 2]);
+            data[i + 12] = layer.material().roughness();
+            data[i + 13] = layer.material().metallic();
+            // Negative cutoffs identify masked coats. Their tint carries both sets of mask coordinates.
+            data[i + 14] = -1 - data[i + 14];
+            data[i + 15] = layer.index();
+        }
+        vertices.addAll(data, 0, count * 16);
+        for (int i = 0; i < length; i++) { indices.add(base + Short.toUnsignedInt(order[i])); }
+    }
+
+    private void endHex() {
+        if (indices.size == firstIndex) { return; }
+        box.getCenter(center);
+        bounds.add(center.x, center.y, center.z, center.dst(box.max));
+        extent.ext(box);
+        box.inf();
+        int first = instances.size / InstancePass.INSTANCE_FLOATS;
+        place(instances, owner, identity);
+        draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1));
+        firstIndex = indices.size;
+        welded.clear();
+    }
+
+    private void place(FloatArray output, Coords at, Matrix4 transform) {
+        GpuTreeInstances.append(output, transform, 0);
+        output.add(0, 0, 0, 0);
+        output.add(0, id(scene, at), 0, 0);
+    }
+
+    @Override
+    public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked) {
+        if (!GpuTreeInstances.instanceable(transform)) {
+            var mesh = new GeneratedMesh();
+            for (var node : source.nodes) { mesh.placed(source, node, transform); }
+            add(at, mesh.data(source.id, source), identity, true);
+            return;
+        }
+        var group = placements.computeIfAbsent(source, data ->
+              new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new FloatArray()));
+        place(group.records(), at, transform);
+    }
+
+    private Revision finish(Picking picking, VulkanRoads.Atlas atlas) {
+        var materials = new ArrayList<VulkanModel.Material>();
+        surfaces.values().forEach(layer -> materials.add(layer.material()));
+        for (var group : placements.values()) {
+            group.model().ranges().forEach(range -> materials.add(range.material()));
+        }
+        var textures = new VulkanTextures(materials);
+        int[] layers = new int[surfaces.size()];
+        for (var surface : surfaces.values()) { layers[surface.index()] = textures.layer(surface.material()); }
+        for (int i = 15; i < vertices.size; i += 16) { vertices.items[i] = layers[(int) vertices.items[i]]; }
+        for (var group : placements.values()) {
+            var model = group.model();
+            var records = group.records();
+            draws.add(new Draw(indices.size, model.indices().length, vertices.size / 16,
+                  instances.size / InstancePass.INSTANCE_FLOATS, records.size / InstancePass.INSTANCE_FLOATS));
+            vertices.addAll(model.pack(textures));
+            indices.addAll(model.indices());
+            bounds.addAll(model.bounds());
+            instances.addAll(records);
+        }
+        placements.clear();
+        int[] jobs = new int[draws.size() * InstancePass.JOB_WORDS];
+        int[] parts = new int[draws.size() * InstancePass.PART_WORDS];
+        int[] commands = new int[draws.size() * InstancePass.COMMAND_WORDS];
+        for (int i = 0; i < draws.size(); i++) {
+            var draw = draws.get(i);
+            InstancePass.writeJob(jobs, i, draw.first(), draw.first(), draw.instances());
+            InstancePass.writePart(parts, i, i, 1, i, draw.first());
+            InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
+        }
+        var batch = new Batch(vertices.toArray(), indices.toArray(), instances.toArray(), jobs, parts, bounds.toArray(), commands);
+        return new Revision(picking, batch, textures, atlas, extent);
+    }
+}

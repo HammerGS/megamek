@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -15,9 +14,8 @@ final class KitView {
     final int[] indices;
     final int objects;
     final float minRadius;
-    // View, eye, LOD clock and three light rows fit in 128 push-constant bytes.
-    final float[] camera = new float[32];
-    final float[] planes = new float[InstancePass.PLANE_FLOATS], lightPlanes = new float[InstancePass.PLANE_FLOATS];
+    private final VulkanCamera snapshot = new VulkanCamera();
+    final float[] camera = snapshot.camera, planes = snapshot.planes, lightPlanes = snapshot.lightPlanes;
     private final float spanX, spanY;
     private int width, height;
     private final BoardCamera board = new BoardCamera();
@@ -40,7 +38,7 @@ final class KitView {
         resize(width, height);
         // Fit the whole placement grid, including the corners, independently of the viewing angle.
         float span = 2.1f * radius * (1 + (float) Math.hypot(columns - 1, 1.7 * (rows - 1)));
-        light(span);
+        snapshot.light(Vector3.Zero, span, new Vector3(-.46f, -.53f, .78f));
 
         // A spatial group per row. Each has a rejected record in front, then the known visible records.
         // The last group has only a small, in-view instance that must be dropped by the radius cutoff.
@@ -81,24 +79,6 @@ final class KitView {
         stream[at + 13] = id;
     }
 
-    private void light(float span) {
-        var sun = new OrthographicCamera();
-        sun.viewportWidth = sun.viewportHeight = span;
-        sun.position.set(-.46f, -.53f, .78f).nor().scl(span);
-        sun.direction.set(sun.position).nor().scl(-1);
-        sun.up.set(Vector3.Z);
-        sun.normalizeUp();
-        sun.near = 0;
-        sun.far = 2 * span;
-        sun.update();
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 4; col++) {
-                camera[20 + row * 4 + col] = sun.combined.val[col * 4 + row];
-            }
-        }
-        GpuIndirectInstances.sidePlanes(sun, lightPlanes);
-    }
-
     void resize(int width, int height) {
         if (this.width == width && this.height == height) { return; }
         this.width = width;
@@ -111,11 +91,7 @@ final class KitView {
 
     void update(float rotation) {
         if (rotation != 0) { board.orbit(rotation, 0); }
-        System.arraycopy(board.camera.combined.val, 0, camera, 0, 16);
-        camera[16] = board.camera.position.x;
-        camera[17] = board.camera.position.y;
-        camera[18] = board.camera.position.z;
-        GpuIndirectInstances.sidePlanes(board.camera, planes);
+        snapshot.update(board);
     }
 
     /** Signed start in turn.w, matching GpuTreeInstances. Zero denotes a stable placement. */

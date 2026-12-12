@@ -46,18 +46,26 @@ tasks.register('bakeVulkanShaders', JavaExec) {
     args shaders.get().asFile
 }
 
-['vulkanSmoke', 'vulkanKits', 'vulkanWindow'].each { taskName ->
+// The map source starts a real Game, whose milestone loader reads mmconf relative to the working directory.
+tasks.register('stageVulkanBoardConfig', Copy) {
+    from 'mmconf'
+    into layout.buildDirectory.dir('vulkan/mmconf')
+}
+
+['vulkanSmoke', 'vulkanKits', 'vulkanWindow', 'vulkanBoard'].each { taskName ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'
         boolean kits = taskName != 'vulkanSmoke'
-        boolean present = taskName == 'vulkanWindow'
-        description = present ? 'Test Vulkan presentation and resizing.' :
+        boolean board = taskName == 'vulkanBoard'
+        boolean present = taskName == 'vulkanWindow' || (board && providers.gradleProperty('present').getOrElse('false').toBoolean())
+        description = board ? 'Render an existing game board with Vulkan.' : present ? 'Test Vulkan presentation and resizing.' :
                 kits ? 'Render real kits and verify indirect color, ID and depth.' :
                         'Compare GPU instance buffers and indirect commands with the board reference.'
         dependsOn 'bakeVulkanShaders'
         if (kits) {
             dependsOn 'stageDataFiles'
             systemProperty 'megamek.vulkan.data', file('data').absolutePath
+            systemProperty 'megamek.gpu.textureCacheDir', layout.buildDirectory.dir('vulkan/cache/textures').get().asFile.absolutePath
         }
         if (kits && System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
             jvmArgs '-XstartOnFirstThread'
@@ -66,7 +74,7 @@ tasks.register('bakeVulkanShaders', JavaExec) {
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
         classpath = sourceSets.vulkanSmoke.runtimeClasspath
-        mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
+        mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
         systemProperty 'present', present
@@ -74,5 +82,9 @@ tasks.register('bakeVulkanShaders', JavaExec) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
         args shaders.get().asFile, providers.gradleProperty('vulkanDevice').getOrElse('')
+        if (board) {
+            dependsOn 'stageVulkanBoardConfig'
+            args providers.gradleProperty('board').getOrElse('unofficial/Lanceman/16x17 Industrial Park 1.board')
+        }
     }
 }

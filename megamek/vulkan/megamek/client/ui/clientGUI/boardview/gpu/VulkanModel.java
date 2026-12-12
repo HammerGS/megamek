@@ -47,12 +47,17 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
     }
 
     static VulkanModel from(RigidGlb.Data data) {
-        // Unlike the baked assemblies above, a GLB can have nested nodes and mirrored transforms.
+        // A GLB can have nested nodes and mirrored transforms.
         var mesh = new GeneratedMesh();
         var identity = new Matrix4();
         for (var node : data.nodes) { mesh.placed(data, node, identity); }
+        return baked(mesh.data(data.id, data));
+    }
+
+    /** GeneratedMesh has already applied every transform. Preserve its indices and material order. */
+    static VulkanModel baked(RigidGlb.Data data) {
         var builder = new Builder();
-        builder.add(mesh.data(data.id, data), Vector3.Zero);
+        builder.add(data, Vector3.Zero);
         return builder.build();
     }
 

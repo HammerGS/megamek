@@ -25,7 +25,7 @@ final class VulkanWindow implements AutoCloseable {
             if (!glfwVulkanSupported()) { throw failure("No Vulkan driver found by GLFW"); }
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
             glfwWindowHint(GLFW_VISIBLE, visible ? GLFW_TRUE : GLFW_FALSE);
-            window = glfwCreateWindow(width, height, "MegaMek Vulkan kit", 0, 0);
+            window = glfwCreateWindow(width, height, "MegaMek", 0, 0);
             if (window == 0) { throw failure("Create Vulkan window"); }
             glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
         } catch (RuntimeException | Error failure) {
@@ -51,6 +51,7 @@ final class VulkanWindow implements AutoCloseable {
     }
 
     long handle() { return window; }
+    void title(String name) { glfwSetWindowTitle(window, name); }
     int width() { return pixelWidth[0]; }
     int height() { return pixelHeight[0]; }
 

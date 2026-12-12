@@ -1,0 +1,93 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.function.BiConsumer;
+
+import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanIndexedBatch;
+import org.megamek.render.vulkan.VulkanInstancePass;
+import org.megamek.render.vulkan.VulkanMaterials;
+import org.megamek.render.vulkan.VulkanMeshPass;
+import org.megamek.render.vulkan.VulkanShadow;
+import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanUploads;
+
+/** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
+final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
+    private final BoardCamera board;
+    private final VulkanCamera camera = new VulkanCamera();
+    private final VulkanMeshPass mesh;
+    private final VulkanIndexedBatch batch;
+    private final VulkanScene.Picking picking;
+
+    private final int uploadBytes;
+
+    static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
+          VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
+          VulkanShadow shadow, VulkanMeshPass depth, boolean offsets) {
+        int bytes = Math.addExact(materials.uploadBytes(), revision.batch().uploadBytes(gpu));
+        VulkanIndexedBatch batch = null;
+        try (var uploads = new VulkanUploads(gpu, commands, bytes)) {
+            var cmd = uploads.begin();
+            var textures = revision.textures();
+            var masks = revision.masks();
+            materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
+                  masks == null ? null : masks.pixels());
+            batch = revision.batch().upload(gpu, visibility, uploads, offsets);
+            uploads.finish();
+            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, bytes);
+            renderer.shadow(cmd, shadow, depth);
+            commands.submit();
+            return renderer;
+        } catch (RuntimeException | Error failure) {
+            if (batch != null) { batch.close(); }
+            throw failure;
+        }
+    }
+
+    private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
+          VulkanMeshPass mesh, int bytes) {
+        uploadBytes = bytes;
+        this.board = board;
+        this.mesh = mesh;
+        this.batch = batch;
+        picking = revision.picking();
+        var box = revision.box();
+        var sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
+        camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
+    }
+
+    int uploadBytes() { return uploadBytes; }
+
+    @Override
+    public void close() { batch.close(); }
+
+    BoardGeometry.Hit pick(int x, int y, int width, int height) {
+        return picking.hit(VulkanCamera.ray(board, x, y, width, height));
+    }
+
+    private void shadow(VkCommandBuffer cmd, VulkanShadow target, VulkanMeshPass depth) {
+        batch.cull(cmd, camera.lightPlanes, 0);
+        VulkanInstancePass.beforeDraw(cmd);
+        target.begin(cmd);
+        depth.bind(cmd, target.size(), target.size(), camera.camera);
+        batch.draw(cmd, depth);
+        target.end(cmd);
+        VulkanInstancePass.beforeRewrite(cmd);
+    }
+
+    @Override
+    public void accept(VkCommandBuffer cmd, VulkanTarget target) {
+        camera.update(board);
+        batch.cull(cmd, camera.planes, 0);
+        VulkanInstancePass.beforeDraw(cmd);
+        target.begin(cmd);
+        mesh.bind(cmd, target.width(), target.height(), camera.camera);
+        batch.draw(cmd, mesh);
+        target.end(cmd);
+        VulkanInstancePass.beforeRewrite(cmd);
+    }
+}
