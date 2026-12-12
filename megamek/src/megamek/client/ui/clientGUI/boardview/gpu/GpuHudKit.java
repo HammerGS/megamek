@@ -27,6 +27,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Container;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
@@ -95,6 +96,58 @@ final class GpuHudKit implements Disposable {
     /** The colour of target {@code letter} (A, B, ...). */
     static Color targetColour(char letter) {
         return TARGET_COLOURS[Math.floorMod(letter - 'A', TARGET_COLOURS.length)];
+    }
+
+    /** A unit row's state badge: {@code mark}, then {@code word} in capitals ("● TO MOVE", "✓ MOVED"). */
+    Badge badge(Actor mark, String word, Color color) {
+        return new Badge(ui, mark, UiTheme.upper(word), color);
+    }
+
+    /**
+     * {@code actor} in a cell that may shrink to nothing: it draws only at its whole width, so a narrow header drops a
+     * word ("to move") rather than clip it. Its cell needs minWidth(0).
+     */
+    static <T extends Actor> Container<T> wholeOrNothing(T actor) {
+        Container<T> fit = new Container<>(actor) {
+            @Override
+            public void draw(Batch batch, float parentAlpha) {
+                if (getWidth() >= getPrefWidth() - .5f) {
+                    super.draw(batch, parentAlpha);
+                }
+            }
+        };
+        fit.minWidth(0);
+        return fit;
+    }
+
+    /**
+     * A unit row's state badge, a mark and a word. A row too narrow for its unit's name, variant and the whole badge
+     * keeps the mark only ({@link #fit}): the group header and the mark's colour still say the state.
+     */
+    static final class Badge extends Table {
+        private final Label word;
+        private final Cell<Label> wordCell;
+        /** The width with the word. */
+        private final float full;
+
+        private Badge(UiKit ui, Actor mark, String text, Color color) {
+            add(mark).minWidth(Value.prefWidth);
+            word = ui.label(text, "hud-mini", 10, color);
+            wordCell = add(word).padLeft(4);
+            full = getPrefWidth();
+        }
+
+        /** Keeps the word while {@code room} holds the whole badge; true when that changed. */
+        boolean fit(float room) {
+            boolean compact = room < full;
+            if (compact != word.isVisible()) {
+                return false;
+            }
+            word.setVisible(!compact);
+            wordCell.width(compact ? 0 : word.getPrefWidth()).padLeft(compact ? 0 : 4);
+            invalidate();
+            return true;
+        }
     }
 
     /** A target's letter square in the target's colour: 19 units in a target pill, 24 on a target card. */
@@ -601,6 +654,15 @@ final class GpuHudKit implements Disposable {
         /** The unit's board label says it is shut down ({@code UnitStatusWords.statusWords}). */
         static boolean shutDown(UnitStatus unit) {
             return word(unit, SHUTDOWN);
+        }
+
+        /**
+         * The unit held its position this round: its movement is over without a move, in the movement phase or
+         * later while its target movement modifier counts.
+         */
+        static boolean held(UnitStatus unit, GamePhase phase) {
+            return unit.moved().isEmpty() && unit.position() != null
+                  && (phase.isMovement() && unit.done() || unit.tmmShown());
         }
 
         /** The unit's board label says it is prone ({@code UnitStatusWords.statusWords}). */

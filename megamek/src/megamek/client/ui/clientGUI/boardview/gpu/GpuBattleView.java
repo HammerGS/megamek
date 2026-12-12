@@ -1369,6 +1369,7 @@ class GpuBattleView extends ApplicationAdapter {
                 hud.arrivals(arrivalCues(frame.scene() != null));
                 hud.incoming(incomingCues(frame.scene() != null));
                 hud.boardTags(boardTags(frame.scene() != null));
+                hud.routeRolls(routeRolls(frame.scene() != null));
             }
             ui.update(frame, view, dialog(), source.uiPreferences());
         }
@@ -1642,6 +1643,55 @@ class GpuBattleView extends ApplicationAdapter {
         }
         return shown;
     }
+
+    /**
+     * The rolls the planned route needs, in amber, each plate just beside its hex's centre on the route's line: to the
+     * line's upper side (its right where the line runs up the screen), or right of the hex where no line passes.
+     */
+    private List<GpuBoardTags.Tag> routeRolls(boolean drawn) {
+        List<GpuMovePlan.Roll> rolls = overlay.routeRolls();
+        if (!drawn || scene == null || rolls.isEmpty()) {
+            return List.of();
+        }
+        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
+        float stage = ui.stage().getWidth() / camera.viewportWidth;
+        if (UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage < BOT_TAG_SPACING) {
+            return List.of();
+        }
+        List<Coords> line = overlay.routeLine();
+        List<GpuBoardTags.Tag> shown = new ArrayList<>();
+        for (GpuMovePlan.Roll roll : rolls) {
+            Vector2 at = onStage(camera, stage, roll.coords(), 0);
+            if (at != null) {
+                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
+                      awayFromLine(line, roll.coords(), at), roll));
+            }
+        }
+        return shown;
+    }
+
+    /**
+     * The stage direction from the route's line at {@code hex} (on the stage at {@code at}) toward the side its plate
+     * stands on: across the line between the hex's neighbours on it, upward, or right where the line runs up the
+     * screen; right where the hex has no neighbour on the line.
+     */
+    private Vector2 awayFromLine(List<Coords> line, Coords hex, Vector2 at) {
+        int index = line.indexOf(hex);
+        Vector2 before = index > 0 ? stagePoint(line.get(index - 1)) : null;
+        Vector2 after = index >= 0 && index < line.size() - 1 ? stagePoint(line.get(index + 1)) : null;
+        Vector2 along = new Vector2(after == null ? at : after).sub(before == null ? at : before);
+        if (along.isZero(1)) {
+            return new Vector2(1, 0);
+        }
+        Vector2 away = new Vector2(-along.y, along.x).nor();
+        if (away.y < -ROLL_SIDEWAYS || (Math.abs(away.y) <= ROLL_SIDEWAYS && away.x < 0)) {
+            away.scl(-1);
+        }
+        return away;
+    }
+
+    /** How flat the route's line may run up the screen for its roll plates to stand right of it rather than above. */
+    private static final float ROLL_SIDEWAYS = .2f;
 
     /**
      * Where {@code coords}' centre, {@code east} world units east of it, lies on the stage (y up); null off the board
@@ -2244,7 +2294,7 @@ class GpuBattleView extends ApplicationAdapter {
      * hex only briefly, and an arrival in progress never starts over. One cleared and placed again builds up again.
      */
     private static final long ARRIVAL_SETTLE_MILLIS = 300;
-    /** How long another player's arrival stays marked on the board and at the window's edge. */
+    /** How long another player's arrival or move stays marked on the board and at the window's edge. */
     static final long ARRIVAL_NOTICE_MILLIS = 4500;
     private final Map<Integer, Long> offBoardSince = new HashMap<>();
     private final Map<Integer, Long> arrivalStarts = new HashMap<>();
@@ -2260,7 +2310,7 @@ class GpuBattleView extends ApplicationAdapter {
         trackDriveIns(status);
         long now = TimeUtils.millis();
         arrivalNotices.removeIf(notice -> now - notice.start() > ARRIVAL_NOTICE_MILLIS);
-        trackWalkOns(status, now);
+        trackMoves(status, now);
         if (!status.phase().isDeployment()) {
             offBoardSince.clear();
             arrivalStarts.clear();
@@ -2296,72 +2346,91 @@ class GpuBattleView extends ApplicationAdapter {
         }
     }
 
-    /** Every unit the status has listed this movement phase, under walk-on deployment. */
-    private final Set<Integer> movementUnits = new HashSet<>();
+    /** A unit as the status first listed it this movement phase, and whether it is done now. */
+    private record MovementStart(Coords position, int facing, boolean done) { }
+
+    /** Every unit the status has listed this movement phase. */
+    private final Map<Integer, MovementStart> movementUnits = new HashMap<>();
     /**
-     * Other players' units that walked on this movement phase and are not marked yet, each with since when the board
-     * has been idle for it (0 while it plays); {@link #walkOnReplayed} holds those whose replay has started.
+     * Other players' units that moved, held or walked on this movement phase and are not marked yet, each with what it
+     * did; {@link #moveIdleSince} holds since when the board has been idle for each (0 while it plays), and
+     * {@link #moveReplayed} those whose replay has started.
      */
-    private final Map<Integer, Long> walkedOn = new HashMap<>();
-    private final Set<Integer> walkOnReplayed = new HashSet<>();
-    /** How long an idle board waits for a walk-on's replay before marking the unit where it stands anyway. */
-    private static final long WALK_ON_REPLAY_WAIT = 1000;
+    private final Map<Integer, GpuArrivalCues.Kind> unmarkedMoves = new HashMap<>();
+    private final Map<Integer, Long> moveIdleSince = new HashMap<>();
+    private final Set<Integer> moveReplayed = new HashSet<>();
+    /** How long an idle board waits for a move's replay before marking the unit where it stands anyway. */
+    private static final long MOVE_REPLAY_WAIT = 1000;
 
     /**
-     * Walk-on: another player's unit enters the board in the movement phase, not the deployment phase, and gets the
-     * deployment's arrival notice on the hex its move ended once its replay has walked it in (its entry hex, where
-     * MegaMek may list it first, is only a step of that move). Other players' units are listed only once they stand on
-     * the board, so one first listed during the phase has just walked on.
+     * Another player's unit ends its movement: it gets the deployment's arrival notice on the hex its move ended, so a
+     * bot's quick moves are not missed. A unit that moved is marked once its replay has walked it there; one that held
+     * (neither left its hex nor turned) is marked at once. Under walk-on deployment, one entering the board is marked
+     * as deployed (its entry hex, where MegaMek may list it first, is only a step of that move): other players' units
+     * are listed only once they stand on the board, so one first listed during the phase has just walked on.
      */
-    private void trackWalkOns(GpuBattleStatus.Snapshot status, long now) {
-        if (!status.phase().isMovement() || !Game.rulesManager.getRulesGame().isWalkOnDeployment()) {
+    private void trackMoves(GpuBattleStatus.Snapshot status, long now) {
+        if (!status.phase().isMovement()) {
             movementUnits.clear();
-            walkedOn.clear();
-            walkOnReplayed.clear();
+            unmarkedMoves.clear();
+            moveIdleSince.clear();
+            moveReplayed.clear();
             return;
         }
         boolean primed = !movementUnits.isEmpty();
+        boolean walkOn = Game.rulesManager.getRulesGame().isWalkOnDeployment();
         for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            if (movementUnits.add(listed.id()) && primed && listed.side() != GpuBattleStatus.Side.OWN
-                  && !listed.sensorContact() && listed.position() != null) {
-                walkedOn.put(listed.id(), now);
+            int id = listed.id();
+            MovementStart start = movementUnits.get(id);
+            movementUnits.put(id, start == null ? new MovementStart(listed.position(), listed.facing(), listed.done())
+                  : new MovementStart(start.position(), start.facing(), listed.done()));
+            if (listed.side() == GpuBattleStatus.Side.OWN || listed.sensorContact() || listed.position() == null) {
+                continue;
+            }
+            if (start == null) {
+                if (primed && walkOn) {
+                    unmarkedMoves.put(id, GpuArrivalCues.Kind.DEPLOYED);
+                }
+            } else if (!start.done() && listed.done()) {
+                boolean held = listed.position().equals(start.position()) && listed.facing() == start.facing();
+                unmarkedMoves.putIfAbsent(id, held ? GpuArrivalCues.Kind.HELD : GpuArrivalCues.Kind.MOVED);
             }
         }
-        if (walkedOn.isEmpty()) {
+        if (unmarkedMoves.isEmpty()) {
             return;
         }
         boolean busy = playbackBusy();
-        for (Iterator<Map.Entry<Integer, Long>> iterator = walkedOn.entrySet().iterator(); iterator.hasNext(); ) {
-            Map.Entry<Integer, Long> pending = iterator.next();
+        for (Iterator<Map.Entry<Integer, GpuArrivalCues.Kind>> iterator = unmarkedMoves.entrySet().iterator();
+              iterator.hasNext(); ) {
+            Map.Entry<Integer, GpuArrivalCues.Kind> pending = iterator.next();
             int id = pending.getKey();
             UnitMotion motion = motions.get(id);
-            boolean moving = motion != null && motion.isMoving();
-            if (moving) {
-                walkOnReplayed.add(id);
+            if (motion != null && motion.isMoving()) {
+                moveReplayed.add(id);
                 continue;
             }
             // Its own replay has ended: marked at once, though other units' moves may still play.
-            if (!walkOnReplayed.contains(id)) {
+            if (pending.getValue() != GpuArrivalCues.Kind.HELD && !moveReplayed.contains(id)) {
                 if (busy) {
-                    pending.setValue(0L);
+                    moveIdleSince.put(id, 0L);
                     continue;
                 }
-                if (pending.getValue() == 0) {
-                    pending.setValue(now);
-                }
-                if (now - pending.getValue() < WALK_ON_REPLAY_WAIT) {
+                long since = moveIdleSince.merge(id, now, (was, idle) -> was == 0 ? idle : was);
+                if (now - since < MOVE_REPLAY_WAIT) {
                     continue;
                 }
             }
             iterator.remove();
-            walkOnReplayed.remove(id);
+            moveIdleSince.remove(id);
+            moveReplayed.remove(id);
             GpuBattleStatus.UnitStatus shown = GpuHudState.unit(status, id);
             if (shown == null || shown.position() == null) {
                 continue;
             }
             arrivalNotices.removeIf(notice -> notice.id() == id);
             arrivalNotices.add(new GpuArrivalCues.Arrival(id, shown.side(),
-                  shown.label().isEmpty() ? shown.name() : shown.label(), shown.position(), shown.boardId(), now));
+                  shown.label().isEmpty() ? shown.name() : shown.label(), shown.position(), shown.boardId(), now,
+                  pending.getValue()));
         }
     }
 
@@ -3831,9 +3900,10 @@ class GpuBattleView extends ApplicationAdapter {
                 // Deployment's turning drag: the placed unit faces the hex under the pointer; the release clicks nothing.
                 dragged = true;
                 Coords at = ui.hit(x, y) ? null : pick(x, y);
-                if (at != null && !at.equals(facingFrom) && !at.equals(facedHex) && hud.facesFrom(facingFrom)) {
+                if (at != null && !at.equals(facingFrom) && !at.equals(facedHex)
+                      && hud.facesFrom(facingFrom, facedHex != null)) {
                     facedHex = at;
-                    hud.faceToward(at);
+                    hud.faceToward(facingFrom, at);
                 }
                 return true;
             }

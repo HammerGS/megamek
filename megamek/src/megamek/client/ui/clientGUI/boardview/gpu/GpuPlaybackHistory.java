@@ -364,6 +364,14 @@ final class GpuPlaybackHistory {
         return movement == null ? Entity.NONE : movement.entityId();
     }
 
+    /**
+     * The units with live actions under way or still waiting to play, or null while a review or replay holds the live
+     * queue: then nothing of the live events counts as played.
+     */
+    Set<Integer> unitsAhead() {
+        return holding() || !held.isEmpty() ? null : playback.unitsAhead();
+    }
+
     /** Board effects freeze while the playback is paused or a review runs (overlay.js frozenFx). */
     boolean frozen() {
         return playback.paused() || holding();

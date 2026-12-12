@@ -930,7 +930,7 @@ public final class UiKit {
         }
         return switch (style) {
             case "hud-icon" -> 16;
-            case "hud-mini", "hud-confirm", "hud-confirm-clear", "hud-confirm-step" -> 13;
+            case "hud-mini", "hud-confirm", "hud-confirm-clear", "hud-confirm-step", "hud-turn-rim" -> 13;
             case "hud-utility", "hud-utility-row" -> 19;
             default -> 17;
         };

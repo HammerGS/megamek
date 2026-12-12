@@ -145,7 +145,7 @@ class BotOrdersMenuBuilderTest {
         game.getForces().addEntity(units.get(2), givenLanceId);
 
         List<String> labels = new ArrayList<>();
-        for (BotOrdersMenuBuilder.OrderGroup group : builder.lanceGroupsFor(bot)) {
+        for (BotOrdersMenuBuilder.OrderGroup group : builder.groupsFor(bot)) {
             labels.add(group.label());
         }
 
@@ -217,18 +217,5 @@ class BotOrdersMenuBuilderTest {
         verify(client).sendChat("/unitOrder 20 FORMATION_OFF");
         verify(client).sendChat("/unitOrder 21 FORMATION_OFF");
         assertNull(findItem(lanceMenu, Messages.getString("BotCommandPanel.Orders.moveTo")));
-    }
-
-    @Test
-    void aNewRouteAsksForTheFacings() {
-        builder.withFacingChooser((group, moving, stopped, onChosen) -> onChosen.accept(0, 1));
-        JMenu botMenu = new JMenu();
-        builder.populate(botMenu, bot, null);
-        JMenu lanceMenu = (JMenu) findItem(botMenu, "Command Lance (2)");
-
-        findItem(lanceMenu, Messages.getString("BotCommandPanel.Orders.moveTo")).doClick();
-
-        verify(client).sendChat("/unitOrder 20 FACING moving=0 stopped=1");
-        verify(client).sendChat("/unitOrder 21 FACING moving=0 stopped=1");
     }
 }

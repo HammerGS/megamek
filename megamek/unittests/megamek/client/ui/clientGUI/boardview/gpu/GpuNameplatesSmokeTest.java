@@ -32,6 +32,8 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.ui.Container;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -47,6 +49,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -94,7 +97,8 @@ class GpuNameplatesSmokeTest {
         final GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
         final GpuNameplates nameplates;
         final Table root;
-        GpuBoardSource.UiPreferences preferences = GpuHudFixtures.preferences();
+        /** The prototype's shots predate the Move status overlay, so the plates compare without it. */
+        GpuBoardSource.UiPreferences preferences = overlays(true, false);
 
         Plates(GpuHudTestStage hud) {
             nameplates = new GpuNameplates(hud.kit, mock(GpuBoardSource.class), state);
@@ -549,9 +553,7 @@ class GpuNameplatesSmokeTest {
             expected.put(ENEMY_LOCUST, List.of("Locust", "Ignored"));
             assertEquals(expected, plates.markers(roster), "The overlay tags the bot's priority, ignored and feud");
 
-            plates.preferences = GpuHudFixtures.with(GpuHudFixtures.preferences(), Map.of("overlays",
-                  new GpuBoardSource.UiPreferences.Overlays(true, true, true, true, true, false, true, false, false,
-                        false)));
+            plates.preferences = overlays(false, false);
             plates.update(hud, moving, orders, heads, false, Entity.NONE);
             expected = pips(roster);
             expected.put(ATLAS, List.of("Atlas", ""));
@@ -559,6 +561,94 @@ class GpuNameplatesSmokeTest {
             assertEquals(expected, plates.markers(roster), "Without the overlay the tags go");
             plates.dispose();
         });
+    }
+
+    @Test
+    void theMoveStatusOverlayDotsTheUnitsToMoveAndSaysHowTheOthersMoved() {
+        GpuHudTestStage.run(hud -> {
+            List<UnitStatus> roster = GpuHudFixtures.status().units().stream().map(unit -> switch (unit.id()) {
+                case WARHAMMER -> moved(unit, "Ran", 2, true);
+                case TIMBER_WOLF -> moved(unit, "Walked", 1, false);
+                case MARAUDER -> moved(unit, "", 0, false);
+                default -> unit;
+            }).toList();
+            GpuBattleStatus.Snapshot moving = status(GpuHudFixtures.status(), GamePhase.MOVEMENT, true, ATLAS,
+                  roster);
+            GpuHudData none = panels(GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY);
+            Map<Integer, Vector2> heads = grid(roster);
+            Plates plates = new Plates(hud);
+            plates.preferences = overlays(true, true);
+
+            // Every tag shown: the units to move lead with the amber dot, the moved ones step back with their pill.
+            plates.state.allNameplates = true;
+            plates.update(hud, moving, none, heads, false, Entity.NONE);
+            for (int id : List.of(ATLAS, PANTHER, LOCUST, KING_CRAB, BATTLEMASTER, ENEMY_LOCUST)) {
+                assertTrue(dotted(plates.tag(id)), "unit " + id + " still moves");
+                assertEquals("", pill(plates.tag(id)));
+                assertEquals(1, plates.tag(id).getColor().a);
+            }
+            for (int id : List.of(WARHAMMER, TIMBER_WOLF, MARAUDER, CONTACT)) {
+                assertFalse(dotted(plates.tag(id)), "unit " + id + " has no dot");
+            }
+            assertEquals("RAN +2", pill(plates.tag(WARHAMMER)));
+            assertEquals("WALKED", pill(plates.tag(TIMBER_WOLF)), "Without a shown TMM the pill names the gait");
+            assertEquals("HELD", pill(plates.tag(MARAUDER)), "A unit that held its position says so");
+            for (int id : List.of(WARHAMMER, TIMBER_WOLF, MARAUDER)) {
+                assertEquals(.62f, plates.tag(id).getColor().a, .001f, "unit " + id + " moved");
+            }
+            assertEquals(List.of("Warhammer", ""), plates.marker(WARHAMMER));
+            plates.assertOnHeads(heads);
+            opaque();
+            hud.drawStage();
+            hud.capture("nameplates-move-status").dispose();
+
+            plates.update(hud, moving, none, heads, false, WARHAMMER);
+            assertEquals(1, plates.tag(WARHAMMER).getColor().a, "The hovered moved unit reads at full strength");
+
+            // Pips: an amber dot over each unit to move; a moved unit's pip fades as before.
+            plates.state.allNameplates = false;
+            plates.update(hud, moving, none, heads, false, Entity.NONE);
+            assertEquals(15, plates.pip(PANTHER).getHeight(), "The dot stands 2 over the 7-tall pip");
+            assertEquals(7, plates.pip(WARHAMMER).getHeight());
+            assertEquals(.45f, plates.pip(WARHAMMER).getColor().a, .001f);
+            plates.assertOnHeads(heads);
+
+            // The overlay off, or another phase, marks nothing.
+            plates.preferences = overlays(true, false);
+            plates.update(hud, moving, none, heads, false, Entity.NONE);
+            assertEquals(7, plates.pip(PANTHER).getHeight());
+            assertFalse(dotted(plates.tag(ATLAS)));
+            plates.preferences = overlays(true, true);
+            plates.update(hud, status(moving, GamePhase.FIRING, true, ATLAS, roster), none, heads, false,
+                  Entity.NONE);
+            assertEquals(7, plates.pip(PANTHER).getHeight());
+            assertFalse(dotted(plates.tag(ATLAS)));
+
+            // The acting Atlas's planned stand reads on its plate, on the hex it stands in, and only once planned.
+            GpuStandUp.Roll roll = new GpuStandUp.Roll(2, 7, List.of());
+            plates.state.allNameplates = false;
+            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null)), heads,
+                  false, Entity.NONE);
+            assertFalse(line(plates.tag(ATLAS), 2).contains("STAND"), "An unplanned stand reads nowhere");
+            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null)), heads,
+                  false, Entity.NONE);
+            assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND 7+"), line(plates.tag(ATLAS), 2));
+            plates.update(hud, moving, standing(new GpuStandUp(true, true, false,
+                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null)), heads, false,
+                  Entity.NONE);
+            assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND"), "A stand without a roll");
+            plates.dispose();
+        });
+    }
+
+    /** The Atlas's plan without a route, its stand as given. */
+    private static GpuHudData standing(GpuStandUp stand) {
+        GpuMovePlan.Snapshot plan = new GpuMovePlan.Snapshot(true, true, false, ATLAS, GpuMovePlan.Mode.AUTO, false,
+              "", List.of(), List.of(), List.of(), null, 0, 0, 3, EntityMovementType.MOVE_NONE, "", false, 0, 0, true,
+              List.of(), false, false, true, Map.of(), Set.of(), 0, false, false,
+              GpuMovePlan.Traits.MEK.withStand(stand));
+        return GpuHudFixtures.panels(plan, GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY,
+              GpuUnitRecord.Snapshot.EMPTY);
     }
 
     @Test
@@ -909,10 +999,57 @@ class GpuNameplatesSmokeTest {
         return pips;
     }
 
-    /** A tag's name (0), chip (1: weight class and skills) or sub-line (2). */
+    /** Whether the tag leads with the Move status overlay's dot (a cell's actor joins its table's children last). */
+    private static boolean dotted(Table tag) {
+        Table nameRow = (Table) tag.getChild(0);
+        for (Actor child : nameRow.getChildren()) {
+            if (child instanceof Image) {
+                return nameRow.getCell(child) == nameRow.getCells().first();
+            }
+        }
+        return false;
+    }
+
+    /** The text of the tag's Move status pill, or "" without one. */
+    private static String pill(Table tag) {
+        Table nameRow = (Table) tag.getChild(0);
+        for (Actor child : nameRow.getChildren()) {
+            if (child instanceof Container<?> container && container.getActor() instanceof Label label) {
+                return label.getText().toString();
+            }
+        }
+        return "";
+    }
+
+    /** The unit done moving: its gait ("" for holding its position) and target movement modifier. */
+    private static UnitStatus moved(UnitStatus unit, String gait, int tmm, boolean tmmShown) {
+        return new UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(), unit.chassis(),
+              unit.model(), unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(), unit.gunnery(),
+              unit.piloting(), unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(), unit.heatCapacity(),
+              unit.walk(), unit.run(), unit.jump(), gait, gait.isEmpty() ? 0 : 5, gait.isEmpty() ? 0 : 4,
+              unit.facing(), tmm, false, false, true, false, unit.damageLevel(), unit.destroyedLocations(),
+              unit.heatEffects(), unit.position(), unit.boardId(), unit.icon(), unit.statusWords(),
+              unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(), unit.statusTiles(), unit.label(),
+              unit.marks(), -1, gait.equals("Ran") ? 0xE8C25A : 0x6FCF97, tmmShown);
+    }
+
+    /** A tag's name (0), chip (1: weight class and skills) or sub-line (2), past the Move status dot. */
     private static String line(Table tag, int index) {
         Table nameRow = (Table) tag.getChild(0);
-        return ((Label) nameRow.getChild(index)).getText().toString();
+        List<Label> labels = new ArrayList<>();
+        nameRow.getChildren().forEach(child -> {
+            if (child instanceof Label label) {
+                labels.add(label);
+            }
+        });
+        return labels.get(index).getText().toString();
+    }
+
+    /** The test preferences with the Bot orders and Move status overlays on or off, the other overlays' defaults. */
+    private static GpuBoardSource.UiPreferences overlays(boolean botOrders, boolean moveStatus) {
+        return GpuHudFixtures.with(GpuHudFixtures.preferences(), Map.of("overlays",
+              new GpuBoardSource.UiPreferences.Overlays(true, true, true, true, true, false, true, false, false,
+                    botOrders, moveStatus)));
     }
 
     private static GpuHudData panels(GpuFireOrders.Snapshot fire, GpuPhysicalOptions.Snapshot physical) {

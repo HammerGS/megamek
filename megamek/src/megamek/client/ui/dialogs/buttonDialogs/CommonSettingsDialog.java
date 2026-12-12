@@ -510,8 +510,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JComboBox<String> playerListAutoDisplayNonReportCombo;
     private JComboBox<String> forceDisplayAutoDisplayReportCombo;
     private JComboBox<String> forceDisplayAutoDisplayNonReportCombo;
-    private JComboBox<String> botCommandsAutoDisplayReportCombo;
-    private JComboBox<String> botCommandsAutoDisplayNonReportCombo;
     private JCheckBox displayMoveDisplayDuringMovePhases;
     private JCheckBox displayFireDisplayDuringFirePhases;
 
@@ -804,8 +802,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                                   section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".report", 2),
                                   section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".players", 3),
                                   section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".force", 4),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".bots", 5),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".tabs", 6)));
+                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".tabs", 5)));
 
         CommonSettingsPane.SectionedContent aiDisplay = sectionedContent(aiDisplayPanel(),
                                                                          CommonSettingsPane.SETTINGS_AIDISPLAY);
@@ -3163,8 +3160,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         playerListAutoDisplayNonReportCombo.setSelectedItem(GUIP.getPlayerListAutoDisplayNonReportPhase());
         forceDisplayAutoDisplayReportCombo.setSelectedItem(GUIP.getForceDisplayAutoDisplayReportPhase());
         forceDisplayAutoDisplayNonReportCombo.setSelectedItem(GUIP.getForceDisplayAutoDisplayNonReportPhase());
-        botCommandsAutoDisplayReportCombo.setSelectedItem(GUIP.getBotCommandsAutoDisplayReportPhase());
-        botCommandsAutoDisplayNonReportCombo.setSelectedItem(GUIP.getBotCommandsAutoDisplayNonReportPhase());
         displayMoveDisplayDuringMovePhases.setSelected(GUIP.getMoveDisplayTabDuringMovePhases());
         displayFireDisplayDuringFirePhases.setSelected(GUIP.getFireDisplayTabDuringFiringPhases());
 
@@ -3627,8 +3622,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setPlayerListAutoDisplayNonReportPhase(playerListAutoDisplayNonReportCombo.getSelectedIndex());
         GUIP.setForceDisplayAutoDisplayReportPhase(forceDisplayAutoDisplayReportCombo.getSelectedIndex());
         GUIP.setForceDisplayAutoDisplayNonReportPhase(forceDisplayAutoDisplayNonReportCombo.getSelectedIndex());
-        GUIP.setBotCommandAutoDisplayReportPhase(botCommandsAutoDisplayReportCombo.getSelectedIndex());
-        GUIP.setBotCommandAutoDisplayNonReportPhase(botCommandsAutoDisplayNonReportCombo.getSelectedIndex());
         GUIP.setMoveDisplayTabDuringMovePhases(displayMoveDisplayDuringMovePhases.isSelected());
         GUIP.setFireDisplayTabDuringFiringPhases(displayFireDisplayDuringFirePhases.isSelected());
 
@@ -4107,16 +4100,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         comps.add(List.of(createAutoDisplayPhaseGrid("ForceDisplay",
               forceDisplayReportLabel, forceDisplayAutoDisplayReportCombo,
               forceDisplayNonReportLabel, forceDisplayAutoDisplayNonReportCombo)));
-
-        addLineSpacer(comps);
-
-        JLabel botCommandsReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
-        botCommandsAutoDisplayReportCombo = createHideShowComboBox(GUIP.getBotCommandsAutoDisplayReportPhase());
-        JLabel botCommandsNonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));
-        botCommandsAutoDisplayNonReportCombo = createHideShowComboBox(GUIP.getBotCommandsAutoDisplayNonReportPhase());
-        comps.add(List.of(createAutoDisplayPhaseGrid("BotCommands",
-              botCommandsReportLabel, botCommandsAutoDisplayReportCombo,
-              botCommandsNonReportLabel, botCommandsAutoDisplayNonReportCombo)));
 
         addLineSpacer(comps);
 

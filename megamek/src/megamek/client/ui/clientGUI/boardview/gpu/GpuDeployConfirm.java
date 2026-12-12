@@ -8,44 +8,35 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay.DeployCommand;
 import megamek.client.ui.util.KeyCommandBind;
 
 /**
- * Deploy and Clear over the unit the player just placed: a shortcut that repeats the dock's Deploy and Clear where the
- * player looks, above the unit's nameplate (battle HUD layout, rule 2). Deploy sends the placement and its facing
- * (MegaMek's Done); Clear takes the unit back off the board. They show only in the player's own deployment turn while
- * the placed unit is on screen and MegaMek's Done is enabled. A unit with a choice of heights in its hex (an
- * aerospace unit's altitude, a VTOL's elevation) shows that height on the unit, under them, stepped by its arrows, a
- * click on it or Ctrl+wheel, as the dock's stepper does. A unit whose starting setup differs from how it began shows an
- * amber tag ({@link GpuSetupTag}) above them naming the changes between the two, which opens upward into each change
- * under the pointer, so the board says what Deploy sends. A unit whose facing matters gets the board chip's turn arrows
- * at its sides, as a moving unit's, beside the drag that faces any hex and MegaMek's Turn in More. The column and the
- * arrows are the board chip's ({@link GpuBoardChip}), as a walk-on unit's entry chip stacks them.
+ * The board chip over the unit the player just placed: a shortcut that repeats the dock's Deploy and Clear where the
+ * player looks, above the unit's nameplate (battle HUD layout, rule 2), the same chip ({@link GpuBoardChip.Chip}) a
+ * moving unit gets over its route. Deploy sends the placement and its facing (MegaMek's Done); ✕ takes the unit back
+ * off the board. They show only in the player's own deployment turn while the placed unit is on screen and MegaMek's
+ * Done is enabled. A unit with a choice of heights in its hex (an aerospace unit's altitude, a VTOL's elevation) shows
+ * that height on Deploy's second line and steps it with the chip's ends or Ctrl+wheel, as the dock's stepper does. A
+ * unit whose starting setup differs from how it began shows an amber tag ({@link GpuSetupTag}) above the chip naming
+ * the changes between the two, which opens upward into each change under the pointer, so the board says what Deploy
+ * sends. A unit whose facing matters gets the board chip's turn arrows at its sides, as a moving unit's, beside the
+ * drag that faces any hex and MegaMek's Turn in More.
  */
 final class GpuDeployConfirm implements GpuHud.Component {
-    private static final float BUTTON = GpuBoardChip.BUTTON;
-    private static final float GAP = GpuBoardChip.GAP;
     private static final String CLEAR = DeployCommand.DEPLOY_CLEAR_DEPLOY.getCmd();
 
     private final GpuNameplates nameplates;
     private final GpuHudState state;
     private final Group root = new Group();
-    private final Table pair = new Table();
-    private final Label confirmTip;
-    private final Cell<UiButton> confirmCell;
+    /** The board chip: lower, Deploy (its height on the second line), higher, ✕. */
+    private final GpuBoardChip.Chip chip;
     private final GpuDeployHeight deployHeight;
-    /** The placed unit's height (altitude) row on the unit, under the pair. */
-    private final GpuBoardChip.HeightRow heights;
     private final GpuBoardSource source;
     /** The placed unit's setup tag: the changes in short, opening upward into each under the pointer. */
     private final GpuSetupTag tag;
-    /** The placed unit's turn arrows, at its sides below the column. */
+    /** The placed unit's turn arrows, at its sides below the chip. */
     private final GpuBoardChip.TurnArrows turns;
 
     private GpuHud.Inputs inputs;
@@ -58,24 +49,12 @@ final class GpuDeployConfirm implements GpuHud.Component {
         this.state = state;
         this.deployHeight = deployHeight;
         UiKit ui = kit.ui;
-        heights = new GpuBoardChip.HeightRow(ui, "deploy-height",
-              (step, wrap) -> deployHeight.step(actorId, step, wrap));
-        root.addActor(heights);
         root.setName("deploy-confirm");
         root.setTransform(false);
         root.setTouchable(Touchable.childrenOnly);
-        UiButton confirm = ui.button("hud-confirm", "check", text("GpuBoard.hud.deploy.confirm"), null);
-        confirm.setName("deploy-confirm-done");
-        confirmTip = ui.tip(confirm).getActor();
-        UiKit.onChange(confirm, () -> run(doneId()));
-        UiButton clear = ui.button("hud-confirm-clear", "close", null, null);
-        clear.setName("deploy-confirm-clear");
-        ui.tip(clear).getActor().setText(text("GpuBoard.hud.deploy.clearTip"));
-        UiKit.onChange(clear, () -> run(CLEAR));
-        confirmCell = pair.add(confirm).height(BUTTON);
-        pair.add(clear).size(BUTTON).padLeft(GAP);
-        pair.setVisible(false);
-        root.addActor(pair);
+        chip = new GpuBoardChip.Chip(ui, "deploy-confirm", () -> run(doneId()),
+              step -> deployHeight.step(actorId, step, false), () -> run(CLEAR));
+        root.addActor(chip);
         tag = new GpuSetupTag(ui, "deploy-setup-tag", null);
         root.addActor(tag);
         turns = new GpuBoardChip.TurnArrows(ui, root, "deploy-confirm-turn", step -> source.turnPlaced(actorId, step));
@@ -90,32 +69,27 @@ final class GpuDeployConfirm implements GpuHud.Component {
     public void update(GpuHud.Inputs inputs) {
         this.inputs = inputs;
         Vector2 at = anchor(inputs);
-        pair.setVisible(at != null);
+        chip.setVisible(at != null);
         if (at == null) {
-            heights.setVisible(false);
             tag.setVisible(false);
             turns.hide();
             return;
         }
-        confirmTip.setText(text("GpuBoard.hud.deploy.confirmTip",
-              GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)));
-        float width = Math.max(GpuBoardChip.MIN_WIDTH, nameplates.width(actorId));
-        confirmCell.width(width - BUTTON - GAP);
-        pair.invalidate();
-        pair.setSize(width, pair.getPrefHeight());
+        chip.main(text("GpuBoard.hud.deploy.confirm"), text("GpuBoard.hud.deploy.confirmTip",
+              GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)), false);
         GpuBoardSource.HeightChoice choice = deployHeight.choice(actorId);
-        heights.setVisible(choice != null);
-        if (choice != null) {
-            heights.show(deployHeight.label(choice), text("GpuBoard.hud.deploy.heightDown"),
-                  text("GpuBoard.hud.deploy.heightTip"), text("GpuBoard.hud.deploy.heightUp"), true, true, width);
-        }
+        chip.stats(choice == null ? "" : deployHeight.label(choice));
+        chip.ends(choice != null, text("GpuBoard.hud.deploy.heightDown"), text("GpuBoard.hud.deploy.heightUp"),
+              true, true);
+        chip.clear(true, text("GpuBoard.hud.deploy.clearTip"));
+        chip.pack(null);
         GpuDeploySetup.Choice setup = source.setupChoice();
         boolean tagged = setup != null && setup.unitId() == actorId && !setup.tag().isEmpty();
         tag.setVisible(tagged);
         if (tagged) {
             tag.show(setup);
         }
-        GpuBoardChip.stack(root.getParent(), at.x, at.y + GpuBoardChip.LIFT, heights, pair, tag);
+        GpuBoardChip.stack(root.getParent(), at.x, at.y + GpuBoardChip.LIFT, chip, tag);
         GpuBattleStatus.UnitStatus actor = GpuHudState.unit(inputs.frame().status(), actorId);
         Rectangle rect = inputs.view().unitRects().get(actorId);
         if (actor == null || !actor.turns() || rect == null) {
@@ -129,11 +103,11 @@ final class GpuDeployConfirm implements GpuHud.Component {
                     GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_LEFT)),
               text("GpuBoard.hud.deploy.turnRightTip",
                     GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)),
-              true, root.getParent(), middle, rect.width, GpuBoardChip.bottom(heights, pair));
+              true, root.getParent(), middle, rect.width, chip);
     }
 
     /**
-     * Where the pair stands this frame, centred above the placed unit's plate (y up), or null while it has nothing to
+     * Where the chip stands this frame, centred above the placed unit's plate (y up), or null while it has nothing to
      * confirm: not the player's deployment turn, a dialog or the forces overview over the board, the acting unit not
      * placed or off screen, or MegaMek's Done not enabled.
      */

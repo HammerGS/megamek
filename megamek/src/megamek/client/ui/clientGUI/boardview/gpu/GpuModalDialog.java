@@ -352,12 +352,13 @@ final class GpuModalDialog implements GpuHud.Component {
             form.defaults().left().padTop(8);
             for (DialogField field : request.fields()) {
                 switch (field.kind()) {
-                    case INTEGER, TEXT -> {
+                    case INTEGER, TEXT, PASSWORD -> {
                         form.add(ui.label(plain(field.label()), "hud-body", 13, UiTheme.ACCENT)).padRight(12);
                         boolean integer = field.kind() == FieldKind.INTEGER;
                         form.add(field(field.initial(), integer ? field.min() : null, integer ? field.max() : null))
                               .growX().row();
                         TextField text = fields.getLast();
+                        text.setPasswordMode(field.kind() == FieldKind.PASSWORD);
                         values.add(text::getText);
                     }
                     case CHOICE -> {

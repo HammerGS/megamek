@@ -48,7 +48,6 @@ import java.util.Set;
 import java.util.StringJoiner;
 import java.util.StringTokenizer;
 import java.util.Vector;
-import java.util.function.BiConsumer;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JMenu;
@@ -61,20 +60,14 @@ import javax.swing.UIManager;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.bot.princess.BotArtillery;
-import megamek.client.bot.princess.ChatCommands;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.lobby.GameMasterUnitTools;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
-import megamek.client.ui.dialogs.BotCommands.BotMoveOrderDialog;
-import megamek.client.ui.dialogs.BotCommands.BotOrderFacingDialog;
-import megamek.client.ui.dialogs.BotCommands.BotOrdersMenuBuilder;
-import megamek.client.ui.dialogs.BotCommands.BotWaypointMenuBuilder;
 import megamek.client.ui.dialogs.TurretFacingDialog;
 import megamek.client.ui.entityreadout.LiveReadoutDialog;
-import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.panels.phaseDisplay.ActionPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
@@ -103,7 +96,6 @@ import megamek.common.equipment.*;
 import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
 import megamek.common.options.OptionsConstants;
-import megamek.common.orders.OrderEligibility;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.*;
 import megamek.logging.MMLogger;
@@ -119,8 +111,6 @@ public class MapMenu extends JPopupMenu {
 
     /** Identifies common unit actions without requiring renderers to parse translated labels. */
     public static final String UNIT_ACTION_PROPERTY = "megamek.mapMenu.unitAction";
-    /** Marks a menu the native board's menus leave out, because they offer it natively. */
-    public static final String SWING_ONLY_PROPERTY = "megamek.mapMenu.swingOnly";
 
     public enum UnitActionType {
         SELECT, VIEW, READOUT, TARGET, INSPECT_SENSOR, CENTER_UNIT, CENTER_HEX, LINE_OF_SIGHT,
@@ -274,7 +264,6 @@ public class MapMenu extends JPopupMenu {
 
         addIfNotEmpty(touchOffExplosivesMenu());
         addIfNotEmptyWithSeparator(createSpecialHexDisplayMenu());
-        addWaypointMenus();
         addIfNotEmptyWithSeparator(createPleaToRoyaltyMenu());
         addIfNotEmptyWithSeparator(createGameMasterMenu());
         addIfNotEmptyWithSeparator(createBoardMenu());
@@ -613,55 +602,13 @@ public class MapMenu extends JPopupMenu {
     }
 
     /**
-     * Adds a menu for each bot route on the player's side with a waypoint on this hex, to change the waypoint's facing
-     * and hold, remove it, or open the route in the Move Order editor. The native board edits waypoints itself.
-     */
-    private void addWaypointMenus() {
-        boolean isFirst = true;
-        for (JMenu waypointMenu : BotWaypointMenuBuilder.menusFor(client, coords, boardLocation.boardId(),
-              this::openBotRouteEditor, (botPlayer, orderText) -> gui.addToast(ToastLevel.SUCCESS,
-                    Messages.getString("BotCommandPanel.toast.orderSent", botPlayer.getName(), orderText)))) {
-            if (isFirst && (getComponentCount() > 0)) {
-                addSeparator();
-            }
-            waypointMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
-            add(waypointMenu);
-            isFirst = false;
-        }
-    }
-
-    /**
-     * Opens the Move Order editor for the units following a route, on this board.
-     */
-    private void openBotRouteEditor(Player botPlayer, BotOrdersMenuBuilder.OrderGroup group) {
-        BoardClientState board = gui.getBoardState(boardLocation.boardId());
-        if (board == null) {
-            return;
-        }
-        BotOrdersMenuBuilder unitsSource = new BotOrdersMenuBuilder(client, (orderDescription, singleHex,
-              onPicked) -> {}, (orderedBot, orderText) -> {});
-        new BotMoveOrderDialog(gui, board, botPlayer, group, () -> unitsSource.unitsByLance(botPlayer),
-              (orderedBot, orderText) -> gui.addToast(ToastLevel.SUCCESS,
-                    Messages.getString("BotCommandPanel.toast.orderSent", orderedBot.getName(), orderText)))
-              .setVisible(true);
-    }
-
-    /**
-     * Creates various menus related to giving commands to allied bots
+     * Creates the menu for commands to allied bots: a fire mission for each allied bot with artillery. The native
+     * board's bot sheet takes the mission's other hexes, its kind and ammo, and gives the bots' other orders.
      *
      * @return JMenu
      */
     private JMenu createPleaToRoyaltyMenu() {
         JMenu menu = new JMenu(Messages.getString("Bot.commands.title"));
-        var isGM = isGameMasterEnabled();
-        for (var player : client.getGame().getPlayersList()) {
-            var isEnemy = player.isEnemyOf(client.getLocalPlayer());
-            var playerIsBot = player.isBot();
-            if (playerIsBot && (!isEnemy || isGM)) {
-                menu.add(createBotCommands(player));
-            }
-        }
-        // The native board's bot sheet takes the mission's other hexes, its kind and ammo
         if (contextTools.fireMissions()) {
             for (Player player : client.getGame().getPlayersList()) {
                 if (player.isBot() && !player.isEnemyOf(client.getLocalPlayer())
@@ -675,145 +622,6 @@ public class MapMenu extends JPopupMenu {
             }
         }
         return menu;
-    }
-
-    private JMenu createBotCommands(Player bot) {
-        JMenu menu = new JMenu(bot.getName() + " (" + bot.getTeamName() + ")");
-
-        JMenu prioritizeTargetUnitMenu = new JMenu(Messages.getString("Bot.commands.priority"));
-        JMenu ignoreTargetMenu = new JMenu(Messages.getString("Bot.commands.ignore"));
-        JMenu behaviorMenu = createBehaviorMenu(bot);
-        // The native board's bot sheet and dock give these orders
-        prioritizeTargetUnitMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
-        ignoreTargetMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
-        behaviorMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
-
-        // the same orders as the Bot Commands panel's Orders button, with this hex as the route; CASPAR bots only
-        if (OrderEligibility.takesUnitOrders(client.getGame(), bot)) {
-            JMenu ordersMenu = new JMenu(Messages.getString("BotCommandPanel.Orders.title"));
-            ordersMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
-            new BotOrdersMenuBuilder(client, (orderDescription, singleHex, onPicked) -> onPicked.accept(
-                  coords.getBoardNum()), (botPlayer, orderText) -> gui.addToast(ToastLevel.SUCCESS,
-                  Messages.getString("BotCommandPanel.toast.orderSent", botPlayer.getName(), orderText)))
-                  .withFacingChooser(this::chooseBotOrderFacings)
-                  .populate(ordersMenu, bot, coords);
-            if (ordersMenu.getItemCount() > 0) {
-                menu.add(ordersMenu);
-            }
-        }
-
-        JMenu targetHexMenu = createTargetHexMenuItem(bot);
-        targetHexMenu.putClientProperty(SWING_ONLY_PROPERTY, true);
-        menu.add(targetHexMenu);
-        for (Entity entity : client.getGame().getEntitiesVector(coords)) {
-            prioritizeTargetUnitMenu.add(createPrioritizeTargetUnitMenu(bot, entity));
-            ignoreTargetMenu.add(createIgnoreTargetUnitMenu(bot, entity));
-        }
-
-        if (prioritizeTargetUnitMenu.getItemCount() > 0) {
-            menu.add(prioritizeTargetUnitMenu);
-        }
-
-        if (ignoreTargetMenu.getItemCount() > 0) {
-            menu.add(ignoreTargetMenu);
-        }
-
-        menu.addSeparator();
-        menu.add(behaviorMenu);
-        return menu;
-    }
-
-    JMenu createBehaviorMenu(Player bot) {
-        JMenu menu = new JMenu(Messages.getString("Bot.commands.behavior"));
-        menu.add(createCautionMenu(bot));
-        menu.add(createAvoidMenu(bot));
-        menu.add(createAggressionMenu(bot));
-        menu.add(createMutualSupportMenu(bot));
-        menu.add(createBraveryMenu(bot));
-        return menu;
-    }
-
-    /**
-     * Creates a menu with "+" and "-" items that increase or decrease one of the bot's behavior indexes through the
-     * given chat command.
-     *
-     * @param bot         The bot player to send the command to
-     * @param messageKey  The resource key for the menu title
-     * @param chatCommand The behavior index chat command to send
-     *
-     * @return The created menu
-     */
-    private JMenu createBehaviorAdjustmentMenu(Player bot, String messageKey, ChatCommands chatCommand) {
-        JMenu menu = new JMenu(Messages.getString(messageKey));
-        JMenuItem item = new JMenuItem("+");
-        item.addActionListener(evt ->
-              client.sendChat(String.format("%s: %s : +", bot.getName(), chatCommand.getCommand())));
-        menu.add(item);
-        item = new JMenuItem("-");
-        item.addActionListener(evt ->
-              client.sendChat(String.format("%s: %s : -", bot.getName(), chatCommand.getCommand())));
-        menu.add(item);
-        return menu;
-    }
-
-    JMenu createMutualSupportMenu(Player bot) {
-        return createBehaviorAdjustmentMenu(bot, "Bot.commands.mutualSupport", ChatCommands.MUTUAL_SUPPORT);
-    }
-
-    JMenu createBraveryMenu(Player bot) {
-        return createBehaviorAdjustmentMenu(bot, "Bot.commands.bravery", ChatCommands.BRAVERY);
-    }
-
-    JMenu createAggressionMenu(Player bot) {
-        return createBehaviorAdjustmentMenu(bot, "Bot.commands.aggression", ChatCommands.AGGRESSION);
-    }
-
-    JMenu createAvoidMenu(Player bot) {
-        return createBehaviorAdjustmentMenu(bot, "Bot.commands.avoid", ChatCommands.AVOID);
-    }
-
-    JMenu createCautionMenu(Player bot) {
-        return createBehaviorAdjustmentMenu(bot, "Bot.commands.caution", ChatCommands.CAUTION);
-    }
-
-    /**
-     * Opens the facing dialog for a bot order, showing the first unit of the group.
-     */
-    private void chooseBotOrderFacings(BotOrdersMenuBuilder.OrderGroup group, int facingWhileMoving,
-          int facingWhenStopped, BiConsumer<Integer, Integer> onChosen) {
-        Entity previewUnit = client.getGame().getEntity(group.unitIds().get(0));
-        if (previewUnit == null) {
-            return;
-        }
-        BotOrderFacingDialog dialog = new BotOrderFacingDialog(gui.getFrame(), gui, previewUnit, facingWhileMoving,
-              facingWhenStopped);
-        if (dialog.showDialog() == DialogResult.CONFIRMED) {
-            onChosen.accept(dialog.getFacingWhileMoving(), dialog.getFacingWhenStopped());
-        }
-    }
-
-    JMenuItem createIgnoreTargetUnitMenu(Player bot, Entity entity) {
-        JMenuItem item = new JMenuItem(entity.getDisplayName());
-        item.addActionListener(evt -> client.sendChat(String.format("%s: ig : %d", bot.getName(), entity.getId())));
-        return item;
-    }
-
-    JMenuItem createPrioritizeTargetUnitMenu(Player bot, Entity entity) {
-        JMenuItem item = new JMenuItem(entity.getDisplayName());
-        item.addActionListener(evt -> client.sendChat(String.format("%s: pr : %d", bot.getName(), entity.getId())));
-        return item;
-    }
-
-    JMenu createTargetHexMenuItem(Player bot) {
-        JMenu targetHexMenu = new JMenu(Messages.getString("Bot.commands.targetHex"));
-        JMenuItem item = new JMenuItem(Messages.getString("Bot.commands.targetHex.addHex",
-              coords.toFriendlyString()));
-        item.addActionListener(evt -> client.sendChat(String.format("%s: %s : %s",
-              bot.getName(),
-              ChatCommands.TARGET.getCommand(),
-              coords.hexCode(board))));
-        targetHexMenu.add(item);
-        return targetHexMenu;
     }
 
     /**

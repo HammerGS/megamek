@@ -6,6 +6,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.onSwing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -59,6 +60,7 @@ import megamek.common.game.GameTurn;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.moves.MovePath;
 import megamek.common.moves.MoveStep;
+import megamek.common.options.OptionsConstants;
 import megamek.common.rules.RulesManager;
 import megamek.common.rules.core.CoreRulesManager;
 import megamek.common.rules.totalwarfare.TWRulesManager;
@@ -208,7 +210,7 @@ class GpuMovePlanTest {
         fighter.setBoardId(board.getBoardId());
         fighter.setPosition(new Coords(1, 1));
         fighter.setAltitude(0);
-        GpuMovePlan.Flight flight = new GpuMovePlan.Flight(0, 0, 3, 0, 3, 5, 0);
+        GpuFlight flight = new GpuFlight(0, 0, 3, 0, 3, 5, 0);
 
         GpuMovePlan.Traits aloft = GpuMovePlan.Traits.of(fighter, new MovePath(game, fighter), false, flight);
         assertTrue(aloft.elevates() && aloft.altitude(), "Over a ground map it flies at an altitude");
@@ -463,6 +465,55 @@ class GpuMovePlanTest {
     }
 
     @Test
+    void aRouteShowsItsPilotingRollsOnTheirHexes() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getBoard().getHex(NORTH_1).addTerrain(new Terrain(Terrains.RUBBLE, 1));
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            plan.planTo(NORTH_2, 0, false);
+            Snapshot shown = shown(moving);
+            assertEquals(1, shown.rolls().size());
+            GpuMovePlan.Roll roll = shown.rolls().get(0);
+            assertEquals(NORTH_1, roll.coords());
+            assertTrue(roll.text().matches("PSR \\d+\\+"), roll.text());
+            // The plate's hover card breaks it down: the reason, the base skill first, and what it needs.
+            assertEquals(1, roll.checks().size());
+            GpuMovePlan.Check check = roll.checks().get(0);
+            assertFalse(check.reason().isEmpty());
+            assertFalse(check.modifiers().isEmpty());
+            assertTrue(check.needs().startsWith("Needs " + roll.text().substring(4) + " on 2d6"), check.needs());
+            assertFalse(shown.warnings().isEmpty());
+        }
+    }
+
+    /** A VTOL flanking past its cruise MP and turning sideslips (TW): its roll shows where it turns into a new hex. */
+    @Test
+    void aFlankingVtolsTurnShowsItsSideslipRoll() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity vtol = new MekFileParser(new File("testresources/megamek/common/units/Cobra Transport VTOL.blk"))
+                  .getEntity();
+            onSwing(() -> {
+                vtol.setElevation(2);
+                return null;
+            });
+            select(moving, vtol, 7, new Coords(3, 16));
+            GpuMovePlan plan = plan(moving);
+            int cruise = vtol.getWalkMP();
+            // Straight on to a hex past the cruise MP, then a turn into the next.
+            plan.planTo(new Coords(3, 16 - cruise), 0, true);
+            Coords turned = new Coords(4, 16 - cruise - 1);
+            plan.planTo(turned, 0, false);
+            Snapshot shown = shown(moving);
+            assertEquals(EntityMovementType.MOVE_VTOL_RUN, shown.type());
+            assertEquals(1, shown.rolls().size(), () -> "" + shown.rolls());
+            assertEquals(turned, shown.rolls().get(0).coords());
+            assertTrue(shown.rolls().get(0).text().matches("PSR \\d+\\+"), shown.rolls().get(0).text());
+        }
+    }
+
+    @Test
     void orientationKeepsTheDestinationAndPinsAndUndoesInOneStep() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             GpuMovePlan plan = plan(moving);
@@ -632,6 +683,64 @@ class GpuMovePlanTest {
         }
     }
 
+    /**
+     * A prone Mek's stand is part of the plan: Stand up puts MegaMek's Get Up first, a plotted route keeps it, the
+     * careful choice swaps it for a careful stand without losing the route, and Stand up again takes it, and the route
+     * after it, out.
+     */
+    @Test
+    void aProneMekPlansItsStand() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getOptions()
+                      .getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_CAREFUL_STAND).setValue(true);
+                moving.unit.setProne(true);
+                moving.display.selectEntity(moving.unit.getId());
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            GpuStandUp down = shown(moving).traits().stand();
+            assertNotNull(down, "A prone Mek has a stand");
+            assertEquals("not while down", shown(moving).traits().held().jump(), "A Mek down can't jump");
+            assertNull(shown(moving).traits().held().move(), "but it may stand and walk");
+            assertTrue(down.able());
+            assertFalse(down.planned());
+            assertTrue(down.normal().rolls());
+            assertNotNull(down.carefulRoll(), "Careful standing is on and the Sagittaire walks 3");
+            assertTrue(down.carefulRoll().target() < down.normal().target(), "A careful stand is easier");
+
+            plan.toggleStand();
+            assertTrue(shown(moving).traits().stand().planned());
+            assertEquals(List.of(MoveStepType.GET_UP), stepTypes(moving));
+            plan.planTo(NORTH_1, 0, false);
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst());
+            assertEquals(NORTH_1, shown(moving).destination());
+
+            // The careful stand spends the walk MP: the route after it is cut, and undo brings it back.
+            plan.standCarefully(true);
+            GpuStandUp careful = shown(moving).traits().stand();
+            assertTrue(careful.planned() && careful.careful());
+            assertEquals(List.of(MoveStepType.CAREFUL_STAND), stepTypes(moving));
+            assertFalse(careful.retry(), "A failed careful stand ends the move");
+            plan.undo();
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst());
+            assertFalse(onSwing(moving.unit::isCarefulStand), "Undo stands normally again");
+            assertEquals(NORTH_1, shown(moving).destination(), "Undo restores the route after the stand");
+
+            plan.toggleStand();
+            assertFalse(shown(moving).traits().stand().planned());
+            assertEquals(List.of(), stepTypes(moving));
+            plan.undo();
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst(), "Undo puts the stand back");
+        }
+    }
+
+    private static List<MoveStepType> stepTypes(GpuMovementFixture moving) throws Exception {
+        settle();
+        return onSwing(() -> moving.display.getPlannedMovement().getStepVector().stream().map(MoveStep::getType)
+              .toList());
+    }
+
     /** G20: a non-planner aerospace unit's route is MegaMek's path; the plan's commands leave it alone. */
     @Test
     void anAerospaceUnitsRouteIsMegaMeksPath() throws Exception {
@@ -666,11 +775,12 @@ class GpuMovePlanTest {
     }
 
     /**
-     * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
-     * hex as MegaMek's Turn does. Its turns at the end are replaced, so a drag that swings back spends nothing.
+     * A flight owes its velocity's hexes straight ahead: they run to the map's edge, where it would fly off with the
+     * rest unused. Its turns wait for the hexes a ground map wants first; Fly on flies up to where the first turn opens
+     * up, then on, and one undo takes each run back.
      */
     @Test
-    void aFlightTurnsTowardTheDraggedHexAndASwingBackSpendsNothing() throws Exception {
+    void aFlightOwesItsHexesStraightAheadAndFliesThemOnInOneUndo() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             selectAirborneFighter(moving);
             onSwing(() -> {
@@ -681,7 +791,55 @@ class GpuMovePlanTest {
                 return null;
             });
             GpuMovePlan plan = plan(moving);
-            Coords end = new Coords(4, 9);
+            GpuFlight flight = shown(moving).traits().flight();
+            assertEquals(3, flight.flown());
+            assertEquals(48, flight.total(), "Velocity 3 is 48 hexes on a ground map");
+            List<Coords> owed = flight.owed().stream().map(GpuFlight.Owed::coords).toList();
+            assertEquals(new Coords(4, 8), owed.getFirst());
+            assertEquals(new Coords(4, 0), owed.getLast());
+            assertNotNull(flight.exit());
+            assertEquals(GpuFlight.Edge.NORTH, flight.exit().edge());
+            assertEquals(new Coords(4, 0), flight.exit().from());
+            assertEquals(45 - owed.size(), flight.exit().unused());
+            assertFalse(flight.turnLeft().able(), "A ground map wants 8 hexes before the first turn");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.turn.briefIn", 5), flight.turnLeft().brief());
+            assertEquals(GpuFlight.Mark.NONE, flight.owed().getFirst().mark());
+            assertTrue(flight.owed().stream().anyMatch(hex -> hex.mark() != GpuFlight.Mark.NONE),
+                  "Turns open up along the way");
+
+            assertEquals(new GpuFlight.FlyOn(5, GpuFlight.Stop.TURN), flight.flyOn(),
+                  "Fly on stops where the first turn opens up");
+
+            plan.flyOn();
+            GpuFlight turning = shown(moving).traits().flight();
+            assertEquals(new Coords(4, 4), shown(moving).route().getLast().coords());
+            assertTrue(turning.turnLeft().able(), "It may turn where Fly on stopped");
+            Coords before = new Coords(4, 4);
+            for (int i = 0; i < 4 && !shown(moving).traits().flight().owed().isEmpty(); i++) {
+                before = shown(moving).route().getLast().coords();
+                plan.flyOn();
+            }
+            GpuFlight on = shown(moving).traits().flight();
+            assertEquals(List.of(), on.owed());
+            assertEquals(new Coords(4, 0), shown(moving).route().getLast().coords());
+            assertEquals(flight.exit().unused(), on.exit().unused(), "The edge leaves the same hexes unused");
+            plan.undo();
+            assertEquals(before, shown(moving).route().getLast().coords(), "One undo takes Fly on back");
+        }
+    }
+
+    /**
+     * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
+     * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
+     * drag that swings back spends nothing.
+     */
+    @Test
+    void aFlightTurnsTowardTheDraggedHexAndASwingBackSpendsNothing() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            Coords end = new Coords(4, 4);
+            flyTo(moving, end);
+            GpuMovePlan plan = plan(moving);
             int facing = shown(moving).facing();
             int length = onSwing(() -> moving.display.getPlannedMovement().length());
 
@@ -696,6 +854,74 @@ class GpuMovePlanTest {
             assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()),
                   "Swinging back leaves no turn");
         }
+    }
+    /**
+     * A drag turn MegaMek refuses keeps the path: 3 hexes in, a ground map wants 8 before the first turn. A drag from a
+     * hex ahead where the flight may turn flies it there and turns there, and one undo takes both back.
+     */
+    @Test
+    void aFlightDragTurnsOnlyWhereItMayAndFliesOnToATurnAhead() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            Coords end = new Coords(4, 9);
+            flyTo(moving, end);
+            GpuMovePlan plan = plan(moving);
+            int facing = shown(moving).facing();
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+
+            plan.faceToward(end.translated((facing + 1) % 6), 0);
+            assertEquals(facing, shown(moving).facing(), "An illegal turn is not plotted");
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            GpuFlight.Owed ahead = shown(moving).traits().flight().owed().stream()
+                  .filter(hex -> hex.mark() != GpuFlight.Mark.NONE).findFirst().orElseThrow();
+            plan.faceToward(ahead.coords(), ahead.coords().translated((ahead.facing() + 1) % 6), 0);
+            assertEquals(ahead.coords(), shown(moving).route().getLast().coords(), "It flies on to the turn");
+            assertEquals((ahead.facing() + 1) % 6, shown(moving).facing());
+            plan.faceToward(ahead.coords(), ahead.coords().translated((ahead.facing() + 5) % 6), 0);
+            assertEquals((ahead.facing() + 5) % 6, shown(moving).facing(), "The drag swings its turn");
+            plan.undo();
+            assertEquals(end, shown(moving).route().getLast().coords(), "One undo takes the run and its turn back");
+            assertEquals(facing, shown(moving).facing());
+        }
+    }
+
+    /**
+     * A flight's click behind it, which MegaMek's pathfinder reaches only by turning three times on the spot, keeps the
+     * route as it was: the board tool, like the planner, plots no path its unit cannot fly.
+     */
+    @Test
+    void aFlightsClickBehindItKeepsTheRoute() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            Coords end = new Coords(4, 4);
+            flyTo(moving, end);
+            plan(moving);
+            int facing = shown(moving).facing();
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+
+            moving.board.source.hover(new Coords(4, 7), 0);
+            moving.board.source.click(new Coords(4, 7), false, 0);
+            settle();
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()));
+            assertEquals(end, shown(moving).route().getLast().coords());
+            assertEquals(facing, shown(moving).facing());
+
+            moving.board.source.hover(new Coords(4, 2), 0);
+            moving.board.source.click(new Coords(4, 2), false, 0);
+            settle();
+            assertEquals(new Coords(4, 2), shown(moving).route().getLast().coords(), "A hex ahead is flown to");
+        }
+    }
+
+    /** Plots the airborne fighter's path straight to {@code hex}, as MegaMek's drag and click do. */
+    private static void flyTo(GpuMovementFixture moving, Coords hex) throws Exception {
+        onSwing(() -> {
+            for (int type : new int[] { BoardViewEvent.BOARD_HEX_DRAGGED, BoardViewEvent.BOARD_HEX_CLICKED }) {
+                moving.display.hexMoused(new BoardViewEvent(moving.board.view, hex, type, 0, MouseEvent.BUTTON1));
+            }
+            return null;
+        });
     }
 
     /**

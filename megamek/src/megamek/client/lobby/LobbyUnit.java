@@ -3,6 +3,7 @@ package megamek.client.lobby;
 
 import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,12 +17,14 @@ import megamek.client.ui.Messages;
 import megamek.common.Player;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
 import megamek.common.board.Board;
+import megamek.common.board.DeploymentReach;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.Game;
 import megamek.common.interfaces.IStartingPositions;
 import megamek.common.loaders.MapSettings;
 import megamek.common.options.OptionsConstants;
 import megamek.common.planetaryConditions.PlanetaryConditions;
+import megamek.common.rules.RulesGame;
 import megamek.common.units.Aero;
 import megamek.common.units.Crew;
 import megamek.common.units.Entity;
@@ -280,13 +283,24 @@ public record LobbyUnit(int id, int ownerId, String name, String details, String
      */
     public static LobbyUnit of(Entity entity, Game game, @Nullable Player local, int medium, boolean editable,
           boolean damage) {
+        return of(entity, game, local, medium, editable, damage, game.getBoards().values());
+    }
+
+    /**
+     * As {@link #of(Entity, Game, Player, int, boolean, boolean)}.
+     *
+     * @param boards the boards the unit will deploy on, to tell a unit none of whose hexes takes it; a board without
+     *               hexes tells nothing
+     */
+    public static LobbyUnit of(Entity entity, Game game, @Nullable Player local, int medium, boolean editable,
+          boolean damage, Collection<Board> boards) {
         boolean hidden = hides(game, local, entity.getOwner());
         if (hidden) {
             return new LobbyUnit(entity.getId(), entity.getOwnerId(), blindDescription(entity), "", "", 0, 0, "",
                   "", "", List.of(), 0, Link.NONE, true, null, entity.getForceId(), editable, false, null, false);
         }
         List<Tag> tags = new ArrayList<>();
-        problems(entity, game, medium, tags);
+        problems(entity, game, medium, boards, tags);
         setup(entity, game, medium, tags);
         flavour(entity, tags);
 
@@ -371,7 +385,7 @@ public record LobbyUnit(int id, int ownerId, String name, String details, String
     }
 
     /** Problems that stop the unit or need the player's eye: red, then yellow. */
-    private static void problems(Entity entity, Game game, int medium, List<Tag> tags) {
+    private static void problems(Entity entity, Game game, int medium, Collection<Board> boards, List<Tag> tags) {
         if (!entity.isDesignValid()) {
             tags.add(tag("ChatLounge.invalidDesign", Tone.DANGER));
         }
@@ -400,6 +414,15 @@ public record LobbyUnit(int id, int ownerId, String name, String details, String
               && aero.hasEjectSeat() && !aero.isAutoEject());
         if (ejectionSeat) {
             tags.add(tag("Lobby.card.autoEject", Tone.WARNING));
+        }
+        // A unit no hex of its zone takes (a submarine whose edge has no water) could never deploy or walk on. A map
+        // not made yet (a random one) tells nothing.
+        boolean riding = entity.getTransportId() != Entity.NONE || entity.getTowedBy() != Entity.NONE;
+        if (!entity.isOffBoard() && !riding && !DeploymentReach.hasLegalHex(game, boards, entity)) {
+            RulesGame rules = Game.rulesManager.getRulesGame();
+            boolean walksOn = rules.isWalkOnDeployment()
+                  && rules.restrictDeploymentWidth(entity.getOwner(), entity.getStartingPos());
+            tags.add(tag(walksOn ? "Lobby.card.noEntry" : "Lobby.card.noDeployHex", Tone.DANGER));
         }
     }
 

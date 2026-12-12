@@ -125,6 +125,8 @@ final class GpuHudState {
     private GpuUnitRecord.Snapshot ownRecord;
     private boolean playbackBusy;
     private List<GpuBattleStatus.UnitStatus> presentedUnits = List.of();
+    /** The units with live actions still ahead when the presented units were last brought up to date (C.6). */
+    private Set<Integer> presentedAhead;
     private GpuUnitRecord.Snapshot presentedRecord = GpuUnitRecord.Snapshot.EMPTY;
     private GpuUnitRecord.Snapshot presentedOwnRecord = GpuUnitRecord.Snapshot.EMPTY;
     /** The record of the unit deployment peeks at under the pointer, for its reach on the board; GL thread. */
@@ -421,7 +423,9 @@ final class GpuHudState {
         if (inspection != null && inspection.side() == GpuBattleStatus.Side.OWN) {
             ownInspection = inspected;
         }
+        Set<Integer> ahead = busy ? history.unitsAhead() : null;
         if (next == status && nextRecord == record && nextOwnRecord == ownRecord && busy == playbackBusy
+              && java.util.Objects.equals(ahead, presentedAhead)
               && (nextOwnRecord.unitId() != ownCardUnit()
                     || nextOwnRecord.unitId() == presentedOwnRecord.unitId())
               && (nextRecord.unitId() != cardUnit() || nextRecord.unitId() == presentedRecord.unitId())) {
@@ -432,12 +436,16 @@ final class GpuHudState {
         record = nextRecord;
         ownRecord = nextOwnRecord;
         playbackBusy = busy;
+        presentedAhead = ahead;
         if (!busy || presentedUnits.isEmpty()) {
             presentedUnits = next.units();
             presentedRecord = nextRecord;
             presentedOwnRecord = nextOwnRecord;
-        } else if (nextRecord.unitId() != presentedRecord.unitId() && nextRecord.unitId() == cardUnit()) {
-            presentedRecord = nextRecord;
+        } else {
+            presentedUnits = settleMoves(presentedUnits, next, ahead);
+            if (nextRecord.unitId() != presentedRecord.unitId() && nextRecord.unitId() == cardUnit()) {
+                presentedRecord = nextRecord;
+            }
         }
         if (nextOwnRecord.unitId() != presentedOwnRecord.unitId() && nextOwnRecord.unitId() == ownCardUnit()) {
             presentedOwnRecord = nextOwnRecord;
@@ -458,6 +466,29 @@ final class GpuHudState {
             }
         }
         return updateFocus(previous, next, phaseStart);
+    }
+
+    /**
+     * The held units with the movement of every unit whose live actions have all played (C.6): once a unit's move has
+     * played, the lists and its plate show it moved, its modifier included, without waiting for the moves after it.
+     * Its damage stays held until the queue ends. Nothing changes while a review holds the live queue
+     * ({@code ahead} null), or once the newest status belongs to another phase than the one presented.
+     */
+    private List<GpuBattleStatus.UnitStatus> settleMoves(List<GpuBattleStatus.UnitStatus> held,
+          GpuBattleStatus.Snapshot next, Set<Integer> ahead) {
+        if (ahead == null || focusStatus == null || next.round() != focusStatus.round()
+              || next.phase() != focusStatus.phase()) {
+            return held;
+        }
+        java.util.Map<Integer, GpuBattleStatus.UnitStatus> latest = new java.util.HashMap<>();
+        for (GpuBattleStatus.UnitStatus unit : next.units()) {
+            latest.put(unit.id(), unit);
+        }
+        return held.stream().map(unit -> {
+            GpuBattleStatus.UnitStatus now = latest.get(unit.id());
+            return now == null || ahead.contains(unit.id()) || unit.sensorContact() || now.sensorContact()
+                  ? unit : unit.withMove(now);
+        }).toList();
     }
 
     /** Snapshot the unit context only at the queue's idle boundary, never at an intermediate action's contact. */

@@ -5,6 +5,7 @@ import static megamek.client.ui.gdx.UiKit.onChange;
 import static megamek.client.ui.gdx.UiKit.text;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -28,6 +29,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.utils.Align;
+import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.GameCommandsMenu;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
@@ -67,7 +69,7 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** The action awaiting an explicit choice beside its triggering button. */
     private enum Confirm {
-        TWIST_LEFT, TWIST_RIGHT, RESOLVE, HOLD_ALL;
+        TWIST_LEFT, TWIST_RIGHT, RESOLVE, HOLD_ALL, REMOVE;
 
         boolean twist() {
             return this == TWIST_LEFT || this == TWIST_RIGHT;
@@ -160,8 +162,13 @@ final class GpuCommandDock implements GpuHud.Component {
     private static final String ACCELERATE = MoveCommand.MOVE_ACC.getCmd();
     private static final String DECELERATE = MoveCommand.MOVE_DEC.getCmd();
     private static final String TURN = MoveCommand.MOVE_TURN.getCmd();
+    private static final String FLY_OFF = MoveCommand.MOVE_FLY_OFF.getCmd();
     /** The velocity read-out's least width, wide enough for "3→4". */
     private static final float VELOCITY = 44;
+    /** A flight's Turn button: "↰ TURN" over its price, narrower than Accelerate so the row fits a 1280 screen. */
+    private static final float TURN_BUTTON = 66;
+    /** Below this width a flight's row says Decel and Accel. */
+    private static final float NARROW_FLIGHT = 560;
     /** The elevation read-out's least width, for its short caption, and the spinner's width beside it. */
     private static final float ELEVATION = 34;
     private static final float SPINNER = 30;
@@ -201,6 +208,11 @@ final class GpuCommandDock implements GpuHud.Component {
     /** Walk-on step 2's way back to step 1: the head's Setup mini, in its cell after the span. */
     private final UiButton entrySetup;
     private Cell<UiButton> entrySetupCell;
+    /** The plan head's "Next to move: Marauder [Tab]": the unit MegaMek's next-unit key selects, at the head's right. */
+    private final Table nextUp = new Table();
+    private final Label nextName;
+    private final Label nextKey;
+    private Cell<Table> nextUpCell;
     private final Table row1 = new Table();
     private final Table row2 = new Table();
     private final Table foot = new Table();
@@ -231,6 +243,26 @@ final class GpuCommandDock implements GpuHud.Component {
      */
     private final UiButton context;
     private final TextTooltip contextTip;
+    /** The context slot's second line while it stands a Mek up: the stand's MP and roll ("2 MP · 7+"). */
+    private final Label contextCost;
+    private final Cell<Label> contextCostCell;
+    /** A down Mek's stand, Normal or Careful (TO:AR careful stand), in the head where the game offers both. */
+    private final Table standChoice = new Table();
+    private final UiButton standNormal;
+    private final UiButton standCareful;
+    private Cell<Table> standChoiceCell;
+    /**
+     * What the stand means, above Confirm: its cost before it is planned, what a failed roll does once it is, or why
+     * the Mek can't stand. Hidden while there is nothing to say.
+     */
+    private final Table standNote = new Table();
+    private final UiKit.Icon standNoteIcon;
+    private final Label standNoteText;
+    private final Cell<Actor> standNoteCell;
+    /** The note's color as last shown, so its look is built only when it changes. */
+    private Color standNoteColor;
+    private final TextButton.TextButtonStyle secondaryStyle;
+    private final TextButton.TextButtonStyle leadingStyle;
     private final TextButton.TextButtonStyle plainStyle;
     private final TextButton.TextButtonStyle autoStyle;
     /**
@@ -247,14 +279,28 @@ final class GpuCommandDock implements GpuHud.Component {
     private final Label elevationValue;
     /**
      * Flight (FLIGHT): MegaMek's Decelerate and Accelerate beside the velocity, as the elevation stepper sits beside
-     * its read-out; the altitude stepper is the plan's, and its turns are in More.
+     * its read-out, then Turn left and Turn right with their price and the altitude stepper. The meters under the row
+     * show the thrust spent and the hexes flown.
      */
     private final UiButton decelerate;
     private final UiButton accelerate;
     private final TextTooltip decelerateTip;
     private final TextTooltip accelerateTip;
+    private final UiButton turnLeft;
+    private final UiButton turnRight;
+    private final TextTooltip turnLeftTip;
+    private final TextTooltip turnRightTip;
     private final Table velocity = new Table();
     private final Label velocityValue;
+    private final Label velocityHexes;
+    private final Table meters = new Table();
+    private final Cell<Actor> metersCell;
+    private final GpuFlightMeter thrustMeter;
+    private final GpuFlightMeter flownMeter;
+    private final Label thrustCaption;
+    private final Label thrustMax;
+    private final Label flownCaption;
+    private final Label flownToGo;
     private final UiButton undo;
     private final UiButton waypoint;
     private final UiButton clearRoute;
@@ -361,6 +407,14 @@ final class GpuCommandDock implements GpuHud.Component {
         span = ui.label("", "hud-small", 11.5f, Color.WHITE);
         span.setEllipsis(true);
         span.setName("dock-span");
+        nextUp.setName("dock-next-up");
+        nextUp.add(ui.label(text("GpuBoard.hud.dock.nextUp"), "hud-small", 11.5f, UiTheme.MUTED));
+        nextName = ui.label("", "hud-medium", 11.5f, UiTheme.TEXT);
+        nextName.setEllipsis(true);
+        nextName.setName("dock-next-name");
+        nextUp.add(nextName).padLeft(4).minWidth(0);
+        nextKey = ui.chip("", UiKit.Tone.NORMAL);
+        nextUp.add(nextKey).padLeft(6);
         stop = button("hud-mini", null, text("GpuBoard.hud.dock.stop"), null, "dock-stop");
         onChange(stop, this::stop);
         entrySetup = button("hud-mini", null, text("GpuBoard.hud.move.entry.setup"), null, "dock-entry-setup");
@@ -382,6 +436,10 @@ final class GpuCommandDock implements GpuHud.Component {
         secondary = button("hud", null, "", null, "dock-secondary");
         secondary.pad(0, 14, 0, 14);
         onChange(secondary, this::secondary);
+        secondaryStyle = secondary.getStyle();
+        // A Mek that can't stand holds: Hold position takes the main button's fill at its own size.
+        leadingStyle = new TextButton.TextButtonStyle(ui.skin.get("hud-main", TextButton.TextButtonStyle.class));
+        leadingStyle.font = secondaryStyle.font;
         mainTip = ui.tip(main);
         main.removeListener(mainTip);
         secondaryTip = ui.tip(secondary);
@@ -408,8 +466,28 @@ final class GpuCommandDock implements GpuHud.Component {
         context = button("hud", GpuMoveContext.icon(GpuMoveContext.GET_UP), null, "", "dock-context");
         context.pad(0, 4, 0, 4);
         UiKit.size(context.details.getFirst(), "hud-sub", 9);
-        onChange(context, () -> run(contextCommand()));
+        contextCost = ui.label("", "hud-sub", 8.5f, Color.WHITE);
+        contextCost.setName("dock-context-cost");
+        contextCost.setEllipsis(true);
+        context.details.add(contextCost);
+        context.row();
+        contextCostCell = context.add((Label) null).minWidth(0);
+        onChange(context, this::pressContext);
         contextTip = ui.tip(context);
+        standNormal = button("hud-mini", null, "", null, "dock-stand-normal");
+        onChange(standNormal, () -> source.moves().standCarefully(false));
+        standCareful = button("hud-mini", null, "", null, "dock-stand-careful");
+        onChange(standCareful, () -> source.moves().standCarefully(true));
+        standChoice.add(ui.label(text("GpuBoard.hud.stand.choice"), "hud-small", 11, UiTheme.MUTED)).padRight(6);
+        standChoice.add(standNormal);
+        standChoice.add(standCareful).padLeft(SEGMENT);
+        standNoteIcon = ui.icon("info", 13, UiTheme.MUTED);
+        standNoteText = ui.label("", "hud-small", 11.5f, UiTheme.ACCENT);
+        standNoteText.setName("dock-stand-note");
+        standNoteText.setWrap(true);
+        standNote.pad(5, 9, 5, 9);
+        standNote.add(standNoteIcon).top().padTop(1).padRight(7);
+        standNote.add(standNoteText).growX().minWidth(0).left();
         goDown = button("hud", "chevron-down", null, null, "dock-go-down");
         goDown.pad(0);
         goDownTip = ui.tip(goDown);
@@ -428,23 +506,65 @@ final class GpuCommandDock implements GpuHud.Component {
         elevation.add(elevationValue);
         elevationTip = ui.tip(elevation);
         elevationTip.getActor().setText(text("GpuBoard.hud.dock.elevationTip"));
-        decelerate = button("hud", null, text("GpuBoard.hud.dock.decelerate"), null, "dock-decelerate");
+        decelerate = button("hud", null, text("GpuBoard.hud.dock.decelerate"), "", "dock-decelerate");
         decelerate.pad(0, 6, 0, 6);
         decelerateTip = ui.tip(decelerate);
         onChange(decelerate, () -> run(DECELERATE));
-        accelerate = button("hud", null, text("GpuBoard.hud.dock.accelerate"), null, "dock-accelerate");
+        accelerate = button("hud", null, text("GpuBoard.hud.dock.accelerate"), "", "dock-accelerate");
         accelerate.pad(0, 6, 0, 6);
         accelerateTip = ui.tip(accelerate);
         onChange(accelerate, () -> run(ACCELERATE));
+        for (UiButton button : List.of(decelerate, accelerate)) {
+            UiKit.size(button.details.getFirst(), "hud-sub", 9);
+        }
+        turnLeft = button("hud", null, text("GpuBoard.hud.flight.turn"), "", "dock-turn-left");
+        inlineIcon(turnLeft, "turn-left", true);
+        turnLeft.pad(0, 6, 0, 6);
+        turnLeftTip = ui.tip(turnLeft);
+        onChange(turnLeft, () -> source.moves().turn(-1));
+        turnRight = button("hud", null, text("GpuBoard.hud.flight.turn"), "", "dock-turn-right");
+        inlineIcon(turnRight, "turn-right", false);
+        turnRight.pad(0, 6, 0, 6);
+        turnRightTip = ui.tip(turnRight);
+        onChange(turnRight, () -> source.moves().turn(1));
+        for (UiButton button : List.of(turnLeft, turnRight)) {
+            UiKit.size(button.details.getFirst(), "hud-sub", 9);
+        }
         Label velocityCaption = ui.label(UiTheme.upper(text("GpuBoard.hud.dock.velocityShort")), "hud-caption",
               9.5f, UiTheme.MUTED);
         velocityValue = ui.label("", "hud-title", 13, UiTheme.MINT);
         velocityValue.setName("dock-velocity-value");
+        velocityHexes = ui.label("", "hud-sub", 9, UiTheme.MUTED);
+        velocityHexes.setName("dock-velocity-hexes");
         velocity.setName("dock-velocity");
         velocity.setTouchable(Touchable.enabled);
         velocity.add(velocityCaption).row();
-        velocity.add(velocityValue);
+        velocity.add(velocityValue).row();
+        velocity.add(velocityHexes);
         ui.tip(velocity).getActor().setText(text("GpuBoard.hud.dock.velocityTip"));
+        thrustMeter = new GpuFlightMeter(ui, GpuFlightMeter.Kind.THRUST, "dock-thrust-meter");
+        flownMeter = new GpuFlightMeter(ui, GpuFlightMeter.Kind.FLOWN, "dock-flown-meter");
+        thrustCaption = ui.label("", "hud-small", 11, UiTheme.MUTED);
+        thrustCaption.setName("dock-thrust");
+        thrustMax = ui.label("", "hud-small", 11, UiTheme.MUTED);
+        flownCaption = ui.label("", "hud-small", 11, UiTheme.MUTED);
+        flownCaption.setName("dock-flown");
+        flownToGo = ui.label("", "hud-small", 11, UiTheme.MUTED);
+        flownToGo.setName("dock-flown-togo");
+        Table thrust = new Table();
+        thrust.add(thrustCaption).left().minWidth(0);
+        thrust.add().expandX();
+        thrust.add(thrustMax).right();
+        thrust.row();
+        thrust.add(thrustMeter).colspan(3).growX().height(10).padTop(3);
+        Table flown = new Table();
+        flown.add(flownCaption).left().minWidth(0);
+        flown.add().expandX();
+        flown.add(flownToGo).right();
+        flown.row();
+        flown.add(flownMeter).colspan(3).growX().height(10).padTop(3);
+        meters.add(thrust).growX().uniformX().minWidth(0);
+        meters.add(flown).growX().uniformX().minWidth(0).padLeft(18);
         undo = button("hud", "undo", null, null, "dock-undo");
         undo.pad(0, 8, 0, 8);
         onChange(undo, () -> source.moves().undo());
@@ -579,6 +699,10 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         row1Cell = root.add((Actor) null).growX();
         root.row();
+        metersCell = root.add((Actor) null).growX();
+        root.row();
+        standNoteCell = root.add((Actor) null).growX();
+        root.row();
         row2Cell = root.add((Actor) null).growX();
         root.row();
         travelCell = root.add((Actor) null).growX();
@@ -606,6 +730,24 @@ final class GpuCommandDock implements GpuHud.Component {
         UiKit.Icon image = ui.icon(icon, size, Color.WHITE);
         button.icons.add(image);
         button.add(image).padLeft(gap);
+    }
+
+    /** An icon on the caption's line of a button with a sub-label, before or after the caption, in its color. */
+    private void inlineIcon(UiButton button, String icon, boolean leading) {
+        UiKit.Icon image = ui.icon(icon, 15, Color.WHITE);
+        button.icons.add(image);
+        Label sub = button.details.getFirst();
+        button.clearChildren();
+        Table line = new Table();
+        if (leading) {
+            line.add(image).padRight(4);
+        }
+        line.add(button.getLabel()).minWidth(0);
+        if (!leading) {
+            line.add(image).padLeft(4);
+        }
+        button.add(line).minWidth(0).row();
+        button.add(sub).minWidth(0).padTop(2);
     }
 
     /** One legend sample (.leg): a 14-unit dashed stroke and its word, in the band's color. Returns the word. */
@@ -642,8 +784,9 @@ final class GpuCommandDock implements GpuHud.Component {
             case ENTRY, PLAN, PHYSICAL, GAME -> true;
             // An escort lance keeps its place round the convoy, so it has no route to set.
             case BOT_ORDERS -> botRoutes();
-            // A flying unit rarely may hold: MegaMek's Skip only while it allows one.
-            case FLIGHT -> enabled(skip()) && !skipIsDone();
+            // A flight owing hexes ahead offers Fly on; else it rarely may hold: MegaMek's Skip only while it allows one.
+            case FLIGHT -> flyingOn(panels.move().traits().flight(), panels.move().traits().entering())
+                  || enabled(skip()) && !skipIsDone();
             // Without MegaMek's Skip, its Done both moves and holds: the main button is that command already.
             // Deployment has no Skip: Clear takes its place.
             case GENERIC -> deployClear() != null || skip() != null && !skipIsDone();
@@ -663,7 +806,7 @@ final class GpuCommandDock implements GpuHud.Component {
               secondaryShown, stopShown,
               variant == Variant.PLAN && panels.move().route().isEmpty(), stepsShown(),
               variant == Variant.PLAN && command(BACK_UP) != null,
-              variant == Variant.PLAN && contextCommand() != null,
+              variant == Variant.PLAN && (contextCommand() != null || stand() != null),
               (variant == Variant.GENERIC || entry) && deployHeight.choice(placingActor()) != null,
               variant == Variant.PLAN && jumpShown(), planned && elevationShown(),
               variant == Variant.PLAN && panels.move().traits().runs(),
@@ -687,6 +830,9 @@ final class GpuCommandDock implements GpuHud.Component {
             mainLine("");
         }
         footIcon(null, null);
+        if (variant != Variant.PLAN) {
+            showStand(null, "");
+        }
         switch (variant) {
             case INITIATIVE -> showInitiative();
             case ENTRY -> showEntry();
@@ -745,6 +891,9 @@ final class GpuCommandDock implements GpuHud.Component {
             return Variant.PLAYBACK;
         } else if (turns && !status.myTurn()) {
             return current() == null ? Variant.GENERIC : Variant.WAITING;
+        } else if (phase.isMovement() && panels.move().active() && stranded(panels.move().entityId())) {
+            // A walk-on unit no edge hex takes, an aerospace unit too: it can only leave the game.
+            return Variant.ENTRY;
         } else if (phase.isMovement() && panels.move().active() && panels.move().traits().flight() == null
               && settingUpEntry(panels.move().entityId())) {
             // A walk-on unit sets up its entry first: its entry hex, facing, height, mode and setup are free. An
@@ -763,6 +912,12 @@ final class GpuCommandDock implements GpuHud.Component {
             return panels.physical().adjacentTargets().isEmpty() ? Variant.NO_PHYSICAL : Variant.PHYSICAL;
         }
         return Variant.GENERIC;
+    }
+
+    /** Whether {@code unitId} is still to walk on and no hex of its edge takes it (DeploymentReach). */
+    private boolean stranded(int unitId) {
+        GpuBattleStatus.UnitStatus unit = state.presented(unitId);
+        return unit != null && unit.stranded() && unit.position() == null;
     }
 
     /** Whether the walk-on unit {@code unitId} is setting up its entry (walk-on step 1). */
@@ -816,6 +971,10 @@ final class GpuCommandDock implements GpuHud.Component {
                   || move.holdingRemaining() > 0) {
                 cancel();
             }
+        } else if (open == Confirm.REMOVE) {
+            if (variant != Variant.ENTRY || move.entityId() != confirmActor || !stranded(confirmActor)) {
+                cancel();
+            }
         } else if (variant != Variant.FIRE || fire.actorId() != confirmActor
               || open != null && (open.twist() ? fire.attacks().isEmpty() : othersToDeclare(fire) == 0)) {
             cancel();
@@ -837,6 +996,8 @@ final class GpuCommandDock implements GpuHud.Component {
         head.add(title).left().minWidth(0);
         head.add().expandX();
         head.add(span).right().minWidth(0);
+        standChoiceCell = head.add((Table) null).right();
+        nextUpCell = head.add((Table) null).right().minWidth(0);
         // Walk-on step 2: Setup takes the unit back to setting up its entry; showPlan fills the cell.
         entrySetupCell = head.add((UiButton) null).padLeft(0);
         // A unit that converts (a LAM, a QuadVee, a Mek with tracks) chooses its mode in the head, before it moves,
@@ -888,10 +1049,13 @@ final class GpuCommandDock implements GpuHud.Component {
                 row2.add(undo).width(SQUARE);
             }
             case FLIGHT -> {
-                // Decelerate and Accelerate around the velocity, then the altitude stepper; Turn is in More.
+                // Decelerate and Accelerate around the velocity, Turn left and Turn right with their price, then the
+                // altitude stepper.
                 row1.add(decelerate).growX().uniformX().minWidth(0).height(TALL);
                 row1.add(velocity).minWidth(VELOCITY).height(TALL);
                 row1.add(accelerate).growX().uniformX().minWidth(0).height(TALL);
+                row1.add(turnLeft).width(TURN_BUTTON).height(TALL);
+                row1.add(turnRight).width(TURN_BUTTON).height(TALL);
                 if (shape.elevation()) {
                     row1.add(elevation).minWidth(ELEVATION).height(TALL);
                     Table spinner = new Table();
@@ -993,6 +1157,8 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         row1Cell.setActor(row1.getCells().isEmpty() ? null : row1).padBottom(row1.getCells().isEmpty() ? 0 : GAP);
         row2Cell.setActor(row2.getCells().isEmpty() ? null : row2);
+        boolean flight = shape.variant() == Variant.FLIGHT;
+        metersCell.setActor(flight ? meters : null).padBottom(flight ? GAP + 2 : 0);
         // A bot lance's travel tiles: a row of tiles per group, each setting sent at once.
         travelRow.clearChildren();
         travelTiles.clear();
@@ -1082,14 +1248,20 @@ final class GpuCommandDock implements GpuHud.Component {
         // A walk-on unit that entered names its entry hex, and goes back to setting it up with Setup.
         boolean entered = walkOnEntry().stage() == GpuBoardSource.EntryStage.ENTERED
               && walkOnEntry().unitId() == move.entityId();
-        span(entering ? walkOnPrompt(unit) : entered ? entryHex(unit) : "",
+        span(entering ? walkOnPrompt(unit) : entered ? entryHex(unit) : standSpan(move.traits().stand()),
               entering ? UiTheme.AMBER : UiTheme.MUTED);
+        GpuStandUp stand = entering ? null : move.traits().stand();
+        boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
+        boolean down = stand != null && !stand.able();
+        showStand(stand, name(unit));
+        showNextUp(entering || entered || choosing ? null : nextToMove(inputs.frame().status(), move.entityId()));
         if ((entrySetupCell.getActor() != null) != entered) {
             entrySetupCell.setActor(entered ? entrySetup : null).padLeft(entered ? 8 : 0);
         }
         GpuMovePlan.Band band = route ? move.route().getLast().band() : null;
         BoardScene.Command jump = command(JUMP);
         boolean vehicle = move.traits().vehicle();
+        GpuMovePlan.Held held = move.traits().held();
         for (int i = 0; i < MODES.size(); i++) {
             GpuMovePlan.Mode mode = MODES.get(i);
             UiButton button = modes.get(i);
@@ -1099,15 +1271,20 @@ final class GpuCommandDock implements GpuHud.Component {
                 case RUN -> unit.run();
                 default -> String.valueOf(unit.jump());
             };
-            button.details.getFirst().setText(text("GpuBoard.hud.dock.mp", mp));
             boolean explicit = move.explicit() && move.mode() == mode;
             button.pressed(explicit);
-            // A gait MegaMek refuses now (a unit down cannot jump) is disabled in its place, unless it is chosen.
-            button.setDisabled(entering || !explicit && switch (mode) {
+            // Why a gait the unit has is out this turn (immobile, stuck, down for Jump), written in place of its MP.
+            String why = held.move() != null ? held.move() : mode == GpuMovePlan.Mode.JUMP ? held.jump() : null;
+            // A gait MegaMek refuses now (a unit down cannot jump) is disabled in its place, unless it is chosen; a Mek
+            // that can't stand has none.
+            boolean disabled = entering || down || !explicit && (why != null || switch (mode) {
                 case JUMP -> unit == null || unit.jump() <= 0 || jump != null && !jump.enabled();
                 case BACK -> !enabled(command(BACK_UP));
                 default -> false;
             });
+            button.setDisabled(disabled);
+            button.details.getFirst().setText(disabled && why != null && !entering && !down ? why
+                  : text("GpuBoard.hud.dock.mp", mp));
             // The route's last band is outlined (plan G2); Run covers boosted running and sprinting.
             boolean auto = !move.explicit() && band != null && switch (mode) {
                 case WALK -> band == GpuMovePlan.Band.WALK;
@@ -1179,6 +1356,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private void showEntry() {
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
+        if (stranded(move.entityId())) {
+            showStranded(unit);
+            return;
+        }
         boolean placed = walkOnEntry().placed();
         String edge = unit == null || !unit.walksOn() ? ""
               : text("GpuBoard.hud.move.entry.from", IStartingPositions.getDisplayName(unit.walkOnZone()));
@@ -1188,6 +1369,22 @@ final class GpuCommandDock implements GpuHud.Component {
               placed && enabled(command(holdId())), text("GpuBoard.hud.move.entry.clear"), placed,
               text("GpuBoard.hud.move.entry.then"), placed ? text("GpuBoard.hud.move.entry.footReady",
               GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)) : text("GpuBoard.hud.move.entry.footPick")));
+    }
+
+    /**
+     * A walk-on unit no hex of its edge takes (a submarine on an edge without water): its turn can't end by entering,
+     * so the main button removes it from the game, behind a confirmation, as deployment's Remove does.
+     */
+    private void showStranded(GpuBattleStatus.UnitStatus unit) {
+        String edge = IStartingPositions.getDisplayName(unit.walkOnZone());
+        showPlacement(new Placement(unit, false, false, "", text("GpuBoard.hud.move.entry.remove"), true,
+              text("GpuBoard.hud.move.entry.clear"), false, "", text("GpuBoard.hud.move.entry.footStranded")));
+        span(text("GpuBoard.hud.status.noEntry", edge), UiTheme.CORAL);
+        if (open == Confirm.REMOVE) {
+            confirmation.text(text("GpuBoard.hud.move.entry.removeTitle"),
+                  text("GpuBoard.hud.move.entry.removeConfirm", name(unit), edge),
+                  text("GpuBoard.hud.move.entry.remove"), text("Cancel"));
+        }
     }
 
     /**
@@ -1228,44 +1425,144 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /**
      * An airborne aerospace unit's flight (TW aerospace movement): MegaMek plots the path from board clicks, and the
-     * dock sets its velocity, altitude and confirmation (its turns in More). A walk-on unit enters first, as in the plan.
+     * dock sets its velocity, turns, altitude and confirmation. The meters show the thrust spent and the hexes flown, the
+     * note band what matters most next. A fighter flies its whole velocity: until it has, the main button says how many
+     * hexes are owed and Fly on flies them straight ahead; at the map's edge it flies off. A walk-on unit enters first,
+     * as in the plan.
      */
     private void showFlight() {
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
-        GpuMovePlan.Flight flight = move.traits().flight();
+        GpuFlight flight = move.traits().flight();
         GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
         boolean entering = move.traits().entering();
         head(text("GpuBoard.hud.dock.flightPlan", name(unit)), false);
-        span(entering ? walkOnPrompt(unit) : flightHint(flight),
-              entering ? UiTheme.AMBER : UiTheme.MUTED);
+        span(entering ? walkOnPrompt(unit) : flight.scale() > 1 ? text("GpuBoard.hud.flight.scale", flight.scale())
+              : "", entering ? UiTheme.AMBER : UiTheme.MUTED);
         flightStep(decelerate, decelerateTip, command(DECELERATE), entering, move.canUndo());
         flightStep(accelerate, accelerateTip, command(ACCELERATE), entering, move.canUndo());
+        // A 1280 screen's dock is too narrow for the whole words beside the turns and the altitude.
+        boolean narrow = inputs.metrics().dock() < NARROW_FLIGHT;
+        decelerate.setText(UiTheme.upper(text(narrow ? "GpuBoard.hud.flight.decelShort"
+              : "GpuBoard.hud.dock.decelerate")));
+        accelerate.setText(UiTheme.upper(text(narrow ? "GpuBoard.hud.flight.accelShort"
+              : "GpuBoard.hud.dock.accelerate")));
+        String sub = narrow ? "GpuBoard.hud.flight.velocityStepShort" : "GpuBoard.hud.flight.velocityStep";
+        decelerate.details.getFirst().setText(UiTheme.upper(text(sub, "-1")));
+        accelerate.details.getFirst().setText(UiTheme.upper(text(sub, "+1")));
+        boolean turns = !entering && command(TURN) != null;
+        turnStep(turnLeft, turnLeftTip, flight.turnLeft(), turns);
+        turnStep(turnRight, turnRightTip, flight.turnRight(), turns);
         velocityValue.setText(flight.start() == flight.velocity() ? String.valueOf(flight.velocity())
               : flight.start() + "\u2192" + flight.velocity());
+        velocityHexes.setText(flight.scale() > 1 ? text("GpuBoard.hud.flight.hexes", flight.velocity() * flight.scale())
+              : "");
+        showMeters(flight);
         undo.setDisabled(!move.canUndo());
         showForms(move, entering);
         if (shown.elevation()) {
             showElevation(move);
         }
-        main(text("GpuBoard.hud.dock.confirmMove"), !entering && enabled(done()));
-        secondary(text("GpuBoard.hud.dock.holdPosition"), enabled(skip()));
+        if (entering) {
+            note(null, UiTheme.MUTED, "info");
+            main(text("GpuBoard.hud.dock.confirmMove"), false);
+        } else {
+            showFlightNote(flight);
+            if (flyingOff(flight)) {
+                BoardScene.Command off = command(FLY_OFF);
+                main(off == null ? text("GpuBoard.hud.flight.flyOff") : off.label(), enabled(off));
+            } else if (flight.left() > 0) {
+                main(text("GpuBoard.hud.flight.flyMore", flight.togo()), false);
+                tip(main, mainTip, text("GpuBoard.hud.flight.flyMoreTip"));
+            } else {
+                main(text("GpuBoard.hud.dock.confirmMove"), enabled(done()));
+            }
+        }
+        if (flyingOn(flight, entering)) {
+            GpuFlight.FlyOn on = flight.flyOn();
+            String key = switch (on.stop()) {
+                case TURN -> "GpuBoard.hud.flight.flyToTurn";
+                case FREE_TURN -> "GpuBoard.hud.flight.flyToFreeTurn";
+                case STRAIGHT -> "GpuBoard.hud.flight.flyOn";
+            };
+            secondary(text(key, on.hexes()) + " \u2191", true);
+            tip(secondary, secondaryTip, text(key + "Tip", on.hexes()));
+            if (secondary.getStyle() != leadingStyle) {
+                secondary.setStyle(leadingStyle);
+            }
+        } else {
+            secondary(text("GpuBoard.hud.dock.holdPosition"), enabled(skip()));
+        }
         clearRoute.setDisabled(!move.canUndo() && !move.walkedOn());
         clearRouteTip.getActor().setText(text(!move.canUndo() && move.walkedOn()
               ? "GpuBoard.hud.dock.withdrawWalkOn" : "GpuBoard.hud.dock.clearRoute"));
-        foot(text("GpuBoard.hud.dock.flightCost", flight.thrust(), flight.safe()),
-              SEPARATOR + text("GpuBoard.hud.dock.flightFoot", flight.max(), GpuHudKit.facing(move.facing())));
+        String foot = text("GpuBoard.hud.flight.foot", GpuHudKit.facing(move.facing()));
+        if (flight.fuel() >= 0) {
+            foot += SEPARATOR + (flight.fuelUsed() > 0 ? text("GpuBoard.hud.flight.fuelBurns", flight.fuel(),
+                  flight.fuelUsed()) : text("GpuBoard.hud.flight.fuel", flight.fuel()));
+        }
+        foot("", foot);
+    }
+
+    /** The thrust meter (spent of the safe thrust, the maximum) and the flown one (hexes flown of the velocity's). */
+    private void showMeters(GpuFlight flight) {
+        thrustMeter.set(flight.thrust(), flight.safe(), flight.max());
+        thrustCaption.setText(text("GpuBoard.hud.flight.thrust", flight.thrust(), flight.safe()));
+        thrustCaption.setColor(flight.overThrust() ? UiTheme.AMBER : UiTheme.MUTED);
+        thrustMax.setText(text("GpuBoard.hud.flight.max", flight.max()));
+        flownMeter.set(flight.flown(), 0, flight.total());
+        flownCaption.setText(flight.total() == 0 ? text("GpuBoard.hud.flight.flownNone")
+              : text("GpuBoard.hud.flight.flown", flight.flown(), flight.total()));
+        flownToGo.setText(flight.togo() > 0 ? text("GpuBoard.hud.flight.toGo", flight.togo()) : "");
     }
 
     /**
-     * What the flight needs next: velocity to fly at all, then the hexes it still has to fly (TW: a fighter flies its
-     * whole velocity), then only the confirmation.
+     * The flight's note, the most pressing first: a stall, the control rolls the move brings (or the overthrust that
+     * makes them harder), leaving the map, then where it may turn.
      */
-    private static String flightHint(GpuMovePlan.Flight flight) {
-        if (flight.velocity() == 0) {
-            return text("GpuBoard.hud.dock.flightAccelerate");
+    private void showFlightNote(GpuFlight flight) {
+        List<GpuFlight.Roll> rolls = flight.rolls().stream()
+              .filter(roll -> roll.risk() != GpuFlight.Risk.STALL).toList();
+        if (flight.stalls()) {
+            note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
+        } else if (!rolls.isEmpty()) {
+            GpuFlight.Roll roll = rolls.getFirst();
+            String note = text("GpuBoard.hud.flight.roll." + roll.risk().name().toLowerCase(Locale.ROOT),
+                  roll.label(), roll.odds(), flight.thrust(), flight.safe());
+            if (rolls.size() > 1) {
+                note += " " + text("GpuBoard.hud.flight.moreRolls", rolls.size() - 1);
+            }
+            note(note, UiTheme.AMBER, "warn");
+        } else if (flight.overThrust()) {
+            note(text("GpuBoard.hud.flight.noteOverThrust", flight.thrust(), flight.safe()), UiTheme.AMBER, "warn");
+        } else if (flight.exit() != null) {
+            GpuFlight.Exit exit = flight.exit();
+            note(flight.owed().isEmpty()
+                  ? text("GpuBoard.hud.flight.noteAtEdge", exit.edge().label(), exit.unused())
+                  : text("GpuBoard.hud.flight.noteExit", exit.edge().label(), flight.owed().size() + 1),
+                  UiTheme.AMBER, "fly-off");
+        } else if (flight.left() > 0 && (flight.turnLeft().free() || flight.turnRight().free())) {
+            note(text("GpuBoard.hud.flight.noteFreeTurn"), UiTheme.MINT, "turn-right");
+        } else if (flight.left() > 0 && (flight.turnLeft().able() || flight.turnRight().able())) {
+            int cost = Math.min(flight.turnLeft().able() ? flight.turnLeft().cost() : Integer.MAX_VALUE,
+                  flight.turnRight().able() ? flight.turnRight().cost() : Integer.MAX_VALUE);
+            int free = flight.nextFree();
+            note(text("GpuBoard.hud.flight.noteTurnCost", cost) + (free > 0
+                  ? " " + text("GpuBoard.hud.flight.noteNextFree", free) : ""), UiTheme.MUTED, "turn-right");
+        } else if (flight.left() > 0 && flight.turnLeft().why() != null) {
+            note(flight.turnLeft().why(), UiTheme.MUTED, "turn-right");
+        } else {
+            note(null, UiTheme.MUTED, "info");
         }
-        return flight.togo() > 0 ? text("GpuBoard.hud.dock.flightToGo", flight.togo())
-              : text("GpuBoard.hud.dock.flightFlown");
+    }
+
+    /** Whether the flight stands at the map's edge with hexes still owed: its main button flies it off. */
+    private static boolean flyingOff(GpuFlight flight) {
+        return flight.left() > 0 && flight.owed().isEmpty() && flight.exit() != null;
+    }
+
+    /** Whether the secondary button is Fly on: hexes are owed straight ahead of a unit that entered. */
+    private static boolean flyingOn(@Nullable GpuFlight flight, boolean entering) {
+        return flight != null && !entering && flight.left() > 0 && !flight.owed().isEmpty();
     }
 
     /**
@@ -1281,11 +1578,40 @@ final class GpuCommandDock implements GpuHud.Component {
         }
     }
 
+    /** A flight's turn button: its price (free or thrust) or, while it can't, why in brief and in the tooltip. */
+    private static void turnStep(UiButton button, TextTooltip tip, GpuFlight.Turn turn, boolean shown) {
+        Label sub = button.details.getFirst();
+        if (!shown) {
+            button.setDisabled(true);
+            sub.setText("");
+            tip.getActor().setText(text("GpuBoard.hud.dock.unavailable"));
+            return;
+        }
+        button.setDisabled(!turn.able());
+        if (turn.able()) {
+            sub.setText(UiTheme.upper(turn.free() ? text("GpuBoard.hud.flight.turn.free")
+                  : text("GpuBoard.hud.flight.turn.cost", turn.cost())));
+            tip.getActor().setText(turn.free() ? text("GpuBoard.hud.flight.turn.freeTip")
+                  : text("GpuBoard.hud.flight.turn.costTip", turn.cost()));
+        } else {
+            sub.setText(UiTheme.upper(turn.brief() == null ? "" : turn.brief()));
+            tip.getActor().setText(turn.why() == null ? text("GpuBoard.hud.dock.unavailable") : turn.why());
+        }
+    }
     /**
      * The context slot: the command's glyph over its short caption, MegaMek's full label in the tooltip. A command for
      * the unit's situation is outlined as the route's gait is, so what the unit needs stands out.
      */
     private void showContext() {
+        GpuStandUp stand = stand();
+        if (stand != null) {
+            showStandSlot(stand);
+            return;
+        }
+        if (contextCostCell.getActor() != null) {
+            contextCostCell.setActor(null);
+        }
+        context.pressed(false);
         BoardScene.Command command = contextCommand();
         if (command == null) {
             return;
@@ -1303,6 +1629,140 @@ final class GpuCommandDock implements GpuHud.Component {
               : command.enabled() ? command.label() : text("GpuBoard.hud.dock.unavailable"));
     }
 
+    /** The plan's stand of a down Mek, or null: then the context slot shows a MegaMek command. */
+    private @Nullable GpuStandUp stand() {
+        return variant == Variant.PLAN && inputs != null ? inputs.frame().panels().move().traits().stand() : null;
+    }
+
+    /** The context slot: a down Mek's stand in the plan, else the MegaMek command GpuMoveContext picks. */
+    private void pressContext() {
+        if (stand() != null) {
+            source.moves().toggleStand();
+        } else {
+            run(contextCommand());
+        }
+    }
+
+    /**
+     * The context slot of a down Mek: Stand up (Rise from hull down) with its MP and roll; Standing, pressed, once the
+     * plan stands; disabled with why while it can't stand. The tooltip breaks the roll down.
+     */
+    private void showStandSlot(GpuStandUp stand) {
+        String icon = !stand.able() ? "cancel" : stand.planned() ? "check" : stand.rise() ? "arrow-up" : "stand-up";
+        ((Image) context.icons.getFirst()).setDrawable(ui.skin.getDrawable("icon-" + icon));
+        context.details.getFirst().setText(text(stand.planned() ? "GpuBoard.hud.stand.standing"
+              : stand.rise() ? "GpuBoard.hud.stand.rise" : "GpuBoard.hud.stand.standUp"));
+        contextCost.setText(stand.able() ? standCost(stand) : text("GpuBoard.hud.stand.cant"));
+        if (contextCostCell.getActor() == null) {
+            contextCostCell.setActor(contextCost);
+        }
+        context.setDisabled(!stand.able());
+        context.pressed(stand.planned());
+        TextButton.TextButtonStyle style = stand.able() && !stand.planned() ? autoStyle : plainStyle;
+        if (context.getStyle() != style) {
+            context.setStyle(style);
+        }
+        contextTip.getActor().setText(standTip(stand));
+    }
+
+    /** "Prone · click a hex to stand and go there" for a down Mek, its stance alone while it can't stand. */
+    private static String standSpan(@Nullable GpuStandUp stand) {
+        if (stand == null || stand.planned() || stand.able() && stand.carefulRoll() != null) {
+            return "";
+        }
+        String down = stand.rise() ? "HullDown" : "Prone";
+        return text(stand.able() ? "GpuBoard.hud.stand.hint" + down : "GpuBoard.hud.stand.stance" + down);
+    }
+
+    /** "2 MP · 7+", "2 MP · no roll", or "2 MP" for a rise without a roll. */
+    private static String standCost(GpuStandUp stand) {
+        GpuStandUp.Roll roll = stand.chosen();
+        return stand.rise() && !roll.rolls() ? text("GpuBoard.hud.stand.costMp", roll.mp())
+              : text("GpuBoard.hud.stand.cost", roll.mp(), roll.label());
+    }
+
+    /** The stand's roll broken down, its odds and cost, and what a click does; or why the Mek can't stand. */
+    private static String standTip(GpuStandUp stand) {
+        if (!stand.able()) {
+            return text("GpuBoard.hud.stand.cannot", stand.why());
+        }
+        GpuStandUp.Roll roll = stand.chosen();
+        List<String> lines = new ArrayList<>();
+        lines.add(text("GpuBoard.hud.stand.tipTitle"));
+        roll.modifiers().forEach(line -> lines.add(line.replace("\t", "  ")));
+        lines.add(roll.rolls() ? text("GpuBoard.hud.stand.tipNeeds", roll.label(), roll.odds())
+              : text("GpuBoard.hud.stand.tipFree"));
+        lines.add(text("GpuBoard.hud.stand.tipCost", roll.mp()));
+        lines.add(text(stand.planned() ? "GpuBoard.hud.stand.tipRemove" : "GpuBoard.hud.stand.tipAdd"));
+        return String.join("\n", lines);
+    }
+
+    /**
+     * A down Mek's stand around the context slot: the head's Normal or Careful choice and its hint, the note above
+     * Confirm, and Hold position as the main action while it can't stand. A null stand hides them all.
+     */
+    private void showStand(@Nullable GpuStandUp stand, String name) {
+        boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
+        if (choosing) {
+            standNormal.setText(UiTheme.upper(text("GpuBoard.hud.stand.normal", stand.normal().label(),
+                  stand.normal().odds())));
+            standCareful.setText(UiTheme.upper(text("GpuBoard.hud.stand.careful", stand.carefulRoll().label(),
+                  stand.carefulRoll().odds())));
+            standNormal.pressed(!stand.careful());
+            standCareful.pressed(stand.careful());
+        }
+        if ((standChoiceCell.getActor() != null) != choosing) {
+            standChoiceCell.setActor(choosing ? standChoice : null).padLeft(choosing ? 10 : 0);
+        }
+        String note = null;
+        Color color = UiTheme.ACCENT;
+        String icon = "info";
+        if (stand != null) {
+            GpuStandUp.Roll roll = stand.chosen();
+            String down = stand.rise() ? "Rise" : "Stand";
+            if (!stand.able()) {
+                note = text("GpuBoard.hud.stand.noteBlocked", stand.why(), name);
+                color = UiTheme.CORAL;
+                icon = "cancel";
+            } else if (!stand.planned()) {
+                note = roll.rolls() ? text("GpuBoard.hud.stand.note" + down, roll.mp(), roll.label(), roll.odds())
+                      : text("GpuBoard.hud.stand.note" + down + "Free", roll.mp());
+            } else if (roll.rolls()) {
+                note = text(stand.retry() ? "GpuBoard.hud.stand.noteRetry" : "GpuBoard.hud.stand.noteRisk",
+                      roll.label(), name);
+                color = UiTheme.AMBER;
+                icon = "warn";
+            }
+        }
+        note(note, color, icon);
+        TextButton.TextButtonStyle hold = stand != null && !stand.able() ? leadingStyle : secondaryStyle;
+        if (secondary.getStyle() != hold) {
+            secondary.setStyle(hold);
+        }
+    }
+
+    /**
+     * The note band above the action row: one line in a fixed place, its icon and outline in {@code color}; a quiet
+     * one in ACCENT or MUTED. A null text hides it.
+     */
+    private void note(@Nullable String note, Color color, String icon) {
+        if (note != null) {
+            standNoteText.setText(note);
+            standNoteIcon.setDrawable(ui.skin.getDrawable("icon-" + icon));
+            if (color != standNoteColor) {
+                boolean quiet = color == UiTheme.ACCENT || color == UiTheme.MUTED;
+                standNoteColor = color;
+                standNoteText.setColor(color);
+                standNoteIcon.setColor(quiet ? UiTheme.MUTED : color);
+                standNote.setBackground(ui.skin.newDrawable("button-auto",
+                      new Color(color.r, color.g, color.b, quiet ? .22f : .6f)));
+            }
+        }
+        if ((standNoteCell.getActor() != null) != (note != null)) {
+            standNoteCell.setActor(note == null ? null : standNote).padBottom(note == null ? 0 : GAP);
+        }
+    }
+
     /**
      * Another player's turn (A.7 G17, and the same for firing and physical attacks): the waiting box. During another
      * player's firing turn the own focus unit's draft is shown read-only (H33, E3c), and the foot names it.
@@ -1312,7 +1772,7 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuBattleStatus.UnitStatus unit = state.presented(slot.entityId());
         head(inputs.frame().status().phase().isMovement()
               ? text("GpuBoard.hud.dock.opponentMoving", slot.playerName())
-              : text("GpuBoard.hud.phase.opponentTurn", slot.playerName()), slot.side() == GpuBattleStatus.Side.ENEMY);
+              : playerTurn(slot), slot.side() == GpuBattleStatus.Side.ENEMY);
         span(name(unit), UiTheme.MINT);
         waitingLabel.setText(UiTheme.upper(text("GpuBoard.hud.dock.waitingForOpponent")));
         GpuFireOrders.Snapshot fire = inputs.frame().panels().fire();
@@ -1338,7 +1798,7 @@ final class GpuCommandDock implements GpuHud.Component {
             box = "GpuBoard.hud.dock.resolvingMove";
         } else if (!status.myTurn() && slot != null) {
             head(status.phase().isMovement() ? text("GpuBoard.hud.dock.opponentMoving", slot.playerName())
-                  : text("GpuBoard.hud.phase.opponentTurn", slot.playerName()),
+                  : playerTurn(slot),
                   slot.side() == GpuBattleStatus.Side.ENEMY);
             span(name(state.presented(slot.entityId())), UiTheme.MINT);
             box = state.playbackBusy() ? "GpuBoard.hud.dock.resolving" : "GpuBoard.hud.dock.waitingForOpponent";
@@ -1731,8 +2191,15 @@ final class GpuCommandDock implements GpuHud.Component {
             return;
         }
         switch (variant) {
-            case INITIATIVE, PLAN, FLIGHT, GENERIC -> run(panels.phase().doneId());
-            case ENTRY -> source.setEntered(panels.move().entityId(), true);
+            case FLIGHT -> run(flyingOff(panels.move().traits().flight()) ? FLY_OFF : panels.phase().doneId());
+            case INITIATIVE, PLAN, GENERIC -> run(panels.phase().doneId());
+            case ENTRY -> {
+                if (stranded(panels.move().entityId())) {
+                    requestConfirmation(Confirm.REMOVE);
+                } else {
+                    source.setEntered(panels.move().entityId(), true);
+                }
+            }
             case NO_PHYSICAL -> run(noAction());
             case PLAYBACK -> {
                 if (!playbackPhase().isEndReport() && state.history.running()) {
@@ -1768,7 +2235,14 @@ final class GpuCommandDock implements GpuHud.Component {
             case ENTRY -> source.moves().clearOrWithdraw();
             case GENERIC -> run(deployClear() != null ? DEPLOY_CLEAR : inputs.frame().panels().phase().skipId());
             case PLAN -> run(holdId());
-            case FLIGHT -> run(inputs.frame().panels().phase().skipId());
+            case FLIGHT -> {
+                GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+                if (flyingOn(move.traits().flight(), move.traits().entering())) {
+                    source.moves().flyOn();
+                } else {
+                    run(inputs.frame().panels().phase().skipId());
+                }
+            }
             case PHYSICAL -> run(noAction());
             case GAME -> {
                 if (source != null) {
@@ -1823,6 +2297,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case TWIST_LEFT -> twistLeft;
             case TWIST_RIGHT -> twistRight;
             case RESOLVE -> resolve;
+            case REMOVE -> main;
         };
     }
 
@@ -1832,13 +2307,16 @@ final class GpuCommandDock implements GpuHud.Component {
             return;
         }
         open = action;
-        confirmActor = action == Confirm.HOLD_ALL ? inputs.frame().panels().move().entityId()
+        confirmActor = action == Confirm.HOLD_ALL || action == Confirm.REMOVE
+              ? inputs.frame().panels().move().entityId()
               : inputs.frame().panels().fire().actorId();
         confirmTurn = inputs.frame().status().turnIndex();
         confirmRound = inputs.frame().status().round();
         confirmPhase = inputs.frame().status().phase();
         if (action == Confirm.HOLD_ALL) {
             showPlan();
+        } else if (action == Confirm.REMOVE) {
+            showEntry();
         } else {
             showFire();
         }
@@ -1859,6 +2337,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case TWIST_RIGHT -> source.fire().twist(1);
             case RESOLVE -> source.fire().resolvePhase();
             case HOLD_ALL -> source.moves().holdAll();
+            case REMOVE -> source.moves().removeWalkOn();
         }
     }
 
@@ -2024,8 +2503,8 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /**
      * Turn left and Turn right, one hexside each, as the unit's arrows on the board and a drag turn it: the plan's and
-     * walk-on step 1's while facing matters (once the unit stands on its entry hex), a flight's with MegaMek's Turn,
-     * and a deploying unit's that turns once it is placed.
+     * walk-on step 1's while facing matters (once the unit stands on its entry hex), and a deploying unit's that turns
+     * once it is placed. A flight's are in its row instead.
      */
     private List<BoardScene.Command> turnItems() {
         int deploying = deployingActor();
@@ -2041,17 +2520,13 @@ final class GpuCommandDock implements GpuHud.Component {
         if (variant == Variant.GENERIC) {
             return List.of();
         }
-        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
-        boolean shown;
-        boolean usable;
+        // A flight's turns are in its row, priced.
         if (variant == Variant.FLIGHT) {
-            BoardScene.Command turn = command(TURN);
-            shown = turn != null;
-            usable = !move.traits().entering() && enabled(turn);
-        } else {
-            shown = move.facingMatters();
-            usable = variant == Variant.ENTRY ? walkOnEntry().placed() : !move.traits().entering();
+            return List.of();
         }
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        boolean shown = move.facingMatters();
+        boolean usable = variant == Variant.ENTRY ? walkOnEntry().placed() : !move.traits().entering();
         if (!shown) {
             return List.of();
         }
@@ -2390,7 +2865,11 @@ final class GpuCommandDock implements GpuHud.Component {
     private Set<String> moveShown() {
         Set<String> shown = new HashSet<>(MOVE_SHOWN);
         BoardScene.Command shownContext = contextCommand();
-        if (shownContext != null) {
+        // The context slot stands a down Mek up in the plan; MegaMek's Get Up would throw the route away. Its stance
+        // command (Go prone) stays in More.
+        if (stand() != null) {
+            shown.add(GpuMoveContext.GET_UP);
+        } else if (shownContext != null) {
             shown.add(shownContext.id());
         }
         if ((variant == Variant.PLAN || variant == Variant.FLIGHT)
@@ -2531,6 +3010,37 @@ final class GpuCommandDock implements GpuHud.Component {
     private void head(String text, boolean foe) {
         title.setText(UiTheme.upper(text));
         title.setColor(foe ? UiTheme.CORAL : UiTheme.TEXT);
+    }
+
+    /** Another player's turn as the phase header names it: "Princess turn", or "Opponent turn" without a name. */
+    private static String playerTurn(GpuBattleStatus.Slot slot) {
+        return slot.playerName().isEmpty() ? text("GpuBoard.hud.phase.opponentTurn")
+              : text("GpuBoard.hud.phase.playerTurn", slot.playerName());
+    }
+
+    /**
+     * The own unit MegaMek's next-unit key selects after the given one, as {@code Game.getNextEntityNum} finds it:
+     * the first by id after it, wrapping round, that the local turn accepts; null when no other unit can move now.
+     */
+    static GpuBattleStatus.UnitStatus nextToMove(GpuBattleStatus.Snapshot status, int entityId) {
+        List<GpuBattleStatus.UnitStatus> movable = status.units().stream()
+              .filter(unit -> unit.side() == GpuBattleStatus.Side.OWN && unit.canActNow() && unit.id() != entityId)
+              .sorted(Comparator.comparingInt(GpuBattleStatus.UnitStatus::id)).toList();
+        return movable.stream().filter(unit -> unit.id() > entityId).findFirst()
+              .orElse(movable.isEmpty() ? null : movable.getFirst());
+    }
+
+    /** Names the next unit to move at the head's right, with the key that selects it; null hides it. */
+    private void showNextUp(GpuBattleStatus.UnitStatus next) {
+        if (next != null) {
+            nextName.setText(name(next));
+            String key = GpuHintLine.key(inputs.preferences(), KeyCommandBind.NEXT_UNIT);
+            nextKey.setText(UiTheme.upper(key));
+            nextKey.setVisible(!key.isEmpty());
+        }
+        if ((nextUpCell.getActor() != null) != (next != null)) {
+            nextUpCell.setActor(next == null ? null : nextUp).padLeft(next == null ? 0 : 10);
+        }
     }
 
     private void span(String text, Color color) {

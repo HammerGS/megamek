@@ -1545,8 +1545,8 @@ class GpuBoardWindowSmokeTest {
     private ClientWindow createClientWindow(GpuBoardFixture fixture, boolean legacy2D) throws Exception {
         fixture.source.close();
         ClientGUI gui = mock(ClientGUI.class, invocation -> switch (invocation.getMethod().getName()) {
-            case "refreshAuxiliaryWindows", "setMapVisible", "setBotCommandsLocation",
-                 "setPlayerListVisible", "setRoundsInAirVisible" -> invocation.callRealMethod();
+            case "refreshAuxiliaryWindows", "setMapVisible", "setPlayerListVisible", "setRoundsInAirVisible" ->
+                  invocation.callRealMethod();
             default -> org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
         });
         BoardViewsContainer container = mock(BoardViewsContainer.class);

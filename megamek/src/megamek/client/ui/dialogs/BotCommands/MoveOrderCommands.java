@@ -305,21 +305,6 @@ public final class MoveOrderCommands {
     }
 
     /**
-     * @param waypointOrders a route's orders
-     *
-     * @return {@code true} if any leg of the route, or any waypoint, sets a formation
-     */
-    static boolean setsFormation(List<WaypointOrder> waypointOrders) {
-        for (WaypointOrder order : waypointOrders) {
-            if (((order.getFormation() != null) && !order.getFormation().isNone())
-                  || ((order.getArrivalFormation() != null) && !order.getArrivalFormation().isNone())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Makes a lance a convoy because an escort was given it: the convoy role on each of its bot units, and a Column
      * unless it has a shape already.
      *

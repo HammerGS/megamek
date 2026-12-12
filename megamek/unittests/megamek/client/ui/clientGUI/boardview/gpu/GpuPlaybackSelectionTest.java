@@ -116,6 +116,40 @@ class GpuPlaybackSelectionTest {
     }
 
     @Test
+    void aUnitShowsItsMoveOnceItsMovementPlayedWhileLaterMovesStillPlay() {
+        var playback = new UnitPlayback();
+        var state = new GpuHudState(new GpuPlaybackHistory(playback));
+        state.update(GpuHudFixtures.status(1, GamePhase.MOVEMENT, false, 9, 1,
+              GpuHudFixtures.unit(1, OWN, false, true), GpuHudFixtures.unit(9, ENEMY, false, true)),
+              GpuUnitRecord.Snapshot.EMPTY, false);
+        var moved = GpuHudFixtures.status(1, GamePhase.MOVEMENT, true, 2, 3,
+              GpuHudFixtures.unit(1, OWN, false, false, .5), GpuHudFixtures.unit(9, ENEMY, false, false));
+        BoardScene.Unit enemyMoved = UnitPlaybackFixture.unit(9, 8);
+        var enemyMovement = new BoardScene.Movement(9, 0, List.of(ENEMY_UNIT.location(), enemyMoved.location()),
+              EntityMovementType.MOVE_WALK, 0, 2, enemyMoved);
+        playback.accept(List.of(movement(), enemyMovement), UnitPlaybackFixture.scene(MOVED, SECOND, enemyMoved),
+              ignored -> false);
+        playback.advance(0, UnitMotion.Speed.NORMAL);
+        state.update(moved, GpuUnitRecord.Snapshot.EMPTY, playback.busy());
+        assertFalse(state.presented(1).done(), "its own move still plays");
+
+        for (int frame = 0; frame < 1000 && (playback.movement() == null || playback.movement().entityId() != 9);
+              frame++) {
+            playback.advance(.05, UnitMotion.Speed.NORMAL);
+        }
+        assertEquals(9, playback.movement().entityId());
+        state.update(moved, GpuUnitRecord.Snapshot.EMPTY, playback.busy());
+        assertTrue(state.presented(1).done(), "its move played: it shows as moved before the enemy's move ends");
+        assertEquals(1, state.presented(1).armor(), "its damage still waits for the queue's end");
+        assertFalse(state.presented(9).done(), "the enemy's move still plays");
+
+        playback.advance(0, UnitMotion.Speed.INSTANT);
+        state.update(moved, GpuUnitRecord.Snapshot.EMPTY, playback.busy());
+        assertTrue(state.presented(9).done());
+        assertEquals(.5, state.presented(1).armor());
+    }
+
+    @Test
     void aDeferredSamePlayerTurnSelectsTheNextCandidateOnlyOnce() {
         var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
         state.update(frame(status(GamePhase.MOVEMENT, 1, 1), 1, record(1), preview(1), 0), false);

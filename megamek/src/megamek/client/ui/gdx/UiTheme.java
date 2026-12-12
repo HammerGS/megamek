@@ -243,7 +243,9 @@ public final class UiTheme implements Disposable {
           // The movement dock's context slot: accessibility_new (stand up), security (take cover), construction (dig
           // in), back_hand (shake off), logout (unload) and download (drop cargo); prone and hull-down are the badges'.
           Map.entry("stand-up", 0xE92C), Map.entry("cover", 0xE32A), Map.entry("dig-in", 0xEA3C),
-          Map.entry("shake-off", 0xE764), Map.entry("unload", 0xE9BA), Map.entry("drop-cargo", 0xF090));
+          Map.entry("shake-off", 0xE764), Map.entry("unload", 0xE9BA), Map.entry("drop-cargo", 0xF090),
+          // The flight dock: turn_left and turn_right (a flight's turns) and flight_takeoff (leaving the map)
+          Map.entry("turn-left", 0xEBA6), Map.entry("turn-right", 0xEBAB), Map.entry("fly-off", 0xE905));
     /**
      * Icons the prototype draws filled. The shipped font has no filled named instance, so their outlines are closed:
      * every texel that the glyph's outline encloses becomes opaque.
@@ -405,6 +407,18 @@ public final class UiTheme implements Disposable {
         step.fontColor = MAIN;
         step.overFontColor = Color.WHITE;
         skin.add("hud-confirm-step", step);
+        // The turn arrows at a unit's sides (GpuBoardChip.TurnArrows): quiet glass discs that light mint on hover.
+        TextButton.TextButtonStyle rim = new TextButton.TextButtonStyle();
+        rim.font = skin.getFont("hud-mini");
+        rim.up = box("button-turn-rim", rgba(12, 16, 17, .55f), alpha(Color.WHITE, .16f), 1, 11, null, 0, 0, 22);
+        rim.over = box("button-turn-rim-over", MINT, MINT, 1, 11, null, 0, 0, 22);
+        rim.down = rim.over;
+        rim.disabled = box("button-turn-rim-disabled", rgba(12, 16, 17, .35f), null, 0, 11, null, 0, 0, 22);
+        rim.fontColor = alpha(Color.WHITE, .72f);
+        rim.overFontColor = FILL_INK;
+        rim.downFontColor = FILL_INK;
+        rim.disabledFontColor = DISABLED;
+        skin.add("hud-turn-rim", rim);
         // The placed unit's setup tag above the pair (GpuDeployConfirm): what differs from how it started, in amber.
         box("deploy-tag", rgba(12, 17, 19, .9f), alpha(AMBER, .6f), 1, 3, null, 2, 7, 20);
         // ImageTextButton lays out in a row, so a utility places an icon Image above this style's label.

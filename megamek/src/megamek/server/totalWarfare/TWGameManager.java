@@ -28288,11 +28288,19 @@ public class TWGameManager extends AbstractGameManager {
         }
 
         HashSet<Force> affectedForces = new HashSet<>();
+        // A walk-on unit removed in its own movement turn (no edge hex takes it) uses up that turn, as a unit removed
+        // in deployment does; removing a later turn instead would leave the current one waiting for it forever.
+        Entity removedActor = null;
         for (Integer entityId : ids) {
             final Entity entity = game.getEntity(entityId);
 
             // Players can delete units of their teammates
             if ((entity != null) && (!entity.getOwner().isEnemyOf(game.getPlayer(connectionId)))) {
+                boolean actor = (removedActor == null) && game.getPhase().isMovement() && !entity.isDeployed()
+                      && (game.getTurn() != null) && game.getTurn().isValidEntity(entity, game);
+                if (actor) {
+                    removedActor = entity;
+                }
 
                 affectedForces.addAll(game.getForces().removeEntityFromForces(entity));
 
@@ -28341,7 +28349,7 @@ public class TWGameManager extends AbstractGameManager {
                     } // End update-unit-number
                 } // End added-ProtoMek
 
-                if (!getGame().getPhase().isDeployment()) {
+                if (!getGame().getPhase().isDeployment() && !actor) {
                     // if a unit is removed during deployment just keep going
                     // without adjusting the turn vector.
                     game.removeTurnFor(entity);
@@ -28366,6 +28374,9 @@ public class TWGameManager extends AbstractGameManager {
                 game.removeEntity(entityId, IEntityRemovalConditions.REMOVE_NEVER_JOINED);
                 endCurrentTurn(entity);
             }
+        } else if (removedActor != null) {
+            game.removeEntity(removedActor.getId(), IEntityRemovalConditions.REMOVE_NEVER_JOINED);
+            endCurrentTurn(removedActor);
         }
     }
 

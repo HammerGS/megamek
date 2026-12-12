@@ -743,6 +743,22 @@ class UnitMotionTest {
     }
 
     @Test
+    void aFlightCrossesAtItsOwnSteadyPaceWithinItsLongestTime() {
+        var air = START.withAeroState(BoardScene.AeroState.AIRBORNE);
+        var near = point(10).withAeroState(BoardScene.AeroState.AIRBORNE);
+        var flight = new UnitMotion(air);
+        flight.append(List.of(air, near), EntityMovementType.MOVE_SAFE_THRUST, 0, false, 14);
+        assertTrue(flight.remainingSeconds() < walk(10, 14).remainingSeconds() / 2, "Faster than the fastest ground unit");
+        flight.advance(flight.remainingSeconds() / 2, 1);
+        assertTrue(flight.position().epsilonEquals(BoardGeometry.center(point(5).coords(), 0), .01f),
+              "Already at speed: it neither sets off from nothing nor brakes");
+        var far = point(200).withAeroState(BoardScene.AeroState.AIRBORNE);
+        var longFlight = new UnitMotion(air);
+        longFlight.append(List.of(air, far), EntityMovementType.MOVE_SAFE_THRUST, 0, false, 14);
+        assertEquals(UnitMotion.FLIGHT_MAX_SECONDS, longFlight.remainingSeconds(), .001);
+    }
+
+    @Test
     void landingDeploysAfterTravelThenSkipUsesTheFinalState() {
         var air = point(4).withAeroState(BoardScene.AeroState.AIRBORNE);
         var ground = START.withAeroState(BoardScene.AeroState.LANDED);

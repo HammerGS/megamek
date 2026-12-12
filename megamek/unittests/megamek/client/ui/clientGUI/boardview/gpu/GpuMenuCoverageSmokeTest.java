@@ -116,9 +116,8 @@ class GpuMenuCoverageSmokeTest {
                 }
                 assertTrue(items > 50, "the captured menu bar's " + items + " items");
                 assertEquals(List.of(), missing, "every menu bar item but those the HUD does itself has a button");
-                assertEquals(List.of(Messages.getString("CommonMenuBar.viewRenderer"),
-                      Messages.getString("CommonMenuBar.viewBotCommands")), nested,
-                      "the View menu's renderer and bot commands panel choices, of a Swing board, are left out");
+                assertEquals(List.of(Messages.getString("CommonMenuBar.viewRenderer")), nested,
+                      "the View menu's renderer choices, of a Swing board, are left out");
                 assertEquals(List.of(), ran, "opening pages runs no command");
             });
         }

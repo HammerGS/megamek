@@ -70,6 +70,12 @@ final class MeepleVisual {
         GpuUnitShader.prepareUnlit(units, artwork(texture, true), MeshBuilder.createAttributes(TOKEN_VERTEX));
     }
 
+    /** Whether {@code material} is one of a 3D meeple token's solid parts: its artwork cap, walls or underside. */
+    static boolean solid(Material material) {
+        return "paint".equals(material.id) || "underside".equals(material.id)
+              || "meeple-artwork".equals(material.id) && !material.has(DepthTestAttribute.Type);
+    }
+
     private static Material artwork(Texture texture, boolean icon) {
         var artwork = new Material("meeple-artwork", TextureAttribute.createDiffuse(texture), new GpuLinearColors(),
               IntAttribute.createCullFace(GL20.GL_NONE));

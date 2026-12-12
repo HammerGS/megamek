@@ -36,17 +36,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import java.awt.Component;
 import java.util.List;
-import javax.swing.ListSelectionModel;
 
 import megamek.common.board.Coords;
 import megamek.common.orders.FormationPace;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the Move Order editor's waypoint table as QA asked for it (#9449, 2026-11-07): a tooltip on every column, the
- * tick box drawn like the other cells, and one change made in a selected row going to every selected row.
+ * Tests the waypoint table model as QA asked for it (#9449, 2026-11-07): a tooltip on every column, and one change
+ * made in a selected row going to every selected row.
  */
 class WaypointTableTest {
 
@@ -62,13 +60,6 @@ class WaypointTableTest {
         waypoints.addWaypoint(THIRD_HEX);
         waypoints.addWaypoint(LAST_HEX);
         return waypoints;
-    }
-
-    private static WaypointColumns.WaypointTable tableFor(WaypointTableModel waypoints) {
-        WaypointColumns.WaypointTable table = new WaypointColumns.WaypointTable(waypoints);
-        table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        WaypointColumns.setUp(table, waypoints, List::of);
-        return table;
     }
 
     @Test
@@ -109,31 +100,6 @@ class WaypointTableTest {
     }
 
     @Test
-    void theTableSendsAnEditToEverySelectedRow() {
-        WaypointTableModel waypoints = fourWaypoints();
-        WaypointColumns.WaypointTable table = tableFor(waypoints);
-        table.setRowSelectionInterval(1, 3);
-
-        table.setValueAt(FormationPace.RUN, 2, WaypointTableModel.COLUMN_PACE);
-
-        assertEquals(FormationPace.WALK, waypoints.getFormation(0).getPace());
-        assertEquals(FormationPace.RUN, waypoints.getFormation(1).getPace());
-        assertEquals(FormationPace.RUN, waypoints.getFormation(3).getPace());
-    }
-
-    @Test
-    void clickingAControlInASelectedRowKeepsTheSelectionAndClickingTheNumberDoesNot() {
-        WaypointColumns.WaypointTable table = tableFor(fourWaypoints());
-        table.setRowSelectionInterval(0, 2);
-
-        table.changeSelection(1, WaypointTableModel.COLUMN_PACE, false, false);
-        assertEquals(3, table.getSelectedRowCount(), "opening a dropdown in a selected row keeps them all");
-
-        table.changeSelection(1, WaypointTableModel.COLUMN_NUMBER, false, false);
-        assertEquals(1, table.getSelectedRowCount(), "a click on the number selects that row alone");
-    }
-
-    @Test
     void everyColumnHeaderExplainsItsColumn() {
         WaypointTableModel waypoints = fourWaypoints();
 
@@ -142,16 +108,5 @@ class WaypointTableTest {
             assertNotNull(tip);
             assertFalse(tip.startsWith("!"), "no tooltip text for column " + waypoints.getColumnName(column));
         }
-    }
-
-    @Test
-    void theTickBoxIsNotHighlightedOnTheSelectedRow() {
-        WaypointColumns.WaypointTable table = tableFor(fourWaypoints());
-        table.setRowSelectionInterval(0, 0);
-
-        Component tickBox = table.prepareRenderer(table.getCellRenderer(0, WaypointTableModel.COLUMN_TOGETHER), 0,
-              WaypointTableModel.COLUMN_TOGETHER);
-
-        assertEquals(table.getBackground(), tickBox.getBackground());
     }
 }

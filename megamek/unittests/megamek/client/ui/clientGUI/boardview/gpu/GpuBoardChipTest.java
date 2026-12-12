@@ -2,12 +2,11 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import org.junit.jupiter.api.Test;
 
-/** The board chip's column, shared by deployment's and movement's chips: the height on the unit, the buttons on it. */
+/** The board chip's column, shared by deployment's and movement's chips: the chip on the unit, inside the window. */
 class GpuBoardChipTest {
     private static Actor actor(float width, float height) {
         Actor actor = new Actor();
@@ -16,35 +15,18 @@ class GpuBoardChipTest {
     }
 
     @Test
-    void theHeightRowStandsOnTheUnitAndTheButtonsOnIt() {
-        Actor window = actor(800, 600);
-        Actor heights = actor(140, 28);
-        Actor buttons = actor(140, 28);
-        GpuBoardChip.stack(window, 400, 200, heights, buttons, null);
-        assertEquals(200, heights.getY());
-        assertEquals(330, heights.getX());
-        assertEquals(200 + 28 + GpuBoardChip.GAP, buttons.getY());
-        assertEquals(330, buttons.getX());
-        assertSame(heights, GpuBoardChip.bottom(heights, buttons));
+    void theChipStandsCentredOnTheUnit() {
+        Actor chip = actor(140, 40);
+        GpuBoardChip.stack(actor(800, 600), 400, 200, chip, null);
+        assertEquals(200, chip.getY());
+        assertEquals(330, chip.getX());
     }
 
     @Test
-    void withoutAHeightTheButtonsStandOnTheUnit() {
-        Actor heights = actor(140, 28);
-        heights.setVisible(false);
-        Actor buttons = actor(140, 28);
-        GpuBoardChip.stack(actor(800, 600), 400, 200, heights, buttons, null);
-        assertEquals(200, buttons.getY());
-        assertSame(buttons, GpuBoardChip.bottom(heights, buttons));
-    }
-
-    @Test
-    void underTheWindowsTopTheColumnMovesDownAsOne() {
-        Actor heights = actor(140, 28);
-        Actor buttons = actor(140, 28);
-        GpuBoardChip.stack(actor(800, 600), 790, 590, heights, buttons, null);
-        assertEquals(600 - GpuBoardChip.MARGIN - 28, buttons.getY());
-        assertEquals(buttons.getY() - GpuBoardChip.GAP - 28, heights.getY());
-        assertEquals(800 - GpuBoardChip.MARGIN - 140, heights.getX());
+    void underTheWindowsCornerTheChipStaysInside() {
+        Actor chip = actor(140, 40);
+        GpuBoardChip.stack(actor(800, 600), 790, 590, chip, null);
+        assertEquals(600 - GpuBoardChip.MARGIN - 40, chip.getY());
+        assertEquals(800 - GpuBoardChip.MARGIN - 140, chip.getX());
     }
 }
