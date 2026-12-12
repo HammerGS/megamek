@@ -20,6 +20,7 @@ public final class VulkanInstancePass implements AutoCloseable {
           InstancePass.COMMANDS, InstancePass.PARTS, InstancePass.BOUNDS };
     static final int STORAGE_COUNT = SLOTS.length;
     private final VkDevice device;
+    private final long alignment, maxRange;
     private long setLayout, pool, layout, compact, cull;
 
     /** Offset and range are in bytes. Use device-aligned offsets into a larger allocation. */
@@ -35,10 +36,15 @@ public final class VulkanInstancePass implements AutoCloseable {
         this.device = device;
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
+            var properties = VkPhysicalDeviceProperties.malloc(stack);
+            vkGetPhysicalDeviceProperties(device.getPhysicalDevice(), properties);
+            alignment = properties.limits().minStorageBufferOffsetAlignment();
+            maxRange = Integer.toUnsignedLong(properties.limits().maxStorageBufferRange());
             var bindings = VkDescriptorSetLayoutBinding.calloc(STORAGE_COUNT, stack);
             for (int i = 0; i < STORAGE_COUNT; i++) {
                 bindings.get(i).binding(SLOTS[i]).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                      .descriptorCount(1).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+                      .descriptorCount(1).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT
+                            | (SLOTS[i] == InstancePass.SOURCE ? VK_SHADER_STAGE_VERTEX_BIT : 0));
             }
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create instance descriptor layout");
@@ -80,15 +86,30 @@ public final class VulkanInstancePass implements AutoCloseable {
         }
     }
 
+    /** The wireframe vertex shader reads just the source binding, pointing at the current vertex page. */
+    public long vertexLayout() { return setLayout; }
+
+    long vertices(Slice page) { return allocate(page); }
+
     public long bindings(Slice source, Slice target, Slice jobs, Slice commands, Slice parts, Slice bounds) {
+        return allocate(source, target, jobs, commands, parts, bounds);
+    }
+
+    private long allocate(Slice... slices) {
+        for (int i = 0; i < slices.length; i++) {
+            var slice = slices[i];
+            if (slice.offset() % alignment != 0 || slice.bytes() > maxRange) {
+                throw new IllegalArgumentException("Invalid storage binding " + SLOTS[i] + ": " + slice
+                      + ", required alignment " + alignment + ", maximum range " + maxRange);
+            }
+        }
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                   .descriptorPool(pool).pSetLayouts(stack.longs(setLayout)), result), "Allocate instance descriptors");
             long set = result.get(0);
-            Slice[] slices = { source, target, jobs, commands, parts, bounds };
-            var writes = VkWriteDescriptorSet.calloc(STORAGE_COUNT, stack);
-            for (int i = 0; i < STORAGE_COUNT; i++) {
+            var writes = VkWriteDescriptorSet.calloc(slices.length, stack);
+            for (int i = 0; i < slices.length; i++) {
                 Slice slice = slices[i];
                 writes.get(i).sType$Default().dstSet(set).dstBinding(SLOTS[i]).descriptorCount(1)
                       .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)

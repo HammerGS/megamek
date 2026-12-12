@@ -103,14 +103,19 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    public void begin(VkCommandBuffer cmd) { begin(cmd, pass, true, 0, 0, width, height); }
+    public void begin(VkCommandBuffer cmd) { begin(cmd, .035f, .055f, .075f); }
 
-    private void begin(VkCommandBuffer cmd, long renderPass, boolean clear, int x, int y, int w, int h) {
+    public void begin(VkCommandBuffer cmd, float red, float green, float blue) {
+        begin(cmd, pass, true, 0, 0, width, height, red, green, blue);
+    }
+
+    private void begin(VkCommandBuffer cmd, long renderPass, boolean clear, int x, int y, int w, int h,
+          float red, float green, float blue) {
         try (var stack = MemoryStack.stackPush()) {
             var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass).framebuffer(framebuffer);
             if (clear) {
                 var values = VkClearValue.calloc(FORMATS.length, stack);
-                values.get(0).color().float32(0, .035f).float32(1, .055f).float32(2, .075f).float32(3, 1f);
+                values.get(0).color().float32(0, red).float32(1, green).float32(2, blue).float32(3, 1f);
                 values.get(1).color().uint32(0, 0);
                 values.get(DEPTH).depthStencil().depth(1f);
                 info.pClearValues(values);
@@ -162,7 +167,7 @@ public final class VulkanTarget implements AutoCloseable {
         }
         var saved = snapshot();
         saved.copy(cmd, x, y, w, h);
-        begin(cmd, saved.overlay, false, x, y, w, h);
+        begin(cmd, saved.overlay, false, x, y, w, h, 0, 0, 0);
         return saved.set;
     }
 

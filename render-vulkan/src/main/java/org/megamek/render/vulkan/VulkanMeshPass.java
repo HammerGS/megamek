@@ -11,8 +11,8 @@ import org.lwjgl.vulkan.*;
 import org.megamek.render.InstancePass;
 
 /**
- * Draw a batch of compatible indexed meshes using GPU-written visibility and instance counts.
- * Both packed vertices and instance records are sixteen floats. Offsets are byte offsets into the arena.
+ * Draw compatible meshes using GPU-written visibility and instance counts. Wireframe pulls packed vertices
+ * through the original index stream. Offsets are byte offsets into the arena.
  */
 public final class VulkanMeshPass implements AutoCloseable {
     private static final int COMMAND_SIZE = InstancePass.COMMAND_WORDS * Integer.BYTES;
@@ -21,6 +21,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final long materials;
+    private final boolean wireframe;
     private long layout, pipeline;
 
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
@@ -31,6 +32,21 @@ public final class VulkanMeshPass implements AutoCloseable {
     /** Set 1, when present, belongs to the current target and is rebound after a resize. */
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long snapshotLayout) {
+        this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, false);
+    }
+
+    /** Treat each index as a separate triangle corner. Set 1 supplies the original vertex storage buffer. */
+    public static VulkanMeshPass wireframe(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout) {
+        if (vertexLayout == 0) { throw new IllegalArgumentException("Missing wireframe vertex layout"); }
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, true);
+    }
+
+    boolean wireframe() { return wireframe; }
+
+    private VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long set1Layout, boolean wireframe) {
+        this.wireframe = wireframe;
         materials = textures.set();
         device = gpu.handle();
         limit = gpu.indirectLimit();
@@ -39,7 +55,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             var result = stack.mallocLong(1);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
                   .size(CAMERA_BYTES);
-            var sets = snapshotLayout == 0 ? stack.longs(textures.layout()) : stack.longs(textures.layout(), snapshotLayout);
+            var sets = set1Layout == 0 ? stack.longs(textures.layout()) : stack.longs(textures.layout(), set1Layout);
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(sets).pPushConstantRanges(range), null, result), "Create mesh layout");
             layout = result.get(0);
@@ -52,17 +68,22 @@ public final class VulkanMeshPass implements AutoCloseable {
             stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
 
             var bindings = VkVertexInputBindingDescription.calloc(2, stack);
-            bindings.get(0).binding(0).stride(16 * Float.BYTES).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+            bindings.get(0).binding(0).stride(wireframe ? Integer.BYTES : 16 * Float.BYTES)
+                  .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
             bindings.get(1).binding(1).stride(INSTANCE_SIZE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-            var attributes = VkVertexInputAttributeDescription.calloc(8, stack);
-            attributes.get(0).binding(0).location(0).offset(0).format(VK_FORMAT_R32G32B32_SFLOAT);
-            attributes.get(1).binding(0).location(1).offset(12).format(VK_FORMAT_R32G32B32_SFLOAT);
-            attributes.get(2).binding(0).location(2).offset(24).format(VK_FORMAT_R32G32_SFLOAT);
-            attributes.get(3).binding(0).location(3).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-            attributes.get(4).binding(0).location(4).offset(48).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-            attributes.get(5).binding(1).location(14).offset(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-            attributes.get(6).binding(1).location(15).offset(16).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-            attributes.get(7).binding(1).location(12).offset(48).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            int instance = wireframe ? 1 : 5;
+            var attributes = VkVertexInputAttributeDescription.calloc(instance + 3, stack);
+            attributes.get(0).binding(0).location(0).offset(0)
+                  .format(wireframe ? VK_FORMAT_R32_UINT : VK_FORMAT_R32G32B32_SFLOAT);
+            if (!wireframe) {
+                attributes.get(1).binding(0).location(1).offset(12).format(VK_FORMAT_R32G32B32_SFLOAT);
+                attributes.get(2).binding(0).location(2).offset(24).format(VK_FORMAT_R32G32_SFLOAT);
+                attributes.get(3).binding(0).location(3).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+                attributes.get(4).binding(0).location(4).offset(48).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            }
+            attributes.get(instance).binding(1).location(14).offset(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            attributes.get(instance + 1).binding(1).location(15).offset(16).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            attributes.get(instance + 2).binding(1).location(12).offset(48).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             if (depthOnly) {
                 // The cutout shadow pass uses neither normal nor object ID.
                 attributes.get(1).set(attributes.get(6));
@@ -110,10 +131,11 @@ public final class VulkanMeshPass implements AutoCloseable {
         bind(cmd, width, height, camera, 0);
     }
 
-    public void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long snapshot) {
+    public void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long set1) {
+        if (wireframe && set1 == 0) { throw new IllegalArgumentException("Missing wireframe vertex set"); }
         try (var stack = MemoryStack.stackPush()) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            var sets = snapshot == 0 ? stack.longs(materials) : stack.longs(materials, snapshot);
+            var sets = set1 == 0 ? stack.longs(materials) : stack.longs(materials, set1);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
             var viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1);
             vkCmdSetViewport(cmd, 0, viewport);
@@ -133,8 +155,8 @@ public final class VulkanMeshPass implements AutoCloseable {
     int draw(VkCommandBuffer cmd, long buffer, long vertices, long indices, long instances,
           long commands, int first, int end, int[] offsets) {
         try (var stack = MemoryStack.stackPush()) {
-            vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32);
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, buffer), stack.longs(vertices, instances));
+            if (!wireframe) { vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32); }
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, buffer), stack.longs(wireframe ? indices : vertices, instances));
             var binding = stack.longs(buffer);
             var offset = stack.mallocLong(1);
             int calls = 0;
@@ -145,7 +167,13 @@ public final class VulkanMeshPass implements AutoCloseable {
                     vkCmdBindVertexBuffers(cmd, 1, binding, offset);
                     draws = 1;
                 }
-                vkCmdDrawIndexedIndirect(cmd, buffer, commands + (long) first * COMMAND_SIZE, draws, COMMAND_SIZE);
+                long at = commands + (long) first * COMMAND_SIZE;
+                if (wireframe) {
+                    // The non-indexed commands use four words with one padding word for the shared cull pass.
+                    vkCmdDrawIndirect(cmd, buffer, at, draws, COMMAND_SIZE);
+                } else {
+                    vkCmdDrawIndexedIndirect(cmd, buffer, at, draws, COMMAND_SIZE);
+                }
                 first += draws;
                 calls++;
             }
