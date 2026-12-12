@@ -636,7 +636,7 @@ final class BoardRoadGrade {
     }
 
     /** A closed loop into the polygon without the points that lie on the straight line between their neighbours. */
-    private static void closeStraight(Path2D.Float polygon, List<float[]> loop) {
+    static void closeStraight(Path2D.Float polygon, List<float[]> loop) {
         List<float[]> kept = new ArrayList<>(loop);
         for (boolean removed = true; removed && kept.size() > 3; ) {
             removed = false;
@@ -644,7 +644,12 @@ final class BoardRoadGrade {
                 float[] a = kept.get(Math.floorMod(i - 1, kept.size())), b = kept.get(i), c = kept.get((i + 1) % kept.size());
                 float ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
                 float length = (float) (Math.hypot(ux, uy) * Math.hypot(vx, vy));
-                if (length == 0 || Math.abs(ux * vy - uy * vx) < 1e-5f * length && ux * vx + uy * vy > 0) {
+                // Clipping an outline at a hex edge can leave short segments whose direction depends on
+                // rounding. A middle point less than one coordinate step from the chord is on that chord.
+                float cross = Math.abs(ux * vy - uy * vx);
+                float step = Math.max(Math.ulp(b[0]), Math.ulp(b[1]));
+                if (length == 0 || ux * vx + uy * vy > 0 && (cross < 1e-5f * length
+                      || cross <= step * Math.hypot(ux + vx, uy + vy))) {
                     kept.remove(i--);
                     removed = true;
                 }

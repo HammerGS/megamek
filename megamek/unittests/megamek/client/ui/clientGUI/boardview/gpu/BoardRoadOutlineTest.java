@@ -5,13 +5,34 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.geom.Area;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
+import java.util.List;
 
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 
 /** Road outlines are shared between roads alike (BoardRoad#footprint): each caller still gets its own copy. */
 class BoardRoadOutlineTest {
+    @Test
+    void clippedStraightEdgesAgreeAcrossRoundingVariantsAndKeepRealBends() {
+        // Two clipped outlines from Industrial Park 0606. The road meets the same straight edge.
+        float[] a = { 330.35837f, -464.29f }, b = { 336.78125f, -460.58115f }, c = { 330, -450 };
+        var expected = new Path2D.Float();
+        expected.moveTo(a[0], a[1]);
+        expected.lineTo(b[0], b[1]);
+        expected.lineTo(c[0], c[1]);
+        expected.closePath();
+        for (float[] cut : List.of(new float[] { 330.36206f, -464.28787f }, new float[] { 330.36053f, -464.28876f })) {
+            var outline = new Path2D.Float();
+            BoardRoadGrade.closeStraight(outline, List.of(a, new float[] { 330.36038f, -464.28885f }, cut, b, c));
+            assertTrue(new Area(expected).equals(new Area(outline)), "The clip must not leave a sliver of road");
+        }
+        var bent = new Path2D.Float();
+        BoardRoadGrade.closeStraight(bent, List.of(a, new float[] { 330.36206f, -464.285f }, b, c));
+        assertFalse(new Area(expected).equals(new Area(bent)));
+    }
+
     /** A two-lane road north narrowing into a single lane south: a course whose width varies along it. */
     private static BoardRoad narrowing(Coords at) {
         return BoardRoad.layout(at, 1 | 8, BoardRoad.Kind.PAVED, direction -> BoardRoad.Kind.PAVED, 8, false);
