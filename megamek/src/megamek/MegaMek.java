@@ -58,6 +58,7 @@ import io.sentry.Sentry;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.ButtonOrderPreferences;
 import megamek.client.ui.clientGUI.MegaMekGUI;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuHost;
 import megamek.client.ui.design.swing.MegaMekDarkLaf;
 import megamek.client.ui.design.swing.MegaMekLightLaf;
 import megamek.client.ui.dialogs.MMAboutDialog;
@@ -192,6 +193,8 @@ public class MegaMek {
     }
 
     public static void initializeLogging(final String originProject) {
+        // On Optimus, even the hardware scan for the log header can commit this process to a GPU.
+        GpuHost.requestGraphicsCard();
         LOGGER.info(getUnderlyingInformation(originProject));
     }
 

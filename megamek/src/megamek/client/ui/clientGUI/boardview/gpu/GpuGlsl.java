@@ -855,7 +855,7 @@ final class GpuGlsl {
      */
     private static int[] newestContext() {
         Lwjgl3NativesLoader.load();
-        // These windows are the run's first OpenGL contexts, which fix the graphics card it draws with.
+        // Fallback for standalone tools and tests that skip the suite's startup.
         GpuGraphicsCard.apply();
         if (!GLFW.glfwInit()) { throw new GdxRuntimeException("Could not initialize GLFW. " + glfwError()); }
         boolean available = false;

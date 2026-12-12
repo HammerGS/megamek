@@ -46,6 +46,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.MMConstants;
+import megamek.MegaMek;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
@@ -481,6 +483,34 @@ class GpuTuningPanelSmokeTest {
                 }
             }
         });
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void graphicsCardIsRequestedAtStartupAndOnlyAChangeShowsTheRestartHint() throws Exception {
+        MegaMek.initializeLogging(MMConstants.PROJECT_NAME);
+        GpuGraphicsCard requested = GpuGraphicsCard.applied();
+        assertNotNull(requested, "The card must already be requested before opening a window");
+        GUIPreferences preferences = GUIPreferences.getInstance();
+        String saved = preferences.getBoardGraphicsCard();
+        try {
+            GpuHudTestStage.run(harness -> {
+                if (GpuGraphicsCard.cards().isEmpty()) { return; }
+                try (Hud hud = new Hud(harness)) {
+                    hud.show();
+                    hud.click("tuning-button");
+                    Actor pending = hud.find("tuning-graphics-card-pending");
+                    GpuGraphicsCard other = requested == GpuGraphicsCard.DISCRETE
+                          ? GpuGraphicsCard.INTEGRATED : GpuGraphicsCard.DISCRETE;
+                    hud.choose("tuning-graphics-card", other);
+                    assertTrue(pending.isVisible());
+                    hud.choose("tuning-graphics-card", requested);
+                    assertFalse(pending.isVisible(), "Undoing the change needs no restart");
+                }
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> preferences.setBoardGraphicsCard(saved));
+        }
     }
 
     @Test

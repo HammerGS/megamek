@@ -293,7 +293,10 @@ final class GpuTuningPanel implements GpuHud.Component {
                 shown.setName(note.getName());
                 shown.setWrap(true);
                 tip(shown, note);
-                shows.add(() -> shown.setText(note.getText()));
+                shows.add(() -> {
+                    shown.setText(note.getText());
+                    shown.setVisible(note.isVisible());
+                });
                 page.add(shown).colspan(span).growX().pad(2, 0, 4, 0);
             } else if (model instanceof Label name) {
                 Label shown = ui.label(name.getText().toString(), "hud-body", 12, UiTheme.ACCENT);

@@ -22,9 +22,9 @@ import org.lwjgl.system.windows.WinBase;
  * NVIDIA, such as a laptop with Intel and NVIDIA graphics. It asks for the NVIDIA card unless the integrated one is
  * saved. Optimus's process override, the SHIM_MCCOMPAT environment variable, only says "the NVIDIA card" or "the other
  * card", and only Optimus reads it, so other computers get no choice and draw with the card the system picks. Windows
- * ties a process to one card when the process creates its first OpenGL context, and nothing moves it afterwards, not
- * even closing and reopening the board; so a new choice applies from the next start of MegaMek. Everything here other
- * than the saved choice runs only on Windows.
+ * can bind the process to a card as early as the startup hardware scan, before the first OpenGL context. Closing
+ * and reopening the board keeps that card, so a new choice applies from the next start of MegaMek. Everything here
+ * other than the saved choice runs only on Windows.
  */
 enum GpuGraphicsCard {
     /** The card Optimus pairs with the NVIDIA one, the integrated graphics on a laptop. */
@@ -36,7 +36,7 @@ enum GpuGraphicsCard {
     static final String PROPERTY = "megamek.gpu.card";
     private static final int NVIDIA = 0x10DE;
     private static final MMLogger LOGGER = MMLogger.create(GpuGraphicsCard.class);
-    /** The choice this run applied before its first context; null until the board first opens. */
+    /** The card requested at startup. The driver reports the actual renderer through GpuGlsl. */
     private static volatile GpuGraphicsCard applied;
     /** {@link #cards()}, listed once per run; null until first asked. */
     private static volatile List<String> cards;
@@ -97,15 +97,15 @@ enum GpuGraphicsCard {
         return null;
     }
 
-    /** The choice in effect for this run; null before the board first opens. */
+    /** The choice requested for this run, or null before the first call to apply. */
     static GpuGraphicsCard applied() { return applied; }
 
     /** The Optimus override this run asked for, for a process that must draw on the same card; else null. */
     static String override() { return applied != null && supported() ? applied.override : null; }
 
     /**
-     * Asks for the preferred card once per run. Call it before the process's first OpenGL context, with LWJGL's
-     * natives loaded; later calls do nothing, because the driver has made its choice by then.
+     * Asks for the preferred card once per run, before Windows graphics initialization. The context probe also
+     * calls this for programs that skip the suite's startup.
      */
     static void apply() {
         if (applied != null) { return; }
@@ -118,6 +118,8 @@ enum GpuGraphicsCard {
             ByteBuffer name = stack.UTF16("SHIM_MCCOMPAT"), value = stack.UTF16(card.override);
             if (function == 0 || JNI.callPPI(MemoryUtil.memAddress(name), MemoryUtil.memAddress(value), function) == 0) {
                 LOGGER.warn("3D board: could not ask for the {} graphics card", card.name());
+            } else {
+                LOGGER.info("3D board: requested {} graphics", card.name());
             }
         } catch (RuntimeException | LinkageError failure) {
             LOGGER.warn(failure, "3D board: could not ask for the {} graphics card", card.name());

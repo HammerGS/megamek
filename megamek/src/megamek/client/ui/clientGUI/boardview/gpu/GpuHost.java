@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -125,6 +126,13 @@ public final class GpuHost {
     private static volatile boolean boundsKept;
 
     private GpuHost() {
+    }
+
+    /** Request the Windows graphics card before hardware detection or any Swing windows. */
+    public static void requestGraphicsCard() {
+        if (GpuGraphicsCard.supported() && !GraphicsEnvironment.isHeadless()) {
+            GpuGraphicsCard.apply();
+        }
     }
 
     /**
