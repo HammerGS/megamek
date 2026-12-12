@@ -120,31 +120,36 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
 
     /** Convert each welded vertex once, independent of the number of triangles sharing it. */
     float[] pack(VulkanTextures textures) {
-        float[] result = new float[vertices.length / RigidGlb.STRIDE * 16];
-        Vector3 way = new Vector3();
+        var result = new FloatArray(0);
+        appendTo(textures, result);
+        return result.shrink();
+    }
+
+    void appendTo(VulkanTextures textures, FloatArray stream) {
+        int offset = stream.size;
+        int count = Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16);
+        float[] result = stream.ensureCapacity(count);
+        stream.size = Math.addExact(offset, count);
         for (var range : ranges) {
             var material = range.material();
+            float repeat = material.boardUV();
             int layer = textures.layer(material);
             for (int index = range.first(); index < range.end(); index++) {
-                int at = index * 16;
+                int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;
                 System.arraycopy(vertices, src, result, at, 6);
-                if (material.boardUV() != 0) {
-                    way.set(vertices[src + 10], vertices[src + 11], 0);
-                    MeepleShatter.boardUV(result[at], result[at + 1], way, material.boardUV(), result, at + 6);
-                } else {
-                    result[at + 6] = vertices[src + 10];
-                    result[at + 7] = vertices[src + 11];
-                }
+                // Opaque kit surfaces carry the repeat in negative tint alpha. A zero way means north up.
+                result[at + 6] = repeat > 0 ? 0 : vertices[src + 10];
+                result[at + 7] = repeat > 0 ? 0 : vertices[src + 11];
                 for (int c = 0; c < 4; c++) {
                     result[at + 8 + c] = material.baseColor()[c] * vertices[src + 6 + c];
                 }
+                if (repeat != 0) { result[at + 11] = -Math.abs(repeat); }
                 result[at + 12] = material.roughness();
                 result[at + 13] = material.metallic();
                 result[at + 14] = material.alphaCutoff();
                 result[at + 15] = layer;
             }
         }
-        return result;
     }
 }

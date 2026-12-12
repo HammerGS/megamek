@@ -30,6 +30,18 @@ void main() {
     precise vec4 clip = vec4(light, 1.0);
 #else
     world = placed;
+    // As in GpuTreeInstances, project after placement. Road coats use tint.zw as signed mask UVs.
+    if (color.a < 0.0 && material.z == 0.0 && material.w >= 0.0) {
+        vec2 way = placeTurn(turn, vec3(uv, 0.0)).xy;
+        texCoord = vec2(placed.x, -placed.y);
+        if (dot(way, way) >= 1e-8) {
+            way = normalize(way);
+            if (way.y < -1e-4 || (abs(way.y) <= 1e-4 && way.x < 0.0)) { way = -way; }
+            texCoord = vec2(dot(placed.xy, way), placed.x * way.y - placed.y * way.x);
+        }
+        texCoord /= -color.a;
+        tint.a = 1.0;
+    }
     direction = placeTurn(turn, normal / placeScale(place, turn));
     objectID = uint(recordData.y);
     lightPosition = light;
