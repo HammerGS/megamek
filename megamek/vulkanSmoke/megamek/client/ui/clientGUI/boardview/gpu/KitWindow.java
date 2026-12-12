@@ -6,7 +6,6 @@ import static org.lwjgl.glfw.GLFWVulkan.*;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
-import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanSwapchain;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -62,14 +61,12 @@ final class KitWindow implements AutoCloseable {
     final class Targets implements AutoCloseable {
         private final VulkanDevice gpu;
         private final VulkanTarget initial;
-        private final VulkanCommands commands;
         private final VulkanSwapchain swapchain;
         private VulkanTarget replacement;
 
-        Targets(VulkanDevice gpu, VulkanTarget initial, VulkanCommands commands, VulkanSwapchain swapchain) {
+        Targets(VulkanDevice gpu, VulkanTarget initial, VulkanSwapchain swapchain) {
             this.gpu = gpu;
             this.initial = initial;
-            this.commands = commands;
             this.swapchain = swapchain;
         }
 
@@ -86,7 +83,6 @@ final class KitWindow implements AutoCloseable {
 
         private void retire() {
             try {
-                commands.await();
                 swapchain.await();
             } finally {
                 replacement.close();

@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.*;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.BiConsumer;
 
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
@@ -51,7 +52,7 @@ public final class VulkanKitSmoke {
                     VulkanShaders.mesh("mesh.frag", false, false), VulkanShaders.mesh("mesh.vert", false, true),
                     VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size()) : null;
               var swapchain = present ? new VulkanSwapchain(gpu) : null;
-              var targets = present ? window.new Targets(gpu, target, commands, swapchain) : null;
+              var targets = present ? window.new Targets(gpu, target, swapchain) : null;
               var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             boolean offsets = Boolean.getBoolean("explicitOffsets");
@@ -91,7 +92,7 @@ public final class VulkanKitSmoke {
                     shadow.end(cmd);
                     VulkanInstancePass.beforeRewrite(cmd);
                     if (present) {
-                        if (!present(window, swapchain, commands, targets, mesh, batch, view, i, cmd)) { return; }
+                        if (!present(window, swapchain, commands, targets, mesh, batch, view, i)) { return; }
                         continue;
                     }
                     timings.mark(cmd);
@@ -171,23 +172,24 @@ public final class VulkanKitSmoke {
     }
 
     private static boolean present(KitWindow window, VulkanSwapchain swapchain, VulkanCommands commands,
-          KitWindow.Targets targets, VulkanMeshPass mesh, VulkanIndexedBatch batch, KitView view, int index,
-          VkCommandBuffer first) {
+          KitWindow.Targets targets, VulkanMeshPass mesh, VulkanIndexedBatch batch, KitView view, int index) {
         if (index == 3) { window.resize(800, 600); }
         if (index == 6) { window.resize(WIDTH, HEIGHT); }
         int shown = 0;
         int frames = Boolean.getBoolean("showWindow") ? 90 : 5;
+        BiConsumer<VkCommandBuffer, VulkanTarget> render = (cmd, target) -> {
+            view.resize(target.width(), target.height());
+            view.update(0.25f);
+            draw(cmd, target, mesh, batch, view, null);
+            // The next slot reuses this batch's visibility and indirect ranges on the same queue.
+            VulkanInstancePass.beforeRewrite(cmd);
+        };
         try {
+            commands.submit(); // Static shadow, once per revision. Subsequent draws use the same queue.
             for (int i = 0; i < frames + 20 && shown < frames; i++) {
                 if (!window.poll()) { return false; }
                 var target = targets.current();
-                if (target == null) { continue; }
-                view.resize(target.width(), target.height());
-                view.update(0.25f);
-                draw(first != null ? first : commands.begin(), target, mesh, batch, view, null);
-                first = null;
-                commands.submit();
-                if (swapchain.present(target, window.width(), window.height())) { shown++; }
+                if (target != null && swapchain.present(target, render)) { shown++; }
             }
             if (shown != frames) { throw new IllegalStateException("Swapchain did not recover on resize"); }
             System.out.printf("Presented %d frames at %d x %d%n", shown, window.width(), window.height());

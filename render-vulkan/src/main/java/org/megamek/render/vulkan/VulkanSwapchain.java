@@ -6,6 +6,8 @@ import static org.lwjgl.vulkan.KHRSwapchain.*;
 import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
+import java.util.function.BiConsumer;
+
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -157,10 +159,13 @@ public final class VulkanSwapchain implements AutoCloseable {
     }
 
     /**
-     * Submit the target's rendering first, then present its display-encoded color. Retain the target until
-     * await() or close(). Returns false for zero extent, acquire timeout or a surface/swapchain retry.
+     * Record graphics and the display blit in the acquired slot. The acquire semaphore waits at transfer,
+     * so earlier graphics work may run while presentation releases the swapchain image. The callback leaves
+     * the target in transfer-source layout. Keep its resources alive until the slot retires or await() returns.
+     * Returns false for zero extent, acquire timeout or a surface/swapchain retry.
      */
-    public boolean present(VulkanTarget target, int framebufferWidth, int framebufferHeight) {
+    public boolean present(VulkanTarget target, BiConsumer<VkCommandBuffer, VulkanTarget> render) {
+        int framebufferWidth = target.width(), framebufferHeight = target.height();
         if (framebufferWidth <= 0 || framebufferHeight <= 0) {
             dirty = true;
             return false;
@@ -178,7 +183,9 @@ public final class VulkanSwapchain implements AutoCloseable {
             if (!changed) { check(status, "Acquire swapchain image"); }
 
             int i = index.get(0);
-            blit(frames[slot].begin(), target, images[i]);
+            var cmd = frames[slot].begin();
+            render.accept(cmd, target);
+            blit(cmd, target, images[i]);
             frames[slot].submit(acquired[slot], ready[i]);
 
             var info = VkPresentInfoKHR.calloc(stack).sType$Default().pWaitSemaphores(stack.longs(ready[i]))
@@ -242,7 +249,7 @@ public final class VulkanSwapchain implements AutoCloseable {
         }
     }
 
-    /** Once the blits have completed, their source targets can be released or replaced. */
+    /** Once the render and blit submissions complete, their resources can be released or replaced. */
     public void await() {
         for (int i = 0; i < SLOTS; i++) { awaitSlot(i); }
     }
