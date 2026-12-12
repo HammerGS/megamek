@@ -15,12 +15,17 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.RailRoute;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardObstaclesTest {
+    @BeforeAll
+    static void natives() { GdxNativesLoader.load(); }
+
     @Test
     void indexedFootprintsMatchExactTriangleTestsAcrossCellEdgesAndRadii() {
         var triangles = new ArrayList<Vector3>();

@@ -144,6 +144,11 @@ final class GeneratedMesh {
      * the file's layout.
      */
     void piece(ModelData source, String id, Matrix4 frame, float height) {
+        piece(source, id, frame, height, null);
+    }
+
+    /** Clearance consumes the same ordered opaque triangles, without producing render vertices. */
+    void piece(ModelData source, String id, Matrix4 frame, float height, Map<String, List<Vector3>> clearance) {
         var node = ConnectedKit.node(source, id);
         if (node.parts == null || node.parts.length == 0) { throw new IllegalArgumentException("Empty piece " + id); }
         var mesh = source.meshes.first();
@@ -163,7 +168,7 @@ final class GeneratedMesh {
             placement = new Matrix4().scale(1, 1, height / top).mul(placement);
         }
         placement = new Matrix4(frame).mul(placement);
-        Matrix3 normals = new Matrix3().set(placement).inv().transpose();
+        Matrix3 normals = clearance == null ? new Matrix3().set(placement).inv().transpose() : null;
         // A mirrored piece (a bay laid end for end) keeps facing out: its triangles wound the other way.
         boolean mirror = placement.det3x3() < 0;
         for (var nodePart : node.parts) {
@@ -175,11 +180,19 @@ final class GeneratedMesh {
             if (!boardName(nodePart.materialId).equals(board)) {
                 throw new IllegalArgumentException("Piece material " + nodePart.materialId + " is not named after its board material " + board);
             }
+            if (clearance != null && blended(nodePart.materialId)) { continue; }
             short[] indices = meshParts.get(nodePart.meshPartId).indices;
-            var target = parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE));
+            var positions = clearance == null ? null
+                  : clearance.computeIfAbsent(nodePart.materialId, ignored -> new ArrayList<>(indices.length));
+            var target = positions != null ? null
+                  : parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE));
             for (int i = 0; i < indices.length; i++) {
                 int at = Short.toUnsignedInt(indices[mirror && i % 3 > 0 ? i - i % 3 + 3 - i % 3 : i]) * RigidGlb.STRIDE;
                 point.set(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(placement);
+                if (positions != null) {
+                    positions.add(new Vector3(point));
+                    continue;
+                }
                 target.add(point.x, point.y, point.z);
                 point.set(mesh.vertices[at + 3], mesh.vertices[at + 4], mesh.vertices[at + 5]).mul(normals).nor();
                 target.add(point.x, point.y, point.z);
@@ -359,16 +372,18 @@ final class GeneratedMesh {
         return BLENDED.computeIfAbsent(material, name -> GpuMaterialMaps.board(boardName(name)).blended());
     }
 
-    /** Clearance uses the opaque triangles in draw order, without building and copying an indexed render model. */
-    List<Vector3> opaqueTriangles() {
-        List<Vector3> points = new ArrayList<>();
+    /** Start with any pieces already baked into the model, keeping their order within each material. */
+    Map<String, List<Vector3>> opaquePositions() {
+        Map<String, List<Vector3>> groups = new LinkedHashMap<>();
         parts.forEach((material, vertices) -> {
             if (blended(material)) { return; }
+            List<Vector3> points = new ArrayList<>(vertices.size / RigidGlb.STRIDE);
+            groups.put(material, points);
             for (int i = 0; i < vertices.size; i += RigidGlb.STRIDE) {
                 points.add(new Vector3(vertices.items[i], vertices.items[i + 1], vertices.items[i + 2]));
             }
         });
-        return points;
+        return groups;
     }
 
     /** Clipped authored geometry keeps the GLB's own materials and textures, including embedded images. */

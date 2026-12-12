@@ -2253,8 +2253,14 @@ final class BoardIndustrial {
     /** The near machines' triangles alone (#machines: no routing), as #triangles gives them. */
     static List<Vector3> machineTriangles(Layout layout) {
         Drawn drawn = machines(layout, 0);
-        for (Piece piece : drawn.pieces) { GeneratedKit.piece(drawn.mesh, kit.get(), drawn.lod, piece.name(), piece.frame(), 0); }
-        return drawn.mesh.opaqueTriangles();
+        var positions = drawn.mesh.opaquePositions();
+        var level = kit.get().getFirst();
+        for (Piece piece : drawn.pieces) {
+            drawn.mesh.piece(level, GeneratedKit.pieceId(level, piece.name()), piece.frame(), 0, positions);
+        }
+        var points = new ArrayList<Vector3>(positions.values().stream().mapToInt(List::size).sum());
+        positions.values().forEach(points::addAll);
+        return points;
     }
 
     private static List<Vector3> points(RigidGlb.Data data) {

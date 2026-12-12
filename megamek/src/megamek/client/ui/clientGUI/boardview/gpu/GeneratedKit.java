@@ -436,6 +436,10 @@ final class GeneratedKit {
     static void piece(GeneratedMesh geometry, List<ModelData> modelled, int lod, String name, Matrix4 frame, double height) {
         // A level the GLB lacks repeats the one before it, under that level's names (MeshLod#load).
         var level = modelled.get(Math.min(lod, modelled.size() - 1));
-        geometry.piece(level, name + "-lod" + MeshLod.level(level.id), frame, (float) height);
+        geometry.piece(level, pieceId(level, name), frame, (float) height);
+    }
+
+    static String pieceId(ModelData level, String name) {
+        return name + "-lod" + MeshLod.level(level.id);
     }
 }

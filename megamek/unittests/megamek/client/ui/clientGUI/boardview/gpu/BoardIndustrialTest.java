@@ -420,7 +420,22 @@ class BoardIndustrialTest {
             var feature = tile.features().stream().filter(BoardIndustrial::supports).findFirst().orElseThrow();
             var routed = BoardIndustrial.layout(scene, tile);
             assertFalse(routed.ports().isEmpty(), "The two plants share a run");
-            var machines = BoardIndustrial.machineTriangles(BoardIndustrial.placement(scene, tile, feature));
+            var layout = BoardIndustrial.placement(scene, tile, feature);
+            var machines = BoardIndustrial.machineTriangles(layout);
+            var drawn = BoardIndustrial.machines(layout, 0);
+            for (var piece : drawn.pieces) {
+                GeneratedKit.piece(drawn.mesh, BoardIndustrial.kit(), drawn.lod, piece.name(), piece.frame(), 0);
+            }
+            var expected = new ArrayList<Vector3>();
+            for (var mesh : drawn.mesh.data("clearance", false).meshes) {
+                for (var part : mesh.parts) {
+                    for (short index : part.indices) {
+                        int i = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
+                        expected.add(new Vector3(mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]));
+                    }
+                }
+            }
+            assertEquals(expected, machines, "Clearance matches the rendered opaque machine surfaces");
             var whole = BoardIndustrial.triangles(routed);
             assertTrue(whole.size() > machines.size(), "The routed plant has pipe runs");
             int footprint = BoardObstacles.structures(scene, tile).stream().mapToInt(f -> f.triangles().size()).sum();
