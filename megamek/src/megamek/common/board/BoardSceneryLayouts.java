@@ -40,6 +40,8 @@ import megamek.common.units.Terrains;
 public final class BoardSceneryLayouts {
     /** The pillar mesh of the legacy pillar art (pillars1-6); on a bridge hex that art is the bridge's Pillars toggle. */
     public static final String PILLAR = "scenery/parks/pillar";
+    /** Five hex steps between deck centres make a six-hex crossing. */
+    private static final int LEGACY_PIER_DISTANCE = 5;
     /** A hex in the rows' model px. */
     private static final float TILE_WIDTH = HexTile.MODEL_WIDTH, TILE_HEIGHT = HexTile.HEIGHT;
     private static final String ROAD_TREES = "scenery/saxarba/roads/road_trees";
@@ -358,11 +360,24 @@ public final class BoardSceneryLayouts {
                 if (!hex.containsTerrain(Terrains.BRIDGE) || types.containsKey(at)
                       || HexAppearance.bridgeBuilt(hex.getAppearance()) != null) { continue; }
                 var span = BridgeSpan.of(hexes, at);
-                var type = BridgeSpan.decode(hexes, pillarArt, span) ? HexAppearance.BUILT_BRIDGE : HexAppearance.NATURAL_BRIDGE;
-                span.forEach(member -> types.put(member, type));
+                var type = HexAppearance.NATURAL_BRIDGE;
+                if (BridgeSpan.decode(hexes, pillarArt, span)) {
+                    boolean piers = !board.isNativeFormat() && longCrossing(span);
+                    type = piers ? HexAppearance.PILLARS : HexAppearance.BUILT_BRIDGE;
+                }
+                for (Coords member : span) { types.put(member, type); }
             }
         }
         return types;
+    }
+
+    /** Measure reach, not area. A wide, short platform can contain many deck hexes. */
+    private static boolean longCrossing(List<Coords> span) {
+        if (span.size() <= LEGACY_PIER_DISTANCE) { return false; }
+        for (Coords start : span) {
+            if (span.stream().anyMatch(end -> start.distance(end) >= LEGACY_PIER_DISTANCE)) { return true; }
+        }
+        return false;
     }
 
     /**
