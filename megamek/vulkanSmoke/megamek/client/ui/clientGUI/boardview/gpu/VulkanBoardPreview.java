@@ -88,10 +88,13 @@ public final class VulkanBoardPreview {
                     shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
                     shader(shaders, "shadow.vert"), shader(shaders, "shadow.frag"), true);
+              var impostors = revision.opaqueDraws() == revision.meshDraws() ? null
+                    : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
+                          shader(shaders, "impostor.vert"), shader(shaders, "impostor.frag"), false);
               var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
                     materials, shader(shaders, "mesh.vert"), shader(shaders, "water.frag"), false, target.snapshotLayout());
               var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                    depth, water, Boolean.getBoolean("explicitOffsets"))) {
+                    depth, impostors, water, Boolean.getBoolean("explicitOffsets"))) {
             // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
             revision = null;
             System.out.printf("%s, %d upload bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
@@ -229,8 +232,12 @@ public final class VulkanBoardPreview {
                     t.coords().getY() - scene.height() / 2.0))).orElseThrow();
         camera.center(BoardGeometry.center(focus.coords(), focus.groundLevel()));
         var transition = new KitTransition(WIDTH, HEIGHT);
-        int[] widths = industrial ? new int[] { 320, 255, 95, 65, 30, 20, 19, 14 } : new int[] { 160, 95, 96, 55 };
+        int[] widths = industrial ? new int[] { 320, 255, 95, 65, 30, 20, 19, 14 }
+              : new int[] { 160, 95, 96, 55, 48, 25, 40, 21 };
+        boolean drewImpostors = false;
         for (int index = 0; index < widths.length; index++) {
+            // The final pair also checks the zenith frame, where the horizontal view direction vanishes.
+            if (!industrial && index == widths.length - 2) { camera.setIsometric(false); }
             int from = widths[index], to = widths[index ^ 1];
             System.out.printf("Board LOD %d to %d px per hex%n", from, to);
             for (int replay = 0; replay < 2; replay++) {
@@ -243,6 +250,7 @@ public final class VulkanBoardPreview {
                     transition.endpoint(render(board, target, commands, readback, 1));
                     var end = render(board, target, commands, readback, 1 + TreeLod.DISSOLVE);
                     transition.endpoint(end);
+                    drewImpostors |= board.drawsImpostors();
                     save(end, path.resolve(name + "-" + to + "px.png"));
                 } else {
                     for (int i = 0; i <= 4; i++) {
@@ -255,6 +263,7 @@ public final class VulkanBoardPreview {
                 }
             }
         }
+        if (!industrial && !drewImpostors) { throw new AssertionError("Tree sweep skipped every impostor draw"); }
     }
 
     private static void save(ByteBuffer pixels, Path path) throws IOException {

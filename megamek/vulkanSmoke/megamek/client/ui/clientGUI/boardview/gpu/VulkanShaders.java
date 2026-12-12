@@ -31,15 +31,26 @@ public final class VulkanShaders {
                     + "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; float u_levelClock; vec4 u_light[3]; };\n"
               : "#version 410 core\nuniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
-        String source = read(file);
+        boolean impostor = file.equals("impostor.frag");
+        String source = read(impostor ? "mesh.frag" : file);
         if (file.endsWith(".vert")) {
+            if (file.equals("impostor.vert")) {
+                source = source.replace("// IMPOSTOR_FRAMES", read("impostor-frames.glsl"));
+            }
             return prefix + source.replace("INSTANCE_PLACE", placement());
         }
         String lighting = shadow ? "" : read("color-space.glsl") + "\n" + read("light-model.glsl") + "\n"
               + read("model-frame.glsl");
         if (!shadow) {
             lighting += "\n" + read("visibility.glsl");
-            if (file.equals("water.frag")) {
+            if (impostor) {
+                prefix += "#define IMPOSTOR_PASS\n";
+                lighting += "\n" + read("impostor-sample.glsl")
+                      .replace("// IMPOSTOR_FRAMES", read("impostor-frames.glsl"))
+                      .replace("in vec3 v_impostorPoint;", "layout(location=2) in vec3 v_impostorPoint;")
+                      .replace("flat in vec3 v_impostorFrame;", "layout(location=6) flat in vec3 v_impostorFrame;")
+                      .replace("flat in vec4 v_impostorTree;", "layout(location=8) flat in vec4 v_impostorTree;");
+            } else if (file.equals("water.frag")) {
                 lighting += "\n#define WATER_GRAVITY " + BoardAtmosphere.STANDARD_GRAVITY + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += """
@@ -86,6 +97,8 @@ public final class VulkanShaders {
                     compile(compiler, options, output, name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));
                     compile(compiler, options, output, name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
                 }
+                compile(compiler, options, output, "impostor.vert", shaderc_vertex_shader, mesh("impostor.vert", true, false));
+                compile(compiler, options, output, "impostor.frag", shaderc_fragment_shader, mesh("impostor.frag", true, false));
                 compile(compiler, options, output, "water.frag", shaderc_fragment_shader, mesh("water.frag", true, false));
             } finally {
                 shaderc_compile_options_release(options);

@@ -125,6 +125,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
         return result.shrink();
     }
 
+    boolean impostor() {
+        return ranges.size() == 1 && VulkanTextures.impostor(ranges.getFirst().material().id());
+    }
+
     int packedSize() { return Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16); }
 
     void appendTo(VulkanTextures textures, FloatArray stream) {

@@ -25,8 +25,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
-    private final VulkanMeshPass mesh, water;
-    private final int opaqueDraws, waterDraws;
+    private final VulkanMeshPass mesh, impostors, water;
+    private final int meshDraws, opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
     private final long started = System.nanoTime();
@@ -37,7 +37,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass water, boolean offsets) {
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water, boolean offsets) {
         int bytes = Math.addExact(materials.uploadBytes(), revision.batch().uploadBytes(gpu));
         VulkanIndexedBatch batch = null;
         try (var uploads = new VulkanUploads(gpu, commands, bytes)) {
@@ -49,7 +49,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   masks == null ? null : masks.pixels(), revision.water());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             uploads.finish();
-            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, water, bytes);
+            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, bytes);
             renderer.shadow(cmd, shadow, depth);
             commands.submit();
             return renderer;
@@ -60,10 +60,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass water, int bytes) {
+          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, int bytes) {
         uploadBytes = bytes;
         this.board = board;
         this.mesh = mesh;
+        this.impostors = impostors;
+        meshDraws = revision.meshDraws();
         this.water = water;
         waterBox = revision.waterBox();
         opaqueDraws = revision.opaqueDraws();
@@ -78,6 +80,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     int uploadBytes() { return uploadBytes; }
     int snapshotPixels() { return snapshot.width * snapshot.height; }
+    boolean drawsImpostors() { return impostors != null && trees.active(meshDraws); }
 
     @Override
     public void close() { batch.close(); }
@@ -87,12 +90,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private void shadow(VkCommandBuffer cmd, VulkanShadow target, VulkanMeshPass depth) {
-        lod.update(BoardCamera.pixelsPerUnit(board.camera), 0);
-        batch.cull(cmd, camera.lightPlanes, 0, lod.current(), 0, 0);
+        var shadowLod = new VulkanLod();
+        shadowLod.update(target.size() / camera.lightSpan(), 0);
+        batch.cull(cmd, camera.lightPlanes, 0, shadowLod.current(), 0, 0);
         VulkanInstancePass.beforeDraw(cmd);
         target.begin(cmd);
         depth.bind(cmd, target.size(), target.size(), camera.camera);
-        batch.draw(cmd, depth, 0, opaqueDraws);
+        batch.draw(cmd, depth, 0, meshDraws);
         target.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
     }
@@ -115,7 +119,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (timings != null) { timings.mark(cmd); }
         target.begin(cmd);
         mesh.bind(cmd, target.width(), target.height(), camera.camera);
-        int calls = batch.draw(cmd, mesh, 0, opaqueDraws);
+        int calls = batch.draw(cmd, mesh, 0, meshDraws);
+        if (drawsImpostors()) {
+            impostors.bind(cmd, target.width(), target.height(), camera.camera);
+            calls += batch.draw(cmd, impostors, meshDraws, opaqueDraws - meshDraws);
+        }
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
         if (waterDraws > 0) {

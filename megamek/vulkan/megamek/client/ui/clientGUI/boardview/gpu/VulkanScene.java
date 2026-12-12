@@ -43,8 +43,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, BoundingBox box, int opaqueDraws, VulkanMaterials.Water water, BoundingBox waterBox,
-          VulkanTrees trees) { }
+          float[] terrain, BoundingBox box, int meshDraws, int opaqueDraws,
+          VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -112,7 +112,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var atlas = roads.pack(builder);
         builder.endHex();
-        builder.trees.prepare(pixels);
         return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas, water);
     }
 
@@ -303,17 +302,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         trees.stand.add(species, diameter, placement.items, 0);
     }
 
-    private void appendTrees(VulkanTextures textures) {
+    private void appendTrees(VulkanTextures textures, boolean impostors) {
         for (var entry : treeModels.entrySet()) {
             var name = entry.getKey();
             var models = entry.getValue();
-            var runs = trees.stand.levels(name);
-            int capacity = trees.reserve(name, draws.size(), instances.size / InstancePass.INSTANCE_FLOATS);
             int start = 0, base = 0;
             VulkanModel previous = null;
-            for (int level = 0; level < TreeLod.LEVELS - 1; level++) {
-                // Reuse the far mesh for the last visible level until the depth impostor pass is available.
-                var model = models[Math.min(level, models.length - 1)];
+            for (int level = 0; level < models.length; level++) {
+                var model = models[level];
+                if (impostors != model.impostor()) { continue; }
                 if (model != previous) {
                     start = indices.size;
                     base = vertices.size / 16;
@@ -321,16 +318,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     indices.addAll(model.indices());
                     previous = model;
                 }
-                var run = runs[level];
-                int offset = instances.size;
-                draws.add(new Draw(start, model.indices().length, base, offset / InstancePass.INSTANCE_FLOATS,
-                      run.size / InstancePass.INSTANCE_FLOATS, 0));
+                int first = instances.size / InstancePass.INSTANCE_FLOATS;
+                int count = trees.reserve(name, level, instances);
+                draws.add(new Draw(start, model.indices().length, base, first, count, 0));
                 bounds.addAll(model.bounds());
-                instances.setSize(offset + capacity * InstancePass.INSTANCE_FLOATS);
-                System.arraycopy(run.items, 0, instances.items, offset, run.size);
             }
         }
-        treeModels.clear();
     }
 
     private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water) {
@@ -380,7 +373,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             indices.addAll(model.indices());
         }
         placements.clear();
-        appendTrees(textures);
+        trees.prepare(instances, draws.size());
+        appendTrees(textures, false);
+        int meshDraws = draws.size();
+        appendTrees(textures, true);
+        treeModels.clear();
         // Opaque and refractive ranges share one staging allocation, arena, visibility pass and command stream.
         int opaqueDraws = draws.size();
         firstIndex = indices.size;
@@ -396,6 +393,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
         var batch = new Batch(vertices.shrink(), indices.shrink(), instances.shrink(), jobs, parts, bounds.shrink(), commands);
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, opaqueDraws, liquid, waterBox, trees);
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, meshDraws, opaqueDraws,
+              liquid, waterBox, trees);
     }
 }

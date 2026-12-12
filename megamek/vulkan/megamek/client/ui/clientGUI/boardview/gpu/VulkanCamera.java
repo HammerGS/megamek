@@ -26,6 +26,8 @@ final class VulkanCamera {
         GpuIndirectInstances.sidePlanes(board.camera, planes);
     }
 
+    float lightSpan() { return sun.viewportWidth; }
+
     void light(Vector3 center, float span, Vector3 directionToSun) {
         sun.viewportWidth = sun.viewportHeight = span;
         sun.position.set(directionToSun).nor().scl(span);

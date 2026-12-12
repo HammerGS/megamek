@@ -102,7 +102,7 @@ final class VulkanProps {
         var bounds = BoardModelBounds.bounds(asset);
         if (bounds == null) { return null; }
         var levels = RigidGlb.loadLods(RigidGlb.source(root, asset), root.toPath());
-        var models = new VulkanModel[TreeLod.IMPOSTOR];
+        var models = new VulkanModel[TreeLod.LEVELS - 1];
         for (int i = 0; i < models.length; i++) {
             models[i] = i > 0 && levels.get(i) == levels.get(i - 1) ? models[i - 1]
                   : VulkanModel.from((RigidGlb.Data) levels.get(i));

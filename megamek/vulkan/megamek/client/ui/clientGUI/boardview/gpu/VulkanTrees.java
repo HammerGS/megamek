@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-
 import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.util.ArrayList;
@@ -13,26 +12,47 @@ import org.megamek.render.vulkan.VulkanIndexedBatch;
 
 /** The render thread owns the stand after installation. Its draws have fixed, disjoint slots in the board batch. */
 final class VulkanTrees {
-    private record Species(String name, int draw, int first, int capacity, FloatArray[] uploaded) { }
+    private static final class Slot {
+        final String species;
+        final int level, first, capacity;
+        FloatArray uploaded;
 
-    final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
-    private final List<Species> species = new ArrayList<>();
-    private float scale, clock, settles;
-
-    void prepare(float pixelsPerUnit) {
-        scale = pixelsPerUnit;
-        stand.detail(scale, 0, 0);
+        Slot(String species, int level, int first, int capacity, FloatArray uploaded) {
+            this.species = species;
+            this.level = level;
+            this.first = first;
+            this.capacity = capacity;
+            this.uploaded = uploaded;
+        }
     }
 
-    int reserve(String name, int draw, int first) {
-        int capacity = stand.trees.get(name).size / INSTANCE_FLOATS;
-        species.add(new Species(name, draw, first, capacity, stand.levels(name).clone()));
-        return capacity;
+    final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
+    private final List<Slot> slots = new ArrayList<>();
+    private int firstDraw;
+    private float scale, clock, settles;
+
+    void prepare(FloatArray instances, int draw) {
+        firstDraw = draw;
+        int size = 0;
+        for (var records : stand.trees.values()) { size = Math.addExact(size, records.size); }
+        instances.ensureCapacity(Math.multiplyExact(size, TreeLod.LEVELS - 1));
+    }
+
+    /** The static whole-board shadow uses the far mesh, even for a camera initially showing only impostors. */
+    int reserve(String name, int level, FloatArray instances) {
+        var all = stand.trees.get(name);
+        var caster = level == TreeLod.IMPOSTOR - 1 ? all : null;
+        int start = instances.size;
+        slots.add(new Slot(name, level, start / INSTANCE_FLOATS, all.size / INSTANCE_FLOATS, caster));
+        instances.setSize(start + all.size);
+        if (caster == null) { return 0; }
+        System.arraycopy(caster.items, 0, instances.items, start, caster.size);
+        return caster.size / INSTANCE_FLOATS;
     }
 
     /** Only changed levels need a transfer. The GPU advances the dissolve from the original signed start time. */
     void update(VkCommandBuffer cmd, VulkanIndexedBatch batch, float pixelsPerUnit, float now) {
-        if (species.isEmpty()) { return; }
+        if (slots.isEmpty()) { return; }
         boolean rewind = now < clock || (now == 0 && pixelsPerUnit != scale);
         clock = now;
         if (!rewind && pixelsPerUnit == scale && (settles == 0 || now < settles)) { return; }
@@ -43,23 +63,26 @@ final class VulkanTrees {
         if (stand.runs == before) { return; }
 
         boolean updating = false;
-        for (int i = 0; i < species.size(); i++) {
-            var group = species.get(i);
-            var levels = stand.levels(group.name());
-            for (int level = 0; level < TreeLod.LEVELS - 1; level++) {
-                var run = levels[level];
-                var old = group.uploaded()[level];
-                if (run == old) { continue; }
-                group.uploaded()[level] = run;
-                if (run.size == 0 && old.size == 0) { continue; }
-                if (!updating) {
-                    batch.beginUpdates(cmd);
-                    updating = true;
-                }
-                batch.updateRun(cmd, group.draw() + level, group.first() + group.capacity() * level,
-                      group.capacity(), run.items, run.size);
+        for (int i = 0; i < slots.size(); i++) {
+            var slot = slots.get(i);
+            var run = stand.levels(slot.species)[slot.level];
+            var old = slot.uploaded;
+            if (run == old) { continue; }
+            slot.uploaded = run;
+            if (run.size == 0 && (old == null || old.size == 0)) { continue; }
+            if (!updating) {
+                batch.beginUpdates(cmd);
+                updating = true;
             }
+            batch.updateRun(cmd, firstDraw + i, slot.first, slot.capacity, run.items, run.size);
         }
         if (updating) { batch.endUpdates(cmd); }
+    }
+
+    boolean active(int fromDraw) {
+        for (int i = fromDraw - firstDraw; i < slots.size(); i++) {
+            if (slots.get(i).uploaded.size > 0) { return true; }
+        }
+        return false;
     }
 }

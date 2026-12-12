@@ -1,30 +1,42 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef IMPOSTOR_PASS
+layout(location=3) flat in vec4 tint;
+layout(location=1) flat in vec3 direction;
+layout(depth_greater) out float gl_FragDepth;
+vec3 lightPosition;
+#else
 layout(location=2) in vec2 texCoord;
 layout(location=3) in vec4 tint;
+#endif
 layout(location=4) flat in vec4 surface;
 #ifdef VK_BOARD
 layout(binding=0)
 #endif
 uniform sampler2DArray u_albedo;
+#ifndef IMPOSTOR_PASS
 #ifdef VK_BOARD
 layout(binding=4)
 #endif
 uniform sampler2DArray u_mask;
+#endif
 #ifndef SHADOW_PASS
 layout(location=0) in vec3 world;
-layout(location=1) in vec3 direction;
 layout(location=5) flat in uint objectID;
+#ifndef IMPOSTOR_PASS
+layout(location=1) in vec3 direction;
 layout(location=6) in vec3 lightPosition;
+#endif
 #ifdef VK_BOARD
 layout(binding=1)
 #endif
 uniform sampler2DArray u_finish;
+#define specularAntialiasingFlag
+MODEL_LIGHTING
+#ifndef IMPOSTOR_PASS
 #ifdef VK_BOARD
 layout(binding=2)
 #endif
 uniform sampler2DArray u_normal;
-#define specularAntialiasingFlag
-MODEL_LIGHTING
 #ifdef VK_BOARD
 layout(std140, binding=5) uniform Terrain { vec4 u_terrain[64]; };
 #else
@@ -60,9 +72,11 @@ void ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
     }
 }
 
+#endif
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 #endif
+#ifndef IMPOSTOR_PASS
 // Alpha lies in a UNORM channel. Avoid driver-dependent filtering precision right at the coverage threshold.
 float coverageAt(vec2 uv, int layer, int level) {
     ivec2 size = textureSize(u_albedo, level).xy;
@@ -76,7 +90,33 @@ float coverageAt(vec2 uv, int layer, int level) {
     float br = texelFetch(u_albedo, ivec3(b, layer), level).a;
     return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);
 }
+#endif
 void main() {
+#ifdef IMPOSTOR_PASS
+    // The selected frame can differ between neighbouring pixels. Its gradients come from the continuous quad.
+    vec2 du, dv;
+    vec3 frameView;
+    vec3 uv = vec3(impostorUV(du, dv, frameView), surface.w);
+    vec4 base = textureGrad(u_albedo, uv, du, dv);
+    if (base.a <= (surface.z > 0.0 ? surface.z : 0.5)) { discard; }
+    levelDissolve();
+
+    // The finish layer stores the original object-space mean normal and signed depth about the sphere centre.
+    vec4 shape = textureGrad(u_finish, uv, du, dv);
+    vec4 point = vec4(world + impostorOffset(frameView, shape.a), 1.0);
+    vec4 clip = u_view * point;
+    gl_FragDepth = max(gl_FragCoord.z, 0.5 * (clip.z / clip.w + 1.0));
+    lightPosition = vec3(dot(u_light[0], point), dot(u_light[1], point), dot(u_light[2], point));
+    vec3 V = normalize(u_eye - point.xyz);
+    vec3 meanNormal = (shape.xyz * 255.0 - 128.0) / 127.0;
+    float coherence = min(1.0, length(meanNormal));
+    vec3 N = coherence > 1e-5 ? impostorNormal(meanNormal) : normalize(direction);
+    if (dot(N, V) < 0.0) { N = -N; }
+    vec3 face = N;
+    // The card stores occlusion, solid fraction, leaf roughness and leaf transmission in that order.
+    vec3 orm = vec3(tint.r, mix(tint.b, 0.9, tint.g), 0.0);
+    float variance = 1.0 - coherence;
+#else
     vec3 uv = vec3(texCoord, surface.w);
     // Pick the same footprint for all maps before the cutout branch. Implicit trilinear LOD
     // approximations on different devices otherwise change which leaf texels pass the cutoff.
@@ -131,6 +171,9 @@ void main() {
 #ifndef SHADOW_PASS
     levelDissolve();
     if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
+#endif
+#endif
+#ifndef SHADOW_PASS
     vec3 L = normalize(-u_light[2].xyz);
     float NoL = max(dot(N, L), 0.0);
     float rough = antialiasedRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
@@ -138,7 +181,16 @@ void main() {
     vec3 f0 = mix(vec3(0.04), base.rgb, metal);
     vec3 diffuse = base.rgb * (1.0 - metal);
     vec3 specular = surfaceReflectance(N, L, V, rough, f0);
+#ifdef IMPOSTOR_PASS
+    // As in terrain-foliage.frag, widen the lobe of a texel averaging many different leaf directions.
+    float wrap = 0.76 * clamp(5.0 * (1.0 - coherence), 0.0, 1.0);
+    float wrapped = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
+    vec3 through = min(vec3((1.0 - tint.g) * tint.a), (1.0 - diffuse) / max(diffuse, vec3(1e-4)));
+    vec3 incidence = mix(NoL, wrapped, wrap) + max(0.0, -dot(N, L)) * through;
+    vec3 sun = ((1.0 - f0) * diffuse * incidence + specular) * coherence * (vec3(3.5, 3.3, 3.0) / PI);
+#else
     vec3 sun = ((1.0 - f0) * diffuse * NoL + specular) * (vec3(3.5, 3.3, 3.0) / PI);
+#endif
     vec3 sky = mix(vec3(0.14, 0.11, 0.09), vec3(0.36, 0.46, 0.62), N.z * 0.5 + 0.5);
     vec3 linear = sun * visibility(max(dot(face, L), 0.0)) + (diffuse + f0) * sky * orm.r;
     outColor = vec4(toDisplay(linear / (1.0 + linear)), 1.0);
