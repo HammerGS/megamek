@@ -228,7 +228,7 @@ class GpuKeyboardTest {
 
     @Test
     void botPauseShortcutsUseTheSameAvailabilityAsTheActualPanel() throws Exception {
-        SwingUtilities.invokeAndWait(() -> new BotCommandsPanel(client, null, controller, gui));
+        SwingUtilities.invokeAndWait(() -> new BotCommandsPanel(client, null, controller));
         press(KeyCommandBind.PAUSE);
         verify(client, never()).sendPause();
         SwingUtilities.invokeAndWait(() -> {

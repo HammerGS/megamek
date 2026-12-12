@@ -16,8 +16,7 @@ import megamek.common.orders.LanceRoles;
 
 /**
  * A bot lance's role as the lobby's Role card sets it: none, a convoy that leaves by an edge or waits at its route's
- * end, or an escort round another lance with its settings. The rules and the texts are the Move Order editor's Role
- * tab's, so a role reads the same wherever it is set; escorts always keep in step with their convoy.
+ * end, or an escort round another lance with its settings. Escorts always keep in step with their convoy.
  * <p>
  * Swing thread.
  */

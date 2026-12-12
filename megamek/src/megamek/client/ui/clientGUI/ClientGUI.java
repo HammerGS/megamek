@@ -117,8 +117,6 @@ import megamek.client.ui.clientGUI.boardview.toolTip.TWBoardViewTooltip;
 import megamek.client.ui.clientGUI.unitDisplay.IHasUnitDisplay;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
 import megamek.client.ui.dialogs.*;
-import megamek.client.ui.dialogs.BotCommands.BotCommandsDialog;
-import megamek.client.ui.dialogs.BotCommands.BotCommandsPanel;
 import megamek.client.ui.dialogs.buttonDialogs.CommonSettingsDialog;
 import megamek.client.ui.dialogs.buttonDialogs.EditBotsDialog;
 import megamek.client.ui.dialogs.buttonDialogs.GameOptionsDialog;
@@ -288,16 +286,7 @@ public class ClientGUI extends AbstractClientGUI
     public static final String VIEW_PLAYER_LIST = "viewPlayerList";
     public static final String VIEW_ROUNDS_IN_AIR = "viewRoundsInAir";
     public static final String VIEW_RESET_WINDOW_POSITIONS = "viewResetWindowPos";
-    public static final String VIEW_BOT_COMMANDS = "viewBotCommands";
-    public static final String VIEW_BOT_COMMANDS_OFF = "viewBotCommandsOff";
-    public static final String VIEW_BOT_COMMANDS_FLOAT = "viewBotCommandsFloat";
-    public static final String VIEW_BOT_COMMANDS_DOCK = "viewBotCommandsDock";
     // endregion view menu
-
-    /** Bot commands panel location: shown in a floating dialog. */
-    public static final int BOT_COMMANDS_LOCATION_FLOATING = 0;
-    /** Bot commands panel location: docked into the top of the board area. */
-    public static final int BOT_COMMANDS_LOCATION_DOCKED = 1;
 
     // region fire menu
     public static final String FIRE_SAVE_WEAPON_ORDER = "saveWeaponOrder";
@@ -377,8 +366,6 @@ public class ClientGUI extends AbstractClientGUI
     private final UnitDisplayState unitDisplayState;
     private UnitDisplayDialog unitDisplayDialog;
 
-    private BotCommandsDialog botCommandsDialog;
-    private BotCommandsPanel botCommandsPanel;
     private GamePause gamePause;
     private CommandBarPanel commandBarPanel;
 
@@ -856,18 +843,6 @@ public class ClientGUI extends AbstractClientGUI
         return miniMaps.get(0);
     }
 
-    public BotCommandsDialog getBotCommandsDialog() {
-        return botCommandsDialog;
-    }
-
-    public void setBotCommandsDialog(BotCommandsDialog botCommandsDialog) {
-        this.botCommandsDialog = botCommandsDialog;
-    }
-
-    public BotCommandsPanel getBotCommandsPanel() {
-        return botCommandsPanel;
-    }
-
     /** @return Pause and Continue of a game played by bots only */
     public GamePause getGamePause() {
         return gamePause;
@@ -1160,7 +1135,6 @@ public class ClientGUI extends AbstractClientGUI
         RulerDialog.color1 = GUIP.getRulerColor1();
         RulerDialog.color2 = GUIP.getRulerColor2();
 
-        setBotCommandsDialog(new BotCommandsDialog(frame, this));
         gamePause = new GamePause(getClient());
         gamePause.pauseAtStart(GUIP::getBotCommandsPauseAtStart);
         gamePause.paceToPlayback(() -> boardStates().stream().anyMatch(BoardClientState::isMovingUnits),
@@ -1169,18 +1143,10 @@ public class ClientGUI extends AbstractClientGUI
             controller.registerCommandAction(KeyCommandBind.PAUSE, gamePause::canPause, gamePause::pause);
             controller.registerCommandAction(KeyCommandBind.UNPAUSE, gamePause::isPaused, gamePause::resume);
         }
-        botCommandsPanel = new BotCommandsPanel(getClient(), audioService, controller, this);
-        // The command bar holds the Commands button and is the strip the bot commands panel docks into, so it is put
-        // in place first; it stays even when the bot commands panel is off or floating.
+        // The command bar holds the Commands button; it stays whenever there is a game to issue commands in.
         commandBarPanel = new CommandBarPanel(this);
         panTop.add(commandBarPanel, BorderLayout.NORTH);
         maybeShowCommandBar();
-        // Place the panel in its configured location (floating dialog or docked strip) before first use.
-        setBotCommandsLocation(GUIP.getBotCommandsEnabled());
-        // The Bot Commands submenu can no longer carry a working menu accelerator, so wire the show/hide hotkey here.
-        if (controller != null) {
-            controller.registerCommandAction(KeyCommandBind.BOT_COMMANDS.cmd, GUIP::toggleBotCommandsEnabled);
-        }
 
         // The scene follows the server's first phase: the lobby for the lounge, the board for a scenario or a running
         // game. Until then whatever holds the window stays, so a scenario never flashes the lobby on its way in
@@ -1501,9 +1467,6 @@ public class ClientGUI extends AbstractClientGUI
         if (commonSettingsDialog != null) {
             commonSettingsDialog.setBounds(0, 0, commonSettingsDialog.getWidth(), commonSettingsDialog.getHeight());
         }
-        if (getBotCommandsDialog() != null) {
-            getBotCommandsDialog().setLocation(0, 0);
-        }
         if (getRandomArmyDialog() != null) {
             getRandomArmyDialog().setBounds(0, 0, getRandomArmyDialog().getWidth(), getRandomArmyDialog().getHeight());
         }
@@ -1681,17 +1644,6 @@ public class ClientGUI extends AbstractClientGUI
                 break;
             case VIEW_MINI_MAP:
                 GUIP.toggleMinimapEnabled();
-                break;
-            case VIEW_BOT_COMMANDS_OFF:
-                GUIP.setBotCommandsEnabled(false);
-                break;
-            case VIEW_BOT_COMMANDS_FLOAT:
-                GUIP.setBotCommandsLocation(BOT_COMMANDS_LOCATION_FLOATING);
-                GUIP.setBotCommandsEnabled(true);
-                break;
-            case VIEW_BOT_COMMANDS_DOCK:
-                GUIP.setBotCommandsLocation(BOT_COMMANDS_LOCATION_DOCKED);
-                GUIP.setBotCommandsEnabled(true);
                 break;
             case VIEW_TOGGLE_HEX_COORDS:
                 GUIP.toggleCoords();
@@ -1906,11 +1858,6 @@ public class ClientGUI extends AbstractClientGUI
             GUIP.setRulerSizeWidth(ruler.getSize().width);
             GUIP.setRulerSizeHeight(ruler.getSize().height);
         }
-
-        // BotCommands Dialog
-        if (getBotCommandsDialog() != null) {
-            getBotCommandsDialog().saveSettings();
-        }
     }
 
     @Override
@@ -2068,7 +2015,6 @@ public class ClientGUI extends AbstractClientGUI
         showDefaultBoard(mainNames.get(name));
         maybeShowMinimap();
         maybeShowCommandBar();
-        maybeShowBotCommands();
         maybeShowUnitDisplay();
         maybeShowForceDisplay();
         maybeShowMiniReport();
@@ -2155,7 +2101,6 @@ public class ClientGUI extends AbstractClientGUI
         setMapVisible(GUIP.getMinimapEnabled());
         setPlayerListVisible(GUIP.getPlayerListEnabled());
         setRoundsInAirVisible(GUIP.getRoundsInAirEnabled());
-        maybeShowBotCommands();
     }
 
     public void updateButtonPanel(GamePhase phase) {
@@ -2424,9 +2369,9 @@ public class ClientGUI extends AbstractClientGUI
     }
 
     /**
-     * Shows the command bar during the phases that are played on the board and hides it everywhere else. Unlike the bot
-     * commands panel it has no on/off setting: the Commands button it carries is the only way to reach the game
-     * commands, so it is present whenever there is a game to issue them in.
+     * Shows the command bar during the phases that are played on the board and hides it everywhere else. It has no
+     * on/off setting: the Commands button it carries is the only way to reach the game commands, so it is present
+     * whenever there is a game to issue them in.
      */
     private void maybeShowCommandBar() {
         if (commandBarPanel == null) {
@@ -2438,36 +2383,6 @@ public class ClientGUI extends AbstractClientGUI
         panTop.revalidate();
         panTop.repaint();
         logger.debug("[GameCommands] command bar visible={} in phase {}", phaseAllowsCommandBar, phase);
-    }
-
-    private void maybeShowBotCommands() {
-        GamePhase phase = getClient().getGame().getPhase();
-        boolean phaseAllowsPanel;
-        if (phase.isReport()) {
-            phaseAllowsPanel = GUIP.getBotCommandsAutoDisplayReportPhase() != GUIPreferences.HIDE;
-        } else if (phase.isOnMap()) {
-            phaseAllowsPanel = GUIP.getBotCommandsAutoDisplayNonReportPhase() != GUIPreferences.HIDE;
-        } else {
-            // Lounge and other non-board phases never show the panel, but the player's on/off choice is kept.
-            phaseAllowsPanel = false;
-        }
-        // BOT_COMMANDS_ENABLED is the persistent user choice (Off/Float/Dock); honor it here, never overwrite it,
-        // so the chosen mode is remembered across phases and across sessions.
-        setBotCommandsLocation(GUIP.getBotCommandsEnabled() && phaseAllowsPanel && gameHasBots());
-    }
-
-    /**
-     * @return {@code true} if any player in the game is a bot. Without one there is nobody the bot commands panel could
-     *       give orders to, so it stays hidden - leaving the command bar with only the Commands button - until a bot
-     *       joins (e.g. when a player is replaced by one).
-     */
-    private boolean gameHasBots() {
-        for (Player player : getClient().getGame().getPlayersList()) {
-            if (player.isBot()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -2661,41 +2576,6 @@ public class ClientGUI extends AbstractClientGUI
         }
 
         setUnitDisplayLocation(visible);
-    }
-
-    /**
-     * Places the bot commands panel in its configured location and sets its visibility. Mirrors
-     * {@link #setUnitDisplayLocation(boolean)}: the single panel instance is reparented between the floating dialog and
-     * the command bar at the top of the board area, so no command functionality is lost when switching. Floating mode
-     * keeps the panel's original size and two-row layout; docked mode uses a single-row strip that shares the command
-     * bar with the Commands button.
-     *
-     * @param visible whether the bot commands panel should be shown
-     */
-    void setBotCommandsLocation(boolean visible) {
-        // The native battle window's Players panel holds the bot commands; the Swing panel stays hidden there.
-        if (visible && GpuBoardWindow.isActiveFor(this)) { setBotCommandsLocation(false); return; }
-        if ((botCommandsPanel == null) || (getBotCommandsDialog() == null) || (commandBarPanel == null)) {
-            return;
-        }
-        boolean docked = !GpuBoardWindow.isActiveFor(this)
-              && GUIP.getBotCommandsLocation() == BOT_COMMANDS_LOCATION_DOCKED;
-        botCommandsPanel.setDockedLayout(docked);
-        if (docked) {
-            getBotCommandsDialog().setVisible(false);
-            commandBarPanel.dockBotCommandsPanel(botCommandsPanel);
-            botCommandsPanel.setVisible(visible);
-            logger.debug("[BotPanel] docked in the command bar, visible={}", visible);
-        } else {
-            commandBarPanel.undockBotCommandsPanel();
-            getBotCommandsDialog().add(botCommandsPanel);
-            botCommandsPanel.setVisible(true);
-            getBotCommandsDialog().setVisible(visible);
-            logger.debug("[BotPanel] floating dialog, visible={}", visible);
-        }
-        panTop.revalidate();
-        panTop.repaint();
-        conditionalRequestFocus(visible);
     }
 
     private void saveSplitPaneLocations() {
@@ -4127,9 +4007,6 @@ public class ClientGUI extends AbstractClientGUI
                     currPhaseDisplay.setStatusBarWithNotDonePlayers();
                 }
             }
-            // The bot commands panel is hidden while the game has no bots; a player change can be a bot joining
-            // (e.g. replacing a dropped player) or the last bot leaving, so re-evaluate the panel.
-            maybeShowBotCommands();
             // the Game Master role may have changed hands, so keep the title's marker and the Game menu's
             // Game Master entries in step
             updateFrameTitle();
@@ -5151,10 +5028,6 @@ public class ClientGUI extends AbstractClientGUI
                  GUIPreferences.SOUND_BING_FILENAME_OTHERS_TURN,
                  GUIPreferences.SOUND_BING_FILENAME_PING -> audioService.loadSoundFiles();
             case GUIPreferences.MASTER_VOLUME -> audioService.setVolume();
-            case GUIPreferences.BOT_COMMANDS_ENABLED, GUIPreferences.BOT_COMMANDS_LOCATION ->
-                // Route through maybeShowBotCommands() so the phase rules (non-board phases never show the panel)
-                // are enforced consistently, whether the change came from the menu, the hotkey, or a phase change.
-                  maybeShowBotCommands();
         }
     }
 

@@ -49,7 +49,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import javax.swing.AbstractButton;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
@@ -71,11 +70,8 @@ import megamek.client.bot.princess.ChatCommands;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.bot.princess.Tactic;
 import megamek.client.ui.Messages;
-import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.audio.AudioService;
 import megamek.client.ui.clientGUI.audio.SoundType;
-import megamek.client.ui.clientGUI.boardview.BoardClientState;
-import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.dialogs.buttonDialogs.BotTargetPickerDialog;
 import megamek.client.ui.dialogs.minimap.HexPickingMap;
 import megamek.client.ui.enums.DialogResult;
@@ -112,7 +108,6 @@ public class BotCommandsPanel extends JPanel {
     private final AbstractClient client;
     private final AudioService audioService;
     private final MegaMekController controller;
-    private final ClientGUI clientGUI;
     private String serverPassword = "";
     // where to pick hexes when there is no board view, e.g. the Commander window's minimap
     private HexPickingMap hexPickingMap;
@@ -131,11 +126,6 @@ public class BotCommandsPanel extends JPanel {
     /** The popup buttons in the panel's order, each with its popup's factory for the bots that pass a test. */
     private final Map<MegaMekButton, Function<Predicate<Player>, JPopupMenu>> popups = new LinkedHashMap<>();
 
-    /**
-     * One popup button for a view that shows the panel's commands itself, such as the GPU battle view's players panel:
-     * the button, whose label, tooltip and enabled state that view shows, and a factory of the popup it opens.
-     */
-    public record PopupCommand(AbstractButton button, Supplier<JPopupMenu> popup) { }
     private BotOrdersMenuBuilder ordersMenuBuilder;
     private PrincessWaypointMenuBuilder princessMenuBuilder;
 
@@ -148,77 +138,29 @@ public class BotCommandsPanel extends JPanel {
      */
     public BotCommandsPanel(AbstractClient client, @Nullable AudioService audioService,
           @Nullable MegaMekController controller) {
-        this(client, audioService, controller, null);
-    }
-
-    /**
-     * Bot Commands Panel constructor.
-     *
-     * @param client       reference to the client instance
-     * @param audioService reference to the instance of the AudioService
-     * @param controller   reference to the MegaMekController for key binds, or {@code null} when key binds are not used
-     * @param clientGUI    reference to the ClientGUI for toast notifications, or {@code null} when toasts are unavailable
-     */
-    public BotCommandsPanel(AbstractClient client, @Nullable AudioService audioService,
-          @Nullable MegaMekController controller, @Nullable ClientGUI clientGUI) {
         this.client = client;
         this.audioService = audioService;
         this.controller = controller;
-        this.clientGUI = clientGUI;
         gamePause = new GamePause(client);
 
         this.initialize();
     }
 
     /**
-     * Shows a toast notification acknowledging that an order was sent to a bot. Falls back to doing nothing when no
-     * ClientGUI is available (e.g. in the Commander GUI).
+     * Logs that an order was sent to a bot; the Commander window has no toasts to show it in.
      *
      * @param botPlayer The bot the order was sent to
      * @param orderText The human-readable description of the order
      */
     private void acknowledgeOrder(Player botPlayer, String orderText) {
-        if (clientGUI != null) {
-            clientGUI.addToast(ToastLevel.SUCCESS,
-                  Messages.getString("BotCommandPanel.toast.orderSent", botPlayer.getName(), orderText));
-        }
-    }
-
-    /**
-     * Switches the panel between its floating and docked layouts. The floating layout keeps the original two-row grid
-     * and size; the docked layout uses a single row sized for the thin strip above the board. Only the arrangement and
-     * size hints change - the same buttons and their actions are preserved in both modes.
-     *
-     * @param docked {@code true} to use the single-row docked layout, {@code false} to use the floating two-row layout
-     */
-    public void setDockedLayout(boolean docked) {
-        applyLayout(docked);
-        revalidate();
-        repaint();
-    }
-
-    /**
-     * Applies the layout manager and size hints for the requested mode.
-     *
-     * @param docked {@code true} for the single-row docked layout, {@code false} for the floating two-row layout
-     */
-    private void applyLayout(boolean docked) {
-        if (docked) {
-            // One row, columns grow to fit the buttons - a thin strip that steals little height from the board.
-            this.setLayout(new GridLayout(1, 0, 2, 2));
-            this.setMinimumSize(UIUtil.scaleForGUI(600, 40));
-            this.setPreferredSize(new Dimension(-1, UIUtil.scaleForGUI(40)));
-            this.setMaximumSize(new Dimension(-1, UIUtil.scaleForGUI(40)));
-        } else {
-            this.setLayout(new GridLayout(2, 4, 2, 2));
-            this.setMinimumSize(UIUtil.scaleForGUI(600, 80));
-            this.setPreferredSize(new Dimension(-1, UIUtil.scaleForGUI(80)));
-            this.setMaximumSize(new Dimension(-1, UIUtil.scaleForGUI(80)));
-        }
+        LOGGER.info("Order sent to {}: {}", botPlayer.getName(), orderText);
     }
 
     private void initialize() {
-        applyLayout(false);
+        this.setLayout(new GridLayout(2, 4, 2, 2));
+        this.setMinimumSize(UIUtil.scaleForGUI(600, 80));
+        this.setPreferredSize(new Dimension(-1, UIUtil.scaleForGUI(80)));
+        this.setMaximumSize(new Dimension(-1, UIUtil.scaleForGUI(80)));
         UIUtil.applyTopBarBackground(this);
         ordersMenuBuilder = new BotOrdersMenuBuilder(client,
               (orderDescription, singleHex, onPicked) -> pickTargetHexes(orderDescription, singleHex, 0,
@@ -253,17 +195,7 @@ public class BotCommandsPanel extends JPanel {
             }
         });
         moveOrder.addActionListener(event -> {
-            List<Player> botPlayers = getBotPlayersWithOnBoardUnits();
-            logOrderMenus(moveOrder, botPlayers);
-            // with one CASPAR bot and nothing to choose between, the editor opens at once; its Choose units...
-            // narrows it
-            if ((clientGUI != null) && (botPlayers.size() == 1) && takesUnitOrders(botPlayers.getFirst())) {
-                List<BotOrdersMenuBuilder.OrderGroup> lances = ordersMenuBuilder.lanceGroupsFor(botPlayers.getFirst());
-                if (lances.size() == 1) {
-                    openMoveOrder(botPlayers.getFirst(), lances.getFirst());
-                    return;
-                }
-            }
+            logOrderMenus(moveOrder, getBotPlayersWithOnBoardUnits());
             showButtonPopup(moveOrder, () -> createMoveOrderPopup(botPlayer -> true), NO_ORDERABLE_UNITS_KEY);
         });
         pauseContinue.addActionListener(evt -> gamePause.toggle());
@@ -311,22 +243,6 @@ public class BotCommandsPanel extends JPanel {
         pauseContinue.setToolTipText(Messages.getString(paused || pauseAllowed
               ? "BotCommandPanel.PauseGame.tooltip"
               : "BotCommandPanel.PauseGame.unavailable.tooltip"));
-    }
-
-    /**
-     * The popup buttons in the panel's order, each with the popup it opens limited to one bot: that bot's items, as the
-     * button lists them when the bot is the only one under the local player's command, and none for a player the local
-     * player does not command. The popups are built on the event thread, anew on each call.
-     *
-     * @param bot the bot whose commands the popups list
-     *
-     * @return the popup buttons with their popups for that bot
-     */
-    public List<PopupCommand> popupCommands(Player bot) {
-        Predicate<Player> onlyThisBot = botPlayer -> botPlayer.getId() == bot.getId();
-        return popups.entrySet().stream()
-              .map(popup -> new PopupCommand(popup.getKey(), () -> popup.getValue().apply(onlyThisBot)))
-              .toList();
     }
 
     /**
@@ -511,9 +427,8 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * The Move Order menu for each bot. A CASPAR bot gets the Move Order editor: pick all its units or a lance here,
-     * then set their route, each waypoint's facing and hold, and their formation in one window; one unit or a mix is
-     * picked in the editor. A Princess bot gets her waypoint commands for each unit.
+     * The Move Order menu for each bot. A CASPAR bot gets the orders menu for each group of its units, where routes are
+     * picked on the hex picking map or typed as hex numbers. A Princess bot gets her waypoint commands for each unit.
      */
     private JPopupMenu createMoveOrderPopup(Predicate<Player> bots) {
         return createBotFirstPopup(bots, (botMenu, botPlayer) -> {
@@ -521,16 +436,7 @@ public class BotCommandsPanel extends JPanel {
                 princessMenuBuilder.populateMoveOrders(botMenu, botPlayer);
                 return;
             }
-            if (clientGUI == null) {
-                // no board to click in this GUI: the orders menu, where routes are typed as hex numbers
-                ordersMenuBuilder.populate(botMenu, botPlayer, null);
-                return;
-            }
-            for (BotOrdersMenuBuilder.OrderGroup group : ordersMenuBuilder.lanceGroupsFor(botPlayer)) {
-                JMenuItem groupItem = new JMenuItem(group.label());
-                groupItem.addActionListener(event -> openMoveOrder(botPlayer, group));
-                botMenu.add(groupItem);
-            }
+            ordersMenuBuilder.populate(botMenu, botPlayer, null);
         }, MOVE_ORDER_SCROLL_THRESHOLD, this::hasOnBoardUnits);
     }
 
@@ -546,24 +452,6 @@ public class BotCommandsPanel extends JPanel {
                 princessMenuBuilder.populateQuickOrders(botMenu, botPlayer);
             }
         }, this::hasOnBoardUnits);
-    }
-
-    /**
-     * Opens the Move Order editor for a group, on the board its first unit is on.
-     */
-    private void openMoveOrder(Player botPlayer, BotOrdersMenuBuilder.OrderGroup group) {
-        if ((clientGUI == null) || group.unitIds().isEmpty()) {
-            return;
-        }
-        Entity firstUnit = client.getGame().getInGameObject(group.unitIds().get(0))
-              .filter(Entity.class::isInstance).map(Entity.class::cast).orElse(null);
-        BoardClientState board = (firstUnit == null) ? null : clientGUI.getBoardState(firstUnit.getBoardId());
-        if (board == null) {
-            clientGUI.addToast(ToastLevel.WARNING, Messages.getString("BotCommandPanel.MoveOrder.noBoard"));
-            return;
-        }
-        new BotMoveOrderDialog(clientGUI, board, botPlayer, group,
-              () -> ordersMenuBuilder.unitsByLance(botPlayer), this::acknowledgeOrder).setVisible(true);
     }
 
     /**
@@ -754,7 +642,7 @@ public class BotCommandsPanel extends JPanel {
      * team of one Princess and one CASPAR bot, an unlabelled menu would not say which bot the order goes to.
      *
      * @param bots      Only bots under the player's command that pass this test are listed (all of them for the
-     *                  panel's buttons, one bot for {@link #popupCommands})
+     *                  panel's buttons)
      * @param populator Fills a given bot's submenu with the command's actions, bound to that bot
      *
      * @return The created popup
@@ -851,7 +739,7 @@ public class BotCommandsPanel extends JPanel {
 
     /**
      * Adds a single action item to a bot's submenu. The item is titled and tooltipped from the command's resource keys
-     * and, when clicked, runs the action against the bot and shows a confirmation toast.
+     * and, when clicked, runs the action against the bot and acknowledges it.
      *
      * @param botMenu     The bot submenu to add the item to
      * @param botPlayer   The bot the action will be issued to
@@ -941,9 +829,9 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * Adds the item that opens the priority target picker for a bot. The picker opens over the game window, or over the
-     * Commander window when there is no game window. Without any window to open it from, falls back to the plain list
-     * of enemy units, which adds a target at the default priority.
+     * Adds the item that opens the priority target picker for a bot. The picker opens over the Commander window.
+     * Without a window to open it from, falls back to the plain list of enemy units, which adds a target at the default
+     * priority.
      *
      * @param botMenu   the bot submenu to add the item to
      * @param botPlayer the bot the orders go to
@@ -956,8 +844,7 @@ public class BotCommandsPanel extends JPanel {
             addEnemyUnitMenu(botMenu, botPlayer, "PriorityTargetMenu", this::setPriorityTarget);
             return;
         }
-        LOGGER.info("[PriorityTargets] {}: priority target picker over the {} window", botPlayer.getName(),
-              (clientGUI != null) ? "game" : "Commander");
+        LOGGER.info("[PriorityTargets] {}: priority target picker over the Commander window", botPlayer.getName());
         JMenuItem pickerItem = new JMenuItem(Messages.getString("BotCommandPanel.PriorityTargetPicker.title"));
         pickerItem.setToolTipText(Messages.getString("BotCommandPanel.PriorityTargetPicker.tooltip"));
         pickerItem.addActionListener(event -> pickPriorityTargets(botPlayer, parentFrame, game));
@@ -965,13 +852,10 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * @return the window to open a dialog over: the game window, or else the window this panel sits in, such as the
-     *       Commander window; {@code null} when there is neither
+     * @return the window this panel sits in, such as the Commander window, to open a dialog over; {@code null} when
+     *       there is none
      */
     private @Nullable JFrame pickerParentFrame() {
-        if (clientGUI != null) {
-            return clientGUI.getFrame();
-        }
         return (SwingUtilities.getWindowAncestor(this) instanceof JFrame frame) ? frame : null;
     }
 
@@ -1065,7 +949,7 @@ public class BotCommandsPanel extends JPanel {
      * @param botPlayer  The bot the order will be issued to
      * @param messageKey The resource key for the menu title and tooltip
      * @param command    The chat command to send with the enemy player's ID
-     * @param toastKey   The resource key for the confirmation toast (formatted with the enemy player's name)
+     * @param toastKey   The resource key for the acknowledgement (formatted with the enemy player's name)
      */
     private void addEnemyPlayerMenu(JMenu botMenu, Player botPlayer, String messageKey, ChatCommands command,
           String toastKey) {
@@ -1202,8 +1086,8 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * Lets the player designate target hexes by clicking them on the board. When no board view is available (e.g. in
-     * the Commander GUI), they click the hex picking map instead if one is set, or else type the hex numbers.
+     * Lets the player designate target hexes by clicking them on the hex picking map if one is set, or else by typing
+     * the hex numbers.
      *
      * @param orderDescription  Human-readable description of the order shown while picking
      * @param singleHex         {@code true} to finish after the first hex is picked
@@ -1213,30 +1097,20 @@ public class BotCommandsPanel extends JPanel {
      */
     private void pickTargetHexes(String orderDescription, boolean singleHex, int maxHexes, String fallbackPromptKey,
           Consumer<String> onTargetsSelected) {
-        BoardClientState boardView = null;
-        if (clientGUI != null) {
-            boardView = clientGUI.getCurrentBoardState()
-                  .orElse(null);
-        }
-        if ((boardView == null) && (hexPickingMap != null)) {
+        if (hexPickingMap != null) {
             new MinimapHexPicker(hexPickingMap, client.getGame(), orderDescription, singleHex, maxHexes,
                   onTargetsSelected).start();
             return;
         }
-        if (boardView == null) {
-            String targets = promptForHexNumbers(fallbackPromptKey, "BotCommandPanel.TargetHexPrompt.title", maxHexes);
-            if (targets != null) {
-                onTargetsSelected.accept(targets);
-            }
-            return;
+        String targets = promptForHexNumbers(fallbackPromptKey, "BotCommandPanel.TargetHexPrompt.title", maxHexes);
+        if (targets != null) {
+            onTargetsSelected.accept(targets);
         }
-        // the board's running pick, which the GPU battle window shows on its HUD (BoardClientState#getHexPick)
-        new HexTargetPicker(clientGUI, boardView, orderDescription, singleHex, maxHexes, onTargetsSelected).start();
     }
 
     /**
      * Prompts the player for hex numbers, accepting them separated by spaces or commas (e.g. "0810 0811"), and
-     * validates them. Shows an error toast on invalid input.
+     * validates them.
      *
      * @param promptMessageKey The resource key for the prompt message
      * @param promptTitleKey   The resource key for the prompt dialog title
@@ -1245,31 +1119,21 @@ public class BotCommandsPanel extends JPanel {
      * @return The entered hex numbers joined with dashes, or {@code null} if the player canceled or the input was invalid
      */
     private @Nullable String promptForHexNumbers(String promptMessageKey, String promptTitleKey, int maxHexes) {
-        // the client's prompt, which its GPU battle window asks natively
-        String input = (clientGUI != null)
-              ? (String) clientGUI.input(Messages.getString(promptMessageKey), Messages.getString(promptTitleKey),
-                    JOptionPane.QUESTION_MESSAGE, null, null)
-              : JOptionPane.showInputDialog(this,
-                    Messages.getString(promptMessageKey),
-                    Messages.getString(promptTitleKey),
-                    JOptionPane.QUESTION_MESSAGE);
+        String input = JOptionPane.showInputDialog(this,
+              Messages.getString(promptMessageKey),
+              Messages.getString(promptTitleKey),
+              JOptionPane.QUESTION_MESSAGE);
         if ((input == null) || input.isBlank()) {
             return null;
         }
         String[] hexNumbers = input.trim().split("[\\s,]+");
         String targets = String.join("-", hexNumbers);
         if (!isValidHexInput(targets)) {
-            if (clientGUI != null) {
-                clientGUI.addToast(ToastLevel.ERROR,
-                      Messages.getString("BotCommandPanel.ArtilleryTargetPrompt.invalid", input));
-            }
+            LOGGER.info("Invalid hex numbers: {}", input);
             return null;
         }
         if ((maxHexes > 0) && (hexNumbers.length > maxHexes)) {
-            if (clientGUI != null) {
-                clientGUI.addToast(ToastLevel.ERROR,
-                      Messages.getString("BotCommandPanel.HexPicker.tooMany", maxHexes));
-            }
+            LOGGER.info("More than {} hexes: {}", maxHexes, input);
             return null;
         }
         return targets;
@@ -1302,7 +1166,7 @@ public class BotCommandsPanel extends JPanel {
     }
 
     /**
-     * Sends an artillery order chat command to the given bot and shows a confirmation toast.
+     * Sends an artillery order chat command to the given bot and acknowledges it.
      *
      * @param botPlayer The bot to receive the order
      * @param order     The artillery order to issue

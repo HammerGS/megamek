@@ -1075,7 +1075,7 @@ class CommonSettingsDialogTest {
         List<List<Component>> phaseControls = new ArrayList<>();
         List<JPanel> sections = new ArrayList<>();
         for (String name : List.of(
-                                    "UnitDisplay", "MiniMap", "MiniReport", "PlayerList", "ForceDisplay", "BotCommands")) {
+                                    "UnitDisplay", "MiniMap", "MiniReport", "PlayerList", "ForceDisplay")) {
             JLabel reportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
             JComboBox<String> reportControl = new JComboBox<>(new String[] { "Hide", "Show", "Manual" });
             JLabel nonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));

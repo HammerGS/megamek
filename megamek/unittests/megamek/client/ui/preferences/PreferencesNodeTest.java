@@ -46,7 +46,7 @@ class PreferencesNodeTest {
         // a dialog that saves the preferences when it closes must not stop the save on exit from writing them
         PreferencesNode node = new PreferencesNode(PreferencesNodeTest.class);
         Map<String, String> stored = new HashMap<>();
-        stored.put("BotMoveOrderDialog", "1200|480|100|80|false");
+        stored.put("ExampleDialog", "1200|480|100|80|false");
         node.initialize(stored);
 
         Map<String, String> firstSave = node.getFinalValues();

@@ -165,7 +165,7 @@ class MovementDisplayTurnChangeTest {
         game.setTurnIndex(1, CONVOY_PLAYER_ID);
         assertTrue(statusText().startsWith(othersTurnText("ESCORT")), "Turn 1 should name ESCORT: " + statusText());
 
-        // what BoardRouteEditor.startPicking and HexTargetPicker do while the player picks hexes for a bot order
+        // what HexTargetPicker does while the player picks hexes for a bot order
         movementDisplay.setIgnoringEvents(true);
         game.setTurnIndex(2, ESCORT_PLAYER_ID);
         movementDisplay.setIgnoringEvents(false);
