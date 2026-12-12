@@ -125,6 +125,8 @@ final class GpuShaderSource {
             case "OCEAN_FINISH" -> "ocean-finish.glsl";
             case "ROAD_TRACK" -> "road-track.glsl";
             case "terrain-ground-color-functions" -> "terrain-ground-color.glsl";
+            case "WATER_COLUMN" -> "water-column.glsl";
+            case "WATER_CURRENT" -> "water-current.glsl";
             case "water-uniforms" -> "water-uniforms.glsl";
             case "water-wave-functions" -> "water-wave.glsl";
             default -> null;

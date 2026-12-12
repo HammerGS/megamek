@@ -55,7 +55,8 @@ final class GpuWaterShader extends Attribute {
     private static final float BLEND_RADIUS = 0.9f;
     /** A river's surface disturbance fades through connected still water over this many hexes. */
     private static final int RIPPLE_REACH = 4;
-    private static final int DETAIL_SIZE = 256, RAIN_NOISE_SIZE = 64;
+    static final int DETAIL_SIZE = 256;
+    private static final int RAIN_NOISE_SIZE = 64;
 
     /**
      * A stretch of the line where a fall lands, the water it spreads into lying to the right of {@code from} to
