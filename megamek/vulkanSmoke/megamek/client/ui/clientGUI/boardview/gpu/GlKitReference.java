@@ -18,7 +18,7 @@ final class GlKitReference implements AutoCloseable {
     private final float[] lightRows = new float[12];
     private final ByteBuffer plane;
     private final int[] attachments = new int[3], textureNames = new int[4];
-    private KitTextures loaded;
+    private VulkanTextures loaded;
     private long window;
     private boolean ready;
     private int program, view, eye, light, levelClock, framebuffer, vao, mesh, elements, placements;
@@ -181,11 +181,11 @@ final class GlKitReference implements AutoCloseable {
         glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, KitTextures.LEVELS - 1);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, VulkanTextures.LEVELS - 1);
         int channels = format == GL_RG8 ? 2 : 4;
-        for (int level = 0; level < KitTextures.LEVELS; level++) {
-            int size = KitTextures.SIZE >> level;
-            var mip = data.slice(KitTextures.offset(level, layers, channels), size * size * layers * channels);
+        for (int level = 0; level < VulkanTextures.LEVELS; level++) {
+            int size = VulkanTextures.SIZE >> level;
+            var mip = data.slice(VulkanTextures.offset(level, layers, channels), size * size * layers * channels);
             glTexImage3D(target, level, format, size, size, layers, 0, channels == 2 ? GL_RG : GL_RGBA,
                   GL_UNSIGNED_BYTE, mip);
         }
@@ -194,11 +194,11 @@ final class GlKitReference implements AutoCloseable {
     /** Reference renders for checking subpixel coverage of isolated branches and cutout texels. */
     final class Reference {
         private final KitView view, leaving;
-        private final KitTextures textures;
+        private final VulkanTextures textures;
         private final ByteBuffer pixels;
         private final ByteBuffer[] probes = new ByteBuffer[6];
 
-        private Reference(KitView view, KitTextures textures, KitView leaving) {
+        private Reference(KitView view, VulkanTextures textures, KitView leaving) {
             this.view = view;
             this.leaving = leaving;
             this.textures = textures;
@@ -240,9 +240,9 @@ final class GlKitReference implements AutoCloseable {
         }
     }
 
-    Reference compare(KitView view, KitTextures textures) { return compare(view, textures, null); }
+    Reference compare(KitView view, VulkanTextures textures) { return compare(view, textures, null); }
 
-    Reference compare(KitView view, KitTextures textures, KitView leaving) {
+    Reference compare(KitView view, VulkanTextures textures, KitView leaving) {
         return new Reference(view, textures, leaving);
     }
 
@@ -267,7 +267,7 @@ final class GlKitReference implements AutoCloseable {
     }
 
     /** Returns new native-order planes of RGBA8, unsigned ID and float depth with a top-left origin. */
-    private ByteBuffer render(KitView incoming, KitView leaving, KitTextures textures, float[] camera,
+    private ByteBuffer render(KitView incoming, KitView leaving, VulkanTextures textures, float[] camera,
           float cutoffDelta, boolean updateShadow) {
         if (!ready) { throw new IllegalStateException("Closed OpenGL kit reference"); }
         if (loaded != textures) {

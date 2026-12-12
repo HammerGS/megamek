@@ -13,7 +13,7 @@ import org.lwjgl.vulkan.*;
 public final class VulkanMaterials implements AutoCloseable {
     private static final int[] FORMATS = { VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8_UNORM };
     private final VkDevice device;
-    private final int size, levels, layers;
+    private final int size, levels, layers, texels;
     private final VulkanImage[] images = new VulkanImage[FORMATS.length];
     private long layout, pool, set, sampler, shadowSampler;
 
@@ -27,6 +27,12 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < images.length; i++) {
                 images[i] = VulkanImage.materialArray(gpu, size, levels, layers, FORMATS[i]);
             }
+            int countTexels = 0;
+            for (int mip = 0; mip < levels; mip++) {
+                int dim = size >> mip;
+                countTexels = Math.toIntExact(countTexels + (long) dim * dim * layers);
+            }
+            texels = countTexels;
             var result = stack.mallocLong(1);
             var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
                   .minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR)
@@ -77,23 +83,26 @@ public final class VulkanMaterials implements AutoCloseable {
     long layout() { return layout; }
     long set() { return set; }
 
-    /** Upload once. Keep the mapped staging range unchanged until the submission completes. */
-    public void upload(VkCommandBuffer cmd, VulkanBuffer staging, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal) {
+    /** Staging bytes for the complete array set, including padding for the next upload. */
+    public int uploadBytes() { return VulkanUploads.alignedBytes(Math.multiplyExact(10, texels)); }
+
+    /** Record once before sampling. The caller retains the material arrays through their last use. */
+    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal) {
         try (var stack = MemoryStack.stackPush()) {
             var regions = VkBufferImageCopy.calloc(levels, stack);
-            var mapped = staging.mapped();
-            int texels = 0;
             for (int mip = 0; mip < levels; mip++) {
                 int dim = size >> mip;
                 var region = regions.get(mip);
                 region.imageExtent().set(dim, dim, 1);
                 region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).layerCount(layers);
-                texels = Math.toIntExact(texels + (long) dim * dim * layers);
             }
             if (albedo.remaining() != 4L * texels || finish.remaining() != 4L * texels
-                  || normal.remaining() != 2L * texels || mapped.limit() < 10L * texels) {
+                  || normal.remaining() != 2L * texels) {
                 throw new IllegalArgumentException("Expected RGBA8 albedo and finish, RG8 normal with " + texels + " texels");
             }
+            var staging = uploads.reserve(uploadBytes());
+            var cmd = staging.cmd();
+            var mapped = staging.mapped();
             mapped.put(0, albedo, albedo.position(), albedo.remaining());
             mapped.put(texels * 4, finish, finish.position(), finish.remaining());
             mapped.put(texels * 8, normal, normal.position(), normal.remaining());
@@ -108,7 +117,7 @@ public final class VulkanMaterials implements AutoCloseable {
             }
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   0, null, null, transitions);
-            int offset = 0;
+            int offset = staging.offset();
             for (int i = 0; i < images.length; i++) {
                 int stride = FORMATS[i] == VK_FORMAT_R8G8_UNORM ? 2 : 4;
                 for (int mip = 0; mip < levels; mip++) {
@@ -116,7 +125,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     regions.get(mip).bufferOffset(offset);
                     offset += stride * dim * dim * layers;
                 }
-                vkCmdCopyBufferToImage(cmd, staging.handle(), images[i].handle(),
+                vkCmdCopyBufferToImage(cmd, staging.buffer(), images[i].handle(),
                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
             }
             for (int i = 0; i < images.length; i++) {

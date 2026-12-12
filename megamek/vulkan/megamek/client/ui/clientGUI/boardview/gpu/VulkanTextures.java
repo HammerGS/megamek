@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,17 +19,21 @@ import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
  * rows retain the authored UV orientation. Color and finish are RGBA8, tangent normals are linear RG8 (X, Y).
  * Finish channels are ambient occlusion, roughness, metallic and subsurface scattering.
  */
-final class KitTextures {
+final class VulkanTextures {
     static final int SIZE = 512;
     static final int LEVELS = GpuTextureCompression.levelCount(SIZE, SIZE);
 
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final ByteBuffer albedo, finish, normal;
 
-    static KitTextures pack(KitFrame... frames) { return new KitTextures(frames); }
+    static VulkanTextures pack(VulkanModel... frames) {
+        var materials = new ArrayList<VulkanModel.Material>();
+        for (var frame : frames) { frame.ranges().forEach(range -> materials.add(range.material())); }
+        return new VulkanTextures(materials);
+    }
 
     int layers() { return slots.size(); }
-    int layer(KitFrame.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
+    int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return albedo.duplicate(); }
     ByteBuffer finish() { return finish.duplicate(); }
     ByteBuffer normal() { return normal.duplicate(); }
@@ -41,23 +46,20 @@ final class KitTextures {
 
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
     private record Maps(String color, String normal, String finish, String occlusion, boolean paint) {
-        Maps(KitFrame.Material m) {
+        Maps(VulkanModel.Material m) {
             this(key(m.albedo()), key(m.normal()), key(m.finish()), key(m.occlusion()), m.paintMask());
         }
 
         private static String key(RigidGlb.Image image) { return image == null ? null : image.key(); }
     }
 
-    private KitTextures(KitFrame[] frames) {
-        var unique = new ArrayList<KitFrame.Material>();
-        for (var frame : frames) {
-            for (var range : frame.ranges()) {
-                var m = range.material();
-                slots.computeIfAbsent(new Maps(m), ignored -> {
-                    unique.add(m);
-                    return unique.size() - 1;
-                });
-            }
+    VulkanTextures(Collection<VulkanModel.Material> materials) {
+        var unique = new ArrayList<VulkanModel.Material>();
+        for (var m : materials) {
+            slots.computeIfAbsent(new Maps(m), ignored -> {
+                unique.add(m);
+                return unique.size() - 1;
+            });
         }
         if (unique.isEmpty()) { throw new IllegalArgumentException("No kit materials"); }
         albedo = ByteBuffer.allocateDirect(offset(LEVELS, layers(), 4));
@@ -100,7 +102,7 @@ final class KitTextures {
         }
     }
 
-    private void color(int slot, KitFrame.Material m) {
+    private void color(int slot, VulkanModel.Material m) {
         var image = new Pixmap(SIZE, SIZE, Pixmap.Format.RGBA8888);
         try {
             pixels(image.getPixels(), m.albedo(), ModelTexture.USAGE_DIFFUSE);
@@ -112,7 +114,7 @@ final class KitTextures {
         }
     }
 
-    private void finish(int slot, KitFrame.Material m, ByteBuffer auxiliary) {
+    private void finish(int slot, VulkanModel.Material m, ByteBuffer auxiliary) {
         var base = layer(finish, 0, slot);
         pixels(base, m.finish(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE);
         pixels(auxiliary, m.occlusion(), ModelTexture.USAGE_AMBIENT);

@@ -11,11 +11,11 @@ import org.megamek.render.vulkan.VulkanSwapchain;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** Standalone GLFW host on the main thread. Close the presentation device and its surface before this window. */
-final class KitWindow implements AutoCloseable {
+final class VulkanWindow implements AutoCloseable {
     private final int[] pixelWidth = new int[1], pixelHeight = new int[1];
     private long window;
 
-    KitWindow(int width, int height, boolean visible) {
+    VulkanWindow(int width, int height, boolean visible) {
         // GLFW must resolve instance functions through the same loader as LWJGL, including bundled MoltenVK.
         long loader = VK.getFunctionProvider().getFunctionAddress("vkGetInstanceProcAddr");
         if (loader == 0) { throw new IllegalStateException("Missing vkGetInstanceProcAddr"); }
@@ -50,6 +50,7 @@ final class KitWindow implements AutoCloseable {
         });
     }
 
+    long handle() { return window; }
     int width() { return pixelWidth[0]; }
     int height() { return pixelHeight[0]; }
 

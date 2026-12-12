@@ -1,21 +1,29 @@
 // Vulkan development uses the game's actual instance format and placement shader.
 // The optional backend, compiler and diagnostics stay off the application's runtime classpath.
 sourceSets {
-    vulkanSmoke {
-        java.srcDirs = ['vulkanSmoke']
-        resources.srcDirs = ['vulkanSmoke']
-        resources.include '**/*.vert', '**/*.frag'
+    vulkan {
+        java.srcDirs = ['vulkan']
+        resources.srcDirs = ['vulkan']
+        resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
+    vulkanSmoke {
+        java.srcDirs = ['vulkanSmoke']
+        resources.srcDirs = ['vulkanSmoke']
+        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output
+    }
 }
 configurations {
-    vulkanSmokeImplementation.extendsFrom implementation
-    vulkanSmokeRuntimeOnly.extendsFrom runtimeOnly
+    vulkanImplementation.extendsFrom implementation
+    vulkanRuntimeOnly.extendsFrom runtimeOnly
+    vulkanSmokeImplementation.extendsFrom vulkanImplementation
+    vulkanSmokeRuntimeOnly.extendsFrom vulkanRuntimeOnly
 }
 
 dependencies {
-    vulkanSmokeImplementation project(':render-vulkan')
+    vulkanImplementation project(':render-vulkan')
     vulkanSmokeImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
     def arch = System.getProperty('os.arch')
@@ -23,7 +31,7 @@ dependencies {
     def suffix = arch in ['aarch64', 'arm64'] ? '-arm64' : ''
     if (platform == 'macos') {
         // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
-        vulkanSmokeRuntimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
+        vulkanRuntimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
     }
     vulkanSmokeRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
 }

@@ -4,10 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.InstancePass;
-import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
+import org.megamek.render.vulkan.VulkanUploads;
 
 /** Deterministic board-camera views of the same meshes and placement records on both APIs. */
 final class KitView {
@@ -24,9 +24,9 @@ final class KitView {
     private final float[] source, sphere;
     private final int[] jobs, parts, commands;
 
-    KitView(KitFrame frame, KitTextures textures, float[] reference, boolean forest, int width, int height) {
+    KitView(VulkanModel frame, VulkanTextures textures, float[] reference, boolean forest, int width, int height) {
         indices = frame.indices();
-        vertices = pack(frame, textures);
+        vertices = frame.pack(textures);
         int columns = forest ? 8 : 2;
         int rows = forest ? 8 : 1;
         objects = columns * rows;
@@ -124,34 +124,11 @@ final class KitView {
         for (int i = 7; i < direct.length; i += InstancePass.INSTANCE_FLOATS) { direct[i] = start; }
     }
 
-    VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass compute, VulkanCommands transfer, boolean offsets) {
-        return new VulkanIndexedBatch(gpu, compute, transfer, vertices, indices, source, jobs, parts, sphere,
-              commands, offsets);
+    int uploadBytes(VulkanDevice gpu) {
+        return VulkanIndexedBatch.uploadBytes(gpu, vertices, indices, source, jobs, parts, sphere, commands);
     }
 
-    private static float[] pack(KitFrame frame, KitTextures textures) {
-        float[] result = new float[frame.vertices().length * 2];
-        Vector3 way = new Vector3();
-        for (var range : frame.ranges()) {
-            var material = range.material();
-            int layer = textures.layer(material);
-            for (int i = range.firstIndex(); i < range.firstIndex() + range.indexCount(); i++) {
-                int index = frame.indices()[i];
-                int at = index * 16;
-                System.arraycopy(frame.vertices(), index * 8, result, at, 8);
-                if (material.boardUV() != 0) {
-                    way.set(result[at + 6], result[at + 7], 0);
-                    MeepleShatter.boardUV(result[at], result[at + 1], way, material.boardUV(), result, at + 6);
-                }
-                for (int c = 0; c < 4; c++) {
-                    result[at + 8 + c] = material.baseColor()[c] * frame.colors()[index * 4 + c];
-                }
-                result[at + 12] = material.roughness();
-                result[at + 13] = material.metallic();
-                result[at + 14] = material.alphaCutoff();
-                result[at + 15] = layer;
-            }
-        }
-        return result;
+    VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass compute, VulkanUploads uploads, boolean offsets) {
+        return new VulkanIndexedBatch(gpu, compute, uploads, vertices, indices, source, jobs, parts, sphere, commands, offsets);
     }
 }

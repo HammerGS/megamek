@@ -1,0 +1,145 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
+
+/**
+ * Welded model-space geometry. Each range owns the vertices first introduced by its material.
+ */
+record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> ranges) {
+    record Range(int first, int end, Material material) { }
+
+    record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
+          RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
+          float boardUV, boolean blended, boolean paintMask) {
+        static Material read(RigidGlb.Data source, ModelMaterial model) {
+            String id = model.id;
+            var surface = Objects.requireNonNull(source.surfaces.get(id), id);
+            var c = model.diffuse;
+            return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(), surface.metallic(),
+                  source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
+                  image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
+                  image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
+                  source.blends.containsKey(id) || model.opacity < 1, source.paintMasks.contains(id));
+        }
+
+        private static RigidGlb.Image image(RigidGlb.Data source, ModelMaterial model, int usage) {
+            if (model.textures != null) {
+                for (var t : model.textures) {
+                    if (t.usage == usage) { return Objects.requireNonNull(source.images.get(t.fileName), t.fileName); }
+                }
+            }
+            return null;
+        }
+    }
+
+    static VulkanModel from(RigidGlb.Data data) {
+        // Unlike the baked assemblies above, a GLB can have nested nodes and mirrored transforms.
+        var mesh = new GeneratedMesh();
+        var identity = new Matrix4();
+        for (var node : data.nodes) { mesh.placed(data, node, identity); }
+        var builder = new Builder();
+        builder.add(mesh.data(data.id, data), Vector3.Zero);
+        return builder.build();
+    }
+
+    /** All input nodes here have their transforms baked. Weld the full record so hard edges and UV seams survive. */
+    static final class Builder {
+        private final FloatArray packed = new FloatArray();
+        private final IntArray indices = new IntArray();
+        private final List<Range> ranges = new ArrayList<>();
+
+        void add(RigidGlb.Data source, Vector3 offset) {
+            var materials = new HashMap<String, Material>();
+            for (var model : source.materials) { materials.put(model.id, Material.read(source, model)); }
+            var parts = new HashMap<String, Material>();
+            for (var node : source.nodes) {
+                for (var part : node.parts) {
+                    parts.put(part.meshPartId, Objects.requireNonNull(materials.get(part.materialId), part.materialId));
+                }
+            }
+            int start = packed.size;
+            // Material parameters will be baked per vertex, so coincident vertices across finishes stay separate.
+            var byMaterial = new HashMap<String, Map<GeneratedMesh.Weld, Integer>>();
+            for (var mesh : source.meshes) {
+                for (var part : mesh.parts) {
+                    var material = Objects.requireNonNull(parts.get(part.id), part.id);
+                    // Floor caps are metadata for the interior builder, excluded from the exterior by GpuBuilding.
+                    if (material.id().endsWith(GeneratedMesh.BUILDING_FLOOR) || part.indices.length == 0) { continue; }
+                    if (part.primitiveType != GL20.GL_TRIANGLES || part.indices.length % 3 != 0) {
+                        throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
+                    }
+                    int first = packed.size / RigidGlb.STRIDE;
+                    var welded = byMaterial.computeIfAbsent(material.id(), key -> new HashMap<>());
+                    for (short index : part.indices) {
+                        int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
+                        indices.add(GeneratedMesh.weld(mesh.vertices, at, RigidGlb.STRIDE, packed, welded));
+                    }
+                    int end = packed.size / RigidGlb.STRIDE;
+                    if (first != end) { ranges.add(new Range(first, end, material)); }
+                }
+            }
+            for (int i = start; i < packed.size; i += RigidGlb.STRIDE) {
+                packed.items[i] += offset.x;
+                packed.items[i + 1] += offset.y;
+                packed.items[i + 2] += offset.z;
+            }
+        }
+
+        VulkanModel build() {
+            if (indices.size == 0) { throw new IllegalStateException("The kit produced no visible geometry"); }
+            var box = new BoundingBox().inf();
+            for (int at = 0; at < packed.size; at += RigidGlb.STRIDE) {
+                box.ext(packed.items[at], packed.items[at + 1], packed.items[at + 2]);
+            }
+            Vector3 center = box.getCenter(new Vector3());
+            float radius = center.dst(box.max);
+            if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
+            return new VulkanModel(packed.toArray(), indices.toArray(),
+                  new float[] { center.x, center.y, center.z, radius }, List.copyOf(ranges));
+        }
+    }
+
+    /** Convert each welded vertex once, independent of the number of triangles sharing it. */
+    float[] pack(VulkanTextures textures) {
+        float[] result = new float[vertices.length / RigidGlb.STRIDE * 16];
+        Vector3 way = new Vector3();
+        for (var range : ranges) {
+            var material = range.material();
+            int layer = textures.layer(material);
+            for (int index = range.first(); index < range.end(); index++) {
+                int at = index * 16;
+                int src = index * RigidGlb.STRIDE;
+                System.arraycopy(vertices, src, result, at, 6);
+                if (material.boardUV() != 0) {
+                    way.set(vertices[src + 10], vertices[src + 11], 0);
+                    MeepleShatter.boardUV(result[at], result[at + 1], way, material.boardUV(), result, at + 6);
+                } else {
+                    result[at + 6] = vertices[src + 10];
+                    result[at + 7] = vertices[src + 11];
+                }
+                for (int c = 0; c < 4; c++) {
+                    result[at + 8 + c] = material.baseColor()[c] * vertices[src + 6 + c];
+                }
+                result[at + 12] = material.roughness();
+                result[at + 13] = material.metallic();
+                result[at + 14] = material.alphaCutoff();
+                result[at + 15] = layer;
+            }
+        }
+        return result;
+    }
+}

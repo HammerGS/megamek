@@ -54,17 +54,7 @@ public final class VulkanBuffer implements AutoCloseable {
         return mapped;
     }
 
-    public void upload(VkCommandBuffer cmd, VulkanBuffer staging, int bytes) {
-        if (bytes <= 0 || bytes > size || bytes > staging.size) { throw new IllegalArgumentException("Upload size"); }
-        try (var stack = MemoryStack.stackPush()) {
-            vkCmdCopyBuffer(cmd, staging.handle, handle, VkBufferCopy.calloc(1, stack).size(bytes));
-            var barrier = VkMemoryBarrier.calloc(1, stack).sType$Default().srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
-                  .dstAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDEX_READ_BIT
-                        | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
-                  | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, barrier, null, null);
-        }
-    }
+    int size() { return size; }
 
     @Override
     public void close() {
