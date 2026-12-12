@@ -1122,7 +1122,9 @@ final class BoardCamera {
                 // An object is one level tall at its scale and stretch.
                 height *= feature.scale() * (float) feature.stretch().z();
             }
-            top = Math.max(top, base + feature.elevation() + height);
+            // A generated plant's height counts from the hex's ground: it stands on its roof (the elevation) up to there.
+            top = Math.max(top, base + (BoardIndustrial.supports(feature) ? Math.max(feature.elevation(), height)
+                  : feature.elevation() + height));
         }
         return top;
     }

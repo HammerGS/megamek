@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -175,19 +176,31 @@ class GpuBuildingMaterialsSmokeTest {
 
     private static void checkMaterials(BoardScene scene) throws IOException {
         GpuAssets assets = new GpuAssets();
+        // A plant material's texture: one object for every part of every plant drawn in it (the kit's, held once).
+        var shared = new java.util.HashMap<String, com.badlogic.gdx.graphics.Texture>();
         try {
             for (var tile : scene.tiles()) {
                 for (var feature : tile.features()) {
                     if (!feature.asset().startsWith("buildings/")) { continue; }
                     assertEquals(BoardScene.Surface.GRASS, tile.surface());
                     if (BoardIndustrial.supports(feature)) {
-                        // A generator key is not a standalone GLB: inspect the actual generated plant.
-                        var model = assets.industrialLevels(BoardIndustrial.layout(scene, tile, feature)).getFirst();
-                        for (var material : model.materials) {
-                            var diffuse = material.get(TextureAttribute.class, TextureAttribute.Diffuse);
-                            assertNotNull(diffuse, feature.asset() + " " + material.id);
-                            assertSame(assets.material("structures/industrial/" + material.id),
-                                  diffuse.textureDescription.texture, feature.asset() + " " + material.id);
+                        // A generator key is not a standalone GLB: inspect what the plant draws, its pipework over the kit.
+                        var model = assets.industrialPipes(GpuAssets.pipework(new GpuAssets.PlantLevel(
+                              BoardIndustrial.layout(scene, tile), 0)));
+                        try {
+                            assertFalse(model.nodes.isEmpty(), feature.asset());
+                            for (var node : model.nodes) {
+                                for (var part : node.parts) {
+                                    var diffuse = part.material.get(TextureAttribute.class, TextureAttribute.Diffuse);
+                                    assertNotNull(diffuse, feature.asset() + " " + part.material.id);
+                                    assertTrue(GeneratedMesh.boardName(part.material.id).startsWith("structures/industrial/plant-"),
+                                          feature.asset() + " " + part.material.id);
+                                    assertSame(shared.computeIfAbsent(GeneratedMesh.boardName(part.material.id),
+                                          material -> diffuse.textureDescription.texture), diffuse.textureDescription.texture, part.material.id);
+                                }
+                            }
+                        } finally {
+                            model.dispose();
                         }
                     } else {
                         var building = assets.building(feature.asset(), Math.round(feature.height()),

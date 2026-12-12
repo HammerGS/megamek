@@ -11,7 +11,7 @@
 | `ConnectedKit` | Read and check a kit's pieces; place base, floors, roof and connection pieces for a hex's exits. |
 | `GpuBuilding` | Upload a kit, choose stable base/floor/roof recipes, instance their placed pieces and expose picking geometry. |
 | `GpuBuildingInterior` | Generate shared floor sheets and supports from the roof's occupied footprint. |
-| `BoardIndustrial` | Generate deterministic machinery with independent equipment heights and neighbor pipe joints. |
+| `BoardIndustrial` | Lay out a heavy-industrial plant from the plant kit's pieces, to its hex's industrial level, with pipes to neighbouring plants. |
 | `BoardWall` | Choose a wall family from its weight and assemble its layered components for drawing, picking and clearance. |
 | `GpuIndirectInstances / GpuTerrain` | Draw module ranges instanced from shared pools; install chunks and retire unused recipes/interior buffers. |
 
@@ -153,41 +153,44 @@ as it does for foliage. Physical effects still hit the equipment's authored tria
 receive occupant fading or hover cutouts, including when a real building coexists in the same hex. The renderer
 does not create or modify movement/LOS rules: industrial height already supplies cover without granting floors.
 
-### Heavy industrial kits
+### Heavy industrial plants
 
 The four standard `misc/heavy_industrial_a` through `d` assets use `BoardIndustrial` instead of a whole-hex GLB stack.
-The tileset identifier chooses the family: cooling tower with generators; a farm of differently sized silos;
-a pressure reactor with horizontal exchangers; or a flare stack with shorter distillation equipment. A seed
-derived from coordinates and artwork chooses equipment details, distinct cap shapes and the smaller machines'
-heights. Domes, pointed cones and flat tops with offset vents have different silhouettes. The tallest equipment,
-including its cap, reaches the terrain's cover height; the other machines end below it. The central ground lane
-remains open. There are no rooms, stairs or full-width decks.
+The asset's letter chooses the family: a reactor house with a cooling tower, process vessels with a column, a smelter
+with its stack, or a works bay with its stack. Each machine is stacked from the plant kit's pieces
+(`models/buildings/industrial/plant-pieces.glb`): a base, a course a level and a top, at full size and never scaled. A
+plant tops out at exactly its hex's industrial level, from where it stands. The tower, column or stack reaches that
+height; set-back houses and vessels end lower. A plant on a building's hex stands on its roof, its height still the
+hex's industrial level; where the roof is as high, nothing of it shows. A seeded placement turns and shifts the
+composition on the hex's top and keeps 6 units around the hex centre clear for a unit. Where the top is small, it falls
+back to fewer machines: the round machines, a group, or one machine. There are no rooms, stairs or full-width decks.
 
-Only adjacent generated industrial installations receive border connections. Both sides independently derive
-the same edge midpoint, pipe radius and perpendicular approach. An unordered pair seed chooses connection
-heights inside their overlapping vertical range. Tall neighbors have two distinct pipe heights, varied per
-neighbor pair; short installations use one. Internal equipment also connects at different elevations, with
-exchanger risers attached to actual drums. On uneven ground, connections pass above the higher ground and below
-both installations' cover heights; steep differences omit them. Pipes route around the ground passage and
-have supports. Isolated sides keep ground-mounted service valves
-inside their hex rather than outgoing stubs. Neighbor edits use the existing two-hex terrain invalidation, and
-remove or rebuild the connection without moving the remaining machinery.
+Adjacent plants on the same ground each route a half to their shared side's middle at the run height, so the halves
+meet; a side that either half cannot route, or that is not level on both tops, is left out. A plant's machines stand
+by its own hex alone, so a neighbour's removal or edit never moves them; it changes the sides next to it, which of
+them keep their whole bundles (a side takes one pipe where either plant cannot lay all its sides whole) and their
+halves' routing. A change or a removal reaches the plants' layouts no further than four hexes
+(`BoardIndustrial.REACH`; a roof plant's side reads its neighbour's shade), which the terrain rebuilds round a change by a plant. A pair's seed chooses its bundle of one
+to three pipes. Roof plants keep their pipes inside the
+roof's outline; an interior roof plant lays only its halves, a hidden one none.
 
-`BoardIndustrial.model` supplies the same CPU triangles to rendering, physical picking and cosmetic obstacle
-clearance. `GpuAssets` owns the generated models and retires layouts unused by installed/cached chunks at scene
-commit. There is no generation during animation or camera changes. The current generator uses one bounded
-mesh with two material ranges per layout, without a distance-dependent machinery LOD.
-
-Generator fans sit in real roof openings with recessed blades. Parent shells omit end caps covered by another
-cap, exchanger posts end below their top beams, and shared pipe supports emit one footing per location.
-These avoid coplanar top faces that would flicker while orbiting. The geometry regression scans the uppermost
-surface across all four families; native captures inspect the caps from four azimuths.
-
-The two photographic IMAGEN materials are `models/board/textures/structures/industrial/paint.tres` and `steel.tres`
-(loose: a wider export widens their planar repeat), with different texture scales and specular settings, circumferential tank/pipe UVs, full-resolution mip levels and
-anisotropic filtering. These are diffuse/specular materials; the shader does not implement a full metalness
-workflow. The original whole-hex modular GLBs are authoring prototypes; the runtime
-generator supersedes them for these four terrain identifiers. Ordinary buildings keep the base/floor/roof contract.
+Machines and fittings draw as instances of the kit's pieces. The kit has three levels: near, middle, and far, where a
+machine's courses become one shaft prism. Each plant's pipework is its own mesh. `BoardIndustrial.LODS` levels follow
+the plant's size on screen, and the farthest level draws no pipes. Near pipework has a budget of 8 MB for the board
+(`BoardIndustrial.NEAR_PIPEWORK_BYTES`), spent on the chunks nearest the view's focus first; a near plant outside it
+draws the middle level's strips. Near pipework is fine from 300 px a hex (`BoardIndustrial.NEAR_FINE`) and coarse
+below. `BoardIndustrial.model` (the near level) is the
+plant's solid for physical picking: a worker makes it at a plant's first pick, which meets the machines' boxes until
+it lands. A plant's prop keeps its placement alone (`BoardIndustrial.placement`); the placement and the routing of its
+sides and pipes (`BoardIndustrial.routed`) are made on the terrain's preparation workers and memoised by the scene's
+tiles and the terrain settings' revision; a plant's runs are routed once a layout by whichever asks first (usually a
+pipework worker) and kept (a scar or a decal on a plant whose runs are not kept yet routes them on the render thread).
+The frames that first draw a commit's terrain wait for their chunks' pipework; later a
+chunk keeps the list it has until its new one is in, placed within 4 MB a frame (`GpuTerrain#install`). Its machines clear cosmetic
+obstacles (rim rocks, scatter); where a biome's plants grow on its hex (crops, reeds) its pipe runs too. A roof plant
+shares a side only where the side's middle stands on both roofs. The materials are the seven
+`structures/industrial/plant-*` atlases (pipes, process, reactor, shafts, smelter, tower, works), baked from the
+modelled pieces; their Material Maker projects are in mm-data's `tools/materials/structures/industrial/`.
 
 ## Cache and ownership
 

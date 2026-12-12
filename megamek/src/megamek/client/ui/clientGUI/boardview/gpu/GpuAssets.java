@@ -20,6 +20,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
@@ -29,16 +30,23 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.GLTexture;
+import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.TextureArrayData;
+import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
+import com.badlogic.gdx.graphics.g3d.model.Node;
+import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.common.Configuration;
@@ -84,7 +92,6 @@ final class GpuAssets implements Disposable {
     private final Map<File, Boolean> files = new HashMap<>();
     // By kit: every kit file and generated footprint is read once (ConnectedKit#kit, HabitatKit#kit).
     private final Map<ConnectedKit.Kit, GpuBuilding> buildings = new java.util.IdentityHashMap<>();
-    private final Map<BoardIndustrial.Layout, List<Model>> industrial = new HashMap<>();
     /** Each share building share's levels and glass (BoardMultiHexBuilding), retired with the other generated models. */
     private record MultiHex(List<Model> levels, Model glass) { }
     private final Map<BoardMultiHexBuilding.Layout, MultiHex> multiHexes = new HashMap<>();
@@ -1671,11 +1678,6 @@ final class GpuAssets implements Disposable {
         java.util.Set<Model> liveModels = new java.util.HashSet<>();
         for (Live live : users.values()) { liveBuildings.addAll(live.buildings()); liveModels.addAll(live.models()); }
         this.buildings.values().forEach(building -> building.retain(liveBuildings));
-        this.industrial.values().removeIf(levels -> {
-            if (levels.stream().anyMatch(liveModels::contains)) { return false; }
-            levels.stream().distinct().forEach(Model::dispose);
-            return true;
-        });
         multiHexes.values().removeIf(share -> {
             if (share.levels().stream().anyMatch(liveModels::contains) || liveModels.contains(share.glass())) { return false; }
             dispose(share);
@@ -1717,33 +1719,168 @@ final class GpuAssets implements Disposable {
     void release(Object user) { users.remove(user); }
 
     /**
-     * A plant's models by the level a prop takes (TreeLod#PROPS): its near one down to where a plant is 24 px wide,
-     * then its far one (BoardIndustrial#LODS).
+     * The plant kit (BoardIndustrial#kit) as models, one a kit level, a node a piece: the meshes every plant's machines
+     * and fittings draw as instances of, held once, made on first use.
      */
-    List<Model> industrialLevels(BoardIndustrial.Layout layout) {
-        return industrial.computeIfAbsent(layout, key -> {
-            Model near = industrial(key, 0);
-            return List.of(near, near, industrial(key, 1));
-        });
+    private List<Model> industrialKit;
+
+    private Model industrialKit(int level) {
+        if (industrialKit == null) { industrialKit = BoardIndustrial.kit().stream().map(this::createModel).toList(); }
+        return industrialKit.get(Math.min(level, industrialKit.size() - 1));
     }
 
-    private Model industrial(BoardIndustrial.Layout layout, int lod) {
-        // Textures are asset-owned; decode before allocating native mesh buffers.
-        Texture paint = material("structures/industrial/paint"), steel = material("structures/industrial/steel");
-        // Their planar repeats widen with their textures (GpuMaterialCatalog); the fan is fitted to its opening.
-        var data = BoardIndustrial.model(layout, coverage("structures/industrial/paint"),
-              coverage("structures/industrial/steel"), lod);
-        Texture fan = data.materials.size > 2 ? material("structures/industrial/fan") : null;
-        Model model = new Model(data);
-        for (var surface : model.materials) {
-            // An opaque diffuse material with its finish stays eligible for the existing prop batch.
-            String name = surface.id.equals("fan") ? "structures/industrial/fan"
-                  : surface.id.equals("paint") ? "structures/industrial/paint" : "structures/industrial/steel";
-            surface.set(TextureAttribute.createDiffuse(surface.id.equals("fan") ? fan
-                  : surface.id.equals("paint") ? paint : steel));
-            finish(name, surface);
+    /** A plant's level: its layout (what its hex keeps) and level of detail. */
+    record PlantLevel(BoardIndustrial.Layout layout, int lod, boolean fine) {
+        PlantLevel(BoardIndustrial.Layout layout, int lod) { this(layout, lod, true); }
+    }
+
+    /**
+     * Every plant's levels: empty models, one a level (BoardIndustrial#LODS), shared by all plants: a plant prop keeps
+     * its layout and level only; what a level draws is made when a chunk lists it (#pipework).
+     */
+    private final List<Model> plantStubs = IntStream.range(0, BoardIndustrial.LODS).mapToObj(lod -> new Model()).toList();
+
+    List<Model> industrialLevels() { return plantStubs; }
+
+    /** Each kit piece's box in its own frame (its node's parts), by its node's name. */
+    private final Map<String, BoundingBox> pieceBounds = new HashMap<>();
+
+    /**
+     * A plant's box in its model's frame, from its layout: its near machines' pieces, and the hex's middle out to the
+     * sides' middles up to its runs' height (its pipework). A plant that draws nothing (#place: nothing fits, or no
+     * level above its roof): the hex, flat.
+     */
+    BoundingBox industrialBounds(BoardIndustrial.Layout layout) {
+        var drawn = BoardIndustrial.machines(layout, 0);
+        Model kit = industrialKit(drawn.lod);
+        String suffix = "-lod" + MeshLod.level(BoardIndustrial.kit().get(Math.min(drawn.lod, BoardIndustrial.kit().size() - 1)).id);
+        var box = new BoundingBox(new Vector3(-36, -36, 0),
+              new Vector3(36, 36, layout.set() < 0 && !layout.vault() ? 0 : 5));
+        for (BoardIndustrial.Piece piece : drawn.pieces) {
+            var source = kit.getNode(piece.name() + suffix, true);
+            if (source == null) { continue; }
+            var local = pieceBounds.computeIfAbsent(piece.name() + suffix,
+                  id -> source.calculateBoundingBox(new BoundingBox(), false));
+            if (!local.isValid()) { continue; }
+            var frame = new Matrix4(piece.frame())
+                  .mul(new Matrix4(new Vector3(), source.rotation, source.scale));
+            // Its eight corners turned one by one: BoundingBox#mul writes libGDX's static scratch.
+            for (int corner = 0; corner < 8; corner++) {
+                box.ext(new Vector3((corner & 1) == 0 ? local.min.x : local.max.x, (corner & 2) == 0 ? local.min.y : local.max.y,
+                      (corner & 4) == 0 ? local.min.z : local.max.z).mul(frame));
+            }
         }
+        // From its ground up: the bases' plinths sink into it, unseen.
+        return box.set(new Vector3(box.min.x, box.min.y, 0), box.max);
+    }
+
+    /** {@code model} with a node a piece of {@code drawn}: the kit piece's own mesh part and material at its frame. */
+    private Model pieces(Model model, BoardIndustrial.Drawn drawn) {
+        Model kit = industrialKit(drawn.lod);
+        String suffix = "-lod" + MeshLod.level(BoardIndustrial.kit().get(Math.min(drawn.lod, BoardIndustrial.kit().size() - 1)).id);
+        for (BoardIndustrial.Piece piece : drawn.pieces) {
+            var source = kit.getNode(piece.name() + suffix, true);
+            if (source == null) { throw new IllegalArgumentException("No plant kit piece " + piece.name() + suffix); }
+            var node = new Node();
+            node.id = piece.name();
+            var frame = new Matrix4(piece.frame())
+                  .mul(new Matrix4(new Vector3(), source.rotation, source.scale));
+            frame.getTranslation(node.translation);
+            frame.getRotation(node.rotation, true);
+            frame.getScale(node.scale);
+            for (var part : source.parts) {
+                node.parts.add(new NodePart(part.meshPart, part.material));
+                // Its instances copy a material once, not once a part (ModelInstance#invalidate).
+                if (!model.materials.contains(part.material, true)) { model.materials.add(part.material); }
+            }
+            model.nodes.add(node);
+        }
+        model.calculateTransforms();
         return model;
+    }
+
+    /**
+     * A plant level as made off the render thread (no GL) when a chunk lists it: its machines' pieces, its pipework's
+     * fittings' pieces and its own mesh, welded.
+     */
+    record Pipework(BoardIndustrial.Drawn machines, BoardIndustrial.Drawn drawn, RigidGlb.Data mesh, int level) { }
+
+    static Pipework pipework(PlantLevel level) {
+        var drawn = BoardIndustrial.pipes(level.layout(), level.lod(), level.fine());
+        return new Pipework(BoardIndustrial.machines(level.layout(), level.lod()), drawn,
+              BoardIndustrial.welded(drawn.mesh, "plant-pipes"), level.lod());
+    }
+
+    /**
+     * A plant's near machines as boxes, in its model's frame (each kit piece's box at its place, twelve triangles):
+     * what a pick meets while its triangles are made on a worker (GpuTerrain#pickingTriangles).
+     */
+    List<Vector3> industrialBoxes(BoardIndustrial.Layout layout) {
+        var drawn = BoardIndustrial.machines(layout, 0);
+        Model kit = industrialKit(drawn.lod);
+        String suffix = "-lod" + MeshLod.level(BoardIndustrial.kit().get(Math.min(drawn.lod, BoardIndustrial.kit().size() - 1)).id);
+        List<Vector3> out = new ArrayList<>();
+        int[][] faces = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
+        for (BoardIndustrial.Piece piece : drawn.pieces) {
+            var source = kit.getNode(piece.name() + suffix, true);
+            if (source == null) { continue; }
+            var local = pieceBounds.computeIfAbsent(piece.name() + suffix, id -> source.calculateBoundingBox(new BoundingBox(), false));
+            if (!local.isValid()) { continue; }
+            var frame = new Matrix4(piece.frame()).mul(new Matrix4(new Vector3(), source.rotation, source.scale));
+            Vector3[] corners = new Vector3[8];
+            for (int corner = 0; corner < 8; corner++) {
+                corners[corner] = new Vector3((corner & 1) == 0 ? local.min.x : local.max.x, (corner & 2) == 0 ? local.min.y : local.max.y,
+                      (corner & 4) == 0 ? local.min.z : local.max.z).mul(frame);
+            }
+            for (int[] face : faces) {
+                out.add(new Vector3(corners[face[0]])); out.add(new Vector3(corners[face[1]])); out.add(new Vector3(corners[face[2]]));
+                out.add(new Vector3(corners[face[0]])); out.add(new Vector3(corners[face[2]])); out.add(new Vector3(corners[face[3]]));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A plant level's pipework as a model to list once and dispose: its own mesh made here (the render thread: GL), drawn
+     * in the kit's own materials (its parts are named by them), its fittings over the kit's pieces.
+     */
+    Model industrialPipes(Pipework pipework) {
+        Model model = new Model();
+        if (pipework.mesh() != null) {
+            Model kit = industrialKit(pipework.drawn().lod);
+            Map<String, MeshPart> meshParts = new HashMap<>();
+            for (var data : pipework.mesh().meshes) {
+                int count = 0;
+                for (var part : data.parts) { count += part.indices.length; }
+                var mesh = new Mesh(true, data.vertices.length / RigidGlb.STRIDE, count,
+                      new VertexAttributes(data.attributes));
+                mesh.setVertices(data.vertices);
+                short[] indices = new short[count];
+                int offset = 0;
+                for (var part : data.parts) {
+                    System.arraycopy(part.indices, 0, indices, offset, part.indices.length);
+                    meshParts.put(part.id, new MeshPart(part.id, mesh, offset, part.indices.length, GL20.GL_TRIANGLES));
+                    offset += part.indices.length;
+                }
+                mesh.setIndices(indices);
+                model.meshes.add(mesh);
+                model.manageDisposable(mesh);
+            }
+            // Each node part names its mesh part and its kit material: pipework past one 16-bit mesh comes in slices
+            // (GeneratedMesh#data), each keeping its material so.
+            for (var source : pipework.mesh().nodes) {
+                for (var nodePart : source.parts) {
+                    var material = kit.getMaterial(nodePart.materialId);
+                    if (material == null) { throw new IllegalArgumentException("No plant kit material " + nodePart.materialId); }
+                    var node = new Node();
+                    node.id = nodePart.meshPartId;
+                    node.parts.add(new NodePart(meshParts.get(nodePart.meshPartId), material));
+                    if (!model.materials.contains(material, true)) { model.materials.add(material); }
+                    model.nodes.add(node);
+                }
+            }
+        }
+        return pieces(pieces(model, pipework.machines()), pipework.drawn());
     }
 
     /** Procedural models belong to this renderer and survive while installed or cached chunks use them. */
@@ -2201,8 +2338,10 @@ final class GpuAssets implements Disposable {
     public void dispose() {
         routes.values().forEach(Model::dispose);
         routes.clear();
-        industrial.values().forEach(levels -> levels.stream().distinct().forEach(Model::dispose));
-        industrial.clear();
+        if (industrialKit != null) {
+            industrialKit.forEach(Model::dispose);
+            industrialKit = null;
+        }
         multiHexes.values().forEach(GpuAssets::dispose);
         multiHexes.clear();
         authoredBuildings.values().forEach(GpuAuthoredBuilding.Slice::dispose);

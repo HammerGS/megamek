@@ -1811,6 +1811,26 @@ board as read) and its savegame XML 42,674,160 characters (+18.7 %); 48x48 grows
 
 ### Batch 13: one object renderer (2026-10-11)
 
+Generated industrial plants draw their machines and fittings as instances of the plant kit's pieces, which the
+instance pools hold once for every chunk; each plant's pipework is its own mesh, made off the render thread when a
+chunk lists the plant (`GpuTerrain#takePlants`, `GpuAssets#industrialPipes`). A chunk's plant list holds its
+pipework's geometry in the pools while it lives and frees it when it goes: a list no installed chunk draws stays idle
+for a zoom or pan back to its levels while the idle lists' pipework stays within 8 MB
+(`BoardIndustrial.NEAR_PIPEWORK_BYTES`); past that, and at a commit, the oldest go (`GpuTerrain#releaseRetiredPlants`,
+`#dropPlants`). A list's pipework goes into the pools within 4 MB a frame (`GpuTerrain#install`). Valencia City
+(722 plants), 200 zoom and pan cycles across the 80 and 300 px thresholds: the pools' taken bytes, read at 25 of
+the cycles, stay at 69.1-70.9 MB (70.3-70.9 MB from the tenth cycle on), their capacity at 91.4 MB. Valencia City: the kit
+21,225 triangles and 1.21 MB as held; a plant near 4,877 triangles (1,129 of them pipework), middle
+2,004, far 139; the board's pipework 57.18 MB near, 4.64 MB middle, 1.05 MB far, the instances
+0.68 MB near. The round machines' middle and upper courses are their near course (the same triangles: a
+lighter middle that keeps the rims is open). At load a plant's placement and routing are made on the terrain's
+preparation workers (`GpuTerrain#withKits`, memoised by the scene's tiles and the terrain settings' revision; a
+layout's runs routed once and kept) and the render thread's collect only looks the placement up: Valencia City, 727
+lookups 7.4 ms in all on the render thread, the routing 6.5 s of the workers' CPU. The frames that first draw a
+commit's terrain build their chunks' pipework meshes at once (a chunk's plants in parallel; the farthest level needs no
+routing): Valencia City's whole load takes 55.9 / 57.8 s against 56.4 / 55.6 s with the generated plants these
+replace (loads alternating, nothing else running).
+
 Placed objects (`.board2` objects, converted legacy scenery, the buffer stops a rail
 owns) draw the editor's way in every 3D view: game, lobby and map previews, the editor
 and the Tactical View. Each model is one shared mesh per mesh

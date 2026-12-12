@@ -512,13 +512,25 @@ final class GpuIndirectInstances implements Disposable {
      * a zoom across tree or building levels and back copied their geometry into the pools each time.
      */
     void retain(java.util.Set<Mesh> live) {
-        geometriesByRange.values().removeIf(geometry -> {
-            if (geometry.users > 0 || live.contains(geometry.key.mesh())) { return false; }
-            geometry.pool.vertices.give(geometry.vertex, geometry.vertices);
-            geometry.pool.indices.give(geometry.index, geometry.indices);
-            bounds.give(geometry.bound, 1);
-            return true;
-        });
+        geometriesByRange.values().removeIf(geometry -> geometry.users == 0 && !live.contains(geometry.key.mesh()) && giveBack(geometry));
+    }
+
+    /**
+     * Frees at once the parts of {@code meshes} that no list holds: an owner whose meshes are its own (a plant list's
+     * pipework, GpuTerrain#dropPlants) gives their geometry back when it goes, not at the next {@link #retain}.
+     */
+    void free(java.util.Collection<Mesh> meshes) {
+        if (meshes.isEmpty()) { return; }
+        java.util.Set<Mesh> gone = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        gone.addAll(meshes);
+        geometriesByRange.values().removeIf(geometry -> geometry.users == 0 && gone.contains(geometry.key.mesh()) && giveBack(geometry));
+    }
+
+    private boolean giveBack(Geometry geometry) {
+        geometry.pool.vertices.give(geometry.vertex, geometry.vertices);
+        geometry.pool.indices.give(geometry.index, geometry.indices);
+        bounds.give(geometry.bound, 1);
+        return true;
     }
 
     /** Null-safe {@link Instances#release}, for an owner that goes. */

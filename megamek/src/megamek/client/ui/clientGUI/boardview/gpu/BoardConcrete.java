@@ -399,19 +399,32 @@ final class BoardConcrete {
      * Null for a structure whose kit gives no such outline.
      */
     private static List<ConcreteFit.Point> kit(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature) {
+        List<double[]> outline = outline(scene, tile, feature);
+        if (outline == null) { return null; }
+        float scale = feature.modelScale() * BoardGeometry.hexScale();
+        float x = BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale();
+        float y = BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale();
+        List<ConcreteFit.Point> points = new ArrayList<>(outline.size());
+        for (double[] p : outline) { points.add(new ConcreteFit.Point((float) (x + scale * p[2]), (float) (y + scale * p[3]))); }
+        return points;
+    }
+
+    /**
+     * A kit building's floor outline for the sides it links across (ConnectedKit#reach, GpuBuilding#outline): each point
+     * as its kit gives it (x, y) and stretched and turned as the building is drawn (x', y'), before its scale and offset.
+     * Null for a structure whose kit gives no such outline. A roof plant reads its roof from it (BoardIndustrial#roofOutline).
+     */
+    static List<double[]> outline(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature) {
         int links = 0;
         int[] reach = ConnectedKit.reach(scene, tile, Math.max(1, Math.round(feature.height())));
         for (int direction = 0; direction < 6; direction++) { links |= reach[direction] > 0 ? 1 << direction : 0; }
         List<double[]> outline = GpuBuilding.outline(feature.asset(), feature.footprintScale(), links);
         if (outline == null) { return null; }
         double turn = Math.toRadians(feature.rotation()), c = Math.cos(turn), s = Math.sin(turn);
-        float scale = feature.modelScale() * BoardGeometry.hexScale();
-        float x = BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale();
-        float y = BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale();
-        List<ConcreteFit.Point> points = new ArrayList<>(outline.size());
+        List<double[]> points = new ArrayList<>(outline.size());
         for (double[] p : outline) {
             double px = p[0] * feature.stretch().x(), py = p[1] * feature.stretch().y();
-            points.add(new ConcreteFit.Point((float) (x + scale * (c * px - s * py)), (float) (y + scale * (s * px + c * py))));
+            points.add(new double[] { p[0], p[1], c * px - s * py, s * px + c * py });
         }
         return points;
     }

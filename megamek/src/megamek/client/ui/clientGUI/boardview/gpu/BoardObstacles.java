@@ -56,7 +56,7 @@ final class BoardObstacles {
 
     /** Reload assets publishes fresh models on the next terrain build; workers retain their immutable snapshot. */
     static void reload() {
-        MODELS.clear(); UNREADABLE.clear(); FILES.clear(); BoardWall.reload(); BoardMultiHexBuilding.reload();
+        MODELS.clear(); UNREADABLE.clear(); FILES.clear(); BoardWall.reload(); BoardMultiHexBuilding.reload(); BoardIndustrial.reload();
     }
 
     private static boolean isFile(File file) { return FILES.computeIfAbsent(file, File::isFile); }
@@ -324,7 +324,11 @@ final class BoardObstacles {
             } else if (multiHex) {
                 points.addAll(BoardMultiHexBuilding.triangles(BoardMultiHexBuilding.layout(scene, tile, feature)));
             } else if (assembled) {
-                points.addAll(BoardIndustrial.triangles(BoardIndustrial.layout(scene, tile, feature)));
+                // A plant's machines are its footprint (its placement: no routing); where a biome's plants grow on its
+                // hex (crops, reeds) its routed pipe runs too, so that none grows through them.
+                points.addAll(BoardBiome.plantKind(scene, tile) == BoardScene.Biome.NONE
+                      ? BoardIndustrial.machineTriangles(BoardIndustrial.placement(scene, tile, feature))
+                      : BoardIndustrial.triangles(BoardIndustrial.layout(scene, tile)));
             } else if (custom) {
                 // The drawn kit's pieces for this hex's connections (GpuBuilding), with the selected roof's underside
                 // that defines the rendered building's occupied interior; a roof without one (a tank's cap) whole. A
@@ -346,6 +350,7 @@ final class BoardObstacles {
                     if (BoardGroundCut.shown(RigidGlb.part(name), feature.parts())) { points.addAll(triangles(shape)); }
                 });
             }
+            if (points.isEmpty() && BoardIndustrial.supports(feature)) { continue; }   // a plant that draws nothing
             float turn = (float) Math.toRadians(feature.rotation()), c = (float) Math.cos(turn), s = (float) Math.sin(turn);
             float scale = feature.modelScale() * BoardGeometry.hexScale();
             float x = BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale();
@@ -386,9 +391,10 @@ final class BoardObstacles {
             }
             boolean fitHeight = custom || feature.kind() == BoardScene.FeatureKind.BUILDING
                   || feature.asset().startsWith("buildings/");
+            // A generated plant is modelled at full size from where it stands (its roof: the elevation): never fitted.
             float verticalScale = object != null ? 1 : feature.kind() == BoardScene.FeatureKind.SCENERY
                   ? scale * (float) feature.stretch().z()
-                  : custom || wall || multiHex ? BoardGeometry.level() / GpuBuilding.LEVEL_HEIGHT
+                  : custom || wall || multiHex || BoardIndustrial.supports(feature) ? BoardGeometry.level() / GpuBuilding.LEVEL_HEIGHT
                   : feature.height() * BoardGeometry.level() / (fitHeight ? bounds.getDepth() : 1);
             // Scenery grounds its lowest authored vertex, including models with an offset origin. A wall's kit and
             // footprint stand on their zero.

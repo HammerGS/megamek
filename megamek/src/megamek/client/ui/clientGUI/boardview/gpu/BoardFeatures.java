@@ -230,8 +230,13 @@ final class BoardFeatures {
                     scale *= (float) (Math.cos(Math.PI / 6) / Math.cos(angle));
                 }
             }
+            // A plant on a building's hex stands on its roof; its height stays its hex's industrial level, so it rises
+            // above the roof to that level (BoardIndustrial#levels); where the roof is as high, none of it shows, as
+            // the building hides it.
+            int roof = structure.getKey() == Terrains.INDUSTRIAL && hex.containsTerrain(Terrains.BUILDING)
+                  ? Math.max(1, hex.terrainLevel(Terrains.BLDG_ELEV)) : 0;
             result.add(new BoardScene.Feature(structure.getValue(), 0, 0, rotation, scale,
-                  Math.max(1, hex.terrainLevel(heightTerrain)), 0, switch (structure.getKey()) {
+                  Math.max(1, hex.terrainLevel(heightTerrain)), roof, switch (structure.getKey()) {
                       case Terrains.BUILDING -> BoardScene.FeatureKind.BUILDING;
                       case Terrains.FUEL_TANK -> BoardScene.FeatureKind.FUEL_TANK;
                       default -> BoardScene.FeatureKind.INDUSTRIAL;
