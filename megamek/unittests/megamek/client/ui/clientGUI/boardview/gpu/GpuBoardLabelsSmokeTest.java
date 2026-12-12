@@ -60,8 +60,9 @@ import org.junit.jupiter.api.Test;
 /**
  * G8b: the board labels over the board-space harness in 3D and in the Tactical View, in the states of the hud-v3 shots
  * 02-09 and 13, each beside its crop of the shot, with the G7 overlay, the G8a nameplates and the G5 panel drawn as
- * GpuHud stacks them; and their behaviour: the destination tip's flip and window clamp, the waypoint numbers after an
- * undo, the paired and flowing guides with their toggles, traces, leaders and TN badges, and the playback pop-ups.
+ * GpuHud stacks them; and their behaviour: the destination tip's placement over the Move chip, its slide clear of the
+ * panels and its window clamp, the waypoint numbers after an undo, the paired and flowing guides with their toggles,
+ * traces, leaders and TN badges, and the playback pop-ups.
  * The snapshots are display values read off the mock's pictures, as the EDT services would publish them; the target
  * cards' rectangles stand in for G9's placement.
  */
@@ -225,7 +226,7 @@ class GpuBoardLabelsSmokeTest {
                       new Crop("area", area(hud, 540, 250, 860, 640), 540, 250)).dispose();
                 labels.dispose();
 
-                // Shot 03: the Panther runs on past a waypoint; near the right column the tip flips to the left.
+                // Shot 03: the Panther runs on past a waypoint; near the right column the tip slides left of it.
                 labels = new Labels(hud, board.camera);
                 GpuMovePlan.Snapshot run = pantherMove(scene);
                 run = facts(run, "run", 5, 6, 2, 1, run.pins());
@@ -240,8 +241,8 @@ class GpuBoardLabelsSmokeTest {
                       "Facing NE " + DOT + " 1 pinned waypoint"), texts(labels.tip()));
                 destination = board.screen(ground(scene, run.destination()));
                 Rectangle tip = GpuHudTestStage.bounds(labels.tip());
-                assertEquals(Math.round(destination.x - 56), tip.x + tip.width, 1, "Flipped left of the destination");
-                assertFalse(tip.overlaps(GpuHudTestStage.bounds(labels.panel)), "The flipped tip leaves the column");
+                assertTrue(tip.x + tip.width < destination.x + tip.width / 2, "Slid left of its centred place");
+                assertFalse(tip.overlaps(GpuHudTestStage.bounds(labels.panel)), "The slid tip leaves the column");
                 Vector2 pinHex = board.screen(ground(scene, run.pins().getFirst().coords()));
                 assertCentred(labels.pin(1), pinHex.x, pinHex.y + 22, "Waypoint 1 sits 22 above its hex");
                 assertNull(labels.pin(2));
@@ -381,30 +382,30 @@ class GpuBoardLabelsSmokeTest {
                 GpuHud.HudView view = new GpuHud.HudView(false, false, Map.of(ATLAS, new Rectangle(0, 0, 60, 100)),
                       Map.of(), Map.of(), null, Entity.NONE, 118);
 
-                // Mid-window: right of the anchor, its bottom over the board's Move chip on the same anchor.
+                // Mid-window: centred over the anchor, its bottom over the board's Move chip on the same anchor.
                 Rectangle free = tip(hud, board, labels, frame, view, destination, 960, 540);
-                assertEquals(960 + 56, free.x, 1);
+                assertEquals(960, free.x + free.width / 2, 1);
                 assertEquals(540 + 90 + GpuMoveConfirm.HEADROOM, free.y, 1);
-                // A panel that the tip would cover, with the HUD rectangles' 6-unit margin: it flips to the left.
+                // A panel that the tip would cover, with the HUD rectangles' 6-unit margin: it slides to its side.
                 float right = free.x + free.width;
-                Rectangle flipped = tip(hud, board, labels, frame, view, destination, 960, 540,
-                      new Rectangle(right + 4, 200, 300, 600));
-                assertEquals(960 - 56, flipped.x + flipped.width, 1, "Flipped within the margin");
-                assertEquals(free.y, flipped.y, "A flip keeps the height");
+                Rectangle panel = new Rectangle(right + 4, 200, 300, 600);
+                Rectangle slid = tip(hud, board, labels, frame, view, destination, 960, 540, panel);
+                assertEquals(panel.x - 6, slid.x + slid.width, 1, "Slid left of the panel's margin");
+                assertEquals(free.y, slid.y, "A slide keeps the height");
                 assertEquals(free, tip(hud, board, labels, frame, view, destination, 960, 540,
-                      new Rectangle(right + 8, 200, 300, 600)), "A panel beyond the margin keeps it on the right");
+                      new Rectangle(right + 8, 200, 300, 600)), "A panel beyond the margin keeps it centred");
                 assertEquals(free, tip(hud, board, labels, frame, view, destination, 960, 540,
                       new Rectangle(free.x, free.y + free.height + 8, 300, 100)), "Nor does a panel above it");
-                // At the window's edges it stays 8 inside: flipped at the left edge, unflipped at the right, and
-                // below the top.
+                // At the window's edges it stays 8 inside; without room above the chip it stands beside it, below
+                // the top.
                 Rectangle left = tip(hud, board, labels, frame, view, destination, 60, 540,
                       new Rectangle(100, 0, 600, 1080));
-                assertEquals(8, left.x, 1, "The flipped tip at the left edge");
+                assertEquals(8, left.x, 1, "The slid tip at the left edge");
                 Rectangle edge = tip(hud, board, labels, frame, view, destination, 1890, 540);
                 assertEquals(1920 - 8, edge.x + edge.width, 1, "The tip at the right edge");
                 Rectangle top = tip(hud, board, labels, frame, view, destination, 960, 20);
                 assertEquals(1080 - 8, top.y + top.height, 1, "The tip under the top edge");
-                assertEquals(960 + 56, top.x, 1);
+                assertEquals(960 + 84, top.x, 1, "Beside the chip without room above it");
             } finally {
                 labels.dispose();
                 board.dispose();

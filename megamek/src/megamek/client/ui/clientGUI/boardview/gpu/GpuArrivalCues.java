@@ -23,14 +23,31 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
 
 /**
- * Another player's unit arriving during deployment: a pointer in its side's colour naming the unit, until the
- * arrival's notice ends. It bobs over the unit's hex while the camera shows it (the board's rings ripple there too,
- * GpuBoardOverlay#renderArrivals), and sits at the window's edge toward it otherwise. A click on it centres the board
- * on the unit; the camera never jumps there by itself.
+ * Another player's unit arriving during deployment, or ending its move in the movement phase: a pointer in its side's
+ * colour naming the unit and what it did, until the notice ends. It bobs over the unit's hex while the camera shows it
+ * (the board's rings ripple there too, GpuBoardOverlay#renderArrivals), and sits at the window's edge toward it
+ * otherwise. A click on it centres the board on the unit; the camera never jumps there by itself.
  */
 final class GpuArrivalCues implements GpuHud.Component {
-    /** A unit another player placed: its side, board label, hex and board, and when it began to materialize. */
-    record Arrival(int id, GpuBattleStatus.Side side, String label, Coords hex, int boardId, long start) { }
+    /** What a marked unit did: placed (or walked on), moved, or held where it stood. */
+    enum Kind {
+        DEPLOYED("GpuBoard.hud.deploy.arrival"),
+        MOVED("GpuBoard.hud.move.moved"),
+        HELD("GpuBoard.hud.move.held");
+
+        private final String message;
+
+        Kind(String message) {
+            this.message = message;
+        }
+    }
+
+    /** A unit another player placed or moved: its side, board label, hex and board, when it was marked, and how. */
+    record Arrival(int id, GpuBattleStatus.Side side, String label, Coords hex, int boardId, long start, Kind kind) {
+        Arrival(int id, GpuBattleStatus.Side side, String label, Coords hex, int boardId, long start) {
+            this(id, side, label, hex, boardId, start, Kind.DEPLOYED);
+        }
+    }
 
     /** An arrival and where its hex lies in stage units (y up), off the stage when the camera does not show it. */
     record Cue(Arrival arrival, Vector2 at) { }
@@ -165,7 +182,7 @@ final class GpuArrivalCues implements GpuHud.Component {
         private void name(Arrival arrival) {
             unitId = arrival.id();
             Color color = arrival.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : ALLY;
-            name.setText(text("GpuBoard.hud.deploy.arrival", arrival.label()));
+            name.setText(text(arrival.kind().message, arrival.label()));
             name.setColor(color);
             arrow.setColor(color);
             plate.pack();

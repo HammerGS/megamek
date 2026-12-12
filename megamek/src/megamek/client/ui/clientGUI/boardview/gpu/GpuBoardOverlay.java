@@ -1026,6 +1026,25 @@ final class GpuBoardOverlay implements Disposable {
               .toList();
     }
 
+    /**
+     * The hexes the drawn route's line runs through on the shown board, from the moving unit's own: the hexes the roll
+     * plates stand beside. Empty without a drawn route.
+     */
+    List<Coords> routeLine() {
+        if (scene == null || move == null || !GpuMovePlan.drawsRoute(move) || move.route().isEmpty()) {
+            return List.of();
+        }
+        List<Coords> line = new ArrayList<>();
+        scene.units().stream().filter(unit -> unit.id() == move.entityId()).findFirst()
+              .ifPresent(unit -> line.add(unit.location().coords()));
+        for (GpuMovePlan.Step step : move.route()) {
+            if (step.boardId() == scene.boardId() && (line.isEmpty() || !line.getLast().equals(step.coords()))) {
+                line.add(step.coords());
+            }
+        }
+        return line;
+    }
+
     /** A fire mission hex the chevrons come down on: its ground, the bot's colour and the mark's strength. */
     record Strike(Vector3 ground, int rgb, float strength) { }
 

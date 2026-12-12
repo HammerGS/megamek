@@ -24,9 +24,10 @@ final class GpuBoardTags implements GpuHud.Component {
     /**
      * A plate's text and where it lies in stage units (y up): centred on {@code at}, or {@code beside} it, its left
      * edge there; a {@code number} other than 0 goes before the text in a ring of the colour {@code rgb}. The text is
-     * in {@code ink}.
+     * in {@code ink}. An {@code away} direction (a unit vector) instead sets the plate just clear of {@code at} that
+     * way, its nearest edge {@link #CLEAR} from it: beside a line through {@code at}.
      */
-    record Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink) {
+    record Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink, Vector2 away) {
         Tag(Vector2 at, String text, boolean beside) {
             this(at, text, beside, 0, 0);
         }
@@ -34,7 +35,14 @@ final class GpuBoardTags implements GpuHud.Component {
         Tag(Vector2 at, String text, boolean beside, int number, int rgb) {
             this(at, text, beside, number, rgb, UiTheme.TEXT);
         }
+
+        Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink) {
+            this(at, text, beside, number, rgb, ink, null);
+        }
     }
+
+    /** How far a plate set {@code away} stands clear of its point, past the route line's half width. */
+    static final float CLEAR = 5;
 
     /** At most this many plates show; the board view leaves out hexes too small on the screen for one. */
     private static final int MOST = 400;
@@ -118,8 +126,17 @@ final class GpuBoardTags implements GpuHud.Component {
                 }
                 table.pack();
             }
-            float x = tag.beside() ? tag.at().x : tag.at().x - table.getWidth() / 2;
-            table.setPosition(x, tag.at().y - table.getHeight() / 2);
+            float halfWidth = table.getWidth() / 2;
+            float halfHeight = table.getHeight() / 2;
+            Vector2 centre = new Vector2(tag.at());
+            if (tag.away() != null) {
+                // The plate's extent toward the line, so its nearest edge (or corner) stands CLEAR of it.
+                centre.mulAdd(tag.away(), halfWidth * Math.abs(tag.away().x) + halfHeight * Math.abs(tag.away().y)
+                      + CLEAR);
+            } else if (tag.beside()) {
+                centre.x += halfWidth;
+            }
+            table.setPosition(Math.round(centre.x - halfWidth), Math.round(centre.y - halfHeight));
             table.setVisible(true);
         }
     }

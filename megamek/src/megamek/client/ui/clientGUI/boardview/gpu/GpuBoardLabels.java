@@ -59,11 +59,12 @@ final class GpuBoardLabels implements GpuHud.Component {
     private static final float BADGE_RISE = 4;
     private static final float BADGE_GAP = 6;
     /**
-     * .tip3d: 56 CSS right of the destination's anchor, flipped left over the HUD, 8 inside the window. Its bottom
-     * stands over the board's Move chip (GpuMoveConfirm), which sits on the same anchor.
+     * .tip3d's bottom stands over the board's Move chip (GpuMoveConfirm), which sits on the same anchor; 8 inside the
+     * window.
      */
-    private static final float TIP_DX = 56;
     private static final float TIP_RISE = GpuMoveConfirm.HEADROOM;
+    /** Without room above the chip, the tip's near edge this far beside the anchor: clear of Move and Clear. */
+    private static final float TIP_SIDE = 84;
     private static final float EDGE = 8;
     /** overlay.js refreshHudRects: the HUD rectangles labels keep clear of are 6 units larger on every side. */
     private static final float HUD_MARGIN = 6;
@@ -413,26 +414,35 @@ final class GpuBoardLabels implements GpuHud.Component {
     }
 
     /**
-     * overlay.js placeLabels for the tip: right of the anchor and above the board's Move chip; flipped to its left
-     * when it would cover a HUD panel; kept 8 units inside the window.
+     * The tip squarely on top of the board's Move chip, centred over the anchor so card, chip and unit read as one
+     * column. Without room above (a destination near the window's top) it stands beside the chip at its height, right
+     * of it or left over a HUD panel. Slid sideways past a HUD panel it would cover; kept 8 units inside the window.
      */
     private void placeTip(Vector2 anchor, List<Rectangle> panels) {
         float width = tip.getWidth();
         float height = tip.getHeight();
-        float x = anchor.x + TIP_DX;
-        float top = anchor.y + TIP_RISE + height;
-        Rectangle area = new Rectangle(x, top - height, width, height);
+        float ceiling = root.getHeight() - EDGE - height;
+        boolean above = anchor.y + TIP_RISE <= ceiling;
+        float x = above ? anchor.x - width / 2 : anchor.x + TIP_SIDE;
+        float bottom = above ? anchor.y + TIP_RISE : Math.min(anchor.y, ceiling);
         for (Rectangle panel : panels) {
             Rectangle keepOut = new Rectangle(panel.x - HUD_MARGIN, panel.y - HUD_MARGIN,
                   panel.width + 2 * HUD_MARGIN, panel.height + 2 * HUD_MARGIN);
-            if (keepOut.overlaps(area)) {
-                x = anchor.x - TIP_DX - width;
+            if (!keepOut.overlaps(new Rectangle(x, bottom, width, height))) {
+                continue;
+            }
+            if (above) {
+                // To the panel's nearer side, the card still over the chip as far as the panel allows.
+                float left = keepOut.x - width;
+                float right = keepOut.x + keepOut.width;
+                x = Math.abs(left - x) <= Math.abs(right - x) ? left : right;
+            } else {
+                x = anchor.x - TIP_SIDE - width;
                 break;
             }
         }
         x = MathUtils.clamp(x, EDGE, Math.max(EDGE, root.getWidth() - width - EDGE));
-        top = Math.min(top, root.getHeight() - EDGE);
-        tip.setPosition(Math.round(x), Math.round(top - height));
+        tip.setPosition(Math.round(x), Math.round(bottom));
     }
 
     // The movement fire preview: TN badges and guides (A.6 F9).
