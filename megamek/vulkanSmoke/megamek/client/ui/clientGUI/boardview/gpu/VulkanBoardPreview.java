@@ -57,12 +57,13 @@ public final class VulkanBoardPreview {
         var revision = VulkanScene.prepare(scene, camera);
         var geometry = revision.batch();
         long prepared = System.nanoTime();
+        var atlas = revision.textures().atlas();
+        int layers = revision.textures().layers() + (atlas == null ? 0 : atlas.layers());
         int placements = 0;
         for (int i = 2; i < geometry.jobs().length; i += InstancePass.JOB_WORDS) { placements += geometry.jobs()[i]; }
         System.out.printf("Prepared %d surfaces, %d triangles, %d placements, %d commands, %d materials (%d cached) in %.1f ms%n",
               revision.picking().surfaces().size(), geometry.indices().length / 3,
-              placements,
-              geometry.commands().length / InstancePass.COMMAND_WORDS, revision.textures().layers(),
+              placements, geometry.commands().length / InstancePass.COMMAND_WORDS, layers,
               revision.textures().cachedLayers(), (prepared - start) / 1e6);
         if (revision.picking().surfaces().size() != scene.tiles().size()) {
             throw new AssertionError("Incomplete board revision");
@@ -123,7 +124,7 @@ public final class VulkanBoardPreview {
         var masks = revision.masks();
         return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(), shadow,
               masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water());
+              revision.water(), revision.textures().atlas());
     }
 
     private static void present(VulkanWindow window, VulkanDevice gpu, VulkanTarget target, VulkanBoardRenderer board,

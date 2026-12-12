@@ -46,7 +46,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var masks = revision.masks();
             materials.terrain(revision.terrain(), BoardGeometry.width(), BoardGeometry.level());
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
-                  masks == null ? null : masks.pixels(), revision.water());
+                  masks == null ? null : masks.pixels(), revision.water(), textures.atlas());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             uploads.finish();
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, bytes);

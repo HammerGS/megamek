@@ -9,7 +9,9 @@ layout(location=2) in vec2 texCoord;
 layout(location=3) in vec4 tint;
 #endif
 layout(location=4) flat in vec4 surface;
-#ifdef VK_BOARD
+#ifdef IMPOSTOR_PASS
+layout(binding=8)
+#elif defined(VK_BOARD)
 layout(binding=0)
 #endif
 uniform sampler2DArray u_albedo;
@@ -26,7 +28,9 @@ layout(location=5) flat in uint objectID;
 layout(location=1) in vec3 direction;
 layout(location=6) in vec3 lightPosition;
 #endif
-#ifdef VK_BOARD
+#ifdef IMPOSTOR_PASS
+layout(binding=9)
+#elif defined(VK_BOARD)
 layout(binding=1)
 #endif
 uniform sampler2DArray u_finish;
