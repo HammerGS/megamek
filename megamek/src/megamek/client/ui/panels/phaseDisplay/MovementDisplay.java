@@ -1268,9 +1268,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                   .add(megamek.common.moves.MobileStructureLinkage.rotate(h, cmd.getFinalFacing())).toOffset().getBoardNum()).toList();
             String choice = labels.getFirst();
             if (labels.size() > 1) {
-                choice = (String) JOptionPane.showInputDialog(clientgui.getFrame(),
-                      Messages.getString("MovementDisplay.MobilePivot"), Messages.getString("MovementDisplay.MobilePivot"),
-                      JOptionPane.QUESTION_MESSAGE, null, labels.toArray(), choice);
+                choice = (String) clientgui.input(Messages.getString("MovementDisplay.MobilePivot"),
+                      Messages.getString("MovementDisplay.MobilePivot"), JOptionPane.QUESTION_MESSAGE, labels.toArray(),
+                      choice);
                 if (choice == null) {
                     return;
                 }
@@ -3223,9 +3223,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                   q <= Math.min(mobile.getMaximumMPQuarters(), mobile.getWaterSpeedQuarters() + 4); q++) {
                 speeds.add(q / 4.0);
             }
-            Double speed = (Double) JOptionPane.showInputDialog(clientgui.getFrame(),
-                  Messages.getString("MovementDisplay.MobileSpeed"), Messages.getString("MovementDisplay.MobileSpeedTitle"),
-                  JOptionPane.QUESTION_MESSAGE, null, speeds.toArray(),
+            Double speed = (Double) clientgui.input(Messages.getString("MovementDisplay.MobileSpeed"),
+                  Messages.getString("MovementDisplay.MobileSpeedTitle"), JOptionPane.QUESTION_MESSAGE, speeds.toArray(),
                   speeds.get(Math.clamp(cmd.getMpUsed() - Math.max(0, mobile.getWaterSpeedQuarters() - 4),
                         0, speeds.size() - 1)));
             if (speed == null) {
@@ -8432,9 +8431,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 List<Entity> choices = new ArrayList<>(linking ? megamek.common.moves.MobileStructureLinkage.candidates(mobile)
                       : megamek.common.moves.MobileStructureLinkage.partners(mobile));
                 if (!choices.isEmpty()) {
-                    String choice = (String) JOptionPane.showInputDialog(clientgui.getFrame(),
-                          Messages.getString("MovementDisplay.ModulePartner"), Messages.getString("MovementDisplay." + actionCmd),
-                          JOptionPane.QUESTION_MESSAGE, null, SharedUtility.getDisplayArray(choices), null);
+                    String choice = (String) clientgui.input(Messages.getString("MovementDisplay.ModulePartner"),
+                          Messages.getString("MovementDisplay." + actionCmd), JOptionPane.QUESTION_MESSAGE,
+                          SharedUtility.getDisplayArray(choices), null);
                     Entity other = (Entity) SharedUtility.getTargetPicked(choices, choice);
                     if (other != null) {
                         MovePath action = new MovePath(game, mobile);

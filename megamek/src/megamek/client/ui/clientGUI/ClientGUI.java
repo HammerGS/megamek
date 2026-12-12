@@ -3472,23 +3472,13 @@ public class ClientGUI extends AbstractClientGUI
                       Messages.getString("ClientGUI.openUnitListFileDialog.noReinforceMessage"));
                 return;
             }
-            // Build the "load unit" dialog, if necessary.
-            if (dlgLoadList == null) {
-                dlgLoadList = new JFileChooser(".");
-                dlgLoadList.setLocation(frame.getLocation().x + 150, frame.getLocation().y + 100);
-                dlgLoadList.setDialogTitle(Messages.getString("ClientGUI.openUnitListFileDialog.title"));
-                dlgLoadList.setFileFilter(new FileNameExtensionFilter("MUL files", "mul", "mmu"));
-            }
             // Default to the player's name.
-            dlgLoadList.setSelectedFile(new File(player.getName() + CG_FILE_EXTENSION_MUL));
-
-            int returnVal = dlgLoadList.showOpenDialog(frame);
-            if ((returnVal != JFileChooser.APPROVE_OPTION) || (dlgLoadList.getSelectedFile() == null)) {
+            File unitFile = chooseFile(loadListChooser(), new FileNameExtensionFilter(
+                  Messages.getString("Lobby.files.unitListFiles"), "mul", "mmu"), false,
+                  player.getName() + CG_FILE_EXTENSION_MUL);
+            if (unitFile == null) {
                 return;
             }
-
-            // Did the player select a file?
-            File unitFile = dlgLoadList.getSelectedFile();
 
             try {
                 addedUnits = loadUnitFile(player, unitFile, reinforce) > 0;
@@ -3609,6 +3599,56 @@ public class ClientGUI extends AbstractClientGUI
         return true;
     }
 
+    /**
+     * Asks for a file in the battle window's file dialog when it asks this client's prompts, otherwise in
+     * {@code swing}. Both start in {@code swing}'s folder, which follows the files chosen.
+     *
+     * @param filter the files the native dialog shows
+     * @param name   the file name offered, or null for none
+     *
+     * @return the file chosen, or null when the player cancelled
+     */
+    private @Nullable File chooseFile(JFileChooser swing, FileNameExtensionFilter filter, boolean save,
+          @Nullable String name) {
+        Optional<File> chosen = GpuBoardWindow.chooseFile(this, swing.getCurrentDirectory().getAbsoluteFile(),
+              swing.getDialogTitle(), filter, save, name);
+        if (chosen == null) {
+            if (name != null) {
+                swing.setSelectedFile(new File(name));
+            }
+            int returnVal = save ? swing.showSaveDialog(frame) : swing.showOpenDialog(frame);
+            return (returnVal == JFileChooser.APPROVE_OPTION) ? swing.getSelectedFile() : null;
+        }
+        chosen.ifPresent(file -> swing.setCurrentDirectory(file.getAbsoluteFile().getParentFile()));
+        return chosen.orElse(null);
+    }
+
+    /** The chooser unit lists load from, kept so that it opens where the last list was loaded from. */
+    private JFileChooser loadListChooser() {
+        if (dlgLoadList == null) {
+            dlgLoadList = new JFileChooser(".");
+            dlgLoadList.setLocation(frame.getLocation().x + 150, frame.getLocation().y + 100);
+            dlgLoadList.setDialogTitle(Messages.getString("ClientGUI.openUnitListFileDialog.title"));
+            dlgLoadList.setFileFilter(new FileNameExtensionFilter("MUL files", "mul", "mmu"));
+        }
+        return dlgLoadList;
+    }
+
+    /** The chooser unit lists save with, kept so that it opens where the last list was saved. */
+    private JFileChooser saveListChooser() {
+        if (dlgSaveList == null) {
+            dlgSaveList = new JFileChooser(".");
+            dlgSaveList.setLocation(frame.getLocation().x + 150, frame.getLocation().y + 100);
+            dlgSaveList.setDialogTitle(Messages.getString("ClientGUI.saveUnitListFileDialog.title"));
+            dlgSaveList.setFileFilter(mulFilter());
+        }
+        return dlgSaveList;
+    }
+
+    private static FileNameExtensionFilter mulFilter() {
+        return new FileNameExtensionFilter(Messages.getString("ClientGUI.descriptionMULFiles"), CG_FILEPATH_MUL);
+    }
+
     /** Developer Utility: Save game to quicksave.sav.gz without any prompts. */
     private void quickSaveGame() {
         client.sendChat(CG_CHAT_COMMAND_LOCAL_SAVE
@@ -3634,26 +3674,9 @@ public class ClientGUI extends AbstractClientGUI
             return;
         }
 
-        // Build the "save unit" dialog, if necessary.
-        if (dlgSaveList == null) {
-            dlgSaveList = new JFileChooser(".");
-            dlgSaveList.setLocation(frame.getLocation().x + 150, frame.getLocation().y + 100);
-            dlgSaveList.setDialogTitle(Messages.getString("ClientGUI.saveUnitListFileDialog.title"));
-            FileNameExtensionFilter filter = new FileNameExtensionFilter(Messages.getString(
-                  "ClientGUI.descriptionMULFiles"), CG_FILEPATH_MUL);
-            dlgSaveList.setFileFilter(filter);
-        }
         // Default to the player's name.
-        dlgSaveList.setSelectedFile(new File(filename + CG_FILE_EXTENSION_MUL));
-
-        int returnVal = dlgSaveList.showSaveDialog(frame);
-        if ((returnVal != JFileChooser.APPROVE_OPTION) || (dlgSaveList.getSelectedFile() == null)) {
-            // I want a file, know!
-            return;
-        }
-
-        // Did the player select a file?
-        File unitFile = dlgSaveList.getSelectedFile();
+        File unitFile = chooseFile(saveListChooser(), mulFilter(), true,
+              filename + CG_FILE_EXTENSION_MUL);
         if (unitFile != null) {
             if (!(unitFile.getName().toLowerCase().endsWith(CG_FILE_EXTENSION_MUL) || unitFile.getName()
                   .toLowerCase()
@@ -3746,25 +3769,9 @@ public class ClientGUI extends AbstractClientGUI
     protected void saveVictoryList() {
         String filename = client.getLocalPlayer().getName();
 
-        // Build the "save unit" dialog, if necessary.
-        if (dlgSaveList == null) {
-            dlgSaveList = new JFileChooser(".");
-            dlgSaveList.setLocation(frame.getLocation().x + 150, frame.getLocation().y + 100);
-            dlgSaveList.setDialogTitle(Messages.getString("ClientGUI.saveUnitListFileDialog.title"));
-            FileNameExtensionFilter filter = new FileNameExtensionFilter(Messages.getString(
-                  "ClientGUI.descriptionMULFiles"), CG_FILEPATH_MUL);
-            dlgSaveList.setFileFilter(filter);
-        }
         // Default to the player's name.
-        dlgSaveList.setSelectedFile(new File(filename + CG_FILE_EXTENSION_MUL));
-
-        int returnVal = dlgSaveList.showSaveDialog(frame);
-        if ((returnVal != JFileChooser.APPROVE_OPTION) || (dlgSaveList.getSelectedFile() == null)) {
-            return;
-        }
-
-        // Did the player select a file?
-        File unitFile = dlgSaveList.getSelectedFile();
+        File unitFile = chooseFile(saveListChooser(), mulFilter(), true,
+              filename + CG_FILE_EXTENSION_MUL);
         if (unitFile != null) {
             if (!(unitFile.getName().toLowerCase().endsWith(CG_FILE_EXTENSION_MUL) || unitFile.getName()
                   .toLowerCase()
@@ -4854,23 +4861,28 @@ public class ClientGUI extends AbstractClientGUI
         JFileChooser fc = new JFileChooser(CG_FILEPATH_DATA + File.separator + CG_FILEPATH_BOARDS);
         fc.setLocation(frame.getLocation().x + 150, frame.getLocation().y + 100);
         fc.setDialogTitle(Messages.getString("BoardEditor.saveBoardAs"));
-        fc.setFileFilter(new BoardFileFilter());
-        int returnVal = fc.showSaveDialog(frame);
-        if ((returnVal != JFileChooser.APPROVE_OPTION) || (fc.getSelectedFile() == null)) {
+        BoardFileFilter boardFilter = new BoardFileFilter();
+        fc.setFileFilter(boardFilter);
+        File chosenBoard = chooseFile(fc, new FileNameExtensionFilter(boardFilter.getDescription(), "board", "board2"),
+              true, null);
+        if (chosenBoard == null) {
             return;
         }
-        if (game.getBoard().requiresNativeFormat() || megamek.common.board.BoardFile.isNativeName(fc.getSelectedFile().getName())) {
-            java.nio.file.Path target = fc.getSelectedFile().toPath();
+        if (game.getBoard().requiresNativeFormat() || megamek.common.board.BoardFile.isNativeName(chosenBoard.getName())) {
+            java.nio.file.Path target = chosenBoard.toPath();
             if (!megamek.common.board.BoardFile.isNativeName(target.toString())) {
                 target = target.resolveSibling(megamek.common.board.BoardFile.withoutExtension(target.getFileName().toString()) + ".board2");
             }
-            if (java.nio.file.Files.exists(target) && JOptionPane.showConfirmDialog(frame,
-                  "Replace " + target.getFileName() + "?", "Save board", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) { return; }
+            // The battle window's file dialog has already asked to replace the file chosen; Swing's has not
+            boolean replaceAsked = target.equals(chosenBoard.toPath()) && GpuBoardWindow.drawsDialogsFor(this);
+            if (!replaceAsked && java.nio.file.Files.exists(target) && confirm(Messages.getString("Lobby.files.replace",
+                  target.getFileName()), Messages.getString("BoardEditor.saveBoardAs"), JOptionPane.YES_NO_OPTION,
+                  JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) { return; }
             try { megamek.common.board.BoardFile.save(game.getBoard(), target); curFileBoard = target.toFile(); }
             catch (IOException failure) { logger.error(failure, "Failed to save native board"); }
             return;
         }
-        curFileBoard = fc.getSelectedFile();
+        curFileBoard = chosenBoard;
 
         // make sure the file ends in board
         if (!curFileBoard.getName().toLowerCase(Locale.ENGLISH).endsWith(CG_FILE_EXTENSION_BOARD)) {

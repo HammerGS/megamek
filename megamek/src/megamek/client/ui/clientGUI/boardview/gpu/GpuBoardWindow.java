@@ -1487,6 +1487,16 @@ public final class GpuBoardWindow {
         return chooseFile(gui, new SystemFileDialog.Request(directory, title, filter, save));
     }
 
+    /**
+     * EDT: as {@link #chooseFile(ClientGUI, File, String, FileNameExtensionFilter, boolean)}, offering {@code name} as
+     * the name of a file to save.
+     */
+    @SuppressWarnings("OptionalAssignedToNull")
+    public static @Nullable Optional<File> chooseFile(ClientGUI gui, @Nullable File directory, String title,
+          FileNameExtensionFilter filter, boolean save, @Nullable String name) {
+        return chooseFile(gui, new SystemFileDialog.Request(directory, title, filter, save, name));
+    }
+
     /** EDT: as {@link #chooseFile(ClientGUI, File, String, FileNameExtensionFilter, boolean)}, for a full request. */
     @SuppressWarnings("OptionalAssignedToNull")
     static @Nullable Optional<File> chooseFile(ClientGUI gui, SystemFileDialog.Request request) {
