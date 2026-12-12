@@ -118,19 +118,7 @@ final class GeneratedMesh {
                     var mesh = source.meshes.get(meshIndex);
                     for (var part : mesh.parts) {
                         if (!part.id.equals(nodePart.meshPartId)) { continue; }
-                        for (int i = 0; i < part.indices.length; i += 3) {
-                            List<float[]> triangle = new ArrayList<>(3);
-                            for (int k = 0; k < 3; k++) {
-                                int at = Short.toUnsignedInt(part.indices[i + (mirror && k > 0 ? 3 - k : k)]) * RigidGlb.STRIDE;
-                                float[] vertex = Arrays.copyOfRange(mesh.vertices, at, at + RigidGlb.STRIDE);
-                                Vector3 point = new Vector3(vertex[0], vertex[1], vertex[2]).mul(frame);
-                                vertex[0] = point.x; vertex[1] = point.y; vertex[2] = point.z;
-                                point.set(vertex[3], vertex[4], vertex[5]).mul(normals).nor();
-                                vertex[3] = point.x; vertex[4] = point.y; vertex[5] = point.z;
-                                triangle.add(vertex);
-                            }
-                            triangle(nodePart.materialId, triangle.get(0), triangle.get(1), triangle.get(2));
-                        }
+                        transform(nodePart.materialId, mesh.vertices, part.indices, frame, normals, mirror, null);
                     }
                 }
             }
@@ -184,19 +172,30 @@ final class GeneratedMesh {
             short[] indices = meshParts.get(nodePart.meshPartId).indices;
             var positions = clearance == null ? null
                   : clearance.computeIfAbsent(nodePart.materialId, ignored -> new ArrayList<>(indices.length));
-            var target = positions != null ? null
-                  : parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE));
-            for (int i = 0; i < indices.length; i++) {
-                int at = Short.toUnsignedInt(indices[mirror && i % 3 > 0 ? i - i % 3 + 3 - i % 3 : i]) * RigidGlb.STRIDE;
-                point.set(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(placement);
+            transform(nodePart.materialId, mesh.vertices, indices, placement, normals, mirror, positions);
+        }
+    }
+
+    /** Expand an indexed part straight into its material's stream. Clearance needs only the transformed positions. */
+    private void transform(String material, float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals,
+          boolean mirror, List<Vector3> positions) {
+        if (indices.length == 0) { return; }
+        var point = new Vector3();
+        var target = positions == null
+              ? parts.computeIfAbsent(material, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE)) : null;
+        if (target != null) { target.ensureCapacity(indices.length * RigidGlb.STRIDE); }
+        for (int i = 0; i < indices.length; i += 3) {
+            for (int k = 0; k < 3; k++) {
+                int at = Short.toUnsignedInt(indices[i + (mirror && k > 0 ? 3 - k : k)]) * RigidGlb.STRIDE;
+                point.set(vertices[at], vertices[at + 1], vertices[at + 2]).mul(frame);
                 if (positions != null) {
                     positions.add(new Vector3(point));
                     continue;
                 }
                 target.add(point.x, point.y, point.z);
-                point.set(mesh.vertices[at + 3], mesh.vertices[at + 4], mesh.vertices[at + 5]).mul(normals).nor();
+                point.set(vertices[at + 3], vertices[at + 4], vertices[at + 5]).mul(normals).nor();
                 target.add(point.x, point.y, point.z);
-                target.addAll(mesh.vertices, at + 6, RigidGlb.STRIDE - 6);
+                target.addAll(vertices, at + 6, RigidGlb.STRIDE - 6);
             }
         }
     }
@@ -262,12 +261,24 @@ final class GeneratedMesh {
 
     /** The geometry where every half plane in {@code keeps} holds, each triangle clipped, attributes interpolated. */
     GeneratedMesh clipped(List<Keep> keeps) {
-        return clipped(keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
+        var result = new GeneratedMesh();
+        clipInto(result, keeps);
+        return result;
+    }
+
+    /** A wall can append its clipped triangles directly to the module, in the same material and triangle order. */
+    void clipInto(GeneratedMesh result, List<Keep> keeps) {
+        clipInto(result, keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
     }
 
     /** Reject triangles outside the convex region's bounds before allocating vertices or visiting its planes. */
     GeneratedMesh clipped(List<Keep> keeps, float minX, float minY, float maxX, float maxY) {
         var result = new GeneratedMesh();
+        clipInto(result, keeps, minX, minY, maxX, maxY);
+        return result;
+    }
+
+    private void clipInto(GeneratedMesh result, List<Keep> keeps, float minX, float minY, float maxX, float maxY) {
         parts.forEach((material, part) -> {
             int stride = RigidGlb.STRIDE;
             // Copy each run of whole triangles in one operation. Only a cut or a gap breaks the run.
@@ -303,7 +314,6 @@ final class GeneratedMesh {
             }
             result.append(material, part, first, part.size);
         });
-        return result;
     }
 
     private void append(String material, FloatArray part, int first, int end) {
