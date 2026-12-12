@@ -37,6 +37,7 @@ import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import com.badlogic.gdx.utils.IntIntMap;
 import com.badlogic.gdx.utils.LongMap;
 import com.badlogic.gdx.utils.ShortArray;
 import megamek.logging.MMLogger;
@@ -931,12 +932,7 @@ final class GpuIndirectInstances implements Disposable {
         if (count >= 1 << KEY_BITS) { throw new IllegalArgumentException("Too many parts in one list: " + count); }
         Group[] partGroups = new Group[count];
         Geometry[] partGeometries = new Geometry[count];
-        // Groups, and parts of one geometry, in the order of their ids, each instance in its own order among equals: one
-        // primitive sort. Ranks, not ids, go into the key, so that it stays within 21 bits a field however long the board
-        // runs.
-        Map<Group, Integer> groupRanks = new IdentityHashMap<>();
-        Map<Integer, Integer> geometryRanks = new HashMap<>();
-        List<Group> distinctGroups = new ArrayList<>();
+        int firstGroup = Integer.MAX_VALUE, firstGeometry = Integer.MAX_VALUE;
         // Falling pieces count their parts placed (a fall's take places none); trees' records place none of theirs.
         placingPieces = pieces != null && parts instanceof Parts;
         // A list's parts share few materials and pool blocks: each pair's group is found once a write (a strike's falls
@@ -953,24 +949,22 @@ final class GpuIndirectInstances implements Disposable {
                   .computeIfAbsent(pool, block -> new Group[4]);
             if (variants[variant] == null) { variants[variant] = group(part, pool, mirrored, dissolves, parts.plain()); }
             partGroups[i] = variants[variant];
-            if (groupRanks.putIfAbsent(partGroups[i], -1) == null) { distinctGroups.add(partGroups[i]); }
-            geometryRanks.putIfAbsent(partGeometries[i].id, -1);
+            firstGroup = Math.min(firstGroup, partGroups[i].id);
+            firstGeometry = Math.min(firstGeometry, partGeometries[i].id);
         }
         placingPieces = false;
-        distinctGroups.sort((a, b) -> Integer.compare(a.id, b.id));
-        for (int rank = 0; rank < distinctGroups.size(); rank++) { groupRanks.put(distinctGroups.get(rank), rank); }
-        int[] ids = geometryRanks.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
-        for (int rank = 0; rank < ids.length; rank++) { geometryRanks.put(ids[rank], rank); }
+        // Use IDs relative to this list, so a long session can still use the direct sort.
         long[] sorted = new long[count];
-        for (int i = 0, n = 0; i < count; i++) {
-            sorted[n++] = (long) groupRanks.get(partGroups[i]) << 2 * KEY_BITS
-                  | (long) geometryRanks.get(partGeometries[i].id) << KEY_BITS | i;
+        int usedBits = 0;
+        for (int i = 0; i < count; i++) {
+            int group = partGroups[i].id - firstGroup, geometry = partGeometries[i].id - firstGeometry;
+            usedBits |= group | geometry;
+            sorted[i] = sortKey(group, geometry, i);
         }
+        if ((usedBits >>> KEY_BITS) != 0) { rankKeys(sorted, partGroups, partGeometries); }
         Arrays.sort(sorted);
-        int[] order = new int[count];
         int runs = 0;
         for (int n = 0; n < count; n++) {
-            order[n] = (int) (sorted[n] & (1 << KEY_BITS) - 1);
             if (n == 0 || sorted[n] >>> KEY_BITS != sorted[n - 1] >>> KEY_BITS) { runs++; }
         }
         // A pieces list's runs take their records in one range, which their instances name as they are written.
@@ -986,7 +980,7 @@ final class GpuIndirectInstances implements Disposable {
         int[] instanceKeys = keys == null ? null : new int[count], indices = new int[count];
         BitSet heldKeys = keys == null ? null : new BitSet();
         for (int n = 0, run = -1; n < count; n++) {
-            int i = order[n];
+            int i = (int) (sorted[n] & (1 << KEY_BITS) - 1);
             Renderable part = parts.part(i);
             if (n == 0 || sorted[n] >>> KEY_BITS != sorted[n - 1] >>> KEY_BITS) {
                 run++;
@@ -1020,6 +1014,34 @@ final class GpuIndirectInstances implements Disposable {
         }
         return new Instances(source, revision, first, count, runGroups, runGeometries, starts, sizes, instanceKeys,
               heldKeys == null ? null : heldKeys.stream().toArray(), indices, pieces, record, samples, runRecords);
+    }
+
+    /** Order by group, then geometry, then original position so equal parts stay in source order. */
+    private static long sortKey(int group, int geometry, int index) {
+        return (long) group << (2 * KEY_BITS) | (long) geometry << KEY_BITS | index;
+    }
+
+    /**
+     * For widely separated IDs, use positions in sorted arrays. Equal IDs find the same position and
+     * all positions fit because the list has fewer than 2^KEY_BITS entries.
+     */
+    private static void rankKeys(long[] sorted, Group[] groups, Geometry[] geometries) {
+        IntIntMap groupIds = new IntIntMap(), geometryIds = new IntIntMap();
+        for (int i = 0; i < sorted.length; i++) {
+            groupIds.put(groups[i].id, 0);
+            geometryIds.put(geometries[i].id, 0);
+        }
+        rank(groupIds);
+        rank(geometryIds);
+        for (int i = 0; i < sorted.length; i++) {
+            sorted[i] = sortKey(groupIds.get(groups[i].id, 0), geometryIds.get(geometries[i].id, 0), i);
+        }
+    }
+
+    private static void rank(IntIntMap ids) {
+        IntArray keys = ids.keys().toArray();
+        keys.sort();
+        for (int i = 0; i < keys.size; i++) { ids.put(keys.get(i), i); }
     }
 
     /**

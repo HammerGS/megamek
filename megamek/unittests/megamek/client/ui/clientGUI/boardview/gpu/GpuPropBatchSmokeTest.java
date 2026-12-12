@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -351,6 +352,7 @@ class GpuPropBatchSmokeTest {
                   (short) 65533, (short) 65534, (short) 65535, (short) 40003, (short) 40002, (short) 40001 };
             mesh.setIndices(order);
             checkInstanceRanges(mesh, points, order);
+            checkInstanceOrder(mesh);
             for (int[] range : new int[][] { { 3, 6 }, { 9, 3 }, { 0, 3 } }) {
                 Renderable part = new Renderable();
                 part.material = new Material(ColorAttribute.createDiffuse(Color.WHITE));
@@ -366,6 +368,32 @@ class GpuPropBatchSmokeTest {
         } finally {
             GpuPropBatch.disposeMeshes(copied);
             mesh.dispose();
+        }
+    }
+
+    /** Selection uses source indices even when new geometry joins a long-lived group. */
+    private static void checkInstanceOrder(Mesh mesh) {
+        var first = new Renderable();
+        first.material = new Material(ColorAttribute.createDiffuse(Color.WHITE));
+        first.meshPart.set("first", mesh, 0, 3, GL20.GL_TRIANGLES);
+        var second = new Renderable();
+        second.material = new Material(ColorAttribute.createDiffuse(Color.RED));
+        second.meshPart.set("second", mesh, 3, 3, GL20.GL_TRIANGLES);
+        var third = new Renderable();
+        third.material = first.material;
+        third.meshPart.set("third", mesh, 6, 3, GL20.GL_TRIANGLES);
+        var renderer = GpuIndirectInstances.create();
+        try {
+            var list = renderer.list(null, first, 0, Array.with(first), null, null);
+            // Simulate intervening allocations without uploading millions of parts.
+            GpuTestSupport.set(renderer, "nextGroup", 1 << 22);
+            GpuTestSupport.set(renderer, "nextGeometry", 1 << 22);
+            var mixed = Array.with(second, third, first, second, first, third);
+            list = renderer.list(list, mixed, 1, mixed, null, null);
+            assertArrayEquals(new int[] { 2, 4, 1, 5, 0, 3 }, GpuTestSupport.field(list, "indices"));
+            list.release();
+        } finally {
+            renderer.dispose();
         }
     }
 
