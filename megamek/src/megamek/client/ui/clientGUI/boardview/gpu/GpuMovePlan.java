@@ -439,9 +439,11 @@ final class GpuMovePlan implements AutoCloseable {
     private GpuStandUp stand;
     private FlightKey flightKey;
     private GpuFlight cachedFlight;
-    // Fly on's path before and after: Undo takes the whole run back while the path is still that one.
+    // Fly on's path before and after: Undo takes the whole run back while the path is still that one. flownTurns: the
+    // run is a drag-turn's from a hex ahead, which keeps the run while the drag swings its turn.
     private MovePath flownFrom;
     private PathKey flownTo;
+    private boolean flownTurns;
     private EnvelopeKey envelopeKey;
     private MovementDisplay.Envelope envelope = MovementDisplay.Envelope.NONE;
     private MovementDisplay.Envelope bandsSource;
@@ -582,6 +584,15 @@ final class GpuMovePlan implements AutoCloseable {
      * drag that swings back spends nothing on the swing, and a facing it cannot reach keeps the path as it was.
      */
     void faceToward(Coords hex, int boardId) {
+        faceToward(null, hex, boardId);
+    }
+
+    /**
+     * {@link #faceToward(Coords, int)} from the hex {@code from}: a flight's hex its velocity still owes straight ahead
+     * flies the route on to it first, then turns there (TW: a turn where the flight allows one), and one Undo takes the
+     * run and its turn back as Fly on's. A turn MegaMek refuses (an illegal path) keeps the path as it was.
+     */
+    void faceToward(@Nullable Coords from, Coords hex, int boardId) {
         command(md -> {
             MovePath path = md.getPlannedMovement();
             if (hex != null && boardId == path.getFinalBoardId() && !hex.equals(path.getFinalCoords())) {
@@ -589,29 +600,78 @@ final class GpuMovePlan implements AutoCloseable {
             }
         });
         steer(md -> {
-            MovePath path = md.getPlannedMovement();
+            MovePath path = md.getPlannedMovement().clone();
             Coords end = path.getFinalCoords();
-            if ((hex == null) || (end == null) || (boardId != path.getFinalBoardId()) || hex.equals(end)) {
+            if ((hex == null) || (end == null) || (boardId != path.getFinalBoardId())) {
+                return;
+            }
+            boolean continuing = flownTurns && (flownFrom != null) && key(md).equals(flownTo);
+            boolean flew = false;
+            if ((from != null) && !from.equals(end)) {
+                MovePath ahead = flies(path.getEntity()) ? flownTo(path, from) : null;
+                if (ahead == null) {
+                    return;
+                }
+                md.plotPath(ahead);
+                end = from;
+                flew = true;
+            }
+            if (hex.equals(end)) {
+                if (flew) {
+                    md.plotPath(path);
+                }
                 return;
             }
             int wanted = end.direction(hex);
-            if (wanted == path.getFinalFacing()) {
+            MovePath turning = md.getPlannedMovement();
+            if (flew && (wanted == turning.getFinalFacing())) {
+                // Dragged straight on: no turn, so nothing to fly there for.
+                md.plotPath(path);
                 return;
             }
-            MovePath bare = path.clone();
-            while ((bare.length() > base(bare)) && TURN_STEPS.contains(bare.getLastStep().getType())) {
-                bare.removeLastStep();
+            if (wanted != turning.getFinalFacing()) {
+                MovePath bare = turning.clone();
+                while ((bare.length() > base(bare)) && TURN_STEPS.contains(bare.getLastStep().getType())) {
+                    bare.removeLastStep();
+                }
+                if (bare.length() != turning.length()) {
+                    md.plotPath(bare);
+                }
+                if (md.getPlannedMovement().getFinalFacing() != wanted) {
+                    md.faceToward(end.translated(wanted), boardId);
+                }
             }
-            if (bare.length() != path.length()) {
-                md.plotPath(bare);
-            }
-            if (md.getPlannedMovement().getFinalFacing() != wanted) {
-                md.faceToward(end.translated(wanted), boardId);
-            }
-            if (md.getPlannedMovement().getFinalFacing() != wanted) {
+            MovePath turned = md.getPlannedMovement();
+            if ((turned.getFinalFacing() != wanted)
+                  || ((turned.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)
+                  && (path.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL))) {
                 md.plotPath(path);
+                return;
+            }
+            if (flew) {
+                flownFrom = path;
+                flownTurns = true;
+            }
+            if (flew || continuing) {
+                flownTo = key(md);
             }
         });
+    }
+
+    /** The flight's path flown straight on to {@code hex} on the hexes its velocity owes; null if it never gets there. */
+    private static @Nullable MovePath flownTo(MovePath path, Coords hex) {
+        if (path.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+            return null;
+        }
+        MovePath ahead = path.clone();
+        while (!hex.equals(ahead.getFinalCoords()) && (ahead.getFinalVelocityLeft() > 0)
+              && !ahead.nextForwardStepOffBoard()) {
+            ahead.addStep(MoveStepType.FORWARDS);
+            if (ahead.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+                return null;
+            }
+        }
+        return hex.equals(ahead.getFinalCoords()) ? ahead : null;
     }
 
     /** G10: an explicit mode, or automatic movement when it is the mode already. */
@@ -647,6 +707,7 @@ final class GpuMovePlan implements AutoCloseable {
                 md.plotPath(on);
                 flownFrom = before;
                 flownTo = key(md);
+                flownTurns = false;
             }
         });
     }

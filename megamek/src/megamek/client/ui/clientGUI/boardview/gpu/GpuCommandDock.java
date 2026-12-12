@@ -1445,7 +1445,7 @@ final class GpuCommandDock implements GpuHud.Component {
             }
         }
         if (flyingOn(flight, entering)) {
-            secondary(text("GpuBoard.hud.flight.flyOn") + " \u2191", true);
+            secondary(text("GpuBoard.hud.flight.flyOn", flight.owed().size()) + " \u2191", true);
             tip(secondary, secondaryTip, text("GpuBoard.hud.flight.flyOnTip", flight.owed().size()));
             if (secondary.getStyle() != leadingStyle) {
                 secondary.setStyle(leadingStyle);

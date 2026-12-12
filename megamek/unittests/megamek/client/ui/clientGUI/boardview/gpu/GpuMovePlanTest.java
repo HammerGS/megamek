@@ -770,21 +770,16 @@ class GpuMovePlanTest {
 
     /**
      * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
-     * hex as MegaMek's Turn does. Its turns at the end are replaced, so a drag that swings back spends nothing.
+     * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
+     * drag that swings back spends nothing.
      */
     @Test
     void aFlightTurnsTowardTheDraggedHexAndASwingBackSpendsNothing() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             selectAirborneFighter(moving);
-            onSwing(() -> {
-                for (int type : new int[] { BoardViewEvent.BOARD_HEX_DRAGGED, BoardViewEvent.BOARD_HEX_CLICKED }) {
-                    moving.display.hexMoused(new BoardViewEvent(moving.board.view, new Coords(4, 9), type, 0,
-                          MouseEvent.BUTTON1));
-                }
-                return null;
-            });
+            Coords end = new Coords(4, 4);
+            flyTo(moving, end);
             GpuMovePlan plan = plan(moving);
-            Coords end = new Coords(4, 9);
             int facing = shown(moving).facing();
             int length = onSwing(() -> moving.display.getPlannedMovement().length());
 
@@ -799,6 +794,46 @@ class GpuMovePlanTest {
             assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()),
                   "Swinging back leaves no turn");
         }
+    }
+    /**
+     * A drag turn MegaMek refuses keeps the path: 3 hexes in, a ground map wants 8 before the first turn. A drag from a
+     * hex ahead where the flight may turn flies it there and turns there, and one undo takes both back.
+     */
+    @Test
+    void aFlightDragTurnsOnlyWhereItMayAndFliesOnToATurnAhead() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            Coords end = new Coords(4, 9);
+            flyTo(moving, end);
+            GpuMovePlan plan = plan(moving);
+            int facing = shown(moving).facing();
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+
+            plan.faceToward(end.translated((facing + 1) % 6), 0);
+            assertEquals(facing, shown(moving).facing(), "An illegal turn is not plotted");
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            GpuFlight.Owed ahead = shown(moving).traits().flight().owed().stream()
+                  .filter(hex -> hex.mark() != GpuFlight.Mark.NONE).findFirst().orElseThrow();
+            plan.faceToward(ahead.coords(), ahead.coords().translated((ahead.facing() + 1) % 6), 0);
+            assertEquals(ahead.coords(), shown(moving).route().getLast().coords(), "It flies on to the turn");
+            assertEquals((ahead.facing() + 1) % 6, shown(moving).facing());
+            plan.faceToward(ahead.coords(), ahead.coords().translated((ahead.facing() + 5) % 6), 0);
+            assertEquals((ahead.facing() + 5) % 6, shown(moving).facing(), "The drag swings its turn");
+            plan.undo();
+            assertEquals(end, shown(moving).route().getLast().coords(), "One undo takes the run and its turn back");
+            assertEquals(facing, shown(moving).facing());
+        }
+    }
+
+    /** Plots the airborne fighter's path straight to {@code hex}, as MegaMek's drag and click do. */
+    private static void flyTo(GpuMovementFixture moving, Coords hex) throws Exception {
+        onSwing(() -> {
+            for (int type : new int[] { BoardViewEvent.BOARD_HEX_DRAGGED, BoardViewEvent.BOARD_HEX_CLICKED }) {
+                moving.display.hexMoused(new BoardViewEvent(moving.board.view, hex, type, 0, MouseEvent.BUTTON1));
+            }
+            return null;
+        });
     }
 
     /**

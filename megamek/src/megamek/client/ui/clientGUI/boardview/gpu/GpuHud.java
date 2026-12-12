@@ -665,6 +665,15 @@ final class GpuHud implements GpuBoardHud {
      * stays a click.
      */
     boolean facesFrom(Coords coords) {
+        return facesFrom(coords, false);
+    }
+
+    /**
+     * {@link #facesFrom(Coords)}; a flight turns on the end of its route only while a turn is possible there, and on a
+     * hex ahead its velocity still owes where it may turn, which the drag flies it on to first. {@code turning}: a drag
+     * that already turned the flight there keeps swinging, as the turn it took may be the only one the hex allows.
+     */
+    boolean facesFrom(Coords coords, boolean turning) {
         if (inputs == null || coords == null || inputs.dialog() != null || inputs.frame().scene() == null) {
             return false;
         }
@@ -675,9 +684,20 @@ final class GpuHud implements GpuBoardHud {
         int actorId = status.actorId();
         if (status.phase().isMovement()) {
             GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
+            BoardScene scene = inputs.frame().scene();
             if (!plan.active() || !plan.facingMatters()
-                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(inputs.frame().scene()))) {
+                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene))) {
                 return false;
+            }
+            GpuFlight flight = plan.traits().flight();
+            if (flight != null) {
+                if (flight.owed().stream().anyMatch(owed -> owed.mark() != GpuFlight.Mark.NONE
+                      && owed.boardId() == scene.boardId() && coords.equals(owed.coords()))) {
+                    return true;
+                }
+                if (!turning && !flight.turnLeft().able() && !flight.turnRight().able()) {
+                    return false;
+                }
             }
             if (plan.destination() != null) {
                 return coords.equals(plan.destination());
@@ -712,13 +732,18 @@ final class GpuHud implements GpuBoardHud {
      * turns the route's end (G9, at the MP the turn costs), and a walk-on unit's bare entry without spending MP.
      */
     void faceToward(Coords coords) {
+        faceToward(null, coords);
+    }
+
+    /** {@link #faceToward(Coords)} in a drag from {@code from}: a flight's hex ahead flies it there and turns there. */
+    void faceToward(Coords from, Coords coords) {
         if (coords == null) {
             return;
         }
         if (inputs != null && inputs.frame().status().phase().isMovement()) {
             BoardScene scene = inputs.frame().scene();
             if (scene != null) {
-                source.moves().faceToward(coords, scene.boardId());
+                source.moves().faceToward(from, coords, scene.boardId());
             }
             return;
         }

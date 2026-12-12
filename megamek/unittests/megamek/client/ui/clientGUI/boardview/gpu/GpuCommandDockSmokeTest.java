@@ -1029,7 +1029,7 @@ class GpuCommandDockSmokeTest {
             hud.size(1920, 1080);
             // An airborne fighter on a ground map (TW aerospace movement): MegaMek plots its path, the dock sets its
             // velocity, its priced turns and altitude; Accelerate, Decelerate, Turn and the altitude steps are not in
-            // More. It owes 40 hexes: the main button says so and Fly on flies the 3 straight ahead.
+            // More. It owes 40 hexes: the main button says so and Fly straight flies the 3 straight ahead.
             List<BoardScene.Command> aeroCommands = List.of(command("moveNext", "Next Unit", true),
                   command("moveTurn", "Turn", true), command("MoveAccelerate", "Accelerate", true),
                   command("MoveDecelerate", "Decelerate", false), command("MoveAccNext", "Accelerate next", true),
@@ -1065,7 +1065,7 @@ class GpuCommandDockSmokeTest {
             assertTrue(button(dock, "dock-main").isDisabled(), "a fighter flies its whole velocity first");
             assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyMore", 40)),
                   button(dock, "dock-main").getText().toString());
-            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyOn") + " \u2191"),
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyOn", 3) + " \u2191"),
                   button(dock, "dock-secondary").getText().toString());
             assertEquals(Messages.getString("GpuBoard.hud.flight.foot", "N") + " · "
                   + Messages.getString("GpuBoard.hud.flight.fuelBurns", 40, 2), label(dock, "dock-foot"));

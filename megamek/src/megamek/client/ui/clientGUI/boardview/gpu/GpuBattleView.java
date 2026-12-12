@@ -3831,9 +3831,10 @@ class GpuBattleView extends ApplicationAdapter {
                 // Deployment's turning drag: the placed unit faces the hex under the pointer; the release clicks nothing.
                 dragged = true;
                 Coords at = ui.hit(x, y) ? null : pick(x, y);
-                if (at != null && !at.equals(facingFrom) && !at.equals(facedHex) && hud.facesFrom(facingFrom)) {
+                if (at != null && !at.equals(facingFrom) && !at.equals(facedHex)
+                      && hud.facesFrom(facingFrom, facedHex != null)) {
                     facedHex = at;
-                    hud.faceToward(at);
+                    hud.faceToward(facingFrom, at);
                 }
                 return true;
             }

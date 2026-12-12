@@ -184,6 +184,12 @@ final class GpuMoveConfirm implements GpuHud.Component {
               GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
               : staying ? text("GpuBoard.hud.move.holdTip") : text("GpuBoard.hud.move.confirmTip",
               GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)));
+        // A flight's Move waits while its velocity still owes hexes: the tip says how many.
+        boolean waits = !entering && !usable(command(mainId));
+        confirm.setDisabled(waits);
+        if (waits && flight && move.traits().flight().togo() > 0) {
+            confirmTip.setText(text("GpuBoard.hud.move.flightOwes", move.traits().flight().togo()));
+        }
         BoardScene.Command pick = GpuMoveContext.pick(inputs.frame().scene().commands());
         // Situation commands (Unload, Unjam, ...) are steps of the move; a walk-on unit takes none before it entered
         boolean pressing = !settingUp && GpuMoveContext.pressing(pick);
@@ -230,7 +236,8 @@ final class GpuMoveConfirm implements GpuHud.Component {
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_LEFT)),
                   text("GpuBoard.hud.move.turnRightTip",
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)),
-                  !flight || turn.enabled(), root.getParent(), ghost.middle(), ghost.width,
+                  !flight || turn.enabled() && (move.traits().flight().turnLeft().able()
+                        || move.traits().flight().turnRight().able()), root.getParent(), ghost.middle(), ghost.width,
                   GpuBoardChip.bottom(stepper, chip));
         }
     }
@@ -302,13 +309,17 @@ final class GpuMoveConfirm implements GpuHud.Component {
         }
         GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, move.entityId());
         boolean onBoard = unit != null && unit.position() != null && unit.boardId() == scene.boardId();
+        // A flight keeps its controls while MegaMek's Done waits for the hexes its velocity still owes: its height row
+        // and turns stay by the unit, and the chip's Move waits, disabled.
+        boolean flight = move.traits().flight() != null;
         Coords coords;
         float level;
         boolean home;
         if (move.route().isEmpty()) {
             BoardScene.Unit drawn = drawn(scene, move.entityId());
             BoardScene.Command hold = command(move.traits().converting() ? doneId() : holdId());
-            if (move.traits().entering() || !onBoard || drawn == null || hold == null || !hold.enabled()) {
+            if (move.traits().entering() || !onBoard || drawn == null || hold == null
+                  || !hold.enabled() && !flight) {
                 return null;
             }
             coords = drawn.location().coords();
@@ -317,7 +328,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         } else {
             GpuMovePlan.Step last = move.route().getLast();
             BoardScene.Command done = command(doneId());
-            if (last.boardId() != scene.boardId() || done == null || !done.enabled()) {
+            if (last.boardId() != scene.boardId() || done == null || !done.enabled() && !flight) {
                 return null;
             }
             coords = last.coords();
