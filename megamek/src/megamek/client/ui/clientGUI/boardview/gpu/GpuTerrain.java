@@ -7134,8 +7134,8 @@ final class GpuTerrain implements Disposable {
     /** The hex's installed bridge, whose facets it is drawn from: the deployment tint covers them; null for none. */
     BoardBridge.Shape tacticalBridge(Coords coords) {
         if (coverScene == null || coverScene.tile(coords) == null) { return null; }
-        return chunks.get(coords.getX() / CHUNK_SIZE * chunkRows + coords.getY() / CHUNK_SIZE).tileMeshes.get(coords)
-              .bridgeShape;
+        var tile = editorTile(coords);
+        return tile == null ? null : tile.bridgeShape;
     }
 
     /**

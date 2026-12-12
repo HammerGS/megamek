@@ -5,6 +5,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Intersector;
@@ -31,6 +32,8 @@ final class BoardBridge {
           BoardRoad.Kind.PAVED.halfWidth + SHOULDER);
     /** Slab beneath the deck surface, model px (deck top Z = 0, slab bottom Z = -1.5). */
     static final float SLAB = 1.5f;
+    /** Extra clearance in model units for a built deck at the waterline. */
+    private static final float WATER_LIFT = 4;
 
     private BoardBridge() { }
 
@@ -39,8 +42,21 @@ final class BoardBridge {
         return elevation * BoardGeometry.level() + GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale();
     }
 
-    /** The drawn top of the tile's built deck, at its hex level plus its bridge's height. */
-    static float deckZ(BoardScene.Tile tile) { return deckZ(tile.elevation() + feature(tile).elevation()); }
+    /** Grade the deck and its approaches in render levels. Connectivity still uses the authored levels. */
+    static float deckLevel(BoardScene.Tile tile) {
+        return deckLevel(tile, feature(tile));
+    }
+
+    static float deckLevel(BoardScene.Tile tile, BoardScene.Feature bridge) {
+        return tile.elevation() + bridge.elevation() + (atWaterline(tile, bridge)
+              ? WATER_LIFT / BoardGeometry.tuning().levelHeight() : 0);
+    }
+
+    private static boolean atWaterline(BoardScene.Tile tile, BoardScene.Feature bridge) {
+        return bridge != null && bridge.elevation() == 0 && tile.water() && family(tile) != Family.NATURAL && !guideway(tile);
+    }
+
+    static float deckZ(BoardScene.Tile tile) { return deckZ(deckLevel(tile)); }
 
     /** The highest TOP facet of an installed deck shape at (x, y), or negative infinity where it has none there. */
     static float top(Shape shape, float x, float y) {
@@ -62,6 +78,23 @@ final class BoardBridge {
     static float drawnTop(Shape shape, BoardScene.Tile tile, float x, float y) {
         float height = top(shape, x, y);
         return Float.isFinite(height) || feature(tile) == null ? height : deckZ(tile);
+    }
+
+    /** Follow the installed deck and the half of its ramp that extends onto the bank. Keep the usual road clearance. */
+    static float unitLift(BoardScene scene, BoardScene.Tile tile, Vector3 position, Function<Coords, Shape> bridges) {
+        if (tile == null || position.z < tile.elevation() * BoardGeometry.level() - .001f) { return 0; }
+        float height = Float.NEGATIVE_INFINITY;
+        if (tile.water() && atWaterline(tile, standing(tile))) {
+            height = drawnTop(bridges.apply(tile.coords()), tile, position.x, position.y);
+        } else if (position.x != BoardGeometry.centerX(tile.coords()) || position.y != BoardGeometry.centerY(tile.coords())) {
+            for (int d = 0; d < 6; d++) {
+                var next = scene.neighbor(tile, d);
+                if (next != null && next.water() && atWaterline(next, standing(next)) && bank(next, tile, (d + 3) % 6)) {
+                    height = Math.max(height, top(bridges.apply(next.coords()), position.x, position.y));
+                }
+            }
+        }
+        return Math.max(0, height - GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale() - position.z);
     }
 
     /**
@@ -151,6 +184,7 @@ final class BoardBridge {
             if (!Intersector.intersectRayBoundsFast(ray, bounds)) { return Float.POSITIVE_INFINITY; }
             float distance = Float.POSITIVE_INFINITY;
             var hit = new Vector3();
+            boolean hitDeck = false;
             for (var face : facets) {
                 if ((piers || face.part() != Part.PIER)
                       && Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), hit)) {
@@ -166,8 +200,14 @@ final class BoardBridge {
                         if (parameter < 0) { continue; }
                         hit.set(ray.direction).scl((float) parameter).add(ray.origin);
                     }
+                    hitDeck |= face.part() == Part.TOP;
                     distance = Math.min(distance, ray.origin.dst2(hit));
                 }
+            }
+            // A downward ray exactly on a deck joint can miss both triangles and hit the soffit.
+            if (!hitDeck && ray.direction.x == 0 && ray.direction.y == 0 && ray.direction.z < 0) {
+                float dz = ray.origin.z - top(this, ray.origin.x, ray.origin.y);
+                if (dz >= 0) { distance = Math.min(distance, dz * dz); }
             }
             return distance;
         }
@@ -227,13 +267,14 @@ final class BoardBridge {
         var material = material(scene, tile, family);
         var neighbors = new ArrayList<BoardRoad.Kind>();
         var rises = new ArrayList<Float>();
+        float level = deckLevel(tile, bridge);
         int joints = 0;
         for (int d = 0; d < 6; d++) {
             var next = scene.tile(tile.coords().translated(d));
             boolean joined = connected(tile, next, d);
             if (joined && family(next) == family) { joints |= 1 << d; }
             neighbors.add(joined ? deckRoad(next, (d + 3) % 6) : road(tile, next, d) ? next.road() : BoardRoad.Kind.NONE);
-            rises.add(edgeElevation(tile, next, d) - tile.elevation() - bridge.elevation());
+            rises.add(edgeElevation(tile, next, d) - level);
         }
         return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.bridgeExits(), family == Family.NATURAL,
               List.copyOf(neighbors), material.surface(), List.copyOf(rises), HexAppearance.pillars(tile.appearance()),
@@ -253,7 +294,7 @@ final class BoardBridge {
     }
 
     private static List<Float> cornerRises(BoardScene scene, BoardScene.Tile tile, boolean bankHeight) {
-        float level = tile.elevation() + feature(tile).elevation();
+        float level = deckLevel(tile);
         var result = new ArrayList<Float>();
         for (int corner = 0; corner < 6; corner++) {
             int first = BoardGeometry.edgeDirection(corner), second = BoardGeometry.edgeDirection((corner + 5) % 6);
@@ -284,7 +325,7 @@ final class BoardBridge {
             for (int i = 0; i < neighbors.length; i++) {
                 if (joined[i]) {
                     var bridge = feature(neighbors[i]);
-                    height += bridge == null ? neighbors[i].floor() : neighbors[i].elevation() + bridge.elevation();
+                    height += bridge == null ? neighbors[i].floor() : deckLevel(neighbors[i], bridge);
                     count++;
                     if (bridge == null) {
                         banks += neighbors[i].floor();
@@ -403,12 +444,11 @@ final class BoardBridge {
             direction.scl(1 / length);
             // Both styles reserve the usable passage. A distant road edit must not change the bank's ground mesh.
             float width = passage(tile, d) * BoardGeometry.hexScale();
-            float level = (span ? Math.min(tile.elevation() + own.elevation(),
-                  edgeElevation(tile, scene.tile(tile.coords().translated(d)), d)) : BoardRoadGrade.ground(tile))
+            float level = (span ? Math.min(deckLevel(tile), edgeElevation(tile, next, d)) : BoardRoadGrade.ground(tile))
                   * BoardGeometry.level();
             boolean supportedLanding = !span && family(next) != Family.NATURAL && !guideway(next)
                   && road(next, tile, (d + 3) % 6)
-                  && next.elevation() + feature(next).elevation() == BoardRoadGrade.ground(tile);
+                  && deckLevel(next) == BoardRoadGrade.ground(tile);
             result.add(new Approach(center.x, center.y, direction.x, direction.y, length, width, level, supportedLanding));
         }
         return List.copyOf(result);
@@ -431,8 +471,8 @@ final class BoardBridge {
 
     /** Connected decks and approaches share the grade; built bridges also ramp down onto bare banks. */
     static float edgeElevation(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
-        float level = tile.elevation() + feature(tile).elevation();
-        if (connected(tile, next, direction)) { return (level + next.elevation() + feature(next).elevation()) / 2; }
+        float level = deckLevel(tile);
+        if (connected(tile, next, direction)) { return (level + deckLevel(next)) / 2; }
         boolean ramp = road(tile, next, direction) || family(tile) != Family.NATURAL && !guideway(tile)
               && bank(tile, next, direction) && BoardRoadGrade.ground(next) < level;
         return ramp ? (level + BoardRoadGrade.ground(next)) / 2 : level;

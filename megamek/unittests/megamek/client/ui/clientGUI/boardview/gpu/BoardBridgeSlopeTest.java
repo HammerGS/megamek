@@ -11,6 +11,8 @@ import java.util.List;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.common.Configuration;
+import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,6 +24,38 @@ class BoardBridgeSlopeTest {
 
     @BeforeAll
     static void natives() { GdxNativesLoader.load(); }
+
+    @Test
+    void archipelagoUnitsFollowBothRampsAndTheWaterLevelSpan() throws Exception {
+        var scene = BoardScenes.scene(BoardFile.read(Configuration.boardsDir().toPath()
+              .resolve("Map Set 7/16x17 Archipelago 2.board")));
+        var route = List.of(new Coords(7, 11), new Coords(8, 11), new Coords(9, 10), new Coords(10, 10));
+        var shapes = new HashMap<Coords, BoardBridge.Shape>();
+        for (var at : route.subList(1, 3)) {
+            var tile = scene.tile(at);
+            assertEquals(0, BoardBridge.feature(tile).elevation(), "The bridge still plays at water level");
+            shapes.put(at, manufactured(scene, tile));
+            assertEquals(0, BoardBridge.unitLift(scene, tile, BoardGeometry.center(at, tile.floor()), shapes::get),
+                  "A submerged unit stays below the deck");
+        }
+        float scale = BoardGeometry.hexScale();
+        for (int leg = 0; leg < 3; leg++) {
+            var from = BoardGeometry.center(route.get(leg), 0);
+            var to = BoardGeometry.center(route.get(leg + 1), 0);
+            for (int step = 0; step <= 16; step++) {
+                float t = step / 16f;
+                var p = new Vector3(from).lerp(to, t);
+                var underfoot = BoardGeometry.tile(scene, p.x, p.y);
+                float lift = BoardBridge.unitLift(scene, underfoot, p, shapes::get);
+                float expected = 4 * scale * (leg == 1 ? 1 : BridgeScenes.eased(leg == 0 ? t : 1 - t));
+                assertEquals(expected, lift, BridgeScenes.EASED * scale, "Unit crossing " + underfoot.coords() + " at " + t);
+                if (expected > 0) {
+                    double top = shapes.values().stream().mapToDouble(shape -> BridgeScenes.height(shape, p, false)).max().orElseThrow();
+                    assertEquals(top, lift + GpuRoads.SURFACE_LIFT * scale, .01f * scale, "Unit follows the picked deck");
+                }
+            }
+        }
+    }
 
     @Test
     void connectionsUseAbsoluteDeckLevelsAndRequireReciprocalExits() {

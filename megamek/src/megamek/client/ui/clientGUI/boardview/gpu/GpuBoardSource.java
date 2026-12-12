@@ -2562,6 +2562,11 @@ final class GpuBoardSource implements BoardSource {
             return 0;
         }
         EntityMovementMode mode = entity.getMovementMode();
+        // Amphibious vehicles and hovercraft crossing a deck keep its level, without their open-water draft.
+        if (hex.hasBridge() && hex.terrainLevel(Terrains.BRIDGE_ELEV) == elevation
+              && !mode.isMarine() && !mode.isUMUInfantry()) {
+            return 0;
+        }
         float metres;
         if (mode == EntityMovementMode.HOVER) {
             metres = HOVER_METRES;

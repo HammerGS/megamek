@@ -916,7 +916,7 @@ final class GpuRoads {
     static List<BoardTacticalGeometry.Triangle> deck(BoardScene.Tile tile, BoardScene.Feature bridge, Patch patch,
           BoardBridge.Shape footing) {
         List<BoardTacticalGeometry.Triangle> result = new ArrayList<>();
-        float elevation = tile.elevation() + bridge.elevation();
+        float elevation = BoardBridge.deckLevel(tile, bridge);
         // Keep the base coat above the authored deck while preserving the ordinary road layer order.
         float lift = (patch.lift() + .01f) * BoardGeometry.hexScale();
         Vector3 center = BoardGeometry.center(tile.coords(), elevation).add(0, 0, lift);

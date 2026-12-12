@@ -420,7 +420,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
 
     static BoardBridgeFooting build(BoardScene scene, BoardScene.Tile tile, TerrainLod lod,
           Map<Coords, BoardSurface> surfaces, boolean columns) {
-        float level = tile.elevation() + BoardBridge.feature(tile).elevation();
+        float level = BoardBridge.deckLevel(tile);
         if (BoardBridge.guideway(tile)) {
             return new BoardBridgeFooting(BoardBridge.shape(BoardScene.Surface.CONCRETE, level, List.of()),
                   List.of(0f, 0f, 0f, 0f, 0f, 0f), 0, 0, 0, Map.of());
@@ -745,7 +745,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
         return BRIDGE_CONCRETE_ABUTMENT_ON_SLOPES
               && BoardBridge.bank(tile, next, d) && BoardBridge.road(tile, next, d) && !BoardBridge.guideway(tile)
               && BoardBridge.family(tile) != BoardBridge.Family.NATURAL && next.surface() != BoardScene.Surface.CONCRETE
-              && BoardRoadGrade.ground(next) == tile.elevation() + BoardBridge.feature(tile).elevation()
+              && BoardRoadGrade.ground(next) == BoardBridge.deckLevel(tile)
               && incline(tile, next, d);
     }
 

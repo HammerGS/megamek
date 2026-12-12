@@ -374,9 +374,9 @@ class GpuRoadSourceTest {
                               tile.coords().getBoardNum() + " " + lod + " road missing at " + point);
                         if (distance == .05f) {
                             // Deck coats sit .01 hex units above their structural landing to avoid z-fighting.
-                            float deckCoat = (pavement.lift() + .01f) * BoardGeometry.hexScale();
-                            assertEquals(deckCoat, height, .001f,
-                                  tile.coords().getBoardNum() + " " + lod + " road must meet the level deck");
+                            float landing = BoardBridge.top(footing.shape(), point.x, point.y);
+                            assertEquals(landing + .01f * BoardGeometry.hexScale(), height, .001f,
+                                  tile.coords().getBoardNum() + " " + lod + " road must meet the deck ramp");
                         }
                     }
                 }

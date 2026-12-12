@@ -2108,7 +2108,10 @@ class GpuBattleView extends ApplicationAdapter {
                       heading, 0, null);
             }
             BoardScene.Tile tile = scene.tile(unit.location().coords());
-            if (tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
+            // Follow the hex under the unit throughout travel, including the bank side of a bridge ramp.
+            BoardScene.Tile underfoot = BoardGeometry.tile(scene, position.x, position.y);
+            float deckLift = airborne ? 0 : BoardBridge.unitLift(scene, underfoot, position, terrain::tacticalBridge);
+            if (deckLift == 0 && tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
                   && MathUtils.isEqual(position.z, tile.elevation() * BoardGeometry.level())) {
                 position.z = BoardGeometry.groundZ(tile);
             }
@@ -2116,8 +2119,8 @@ class GpuBattleView extends ApplicationAdapter {
             position.z += terrain.liftOffset(unit.location().coords());
             // On a kit building's roof it stands on the roof as drawn (GpuTerrain#roofLift): looks only.
             if (!airborne) { position.z += terrain.roofLift(scene, position); }
-            // A unit afloat rides the swell (GpuTerrain#bob): looks only.
-            if (!airborne) { position.z += terrain.bob(scene, position); }
+            // A unit on the bridge stays on the deck while the water moves underneath.
+            if (!airborne) { position.z += deckLift > 0 ? deckLift : terrain.bob(scene, position); }
             float footprintFacing = facing;
             GpuUnitModel visual = unit.sensorContact() ? markers.model(BoardMarker.Kind.SENSOR_CONTACT)
                   : unitModels == null ? null : unitModels.get(unit.model(), unit.id(), unit.part());
@@ -2231,9 +2234,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             var shown = (GpuUnitShader.Shown) instance.userData;
             Color.rgb888ToColor(shown, unit.outlineRgb());
-            // The hex the unit stands in right now, also while it walks through other hexes.
-            BoardScene.Tile standing = BoardGeometry.tile(scene, position.x, position.y);
-            shown.a = standing == null ? 0 : GpuUnitVisibility.ownHex(standing);
+            shown.a = underfoot == null ? 0 : GpuUnitVisibility.ownHex(underfoot);
             shown.opacity = destroyed ? ghost : 1;
             if (authored && appearance == null && !unit.image().equals(unitTints.get(key))) {
                 // The sprite average and imported paint factor share linear RGB; normalize that pigment once.

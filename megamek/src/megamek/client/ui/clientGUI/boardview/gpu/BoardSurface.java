@@ -1474,7 +1474,7 @@ final class BoardSurface {
         var bridge = connectingBridge(tile, neighbor, direction);
         if (bridge == null) { return BoardRoadGrade.edgeLevel(tile, neighbor, direction); }
         // A raised bridge owns its solid approach, leaving the bank and its shoreline intact underneath.
-        if (neighbor.elevation() + bridge.elevation() > BoardRoadGrade.ground(tile)) { return BoardRoadGrade.ground(tile); }
+        if (BoardBridge.deckLevel(neighbor, bridge) > BoardRoadGrade.ground(tile)) { return BoardRoadGrade.ground(tile); }
         return BoardBridge.edgeElevation(neighbor, tile, (direction + 3) % 6);
     }
 
