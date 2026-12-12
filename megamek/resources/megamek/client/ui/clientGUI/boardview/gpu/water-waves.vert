@@ -16,20 +16,41 @@ uniform vec2 u_waterMaterial;
 uniform vec3 u_waterWind;
 out vec3 v_waterRest;
 out float v_waterCrest;          // how tightly the swell gathers into a crest here: 0 flat, 1 about to fold
+out vec3 v_waterFetchEnergy;     // the fetch's part of the swell, chop and ripple shares
+out vec3 v_waterOpen;            // open water at all; the residual swell's reach; how far offshore
+out vec4 v_waterBroad;           // the broad noise (RGB) and the gusts (A)
+out vec4 v_waterBank;
+// COAST_FIELD
+// SURFACE_NOISE
+uniform float u_rainScale;
+uniform vec2 u_waterDrift;
 // water-wave-functions
 
 void waterDisplace(inout vec4 pos) {
     v_waterRest = pos.xyz;
     v_waterCrest = 0.0;
-    if (u_waterOceanScale.x <= 0.0 || u_waterEffects <= 0.0 || u_waterMaterial.y < 0.5) return;
+    vec4 fetch = waterFetch(pos.xy);
+    vec3 fetchEnergy = waterFetchEnergy(fetch);
+    v_waterFetchEnergy = fetchEnergy;
+    v_waterOpen = vec3(smoothstep(0.0, 4.0, dot(fetch, vec4(1.0))),
+          smoothstep(250.0, WATER_FETCH, max(max(fetch.x, fetch.y), max(fetch.z, fetch.w))), waterOffshore(pos.xy));
+    // The pool's broad noise and gusts (water-pool.glsl): their texels are 13 m and 60 m across.
+    vec2 hexes = pos.xy * u_rainScale;
+    v_waterBroad = vec4(textureLod(u_surfaceNoise, rainNoiseAt(hexes * 0.008 + 0.29), 0.0).rgb,
+          textureLod(u_surfaceNoise, rainNoiseAt(hexes * 0.035 - u_waterDrift * 0.006), 0.0).r);
+    v_waterBank = vec4(0.0);
+    if (u_waterEffects <= 0.0 || u_waterMaterial.y < 0.5) return;
+    vec2 uv = pos.xy * u_waterFieldMap.xy + u_waterFieldMap.zw;
+    vec4 field = textureLod(u_waterField, uv, 0.0);
+    v_waterBank = coastBank(u_waterField, uv, u_waterFieldMap.xy * u_metre, field);
+    if (u_waterOceanScale.x <= 0.0) return;
 #ifdef colorFlag
     // Colour G is a board-edge section's depth below the surface: only its top, like the surface itself, is at zero.
     float attached = 1.0 - step(1e-4, a_color.g);
 #else
     float attached = 1.0;
 #endif
-    vec4 field = textureLod(u_waterField, pos.xy * u_waterFieldMap.xy + u_waterFieldMap.zw, 0.0);
-    float share = waterWaveEnergy(pos.xy, field, waterFetch(pos.xy)).x * u_waterEffects * attached;
+    float share = (waterFieldEnergy(field) * fetchEnergy).x * u_waterEffects * attached;
     // On-screen pixels per hex width. Nothing here depends on the chunk, its LOD or the program: every mesh that
     // shares a vertex moves it identically, so neither LOD seams nor the depth prepass can open a crack.
     float pixels = u_wavePixels / max(abs((u_projViewTrans * pos).w), 1.0);

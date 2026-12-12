@@ -51,6 +51,7 @@ class GpuFoliagePickingSmokeTest {
             when(source.uiPreferences()).thenAnswer(ignored -> fixture.source.uiPreferences());
             when(source.phaseStatus()).thenAnswer(ignored -> fixture.source.phaseStatus());
             when(source.takeFrame()).thenAnswer(ignored -> fixture.source.takeFrame());
+            when(source.scenarioAtmosphere()).thenAnswer(ignored -> fixture.source.scenarioAtmosphere());
             // A mock's default methods return null; the editor view draws the trace overlay every frame.
             when(source.trace()).thenReturn(GpuTraceOverlay.Settings.NONE);
             var config = GpuBoardWindow.configuration(false);

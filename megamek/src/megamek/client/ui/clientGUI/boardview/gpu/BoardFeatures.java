@@ -31,6 +31,9 @@ import megamek.common.board.LaneJunction;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
 import megamek.common.board.TilesetScenery;
+import megamek.common.units.EntityMovementMode;
+import megamek.common.units.IBuilding;
+import megamek.common.units.MobileStructure;
 import megamek.common.units.Terrains;
 
 /** Copies terrain appearance on the Swing thread; no game objects cross into the renderer. */
@@ -227,8 +230,13 @@ final class BoardFeatures {
                     scale *= (float) (Math.cos(Math.PI / 6) / Math.cos(angle));
                 }
             }
+            // A plant on a building's hex stands on its roof; its height stays its hex's industrial level, so it rises
+            // above the roof to that level (BoardIndustrial#levels); where the roof is as high, none of it shows, as
+            // the building hides it.
+            int roof = structure.getKey() == Terrains.INDUSTRIAL && hex.containsTerrain(Terrains.BUILDING)
+                  ? Math.max(1, hex.terrainLevel(Terrains.BLDG_ELEV)) : 0;
             result.add(new BoardScene.Feature(structure.getValue(), 0, 0, rotation, scale,
-                  Math.max(1, hex.terrainLevel(heightTerrain)), 0, switch (structure.getKey()) {
+                  Math.max(1, hex.terrainLevel(heightTerrain)), roof, switch (structure.getKey()) {
                       case Terrains.BUILDING -> BoardScene.FeatureKind.BUILDING;
                       case Terrains.FUEL_TANK -> BoardScene.FeatureKind.FUEL_TANK;
                       default -> BoardScene.FeatureKind.INDUSTRIAL;
@@ -251,6 +259,54 @@ final class BoardFeatures {
         BoardScatter.capture(hex, coords, result);
         result.addAll(decorations(hex, coords, board, buildingReferences));
         result.addAll(roadControls(hex, coords, board, true));
+        return List.copyOf(result);
+    }
+
+    /** The body of every mobile structure, one kit whatever its type and class (models/buildings/README.md). */
+    static final String MOBILE_STRUCTURE = "buildings/mobile/mobile-structure";
+    /** The track unit under each hex of a tracked mobile structure: its two levels of undercarriage. */
+    static final String MOBILE_TRACKS = "scenery/military/mobile-tracks";
+    /** The lift jets under each hex of an airborne VTOL mobile structure, one level. */
+    static final String MOBILE_JETS = "scenery/military/mobile-jets";
+
+    /** Whether {@code asset} is what a mobile structure moves on ({@link #mobile}), fitted to its levels as a structure is. */
+    static boolean mobileGear(String asset) { return asset.equals(MOBILE_TRACKS) || asset.equals(MOBILE_JETS); }
+
+    /**
+     * {@code features} of {@code hex} at {@code coords}, where {@code building} stands: a mobile structure's building drawn
+     * as {@link #MOBILE_STRUCTURE}, its body standing where the rules put it (BuildingElevation#roof): a tracked one's on
+     * its undercarriage, the two lowest levels (TO:AUE p.78, MobileStructure#getStructureBaseElevation), whose track unit
+     * stands under it; an airborne one's at its altitude over its lift jets; a vessel's hull half under the surface, with
+     * nothing under it. What it moves on turns with the structure's facing. Any other hex's features as they are.
+     */
+    static List<BoardScene.Feature> mobile(List<BoardScene.Feature> features, IBuilding building, Coords coords, Hex hex) {
+        if (!(building instanceof MobileStructure mobile)) { return features; }
+        String gear = switch (mobile.getMovementMode()) {
+            case TRACKED -> MOBILE_TRACKS;
+            case VTOL -> MOBILE_JETS;
+            default -> null;
+        };
+        int gearLevels = mobile.getMovementMode() == EntityMovementMode.TRACKED ? mobile.getStructureBaseElevation() : 1;
+        List<BoardScene.Feature> result = new ArrayList<>();
+        for (var feature : features) {
+            if (feature.kind() != BoardScene.FeatureKind.BUILDING || feature.decoration() != null) {
+                result.add(feature);
+                continue;
+            }
+            // The hex's roof stands the body's height over its foot; a foot under the surface is in the water, over the
+            // hex's bed, where the board stands what a water hex holds.
+            int body = Math.max(1, mobile.getHeight(coords));
+            float foot = feature.height() - body;
+            float drawnFoot = foot < 0 ? foot + hex.depth() : foot;
+            result.add(new BoardScene.Feature(MOBILE_STRUCTURE, feature.x(), feature.y(), feature.rotation(), feature.scale(),
+                  body, feature.elevation() + drawnFoot, feature.kind(), feature.bridgeExits(), feature.authoredPlacement(),
+                  null, feature.stretch(), feature.colours(), feature.parts(), feature.ruined()));
+            if (gear != null && foot >= gearLevels) {
+                // Under the body, not on the highest support as placed scenery stands (GpuTerrain).
+                result.add(new BoardScene.Feature(gear, 0, 0, -60 * mobile.getFacing(), 1, gearLevels,
+                      feature.elevation() + foot - gearLevels, BoardScene.FeatureKind.PROP));
+            }
+        }
         return List.copyOf(result);
     }
 

@@ -101,8 +101,13 @@ class GpuWaterBasinSmokeTest {
                     GpuReviewFrame.save(new File(output, label + "-after.png"));
                     System.out.printf("Water glare %s white pixels: %d -> %d%n", label, whitePixels(before), whitePixels(after));
                     if (view.equals("mirror")) {
-                        assertTrue(whitePixels(before) > 1000, "The uncapped fixture must reproduce the reported whiteout");
-                        assertTrue(whitePixels(after) < whitePixels(before) / 10,
+                        // Still water is the mirror of the report. Under the calm breeze (GpuOcean.CALM_BREEZE) the
+                        // animated lake's ripples break that mirror up, so its uncapped glare is smaller and varies.
+                        if (!effects) {
+                            assertTrue(whitePixels(before) > 1000,
+                                  "The uncapped still lake must reproduce the reported whiteout");
+                        }
+                        assertTrue(whitePixels(after) < Math.max(whitePixels(before), 1000) / 10,
                               "The mirror-angle lake must retain colour instead of becoming a white sheet");
                         assertTrue(shaders.apply(Map.of("water-lighting.glsl", noGlare)).success());
                         frame.render(terrain, camera, scene);

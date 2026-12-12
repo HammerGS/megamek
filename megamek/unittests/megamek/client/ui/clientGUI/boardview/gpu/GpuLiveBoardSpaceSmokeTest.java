@@ -264,7 +264,7 @@ class GpuLiveBoardSpaceSmokeTest {
         live.capture("i1b-movement-3d-overlay-only.png");
         live.show(published);
         GpuHud.HudView view = live.hudView();
-        assertEquals(120, view.hexPixels(), .01f, "A hex's width on the screen, in HUD units");
+        assertEquals(120, live.hexPixels(), .01f, "A hex's width on the screen, in HUD units");
         for (int id : List.of(SAGITTAIRE, ATLAS, ARCHER)) {
             verifyModelHead(live, view, id);
         }
@@ -282,10 +282,12 @@ class GpuLiveBoardSpaceSmokeTest {
         Vector2 destination = live.hex(DESTINATION);
         Actor pin = live.actor("pin-1");
         assertTrue(GpuBoardTestUi.shown(pin), "The waypoint's number");
-        Vector2 waypoint = live.hex(WAYPOINT);
+        float lift = GpuBoardOverlay.ROUTE_LIFT * BoardGeometry.WIDTH / 2;
+        Vector2 waypoint = live.stage(new Vector3(BoardGeometry.centerX(WAYPOINT), BoardGeometry.centerY(WAYPOINT),
+              BoardGeometry.surfaceZ(live.scene().tile(WAYPOINT)) + lift));
         Vector2 pinCentre = pin.localToStageCoordinates(new Vector2(pin.getWidth() / 2, pin.getHeight() / 2));
-        assertEquals(waypoint.x, pinCentre.x, 1.5f, "The number stands over its waypoint");
-        assertEquals(waypoint.y + 22, pinCentre.y, 1.5f, "22 units above its hex");
+        assertEquals(waypoint.x, pinCentre.x, 1.5f, "The number sits on the route at its waypoint");
+        assertEquals(waypoint.y, pinCentre.y, 1.5f, "No rise: the line runs through it");
         assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("pin-2")), "One waypoint, one number");
 
         // The board's Move chip, centred over the destination's head as deployment's chip stands over a placed unit:
@@ -512,12 +514,16 @@ class GpuLiveBoardSpaceSmokeTest {
         assertTrue(GpuBoardTestUi.shown(north), "The Tactical View's north mark");
         Vector2 corner = north.localToStageCoordinates(new Vector2());
         assertEquals(live.hud.stage.getWidth() / 2, corner.x + north.getWidth() / 2, 1, "Centred in the window");
-        // At NORTH_TOP, or lower under the phase header's chip slot when the header reaches past it (GpuHud's layout).
-        float northTop = live.hud.stage.getHeight() - corner.y - north.getHeight();
-        assertTrue(northTop >= GpuUtilityBar.NORTH_TOP - 1, "The north mark is at or below its top: " + northTop);
-        Actor header = live.actor("phase-header");
-        float headerBottom = live.hud.stage.getHeight() - header.localToStageCoordinates(new Vector2()).y;
-        assertTrue(northTop > headerBottom, "and clear of the phase header: " + northTop + " v " + headerBottom);
+        // Its top at NORTH_TOP, or lower: always under the phase header and the map chip.
+        float top = live.hud.stage.getHeight() - corner.y - north.getHeight();
+        assertTrue(top >= GpuUtilityBar.NORTH_TOP - 1, "The north mark's top: " + top);
+        for (String above : List.of("phase-header", "tactical-chip")) {
+            Actor actor = live.actor(above);
+            if (GpuBoardTestUi.shown(actor)) {
+                float bottom = live.hud.stage.getHeight() - actor.localToStageCoordinates(new Vector2()).y;
+                assertTrue(top >= bottom, "The north mark is below the " + above);
+            }
+        }
         GpuHud.HudView view = live.hudView();
         assertTrue(view.tactical());
         for (int id : List.of(SAGITTAIRE, ATLAS, ARCHER)) {
@@ -641,7 +647,7 @@ class GpuLiveBoardSpaceSmokeTest {
         assertEquals(top, head.y, 2, id + ": the head at the model's top");
         com.badlogic.gdx.math.Rectangle rect = view.unitRects().get(id);
         assertEquals(head.y, rect.y + rect.height, .5f, id + ": its rectangle reaches up to the head");
-        assertEquals(.55f * view.hexPixels(), rect.width, 1, id + ": and is .55 of a hex wide");
+        assertEquals(.55f * live.hexPixels(), rect.width, 1, id + ": and is .55 of a hex wide");
         assertEquals(head.x, rect.x + rect.width / 2, 1, id + ": around the model's middle");
     }
 
@@ -1359,6 +1365,15 @@ class GpuLiveBoardSpaceSmokeTest {
         }
 
         /** The facts the view handed the HUD in the last frame. */
+        /** A hex's width on the screen, corner to corner, in HUD units, as the view measures it (UnitScreenScale). */
+        float hexPixels() {
+            try {
+                return UnitScreenScale.hexPixels(camera().camera.zoom, (float) GpuTestSupport.field(view, "layoutScale"));
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        }
+
         GpuHud.HudView hudView() throws Exception {
             return ((GpuHud.Inputs) GpuTestSupport.field(hud, "inputs")).view();
         }

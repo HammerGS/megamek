@@ -40,7 +40,6 @@ class GpuSurfaceBlendTest {
               new java.util.HashMap<>());
         int pinned = 0, curved = 0;
         var groups = new ArrayList<>(plan.blended().entrySet());
-        groups.addAll(plan.blendedTops().entrySet());
         for (var group : groups) {
             var plain = new MeshBuilder();
             var tessellated = new MeshBuilder();
@@ -49,10 +48,12 @@ class GpuSurfaceBlendTest {
                         | VertexAttributes.Usage.TextureCoordinates);
             plain.begin(attributes, GL20.GL_TRIANGLES);
             tessellated.begin(GpuTessellation.contacts(attributes), GL20.GL_TRIANGLES);
+            Map<GpuTessellation.Values, Short> plainVertices = new java.util.HashMap<>();
+            Map<GpuTessellation.Values, Short> contactVertices = new java.util.HashMap<>();
             for (var triangle : group.getValue()) {
                 if (blended) {
-                    triangle.write(plain, group.getKey(), null);
-                    triangle.write(tessellated, group.getKey(), surface);
+                    triangle.write(plain, group.getKey(), null, plainVertices);
+                    triangle.write(tessellated, group.getKey(), surface, contactVertices);
                 } else {
                     for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
                         plain.vertex(point.vertex());
@@ -200,7 +201,11 @@ class GpuSurfaceBlendTest {
               c.equals(center) || c.equals(neighbour) ? 4 : 0, -1, 0));
         var tile = scene.tile(center);
         var surface = new BoardSurface(scene, tile, lod);
-        var faces = surface.walls(scene, -BoardGeometry.level()).stream()
+        // A far hex's steps are bank bands in its fan (BoardSurface#farBanks), blended as walls are (GpuTerrain).
+        var steps = surface.farHex()
+              ? surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.CAP).toList()
+              : surface.walls(scene, -BoardGeometry.level());
+        var faces = steps.stream()
               .filter(f -> surface.relief.shade(f.a()) != null
                     && surface.relief.shade(f.a()).kind() == BoardRelief.Kind.CLIFF).toList();
         var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> {

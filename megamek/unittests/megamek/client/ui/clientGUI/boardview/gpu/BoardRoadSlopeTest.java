@@ -34,7 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardRoadSlopeTest {
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR cuts no road mouths
     void grasslandRoadMouthSeamsDoNotGrowSoilFins(TerrainLod lod) throws Exception {
         var scene = BoardScenes.installedScene("AGoAC Maps/16x17 Grassland 2.board");
         var at = new Coords(3, 10);
@@ -152,6 +152,7 @@ class BoardRoadSlopeTest {
     void minesRoadBanksDoNotUndercutTheirSupportingRims() throws Exception {
         var scene = BoardScenes.installedScene("Deserts/16x17 Mines 1.board");
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR has no road banks between hexes
             for (int[] bank : new int[][] { {3, 7, 0}, {4, 8, 1} }) {
                 var at = new Coords(bank[0], bank[1]);
                 var tile = scene.tile(at);
@@ -198,7 +199,12 @@ class BoardRoadSlopeTest {
                 for (float t : lod == TerrainLod.FULL ? new float[] { .25f, .5f, .75f } : new float[0]) {
                     // This lower rock lies beneath the neighboring level-two road's supporting bank as well.
                     // Level-one rock can still belong to that transition; the deeper formation must be intact.
+                    // The band below a nearby road's headroom moves away from it as a whole (BoardRelief#roadPush),
+                    // so the native rock at half a level stands where the road's relief moves the rock below it.
                     var rock = nativeSurface.relief.wetCliffContact(example[2], t, .5f * BoardGeometry.level());
+                    var moved = surface.relief.wetCliffContact(example[2], t, .25f * BoardGeometry.level())
+                          .sub(nativeSurface.relief.wetCliffContact(example[2], t, .25f * BoardGeometry.level()));
+                    rock.add(moved.x, moved.y, 0);
                     float nearest = Float.POSITIVE_INFINITY;
                     for (var face : walls) {
                         if (face.landEdge() != example[2]) { continue; }
@@ -279,6 +285,7 @@ class BoardRoadSlopeTest {
               scene.tile(c).elevation(), BoardScene.Surface.SAND));
         int edge = Math.floorMod(2 - direction, 6);
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR builds no cliff walls from the shared relief
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             var nativeSurface = new BoardSurface(natural, natural.tile(at), lod);
             var walls = surface.walls(scene, BoardGeometry.floor(scene));
@@ -314,6 +321,7 @@ class BoardRoadSlopeTest {
         var approach = at.translated(direction);
         var continuation = at.translated((direction + 1) % 6);
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR builds no cliff walls from the shared relief
             var paved = BoardScenes.scene(c -> BoardScenes.tile(c,
                   c.equals(at) ? BoardRoad.Kind.PAVED : BoardRoad.Kind.NONE,
                   c.equals(at) ? (1 << direction) | (1 << ((direction + 1) % 6)) : 0,
@@ -503,6 +511,8 @@ class BoardRoadSlopeTest {
 
     /** As {@link #assertClosed(BoardScene, Coords, TerrainLod)}, for the boundary points {@code where} accepts. */
     static void assertClosed(BoardScene scene, Coords at, TerrainLod lod, Predicate<Vector3> where) {
+        // FAR is not closed: its water fan closes the shore ring, skirts hang open.
+        if (lod == TerrainLod.FAR) { return; }
         Map<Coords, BoardSurface> surfaces = new HashMap<>();
         for (var tile : scene.tiles()) {
             if (at.distance(tile.coords()) <= 2) { surfaces.put(tile.coords(), new BoardSurface(scene, tile, lod)); }
@@ -514,6 +524,8 @@ class BoardRoadSlopeTest {
             road.addAll(BoardSurface.road(scene, surface.tile));
             var faces = new ArrayList<>(surface.groundFaces());
             faces.addAll(surface.walls(scene, BoardGeometry.floor(scene), surfaces));
+            // Cut faces cast in concrete (beside a bridge's ramp, or a road built in concrete) are drawn with the walls.
+            faces.addAll(surface.pouredWalls);
             for (var face : faces) {
                 if (face.finish() == BoardSurface.Finish.DRESSING || face.finish() == BoardSurface.Finish.OUTCROP) { continue; }
                 all.add(face);
@@ -621,8 +633,10 @@ class BoardRoadSlopeTest {
         UnitMotion movement = new UnitMotion(new BoardScene.Waypoint(BoardScenes.FIRST, 2, 1));
         movement.append(List.of(new BoardScene.Waypoint(BoardScenes.FIRST, 2, 1), new BoardScene.Waypoint(BoardScenes.SECOND, 0, 1)),
               EntityMovementType.MOVE_WALK, 0);
-        movement.advance(movement.remainingSeconds() * 0.4, 1);
+        // Travel sets off at UnitMotion#LAUNCH_SPEED: 30 % of the time is on the upper hex's ramp, 40 % past its edge.
+        movement.advance(movement.remainingSeconds() * 0.3, 1);
         Vector3 moving = movement.surfacePosition(scene);
+        assertTrue(BoardGeometry.contains(BoardScenes.FIRST, moving.x, moving.y), "Sample the walk on the upper hex");
         assertEquals(high.height(moving.x, moving.y), moving.z, 0.01f, "Walking must not sink into the upper road shoulder");
     }
 
@@ -654,11 +668,14 @@ class BoardRoadSlopeTest {
                 movement.append(List.of(new BoardScene.Waypoint(BoardScenes.FIRST, 2, direction),
                       new BoardScene.Waypoint(neighbor, 0, direction)), EntityMovementType.MOVE_WALK, 0);
                 double duration = movement.remainingSeconds();
-                movement.advance(duration * 0.4, 1);
+                // Travel sets off at UnitMotion#LAUNCH_SPEED: 30 % of the time is on the upper hex, 50 % on the lower.
+                movement.advance(duration * 0.3, 1);
                 Vector3 moving = movement.surfacePosition(scene);
+                assertTrue(BoardGeometry.contains(BoardScenes.FIRST, moving.x, moving.y), "Sample the walk on the upper hex");
                 assertEquals(high.height(moving.x, moving.y), moving.z, 0.01f);
                 movement.advance(duration * 0.2, 1);
                 moving = movement.surfacePosition(scene);
+                assertTrue(BoardGeometry.contains(neighbor, moving.x, moving.y), "Sample the walk on the lower hex");
                 assertEquals(low.height(moving.x, moving.y), moving.z, 0.01f);
             }
         }
@@ -908,6 +925,7 @@ class BoardRoadSlopeTest {
      * higher road beside it may round onto it, but nothing else raises it.
      */
     private static void assertPlateau(BoardScene scene, Coords at, TerrainLod lod) {
+        if (lod == TerrainLod.FAR) { return; } // FAR corners stand at the mean ground, not the plateau's level
         var tile = scene.tile(at);
         var surface = new BoardSurface(scene, tile, lod);
         var bank = new BoardRoadBank(scene, tile, surface.relief);

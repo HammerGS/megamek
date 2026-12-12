@@ -159,6 +159,9 @@ class GpuHeatGlowSmokeTest {
                 GpuAtmosphere.screenState();
                 composite.bind();
                 composite.setUniformf("u_exposure", exposure);
+                // The lighting sky, which scales with exposure as the scene does: the authored backdrop keeps its own
+                // display brightness (df0cdcb97d) where the stimulus leaves coverage below one.
+                composite.setUniformf("u_backdropExposure", 0);
                 quad.render(composite, GL20.GL_TRIANGLES);
                 Pixmap output = Pixmap.createFromFrameBuffer(128, 64, 1, 1);
                 try {

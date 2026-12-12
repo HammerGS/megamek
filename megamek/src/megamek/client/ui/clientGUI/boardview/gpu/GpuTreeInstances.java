@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -27,6 +28,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DepthShader;
 import com.badlogic.gdx.graphics.g3d.utils.DepthShaderProvider;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.ShortArray;
 
 /**
@@ -39,7 +41,7 @@ import com.badlogic.gdx.utils.ShortArray;
 final class GpuTreeInstances {
     /** Marks the materials of instanced renderables, so the shader providers pick the instanced shaders. */
     static final class Instanced extends Attribute {
-        static final long TYPE = register("boardInstanced");
+        static final long TYPE = GpuAttributeTypes.BOARD_INSTANCED;
         /**
          * Its program discards the pixels of a level that another one keeps while its instances dissolve between them
          * (level-dissolve.glsl): a kit structure's parts in their dissolve's lists (GpuTerrain.Chunk#shareProps). A
@@ -171,7 +173,7 @@ final class GpuTreeInstances {
         for (String name : stand.trees.keySet()) {
             for (int lod = 0; lod < TreeLod.LEVELS; lod++) {
                 FloatArray run = level < 0 ? stand.levels(name)[lod] : lod == level ? stand.trees.get(name) : null;
-                if (run == null || run.size == 0) { continue; }
+                if (run == null || run.size == 0 || fades && lod >= TreeLod.FADE_LEVELS) { continue; }
                 Renderable[] drawn = standParts(name, lod, fades);
                 if (drawn.length == 0) { continue; }
                 parts.add(drawn);
@@ -185,7 +187,9 @@ final class GpuTreeInstances {
         int at = lod * 2 + (fades ? 1 : 0);
         if (known[at] == null) {
             List<Renderable> result = new ArrayList<>();
-            forEachPart(models.apply(name, lod).nodes, part -> {
+            // A level without a model (a scatter plant's last, TreeLod#SCATTER) draws nothing.
+            Model model = models.apply(name, lod);
+            forEachPart(model == null ? new com.badlogic.gdx.utils.Array<>() : model.nodes, part -> {
                 if (fades && !GpuCutoutFade.fades(part.material)) { return; }
                 Renderable renderable = new Renderable();
                 renderable.meshPart.set(part.meshPart);
@@ -215,6 +219,7 @@ final class GpuTreeInstances {
     void speciesParts(String species, BiConsumer<Material, VertexAttributes> action) {
         for (int level = 0; level < TreeLod.LEVELS; level++) {
             Model model = models.apply(species, level);
+            if (model == null) { continue; }
             VertexAttributes layout = model.meshes.first().getVertexAttributes();
             forEachPart(model.nodes, part -> action.accept(part.material, layout));
         }
@@ -307,7 +312,8 @@ final class GpuTreeInstances {
          * A tree that changes level dissolves from one into the other over {@code duration} seconds of the clock
          * ({@code now}, positive): it draws at both, which keep complementary pixels (terrain-foliage.frag), and holds
          * the level it takes until the dissolve ends. Returns when the last dissolve ends, 0 if none: a call from then
-         * on drops the levels they left. With {@code duration} 0 trees switch at once, and dissolves end.
+         * on drops the levels they left. With {@code duration} 0 trees switch at once, and dissolves end; so they do
+         * across a cut from the last scale ({@link TreeLod#cut}).
          */
         float detail(float pixelsPerUnit, float now, float duration) {
             // The same scale with every species split and nothing dissolving changes nothing: a still perspective view
@@ -315,6 +321,7 @@ final class GpuTreeInstances {
             boolean unchanged = forced == splitForced && pixelsPerUnit == this.pixelsPerUnit && dissolves.isEmpty()
                   && levels.size() == trees.size();
             splitForced = forced;
+            if (TreeLod.cut(this.pixelsPerUnit, pixelsPerUnit)) { duration = 0; }
             this.pixelsPerUnit = pixelsPerUnit;
             this.now = now;
             this.duration = duration;
@@ -322,6 +329,17 @@ final class GpuTreeInstances {
             if (unchanged) { return 0; }
             for (String species : trees.keySet()) { split(species); }
             return settles;
+        }
+
+        /** Whether the last detail selection still draws any mesh, including one dissolving to nothing. */
+        boolean visible() {
+            for (var entry : levels.entrySet()) {
+                int drawn = TreeLod.pixels(entry.getKey()).length;
+                for (int level = 0; level < drawn; level++) {
+                    if (entry.getValue()[level].size > 0) { return true; }
+                }
+            }
+            return false;
         }
 
         /** A species' trees at each detail level at the last scale. */
@@ -345,10 +363,15 @@ final class GpuTreeInstances {
             if (previous == null) { dissolves.remove(species); }
             Dissolve dissolve = dissolves.get(species);
             if (own.length < sizes.size) { own = new int[sizes.size]; }
+            boolean unchanged = previous != null && dissolve == null;
             for (int i = 0, was = 0; i < sizes.size; i++) {
                 while (previous != null && was < TreeLod.LEVELS - 1 && i >= previous[was + 1]) { was++; }
-                own[i] = forced >= 0 ? forced : holds(dissolve, i) ? was : TreeLod.level(sizes.get(i) * pixelsPerUnit, was);
+                own[i] = forced >= 0 ? forced : holds(dissolve, i) ? was
+                      : TreeLod.level(TreeLod.pixels(species), sizes.get(i) * pixelsPerUnit, was);
+                unchanged &= own[i] == was;
             }
+            // Most zoom steps cross no threshold for this species. Reuse its runs without allocating a new split.
+            if (unchanged) { return levels.get(species); }
             // A larger tree never takes a coarser level than a smaller one: the others give way to the trees that hold.
             for (int i = 0, floor = 0; dissolve != null && i < sizes.size; i++) {
                 if (holds(dissolve, i)) { floor = own[i]; } else { own[i] = Math.max(own[i], floor); }
@@ -424,8 +447,9 @@ final class GpuTreeInstances {
      * A part's indexed range compacted into {@code packed} and {@code indices} (both replaced), its vertices numbered as
      * its indices first reach them: what GpuIndirectInstances places in its pools.
      */
-    static void compact(MeshPart part, FloatArray packed, ShortArray indices) {
-        GpuPropBatch.copyVertices(part.mesh, part.offset, part.size, packed, indices);
+    static void compact(MeshPart part, FloatArray packed, ShortArray indices, IntArray remap) {
+        long span = GpuPropBatch.copyIndices(part.mesh, part.offset, part.size, indices);
+        int first = (int) (span >>> 32), count = (int) span - first + 1;
         int stride = part.mesh.getVertexSize() / Float.BYTES;
         // Fragment meshes are already packed in first-use order by KitFragments. Preserve that output directly:
         // copying and renumbering it again made the first frame of a mass collapse pay for every fragment twice.
@@ -435,19 +459,31 @@ final class GpuTreeInstances {
             if (vertex > next) { next = -1; break; }
             if (vertex == next) { next++; }
         }
-        if (next == packed.size / stride) { return; }
-        FloatArray vertices = new FloatArray(packed);
-        int[] remap = new int[vertices.size / stride];
-        Arrays.fill(remap, -1);
-        packed.clear();
+        if (next == count) {
+            part.mesh.getVertices(first * stride, count * stride, packed.setSize(count * stride), 0);
+            return;
+        }
+        // Read each referenced vertex straight into its final slot. GPU-only meshes need one contiguous readback.
+        FloatBuffer source;
+        if (part.mesh instanceof GpuUploadedMesh uploaded) {
+            source = uploaded.readVertices(first * stride, count * stride);
+            first = 0;
+        } else {
+            source = part.mesh.getVerticesBuffer(false);
+        }
+        int[] slots = remap.setSize(count);
+        Arrays.fill(slots, 0, count, -1);
+        float[] target = packed.setSize(Math.min(count, indices.size) * stride);
+        int written = 0;
         for (int i = 0; i < indices.size; i++) {
             int original = Short.toUnsignedInt(indices.items[i]);
-            if (remap[original] < 0) {
-                remap[original] = packed.size / stride;
-                packed.addAll(vertices.items, original * stride, stride);
+            if (slots[original] < 0) {
+                source.get((first + original) * stride, target, written * stride, stride);
+                slots[original] = written++;
             }
-            indices.items[i] = (short) remap[original];
+            indices.items[i] = (short) slots[original];
         }
+        packed.size = written * stride;
     }
 
     private final BiFunction<String, Integer, Model> models;
@@ -548,7 +584,7 @@ final class GpuTreeInstances {
         source = insert(source, "vec4 pos = u_worldTrans * vec4(a_position, 1.0);",
               "fallBegin();\n#ifdef impostorFlag\nvec4 pos = vec4(impostorPosition(a_position), 1.0);\n#else\n"
                     + "vec4 pos = vec4(instancePosition(a_position), 1.0);\n#endif\n"
-                    + "#ifdef levelDissolveFlag\nv_levelDissolve = instanceDissolve();\n#endif\n");
+                    + "#ifdef levelDissolveFlag\nv_levelDissolve = instanceDissolve();\nv_instanceTint = instanceTint();\n#endif\n");
         // A recolourable model's placement passes its colours in the instance data instead of the uniform.
         source = insert(source, "slotColour(a_color.rgb, a_colourSlot, u_slotColours)", "slotColour(a_color.rgb, a_colourSlot, a_instance2)");
         // An impostor's quad stands where it shows, at the depth of its plant's front (tree-instances.glsl).
@@ -590,6 +626,9 @@ final class GpuTreeInstances {
                 DepthShader.Config chosen = instanced ? trees : plain;
                 // A tree impostor's quad turns toward the light and shows its frames (impostor-sample.glsl).
                 boolean impostor = instanced && GpuTerrain.impostor(renderable.material);
+                // Field meshes never share a program with the rest: GpuShaderProvider reuses one for any draw it
+                // accepts, and the shadow pass's field programs are GpuTerrain#fieldDepth's, which morph.
+                boolean field = TerrainField.isField(renderable.material);
                 String vertex = instanced ? trees.vertexShader : plainVertex;
                 DepthShader result = new DepthShader(renderable, chosen, GpuGlsl.compile("GPU shadow depth",
                       DepthShader.createPrefix(renderable, chosen) + (impostor ? "#define impostorFlag\n" : ""),
@@ -597,7 +636,8 @@ final class GpuTreeInstances {
                     @Override
                     public boolean canRender(Renderable other) {
                         return instanced(other) == instanced
-                              && (instanced && GpuTerrain.impostor(other.material)) == impostor && super.canRender(other);
+                              && (instanced && GpuTerrain.impostor(other.material)) == impostor
+                              && TerrainField.isField(other.material) == field && super.canRender(other);
                     }
                 };
                 GpuShadowLight.register(result);

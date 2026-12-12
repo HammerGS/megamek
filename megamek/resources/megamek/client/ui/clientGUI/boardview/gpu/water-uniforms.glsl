@@ -20,9 +20,13 @@ uniform float u_metre;           // world units per metre
 uniform float u_gravity;         // scenario acceleration, metres per second squared
 uniform float u_levelHeight;     // world units per level
 uniform float u_waterLine;       // water surface inset below its game level, shared with the bed shader
-uniform int u_waderCount;
-uniform vec4 u_waders[12];       // GpuWaders: centre XY, radius at the waterline, water level; world units
-uniform vec4 u_waderMotion[12];  // velocity XY, world units per second
+uniform sampler2D u_waterWake;   // GpuWaterWake: foam R, churn G, lee B; A: a cut tile (0.1), the waterline band
+uniform vec4 u_waterWakeMap;     // world XY to its UV: scale XY, offset XY
+uniform sampler2D u_waterCut;    // GpuWaterCut: the units' cross-sections at the water in alpha, a tile each, mips
+uniform int u_waterCutCount;
+uniform vec4 u_waterCuts[12];     // per tile: world origin XY, 1 / its side, the waterline's mip level
+uniform vec4 u_waterCutFlows[12]; // the flow past the unit: direction XY, pile, shed
+uniform vec4 u_waterCutWinds[12]; // the wind: direction XY, the surf on the unit, the near foam's mip level
 uniform sampler2D u_waterNearest; // GpuWaterDepth: this frame's nearest water, surface or board-edge section
 const float FLOW_CYCLE = 2.4;    // seconds per two-phase advection cycle
 

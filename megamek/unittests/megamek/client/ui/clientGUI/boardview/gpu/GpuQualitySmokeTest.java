@@ -80,12 +80,13 @@ class GpuQualitySmokeTest {
 
                         quality.setSelected(BoardSwitches.Preset.HIGH);
                         assertFalse(grass.isDisabled());
+                        assertFalse(occlusion.isChecked(), "High's set has no ambient occlusion");
                         occlusion.setChecked(true);
                         resolution.setValue(70);
                         view.render();
                         assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected(), "A changed switch is Custom");
-                        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.AMBIENT_OCCLUSION, true),
-                              tuning.displaySettings().switches());
+                        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH)
+                              .with(BoardSwitch.AMBIENT_OCCLUSION, true), tuning.displaySettings().switches());
 
                         quality.setSelected(BoardSwitches.Preset.MEDIUM);
                         for (int frame = 0; frame < 30; frame++) {
@@ -105,8 +106,8 @@ class GpuQualitySmokeTest {
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                         }
                         assertTrue(occlusion.isChecked(), "Custom brings the last Custom set back");
-                        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.AMBIENT_OCCLUSION, true),
-                              tuning.switches());
+                        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH)
+                              .with(BoardSwitch.AMBIENT_OCCLUSION, true), tuning.switches());
                         assertEquals(70, resolution.getValue());
                     } catch (Throwable error) {
                         failure.set(error);

@@ -89,7 +89,9 @@ class GpuTerrainScalingSmokeTest {
                               Gdx.gl.glGetString(GL20.GL_RENDERER), (System.nanoTime() - start) / 1e6);
                         ModelBatch batch = (ModelBatch) GpuTestSupport.field(terrain, "batch");
                         GpuTerrainBatch grouping = (GpuTerrainBatch) batch.getRenderableSorter();
-                        GpuTerrainPages pages = (GpuTerrainPages) GpuTestSupport.field(terrain, "terrainPages");
+                        // The ground's draw buckets: off, every part draws alone.
+                        List<GpuBucketBridge> buckets = List.of(
+                              (GpuBucketBridge) GpuTestSupport.field(terrain, "groundBuckets"));
                         if (cost) {
                             for (String view : new String[] { "overview", "medium", "close" }) {
                                 if (!view.equals("overview")) {
@@ -107,10 +109,11 @@ class GpuTerrainScalingSmokeTest {
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                             return;
                         }
-                        boolean testPages = Boolean.getBoolean("megamek.gpu.performancePages");
+                        boolean testBuckets = Boolean.getBoolean("megamek.gpu.performanceBuckets");
                         boolean testProps = Boolean.getBoolean("megamek.gpu.performanceProps");
-                        if (!testProps) { pages.setEnabled(false); }
-                        Consumer<Boolean> toggle = testPages ? pages::setEnabled : testProps
+                        if (!testProps) { buckets.forEach(bridge -> bridge.setEnabled(false)); }
+                        Consumer<Boolean> toggle = testBuckets
+                              ? enabled -> buckets.forEach(bridge -> bridge.setEnabled(enabled)) : testProps
                               ? enabled -> toggleProps(terrain, enabled) : grouping::setEnabled;
                         for (String view : new String[] { "overview", "medium", "close" }) {
                             if (!view.equals("overview")) {
@@ -160,12 +163,14 @@ class GpuTerrainScalingSmokeTest {
                                     });
                                     try { draw(terrain, camera); }
                                     finally { sorterField.set(batch, grouping); }
-                                    System.out.printf("TERRAIN view=%s round=%d pages=%s props=%s enabled=%s mean=%.3f cpuMedian=%.3f p95=%.3f draws=%d glCalls=%d indices=%.0f%n",
-                                          view, round, testPages, testProps, enabled, mean, times[150], times[285], profiler.getDrawCalls(),
+                                    System.out.printf("TERRAIN view=%s round=%d buckets=%s props=%s enabled=%s "
+                                          + "mean=%.3f cpuMedian=%.3f p95=%.3f draws=%d glCalls=%d indices=%.0f%n",
+                                          view, round, testBuckets, testProps, enabled, mean, times[150], times[285],
+                                          profiler.getDrawCalls(),
                                           profiler.getCalls(), profiler.getVertexCount().total);
                                     GpuStageTimings.stopCounting(profiler, rawGl20);
-                                    System.out.printf("TERRAIN exactIndices=%d cacheGeometryMiB=%.3f warmupMax=%.3f ms%n",
-                                          indices[0], GpuDrawCallAudit.pageBytes(pages) / 1048576.0, warmupMaximum);
+                                    System.out.printf("TERRAIN exactIndices=%d groundPoolMiB=%.3f warmupMax=%.3f ms%n",
+                                          indices[0], groundPoolBytes(terrain) / 1048576.0, warmupMaximum);
                                     if (referenceIndices == null) { referenceIndices = indices[0]; }
                                     else { assertEquals(referenceIndices.longValue(), indices[0], "Every triangle survives batching"); }
                                     target.display();
@@ -375,9 +380,18 @@ class GpuTerrainScalingSmokeTest {
         return maximum;
     }
 
+    /** The slabs of the ground's two pools (GpuGeometryPool), in bytes. */
+    private static long groundPoolBytes(GpuTerrain terrain) {
+        long bytes = 0;
+        for (String pool : List.of("farGround", "detailGround")) {
+            bytes += ((GpuGeometryPool) GpuTestSupport.field(terrain, pool)).usage().slabBytes();
+        }
+        return bytes;
+    }
+
     private static void save(byte[] pixels, String name) {
         var file = Gdx.files.absolute(new File(System.getProperty("megamek.gpu.screenshots", "build/gpu-board-review"),
-              "terrain-pages-" + name).getAbsolutePath());
+              "terrain-buckets-" + name).getAbsolutePath());
         file.parent().mkdirs();
         Pixmap image = new Pixmap(1280, 900, Pixmap.Format.RGBA8888);
         try {

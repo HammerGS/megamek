@@ -35,6 +35,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ImmediateModeRenderer20;
@@ -51,7 +52,9 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.OrientedBoundingBox;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Align;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Os;
+import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.badlogic.gdx.utils.TimeUtils;
@@ -136,6 +139,8 @@ class GpuBattleView extends ApplicationAdapter {
     /** The editor's tiles in the frame last taken: a change of them that brings no events shows at once (renderFrame). */
     private List<BoardScene.Tile> editorTiles;
     private boolean tilesChangedThisFrame;
+    /** Whether the atmosphere made the Tactical View's clear air and light (behind the loading stage, once). */
+    private boolean tacticalAirPrepared;
     private final GpuStarShells starShells = new GpuStarShells();
     private final GpuTerrainEffects terrainEffects = new GpuTerrainEffects();
     private final GpuEffectDepth effectDepth = new GpuEffectDepth();
@@ -291,12 +296,15 @@ class GpuBattleView extends ApplicationAdapter {
      * The frames after a loading stage that still draw under it, so that the programs they need link before the board
      * shows: the board as it will show and, unless the board makes its entrance, a close view of its centre, whose
      * ground cover and nearest details have programs of their own. Effects that first appear in play link with the
-     * first of them, and the game's units not on the board stand in the middle of each (warmUp, withReserve). Optional
-     * views and settings (the Tactical View, the wireframe view, SMAA, a render resolution below 100%) link their own
-     * programs when they first show, without a loading stage.
+     * first of them, and the game's units not on the board stand in the middle of each (warmUp, withReserve). The
+     * Tactical View's programs link with the first of them too. Optional views and settings (the wireframe view, SMAA,
+     * a render resolution below 100%, another unit display) link their own programs when they first show, without a
+     * loading stage.
      */
     private enum WarmUp { BOARD, CLOSE, PAGES, DONE }
     private WarmUp warmUp = WarmUp.DONE;
+    /** Whether this load's warm-up prepared its units' models and meeple (warmUpModels). */
+    private boolean modelsWarmed;
     /** Whether the close view was drawn under this loading stage. */
     private boolean probed;
     private int quietFrames, closeFrames;
@@ -305,6 +313,7 @@ class GpuBattleView extends ApplicationAdapter {
     private static final int CLOSE_FRAMES = 300;
     /** Without the parallel compiler, links what draws into framebuffer objects where nothing draws (GpuGlsl). */
     private GpuGlsl.Preparation offscreenLinks;
+    private boolean effectsReady;
     private int cameraSelection = -1;
     private boolean cameraFollowingPlayback;
     private int layoutWidth;
@@ -475,7 +484,6 @@ class GpuBattleView extends ApplicationAdapter {
         theme = loadingTheme == null ? GpuBoardSkin.forScene() : loadingTheme;
         loadingTheme = null;
         tuning = new GpuBoardTuning(theme.skin, source, boardCamera);
-        tuning.terrainCacheStatus(() -> terrain == null ? null : terrain.materialCacheStatus());
         // The switch resizes and redraws the window: after the HUD's event, not inside it.
         tuning.onDisplayMode(fullscreen -> Gdx.app.postRunnable(() -> setFullscreen(fullscreen)));
         // Before the scene renderers: the atmosphere starts with the board's conditions, as the first frame sets them.
@@ -560,6 +568,7 @@ class GpuBattleView extends ApplicationAdapter {
         terrain.setEditable(source.isEditor());
         groundSurfaces.installed(terrain::tacticalSurface);
         offscreenLinks = new GpuGlsl.Preparation();
+        effectsReady = false;
         GpuGlsl.linkOffscreen(offscreenLinks);
         fireControl = new GpuFireControl(sprites());
         tactical = new GpuTactical(terrain::tacticalSurface, terrain::tacticalBridge, sprites(), shapes());
@@ -622,6 +631,7 @@ class GpuBattleView extends ApplicationAdapter {
         // The 3D board's own UI scale (the Tuning panel's); Swing's GUI scale never reaches the native window.
         float preference = source.uiPreferences().scale();
         float scale = DisplayScale.read(preference, displayScale.contentScale());
+        theme.uiTheme().wantScale(scale);
         int pixelWidth = Gdx.graphics.getBackBufferWidth();
         int pixelHeight = Gdx.graphics.getBackBufferHeight();
         if (width == layoutWidth && height == layoutHeight && scale == layoutScale && preference == layoutPreference
@@ -725,6 +735,8 @@ class GpuBattleView extends ApplicationAdapter {
                     tuning.assetReloadStage("Rebuilding board assets");
                     try {
                         disposeSceneRenderers();
+                        // The window's asset library too: the new terrain makes it from the reloaded files.
+                        GpuHost.discardAssets();
                         clearUnitInstances();
                         spriteModels.values().forEach(GpuUnitModel::dispose);
                         spriteModels.clear();
@@ -779,6 +791,11 @@ class GpuBattleView extends ApplicationAdapter {
 
     private void renderFrame(TerrainSettings.Scope settings) {
         frameStarted = System.nanoTime();
+        // The HUD's glyphs follow a display scale that has held (UiTheme#settle): its stages lay their text out again.
+        if (theme != null && theme.uiTheme().settle()) {
+            if (ui != null) { UiKit.relayout(ui.stage().getRoot()); }
+            if (loadingStage != null) { UiKit.relayout(loadingStage.getRoot()); }
+        }
         if (source == null) {
             ScreenUtils.clear(.045f, .065f, .075f, 1, true);
             loadingPanel.message(loadingMessage);
@@ -833,7 +850,15 @@ class GpuBattleView extends ApplicationAdapter {
         shownStatus = frame.status();
         GpuMovePlan.Snapshot plan = frame.panels().move();
         walkOnPlaced = plan.walkedOn() ? plan.entityId() : Entity.NONE;
-        if (unitModels != null) { unitModels.setDisplayMode(displayMode(), boardCamera.tactical()); }
+        if (unitModels != null) {
+            // A shown board's models stream in (GpuUnitModels#pump). A gameplay board's loading decodes one Mek's
+            // assets for the warm-up's model (warmUpModel).
+            unitModels.setDisplayMode(displayMode(), boardCamera.tactical(), warmUp == WarmUp.DONE);
+            if (warmUp != WarmUp.DONE && source.isGameplay()) {
+                warmUnits(frame.scene()).forEach(unit -> unitModels.prefetch(unit.model()));
+            }
+            unitModels.pump();
+        }
         history.accept(frame.timeline(), scene, frame.reports(), this::hasInfantryTransports);
         // What the timeline is about to bring down or break is cut into its pieces ahead of its fall, and only that.
         terrain.prepareFalls(frame.timeline(), boardCamera.camera, history.running());
@@ -893,15 +918,16 @@ class GpuBattleView extends ApplicationAdapter {
         // The Tactical View has clear air and its one fixed light: no clouds, fog, haze or weather.
         atmosphere.configure(boardCamera.tactical() ? BoardAtmosphere.DEFAULTS : atmosphereSettings);
         atmosphere.setOptions(tuning.atmosphereOptions());
+        if (!tacticalAirPrepared) {
+            atmosphere.prepareTactical();
+            tacticalAirPrepared = true;
+        }
         tuning.displaySettings().apply(terrain, atmosphere, ambientOcclusion,
               Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight(), boardCamera.tactical());
         // Material readiness includes live lighting/cloud flags, before any visible terrain is submitted.
         atmosphere.updateLight(boardCamera);
         terrain.setAtmosphere(atmosphere.lighting());
         atmosphere.configureClouds(terrain, scene);
-        // The temporary close-up only discovers programs. Baking pages for it would evict the user's view.
-        terrain.setMaterialCache(tuning.terrainCache() && warmUp != WarmUp.CLOSE);
-        terrain.setMaterialCacheDebug(tuning.terrainCacheDebug());
         terrain.setGravity(atmosphereSettings.gravity());
         terrain.setVacuum(atmosphereSettings.pressure().isVacuum());
         // The 3D Graphics choose what the terrain builds; the first frame already has the saved choice, and a switch
@@ -915,11 +941,19 @@ class GpuBattleView extends ApplicationAdapter {
             var upcoming = !source.isEditor() && terrain.ready(scene) ? playback.preparingTerrain() : null;
             terrain.update(upcoming == null ? scene : upcoming, boardCamera.camera, upcoming == null);
         }
+        // A changed light or switch shows the loading stage below first: the terrain asks for its programs from the next
+        // frame on, behind it, and the stage's warm-up follows however fast they link.
+        boolean staging = GpuGlsl.presenting() && !terrain.ready(scene);
         // Keep draining preparation, but do not build another terrain level for the shader probe's temporary camera.
-        boolean detailChanged = terrain.refine(warmUp == WarmUp.CLOSE ? null : boardCamera.camera);
+        boolean detailChanged = !staging && terrain.refine(warmUp == WarmUp.CLOSE ? null : boardCamera.camera);
         settings.set(terrain.settings());
         tuning.terrainProgress(terrain.buildProgress());
-        if (!terrain.ready(scene)) {
+        // These offscreen programs don't depend on the board. Link them while workers build terrain, after the
+        // loading screen has appeared. Like the menu warm-up, resume at the first unfinished effect.
+        if (!effectsReady && warmUp == WarmUp.BOARD && !offscreenLinks.linking()) {
+            effectsReady = offscreenLinks.run(() -> prepareEffects(attackEffects, designators, null, null, jumpJets));
+        }
+        if (!terrain.ready(scene) || !effectsReady) {
             ScreenUtils.clear(.045f, .065f, .075f, 1, true);
             createLoadingStage();
             loadingPanel.update(terrain);
@@ -928,6 +962,7 @@ class GpuBattleView extends ApplicationAdapter {
             // Each loading stage readies what may change programs, a lighting switch included: probe again.
             warmUp = WarmUp.BOARD;
             probed = false;
+            modelsWarmed = false;
             return;
         }
         boolean hidden = warmUp != WarmUp.DONE;
@@ -985,8 +1020,11 @@ class GpuBattleView extends ApplicationAdapter {
         terrain.setGrassHeight(tuning.grassHeight());
         terrain.setWaterEffects(tuning.waterEffects());
         // Sprite meshes bake their atlas UVs. New artwork is appended, so only the moved slots need new meshes.
-        Set<BoardScene.Pixels> moved = unitTextures.updateRegions(Stream.concat(scene.units().stream().filter(unit -> !unit.sensorContact()
-              && (unitModels == null || unitModels.get(unit.model(), unit.id(), unit.part()) == null)), casualties.units().stream())
+        // The warm-up's meeple joins them (warmMeeple).
+        Set<BoardScene.Pixels> moved = unitTextures.updateRegions(Stream.of(scene.units().stream()
+              .filter(unit -> !unit.sensorContact()
+                    && (unitModels == null || unitModels.get(unit.model(), unit.id(), unit.part()) == null)),
+              casualties.units().stream(), warmMeeple(scene)).flatMap(units -> units)
               .map(BoardScene.Unit::image).distinct()
               .collect(Collectors.toMap(pixels -> pixels, pixels -> pixels)));
         Set<BoardScene.Pixels> images = Stream.concat(scene.units().stream(), casualties.units().stream())
@@ -1099,6 +1137,10 @@ class GpuBattleView extends ApplicationAdapter {
               || instance.userData instanceof GpuUnitShader.Shown shown && shown.opacity < .5f);
         List<ModelInstance> outlined = scene.units().stream()
               .filter(unit -> !unit.sensorContact() || GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT))
+              // An armed building's turret and casemates are the building's own: where its hull hides them, as on its
+              // far walls, there is no unit behind it to outline.
+              .filter(unit -> unit.model() == null || unit.model().state() == null
+                    || unit.model().state().structure().building() == null)
               .map(unit -> unitInstances.get(unit.id() + ":" + unit.part()))
               .collect(Collectors.toCollection(ArrayList::new));
         outlined.addAll(markers.outlinedInstances());
@@ -1106,7 +1148,6 @@ class GpuBattleView extends ApplicationAdapter {
               || arriving.containsKey(instance)
               || instance.userData instanceof GpuUnitShader.Shown shown && shown.opacity < 1
               || !boardCamera.camera.frustum.boundsInFrustum(unitBounds.get(instance)));
-        float seeThrough = tuning.seeThrough();
         boolean wireframeView = tuning.wireframe() && GpuWireframe.supported();
         // Trees and kit structures dissolve between detail levels, except in the wireframe view, whose depth fill and
         // lines cannot, and under the loading stage, where every prop takes its level at once.
@@ -1123,11 +1164,39 @@ class GpuBattleView extends ApplicationAdapter {
                   hovered, UnitScreenScale.hexPixels(boardCamera.camera.zoom, 1), Gdx.graphics.getDeltaTime(),
                   source.uiPreferences().overlays().statusBadges(), casualties.casualties());
         }
+        boolean shifted = !hidden && tuning.impactShake() && playback.clockRunning() && history.speed() != UnitMotion.Speed.INSTANT
+              && attackEffects.shake(boardCamera.camera);
+        try {
+            renderScene(frame, atmosphereSettings, units, outlined, wireframeView);
+        } finally {
+            // Overlays follow the same projection as their units. HUD and subsequent picking use the original.
+            if (shifted) { boardCamera.camera.update(); }
+        }
+        renderStage("annotations and UI");
+        renderAnnotations();
+        renderMarquee();
+        renderEntrance();
+        if (hidden) {
+            warmUp(detailChanged);
+            renderStage(null);
+            return;
+        }
+        try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) { ui.draw(); }
+        renderStage(null);
+        if (reloadingAssets) {
+            reloadingAssets = false;
+            tuning.assetReloadFinished(true);
+        }
+        frames++;
+    }
+
+    private void renderScene(BoardSource.Frame frame, BoardAtmosphere.Settings atmosphereSettings,
+          List<ModelInstance> units, List<ModelInstance> outlined, boolean wireframeView) {
         renderStage("cutaways and light");
         atmosphere.updateLight(boardCamera);
         terrain.setAtmosphere(atmosphere.lighting());
-        // An armed building's roof turret and wall casemates are part of it: unlike a unit inside, they never open it.
-        // Dying meeples neither wade nor open buildings.
+        // An armed building's roof turret and wall casemates are part of it: unlike a unit inside, they never hide it.
+        // Dying meeples neither wade nor hide buildings.
         List<ModelInstance> occupants = new ArrayList<>(unitInstances.values());
         occupants.removeIf(unitGhosts::containsKey);
         for (var unit : scene.units()) {
@@ -1135,13 +1204,16 @@ class GpuBattleView extends ApplicationAdapter {
                 occupants.remove(unitInstances.get(unit.id() + ":" + unit.part()));
             }
         }
-        // An occupied building fades. In the Tactical View, whose ground layer marks its roof, it goes altogether, so no
-        // token is covered.
-        terrain.animate(Gdx.graphics.getDeltaTime(), occupants, boardCamera.tactical() ? 0 : tuning.buildingOpacity());
+        // A building stays solid over a unit inside, which shows by its outline. In the Tactical View, whose ground
+        // layer marks its roof, an occupied building goes altogether, so no token is covered.
+        terrain.animate(Gdx.graphics.getDeltaTime(), occupants, boardCamera.tactical());
         editorPreview.prepare(scene, terrain, ghosts());
         renderStage("geometry shadows");
         // The Tactical View's icons cast nothing.
         terrain.renderShadows(boardCamera.camera, boardCamera.tactical() ? List.of() : units);
+        renderStage("water cut");
+        // The units in the water cut at its surface (their outline programs); the Tactical View's icons are not.
+        terrain.renderWaterCut(boardCamera.tactical() ? null : unitVisibility::renderCut);
         renderStage("cloud transmission");
         atmosphere.prepareClouds(terrain, scene, Gdx.graphics.getDeltaTime());
         // The opaque terrain: its preparation and gather, its depth pre-pass (GpuTerrain.depthPrepass), then its colour.
@@ -1212,9 +1284,9 @@ class GpuBattleView extends ApplicationAdapter {
         if (wireframeView) { wireframe.lines(boardCamera.camera, terrain); }
         renderStage("unit outlines");
         if (boardCamera.tactical()) { unitVisibility.renderDepth(boardCamera.camera, outlined); }
-        unitVisibility.render(boardCamera.camera, outlined, atmosphere.depthTexture(), 0, seeThrough, layoutScale,
-              unitBounds, terrain.columns() || boardCamera.tactical() ? null : terrainEffects.opacityTexture(),
-              terrain);
+        unitVisibility.render(boardCamera.camera, outlined, atmosphere.depthTexture(), 0,
+              GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY, layoutScale, unitBounds,
+              terrain.columns() || boardCamera.tactical() ? null : terrainEffects.opacityTexture());
         Gdx.gl.glDepthRangef(0, 1);
         if (source.isEditor()) { traceOverlay.render(boardCamera, source.trace(), Gdx.graphics.getDeltaTime()); }
         renderStage("tactical overlays");
@@ -1250,22 +1322,6 @@ class GpuBattleView extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         tactical.renderLabels(boardCamera.camera);
         renderEditorObjectControls();
-        renderStage("annotations and UI");
-        renderAnnotations();
-        renderMarquee();
-        renderEntrance();
-        if (hidden) {
-            warmUp(detailChanged);
-            renderStage(null);
-            return;
-        }
-        try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) { ui.draw(); }
-        renderStage(null);
-        if (reloadingAssets) {
-            reloadingAssets = false;
-            tuning.assetReloadFinished(true);
-        }
-        frames++;
     }
 
     /**
@@ -1285,14 +1341,11 @@ class GpuBattleView extends ApplicationAdapter {
     private void warmUp(boolean detailChanged) {
         switch (warmUp) {
             case BOARD -> {
-                // Effects draw into the scene's targets; hex masks over the finished frame. Combat's brief effects link
-                // now; hex fire and smoke, and splashes, where the board has them. Pilot flames link in these frames,
-                // with the flamers that carry them; star shells, ECM fields, the deployment tint and fire or smoke a
-                // board gains later, which last while they show, when they first appear.
+                // Fire, smoke and splashes depend on the board. Pilot flames link with the flamers that carry them.
+                // Star shells, ECM fields, deployment tint and any later fires link when they first appear.
                 GpuGlsl.offscreen(() -> {
-                    prepareEffects(attackEffects, designators,
-                          scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present()) ? terrainEffects : null,
-                          terrain.hasWater() ? waterImpacts : null, jumpJets);
+                    if (scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present())) { terrainEffects.prepare(); }
+                    if (terrain.hasWater()) { waterImpacts.prepare(); }
                     atmosphere.prepare();
                     terrain.prepareEffects();
                 });
@@ -1304,6 +1357,13 @@ class GpuBattleView extends ApplicationAdapter {
                 scene.units().stream().filter(unit -> !unit.sensorContact() && unit.image() != null
                             && unitTextures.holds(Set.of(unit.image()))).findFirst()
                       .ifPresent(unit -> MeepleVisual.prepareIcon(unitBatch, unitTextures.region(unit.image()).getTexture()));
+                markers.prepare(unitBatch);
+                // The Tactical View's bases and badges, drawn into the scene's targets.
+                if (source.isGameplay()) { GpuGlsl.offscreen(unitBases::prepare); }
+                if (!modelsWarmed) {
+                    warmUpModels(scene);
+                    modelsWarmed = true;
+                }
                 // Probing moves the camera: not while the board makes its entrance. An editor loads what its starting view
                 // draws and the rest when it is asked for: a closer view's programs link while the board shows.
                 if (probed || source.isEditor() || entrancePending || boardCamera.isFraming() || boardCamera.tactical()) {
@@ -1335,6 +1395,84 @@ class GpuBattleView extends ApplicationAdapter {
         ScreenUtils.clear(.045f, .065f, .075f, 1, true);
         createLoadingStage();
         drawLoadingStage();
+    }
+
+    /** The units whose models the loading stage's warm-up prepares (warmUpModels): the board's first Mek. */
+    private List<BoardScene.Unit> warmUnits(BoardScene shown) {
+        return shown.units().stream().filter(unit -> !unit.sensorContact() && unit.model() != null
+              && unit.model().state() != null && unit.model().state().structure().anatomy() != null)
+              .limit(1).toList();
+    }
+
+    /**
+     * The unit whose meeple the warm-up prepares while the window does not show All Meeples (a unit whose model streams
+     * in stands as its meeple): the board's first with artwork, in the atlas meanwhile.
+     */
+    private Stream<BoardScene.Unit> warmMeeple(BoardScene shown) {
+        return warmUp == WarmUp.DONE || !source.isGameplay() || displayMode() == UnitDisplayMode.ALL_MEEPLES
+              ? Stream.empty() : shown.units().stream().filter(unit -> !unit.sensorContact() && unit.image() != null)
+              .limit(1);
+    }
+
+    /**
+     * Behind a gameplay board's loading stage, once a load: each warm unit's authored model is assembled, dressed and
+     * posed as a shown unit is, its colour and outline programs linked, and dropped; the warm meeple is dressed and its
+     * colour, outline and shadow programs linked. The first switch to 3D Models, or a unit standing as its meeple while
+     * its model streams in, then links nothing; the board itself shows what it shows, so no program of its own moves.
+     */
+    private void warmUpModels(BoardScene shown) {
+        if (!source.isGameplay() || unitModels == null || boardCamera.tactical()) { return; }
+        for (var unit : warmUnits(shown)) {
+            var model = unitModels.model(unit.model());
+            if (model == null) { continue; }
+            try {
+                var instance = new GpuUnitInstance(model);
+                dress(instance, model, unit.id(), unit.model().damage(), unit.model().state().appearance());
+                newAnimator().apply(model, instance, unit, UnitMotion.Sample.STILL, hoverClock, 0, true, 0);
+                preparePrograms(instance, false);
+            } finally {
+                if (model.modularCoordinates()) { model.dispose(); }
+            }
+        }
+        warmMeeple(shown).filter(unit -> unitTextures.holds(Set.of(unit.image()))).forEach(unit -> {
+            var token = spriteModels.computeIfAbsent(new UnitSprite(unit.image(), true, false), this::spriteModel);
+            var instance = new GpuUnitInstance(token);
+            var state = unit.model() == null ? null : unit.model().state();
+            MeepleVisual.appearance(instance, token, state == null ? null : state.appearance(), tuning.damageOverride(),
+                  unit.id(), camouflage, damageDisplay);
+            instance.transform.setToTranslation(BoardGeometry.center(unit.location().coords(),
+                  unit.location().elevation()));
+            preparePrograms(instance, true);
+        });
+    }
+
+    /**
+     * Links an instance's colour and outline-capture programs, and its shadow-depth ones when it {@code casts}: the
+     * outline depth and the shadow map are drawn with it alone, into what the loading stage covers and the next frame
+     * draws anew.
+     */
+    private void preparePrograms(GpuUnitInstance instance, boolean casts) {
+        var parts = new Array<Renderable>();
+        instance.getRenderables(parts, new Pool<>() {
+            @Override protected Renderable newObject() { return new Renderable(); }
+        });
+        // Lit in the 3D view, unlit in the Tactical View (a casualty fading there).
+        for (var part : parts) {
+            part.environment = terrain.environment();
+            unitBatch.getShaderProvider().getShader(part);
+            part.environment = null;
+            unitBatch.getShaderProvider().getShader(part);
+        }
+        unitVisibility.renderDepth(boardCamera.camera, List.of(instance));
+        if (casts) { terrain.renderShadows(boardCamera.camera, List.of(instance)); }
+    }
+
+    /** A unit's flat stand-in from its artwork in the atlas: the Tactical View's icon, its meeple or its sprite. */
+    private GpuUnitModel spriteModel(UnitSprite sprite) {
+        var region = unitTextures.region(sprite.pixels());
+        return sprite.icon() ? GpuUnitModel.icon(sprite.pixels(), region)
+              : sprite.meeple() ? GpuUnitModel.meeple(sprite.pixels(), region)
+              : GpuUnitModel.sprite(sprite.pixels(), region);
     }
 
     /** The scene with the game's units not on the board (BoardSource.reserveUnits) on the hex in the middle of the view. */
@@ -1834,7 +1972,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
         });
         return new GpuHud.HudView(boardCamera.tactical(), playbackBusy(), rects, heads, positions, hovered,
-              pointedUnit(), hexPixels, targets);
+              pointedUnit(), targets);
     }
 
     /**
@@ -2020,7 +2158,10 @@ class GpuBattleView extends ApplicationAdapter {
                       heading, 0, null);
             }
             BoardScene.Tile tile = scene.tile(unit.location().coords());
-            if (tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
+            // Follow the hex under the unit throughout travel, including the bank side of a bridge ramp.
+            BoardScene.Tile underfoot = BoardGeometry.tile(scene, position.x, position.y);
+            float deckLift = airborne ? 0 : BoardBridge.unitLift(scene, underfoot, position, terrain::tacticalBridge);
+            if (deckLift == 0 && tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
                   && MathUtils.isEqual(position.z, tile.elevation() * BoardGeometry.level())) {
                 position.z = BoardGeometry.groundZ(tile);
             }
@@ -2028,6 +2169,8 @@ class GpuBattleView extends ApplicationAdapter {
             position.z += terrain.liftOffset(unit.location().coords());
             // On a kit building's roof it stands on the roof as drawn (GpuTerrain#roofLift): looks only.
             if (!airborne) { position.z += terrain.roofLift(scene, position); }
+            // A unit on the bridge stays on the deck while the water moves underneath.
+            if (!airborne) { position.z += deckLift > 0 ? deckLift : terrain.bob(scene, position); }
             float footprintFacing = facing;
             GpuUnitModel visual = unit.sensorContact() ? markers.model(BoardMarker.Kind.SENSOR_CONTACT)
                   : unitModels == null ? null : unitModels.get(unit.model(), unit.id(), unit.part());
@@ -2045,10 +2188,11 @@ class GpuBattleView extends ApplicationAdapter {
                 if (Float.isFinite(ground)) { position.z = MathUtils.lerp(position.z, ground, collapse); }
             }
             if (visual == null) {
-                visual = spriteModels.computeIfAbsent(new UnitSprite(unit.image(), displayMode().meeple(unit.model()), boardCamera.tactical()),
-                      sprite -> sprite.icon() ? GpuUnitModel.icon(sprite.pixels(), unitTextures.region(sprite.pixels()))
-                            : sprite.meeple() ? GpuUnitModel.meeple(sprite.pixels(), unitTextures.region(sprite.pixels()))
-                            : GpuUnitModel.sprite(sprite.pixels(), unitTextures.region(sprite.pixels())));
+                // A unit whose model is still on its way stands as its meeple (GpuUnitModels#pending).
+                boolean meeple = displayMode().meeple(unit.model())
+                      || unitModels != null && unitModels.pending(unit.id(), unit.part());
+                visual = spriteModels.computeIfAbsent(new UnitSprite(unit.image(), meeple, boardCamera.tactical()),
+                      this::spriteModel);
             }
             boolean resting = !airborne && (motion == null || !motion.isMoving()) && tile != null;
             boolean waiting = resting && UnitAnimator.waiting(unit);
@@ -2126,13 +2270,8 @@ class GpuBattleView extends ApplicationAdapter {
             if (authored && (!damage.equals(shownDamage)
                   || !java.util.Objects.equals(appearance, equipmentAppearance.get(key)))) {
                 UpperBodyTurn previousTurn = upperBodyTurns.get(key);
-                instance = showDamage(key, visual, unit, damage);
-                if (appearance != null) {
-                    visual.showEquipment(instance, appearance);
-                    camouflage.apply(instance, visual.instance, appearance);
-                    equipmentAppearance.put(key, appearance);
-                }
-                damageDisplay.applyTexture(instance, damage, unit.id());
+                instance = showDamage(key, visual, unit, damage, appearance);
+                if (appearance != null) { equipmentAppearance.put(key, appearance); }
                 if (previousTurn != null) {
                     upperBodyTurns.put(key, previousTurn);
                     visual.turnUpperBody(instance, previousTurn.degrees());
@@ -2145,9 +2284,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             var shown = (GpuUnitShader.Shown) instance.userData;
             Color.rgb888ToColor(shown, unit.outlineRgb());
-            // The hex the unit stands in right now, also while it walks through other hexes.
-            BoardScene.Tile standing = BoardGeometry.tile(scene, position.x, position.y);
-            shown.a = standing == null ? 0 : GpuUnitVisibility.ownHex(standing);
+            shown.a = underfoot == null ? 0 : GpuUnitVisibility.ownHex(underfoot);
             shown.opacity = destroyed ? ghost : 1;
             if (authored && appearance == null && !unit.image().equals(unitTints.get(key))) {
                 // The sprite average and imported paint factor share linear RGB; normalize that pigment once.
@@ -2582,11 +2719,11 @@ class GpuBattleView extends ApplicationAdapter {
             var landing = attack.event.destination();
             boolean affected = blast ? landing.coords().equals(unit.location().coords()) : target != null && target.id() == unit.id();
             if (affected && blast) {
-                push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), damage(attack));
+                push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), attack.damage());
             } else if (affected) {
                 var attacker = attack.event.attacker();
                 push.mulAdd(away(at, UnitAttack.center(unitInstances.get(attacker.id() + ":" + attacker.part()),
-                      attacker.location(), new Vector3())), damage(attack));
+                      attacker.location(), new Vector3())), attack.damage());
             }
             if (affected && !attack.death() && !attack.defensive() && attack.event.result().hit()
                   && attack.seconds >= attack.contactSeconds
@@ -2608,14 +2745,6 @@ class GpuBattleView extends ApplicationAdapter {
         var recent = recentHit(unit);
         return new Hit(push.isZero(1e-6f) ? null : push, hoverClock,
               cause != null ? cause : recent == null ? null : recent.cause());
-    }
-
-    /** The damage an attack dealt, as its impacts report it, or its rounds' when it reports none (an area blast). */
-    private static float damage(UnitAttack attack) {
-        var result = attack.event.result();
-        float dealt = 0;
-        for (var impact : result.impacts()) { dealt += impact.weight(); }
-        return dealt > 0 || !result.hit() || result.shot() == null ? dealt : (float) result.shot().damagePerHit();
     }
 
     /** The hits that played against {@code unit} in the last {@link #HIT_MEMORY_SECONDS}, or null. */
@@ -2715,7 +2844,7 @@ class GpuBattleView extends ApplicationAdapter {
             fitted = true;
             cameraSelection = scene.selectedId();
             cameraFollowingPlayback = false;
-            // Start with the whole map, ignoring any earlier Legacy 2D board centering. Later board switches
+            // Start with the whole map, ignoring any earlier centering request. Later board switches
             // can follow a unit-list click, whose pending focus request must still be applied.
             centerSequence = centerSequence < 0 ? request.sequence() : 0;
         }
@@ -2789,7 +2918,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (playback.movement() != null) {
                 // The complete route is already framed. Do not chase the unit or recenter it on arrival.
                 cameraFollowingPlayback = false;
-                // The Legacy 2D board auto-centers each move's start; do not replay that request after arrival.
+                // The client asks to centre each move's start; do not replay that request after arrival.
                 if (request.entityId() == Entity.NONE
                       && playback.movement().path().getFirst().coords().equals(request.coords())) {
                     centerSequence = request.sequence();
@@ -3200,13 +3329,29 @@ class GpuBattleView extends ApplicationAdapter {
      * Takes lost arms off the unit's model and burns out its other lost locations. Starts from a fresh instance
      * instead of undoing the old damage, which also covers a location that a game master has repaired.
      */
-    private ModelInstance showDamage(String key, GpuUnitModel visual, BoardScene.Unit unit, BoardScene.LocationDamage damage) {
+    private ModelInstance showDamage(String key, GpuUnitModel visual, BoardScene.Unit unit,
+          BoardScene.LocationDamage damage, UnitModelState.Appearance appearance) {
         ModelInstance instance = newUnitInstance(key, visual);
-        List<String> missing = UnitDamageDisplay.show(instance, damage);
+        List<String> missing = dress(instance, visual, unit.id(), damage, appearance);
         unitDamage.put(key, damage);
         LOGGER.debug("[GpuDamage] {}: taken off {}, burnt out {}, no part in the model for {}",
               unit.name(), damage.removed(), damage.wrecked(), missing);
         return instance;
+    }
+
+    /**
+     * A fresh instance of an authored model dressed as its unit shows: its damage, then (with an appearance) its
+     * equipment's state and its camouflage, then the damage texture. @return the damaged locations the model lacks
+     */
+    private List<String> dress(ModelInstance instance, GpuUnitModel visual, int unitId,
+          BoardScene.LocationDamage damage, UnitModelState.Appearance appearance) {
+        List<String> missing = UnitDamageDisplay.show(instance, damage);
+        if (appearance != null) {
+            visual.showEquipment(instance, appearance);
+            camouflage.apply(instance, visual.instance, appearance);
+        }
+        damageDisplay.applyTexture(instance, damage, unitId);
+        return missing;
     }
 
     /**
@@ -3737,7 +3882,7 @@ class GpuBattleView extends ApplicationAdapter {
                 return new Pick(null, Entity.NONE, Float.NaN, false);
             }
             var pickedUnit = pickUnit(x, y);
-            if (pickedUnit == null && tuning.seeThrough() > 0) {
+            if (pickedUnit == null) {
                 // The outline extends slightly beyond the mesh. Direct model hits always take priority.
                 float step = GpuUnitVisibility.OUTLINE_STEP * layoutScale;
                 for (int dx = -1; dx <= 1 && pickedUnit == null; dx++) {

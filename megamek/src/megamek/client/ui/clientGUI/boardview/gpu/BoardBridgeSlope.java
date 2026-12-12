@@ -44,7 +44,7 @@ final class BoardBridgeSlope {
         float rise = easedRise(deck, footing.easedExits());
         var faces = new ArrayList<>(footing.shape().facets());
         var clipper = new BoardTacticalGeometry.Clipper();
-        float level = tile.elevation() + BoardBridge.feature(tile).elevation();
+        float level = BoardBridge.deckLevel(tile);
         float scale = BoardGeometry.hexScale();
         var center = BoardGeometry.center(tile.coords(), 0);
         center.z = BoardBridge.deckZ(level);
@@ -182,6 +182,17 @@ final class BoardBridgeSlope {
             }
             result.add(face(center, innerA, innerB, -1));
             if ((deck.exits() & 1 << direction) == 0) {
+                // Between an uphill and a downhill approach the two inset lines meet at the edge midpoint.
+                // Keep the bend between them level instead of carrying a diagonal ridge across the parapet.
+                int before = BoardGeometry.edgeDirection((edge + 5) % 6), after = BoardGeometry.edgeDirection(next);
+                if (a.z * b.z < 0 && a.z == deck.rises().get(before) * BoardGeometry.level()
+                      && b.z == deck.rises().get(after) * BoardGeometry.level()) {
+                    var middle = new Vector3(original[edge]).lerp(original[next], .5f);
+                    result.add(face(innerA, a, middle, edge));
+                    result.add(face(innerA, middle, innerB, edge));
+                    result.add(face(innerB, middle, b, edge));
+                    continue;
+                }
                 int first = result.size();
                 // A widened neighbouring mouth can make this side's skirt concave. Choose its interior diagonal;
                 // fanning from innerA would otherwise fold the last triangle back over the level centre.

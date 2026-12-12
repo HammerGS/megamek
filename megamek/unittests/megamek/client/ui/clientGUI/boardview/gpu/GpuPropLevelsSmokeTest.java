@@ -42,6 +42,10 @@ class GpuPropLevelsSmokeTest {
         new Lwjgl3Application(new ApplicationAdapter() {
             @Override
             public void create() {
+                // The far level (TerrainLod#FAR, under 8 px a hex) builds a hex from its tile alone, without its rough
+                // timber; the props' levels are the same with it. Off here, so every kind stands on the board.
+                TerrainLod.Tuning tiers = TerrainLod.tuning();
+                TerrainLod.tune(new TerrainLod.Tuning(tiers.fullPixels(), tiers.mediumPixels(), tiers.coarsePixels()));
                 try {
                     Map<File, Boolean> drawn = check(kinds, "kinds", failures);
                     for (String kind : List.of("minerals/deposit", "rough/felled-trunk", "rough/dragon-tooth", "scenery/rubble/",
@@ -54,6 +58,7 @@ class GpuPropLevelsSmokeTest {
                 } catch (Throwable error) {
                     failure.set(error);
                 } finally {
+                    TerrainLod.tune(tiers);
                     Gdx.app.exit();
                 }
             }

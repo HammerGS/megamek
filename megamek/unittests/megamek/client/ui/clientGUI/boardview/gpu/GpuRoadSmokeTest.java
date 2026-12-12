@@ -368,6 +368,17 @@ class GpuRoadSmokeTest {
                         frame.render(terrain, camera, junction);
                         GpuReviewFrame.save(new File(output, "road-six-way-" + layout + ".png"));
                     }
+                    // The junctions' grass without roads, same camera: what an approach shows if it draws no asphalt.
+                    camera.setIsometric(false);
+                    camera.camera.zoom = .16f;
+                    camera.center(BoardGeometry.center(BoardScenes.CENTER, 0));
+                    var grass = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.NONE, 0, 0,
+                          BoardScene.Surface.GRASS));
+                    terrain.update(grass);
+                    terrain.animate(.5f, List.of());
+                    frame.render(terrain, camera, grass);
+                    GpuReviewFrame.save(new File(output, "roundabout-grass.png"));
+                    byte[] bare = screen();
                     for (int exits : new int[] { 31, 63 }) {
                         for (var kind : List.of(BoardRoad.Kind.PAVED, BoardRoad.Kind.DIRT, BoardRoad.Kind.GRAVEL)) {
                             var junction = BoardScenes.scene(c -> {
@@ -382,12 +393,9 @@ class GpuRoadSmokeTest {
                             });
                             terrain.update(junction);
                             terrain.animate(.5f, List.of());
-                            camera.setIsometric(false);
-                            camera.camera.zoom = .16f;
-                            camera.center(BoardGeometry.center(BoardScenes.CENTER, 0));
                             frame.render(terrain, camera, junction);
                             GpuReviewFrame.save(new File(output, "roundabout-" + exits + "-" + kind + ".png"));
-                            if (kind == BoardRoad.Kind.PAVED) { checkEveryApproach(camera, exits); }
+                            if (kind == BoardRoad.Kind.PAVED) { checkEveryApproach(camera, exits, bare); }
                         }
                     }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -590,8 +598,15 @@ class GpuRoadSmokeTest {
         return total.scl(1 / 25f);
     }
 
-    /** Repeated mask images may share an atlas slot, but every hex must still draw its own asphalt. */
-    private static void checkEveryApproach(BoardCamera camera, int exits) {
+    /**
+     * Repeated mask images may share an atlas slot, but every hex must still draw its own asphalt: at each approach the
+     * road's colour stands well apart from the bare grass the same camera shows there ({@code bare}), which a hex
+     * without its asphalt would show: 35 to 113 of RGB distance, against 0. Not against the grass beside the road:
+     * where approach 1 widens toward the ring, the points beside it lie on the grey verge, which left the asphalt's
+     * warm tint about one level of room, less than the BC3 encoding of the material colour arrays moves that tint
+     * (GpuTextureCompression#colorArrayFormat).
+     */
+    private static void checkEveryApproach(BoardCamera camera, int exits, byte[] bare) {
         byte[] pixels = screen();
         Vector3 center = BoardGeometry.center(BoardScenes.CENTER, 0);
         float scale = BoardGeometry.hexScale();
@@ -600,12 +615,11 @@ class GpuRoadSmokeTest {
             Vector3 along = BoardGeometry.center(BoardScenes.CENTER.translated(direction), 0).sub(center).nor();
             Vector3 across = new Vector3(-along.y, along.x, 0);
             for (float distance : new float[] { 32, 55 }) {
-                Vector3 at = new Vector3(center).mulAdd(along, distance * scale);
-                Vector3 asphalt = pixelColor(pixels, camera.camera.project(new Vector3(at).mulAdd(across, 4 * scale)));
-                Vector3 grass = pixelColor(pixels, camera.camera.project(new Vector3(at).mulAdd(across, 15 * scale)));
-                assertTrue(asphalt.y - asphalt.z < grass.y - grass.z - 6,
-                      "Asphalt must remain visible on approach " + direction + " at " + distance
-                      + ": asphalt=" + asphalt + ", grass=" + grass);
+                Vector3 point = camera.camera.project(new Vector3(center).mulAdd(along, distance * scale)
+                      .mulAdd(across, 4 * scale));
+                Vector3 road = pixelColor(pixels, point), grass = pixelColor(bare, point);
+                assertTrue(road.dst(grass) > 20, "Asphalt must remain visible on approach " + direction + " at "
+                      + distance + ": road " + road + ", bare grass " + grass);
             }
         }
     }

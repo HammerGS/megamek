@@ -2,9 +2,9 @@
 
 [Docs index](README.md) · [Complete class responsibilities](gpu-code-map.md) · [3D board editor](3d-board-editor.md)
 
-The board editor is the 3D editor: its session, tools, keys, gestures, undo, 2D Preview, files and legacy conversion
-are described in [Standalone 3D board editor](3d-board-editor.md). The Legacy 2D editor, its Tools palette and its
-switch between 2D and 3D are gone. This page covers the hex markers that the game, the map previews and the editor
+The board editor is the 3D editor: its session, tools, keys, gestures, undo, files and legacy conversion
+are described in [Standalone 3D board editor](3d-board-editor.md).
+This page covers the hex markers that the game, the map previews and the editor
 share, and the editor's terrain annotations.
 
 ## What does what
@@ -80,8 +80,8 @@ Do not suppress those overlays merely because the unqualified family is blank.
 
 ## State and thread ownership
 
-Native previews and the native editor use `GpuMapSource` and `BoardArtwork`; the editor constructs a `BoardView` only
-for its 2D Preview window. All changes run through `BoardEditorSession` on the Swing thread;
+Native previews and the native editor use `GpuMapSource` and `BoardArtwork`.
+All changes run through `BoardEditorSession` on the Swing thread;
 the render thread receives snapshots and submits picked hexes with their board generation. Picks
 from an old board are ignored after New, Open, or Resize replaces it.
 

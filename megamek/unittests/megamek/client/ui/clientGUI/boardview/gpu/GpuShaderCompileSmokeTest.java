@@ -10,9 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.badlogic.gdx.ApplicationAdapter;
@@ -20,11 +22,16 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.g3d.Material;
+import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.opengl.ARBParallelShaderCompile;
 
 /** Real GL handle ownership, libGDX adoption and non-blocking preparation, including failed editor source. */
@@ -34,7 +41,7 @@ class GpuShaderCompileSmokeTest {
     private static final String FRAGMENT = "out vec4 color; uniform vec4 u_testColor; void main(){color=u_testColor;}";
 
     @Test
-    void linksOnceAndKeepsUnfinishedProgramsOutOfLibGdx() {
+    void linksOnceAndKeepsUnfinishedProgramsOutOfLibGdx(@TempDir Path directory) {
         var failure = new AtomicReference<Throwable>();
         stage("opening render context");
         new Lwjgl3Application(new ApplicationAdapter() {
@@ -78,6 +85,9 @@ class GpuShaderCompileSmokeTest {
                     checkSharedContext();
                     checkCompilerThread();
                     calls.assertReleased();
+                    checkOverlayBatches(calls);
+                    checkCacheOnly(calls, directory);
+                    calls.assertReleased();
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                     stage("all shader ownership assertions passed");
                 } catch (Throwable error) { failure.set(error); }
@@ -91,6 +101,56 @@ class GpuShaderCompileSmokeTest {
         }, GpuBoardWindow.configuration(false));
         stage("render context closed");
         if (failure.get() != null) { throw new AssertionError("Shader preparation", failure.get()); }
+    }
+
+    private static void checkOverlayBatches(Calls calls) {
+        var session = new GpuShaderManager();
+        try {
+            session.run(() -> {
+                var layout = new VertexAttributes(VertexAttribute.Position());
+                var material = new Material();
+                int before = calls.links;
+                var routes = new ModelBatch(GpuShaderManager.unlitProvider());
+                var pages = new ModelBatch(GpuShaderManager.unlitProvider());
+                try {
+                    try {
+                        GpuUnitShader.prepareUnlit(routes, material, layout);
+                        GpuUnitShader.prepareUnlit(pages, material, layout);
+                        assertEquals(before + 1, calls.links, "Identical overlay programs link once per board");
+                    } finally { routes.dispose(); }
+                    String edit = GpuShaderSource.read("unlit.frag") + "\n#define OVERLAY_EDIT\n";
+                    assertEquals(1, session.apply(Map.of("unlit.frag", edit)).updated());
+                    GpuUnitShader.prepareUnlit(pages, material, layout);
+                    assertEquals(before + 2, calls.links, "The surviving batch uses the edited program");
+                } finally { pages.dispose(); }
+                calls.assertReleased();
+                assertEquals(0, session.apply(Map.of()).updated(), "No live targets after the last batch closes");
+            });
+        } finally { session.close(); }
+    }
+
+    /** A bad optional entry must leave the generic shader in use, without silently linking from source. */
+    private static void checkCacheOnly(Calls calls, Path directory) {
+        var cache = GpuProgramCache.open(directory);
+        if (cache == null) { return; }
+        GpuGlsl.programCache = cache;
+        var preparation = new GpuGlsl.Preparation();
+        try {
+            var linked = GpuGlsl.compile("optional", VERTEX, FRAGMENT);
+            String key = cache.key(linked.getVertexShaderSource(), linked.getFragmentShaderSource());
+            linked.dispose();
+            int before = calls.links;
+            Runnable request = () -> GpuGlsl.compile("optional", VERTEX, FRAGMENT).dispose();
+            assertTrue(preparation.run(request, false));
+            assertTrue(cache.write(key, cache.read(key).format(), new byte[64]));
+            assertThrows(GpuGlsl.Uncached.class, () -> preparation.run(request, false));
+            assertFalse(cache.has(key));
+            assertThrows(GpuGlsl.Uncached.class, () -> preparation.run(request, false));
+            assertEquals(before, calls.links);
+        } finally {
+            preparation.dispose();
+            GpuGlsl.programCache = null;
+        }
     }
 
     /** The Intel fallback compiles in another GL context, but libGDX must receive usable shared handles. */

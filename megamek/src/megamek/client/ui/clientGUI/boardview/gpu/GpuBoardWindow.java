@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.AWTEvent;
-import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dialog;
@@ -14,11 +13,9 @@ import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.AWTEventListener;
 import java.awt.event.ComponentEvent;
-import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -32,16 +29,11 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
-import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
-import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
-import javax.swing.JMenu;
-import javax.swing.JMenuBar;
-import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -66,13 +58,10 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.ClientGUI;
-import megamek.client.ui.clientGUI.CommonMenuBar;
-import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.clientGUI.SBFClientGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
-import megamek.client.ui.clientGUI.boardview.BoardView;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
-import megamek.client.ui.dialogs.MMAboutDialog;
 import megamek.client.ui.dialogs.advancedSearchMap.AdvancedSearchMapDialog;
 import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.settings.ClientSettingsForm;
@@ -219,7 +208,7 @@ public final class GpuBoardWindow {
     private static final int DROPPED_ART_LINES = 12;
     /** EDT: the boards whose dropped artwork was told ({@link #tellDroppedArt}), so each board is told once. */
     private static final Set<Board> DROPPED_ART_TOLD = Collections.newSetFromMap(new WeakHashMap<>());
-    private final ClientGUI gui;
+    private final AbstractClientGUI gui;
     private final BoardClientState initialView;
     private final Supplier<JComponent> panel;
     private final Timer startupTimer;
@@ -233,10 +222,6 @@ public final class GpuBoardWindow {
     /** Preview windows own their temporary game and leave the browser's modal session intact. */
     private final boolean preview;
     private final BoardEditorSession editor;
-    /** The editor's open 2D Preview ({@link #showPreview2D}), or null. EDT. */
-    private JDialog preview2D;
-    /** Whether View > Renderer offers Legacy 2D; the lobby's preview is 3D only. */
-    private boolean offersLegacy2D = true;
     private final Game mapGame;
     private final Map<Dialog, Boolean> dialogOnTop = new IdentityHashMap<>();
     /** Natively owned raised dialogs (Windows, macOS, Linux on X11) instead of floating them on top. Else {@code null}. */
@@ -298,7 +283,7 @@ public final class GpuBoardWindow {
     /** EDT: the lobby views the battle's menus open natively over it, made when first asked for. */
     private GpuBattleTools battleTools;
     private volatile boolean presented;
-    private volatile boolean restoreLegacy2D;
+    private volatile boolean restoreOwner;
     private volatile boolean exitRequested;
     private volatile Throwable startupFailure;
     private Runnable afterClose;
@@ -324,7 +309,8 @@ public final class GpuBoardWindow {
         this(gui, view, panel, null, null, null);
     }
 
-    private GpuBoardWindow(ClientGUI gui, BoardClientState view, Supplier<JComponent> panel, Window previewOwner,
+    private GpuBoardWindow(AbstractClientGUI gui, BoardClientState view, Supplier<JComponent> panel,
+          Window previewOwner,
           BoardEditorSession editor, Game mapGame) {
         this.gui = gui;
         this.editor = editor;
@@ -379,17 +365,7 @@ public final class GpuBoardWindow {
         openPreview(owner, board, null, conditions);
     }
 
-    /** The lobby's map preview: as {@link #openPreview(Window, Board, PlanetaryConditions)}, but 3D only. */
-    public static synchronized void openLobbyPreview(Window owner, Board board, PlanetaryConditions conditions) {
-        openPreview(owner, board, null, conditions, false);
-    }
-
     private static synchronized void openPreview(Window owner, Board board, File file, PlanetaryConditions conditions) {
-        openPreview(owner, board, file, conditions, true);
-    }
-
-    private static synchronized void openPreview(Window owner, Board board, File file, PlanetaryConditions conditions,
-          boolean legacy2D) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Open the GPU preview on the Swing event thread");
         }
@@ -403,7 +379,7 @@ public final class GpuBoardWindow {
                 active.close(false);
                 active.afterClose = () -> {
                     if (owner.isShowing()) {
-                        openPreview(owner, board, file, snapshot, legacy2D);
+                        openPreview(owner, board, file, snapshot);
                     }
                 };
             } else {
@@ -419,7 +395,6 @@ public final class GpuBoardWindow {
             game.setPlanetaryConditions(snapshot);
             GpuBoardWindow window = new GpuBoardWindow(null, null, () -> null, owner, null, game);
             window.previewFile = file;
-            window.offersLegacy2D = legacy2D;
             start(window);
         } catch (RuntimeException | LinkageError failure) {
             reportPreviewFailure(owner, failure);
@@ -533,165 +508,6 @@ public final class GpuBoardWindow {
         }
     }
 
-    /**
-     * The menu's 2D command. A map preview changes its presentation: this window closes, and once the native renderer
-     * has released its resources the same board shows in 2D. The editor keeps running and opens its live 2D Preview.
-     */
-    private void requestLegacy2D() {
-        if (closing) { return; }
-        if (editor != null) {
-            showPreview2D();
-            return;
-        }
-        close(false);
-        afterClose = () -> showLegacy2DPreview(swingWindow, mapGame, previewFile);
-    }
-
-    /**
-     * The editor's 2D Preview: one non-modal window beside the running editor, owned by the editor's owner window,
-     * showing the edited board as the 2D board draws it. Its {@link BoardView} listens to the session's own Game and
-     * Board as it does in a game (the session edits them on the EDT), so edits, Undo/Redo and a replaced document (Open,
-     * New) show as they happen, without polling or a copy. A second request brings the open window to the front;
-     * closing the editor disposes it ({@link #finish}). EDT.
-     */
-    private void showPreview2D() {
-        if (preview2D != null && preview2D.isDisplayable()) {
-            showLegacy2D(null, preview2D);
-            return;
-        }
-        preview2D = boardWindow2D(swingWindow, Messages.getString("BoardEditor.preview2D"), "board-editor-preview-2d",
-              editor.game(), null);
-        if (preview2D != null) { showLegacy2D(null, preview2D); }
-    }
-
-    /**
-     * A file-browser or lobby preview's Legacy 2D window, with the 3D preview's menu ({@link #previewMenu2D}): Classic or
-     * Enhanced returns to the 3D preview of this exact board, including a randomly generated one, with the chosen graphics.
-     */
-    private static void showLegacy2DPreview(Window owner, Game game, File file) {
-        JDialog dialog = boardWindow2D(owner, previewTitle(game.getBoard()), "board-preview-2d", game,
-              (window, view) -> previewMenu2D(window, view, game, file, () -> {
-                  openPreview(owner, game.getBoard(), file, game.getPlanetaryConditions());
-                  if (active != null && active.preview && active.swingWindow == owner
-                        && active.mapGame.getBoard() == game.getBoard()) { window.dispose(); }
-              }));
-        if (dialog == null) { return; }
-        showLegacy2D(null, dialog);
-    }
-
-    /** The 2D board art's column and row pitch (63 and 72 px) at the mapsheet's 1.125 and 1.3 inches. */
-    private static final int PRINT_2D_DPI_X = 56, PRINT_2D_DPI_Y = 55;
-
-    /**
-     * A Legacy 2D preview's menu bar, the 3D preview's Menu: File (3D Editor on a copy of the board, Print, Close), View
-     * (Renderer, Hex Coords, Hex Types, Client Settings) and Help (About). Renderer's Classic or Enhanced chooses the 3D
-     * graphics, then {@code show3D} shows the board in 3D; the window itself always draws Legacy 2D. Print saves the 2D
-     * board art (the old Save As Image's, with labels) as the 3D print's JPEG, at the density that prints each hex at
-     * its mapsheet size. EDT.
-     */
-    public static JMenuBar previewMenu2D(JDialog dialog, BoardView view, Game game, @Nullable File file, Runnable show3D) {
-        GUIPreferences preferences = GUIPreferences.getInstance();
-        JMenu document = new JMenu(Messages.getString("CommonMenuBar.FileMenu"));
-        document.add(menuItem("BoardEditor.edit3D", () -> {
-            try {
-                BoardEditorSession session = new BoardEditorSession();
-                session.open(game.getBoard(), file == null ? null : file.toPath());
-                editCopy(dialog.getOwner(), session);
-            } catch (RuntimeException failure) { reportPreviewFailure(dialog, failure); }
-        }));
-        document.add(menuItem("CommonMenuBar.PrintMenu", () -> {
-            Path target = GpuMapSource.choosePrintFile(dialog, file == null ? new File(".") : file.getAbsoluteFile().getParentFile(),
-                  file == null ? game.getBoard().getBoardName() : BoardFile.withoutExtension(file.getName()), "-2d");
-            if (target == null) { return; }
-            dialog.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-            try {
-                var image = view.getClientState().getEntireBoardImage(true);
-                try (var jpeg = new GpuPrintJpeg(target, image.getWidth(), image.getHeight(), PRINT_2D_DPI_X, PRINT_2D_DPI_Y)) {
-                    jpeg.write(image);
-                }
-            } catch (IOException | RuntimeException failure) {
-                GpuMapSource.printFailed(dialog, failure);
-            } finally { dialog.setCursor(Cursor.getDefaultCursor()); }
-        }));
-        document.addSeparator();
-        document.add(menuItem("Close", () -> dialog.dispatchEvent(new WindowEvent(dialog, WindowEvent.WINDOW_CLOSING))));
-        JMenu renderer = CommonMenuBar.rendererMenu(event -> {
-            // The window itself draws Legacy 2D; Classic or Enhanced shows the board in 3D
-            if (!ClientGUI.VIEW_LEGACY_2D.equals(event.getActionCommand())) {
-                preferences.setBoardGraphics(ClientGUI.VIEW_GRAPHICS_CLASSIC.equals(event.getActionCommand())
-                      ? BoardGraphics.CLASSIC : BoardGraphics.ENHANCED);
-                show3D.run();
-            }
-        }, true);
-        renderer.setName("preview-renderer");
-        JCheckBoxMenuItem coordinates = new JCheckBoxMenuItem(Messages.getString("CommonMenuBar.viewToggleHexCoords"));
-        coordinates.addActionListener(event -> preferences.toggleCoords());
-        JCheckBoxMenuItem types = new JCheckBoxMenuItem(Messages.getString("CommonMenuBar.viewToggleHexTypes"));
-        types.addActionListener(event -> preferences.toggleHexTypes());
-        // The window draws Legacy 2D for as long as it is open; the checks show the preferences, which other menus change.
-        Runnable checks = () -> {
-            CommonMenuBar.selectRenderer(renderer, ClientGUI.VIEW_LEGACY_2D);
-            coordinates.setSelected(preferences.getCoordsEnabled());
-            types.setSelected(preferences.getHexTypesEnabled());
-        };
-        checks.run();
-        JMenu display = new JMenu(Messages.getString("CommonMenuBar.ViewMenu"));
-        display.setName("preview-view");
-        display.addMenuListener(new MenuListener() {
-            @Override public void menuSelected(MenuEvent event) { checks.run(); }
-            @Override public void menuDeselected(MenuEvent event) { }
-            @Override public void menuCanceled(MenuEvent event) { }
-        });
-        display.add(renderer);
-        display.add(coordinates);
-        display.add(types);
-        display.addSeparator();
-        display.add(menuItem("CommonMenuBar.viewClientSettings", () -> GpuMapSource.clientSettings(dialog, null)));
-        JMenu help = new JMenu(Messages.getString("CommonMenuBar.HelpMenu"));
-        help.add(menuItem("CommonMenuBar.helpAbout", () -> new MMAboutDialog(dialog).show()));
-        JMenuBar menu = new JMenuBar();
-        menu.add(document);
-        menu.add(display);
-        menu.add(help);
-        return menu;
-    }
-
-    private static JMenuItem menuItem(String label, Runnable action) {
-        JMenuItem item = new JMenuItem(Messages.getString(label));
-        item.addActionListener(event -> action.run());
-        return item;
-    }
-
-    /**
-     * The one 2D window of a map, for the map preview's 2D Board and the editor's 2D Preview: a non-modal window showing
-     * {@code game}'s board as the 2D board draws it, through a {@link BoardView} that follows the game's board events and
-     * is disposed with the window, and the menu bar {@code menu} makes for them, if any. Returns null after reporting a
-     * failure. EDT.
-     */
-    private static JDialog boardWindow2D(Window owner, String title, String name, Game game,
-          @Nullable BiFunction<JDialog, BoardView, JMenuBar> menu) {
-        JDialog dialog = new JDialog(owner, title, Dialog.ModalityType.MODELESS);
-        dialog.setName(name);
-        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-        try {
-            BoardView view = new BoardView(game, null, null, 0);
-            view.setUseLosTool(false);
-            view.setDisplayInvalidFields(false);
-            dialog.add(view.getComponent(true), BorderLayout.CENTER);
-            if (menu != null) { dialog.setJMenuBar(menu.apply(dialog, view)); }
-            dialog.addWindowListener(new WindowAdapter() {
-                @Override public void windowClosed(WindowEvent event) { view.dispose(); }
-            });
-            dialog.setSize(1000, 750);
-            dialog.setLocationRelativeTo(owner);
-            return dialog;
-        } catch (IOException failure) {
-            dialog.dispose();
-            reportPreviewFailure(owner, failure);
-            return null;
-        }
-    }
-
     private static String previewTitle(Board board) {
         return Messages.getString("GpuBoard.previewTitle") + " - " + board.getBoardName();
     }
@@ -719,7 +535,8 @@ public final class GpuBoardWindow {
     }
 
 
-    private static void open(ClientGUI gui, BoardClientState view, Supplier<JComponent> panel) {
+    /** The board window of a client GUI that is no {@link ClientGUI} (an SBF game), on its board state. */
+    public static synchronized void open(AbstractClientGUI gui, BoardClientState view, Supplier<JComponent> panel) {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Open the GPU board on the Swing event thread");
         }
@@ -747,12 +564,12 @@ public final class GpuBoardWindow {
                 active.focus(false);
             } else {
                 // A new game may arrive while the previous game's native window is still being disposed.
-                active.restoreLegacy2D = false;
+                active.restoreOwner = false;
                 active.afterClose = () -> open(gui, view, panel);
             }
             return;
         }
-        start(new GpuBoardWindow(gui, view, panel));
+        start(new GpuBoardWindow(gui, view, panel, null, null, null));
     }
 
     private static void start(GpuBoardWindow window) {
@@ -760,10 +577,6 @@ public final class GpuBoardWindow {
         // the board ends and nothing else takes its place
         try {
             active = window;
-            ClientGUI gui = window.gui;
-            if (gui != null) {
-                gui.setMiniReportLocation(false);
-            }
             Toolkit.getDefaultToolkit().addAWTEventListener(window.dialogListener,
                   AWTEvent.COMPONENT_EVENT_MASK | AWTEvent.WINDOW_EVENT_MASK | AWTEvent.WINDOW_FOCUS_EVENT_MASK
                         | AWTEvent.KEY_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
@@ -991,10 +804,6 @@ public final class GpuBoardWindow {
                 }
             }
         }
-        if (gui != null) {
-            gui.setLegacy2DViewEnabled(false);
-            gui.refreshAuxiliaryWindows();
-        }
         // A source captured during native startup must publish the now-measured tools inset before camera fitting.
         if (editor != null && source != null) { source.refresh(); }
         initializeSource();
@@ -1019,9 +828,8 @@ public final class GpuBoardWindow {
         if (mapGame != null && plantsAhead == null) { plantsAhead = BoardTiles.searchAhead(mapGame.getBoard()); }
         if (plantsAhead != null && !plantsAhead.isDone()) { return; }
         try {
-            source = mapGame == null ? new GpuBoardSource(view, panel)
+            source = mapGame == null ? new GpuBoardSource(view, panel, gui instanceof SBFClientGUI sbf ? sbf : null)
                   : new GpuMapSource(mapGame, swingWindow, editor, this::requestExit,
-                        offersLegacy2D ? this::requestLegacy2D : null,
                         preview ? this::requestEditor : null);
             if (source instanceof GpuMapSource map) {
                 map.fileDialogs(() -> nativeOwner, busy -> post(battle -> battle.setInputBlocked(busy || modalOpen)));
@@ -1283,11 +1091,6 @@ public final class GpuBoardWindow {
     private void finish(Throwable failure) {
         startupTimer.stop();
         if (shownGame != null) { shownGame.removeGameListener(droppedArtListener); }
-        // The editor's 2D Preview shows this editor's document: it closes with the editor, whichever way it closes.
-        if (preview2D != null) {
-            preview2D.dispose();
-            preview2D = null;
-        }
         restoreDialogPresentation();
         synchronized (GpuBoardWindow.class) {
             if (active != this) {
@@ -1302,7 +1105,7 @@ public final class GpuBoardWindow {
             }
         }
         if (editor != null) {
-            restoreLegacy2D = swingWindow != null && swingWindow.isDisplayable();
+            restoreOwner = swingWindow != null && swingWindow.isDisplayable();
             quitHandler(null);
             if (editor.lastSavedPath() != null) { refreshSavedBoard(); }
         }
@@ -1314,8 +1117,8 @@ public final class GpuBoardWindow {
         } else if (GpuLobbyWindow.reopenFor(swingWindow)) {
             // The lobby that opened this preview or editor shows again
             LOGGER.debug("The lobby shows again");
-        } else if (restoreLegacy2D && swingWindow != null) {
-            showLegacy2D(gui, swingWindow);
+        } else if (restoreOwner && swingWindow != null) {
+            showOwner(swingWindow);
         }
         if (failure != null) {
             reportFailure(failure);
@@ -1350,19 +1153,6 @@ public final class GpuBoardWindow {
         dialogOnTop.clear();
     }
 
-    /** Return to the existing client without disconnecting or changing the game. */
-    public static synchronized void showLegacy2D(ClientGUI gui) {
-        if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> showLegacy2D(gui));
-            return;
-        }
-        if (active != null && active.gui == gui) {
-            active.close(true);
-        } else if (gui.getFrame() != null) {
-            showLegacy2D(gui, gui.getFrame());
-        }
-    }
-
     /** EDT: whether a board or an editor holds the window, which a map preview or the UI library may not replace. */
     static synchronized boolean isRunning() {
         return active != null && !active.preview && !active.closing;
@@ -1372,7 +1162,7 @@ public final class GpuBoardWindow {
     static synchronized boolean isShowingAny() {
         return active != null && !active.closing;
     }
-    /** Includes preparation: Legacy 2D panels must not open while the native window is starting. */
+    /** Whether this client's 3D board window is open, including while it starts. */
     public static synchronized boolean isActiveFor(ClientGUI gui) {
         return active != null && active.gui == gui;
     }
@@ -1421,6 +1211,10 @@ public final class GpuBoardWindow {
      * thread never waits on the EDT. Package-private: the client's chokepoints use {@link #route}.
      */
     static DialogAnswer ask(ClientGUI gui, DialogRequest request) {
+        return ask((AbstractClientGUI) gui, request);
+    }
+
+    private static DialogAnswer ask(AbstractClientGUI gui, DialogRequest request) {
         GpuBoardWindow window = active;
         if (!SwingUtilities.isEventDispatchThread() || window == null || window.gui != gui || !window.asksPrompts()
               || Thread.holdsLock(GpuBoardWindow.class)) {
@@ -1453,6 +1247,12 @@ public final class GpuBoardWindow {
         return drawsDialogsFor(gui) ? ask(gui, request) : null;
     }
 
+    /** {@link #route} for a client GUI that is no {@link ClientGUI} (an SBF game): its board window asks natively. */
+    public static DialogAnswer route(AbstractClientGUI gui, DialogRequest request) {
+        awaitStartup(gui);
+        return drawsDialogsFor(gui) ? ask(gui, request) : null;
+    }
+
     /**
      * EDT: shows an error over the battle window that asks its client's prompts and waits for its answer, as Swing's
      * message box does; Enter presses the first button. Returns the index of the button pressed, or
@@ -1460,7 +1260,7 @@ public final class GpuBoardWindow {
      */
     static @Nullable Integer showError(String title, String text, List<String> buttons) {
         GpuBoardWindow window = active;
-        ClientGUI client = window == null ? null : window.gui;
+        ClientGUI client = window == null || !(window.gui instanceof ClientGUI shown) ? null : shown;
         if (client == null || client.isDead()) {
             return null;
         }
@@ -1543,7 +1343,7 @@ public final class GpuBoardWindow {
      * would be a modal dialog the board never draws; it could outlive the game and leave the start screen blocked.
      * Returns at once off the EDT, while the caller holds this class's monitor, or when no such window starts.
      */
-    private static void awaitStartup(ClientGUI gui) {
+    private static void awaitStartup(AbstractClientGUI gui) {
         if (!SwingUtilities.isEventDispatchThread() || Thread.holdsLock(GpuBoardWindow.class) || !startingFor(gui)) {
             return;
         }
@@ -1563,7 +1363,7 @@ public final class GpuBoardWindow {
     }
 
     /** Any thread, no monitor: whether this client's native window is open but does not ask its prompts yet. */
-    private static boolean startingFor(ClientGUI gui) {
+    private static boolean startingFor(AbstractClientGUI gui) {
         GpuBoardWindow window = active;
         return window != null && window.gui == gui && !window.closing && !window.asksPrompts();
     }
@@ -1574,6 +1374,10 @@ public final class GpuBoardWindow {
      * dialog stays as before. Auxiliary windows use {@link #isActiveFor} instead, so they stay hidden during startup.
      */
     public static boolean drawsDialogsFor(ClientGUI gui) {
+        return drawsDialogsFor((AbstractClientGUI) gui);
+    }
+
+    private static boolean drawsDialogsFor(AbstractClientGUI gui) {
         GpuBoardWindow window = active;
         return window != null && window.gui == gui && window.presented;
     }
@@ -1719,7 +1523,7 @@ public final class GpuBoardWindow {
               || !BOT_README_DUE.compareAndSet(true, false)) {
             return;
         }
-        GpuBattleTools tools = battleTools(gui);
+        GpuBattleTools tools = gui instanceof ClientGUI client ? battleTools(client) : null;
         if (tools == null) {
             BOT_README_DUE.set(true);
         } else {
@@ -1733,7 +1537,7 @@ public final class GpuBoardWindow {
      */
     public static boolean showBugReport(@Nullable Client client) {
         GpuBoardWindow window = active;
-        ClientGUI gui = window == null ? null : window.gui;
+        ClientGUI gui = window == null || !(window.gui instanceof ClientGUI shown) ? null : shown;
         if (client == null || gui == null || gui.getClient() != client) {
             return false;
         }
@@ -1897,13 +1701,11 @@ public final class GpuBoardWindow {
         return window == null || window.gui != gui || !(window.source instanceof GpuBoardSource game) ? null : game;
     }
 
-    private static void showLegacy2D(ClientGUI gui, Window window) {
+    /** The Swing window an editor was opened from shows again when the editor closes. */
+    private static void showOwner(Window window) {
         // An editor opened from the start screen returns to it rather than to its hidden owner frame
-        if (gui == null && GpuStartWindow.reopenFor(window)) {
+        if (GpuStartWindow.reopenFor(window)) {
             return;
-        }
-        if (gui != null) {
-            gui.setLegacy2DViewEnabled(!gui.getClient().getGame().getPhase().isLounge());
         }
         if (window instanceof Frame frame && (frame.getExtendedState() & Frame.ICONIFIED) != 0) {
             frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
@@ -1911,9 +1713,6 @@ public final class GpuBoardWindow {
         window.setVisible(true);
         window.toFront();
         window.requestFocus();
-        if (gui != null) {
-            gui.refreshAuxiliaryWindows();
-        }
     }
 
     static Lwjgl3ApplicationConfiguration configuration(boolean visible) {
@@ -1984,9 +1783,9 @@ public final class GpuBoardWindow {
         }
     }
 
-    private void close(boolean returnToLegacy2D) {
+    private void close(boolean returnToOwner) {
         afterClose = null;
-        restoreLegacy2D = returnToLegacy2D;
+        restoreOwner = returnToOwner;
         closing = true;
         startupTimer.stop();
         if (source != null) {
@@ -2002,6 +1801,11 @@ public final class GpuBoardWindow {
     }
 
     public static synchronized void closeFor(ClientGUI gui) {
+        closeFor((AbstractClientGUI) gui);
+    }
+
+    /** Closes the board window of a client GUI that is no {@link ClientGUI} (an SBF game). */
+    public static synchronized void closeFor(AbstractClientGUI gui) {
         if (active != null && active.gui == gui) {
             active.close(false);
         }

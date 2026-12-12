@@ -109,6 +109,8 @@ final class GpuShaderSource {
             case "SHOCKS" -> "terrain-shocks.glsl";
             case "ENVIRONMENT_LIGHTING" -> "environment-lighting.glsl";
             case "TERRAIN_PATTERNS" -> "terrain-patterns.glsl";
+            case "BEACH_SHORE" -> "terrain-beach.glsl";
+            case "COAST_FIELD" -> "coast-field.glsl";
             case "CLOUD_SHADOW" -> "cloud-shadow.glsl";
             case "SCATTERING_PHASE" -> "scattering-phase.glsl";
             case "GROUND_LAYER" -> "ground-layer.glsl";
@@ -120,6 +122,7 @@ final class GpuShaderSource {
             case "SPACE_SKY" -> "space-sky.glsl";
             case "HEAT_RADIANCE" -> "heat-radiance.glsl";
             case "OCEAN_FINISH" -> "ocean-finish.glsl";
+            case "ROAD_TRACK" -> "road-track.glsl";
             case "terrain-ground-color-functions" -> "terrain-ground-color.glsl";
             case "water-uniforms" -> "water-uniforms.glsl";
             case "water-wave-functions" -> "water-wave.glsl";
@@ -196,6 +199,8 @@ final class GpuShaderSource {
         functions += read("terrain-patterns.glsl");
         functions += read("water-optics.glsl");
         functions += read("terrain-hexes.glsl");
+        // Its own define keeps it out of programs without it (canopyFlag).
+        functions += read("terrain-canopy.glsl");
         // Fields' ground takes its crops' colours.
         if (source.contains("// sculpt-material-functions")) {
             functions += GpuBiomeVegetation.cropSource();
@@ -224,7 +229,8 @@ final class GpuShaderSource {
             functions += read("terrain-concrete.glsl");
             functions += "\n#ifdef volcanicFlag\n" + magma(false) + "\n#endif\n";
             functions += read("terrain-materials.glsl");
-            functions += read("ground-material.glsl");
+            // The ground's path: one file or the other, never both.
+            functions += read(GroundFamilies.ON ? "ground-material.glsl" : "old-ground-material.glsl");
             functions += read("scar-material.glsl");
             functions += read("terrain-damage.glsl");
             functions += read("terrain-tundra-sward.glsl");
@@ -237,12 +243,12 @@ final class GpuShaderSource {
         }
         functions += ground;
         if (source.contains("// water-lighting-functions")) {
-            functions += read("water-lighting.glsl");
+            functions += read("water-wave.glsl") + read("water-lighting.glsl");
         }
         if (source.contains("// water-pool-functions")) {
             functions += read("liquid-flow.glsl");
             functions += read("water-interactions.glsl");
-            functions += read("water-wave.glsl") + read("water-pool.glsl");
+            functions += read("water-pool.glsl");
         }
         return source.replace("void main() {", "// terrain-lighting-functions\n" + functions + "\nvoid main() {");
     }

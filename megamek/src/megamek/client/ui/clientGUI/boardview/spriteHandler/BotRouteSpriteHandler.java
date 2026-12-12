@@ -259,7 +259,7 @@ public class BotRouteSpriteHandler extends BoardViewSpriteHandler implements IPr
 
     /**
      * Draws the routes on the board states, which both board views show: the 3D board draws the flags as its flag
-     * markers and the dots on the hexes.
+     * markers and each route as a dashed line draped over the ground.
      */
     private void renewSprites() {
         clear();

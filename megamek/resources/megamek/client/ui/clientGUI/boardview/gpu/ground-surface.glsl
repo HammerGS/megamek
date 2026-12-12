@@ -7,6 +7,8 @@ vec3 mappedNormal(vec4 texel, float strength) {
     if (u_normalMaps > 0.5) {
         // Neutral is exactly (128,128,255); world X/right and -Y/down also cover slopes.
         vec3 detail = (texel.rgb * 255.0 - 128.0) / 127.0;
+        // Ground scenery also uses GpuTextureCompression's BC5 normals. It stores only XY.
+        if (texel.b == 0.0) detail.z = sqrt(max(0.0, 1.0 - dot(detail.xy, detail.xy)));
         detail.xy *= strength;
         vec3 tangent = normalize(vec3(normal.z, 0.0, -normal.x));
         normal = normalize(tangent * detail.x - cross(normal, tangent) * detail.y + normal * detail.z);

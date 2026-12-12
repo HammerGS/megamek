@@ -148,7 +148,8 @@ final class GpuTuningPanel implements GpuHud.Component {
         }
         if (!metrics.equals(sized)) {
             sized = metrics;
-            float top = GpuUtilityBar.HEIGHT + GpuUtilityBar.DEV_HEIGHT + 3 * metrics.gap();
+            // One gap below the developer's Tuning pill, which hangs GpuUtilityBar.GAP under the utility plate.
+            float top = 2 * metrics.gap() + GpuUtilityBar.HEIGHT + GpuUtilityBar.GAP + GpuUtilityBar.DEV_HEIGHT;
             root.pad(top, 0, 0, metrics.gap());
             panelCell.width(Math.min(WIDTH, metrics.width() - 2 * metrics.gap()))
                   .maxHeight(metrics.height() - top - BOTTOM);
@@ -186,10 +187,6 @@ final class GpuTuningPanel implements GpuHud.Component {
         for (int i = 1; i < tabs.buttons.size(); i++) { tabs.getCell(tabs.buttons.get(i)).padLeft(14); }
         tabs.left().pad(2, 14, 0, 14);
         frame.add(tabs).growX().row();
-        // Resolve the cache after the scene has drawn, only while its page is attached; before mirroring its labels.
-        shows.add(() -> {
-            if (root.findActor("tuning-display") != null) { tuning.showTerrainCacheStatus(); }
-        });
         List<ScrollPane> pages = List.of(page("tuning-display", mirror(tuning.displayRows())),
               page("tuning-board", mirror(tuning.boardRows())),
               page("tuning-atmosphere", mirror(tuning.atmosphereRows())),
@@ -296,7 +293,10 @@ final class GpuTuningPanel implements GpuHud.Component {
                 shown.setName(note.getName());
                 shown.setWrap(true);
                 tip(shown, note);
-                shows.add(() -> shown.setText(note.getText()));
+                shows.add(() -> {
+                    shown.setText(note.getText());
+                    shown.setVisible(note.isVisible());
+                });
                 page.add(shown).colspan(span).growX().pad(2, 0, 4, 0);
             } else if (model instanceof Label name) {
                 Label shown = ui.label(name.getText().toString(), "hud-body", 12, UiTheme.ACCENT);

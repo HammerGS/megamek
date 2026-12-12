@@ -12,11 +12,13 @@ import com.badlogic.gdx.utils.Disposable;
 /** Final display conversion for isolated scene previews, sharing the board's highlight shoulder. */
 final class GpuSceneDisplay implements Disposable {
     private final Mesh quad = GpuAtmosphere.screenQuad();
-    private ShaderProgram shader;
+    private final GpuShaderManager.Shared shader;
 
     GpuSceneDisplay() {
         try {
-            shader = GpuShaderManager.program(() -> GpuAtmosphere.shader("scene-display.frag"), next -> shader = next);
+            // One for the view's previews (the editor's model queues, its swatches, the shader preview).
+            shader = GpuShaderManager.shared("atmosphere.vert+scene-display.frag",
+                  () -> GpuAtmosphere.shader("scene-display.frag"));
         } catch (RuntimeException failure) {
             quad.dispose();
             throw failure;
@@ -34,10 +36,11 @@ final class GpuSceneDisplay implements Disposable {
         Gdx.gl.glViewport(0, 0, target.getWidth(), target.getHeight());
         GpuAtmosphere.screenState();
         source.getColorBufferTexture().bind(0);
-        shader.bind();
-        shader.setUniformi("u_scene", 0);
-        shader.setUniformf("u_exposure", exposure);
-        quad.render(shader, GL20.GL_TRIANGLES);
+        ShaderProgram program = shader.program();
+        program.bind();
+        program.setUniformi("u_scene", 0);
+        program.setUniformf("u_exposure", exposure);
+        quad.render(program, GL20.GL_TRIANGLES);
         Gdx.gl.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, source.getFramebufferHandle());
         Gdx.gl30.glBlitFramebuffer(0, 0, source.getWidth(), source.getHeight(), 0, 0, target.getWidth(), target.getHeight(),
               GL20.GL_DEPTH_BUFFER_BIT, GL20.GL_NEAREST);
@@ -47,6 +50,6 @@ final class GpuSceneDisplay implements Disposable {
     @Override
     public void dispose() {
         quad.dispose();
-        GpuShaderManager.dispose(shader);
+        shader.dispose();
     }
 }

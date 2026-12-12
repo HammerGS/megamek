@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.GL20;
@@ -44,7 +45,10 @@ import megamek.logging.MMLogger;
  */
 final class GpuFamilyPrograms {
     private static final MMLogger LOGGER = MMLogger.create(GpuFamilyPrograms.class);
-    /** {@code -Dmegamek.gpu.familyPrograms=false} draws every terrain surface with its generic program. */
+    /**
+     * Integrated GPUs use the full family set. Discrete GPUs take single-family programs already prepared in the
+     * menu, with the generic shader for misses. The explicit true/false override still forces all/none.
+     */
     static final String PROPERTY = "megamek.gpu.familyPrograms";
     /**
      * Family programs a terrain builds for each lighting configuration, and twice that in all; libGDX frees them with
@@ -67,6 +71,12 @@ final class GpuFamilyPrograms {
     static final int FRESH = 4;
     /** The share in force: the shader warm-up's process (GpuShaderWarmup), whose links no frame waits for, lifts it. */
     static int fresh = FRESH;
+    /**
+     * Family programs that failed to build in this process. A failure is a fault of the shader text, not a state a
+     * board may be in: the generic program hides it from the picture, and the count of links after loading can't see
+     * it (the failed link started behind the loading stage and isn't tried again), so the guards read this.
+     */
+    private static final AtomicInteger FAILURES = new AtomicInteger();
 
     /**
      * Marks a material drawn by its family program. It is part of the material's mask, so the comparisons that already
@@ -75,7 +85,7 @@ final class GpuFamilyPrograms {
      * equality and scar handling instead.
      */
     static final class Constants extends Attribute {
-        static final long TYPE = register("terrainFamilyConstants");
+        static final long TYPE = GpuAttributeTypes.TERRAIN_FAMILY_CONSTANTS;
 
         Constants() { super(TYPE); }
 
@@ -146,6 +156,8 @@ final class GpuFamilyPrograms {
     }
 
     private final boolean enabled;
+    private final boolean singleFamily;
+    private final boolean cacheOnly;
     private final long sculptType;
     private final Function<Material, Object> variantOf;
     private final Map<Key, Variant> variants = new LinkedHashMap<>();
@@ -169,7 +181,11 @@ final class GpuFamilyPrograms {
      * Renderers that borrow another terrain's assets (previews, prints) pass {@code wanted} false: generic only.
      */
     GpuFamilyPrograms(boolean wanted, long sculptType, Function<Material, Object> variantOf) {
-        enabled = wanted && Boolean.parseBoolean(System.getProperty(PROPERTY, "true"));
+        String override = System.getProperty(PROPERTY);
+        singleFamily = override == null && !GpuGlsl.integrated();
+        enabled = wanted && (singleFamily ? GpuGlsl.programCache != null && !GpuGlsl.steamDeck(GpuGlsl.renderer())
+              : override == null || Boolean.parseBoolean(override));
+        cacheOnly = singleFamily && !GpuGlsl.warmingUp();
         this.sculptType = sculptType;
         this.variantOf = variantOf;
     }
@@ -179,7 +195,7 @@ final class GpuFamilyPrograms {
      * it is marked now, so the chunk's first frame already uses it.
      */
     void request(Material material, int indices, VertexAttributes attributes) {
-        if (!enabled || indices <= 0) { return; }
+        if (!enabled || indices <= 0 || singleFamily && material.has(GpuSurfaceBlend.TYPE)) { return; }
         float[] families = families(material, sculptType);
         if (families == null) { return; }
         List<Float> boxed = new ArrayList<>(families.length);
@@ -229,7 +245,7 @@ final class GpuFamilyPrograms {
     boolean prepare(GpuGlsl.Preparation preparation, ShaderProvider provider, Environment environment) {
         if (!enabled || preparation == null) { return false; }
         links = preparation;
-        boolean elsewhere = preparation.background();
+        boolean elsewhere = !cacheOnly && preparation.background();
         if (background && !elsewhere) {
             // The helper ended: nothing links in this process beside the frames. Until the next load, these stay generic.
             forgetLinks();
@@ -306,7 +322,7 @@ final class GpuFamilyPrograms {
         int started = preparation.freshLinks();
         try {
             Runnable ask = () -> variant.sample.shader = provider.getShader(variant.sample);
-            if (!(background ? preparation.runOptional(ask) : preparation.run(ask, freshLinks < fresh))) {
+            if (!(background ? preparation.runOptional(ask) : preparation.run(ask, !cacheOnly && freshLinks < fresh))) {
                 variant.linkKey = preparation.lastKey();
                 return null;
             }
@@ -324,7 +340,8 @@ final class GpuFamilyPrograms {
         } catch (RuntimeException failure) {
             // Its draws keep the generic program, and a broken variant is not tried again in this configuration.
             variant.failed = current;
-            LOGGER.warn(failure, "Terrain family program {} failed; its draws keep the generic program",
+            FAILURES.incrementAndGet();
+            LOGGER.error(failure, "Terrain family program {} failed; its draws keep the generic program",
                   Arrays.toString(variant.families));
         } finally {
             freshLinks += preparation.freshLinks() - started;
@@ -411,6 +428,8 @@ final class GpuFamilyPrograms {
     /** Distinct variants installed chunks asked for, built or not. */
     int requested() { return variants.size(); }
 
+    static int failures() { return FAILURES.get(); }
+
     void dispose() {
         variants.values().forEach(Variant::release);
         compiling.forEach(Variant::release);
@@ -434,7 +453,7 @@ final class GpuFamilyPrograms {
         return new float[] { sculpt.value, slots[0], slots[1], slots[2], slots[3] };
     }
 
-    /** A marker in the id, as the material cache's and tessellation's, whose suffixes follow it (isTop, curved). */
+    /** A marker in the id, as tessellation's, whose suffix follows it (curved). */
     private static final String FLAT = "#flat";
     /**
      * The height every vertex normal of a level top reaches. Between such unit normals a pixel's normal stays this
@@ -465,8 +484,8 @@ final class GpuFamilyPrograms {
         return copy;
     }
 
-    /** Whether this terrain builds family programs at all: previews and prints don't. */
-    boolean enabled() { return enabled; }
+    /** Keep the generic mesh batches intact for cache-only draws, including boards with no cached variants. */
+    boolean splitTops() { return enabled && !singleFamily; }
 
     /** Reuse proven from this material's owned uniform values, never family identity alone. */
     static int baseAliases(Material material) {
@@ -508,6 +527,15 @@ final class GpuFamilyPrograms {
               + ((aliases & 2) != 0 ? "#define COVER_C_IS_BASE\n" : "");
         return families.length == 1 ? sculpt : sculpt + "#define COVER_FAMILIES vec4(" + families[1] + ", "
               + families[2] + ", " + families[3] + ", " + families[4] + ")\n" + reuse;
+    }
+
+    /**
+     * A material's place among its generic program's draws (GpuOpaqueSorter): its family variant, the same whether
+     * its family program or the generic one draws it; empty for a material no family program draws.
+     */
+    static String order(Material material, long sculptType) {
+        float[] families = families(material, sculptType);
+        return families == null ? "" : Arrays.toString(families) + baseAliases(material) + (isFlat(material) ? "t" : "");
     }
 
     /** The program name's suffix, as the shader editor and the compile log show it. */

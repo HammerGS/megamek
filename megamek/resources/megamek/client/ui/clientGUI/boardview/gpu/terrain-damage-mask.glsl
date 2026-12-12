@@ -64,20 +64,21 @@ Scorched scorched(float severity, vec3 sites, float roughness, float height) {
           dot(weights, vec4(.5, .9, .35, .3)));
 }
 
+#ifdef GROUND_DAMAGE_FRAGMENT
+// Derivatives of (world.x, -world.y) before the material branches and tile wrapping.
+vec4 groundDamageAt(vec2 world, mat2 mapGradient) {
+#else
 vec4 groundDamageAt(vec2 world) {
+#endif
     if (u_groundDamageSize.x <= 0.0) return vec4(0.0);
     vec2 position = vec2(world.x, -world.y) / u_groundDamageGrid.x;
-#ifdef GROUND_DAMAGE_FRAGMENT
-    // Different fragments can select different layers; never differentiate the wrapped tile coordinates.
-    vec2 dx = dFdx(position) * GROUND_DAMAGE_INNER / GROUND_DAMAGE_TILE;
-    vec2 dy = dFdy(position) * GROUND_DAMAGE_INNER / GROUND_DAMAGE_TILE;
-#endif
     ivec2 bytes = ivec2(groundDamageEntry(ivec2(floor(position))).rg * 255.0 + .5);
     int layer = bytes.x + bytes.y * 256;
     if (layer == 0) return vec4(0.0);
     vec2 uv = (fract(position) * GROUND_DAMAGE_INNER + GROUND_DAMAGE_BORDER) / GROUND_DAMAGE_TILE;
 #ifdef GROUND_DAMAGE_FRAGMENT
-    return textureGrad(u_groundDamage, vec3(uv, float(layer)), dx, dy);
+    mat2 gradient = mapGradient * (GROUND_DAMAGE_INNER / (GROUND_DAMAGE_TILE * u_groundDamageGrid.x));
+    return textureGrad(u_groundDamage, vec3(uv, float(layer)), gradient[0], gradient[1]);
 #else
     return textureLod(u_groundDamage, vec3(uv, float(layer)), 0.0);
 #endif

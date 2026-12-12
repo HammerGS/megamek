@@ -296,8 +296,8 @@ final class TerrainFalls {
             bounds.ext(prop.bounds());
         }
         if (pieces != null && pieces.isEmpty()) { return; }
-        // What stands on the structure, not on the ground beside it, comes down with its roof. Its interior floors show
-        // only in a cutaway, which a falling hex never draws (Chunk#cacheProps).
+        // What stands on the structure, not on the ground beside it, comes down with its roof. Its interior floors (a
+        // building that stands open) are hidden by its hex's key with it (GpuTerrain#syncHidden).
         for (Prop prop : mesh.props) {
             if (!rides(prop, bounds)) { continue; }
             if (taking) { carried.add(prop); }
@@ -349,7 +349,7 @@ final class TerrainFalls {
                 if (chunk != null) { supplied.add(chunk); }
             }
         });
-        // What the take does to a chunk besides hiding the hexes by key (a faded structure's outline depth).
+        // What the take does to a chunk besides hiding the hexes by key (a packed structure leaves its packed caches).
         supplied.forEach(terrain::fallen);
         terrain.stampFalls();
     }
@@ -373,7 +373,7 @@ final class TerrainFalls {
             box.ext(corner.set(part.meshPart.center).add(part.meshPart.halfExtents));
         }
         for (NodePart part : node.parts) {
-            // Glass is what blends in the model itself: a building faded around its occupants or the pointer still falls.
+            // Glass is what blends in the model itself.
             Material own = instance.model.getMaterial(part.material.id);
             if (!part.enabled || part.meshPart.primitiveType != GL20.GL_TRIANGLES || part.meshPart.size == 0
                   || !glass && GpuTerrain.blended(own != null ? own : part.material)) { continue; }
@@ -728,9 +728,8 @@ final class TerrainFalls {
     }
 
     /**
-     * A falling piece's copy of a drawn material: solid, whatever fade its building wore, from both sides. It is not
-     * changed once made, so it hashes once: the fall lists look every piece up by its material (a strike's 91,670
-     * parts in one frame).
+     * A falling piece's copy of a drawn material: solid, from both sides. It is not changed once made, so it hashes
+     * once: the fall lists look every piece up by its material (a strike's 91,670 parts in one frame).
      */
     static Material fallMaterial(Material drawn) {
         var copy = new GpuFixedMaterial(drawn);
@@ -967,7 +966,7 @@ final class TerrainFalls {
      * A bridge's span about to fall: its cut, made on the cutter threads from its chunk as the fall was named (#span),
      * the masks its road coats sample, which its pieces own once it falls, and whether it falls into water.
      */
-    private record Span(java.util.concurrent.CompletableFuture<MeepleShatter.Cut> cut, GpuTextures<BoardScene.Pixels> masks,
+    private record Span(java.util.concurrent.CompletableFuture<MeepleShatter.Cut> cut, GpuRoadMaskAtlas.Use masks,
           boolean water) {
         void dispose() {
             cut.cancel(false);
@@ -1064,9 +1063,9 @@ final class TerrainFalls {
             ModelInstance drawn = GpuTerrain.finest(prop, SPAN_TRIANGLES);
             for (Node node : drawn.nodes) { addSources(node, drawn, frame, copies, sources); }
         }
-        // A road's coats on the deck, in the chunk's overlay layer, sample masks that go with the chunk: the span keeps
-        // copies of them (coatSource), and their meshes until the cut has read them.
-        GpuTextures<BoardScene.Pixels> masks = null;
+        // A road's coats on the deck, in the chunk's overlay layer, sample masks the chunk holds in the board's array:
+        // the span holds them there too (coatSource), and their meshes until the cut has read them.
+        GpuRoadMaskAtlas.Use masks = null;
         List<Mesh> coatMeshes = new ArrayList<>();
         Array<Renderable> solid = GpuTerrainDepth.snapshot(chunk.ground.opaque), overlays = GpuTerrainDepth.snapshot(chunk.ground.overlays);
         Map<TileRange, Material> coats = new LinkedHashMap<>();
@@ -1086,13 +1085,13 @@ final class TerrainFalls {
             }
         }
         if (!coats.isEmpty()) {
-            masks = new GpuTextures<>();
+
             Map<BoardScene.Pixels, BoardScene.Pixels> pixels = new HashMap<>();
             for (TileRange range : coats.keySet()) {
                 var data = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE).data.pixels();
                 pixels.put(data, data);
             }
-            masks.update(pixels);
+            masks = terrain.roadMasks().use(pixels.keySet());
             Map<List<Object>, Material> coatMaterials = new HashMap<>();
             // The paint the deck carried falls with it: none on the ground under it, on its standing landings and
             // ramps, or on a bank its apron reaches.
@@ -1256,22 +1255,22 @@ final class TerrainFalls {
      * one for each such material and page ({@code materials}). It still blends over the deck: the pieces draw it after
      * themselves (GpuDestruction#overlays).
      */
-    private static MeepleShatter.Source coatSource(TileRange range, Material drawn, GpuTextures<BoardScene.Pixels> masks,
+    private static MeepleShatter.Source coatSource(TileRange range, Material drawn, GpuRoadMaskAtlas.Use masks,
           Matrix4 frame, Map<List<Object>, Material> materials, List<Mesh> owned, Predicate<Vector3[]> carried) {
         var mask = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
-        var region = masks.region(mask.data.pixels());
+        var place = masks.place(mask.data.pixels());
         var points = new com.badlogic.gdx.utils.FloatArray();
         var indices = kept(points, copied(range, points), range.mesh().getVertexAttributes(), carried);
         if (indices.isEmpty()) { return null; }
         float[] vertices = points.toArray();
         var attributes = range.mesh().getVertexAttributes();
-        GpuRoads.relocate(vertices, new GpuRoads.Mask(region, mask.data), attributes);
+        GpuRoads.relocate(vertices, new GpuRoads.Mask(place, mask.data), attributes);
         var copy = new Mesh(Mesh.VertexDataType.VertexArray, false, vertices.length / (attributes.vertexSize / Float.BYTES),
               indices.size, attributes);
         copy.setVertices(vertices);
         copy.setIndices(indices.toArray());
         owned.add(copy);
-        Texture page = region.getTexture();
+        Texture page = place.texture();
         Texture chunkPage = mask.textureDescription.texture;
         Material material = materials.computeIfAbsent(List.of(drawn, page), key -> {
             var moved = new Material(drawn);
@@ -1293,7 +1292,7 @@ final class TerrainFalls {
     private static void addSources(Node node, ModelInstance instance, Matrix4 frame, Map<Material, Material> copies,
           List<MeepleShatter.Source> sources) {
         for (NodePart part : node.parts) {
-            // Glass is what blends in the model itself: a building faded around its occupants or the pointer still breaks.
+            // Glass is what blends in the model itself.
             Material own = instance.model.getMaterial(part.material.id);
             if (!part.enabled || part.meshPart.primitiveType != GL20.GL_TRIANGLES || part.meshPart.size == 0
                   || GpuTerrain.blended(own != null ? own : part.material)) { continue; }
@@ -1306,7 +1305,7 @@ final class TerrainFalls {
     }
 
     /**
-     * A piece's copy of a drawn material: solid, whatever fade its building wore; drawn from both sides, as
+     * A piece's copy of a drawn material: solid; drawn from both sides, as
      * a shell open below (a kit storey's floor belongs to its interior) shows its inside when its foot topples over; and
      * on its mesh's UVs, which carry its board UVs once cut.
      */

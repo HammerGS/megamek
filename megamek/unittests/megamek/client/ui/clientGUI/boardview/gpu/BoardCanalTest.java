@@ -87,7 +87,8 @@ class BoardCanalTest {
                 for (float in = .05f; in < 1; in += .1f) {
                     var p = new Vector3(edge).mulAdd(inward, in * ramp).mulAdd(across, lateral * HexTile.ROAD_HALF_WIDTH);
                     float height = BoardSurface.sampleHeight(ground, p.x, p.y, Float.NEGATIVE_INFINITY);
-                    assertTrue(height <= BoardBridge.deckZ(low * (1 - in)) + .02f * level, "The canal's concrete stands over the ramp "
+                    float surface = BoardBridge.deckZ(low * (1 - in) + BoardBridge.deckLevel(scene.tile(AT)) * in);
+                    assertTrue(height <= surface + .02f * level, "The canal's concrete stands over the ramp "
                           + in + " of the way up and " + lateral + " across, exit " + exit);
                 }
             }

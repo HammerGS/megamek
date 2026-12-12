@@ -12,7 +12,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 
 /** Procedural, unlit aerospace artwork. The terrain batch owns its shader; no texture or separate pass is allocated. */
 final class GpuBackdrop extends FloatAttribute {
-    static final long TYPE = register("boardBackdrop");
+    static final long TYPE = GpuAttributeTypes.BOARD_BACKDROP;
 
     private GpuBackdrop(float value) { super(TYPE, value); }
 

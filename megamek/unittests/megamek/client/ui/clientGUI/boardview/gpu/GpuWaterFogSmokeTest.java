@@ -78,16 +78,17 @@ class GpuWaterFogSmokeTest {
                 camera.fit(scene);
                 for (AtmospherePreset preset : new AtmospherePreset[] { AtmospherePreset.LIGHT_FOG, AtmospherePreset.HEAVY_FOG }) {
                     BoardAtmosphere.Settings settings = preset.settings(.98);
-                    // Keep surface lighting identical: clouds depend on fog too, so this comparison disables clouds.
+                    // Keep surface lighting identical: clouds depend on fog too, so this comparison disables
+                    // clouds; haze shapes the sky's light (BoardLightingSky), so both frames take the fog's.
                     BoardAtmosphere.Settings clearSettings = new BoardAtmosphere.Settings(settings.hour(), 0, 0,
                           settings.groundLayerHeight(), 0, 0);
                     BoardAtmosphere.Settings fogSettings = new BoardAtmosphere.Settings(settings.hour(), 0, settings.fog(),
                           settings.groundLayerHeight(), settings.haze(), 0);
                     String name = (perspective ? "perspective-" : "orthographic-") + preset.name().toLowerCase();
-                    Pixmap clear = frame(atmosphere, terrain, camera, scene, clearSettings);
+                    Pixmap clear = frame(atmosphere, terrain, camera, scene, clearSettings, fogSettings);
                     FloatBuffer opaque = readDepth(atmosphere.depthTexture());
                     FloatBuffer water = readDepth(terrain.waterDepth());
-                    Pixmap fog = frame(atmosphere, terrain, camera, scene, fogSettings);
+                    Pixmap fog = frame(atmosphere, terrain, camera, scene, fogSettings, fogSettings);
                     FloatBuffer resultDepth = readScreenDepth();
                     try {
                         int waterPixels = 0, unchangedWater = 0, plinthPixels = 0, changedPlinth = 0, frontWater = 0;
@@ -147,10 +148,14 @@ class GpuWaterFogSmokeTest {
     }
 
     private static Pixmap frame(GpuAtmosphere atmosphere, GpuTerrain terrain, BoardCamera camera, BoardScene scene,
-          BoardAtmosphere.Settings settings) {
+          BoardAtmosphere.Settings settings, BoardAtmosphere.Settings surfaceLight) {
+        // The surfaces lit as under surfaceLight; the atmosphere drawn as settings asks.
+        atmosphere.configure(surfaceLight);
+        atmosphere.updateLight(camera.camera);
+        BoardAtmosphere.Lighting lit = atmosphere.lighting();
         atmosphere.configure(settings);
         atmosphere.updateLight(camera.camera);
-        terrain.setAtmosphere(atmosphere.lighting());
+        terrain.setAtmosphere(lit);
         terrain.renderShadows(camera.camera, List.of());
         atmosphere.prepareClouds(terrain, scene, 0);
         atmosphere.begin(WIDTH, HEIGHT, 0);

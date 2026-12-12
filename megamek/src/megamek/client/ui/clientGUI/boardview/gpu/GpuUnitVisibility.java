@@ -24,8 +24,8 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.ScreenUtils;
 
 /** Occluded parts of visible units and opted-in markers. Owns GL resources; never changes scene materials or depth. */
 final class GpuUnitVisibility implements Disposable {
@@ -39,10 +39,14 @@ final class GpuUnitVisibility implements Disposable {
     private final Vector3 corner = new Vector3();
     private Texture unitDepth;
     private FrameBuffer unitColors;
-    /** Outline-only building depth; the scene keeps its cutaways for fog, effects and floor labels. */
-    private Texture buildingDepth;
-    private FrameBuffer buildings;
     private boolean depthCurrent;
+    /**
+     * In the captures' pixels (x0, y0, x1, y1, the ends exclusive): where the units are this frame (screenBounds),
+     * and where the unit capture was last drawn, outside which it is cleared.
+     */
+    private final int[] capture = new int[4], unitDirty = new int[4];
+    /** The units' presentation colours, kept while renderCut draws them white. */
+    private final Array<Color> cutColours = new Array<>();
 
     GpuUnitVisibility() {
         shader = GpuShaderManager.program(() -> GpuAtmosphere.shader("unit-visibility.frag"), next -> shader = next);
@@ -89,6 +93,58 @@ final class GpuUnitVisibility implements Disposable {
         Gdx.gl.glColorMask(true, true, true, true);
     }
 
+    /**
+     * The units' cut at the camera's near plane into the bound target, whose stencil the caller cleared and
+     * scissored (GpuWaterCut). Every face below the plane counts in the stencil, an entry (a front face) -1 and an
+     * exit (a back face) +1, whatever lies nearer: once with the winding as it is, once reversed, so these programs'
+     * back-face culling keeps the back faces; a double-sided part counts twice. A point of the plane inside a unit
+     * counts more exits than entries, also inside overlapping parts. Then every face draws colour where the count is
+     * not zero: white, each unit's presentation colour (its team colour, the alpha its hex's height) set white for
+     * the pass and restored after.
+     */
+    void renderCut(Camera camera, List<ModelInstance> units) {
+        GL20 gl = Gdx.gl;
+        gl.glEnable(GL20.GL_STENCIL_TEST);
+        try {
+            gl.glColorMask(false, false, false, false);
+            gl.glStencilFunc(GL20.GL_ALWAYS, 0, 0xff);
+            for (int face : new int[] { GL20.GL_CCW, GL20.GL_CW }) {
+                // A front face of the winding as drawn is an entry; with the winding reversed, an exit.
+                int entry = face == GL20.GL_CCW ? GL20.GL_FRONT : GL20.GL_BACK;
+                int exit = face == GL20.GL_CCW ? GL20.GL_BACK : GL20.GL_FRONT;
+                gl.glFrontFace(face);
+                gl.glStencilOpSeparate(entry, GL20.GL_KEEP, GL20.GL_DECR_WRAP, GL20.GL_DECR_WRAP);
+                gl.glStencilOpSeparate(exit, GL20.GL_KEEP, GL20.GL_INCR_WRAP, GL20.GL_INCR_WRAP);
+                drawUnits(camera, units);
+            }
+            gl.glFrontFace(GL20.GL_CCW);
+            gl.glColorMask(true, true, true, true);
+            gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+            gl.glStencilFunc(GL20.GL_NOTEQUAL, 0, 0xff);
+            gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
+            while (cutColours.size < units.size()) { cutColours.add(new Color()); }
+            for (int i = 0; i < units.size(); i++) {
+                if (units.get(i).userData instanceof Color colour) {
+                    cutColours.get(i).set(colour);
+                    colour.set(Color.WHITE);
+                }
+            }
+            try {
+                drawUnits(camera, units);
+                gl.glFrontFace(GL20.GL_CW);
+                drawUnits(camera, units);
+            } finally {
+                for (int i = 0; i < units.size(); i++) {
+                    if (units.get(i).userData instanceof Color colour) { colour.set(cutColours.get(i)); }
+                }
+            }
+        } finally {
+            gl.glFrontFace(GL20.GL_CCW);
+            gl.glColorMask(true, true, true, true);
+            gl.glDisable(GL20.GL_STENCIL_TEST);
+        }
+    }
+
     private void drawUnits(Camera camera, List<ModelInstance> units) {
         colorBatch.begin(camera);
         units.forEach(unit -> GpuUnitInstance.renderDepth(colorBatch, unit));
@@ -106,11 +162,6 @@ final class GpuUnitVisibility implements Disposable {
 
     void render(Camera camera, List<ModelInstance> units, Texture sceneDepth, int bottom, float intensity, float scale,
           UnitBounds.Frame bounds, Texture effectOpacity) {
-        render(camera, units, sceneDepth, bottom, intensity, scale, bounds, effectOpacity, null);
-    }
-
-    void render(Camera camera, List<ModelInstance> units, Texture sceneDepth, int bottom, float intensity, float scale,
-          UnitBounds.Frame bounds, Texture effectOpacity, GpuTerrain terrain) {
         depthCurrent = false;
         if (intensity <= 0 || units.isEmpty()) {
             return;
@@ -127,33 +178,23 @@ final class GpuUnitVisibility implements Disposable {
                 disposeBuffers();
                 throw failure;
             }
+            // A new capture holds anything: it is cleared whole.
+            set(unitDirty, 0, 0, width, height);
         }
+        // screenBounds in the captures' pixels (scene-target sized: a render scale below 100 % makes them smaller).
+        float toX = width / camera.viewportWidth, toY = height / camera.viewportHeight;
+        set(capture, Math.max(0, (int) Math.floor(screenBounds.x * toX) - 1),
+              Math.max(0, (int) Math.floor(screenBounds.y * toY) - 1),
+              Math.min(width, (int) Math.ceil((screenBounds.x + screenBounds.width) * toX) + 1),
+              Math.min(height, (int) Math.ceil((screenBounds.y + screenBounds.height) * toY) + 1));
         // One capture keeps depth and team color on the same nearest surface, with the depth shader's alpha cutouts.
         unitColors.begin();
         Gdx.gl.glDepthMask(true);
-        ScreenUtils.clear(0, 0, 0, 0, true);
+        clear(unitDirty, capture, width, height);
         drawUnits(camera, units);
         unitColors.end();
+        System.arraycopy(capture, 0, unitDirty, 0, 4);
         depthCurrent = true;
-
-        boolean buildingCover = terrain != null && terrain.hasFadedBuildings();
-        if (buildingCover) {
-            if (buildings == null) {
-                buildings = GpuAtmosphere.buffer(width, height, false);
-                try {
-                    buildingDepth = GpuAtmosphere.attachDepthTexture(buildings);
-                } catch (RuntimeException failure) {
-                    disposeBuffers();
-                    throw failure;
-                }
-            }
-            buildings.begin();
-            try {
-                Gdx.gl.glDepthMask(true);
-                ScreenUtils.clear(0, 0, 0, 0, true);
-                terrain.renderOutlineDepth(camera);
-            } finally { buildings.end(); }
-        }
 
         HdpiUtils.glViewport(0, bottom, (int) camera.viewportWidth, (int) camera.viewportHeight);
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
@@ -173,8 +214,6 @@ final class GpuUnitVisibility implements Disposable {
             shader.setUniformi("u_sceneDepth", 0);
             shader.setUniformi("u_unitDepth", 1);
             shader.setUniformi("u_unitColors", 2);
-            if (buildingCover) { buildingDepth.bind(4); }
-            shader.setUniformi("u_buildingDepth", buildingCover ? 4 : 0);
             shader.setUniformi("u_effectOpacity", 3);
             shader.setUniformf("u_effectSize", effectOpacity == null ? 0 : effectOpacity.getWidth(),
                   effectOpacity == null ? 0 : effectOpacity.getHeight());
@@ -242,12 +281,28 @@ final class GpuUnitVisibility implements Disposable {
         screenBounds.set(minX, minY, maxX - minX, maxY - minY);
     }
 
+    /**
+     * Clears the bound capture's colour and depth, {@code width} by {@code height}, within the bounds of the rectangles
+     * {@code a} and {@code b} (GpuAtmosphere#clearWithin).
+     */
+    private static void clear(int[] a, int[] b, int width, int height) {
+        int mask = GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT;
+        Gdx.gl.glClearColor(0, 0, 0, 0);
+        GpuAtmosphere.clearWithin(mask, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]),
+              Math.max(a[3], b[3]), width, height);
+    }
+
+    private static void set(int[] rectangle, int x0, int y0, int x1, int y1) {
+        rectangle[0] = x0;
+        rectangle[1] = y0;
+        rectangle[2] = x1;
+        rectangle[3] = y1;
+    }
+
     private void disposeBuffers() {
         depthCurrent = false;
         if (unitDepth != null) { unitDepth.dispose(); unitDepth = null; }
         if (unitColors != null) { unitColors.dispose(); unitColors = null; }
-        if (buildingDepth != null) { buildingDepth.dispose(); buildingDepth = null; }
-        if (buildings != null) { buildings.dispose(); buildings = null; }
     }
 
     @Override

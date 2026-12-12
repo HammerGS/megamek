@@ -21,7 +21,8 @@ final class GpuColorTexture {
 
     static boolean isColor(Texture texture) {
         return texture.getTextureData() instanceof ImageData data && data.color
-              || texture.getTextureData() instanceof LinearData;
+              || texture.getTextureData() instanceof LinearData
+              || texture.getTextureData() instanceof GpuTextureCompression.Data data && data.color;
     }
 
     static Texture create(FileHandle file, boolean mipmaps) {
@@ -67,7 +68,7 @@ final class GpuColorTexture {
      * column at 1-wide), its colours weighted by alpha in linear light.
      */
     static Cutout cutoutLevels(Pixmap image) {
-        return levels(image, false);
+        return levels(image, false, false);
     }
 
     /**
@@ -77,11 +78,16 @@ final class GpuColorTexture {
      * colours it by the share it does near.
      */
     static Cutout paintLevels(Pixmap image) {
-        return levels(image, true);
+        return levels(image, true, false);
     }
 
-    private static Cutout levels(Pixmap image, boolean paint) {
-        if (image.getFormat() == Pixmap.Format.RGB888 || opaque(image)) { return new Cutout(image, null); }
+    /** {@link #cutoutLevels} or {@link #paintLevels}, with levels for an opaque image too (GpuTextureCompression). */
+    static Cutout allLevels(Pixmap image, boolean paint) {
+        return levels(image, paint, true);
+    }
+
+    private static Cutout levels(Pixmap image, boolean paint, boolean always) {
+        if (!always && (image.getFormat() == Pixmap.Format.RGB888 || opaque(image))) { return new Cutout(image, null); }
         if (image.getFormat() != Pixmap.Format.RGBA8888) {
             Pixmap expanded = new Pixmap(image.getWidth(), image.getHeight(), Pixmap.Format.RGBA8888);
             expanded.setBlending(Pixmap.Blending.None);
@@ -170,6 +176,12 @@ final class GpuColorTexture {
         return true;
     }
 
+    /** The linear value of an sRGB code, as the sampler decodes it. */
+    static float linearCode(byte code) { return DECODE[code & 255]; }
+
+    /** The sRGB code of a linear value ({@link #encode}). */
+    static int srgbCode(float linear) { return encode(linear); }
+
     /** The sRGB code of a linear value: as rounding GpuColor.display's, by a search of ENCODE. */
     private static int encode(float linear) {
         int low = 0, high = ENCODE.length;
@@ -188,11 +200,22 @@ final class GpuColorTexture {
 
     /** File grayscale means opaque luminance; the caller owns the returned pixels. */
     static Pixmap decode(FileHandle file) {
+        return decodedImage(decodeRaw(file));
+    }
+
+    /** The material packer consumes file channels directly, including single-channel luminance. */
+    static Pixmap decodeRaw(FileHandle file) {
         try {
-            return decode(file.readBytes());
+            byte[] encoded = file.readBytes();
+            GpuTextureCompression.used(file.file(), encoded);
+            return decodeRaw(encoded);
         } catch (com.badlogic.gdx.utils.GdxRuntimeException failure) {
             throw new com.badlogic.gdx.utils.GdxRuntimeException("Couldn't load file: " + file, failure);
         }
+    }
+
+    static Pixmap decode(byte[] encoded) {
+        return decodedImage(decodeRaw(encoded));
     }
 
     /**
@@ -202,11 +225,11 @@ final class GpuColorTexture {
      * 16 MiB layer) was refused it, an OutOfMemoryError with the heap half empty ("Retried waiting for GCLocker too
      * often", JDK 21's G1). From a direct buffer libGDX takes the address and holds nothing.
      */
-    static Pixmap decode(byte[] encoded) {
+    private static Pixmap decodeRaw(byte[] encoded) {
         ByteBuffer buffer = com.badlogic.gdx.utils.BufferUtils.newUnsafeByteBuffer(encoded.length);
         try {
             buffer.put(encoded).flip();
-            return decodedImage(new Pixmap(buffer, 0, encoded.length));
+            return new Pixmap(buffer, 0, encoded.length);
         } finally {
             com.badlogic.gdx.utils.BufferUtils.disposeUnsafeByteBuffer(buffer);
         }

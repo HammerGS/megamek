@@ -14,6 +14,7 @@ import java.util.function.Supplier;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 
 /**
@@ -96,6 +97,35 @@ final class GpuWaterCover {
 
     private WaterTop candidate(int i) { return tops.get(candidates[i]); }
 
+    /** {@link #collect(float, float, float, float, float, int)} for a face's bounds. */
+    private int collect(BoardSurface.Face face, int ceiling) {
+        return collect(Math.min(face.a().x, Math.min(face.b().x, face.c().x)),
+              Math.max(face.a().x, Math.max(face.b().x, face.c().x)),
+              Math.min(face.a().y, Math.min(face.b().y, face.c().y)),
+              Math.max(face.a().y, Math.max(face.b().y, face.c().y)),
+              Math.min(face.a().z, Math.min(face.b().z, face.c().z)), ceiling);
+    }
+
+    /**
+     * Whether every water that reaches {@code face} ({@code corners}, its vertices) is level at {@code own}'s water
+     * height and marks ground as {@code own}'s does (its palette, shallow or not): every piece a cut along these waters
+     * would make of the face takes that one reference.
+     */
+    boolean oneLevel(BoardSurface.Face face, List<MeshPartBuilder.VertexInfo> corners, BoardSurface own) {
+        float level = BoardGeometry.waterZ(own.tile);
+        int count = collect(face, Integer.MAX_VALUE);
+        for (int i = 0; i < count; i++) {
+            WaterTop water = candidate(i);
+            if (water.misses(corners)) { continue; }
+            BoardScene.Tile tile = water.water().tile;
+            boolean same = water.nx() == 0 && water.ny() == 0 && water.top().a().z == level
+                  && GpuWaterShader.palette(tile.liquid()) == GpuWaterShader.palette(own.tile.liquid())
+                  && (tile.waterDepth() == 0) == (own.tile.waterDepth() == 0);
+            if (!same) { return false; }
+        }
+        return true;
+    }
+
     /** The open water whose drawn triangles clip a sculpted face: its own hex's, or the one past its land edge. */
     static BoardSurface clippingWater(BoardSurface surface, BoardSurface.Face face, BoardScene scene,
           Map<Coords, BoardSurface> surfaces) {
@@ -105,28 +135,6 @@ final class GpuWaterCover {
               .translated(BoardGeometry.edgeDirection(face.landEdge()))));
         return adjacent == null ? null
               : surfaces.computeIfAbsent(adjacent.coords(), key -> new BoardSurface(scene, adjacent));
-    }
-
-    /**
-     * Whether water leaves a sculpted face whole and dry: none can clip it (clippingWater), or coveredPolygons hands it
-     * back as it is. One wholly under water comes back whole but tinted with its water optics, which its dry chart would
-     * lose. {@code coverage}: the clipping waters' covers, kept across faces.
-     */
-    static boolean whole(BoardSurface surface, BoardSurface.Face face, BoardScene scene,
-          Map<Coords, BoardSurface> surfaces, Map<BoardSurface, GpuWaterCover> coverage) {
-        BoardSurface water = clippingWater(surface, face, scene, surfaces);
-        if (water == null) { return true; }
-        GpuWaterCover waters = coverage.computeIfAbsent(water, own -> coveringWaters(scene, own, surfaces));
-        List<List<MeshPartBuilder.VertexInfo>> pieces = new ArrayList<>();
-        coveredPolygons(surface, face, waters, pieces::add);
-        if (pieces.size() != 1 || pieces.getFirst().size() != 3) { return false; }
-        Vector3[] corners = { face.a(), face.b(), face.c() };
-        for (int i = 0; i < 3; i++) {
-            var vertex = pieces.getFirst().get(i);
-            var dry = GpuTerrain.sculptVertex(corners[i], surface.relief.shade(corners[i]), Float.NaN, surface);
-            if (!vertex.position.equals(corners[i]) || !vertex.color.equals(dry.color)) { return false; }
-        }
-        return true;
     }
 
     /** One convex patch of drawn water and its clipping planes. Sloping patches remain individual triangles. */
@@ -298,12 +306,12 @@ final class GpuWaterCover {
     /** Split at the drawn water triangles, so absorption cannot escape onto an exposed bank or cliff. */
     static void coveredFace(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Face face,
           List<BoardSurface> waters) {
-        coveredFace(() -> mesh, surface, face, waterTops(waters));
+        coveredFace(() -> mesh, surface, face, waterTops(waters), new GpuTessellation.Written());
     }
 
     static void coveredFace(Supplier<MeshPartBuilder> triangles, BoardSurface surface, BoardSurface.Face face,
-          GpuWaterCover waters) {
-        coveredPolygons(surface, face, waters, polygon -> surfacePolygon(triangles, polygon, surface));
+          GpuWaterCover waters, GpuTessellation.Written written) {
+        coveredPolygons(surface, face, waters, polygon -> surfacePolygon(triangles, polygon, surface, written));
     }
 
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters,
@@ -312,17 +320,19 @@ final class GpuWaterCover {
         boolean bank = (face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE)
               && a != null && b != null && c != null && a.kind() == BoardRelief.Kind.GROUND
               && b.kind() == a.kind() && c.kind() == a.kind();
-        if (surface.tile.liquid().present() && !surface.tile.liquid().molten()
-              && (bank || submergedCliff(a) && submergedCliff(b) && submergedCliff(c))) {
+        boolean submerged = submergedCliff(a) && submergedCliff(b) && submergedCliff(c);
+        // A quay's extension stands in the water past its side (BoardSurface#quay): its walls are that basin's.
+        BoardSurface basin = surface.tile.liquid().present() ? surface : submerged ? waters.past(surface, face) : null;
+        if (basin != null && !basin.tile.liquid().molten() && (bank || submerged)) {
             // An emerged bank needs its pool's height too: soil and damp gravel begin above the water, while
             // absorption still uses actual depth. Clipping it to the wet footprint erased that dry-side transition.
             // The pool's vertical bed boundaries also retain this reference: their projection can lie behind an
             // undercut, where an XY coverage test cannot decide submersion. Exterior cliffs still use clipping.
             // Frozen banks need the same material reference, including when neighbouring ground materials blend.
-            float shore = GpuWaterShader.palette(surface.tile.liquid());
-            polygonConsumer.accept(List.of(GpuTerrain.sculptVertex(face.a(), a, shore, surface),
-                  GpuTerrain.sculptVertex(face.b(), b, shore, surface),
-                  GpuTerrain.sculptVertex(face.c(), c, shore, surface)));
+            float shore = GpuWaterShader.palette(basin.tile.liquid());
+            polygonConsumer.accept(List.of(GpuTerrain.sculptVertex(face.a(), a, shore, basin),
+                  GpuTerrain.sculptVertex(face.b(), b, shore, basin),
+                  GpuTerrain.sculptVertex(face.c(), c, shore, basin)));
             return;
         }
         // Exterior walls stand outside the basin. A recess beneath the upper pool's footprint is still solid
@@ -333,6 +343,16 @@ final class GpuWaterCover {
               p -> GpuTerrain.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
     }
 
+    /** The water of these past the side that a land hex's {@code face} stands on, or null. */
+    private BoardSurface past(BoardSurface surface, BoardSurface.Face face) {
+        if (face.landEdge() < 0) { return null; }
+        Coords across = surface.tile.coords().translated(BoardGeometry.edgeDirection(face.landEdge()));
+        for (WaterTop top : tops) {
+            if (top.water().tile.coords().equals(across)) { return top.water(); }
+        }
+        return null;
+    }
+
     private static boolean submergedCliff(BoardRelief.Shade shade) {
         return shade != null && shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
     }
@@ -341,14 +361,23 @@ final class GpuWaterCover {
 
     static void coveredPolygons(BoardSurface.Face face, GpuWaterCover waters, int ceiling,
           Function<Vector3, MeshPartBuilder.VertexInfo> vertices, Consumer<List<MeshPartBuilder.VertexInfo>> polygonConsumer) {
+        List<MeshPartBuilder.VertexInfo> corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()),
+              vertices.apply(face.c()));
+        int count = waters.collect(face, ceiling);
+        if (count == 0) {
+            polygonConsumer.accept(corners);
+            return;
+        }
         List<List<MeshPartBuilder.VertexInfo>> dry = new ArrayList<>();
-        dry.add(List.of(vertices.apply(face.a()), vertices.apply(face.b()), vertices.apply(face.c())));
-        float minX = Math.min(face.a().x, Math.min(face.b().x, face.c().x));
-        float maxX = Math.max(face.a().x, Math.max(face.b().x, face.c().x));
-        float minY = Math.min(face.a().y, Math.min(face.b().y, face.c().y));
-        float maxY = Math.max(face.a().y, Math.max(face.b().y, face.c().y));
-        float minZ = Math.min(face.a().z, Math.min(face.b().z, face.c().z));
-        int count = waters.collect(minX, maxX, minY, maxY, minZ, ceiling);
+        dry.add(corners);
+        // The wet pieces, with the water's height at each of their points (x, y, z, height); the face's corners as the
+        // water over them marks them, with its height there; that water while it is one hex's.
+        List<List<MeshPartBuilder.VertexInfo>> wetPieces = new ArrayList<>();
+        FloatArray heights = new FloatArray();
+        MeshPartBuilder.VertexInfo[] marked = new MeshPartBuilder.VertexInfo[3];
+        float[] cornerHeights = new float[3];
+        BoardSurface over = null;
+        boolean oneWater = true;
         for (int i = 0; i < count && !dry.isEmpty(); i++) {
             WaterTop water = waters.candidate(i);
             BoardSurface.Face top = water.top();
@@ -389,13 +418,74 @@ final class GpuWaterCover {
                             shaded.uv.y = kind >= .875f ? vertex.color.a : 1;
                         }
                         tinted.add(shaded);
+                        heights.add(p.x, p.y, p.z, height);
+                        int corner = corners.indexOf(vertex);
+                        if (corner >= 0) {
+                            marked[corner] = shaded;
+                            cornerHeights[corner] = height;
+                        }
                     }
-                    polygonConsumer.accept(tinted);
+                    wetPieces.add(tinted);
+                    oneWater &= over == null || over == water.water();
+                    over = water.water();
                 } else if (remaining != null) { remaining.add(polygon); }
             }
             if (remaining != null) { dry = remaining; }
         }
+        // Wholly under one hex's water, a face needs none of the cuts along that water's triangles where its surface
+        // runs straight between the face's corners: they carry its height. Between the triangles' planes rounding
+        // leaves slivers, not dry ground.
+        if (oneWater && wetPieces.size() > 1 && marked[0] != null && marked[1] != null && marked[2] != null
+              && area(dry) <= SLIVERS * area(List.of(corners)) && straight(corners, cornerHeights, heights)) {
+            polygonConsumer.accept(List.of(marked));
+            return;
+        }
+        wetPieces.forEach(polygonConsumer);
         dry.forEach(polygonConsumer);
+    }
+
+    /** The share of a face's area that the slivers between a sloping water's triangles stay under. */
+    private static final float SLIVERS = .001f;
+
+    private static double area(List<List<MeshPartBuilder.VertexInfo>> polygons) {
+        double area = 0;
+        Vector3 ab = new Vector3(), ac = new Vector3();
+        for (var polygon : polygons) {
+            Vector3 a = polygon.getFirst().position;
+            for (int i = 1; i + 1 < polygon.size(); i++) {
+                ab.set(polygon.get(i).position).sub(a);
+                area += ab.crs(ac.set(polygon.get(i + 1).position).sub(a)).len() / 2;
+            }
+        }
+        return area;
+    }
+
+    /**
+     * How far a water's height may lie from the plane through a face's corners for it to run straight there: this
+     * share of its depth at the point, and never less than these metres.
+     */
+    private static final float STRAIGHT_DEPTH = .05f, STRAIGHT_METRES = .02f;
+
+    /**
+     * Whether the water's height at each of {@code points} (x, y, z, height) lies as near the height the face's
+     * {@code corners} give that point between them as {@link #STRAIGHT_DEPTH} allows.
+     */
+    private static boolean straight(List<MeshPartBuilder.VertexInfo> corners, float[] cornerHeights,
+          FloatArray points) {
+        Vector3 a = corners.get(0).position;
+        Vector3 ab = new Vector3(corners.get(1).position).sub(a), ac = new Vector3(corners.get(2).position).sub(a);
+        float bb = ab.dot(ab), bc = ab.dot(ac), cc = ac.dot(ac), scale = bb * cc - bc * bc;
+        if (scale == 0) { return false; }
+        float slack = BoardRelief.metres(STRAIGHT_METRES);
+        for (int i = 0; i < points.size; i += 4) {
+            float x = points.get(i) - a.x, y = points.get(i + 1) - a.y, z = points.get(i + 2) - a.z;
+            float pb = x * ab.x + y * ab.y + z * ab.z, pc = x * ac.x + y * ac.y + z * ac.z;
+            float between = cornerHeights[0] + (cc * pb - bc * pc) / scale * (cornerHeights[1] - cornerHeights[0])
+                  + (bb * pc - bc * pb) / scale * (cornerHeights[2] - cornerHeights[0]);
+            float height = points.get(i + 3), depth = height - points.get(i + 2);
+            if (Math.abs(between - height) > Math.max(slack, STRAIGHT_DEPTH * depth)) { return false; }
+        }
+        return true;
     }
 
     /** Keep the half-space below a plane and retain the outside polygon for subsequent water triangles. */
@@ -435,11 +525,13 @@ final class GpuWaterCover {
     }
 
     private static void surfacePolygon(Supplier<MeshPartBuilder> triangles, List<MeshPartBuilder.VertexInfo> polygon,
-          BoardSurface surface) {
+          BoardSurface surface, GpuTessellation.Written written) {
         fan(polygon, t -> {
             MeshPartBuilder mesh = triangles.get();
-            mesh.triangle(GpuTessellation.vertex(mesh, t.get(0), surface), GpuTessellation.vertex(mesh, t.get(1), surface),
-                  GpuTessellation.vertex(mesh, t.get(2), surface));
+            var indices = written.in(mesh);
+            mesh.triangle(GpuTessellation.vertex(mesh, t.get(0), surface, indices),
+                  GpuTessellation.vertex(mesh, t.get(1), surface, indices),
+                  GpuTessellation.vertex(mesh, t.get(2), surface, indices));
         });
     }
 

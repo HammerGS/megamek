@@ -14,11 +14,12 @@ import java.util.Set;
 
 import com.badlogic.gdx.math.Vector2;
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.Test;
 
 class BoardFlowTest {
     @Test
-    void flatLakesAndAmbiguousFlatRiversHaveNoInventedCurrent() {
+    void aFlatLakeStaysStillAndALevelEdgeRiverRunsToItsEndOnTheLowestGround() {
         Map<Coords, Integer> water = new HashMap<>();
         for (int y = 0; y < 12; y++) { water.put(new Coords(2, y), 0); }
         Coords lake = new Coords(8, 6);
@@ -27,7 +28,70 @@ class BoardFlowTest {
                 if (lake.distance(new Coords(x, y)) <= 2) { water.put(new Coords(x, y), 0); }
             }
         }
-        assertTrue(BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of())).isEmpty());
+        var level = BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of()));
+        assertTrue(level.keySet().stream().allMatch(coords -> coords.getX() == 2), "A closed lake must not drift");
+        for (int y = 1; y < 11; y++) {
+            assertDownstream(level.get(new Coords(2, y)), new Coords(2, y), new Coords(2, y + 1));
+        }
+        Map<Coords, Integer> land = new HashMap<>();
+        for (int x = 0; x <= 4; x++) {
+            for (int y = 9; y < 12; y++) { land.put(new Coords(x, y), 2); }
+        }
+        var north = BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of(), land));
+        for (int y = 1; y < 11; y++) {
+            assertDownstream(north.get(new Coords(2, y)), new Coords(2, y), new Coords(2, y - 1));
+        }
+    }
+
+    @Test
+    void anAuthorsCurrentTurnsALevelRiverTowardsTheMouthDownstreamOfIt() {
+        Map<Coords, Integer> water = new HashMap<>();
+        for (int y = 0; y < 12; y++) { water.put(new Coords(2, y), 0); }
+        // Left to itself this river runs south (the tie rule). One hex's current leaving by its north side turns it.
+        var north = BoardFlow.calculate(
+              scene(12, 12, water, Map.of(), Set.of(), Map.of(), Map.of(new Coords(2, 7), 0)));
+        for (int y = 1; y < 11; y++) {
+            assertDownstream(north.get(new Coords(2, y)), new Coords(2, y), new Coords(2, y - 1));
+        }
+    }
+
+    @Test
+    void aWideLevelRiverRunsThroughFromMouthToMouthAndWaterFiveHexesWideIsALake() {
+        Map<Coords, Integer> water = new HashMap<>();
+        for (int y = 0; y < 12; y++) {
+            for (int x = 4; x <= 6; x++) { water.put(new Coords(x, y), 0); }
+        }
+        var river = BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of()));
+        for (int y = 1; y < 11; y++) {
+            for (int x = 4; x <= 6; x++) {
+                Coords coords = new Coords(x, y);
+                assertTrue(river.containsKey(coords), "The river's middle runs too at " + coords);
+                assertTrue(velocity(river.get(coords)).dot(direction(coords, new Coords(x, y + 2))) > .3f,
+                      "Every hex heads for the southern mouth at " + coords);
+            }
+        }
+        for (int y = 0; y < 12; y++) {
+            water.put(new Coords(3, y), 0);
+            water.put(new Coords(7, y), 0);
+        }
+        assertTrue(BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of())).isEmpty(),
+              "Water five hexes wide keeps a lake's waves");
+    }
+
+    @Test
+    void aCoastClippedToOneRowStaysStillWhileANarrowInletFeedsTheSameBasin() {
+        Map<Coords, Integer> water = new HashMap<>();
+        for (int x = 5; x < 12; x++) {
+            for (int y = 5; y < 12; y++) { water.put(new Coords(x, y), 0); }
+        }
+        for (int x = 1; x < 5; x++) { water.put(new Coords(x, 11), 0); }
+        for (int y = 0; y < 5; y++) { water.put(new Coords(8, y), 0); }
+
+        var currents = BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of()));
+        assertDownstream(currents.get(new Coords(8, 1)), new Coords(8, 1), new Coords(8, 2));
+        for (int x = 1; x < 12; x++) {
+            assertFalse(currents.containsKey(new Coords(x, 11)), "The southern edge opens to the sea at " + x);
+        }
     }
 
     @Test
@@ -41,6 +105,10 @@ class BoardFlowTest {
             }
         }
         for (int y = 0; y < 6; y++) { water.put(new Coords(6, y), 0); }
+        // A bay on the lake's far side, two hexes long: no part of the river that enters at the edge.
+        Coords bay = new Coords(6, 12);
+        water.put(new Coords(6, 11), 0);
+        water.put(bay, 0);
         for (BoardLiquid liquid : List.of(BoardLiquid.WATER, new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0))) {
             Map<Coords, BoardLiquid> types = new HashMap<>();
             water.keySet().forEach(coords -> types.put(coords, liquid));
@@ -49,6 +117,7 @@ class BoardFlowTest {
                 assertDownstream(towardLake.get(new Coords(6, y)), new Coords(6, y), new Coords(6, y + 1));
             }
             assertFalse(towardLake.containsKey(center), "An incoming river must not translate the whole lake");
+            assertFalse(towardLake.containsKey(bay), "Only the river runs: the lake's bay stays still");
             water.put(new Coords(6, 0), -2);
             var downhill = BoardFlow.calculate(scene(13, 14, water, types, Set.of()));
             for (int y = 1; y < 5; y++) {
@@ -224,14 +293,30 @@ class BoardFlowTest {
 
     private static BoardScene scene(int width, int height, Map<Coords, Integer> water, Map<Coords, BoardLiquid> types,
           Set<Coords> frozen) {
+        return scene(width, height, water, types, frozen, Map.of());
+    }
+
+    private static BoardScene scene(int width, int height, Map<Coords, Integer> water, Map<Coords, BoardLiquid> types,
+          Set<Coords> frozen, Map<Coords, Integer> land) {
+        return scene(width, height, water, types, frozen, land, Map.of());
+    }
+
+    /** {@code currents}: the side each listed water hex's authored current leaves by. */
+    private static BoardScene scene(int width, int height, Map<Coords, Integer> water, Map<Coords, BoardLiquid> types,
+          Set<Coords> frozen, Map<Coords, Integer> land, Map<Coords, Integer> currents) {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < width; x++) {
             for (int y = 0; y < height; y++) {
                 Coords coords = new Coords(x, y);
                 boolean wet = water.containsKey(coords);
-                tiles.add(BoardScenes.newTile(coords, water.getOrDefault(coords, 0), wet ? 1 : -1, frozen.contains(coords),
+                int elevation = water.getOrDefault(coords, land.getOrDefault(coords, 0));
+                Map<String, HexAppearance> appearance = currents.containsKey(coords)
+                      ? Map.of("water", HexAppearance.withCurrent(null, currents.get(coords))) : Map.of();
+                tiles.add(BoardScenes.newTile(coords, elevation, wet ? 1 : -1, frozen.contains(coords),
                       0, BoardScene.Surface.ROCK, List.of(), List.of(),
-                      wet ? types.getOrDefault(coords, BoardLiquid.WATER) : BoardLiquid.NONE));
+                      wet ? types.getOrDefault(coords, BoardLiquid.WATER) : BoardLiquid.NONE, null, BoardRoad.Kind.NONE,
+                      BoardFireSmoke.NONE, BoardScene.Biome.NONE, false, false, 0, false,
+                      BoardSurfaceBlend.solid(BoardScene.Surface.ROCK), false, null, appearance));
             }
         }
         return new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of());

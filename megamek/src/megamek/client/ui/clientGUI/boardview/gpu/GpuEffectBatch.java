@@ -20,7 +20,7 @@ final class GpuEffectBatch implements Disposable {
     private final Vector3 quadWidth = new Vector3(), quadLength = new Vector3(), quadOrigin = new Vector3();
     private float[] vertices;
     private Mesh mesh;
-    private ShaderProgram shader;
+    private GpuShaderManager.Shared program;
     private int offset;
 
     GpuEffectBatch(int capacity) { this(capacity, "particles"); }
@@ -34,9 +34,13 @@ final class GpuEffectBatch implements Disposable {
     void begin() { offset = 0; }
 
     void billboard(Camera camera, Vector3 center, float radius, float kind, float alpha) {
+        billboard(camera, center, radius, kind, alpha, Color.WHITE_FLOAT_BITS);
+    }
+
+    void billboard(Camera camera, Vector3 center, float radius, float kind, float alpha, float tint) {
         quadWidth.set(camera.direction).crs(camera.up).nor().scl(radius);
         quadLength.set(camera.up).scl(radius);
-        quad(center, quadWidth, quadLength, -1, kind, alpha);
+        quad(center, quadWidth, quadLength, -1, kind, alpha, tint);
     }
 
     /** A camera-facing streak; an end-on view retains a small head instead of collapsing to zero area. */
@@ -93,6 +97,7 @@ final class GpuEffectBatch implements Disposable {
         Gdx.gl.glDisable(GL20.GL_CULL_FACE);
         Gdx.gl.glEnable(GL20.GL_BLEND);
         try {
+            ShaderProgram shader = program.program();
             shader.bind();
             shader.setUniformMatrix("u_projView", camera.combined);
             if (shader.hasUniform("u_light")) {
@@ -119,8 +124,9 @@ final class GpuEffectBatch implements Disposable {
     }
 
     private void create() {
-        shader = GpuShaderManager.program(() -> GpuGlsl.compile(fragment,
-              GpuShaderSource.read("effects.vert"), fragment(fragment + ".frag")), next -> shader = next);
+        // One program a fragment for the view's batches (particles: flames, jets, missile exhaust, pilots; beams).
+        program = GpuShaderManager.shared("effects.vert+" + fragment + ".frag", () -> GpuGlsl.compile(fragment,
+              GpuShaderSource.read("effects.vert"), fragment(fragment + ".frag")));
         vertices = new float[capacity * 4 * STRIDE];
         short[] indices = new short[capacity * 6];
         int[] corners = { 0, 1, 2, 2, 3, 0 };
@@ -139,7 +145,7 @@ final class GpuEffectBatch implements Disposable {
     @Override
     public void dispose() {
         if (mesh != null) { mesh.dispose(); mesh = null; }
-        if (shader != null) { GpuShaderManager.dispose(shader); shader = null; }
+        if (program != null) { program.dispose(); program = null; }
         vertices = null;
         offset = 0;
     }

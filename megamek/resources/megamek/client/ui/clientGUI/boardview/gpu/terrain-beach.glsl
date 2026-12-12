@@ -1,0 +1,62 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+// GpuTerrain.beachShore: centre in metres, water level, edge slope (+4 for dry sand guidance only).
+uniform vec4 u_beachShore[48];
+uniform float u_beachShoreCount;
+
+// Offset from a shoreline segment in metres, including the rise away from its water level.
+vec3 beachOffset(vec2 point, float level, vec4 edge) {
+    const float halfHeight = 7.5 * BOARD_HEX.y / BOARD_HEX.x;
+    bool horizontal = edge.w == 0.0;
+    vec2 span = vec2(horizontal ? 7.5 : 3.75, edge.w * halfHeight);
+    float scale = horizontal ? 1.0 / (7.5 * 7.5) : 1.0 / (3.75 * 3.75 + halfHeight * halfHeight);
+    vec2 offset = point - edge.xy;
+    offset -= span * clamp(dot(offset, span) * scale, -1.0, 1.0);
+    // A beach can climb a quarter level over its 12 m reach.
+    return vec3(offset, (level - edge.z) * 48.0);
+}
+
+// X is the dry margin (also for meadow roots), Y the broader fade into loose sand or river gravel.
+vec2 beachCover(vec2 point, float level) {
+    const float limit = 12.0;
+    float nearest = 1e6;
+    for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
+        vec4 edge = u_beachShore[i];
+        if (edge.w > 2.0) continue;
+        vec3 offset = beachOffset(point, level, edge);
+        nearest = min(nearest, dot(offset, offset));
+        if (nearest <= 1.5 * 1.5) return vec2(1.0);
+    }
+    if (nearest >= limit * limit) return vec2(0.0);
+    float distance = sqrt(nearest);
+    // Broad meanders on land. Over loose SAND the fine grain gives way to wind ripples across a wider band.
+    // The same broad fade rounds the end of the sandy shelf into the river's pebbles.
+    float reach = 4.0 + 4.0 * biomeNoise(point / 8.0) + 1.5 * biomeNoise(point / 3.0 + 17.0);
+    float margin = 1.0 - smoothstep(reach - 2.5, reach + 2.5, distance);
+    float drift = 1.0 - smoothstep(3.5, limit, distance);
+    return vec2(margin, drift);
+}
+
+// Only for exposed SAND. Blend segment offsets so the crests turn gradually around a point.
+vec3 sandBank(vec2 point, float level) {
+    float closest = 625.0;
+    vec4 samples = vec4(0.0);
+    for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
+        vec4 edge = u_beachShore[i];
+        if (edge.w > 2.0) edge.w -= 4.0;
+        vec3 offset = beachOffset(point, level, edge);
+        float d2 = dot(offset, offset);
+        closest = min(closest, d2);
+        float w = max(0.0, 1.0 - d2 / 625.0);
+        w *= w;
+        samples += vec4(offset.xy, d2, 1.0) * (w * w);
+    }
+    if (samples.w < 1e-6) return vec3(0.0, 0.0, 25.0);
+    vec3 mean = samples.xyz / samples.w;
+    // Flat at the wet edge and where opposing shores cancel on narrow spits.
+    vec2 across = mean.xy * inversesqrt(max(dot(mean.xy, mean.xy), 36.0));
+    return vec3(across * smoothstep(4.0, 42.0, closest), sqrt(mix(mean.z, closest, .25)));
+}
+
+float sandOnSlope(float up) {
+    return smoothstep(.25, .78, up);
+}

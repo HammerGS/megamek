@@ -20,6 +20,29 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardAridSurfaceTest {
     @ParameterizedTest
+    @ValueSource(ints = { -1, 0 })
+    void shallowBankMeetsTheExposedLayerOfTheDune(int waterLevel) throws Exception {
+        var board = Board.createEmptyBoard(3, 3);
+        for (int x = 0; x < 3; x++) {
+            for (int y = 0; y < 3; y++) {
+                var at = new Coords(x, y);
+                board.setHex(at, y == 0 ? new Hex(0, "sand:1", "grass", at)
+                      : new Hex(waterLevel, "water:0", "grass", at));
+            }
+        }
+        var scene = BoardScenes.capture(board);
+        var dune = scene.tile(new Coords(1, 0));
+        var water = scene.tile(new Coords(1, 1));
+        var center = BoardGeometry.center(water.coords(), waterLevel);
+        var toe = center.cpy().add(0, .4f * BoardGeometry.height(), 0);
+        var land = BoardSurfaceBlend.sampleCliff(scene, dune, toe.x, toe.y, toe.z);
+        var bank = BoardSurfaceBlend.sample(scene, water, toe.x, toe.y, toe.z);
+        assertEquals(land.sand(), bank.sand(), .001f, "No material step where the two meshes meet");
+        var bed = BoardSurfaceBlend.sample(scene, water, center.x, center.y, BoardGeometry.groundZ(water));
+        assertEquals(waterLevel == 0, bed.sand() > .9f, "Only level sand continues over the shallow bed");
+    }
+
+    @ParameterizedTest
     @CsvSource({ "desert,sand:1;rough:1,DESERT", "desert,'',DESERT", "mars,sand:1,MARS", "grass,sand:1;swamp:1,GRASS",
           "mars,sand:1;building:1;bldg_cf:50;bldg_elev:1,MARS", "volcano,sand:1;rough:1,VOLCANO",
           "volcano,'',VOLCANO", "lunar,sand:1,LUNAR" })

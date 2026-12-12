@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -50,11 +51,20 @@ class GpuRoadRailSmokeTest {
         Board board = BoardFile.loadSheet(new File(Configuration.boardsDir(),
               "unofficial/Flynn/34x34 Starleague Depot42 FortifiedIsland.board"), false, true);
         var scene = BoardScenes.scene(board);
-        // The changed verge is hex 2616, whose old span vote and stored deck-road neighbor are both PAVED.
+        // The changed verge is hex 2616, whose old span vote and stored deck-road neighbor are both PAVED. The step-2
+        // bank join enters BoardRoad#of only as the kind of the deck side, the deck's road where 2616 meets it: while
+        // that is the vote's PAVED, 2616's road and its ground masks are the ones the vote gave.
         var tile = scene.tile(new Coords(25, 15));
+        var deck = scene.tile(tile.coords().translated(0));
+        assertNotNull(BoardSurface.connectingBridge(tile, deck, 0), "2616's road joins the deck at 2615");
+        assertEquals(BoardRoad.Kind.PAVED, BoardBridge.deckRoad(deck, 3),
+              "The step-2 bank-join change must not change 2616's ground mask: the deck's road is the vote's");
         var actual = BoardRoad.of(scene, tile);
+        // The vote's road: every side PAVED, through the steps of BoardRoad#of that shape 2616's paint (#meetConcrete,
+        // and #meet, which ends a paved road's coats a pixel past a border into the next hex's road of its kind).
+        var bends = BoardRoad.bends(tile.coords(), at -> BoardRoad.Node.of(scene.tile(at)));
         var before = BoardRoad.layout(tile.coords(), tile.roadExits(), BoardRoad.Kind.PAVED,
-              direction -> BoardRoad.Kind.PAVED, BoardRoad.bends(tile.coords(), at -> BoardRoad.Node.of(scene.tile(at))));
+              direction -> BoardRoad.Kind.PAVED, bends).meetConcrete(scene, tile).meet(scene, tile);
         var actualPatches = GpuRoads.patches(tile, actual);
         var beforePatches = GpuRoads.patches(tile, before);
         assertEquals(beforePatches.size(), actualPatches.size());
@@ -100,27 +110,35 @@ class GpuRoadRailSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Depot42 verge capture", failure.get()); }
     }
 
-    /** Records whether overlapping coats were split across atlas pages, without changing the visible geometry. */
+    /**
+     * Records the overlapping coats of a hex and checks their draws keep their order, without changing the visible
+     * geometry: within a draw the coats lie in index order by lift, base coats first, and none below the draw's sort
+     * layer, which is the lift its first coat starts at: 0 for a chunk's merged draw, the coat's own lift for one drawn
+     * apart or a merged draw's continuation in another mesh (GpuTerrainLayer#prepare, #roadGroups; GpuRoads#lifted).
+     */
     @SuppressWarnings("unchecked")
     private static java.util.List<String> installedCoats(GpuTerrain terrain, Coords at) throws Exception {
         var lines = new ArrayList<String>();
         for (Object chunk : (java.util.List<?>) GpuTestSupport.field(terrain, "chunks")) {
             Object tile = ((Map<?, ?>) GpuTestSupport.field(chunk, "tileMeshes")).get(at);
             if (tile == null) { continue; }
-            var pages = new java.util.HashSet<Integer>();
             var draws = GpuTerrainDepth.snapshot((java.util.List<ModelInstance>) GpuTestSupport.field(GpuTestSupport.field(chunk, "ground"), "overlays"));
+            // Each draw's coats of this hex by their first index: their lifts must not fall as the indices rise.
+            var ordered = new java.util.IdentityHashMap<Object, java.util.TreeMap<Integer, Float>>();
+            int coats = 0;
             for (Object range : (java.util.List<?>) GpuTestSupport.field(tile, "ranges")) {
                 Material material = (Material) GpuTestSupport.field(range, "material");
                 var mask = material.get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
                 if (mask == null) { continue; }
-                pages.add(mask.textureDescription.texture.getTextureObjectHandle());
+                coats++;
                 int start = (int) GpuTestSupport.field(range, "offset"), end = start + (int) GpuTestSupport.field(range, "count");
                 boolean found = false;
                 for (var draw : draws) {
                     if (draw.meshPart.mesh != GpuTestSupport.field(range, "mesh") || draw.meshPart.offset > start
                           || draw.meshPart.offset + draw.meshPart.size < end) { continue; }
-                    assertEquals(GpuRoads.layer(material), GpuRoads.layer(draw.material),
-                          "Coats on separate pages retain their ordering in the actual merged draws");
+                    assertTrue(GpuRoads.layer(material) >= GpuRoads.layer(draw.material),
+                          "No coat lies below its draw's sort layer: " + GpuRoads.layer(material) + " in " + GpuRoads.layer(draw.material));
+                    ordered.computeIfAbsent(draw, ignored -> new java.util.TreeMap<>()).put(start, GpuRoads.layer(material));
                     found = true;
                 }
                 assertTrue(found, "Every affected coat belongs to an installed draw");
@@ -128,7 +146,14 @@ class GpuRoadRailSmokeTest {
                       + mask.textureDescription.texture.getTextureObjectHandle() + " range="
                       + GpuTestSupport.field(range, "offset") + "+" + GpuTestSupport.field(range, "count") + " mask=" + mask.data.pixels().hashCode());
             }
-            assertTrue(pages.size() > 1, "The historical junction still exercises overlapping coats on separate pages");
+            for (var order : ordered.values()) {
+                float previous = Float.NEGATIVE_INFINITY;
+                for (float lift : order.values()) {
+                    assertTrue(lift >= previous, "A draw's coats lie in index order by lift: " + order);
+                    previous = lift;
+                }
+            }
+            assertTrue(coats > 1, "The historical junction still exercises overlapping coats");
         }
         return lines;
     }

@@ -69,8 +69,12 @@ final class GpuThermalUnits implements Disposable {
                 return new DefaultShader(renderable, config, GpuGlsl.compile("GPU thermal unit",
                       DefaultShader.createPrefix(renderable, config), config.vertexShader,
                       GpuSceneRadiance.fragment(config.fragmentShader))) {
+                    private final GpuUnitShader.Layout layout = GpuUnitShader.Layout.of(renderable, config);
                     private final int thermal = register("u_thermal");
                     private final int shape = register("u_thermalShape");
+
+                    @Override
+                    public boolean canRender(Renderable other) { return layout.draws(other); }
 
                     @Override
                     public void render(Renderable part, Attributes attributes) {

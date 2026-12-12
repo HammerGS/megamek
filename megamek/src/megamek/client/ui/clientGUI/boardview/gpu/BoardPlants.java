@@ -17,7 +17,7 @@ record BoardPlants(FloatArray reeds) {
     static BoardPlants plant(BoardScene scene, BoardScene.Tile tile, BoardTacticalGeometry.Surface support, TerrainLod lod,
           List<BoardDecals.Stamp> stamps) {
         // A Solaris elevator's steel platform covers its whole hex (BoardElevator).
-        if (tile.ultraSublevel() || tile.backdrop().present() || BoardFeatures.shaft(tile) || lod == TerrainLod.DISTANT
+        if (tile.ultraSublevel() || tile.backdrop().present() || BoardFeatures.shaft(tile) || lod.distant()
               || BoardBiome.plantKind(scene, tile) != BoardScene.Biome.MARSH) { return null; }
         // Reed tiers start at 240, 64 and 12 projected pixels per hex; a chunk plants the tiers its detail lives at:
         // medium, and coarse on a late level (to about 79), up to the middle one, other coarse chunks the sparsest.

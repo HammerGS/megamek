@@ -11,13 +11,16 @@
 | `ConnectedKit` | Read and check a kit's pieces; place base, floors, roof and connection pieces for a hex's exits. |
 | `GpuBuilding` | Upload a kit, choose stable base/floor/roof recipes, instance their placed pieces and expose picking geometry. |
 | `GpuBuildingInterior` | Generate shared floor sheets and supports from the roof's occupied footprint. |
-| `BoardIndustrial` | Generate deterministic machinery with independent equipment heights and neighbor pipe joints. |
+| `BoardIndustrial` | Lay out a heavy-industrial plant from the plant kit's pieces, to its hex's industrial level, with pipes to neighbouring plants. |
 | `BoardWall` | Choose a wall family from its weight and assemble its layered components for drawing, picking and clearance. |
 | `GpuIndirectInstances / GpuTerrain` | Draw module ranges instanced from shared pools; install chunks and retire unused recipes/interior buffers. |
 
 A building hex draws its explicit look or, without one, the standard kit of its gameplay class and weight
 (`TilesetScenery.genericBuilding`): `data/models/buildings/standard/<class>-<weight>.json`, for example
-`standard/fortress-light.json`. The weights are civilian, light, medium, heavy, hard and castle-brian
+`standard/hangar-light.json`. The classes with a look of their own are the ordinary building (`building`), the hangar
+and the gun emplacement. A fortress is a rule, not a look: its class stays in the board for the rules, and it draws its
+weight's ordinary building (`TilesetScenery.ordinaryLook`); the former light fortress kit is the light building's
+variant `battlements`, which an author chooses as any variant. The weights are civilian, light, medium, heavy, hard and castle-brian
 (`TilesetScenery.buildingWeight`). The rules know the four in the middle: a building's `BUILDING` type is its weight as
 they see it (a civilian building is light, a Castle Brian hardened), and only those two store their own in
 `BLDG_WEIGHT`. A look's kit is `data/models/buildings/<look>/<look>.json`; the kit file's format is
@@ -25,15 +28,20 @@ described in `data/models/buildings/README.md`. A structure asset names its file
 `buildings/fuel_tanks/fuel_tank_light` is `data/models/buildings/fuel_tanks/fuel_tank_light.glb`. A fuel tank's kit follows
 its weight (`TilesetScenery.genericFuelTank`), as a generic building's does; the Classic model tileset has no entry for it.
 
-A kit's level of detail follows a hex's larger side on screen (`TreeLod.prop`: the near level above 80 pixels, the
-next below). The six standard building kits draw a closed outer hull there (`tools/buildings/far_levels.py`, the
-kit README's "Far level"): each wall piece one face on its storey's outer plane, a roof edge three faces, a fitting one
-box (a sparse one, such as a washing line, keeps its near mesh), all on the kit's 512-pixel far atlas, which carries the tint mask (`GpuColorTexture.paintLevels` keeps its painted
-share in the mip levels), the lit windows' night glow and the faces' normals. Their JSON's `hull` leaves out the roof
-body past the near level (`BayKit`); every level seats its roof at the same height (`GeneratedKit.seated`). On the 48x48
-city fitted to a 1080p screen this is 260 to 490 triangles a hex instead of 900 to 10,600. The switch at 80 pixels is
-not invisible: relief, sun shadows and aliased edges of the near level become a softer flat face (see
-`docs/gpu-board-performance.md`, "Building far levels").
+A kit's level of detail follows a hex's width on screen (`GpuTerrain.Prop#detail`, `TreeLod.prop`: the near level above
+80 pixels, the next below), whatever its own bounds, so every hex of every kit building switches at one zoom. Every bays kit but the placeholders (the standard building, hangar and light fortress kits, and the civic,
+Utopia, frontier, imperial and heritage looks) draws a closed outer hull there (`tools/buildings/far_levels.py`, the kit
+README's "Far level"): each wall piece one face on its storey's outer face (sloped where the storey is battered), a roof
+edge a profile of up to three faces round its section (an eave's or a mansard's slope) and a face towards the roof, a
+turret or a spire a loft of octagonal frusta, a fitting a box or such a loft (or its near mesh where that is fewer
+triangles), all on the kit's 512-pixel far atlas, which carries the tint mask (`GpuColorTexture.paintLevels` keeps its
+painted share in the mip levels), a sharpened albedo and the faces' normals, and which `ModelTextures` samples with
+anisotropic filtering; each lit window pane stands on its face as geometry in its own near material, so it lights as
+it does near. Their JSON's `hull` leaves out the roof body past the near level (`BayKit`); every level seats its roof
+at the same height (`GeneratedKit.seated`). A lone far hex of four storeys of the standard kits draws 515 to 873
+triangles instead of 5,963 to 24,732; every kit's hexes are in `docs/gpu-board-performance.md`, "Building far levels".
+The switch at 80 pixels is not invisible: relief, sun shadows and aliased edges of the near level become a flat face,
+so it dissolves (same section).
 
 Every kit may carry connection pieces (`data/models/buildings/README.md`). The hex's own exits pick them
 (`ConnectedKit.reach`): a connected side runs the structure's whole height, lowered to the top of a neighbour of the
@@ -78,7 +86,7 @@ sparse. At least one `base#`, one `floor#`, and one `roof#` are required; each r
 including variant 0. Do not add helper mesh nodes.
 
 Opaque materials may set glTF `doubleSided: true`. The shared rigid importer adds reverse-facing triangles with
-reversed normals, preserving colours and UVs, so both sides use the existing lighting, shadow and cutaway paths.
+reversed normals, preserving colours and UVs, so both sides use the existing lighting and shadow paths.
 Only double-sided primitives gain reverse faces; their additional vertices count toward the rigid asset's 65,535
 vertex limit. Single-sided materials remain unchanged. Explicit inner walls remain useful when the inside needs
 different geometry or textures. Alpha-blended and alpha-masked rigid materials remain unsupported.
@@ -123,21 +131,17 @@ Roof overhangs, sidewalks and horizontal decorative ledges do not enlarge those 
 footprint is extruded through the stack height and passed to `GpuBuildingInterior`; differing floor outlines
 therefore use their intersection rather than allowing full-height columns to extend outside any storey.
 Supports require their center and all four corners to lie inside the footprint. The roof cap's furniture does
-not increase occupied floor height. Generated floors and struts enter the render/depth passes only while that
-building is faded because of an occupant. Leaving, or disabling transparency, hides them again. A closed building's
-floors and struts are built when a unit first stands in its hex, and kept from then on (`GpuTerrain#showInterior`):
-a city's would be hundreds of megabytes that nothing shows. A hex's floors are one prop, which shows all of them or
-none. A building that stands open builds them with its chunk and always draws its floors: a kit building where a hex,
-or a hex it joins, has an exit with nothing connecting back, such as a collapsed neighbour (`ConnectedKit#open`); an
-authored building where a hex of it beside the hex, or beside a hex of it the hex adjoins, has collapsed
-(`GpuAuthoredBuilding#open`). Kit buildings, authored buildings and buildings without a kit (a generated multi-hex
-building, or a kit that cannot load) all go through this one path; the last kind never stands open. A floor's
+not increase occupied floor height. Only a building that stands open has an interior: it builds its floors with its
+chunk and always draws them, one prop a hex, which shows all of them. That is a kit building where a hex, or a hex it
+joins, has an exit with nothing connecting back, such as a collapsed neighbour (`ConnectedKit#open`); an authored
+building where a hex of it beside the hex, or beside a hex of it the hex adjoins, has collapsed
+(`GpuAuthoredBuilding#open`). A closed building has none, and a building without a kit (a generated multi-hex
+building, or a kit that cannot load) never stands open. The interior's struts draw nowhere. A floor's
 edge keeps 0.2 units off any outward wall face beside its slab (`GpuBuildingInterior#keepClear`), in kit and authored
 buildings, so it never lies on a facade or a wall's cut end and flickers through it. Each kit caches its storey outlines by the placements of the
-pieces that shape them; repeated storeys cost a lookup. They do not enter the exterior shadow pass, which retains the authored opaque shell. Occupancy cutaways
-fade the walls and, a quarter of the way more opaque, all of the hex's floors; the struts remain opaque. Hovering opens
-nothing, and neither does a unit standing on the roof: only a unit inside opens its building (in
-the Tactical View a building under any unit goes, so none of it covers a token).
+pieces that shape them; repeated storeys cost a lookup. They do not enter the exterior shadow pass, which retains the authored opaque shell.
+No building fades around a unit inside, which shows by its outline; in the Tactical View a building a unit stands in
+goes whole, so none of it covers a token.
 
 Picking keeps one triangle set per LOD0 piece and moves the ray into each placed piece's frame. It does not retain
 expanded triangles for every possible building combination. Picking is independent of the displayed LOD.
@@ -152,41 +156,51 @@ as it does for foliage. Physical effects still hit the equipment's authored tria
 receive occupant fading or hover cutouts, including when a real building coexists in the same hex. The renderer
 does not create or modify movement/LOS rules: industrial height already supplies cover without granting floors.
 
-### Heavy industrial kits
+### Heavy industrial plants
 
 The four standard `misc/heavy_industrial_a` through `d` assets use `BoardIndustrial` instead of a whole-hex GLB stack.
-The tileset identifier chooses the family: cooling tower with generators; a farm of differently sized silos;
-a pressure reactor with horizontal exchangers; or a flare stack with shorter distillation equipment. A seed
-derived from coordinates and artwork chooses equipment details, distinct cap shapes and the smaller machines'
-heights. Domes, pointed cones and flat tops with offset vents have different silhouettes. The tallest equipment,
-including its cap, reaches the terrain's cover height; the other machines end below it. The central ground lane
-remains open. There are no rooms, stairs or full-width decks.
+The asset's letter chooses the family: a reactor house with a cooling tower, process vessels with a column, a smelter
+with its stack, or a works bay with its stack. Each machine is stacked from the plant kit's pieces
+(`models/buildings/industrial/plant-pieces.glb`): a base, a course a level and a top, at full size and never scaled. A
+plant tops out at exactly its hex's industrial level, from where it stands. The tower, column or stack reaches that
+height; set-back houses and vessels end lower. A plant on a building's hex stands on its roof, its height still the
+hex's industrial level; where the roof is as high, nothing of it shows. A seeded placement turns and shifts the
+composition on the hex's top and keeps 6 units around the hex centre clear for a unit. Where the top is small, it falls
+back to fewer machines: the round machines, a group, or one machine. There are no rooms, stairs or full-width decks.
 
-Only adjacent generated industrial installations receive border connections. Both sides independently derive
-the same edge midpoint, pipe radius and perpendicular approach. An unordered pair seed chooses connection
-heights inside their overlapping vertical range. Tall neighbors have two distinct pipe heights, varied per
-neighbor pair; short installations use one. Internal equipment also connects at different elevations, with
-exchanger risers attached to actual drums. On uneven ground, connections pass above the higher ground and below
-both installations' cover heights; steep differences omit them. Pipes route around the ground passage and
-have supports. Isolated sides keep ground-mounted service valves
-inside their hex rather than outgoing stubs. Neighbor edits use the existing two-hex terrain invalidation, and
-remove or rebuild the connection without moving the remaining machinery.
+Adjacent plants on the same ground each route a half to their shared side's middle at the run height, so the halves
+meet; a side that either half cannot route, or that is not level on both tops, is left out. A plant's machines stand
+by its own hex alone, so a neighbour's removal or edit never moves them; it changes the sides next to it, which of
+them keep their whole bundles (a side takes one pipe where either plant cannot lay all its sides whole) and their
+halves' routing. A change or a removal reaches the plants' layouts no further than four hexes
+(`BoardIndustrial.REACH`; a roof plant's side reads its neighbour's shade), which the terrain rebuilds round a change by a plant. A pair's seed chooses its bundle of one
+to three pipes. Roof plants keep their pipes inside the
+roof's outline; an interior roof plant lays only its halves, a hidden one none.
 
-`BoardIndustrial.model` supplies the same CPU triangles to rendering, physical picking and cosmetic obstacle
-clearance. `GpuAssets` owns the generated models and retires layouts unused by installed/cached chunks at scene
-commit. There is no generation during animation or camera changes. The current generator uses one bounded
-mesh with two material ranges per layout, without a distance-dependent machinery LOD.
+Machines and fittings draw as instances of three shared kit levels. The middle models use continuous walls with
+matching rims at the joints. They keep the cooling tower and chimney mouths open, the reactor's coolant risers and
+octagonal cap, and the works bay's three roof vents. Baked panels and bands carry the smaller details. At the far
+level, repeated courses form one shaft prism. The two farthest plant levels share this kit on the GPU.
 
-Generator fans sit in real roof openings with recessed blades. Parent shells omit end caps covered by another
-cap, exchanger posts end below their top beams, and shared pipe supports emit one footing per location.
-These avoid coplanar top faces that would flicker while orbiting. The geometry regression scans the uppermost
-surface across all four families; native captures inspect the caps from four azimuths.
-
-The two photographic IMAGEN materials are `models/board/textures/structures/industrial/paint.tres` and `steel.tres`
-(loose: a wider export widens their planar repeat), with different texture scales and specular settings, circumferential tank/pipe UVs, full-resolution mip levels and
-anisotropic filtering. These are diffuse/specular materials; the shader does not implement a full metalness
-workflow. The original whole-hex modular GLBs are authoring prototypes; the runtime
-generator supersedes them for these four terrain identifiers. Ordinary buildings keep the base/floor/roof contract.
+Each plant has its own pipework mesh. The four levels follow the hex width on screen with hysteresis. Below 80 px
+the runs become strips, below 24 px the strips straighten, and below 16 px the pipes disappear. Near pipework has
+an 8 MB board budget (`BoardIndustrial.NEAR_PIPEWORK_BYTES`), spent on the chunks nearest the focus first.
+Outside the budget the machines keep their level and only the pipes switch to strips. Near pipework is fine from
+300 px a hex (`BoardIndustrial.NEAR_FINE`) and coarse below. `BoardIndustrial.model` (the near level) is the
+plant's solid for physical picking: a worker makes it at a plant's first pick, which meets the machines' boxes until
+it lands. A plant's prop keeps its placement alone (`BoardIndustrial.placement`); the placement and the routing of its
+sides and pipes (`BoardIndustrial.routed`) are made on the terrain's preparation workers and memoised by the scene's
+tiles and the terrain settings' revision; a plant's runs are routed once a layout by whichever asks first (usually a
+pipework worker) and kept (a scar or a decal on a plant whose runs are not kept yet routes them on the render thread).
+The frames that first draw a commit's terrain wait for their chunks' pipework. Later a chunk keeps its list until
+the replacement is ready, installed within 4 MB a frame (`GpuTerrain#install`). In a live shaded view the two lists
+then dissolve over 0.25 s using complementary coverage in depth and colour. Further zooms take the latest requested
+level after that pair finishes. Shadows use the destination geometry. Wireframe and settled captures switch directly.
+The machines clear cosmetic
+obstacles (rim rocks, scatter); where a biome's plants grow on its hex (crops, reeds) its pipe runs too. A roof plant
+shares a side only where the side's middle stands on both roofs. The materials are the seven
+`structures/industrial/plant-*` atlases (pipes, process, reactor, shafts, smelter, tower, works), baked from the
+modelled pieces; their Material Maker projects are in mm-data's `tools/materials/structures/industrial/`.
 
 ## Cache and ownership
 

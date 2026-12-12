@@ -12,7 +12,8 @@ class TreeLodTest {
         assertEquals(1, TreeLod.level(60, 0));
         assertEquals(2, TreeLod.level(30, 0));
         assertEquals(3, TreeLod.level(10, 0));
-        assertEquals(3, TreeLod.level(0, 0));
+        // Below 4 px a tree draws nothing: the ground takes the crowns' colour (GpuCanopy).
+        assertEquals(TreeLod.LEVELS - 1, TreeLod.level(0, 0));
         assertEquals("birch-snow-lod3", TreeLod.asset("birch-snow", 3));
         assertEquals("birch-snow-lod0", TreeLod.asset("birch-snow", 0));
     }
@@ -47,10 +48,20 @@ class TreeLodTest {
     @Test
     void aGiantSwitchesAtFiveHexesOfItsSide() {
         // 16 pixels a hex is .19 a unit: the 1,108-unit HPG's whole side would still be 213 pixels.
-        assertEquals(0, TreeLod.prop(1108, .25f, 0));
-        assertEquals(1, TreeLod.prop(1108, .16f, 0));
+        assertEquals(0, TreeLod.prop(1108, .25f, 0, false));
+        assertEquals(1, TreeLod.prop(1108, .16f, 0, false));
         // The same scale leaves a smaller building as it was.
-        assertEquals(0, TreeLod.prop(300, .25f, 0));
-        assertEquals(1, TreeLod.prop(150, .45f, 0));
+        assertEquals(0, TreeLod.prop(300, .25f, 0, false));
+        assertEquals(1, TreeLod.prop(150, .45f, 0, false));
+    }
+
+    @Test
+    void onlyASmallObjectTakesAFourthLevel() {
+        // A 10-unit bench at half a pixel a unit is 5 pixels long.
+        assertEquals(3, TreeLod.prop(10, .5f, 0, true));
+        assertEquals(2, TreeLod.prop(10, .5f, 0, false));
+        // Back to its third level only past the fourth's threshold and its tenth: 8.8 pixels.
+        assertEquals(3, TreeLod.prop(10, .85f, 3, true));
+        assertEquals(2, TreeLod.prop(10, .9f, 3, true));
     }
 }

@@ -133,12 +133,12 @@ class BoardEditorSessionTest {
     }
 
     /**
-     * The 2D Preview's BoardView follows the document only through the board and game events it listens to in a game, so
+     * A board listener follows the document only through the board and game events, as in a game, so
      * every kind of edit announces each hex it changes, after its last change and on the thread that edits (the EDT): a
      * paint stroke, a sculpt, an Edit-panel value, an object, Undo and Redo, an erase, the commit conversion of a typed
      * Fluff value with its lane road, and a replaced document (New, Open).
      */
-    @Test void everyEditAnnouncesTheHexesItChangesAsTheBoardViewListensForThem() throws Exception {
+    @Test void everyEditAnnouncesTheHexesItChangesToBoardListeners() throws Exception {
         Path file = directory.resolve("announced.board2");
         var task = new java.util.concurrent.FutureTask<Void>(() -> {
             var session = session();
@@ -2065,6 +2065,37 @@ class BoardEditorSessionTest {
         session.pointer(at, 0, 0, false); session.finishStroke();
         assertEquals(1, session.board().getHex(at).terrainLevel(Terrains.FOLIAGE_ELEV));
         assertEquals("woods/container-yard/scattered", session.board().getHex(at).getAppearance().get("vegetation").variant());
+    }
+
+    /**
+     * A water hex's current: the Edit row stores the side it leaves by in one undo step and keeps the hex's parted
+     * sides; a hex without water refuses it; a saved .board2 keeps it; Auto stores none.
+     */
+    @Test void aWaterHexsCurrentIsSetInTheEditRowKeptWithItsPartedSidesAndSaved() throws Exception {
+        Coords here = new Coords(3, 3);
+        var board = megamek.common.board.Board.createEmptyBoard(8, 8);
+        for (Coords hex : List.of(here, here.translated(0))) { board.setHex(hex, new Hex(0, "water:1", "")); }
+        var session = new BoardEditorSession();
+        session.open(board, null);
+        send(session, Action.SELECT_AT, "5,5", "");
+        send(session, Action.CURRENT, "", "2");
+        assertEquals(Messages.getString("BoardEditor.addTerrainFirst"), session.snapshot().message());
+        send(session, Action.SELECT_AT, "3,3", "");
+        send(session, Action.EDGE, "water", "0");
+        send(session, Action.CURRENT, "", "2");
+        assertEquals(2, megamek.common.board.HexAppearance.current(session.board().getHex(here).getAppearance()));
+        assertEquals(1, separated(session, here, "water"), "The parted side stays");
+        send(session, Action.UNDO, "", "");
+        assertEquals(-1, megamek.common.board.HexAppearance.current(session.board().getHex(here).getAppearance()),
+              "One undo step");
+        send(session, Action.REDO, "", "");
+        Path file = directory.resolve("current.board2"); session.save(file);
+        var saved = BoardFile.read(file).getHex(here).getAppearance();
+        assertEquals(2, megamek.common.board.HexAppearance.current(saved));
+        assertEquals(1, megamek.common.board.HexAppearance.separated(saved, "water"));
+        send(session, Action.CURRENT, "", "auto");
+        assertEquals(-1, megamek.common.board.HexAppearance.current(session.board().getHex(here).getAppearance()));
+        assertEquals(1, separated(session, here, "water"), "Auto leaves the parted side");
     }
 
     /**

@@ -94,7 +94,7 @@ class GpuDeployConfirmSmokeTest {
         GpuBoardSource.Frame frame = GpuHudFixtures.frame(status, panels, scene);
         state.update(status, GpuUnitRecord.Snapshot.EMPTY, false);
         GpuHud.HudView view = new GpuHud.HudView(false, false, Map.of(FIRST, new Rectangle(HEAD.x - 30, HEAD.y - 70,
-              60, 70)), Map.of(FIRST, HEAD), Map.of(), null, Entity.NONE, 118);
+              60, 70)), Map.of(FIRST, HEAD), Map.of(), null, Entity.NONE);
         confirm.update(new GpuHud.Inputs(frame, view, null, GpuHudFixtures.preferences(),
               GpuHud.Metrics.of(hud.width(), hud.height()), List.of()));
     }

@@ -35,9 +35,10 @@ final class GpuBoardTestUi {
     /**
      * How long a board may show its loading screen. Its terrain is ready only once every shader program it draws with
      * has linked, and a program the program cache does not hold yet (a changed shader, another driver) compiles behind
-     * the loading screen first.
+     * the loading screen first. From an empty program cache the Iris Xe links about 115 programs in the link helper,
+     * and GpuTacticalViewSmokeTest's first board takes 138-140 s there (2026-12-04, timed row glsl410-02).
      */
-    static final int LOADING_SECONDS = 120;
+    static final int LOADING_SECONDS = 240;
 
     private GpuBoardTestUi() { }
 
@@ -60,6 +61,25 @@ final class GpuBoardTestUi {
             assertTrue(System.nanoTime() < deadline, () -> "Terrain loading must finish: " + loadingState(view));
             view.render();
         } while (loading(view) || busy(view));
+    }
+
+    /** Whether a unit of the view still waits for its model, its meeple standing meanwhile (GpuUnitModels#pending). */
+    static boolean modelsPending(GpuBattleView view) {
+        GpuUnitModels models = field(view, "unitModels");
+        return models != null && !GpuTestSupport.<java.util.Map<?, ?>>field(models, "waiting").isEmpty();
+    }
+
+    /**
+     * Render until no unit waits for its model: a shown board's models stream in (GpuUnitModels#pump), each unit's
+     * meeple standing meanwhile, so a check of a unit's model reads it only once it is in. At least one frame, which
+     * applies a display choice made before the call.
+     */
+    static void awaitModels(GpuBattleView view) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOADING_SECONDS);
+        do {
+            assertTrue(System.nanoTime() < deadline, "Unit models must stream in");
+            view.render();
+        } while (modelsPending(view));
     }
 
     /** Whether the view's terrain still has work: a rebuild, a requested build, detail or materials. */
@@ -249,18 +269,31 @@ final class GpuBoardTestUi {
             clickActor(stage().getRoot().findActor("utility-view"));
         }
         // Controls can move below the fold of a scrolling panel. Scroll them into view before real input.
-        for (Actor parent = actor.getParent(); parent != null; parent = parent.getParent()) {
-            if (parent instanceof ScrollPane scroll) {
-                Vector2 position = actor.localToAscendantCoordinates(scroll.getWidget(), new Vector2());
-                scroll.scrollTo(position.x, position.y, actor.getWidth(), actor.getHeight(), false, true);
-                scroll.updateVisualScroll();
-                stage().draw();
-            }
+        if (scrollIntoView(actor)) {
+            stage().draw();
         }
         Vector2 point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         stage().stageToScreenCoordinates(point);
         Gdx.input.getInputProcessor().touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
         Gdx.input.getInputProcessor().touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+    }
+
+    /**
+     * Scrolls the scrolling panels that hold {@code actor} until it is in view, as a player scrolls to a control below
+     * the fold; true when one of them moved. A scroll pane places its widget when it is drawn next.
+     */
+    static boolean scrollIntoView(Actor actor) {
+        boolean moved = false;
+        for (Actor parent = actor.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof ScrollPane scroll) {
+                float x = scroll.getScrollX(), y = scroll.getScrollY();
+                Vector2 position = actor.localToAscendantCoordinates(scroll.getWidget(), new Vector2());
+                scroll.scrollTo(position.x, position.y, actor.getWidth(), actor.getHeight(), false, true);
+                scroll.updateVisualScroll();
+                moved |= x != scroll.getScrollX() || y != scroll.getScrollY();
+            }
+        }
+        return moved;
     }
 
     static long capture(File file) {

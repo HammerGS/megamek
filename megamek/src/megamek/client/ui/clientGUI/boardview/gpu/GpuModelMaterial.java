@@ -20,12 +20,13 @@ import com.badlogic.gdx.math.Matrix4;
  * own attribute type, so a program compiled with the parallax, modelReliefFlag, is never reused for a model without).
  */
 final class GpuModelMaterial extends Attribute {
-    static final long TYPE = register("boardModelSurface");
+    static final long TYPE = GpuAttributeTypes.BOARD_MODEL_SURFACE;
     private static final float[] WHITE = { 1, 1, 1 }, BLACK = new float[3];
     final float roughness;
     final float metallic;
     final float scatter;
     final Texture map;
+    /** The emission map's linear tint (RGB), then, where its board material has one, its fall with the view (scale, offset). */
     final float[] tint;
     final float[] glow;
     /** A board material's .tres gave it; otherwise the GLB's own glTF material did. */
@@ -45,7 +46,7 @@ final class GpuModelMaterial extends Attribute {
     final float fade;
     /** The nearest depth in view and the fade weight lost per unit of depth beyond it, for one flush (GpuTerrain). */
     static final float[] fadeDepth = new float[2];
-    /** The nearest glass's depth while glass splits a fade flush, and the side it draws: -1 behind it, 1 in front, 0 all (GpuCutoutFade). */
+    /** The nearest glass's depth while glass splits a fade flush, and 1 while it does, else 0 (GpuCutoutFade#split). */
     static Texture fadeGlass;
     static float fadeSide;
     /**
@@ -162,6 +163,15 @@ final class GpuModelMaterial extends Attribute {
             public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
                 var surface = attributes.get(GpuModelMaterial.class, TYPE);
                 target.set(id, surface.tint[0], surface.tint[1], surface.tint[2]);
+            }
+        });
+        // The emission's fall with the view, clamp(scale (N.V - offset), 0, 1) (model-surface.glsl): a far atlas's lit slits
+        // (GpuMaterialMaps#modelFinish); 0, 0 for every other material, whose emission it leaves as it is.
+        shader.register("u_modelEmissionView", new BaseShader.LocalSetter() {
+            @Override
+            public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
+                float[] tint = attributes.get(GpuModelMaterial.class, TYPE).tint;
+                target.set(id, tint.length > 4 ? tint[3] : 0f, tint.length > 4 ? tint[4] : 0f);
             }
         });
         shader.register("u_modelRelief", new BaseShader.LocalSetter() {

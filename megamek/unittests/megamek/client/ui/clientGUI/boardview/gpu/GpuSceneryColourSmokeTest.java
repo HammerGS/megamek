@@ -56,7 +56,7 @@ class GpuSceneryColourSmokeTest {
     private static final Coords MIRRORED = new Coords(12, 1), FAR = new Coords(12, 3);
     /**
      * A two-storey building whose roof holds two recoloured cars, one mirrored (drawn in a batch of its own); with a
-     * unit inside, they fade with the building.
+     * unit inside, the Tactical View hides them with the building.
      */
     private static final Coords ROOF = new Coords(2, 10);
     /**
@@ -142,7 +142,7 @@ class GpuSceneryColourSmokeTest {
      * none packed with the scenery, each part carrying its object's colours; the far colours draw as themselves (magenta
      * and white, not the model's red, nor the red and black of a rounding decode). The overview and a mid view draw
      * simpler mesh levels, a close-up the near ones, and a level change and back draws as before; when the unit in the
-     * roof's building leaves (its roof cars fade with it), the roof draws as before it came.
+     * roof's building leaves (the Tactical View hid its roof cars with it), the roof draws as before it came.
      */
     @Test
     void theGameViewDrawsTheConvertedBoardsObjectsInstancedInTheirColours() throws Exception {
@@ -244,19 +244,22 @@ class GpuSceneryColourSmokeTest {
                         frame.render(terrain, camera, scene);
                         GpuReviewFrame.save(new File(OUTPUT, "game-" + coords.getBoardNum() + ".png"));
                     }
-                    // A unit in the building at the default building opacity: the roof cars fade with it; then it leaves,
-                    // and the roof is drawn as before.
+                    // A unit in the building: it stays solid with its roof cars, which the Tactical View hides with it;
+                    // then it leaves, and the roof is drawn as before.
                     camera.center(BoardGeometry.center(ROOF, 2));
                     camera.update();
                     GpuReviewFrame.settle(terrain, null, scene, camera);
                     frame.render(terrain, camera, scene);
                     GpuReviewFrame.save(new File(OUTPUT, "game-roof-" + ROOF.getBoardNum() + ".png"));
                     var occupant = GpuTestSupport.occupant(ROOF);
-                    terrain.animate(0, List.of(occupant), GpuTerrain.DEFAULT_BUILDING_OPACITY);
-                    occupant.model.dispose();
+                    terrain.animate(0, List.of(occupant));
                     frame.render(terrain, camera, scene);
                     GpuReviewFrame.save(new File(OUTPUT, "game-occupied-" + ROOF.getBoardNum() + ".png"));
-                    terrain.animate(0, List.of(), GpuTerrain.DEFAULT_BUILDING_OPACITY);
+                    terrain.animate(0, List.of(occupant), true);
+                    occupant.model.dispose();
+                    frame.render(terrain, camera, scene);
+                    GpuReviewFrame.save(new File(OUTPUT, "game-tactical-occupied-" + ROOF.getBoardNum() + ".png"));
+                    terrain.animate(0, List.of());
                     frame.render(terrain, camera, scene);
                     GpuReviewFrame.save(new File(OUTPUT, "game-left-" + ROOF.getBoardNum() + ".png"));
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -279,6 +282,9 @@ class GpuSceneryColourSmokeTest {
                   new File(OUTPUT, "game-level-" + coords.getBoardNum() + ".png"));
             assertEquals(0, back[0], "The game view draws " + coords.getBoardNum() + " as before after a level change and back");
         }
+        int[] occupied = parity(new File(OUTPUT, "game-roof-" + ROOF.getBoardNum() + ".png"),
+              new File(OUTPUT, "game-occupied-" + ROOF.getBoardNum() + ".png"));
+        assertEquals(0, occupied[0], "A unit inside leaves the building and its roof cars as they were");
         int[] restored = parity(new File(OUTPUT, "game-roof-" + ROOF.getBoardNum() + ".png"),
               new File(OUTPUT, "game-left-" + ROOF.getBoardNum() + ".png"));
         assertEquals(0, restored[0], "The game view draws the roof as before once the unit has left");
@@ -514,8 +520,7 @@ class GpuSceneryColourSmokeTest {
             hex.setDecorations(hex.getDecorations().stream().map(o -> o.withColours(BoardDecoration.Colours.NONE)).toList());
         }
         BoardScene coloured = BoardScenes.scene(board), plain = BoardScenes.scene(uniform);
-        // Another hex of the cars' chunk changes (not its level, which moves the chunk's wall charts and rebuilds every
-        // hex); then one recoloured car moves, keeping its colours.
+        // Another hex of the cars' chunk changes; then one recoloured car moves, keeping its colours.
         board.setHex(edit, new Hex(0, "rough:1", ""));
         BoardScene edited = BoardScenes.scene(board);
         var lot = board.getHex(cars).duplicate();
@@ -538,6 +543,9 @@ class GpuSceneryColourSmokeTest {
                 try {
                     var camera = new BoardCamera();
                     camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                    // Grass grows from the ground map, where a dragged car stands once it is released: its blades
+                    // beside the car change between the preview and the release; the paint is what this compares.
+                    terrain.setGrass(false);
                     int[] draws = new int[2];
                     // A terrain's first update draws one call fewer than any later one, in any colours: both counts follow one.
                     for (int index = -1; index < 2; index++) {
@@ -597,9 +605,9 @@ class GpuSceneryColourSmokeTest {
     /**
      * A mirrored orchard tree, whose fruit only its two nearer levels hold, zoomed from its near level (LOD0) out to
      * its simplest (LOD2) and in through LOD1 again: its close-up after the round trip equals the one before (the fruit
-     * keeps the mirrored placement's culling). On the roof of a building with a unit inside the same
-     * round trip keeps the fade on every material, the fruit's too, and the faded close-up returns as it was. The editor's side view
-     * draws the near level at any board zoom: its silhouette zoomed out equals the close-up's.
+     * keeps the mirrored placement's culling). On the roof of a building with a unit inside, which stays solid, the
+     * same round trip returns as it was. The editor's side view draws the near level at any board zoom: its
+     * silhouette zoomed out equals the close-up's.
      */
     @Test
     void aLevelChangeKeepsThePlacementsStateAndTheSideViewDrawsTheNearLevel() throws Exception {
@@ -656,13 +664,6 @@ class GpuSceneryColourSmokeTest {
                         if (units.isEmpty()) { section(terrain, ground, bounds, "far"); }
                         zoom(terrain, frame, camera, scene, middle, units);
                         levels.add(level(terrain, coords));
-                        if (!units.isEmpty()) {
-                            for (var material : ((com.badlogic.gdx.graphics.g3d.ModelInstance) GpuTestSupport.field(levelled(terrain, roof),
-                                  "instance")).materials) {
-                                assertTrue(material.has(com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute.Type),
-                                      "The faded tree's " + material.id + " keeps its fade");
-                            }
-                        }
                         zoom(terrain, frame, camera, scene, near, units);
                         levels.add(level(terrain, coords));
                         settle(terrain, frame, camera, scene);
@@ -696,13 +697,13 @@ class GpuSceneryColourSmokeTest {
         camera.camera.zoom = zoom;
         camera.update();
         GpuReviewFrame.settle(terrain, null, scene, camera);
-        terrain.animate(0, units, GpuTerrain.DEFAULT_BUILDING_OPACITY);
+        terrain.animate(0, units);
         frame.render(terrain, camera, scene);
     }
 
     /**
      * Settled frames, the shadow map redrawn: a level change alone keeps the previous level's shadow until the next refit
-     * (updateDetail) and a zoom within the last fit's guard does not refit. After the faded roof tree's level change the
+     * (updateDetail) and a zoom within the last fit's guard does not refit. After the roof tree's level change the
      * frames also took a few frames to settle (2 pixels by 2/255 on its trunk; the cause is not isolated), so the map is
      * redrawn three frames after the zoom.
      */

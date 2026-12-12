@@ -36,6 +36,7 @@ package megamek.common.options;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import megamek.common.battleArmor.BattleArmor;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.WeaponType;
 import megamek.common.exceptions.LocationFullException;
@@ -43,14 +44,14 @@ import megamek.common.units.BipedMek;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import megamek.common.units.QuadMek;
+import megamek.common.units.Tank;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the legality rules in {@link Quirks#isQuirkLegalFor(IOption, Entity)}, focused on the Overhead Arms quirk (BMM
- * p.85): its mutual exclusion with Low-Mounted Arms and its eligibility requirements.
+ * Tests the legality rules in {@link Quirks#isQuirkLegalFor(IOption, Entity)}.
  */
 @DisplayName("Quirks legality")
 class QuirksTest {
@@ -75,6 +76,25 @@ class QuirksTest {
         BipedMek mek = new BipedMek();
         mek.addEquipment(mediumLaserType, Mek.LOC_RIGHT_ARM);
         return mek;
+    }
+
+    @Test
+    void battleArmorCanTakeFastReload() {
+        BattleArmor armor = new BattleArmor();
+        assertTrue(Quirks.isQuirkLegalFor(quirkOption(armor, OptionsConstants.QUIRK_POS_FAST_RELOAD), armor));
+    }
+
+    @Test
+    void vehiclesCanBeRamshackleAndOnlyHeavyVehiclesCanBeOversized() {
+        Tank tank = new Tank();
+        IOption oversized = quirkOption(tank, OptionsConstants.QUIRK_NEG_OVERSIZED);
+        tank.setWeight(55);
+        assertTrue(Quirks.isQuirkLegalFor(quirkOption(tank, OptionsConstants.QUIRK_NEG_RAMSHACKLE), tank));
+        assertFalse(Quirks.isQuirkLegalFor(oversized, tank));
+        tank.setWeight(60);
+        assertTrue(Quirks.isQuirkLegalFor(oversized, tank));
+        setQuirk(tank, OptionsConstants.QUIRK_POS_LOW_PROFILE);
+        assertFalse(Quirks.isQuirkLegalFor(oversized, tank));
     }
 
     @Nested

@@ -58,8 +58,7 @@ final class GpuHintLine implements GpuHud.Component {
     /** When the shown gestures last changed, in TimeUtils milliseconds. */
     private long changedAt;
     /**
-     * The pick's chip: its instructions, the picked hexes once there are some, Done and Cancel, as the Legacy 2D
-     * board's picker dialog shows them.
+     * The pick's chip: its instructions, the picked hexes once there are some, Done and Cancel.
      */
     private final Table chip;
     private final Label instructions;

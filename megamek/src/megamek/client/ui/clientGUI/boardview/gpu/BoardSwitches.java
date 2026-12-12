@@ -158,43 +158,25 @@ final class BoardSwitches {
     /** Whether the test override replaces the saved choice: the Display page then saves nothing. */
     static boolean overridden() { return override() != null; }
 
-    /**
-     * The saved choice: a preset's current values, or the saved Custom set. Saved before the switches existed (no Custom
-     * set stored), High took the player's five options, so it still does; Low and Medium did not, and keep theirs.
-     */
+    /** The saved choice: a preset's current values, or the saved Custom set (Medium's values when none is saved). */
     static BoardSwitches saved(GUIPreferences preferences) {
         if (overridden()) { return BASE; }
         Preset preset = Preset.parse(preferences.getBoardQuality());
         String custom = preferences.getBoardQualitySwitches();
         if (preset == Preset.CUSTOM) { return custom.isBlank() ? of(Preset.MEDIUM) : parse(custom); }
-        if (preset == Preset.HIGH && custom.isBlank()) { return legacyHigh(preferences); }
         return of(preset);
     }
 
-    /** The set picking Custom restores, or null: the saved one, or before the switches existed, High as the player had it. */
+    /** The set picking Custom restores: the saved one, or null. */
     static BoardSwitches savedCustom(GUIPreferences preferences) {
         if (overridden()) { return null; }
         String custom = preferences.getBoardQualitySwitches();
-        if (!custom.isBlank()) { return parse(custom); }
-        BoardSwitches legacy = legacyHigh(preferences);
-        return legacy.preset() == Preset.CUSTOM ? legacy : null;
-    }
-
-    /** High with the five Display options of before the switches, as their keys hold them (or their defaults). */
-    private static BoardSwitches legacyHigh(GUIPreferences preferences) {
-        return of(Preset.HIGH)
-              .with(BoardSwitch.HIGH_SHADOWS, "HIGH".equalsIgnoreCase(preferences.getString(GUIPreferences.BOARD_SHADOWS)))
-              .with(BoardSwitch.SPECULAR_ANTI_ALIASING,
-                    preferences.getBoolean(GUIPreferences.BOARD_SPECULAR_ANTI_ALIASING))
-              .with(BoardSwitch.TERRAIN_PARALLAX, preferences.getBoolean(GUIPreferences.BOARD_TERRAIN_PARALLAX))
-              .with(BoardSwitch.TESSELLATION, preferences.getBoolean(GUIPreferences.BOARD_TESSELLATION))
-              .with(BoardSwitch.AMBIENT_OCCLUSION, preferences.getBoolean(GUIPreferences.BOARD_AMBIENT_OCCLUSION));
+        return custom.isBlank() ? null : parse(custom);
     }
 
     /**
      * Saves {@code shown} as the choice: its preset's name, and the Custom set {@code custom} picking Custom restores (or
-     * {@code shown} itself, when there is none). Both keys are written, so the old options are read only before the first
-     * save. Swing thread, as every preference.
+     * {@code shown} itself, when there is none). Swing thread, as every preference.
      */
     static void save(GUIPreferences preferences, BoardSwitches shown, BoardSwitches custom) {
         if (overridden()) { return; }

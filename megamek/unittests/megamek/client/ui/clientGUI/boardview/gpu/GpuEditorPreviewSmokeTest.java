@@ -176,13 +176,15 @@ class GpuEditorPreviewSmokeTest {
                     assertSame(tiles, source.takeFrame().scene().tiles(), "Hovering changed no tile");
                 }
                 /**
-                 * Looks at {@code coords}, remembers the installed board and hovers {@code target} (a world point) from now
-                 * on, every frame: a camera change re-picks the hover at the real cursor, which a test does not move.
+                 * Looks at {@code coords}, remembers the installed board once the view has settled there (a closer view
+                 * may load finer detail) and hovers {@code target} (a world point) from then on, every frame: a camera
+                 * change re-picks the hover at the real cursor, which a test does not move.
                  */
                 private void aim(Coords coords, Vector3 target) throws Exception {
                     boardCamera.center(BoardGeometry.center(coords, 0));
                     look(coords);
-                    remember();
+                    // Remembered once the new view's detail has settled (render, before the first hover).
+                    chunks = null;
                     aimed = target;
                     after = frames() + 6;
                     stage++;
@@ -209,7 +211,10 @@ class GpuEditorPreviewSmokeTest {
                         if (!applied.get()) { after = frames() + 8; return; }
                         if (GpuBoardTestUi.loading(this) || terrain().busy() || frames() < after) { return; }
                         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
-                        if (aimed != null) { pointer = screen(aimed); hover(pointer); }
+                        if (aimed != null) {
+                            if (chunks == null) { remember(); }
+                            pointer = screen(aimed); hover(pointer);
+                        }
                         var preview = source.editorPreview();
                         if (!started) {
                             started = true;

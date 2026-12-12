@@ -20,6 +20,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
@@ -29,19 +30,28 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.GLTexture;
+import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.TextureArrayData;
+import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
+import com.badlogic.gdx.graphics.g3d.model.Node;
+import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.common.Configuration;
+import org.lwjgl.opengl.GL13;
+import megamek.common.board.TilesetScenery;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardFlag;
@@ -80,10 +90,8 @@ final class GpuAssets implements Disposable {
     private final Map<Model, BoundingBox> bounds = new java.util.WeakHashMap<>();
     /** Whether each model, kit or paint file exists, asked once ({@link #isFile}). */
     private final Map<File, Boolean> files = new HashMap<>();
-    private final Map<Interior, Model> interiors = new HashMap<>();
     // By kit: every kit file and generated footprint is read once (ConnectedKit#kit, HabitatKit#kit).
     private final Map<ConnectedKit.Kit, GpuBuilding> buildings = new java.util.IdentityHashMap<>();
-    private final Map<BoardIndustrial.Layout, Model> industrial = new HashMap<>();
     /** Each share building share's levels and glass (BoardMultiHexBuilding), retired with the other generated models. */
     private record MultiHex(List<Model> levels, Model glass) { }
     private final Map<BoardMultiHexBuilding.Layout, MultiHex> multiHexes = new HashMap<>();
@@ -101,11 +109,10 @@ final class GpuAssets implements Disposable {
     private MaterialArrays fullSizeMaps;
     private float[] roadRelief;
     private MaterialArrays roadArray;
+    private StartedArrays preparingRoads;
     private final Map<BoardLiquid.Textures, Animation<Texture>> liquids = new HashMap<>();
     private BoardScene.Pixels incline;
     private BoardScene.Pixels highIncline;
-
-    private record Interior(Model shell, int levels) { }
 
     /** Three aligned, repeating maps. Surface channels are height, roughness, occlusion and relief range. */
     record Cliff(Texture color, Texture normal, Texture surface) { }
@@ -156,7 +163,10 @@ final class GpuAssets implements Disposable {
      */
     float sculptCoverage(String name) { return sculptTile(name) / ROAD_REPEAT_METRES; }
 
-    /** One packed layout of a board material, made when its texture is uploaded. */
+    /**
+     * One packed layout of a board material, made when its texture is uploaded. The material's own files count among
+     * what a cooked layer was made from (GpuTextureCompression#recording), as the maps it decodes do.
+     */
     private Supplier<Pixmap> packed(String name, GpuMaterialMaps.Layout layout) {
         GodotMaterial material = definition(name);
         // Resolve and check the maps now, so a missing file fails before any upload.
@@ -186,17 +196,17 @@ final class GpuAssets implements Disposable {
                 spreads.add(new Spread(layerOf(FULL_SIZE_PLAN, name, GpuMaterialMaps.Layout.NORMAL),
                       layerOf(FULL_SIZE_PLAN, name, GpuMaterialMaps.Layout.RELIEF), 1, (molten ? 24 : 12) * coverage(name)));
             }
-            fullSizeMaps = planned(FULL_SIZE_PLAN, spreads);
+            fullSizeMaps = arrays(startPlan(FULL_SIZE_PLAN, spreads));
         }
         return fullSizeMaps;
     }
 
-    /** A plan's pair of arrays, its maps in order. */
-    private MaterialArrays planned(List<MapLayer> plan, List<Spread> spreads) {
+    /** Start preparing a plan's layers on the pool. Only arrays() uploads them on the render thread. */
+    private StartedArrays startPlan(List<MapLayer> plan, List<Spread> spreads) {
         var colors = new ArrayList<Layer>();
         var data = new ArrayList<Layer>();
         for (var map : plan) { (map.color() ? colors : data).add(layer(map.material(), map.layout())); }
-        return arrays(startedArrays(colors, data, spreads));
+        return startedArrays(colors, data, spreads, GpuTextureCompression.colorArrayFormat());
     }
 
     /** {@code coverage} multiplies the ice sheet's repeat (GpuMaterialCatalog). */
@@ -378,7 +388,7 @@ final class GpuAssets implements Disposable {
     }
 
     /** A layer resampled to the array's grid, whatever its own size. */
-    private static Layer fitted(Layer layer) { return new Layer(1, 1, layer.pixels()); }
+    private static Layer fitted(Layer layer) { return new Layer(1, 1, layer.pixels(), layer.source()); }
 
     /**
      * The finish ({@link #authoredFinish}) of every board material the terrain draws from arrays: sculpted surfaces, then
@@ -478,14 +488,17 @@ final class GpuAssets implements Disposable {
             layers.add(carpet ? fitted(color) : color);
             layers.add(carpet ? fitted(normal) : normal);
         }
+        // Asked of the context once every file is known to exist: a missing one is what a load reports.
+        int colorFormat = GpuTextureCompression.colorArrayFormat();
         return CompletableFuture.allOf(reading.toArray(CompletableFuture[]::new))
-              .thenApplyAsync(read -> terrainWork(names, materials, materialDefinitions, reading, layers, tiles), pool());
+              .thenApplyAsync(read -> terrainWork(names, materials, materialDefinitions, reading, layers, tiles,
+                    colorFormat), pool());
     }
 
     /** The rest of {@link #terrainWork(List, List)}, once the finishes are read; it touches no state of this owner. */
     private static TerrainWork terrainWork(List<String> names, List<String> materials,
           List<GodotMaterial> materialDefinitions, List<CompletableFuture<AuthoredFinish>> reading, List<Layer> layers,
-          float[] tiles) {
+          float[] tiles, int colorFormat) {
         int firstRoad = names.size(), count = materials.size();
         float[] surface = new float[count * 4], tint = new float[count * 4], glow = new float[count * 3];
         float[] relief = new float[firstRoad * 2];
@@ -512,13 +525,16 @@ final class GpuAssets implements Disposable {
                 }
             }
             if (finish.map() != null) {
+                // Made from maps read before the cooking: named by its texels.
                 surfaces.add(new Layer(widens ? finish.width() : 1, widens ? finish.height() : 1,
-                      () -> rgbaPixmap(finish.map(), finish.width(), finish.height())));
+                      () -> rgbaPixmap(finish.map(), finish.width(), finish.height()),
+                      "finish " + finish.width() + 'x' + finish.height() + ' '
+                            + GpuTextureCompression.digest(finish.map())));
             }
             if (finish.emission() != null) {
                 FileHandle map = new FileHandle(finish.emission());
                 int[] size = widens ? GpuMaterialMaps.size(finish.emission()) : new int[] { 1, 1 };
-                emissions.add(new Layer(size[0], size[1], () -> GpuColorTexture.decode(map)));
+                emissions.add(new Layer(size[0], size[1], () -> GpuColorTexture.decode(map), "image " + map.path()));
             }
         }
         // The finish layers follow one normal/AO layer per sculpted surface in the data array. A surface's roughness (R)
@@ -536,7 +552,7 @@ final class GpuAssets implements Disposable {
         }
         var finishes = new ArrayList<>(surfaces);
         finishes.addAll(emissions);
-        return new TerrainWork(startedArrays(layers, 2, finishes, spreads), surface, tint, glow, relief);
+        return new TerrainWork(startedArrays(layers, 2, finishes, spreads, colorFormat), surface, tint, glow, relief);
     }
 
     private static Pixmap rgbaPixmap(byte[] rgba, int width, int height) {
@@ -647,7 +663,12 @@ final class GpuAssets implements Disposable {
      * sheet's, which ice on a road reads here and takes no other texture unit (terrain-ice.glsl). All maps are required.
      */
     MaterialArrays roadArray() {
-        if (roadArray == null) { roadArray = planned(ROAD_PLAN, List.of()); }
+        if (roadArray == null) {
+            // Edits, tunnel floors and mineral patches can be the first use on a board with no visible roads.
+            var layers = preparingRoads;
+            preparingRoads = null;
+            roadArray = arrays(layers == null ? startPlan(ROAD_PLAN, List.of()) : layers);
+        }
         return roadArray;
     }
 
@@ -673,12 +694,17 @@ final class GpuAssets implements Disposable {
         }
     }
 
-    /** One array layer: a board material's packed layout and its dimensions. */
-    record Layer(int width, int height, Supplier<Pixmap> pixels) { }
+    /**
+     * One array layer: a board material's packed layout and its dimensions. {@code source} says what it is, for the key
+     * of its cooked form: the files its pixels are read from are noted as they are read, so it names only the rest. A
+     * material is named by its file, so the same name in another data folder (a test's copy) never shares a key.
+     */
+    record Layer(int width, int height, Supplier<Pixmap> pixels, String source) { }
 
     private Layer layer(String name, GpuMaterialMaps.Layout layout) {
         int[] size = size(name, layout);
-        return new Layer(size[0], size[1], packed(name, layout));
+        return new Layer(size[0], size[1], packed(name, layout),
+              "material " + definition(name).file.getAbsolutePath() + ' ' + layout);
     }
 
     /** A colour and a data array's layers, being prepared on the common pool ({@link MaterialArrayData#start}). */
@@ -692,7 +718,8 @@ final class GpuAssets implements Disposable {
      * data layers follow the sets' own, and the data array's normals widen the roughness named by {@code spreads} in its
      * mips. Both arrays start preparing their layers.
      */
-    private static StartedArrays startedArrays(List<Layer> layers, int maps, List<Layer> extra, List<Spread> spreads) {
+    private static StartedArrays startedArrays(List<Layer> layers, int maps, List<Layer> extra, List<Spread> spreads,
+          int colorFormat) {
         if (layers.isEmpty() || maps < 2 || layers.size() % maps != 0) {
             throw new IllegalArgumentException("Incomplete repeating material arrays");
         }
@@ -700,14 +727,16 @@ final class GpuAssets implements Disposable {
         var data = new ArrayList<Layer>();
         for (int index = 0; index < layers.size(); index++) { (index % maps == 0 ? colors : data).add(layers.get(index)); }
         data.addAll(extra);
-        return startedArrays(colors, data, spreads);
+        return startedArrays(colors, data, spreads, colorFormat);
     }
 
     /**
      * Both arrays at the largest layer's grid, so a material exported larger keeps its detail; smaller layers are
-     * resampled to it. Their layers started.
+     * resampled to it; the colour array in {@code colorFormat} (GpuTextureCompression#colorArrayFormat). Their layers
+     * started.
      */
-    private static StartedArrays startedArrays(List<Layer> colors, List<Layer> data, List<Spread> spreads) {
+    private static StartedArrays startedArrays(List<Layer> colors, List<Layer> data, List<Spread> spreads,
+          int colorFormat) {
         int width = 0, height = 0;
         for (List<Layer> layers : List.of(colors, data)) {
             for (Layer layer : layers) {
@@ -715,8 +744,8 @@ final class GpuAssets implements Disposable {
                 height = Math.max(height, layer.height());
             }
         }
-        var started = new StartedArrays(new MaterialArrayData(colors.stream().map(Layer::pixels).toList(), width, height, true),
-              new MaterialArrayData(data.stream().map(Layer::pixels).toList(), width, height, false, spreads));
+        var started = new StartedArrays(new MaterialArrayData(colors, width, height, true, colorFormat, List.of()),
+              new MaterialArrayData(data, width, height, false, 0, spreads));
         started.color().start();
         started.data().start();
         return started;
@@ -806,19 +835,22 @@ final class GpuAssets implements Disposable {
      */
     record Spread(int normal, int target, int channel, float tile) { }
 
+    /** The close view's pixel, metres: the look every zoom averages (closeLevel; terrain-sculpt.frag's relief). */
+    static final float CLOSE_PIXEL = .1f;
+
     /**
-     * The mip level the close view ({@link GpuMaterialCache#CLOSE_PIXEL}, the look every zoom averages) reads of a
+     * The mip level the close view ({@link #CLOSE_PIXEL}) reads of a
      * {@code width}-texel map repeating every {@code tile} metres: the finer of the two its trilinear filter blends, so
      * every coarser level carries all the spread the close view averages.
      */
     static int closeLevel(int width, float tile) {
-        return Math.max(0, (int) Math.floor(Math.log(GpuMaterialCache.CLOSE_PIXEL * width / tile) / Math.log(2) + 1e-4));
+        return Math.max(0, (int) Math.floor(Math.log(CLOSE_PIXEL * width / tile) / Math.log(2) + 1e-4));
     }
 
     /**
      * The GGX alpha^2 (roughness^4, light-model.glsl) that unit normals averaging to length l add to their own mean: a
      * von Mises-Fisher lobe of concentration kappa = l (3 - l^2) / (1 - l^2) adds 1 / (2 kappa), and normals that cancel
-     * read fully rough, as the ground material cache widens its alpha^2 (filteredAlpha2, terrain-sculpt.frag).
+     * read fully rough.
      * Agreement within the float sums' rounding (1e-6, finer than two neighbouring 8-bit normals) adds nothing: the
      * fourth root would turn it into visible roughness on a smooth surface.
      */
@@ -1045,7 +1077,10 @@ final class GpuAssets implements Disposable {
 
     /**
      * A single storage domain; source bytes are unchanged unless the existing grid requires resizing. A data array with
-     * {@link Spread}s builds its own mips ({@link #mipmaps}); any other array has the driver generate them.
+     * {@link Spread}s builds its own mips ({@link #mipmaps}); a colour array in a compressed {@code format} its colour
+     * levels (GpuTextureCompression#colorArrayLevels); any other array has the driver generate them. Each unit is
+     * cooked: kept as the upload takes it (GpuTextureCompression#writeArray) and read back while its sources hold what
+     * they held.
      */
     private static final class MaterialArrayData implements TextureArrayData {
         /**
@@ -1053,8 +1088,8 @@ final class GpuAssets implements Disposable {
          * thread uploads in unit order, few enough to bound the pixels held at once.
          */
         private static final int AHEAD = Math.max(2, 2 * ForkJoinPool.getCommonPoolParallelism());
-        private final List<Supplier<Pixmap>> files;
-        private final int width, height;
+        private final List<Layer> layers;
+        private final int width, height, format;
         private final boolean color, mipmaps;
         /**
          * The layers prepared together (a normal with the layers whose roughness it widens), their roughness channels and
@@ -1067,19 +1102,17 @@ final class GpuAssets implements Disposable {
         private int next;
         private boolean prepared;
 
-        MaterialArrayData(List<Supplier<Pixmap>> files, int width, int height, boolean color) {
-            this(files, width, height, color, List.of());
-        }
-
-        MaterialArrayData(List<Supplier<Pixmap>> files, int width, int height, boolean color, List<Spread> spreads) {
-            this.files = List.copyOf(files);
+        /** {@code format}: a colour array's compressed format, or 0 for RGBA8 storage. */
+        MaterialArrayData(List<Layer> layers, int width, int height, boolean color, int format, List<Spread> spreads) {
+            this.layers = List.copyOf(layers);
             this.width = width;
             this.height = height;
             this.color = color;
+            this.format = format;
             mipmaps = !spreads.isEmpty();
-            boolean[] grouped = new boolean[files.size()];
+            boolean[] grouped = new boolean[layers.size()];
             spreads.forEach(spread -> grouped[spread.target()] = spread.target() != spread.normal());
-            for (int layer = 0; layer < files.size(); layer++) {
+            for (int layer = 0; layer < layers.size(); layer++) {
                 if (grouped[layer]) { continue; }
                 var unit = new ArrayList<>(List.of(layer));
                 var channels = new ArrayList<>(List.of(-1));
@@ -1104,48 +1137,99 @@ final class GpuAssets implements Disposable {
         @Override public void prepare() { prepared = true; }
         @Override public int getWidth() { return width; }
         @Override public int getHeight() { return height; }
-        @Override public int getDepth() { return files.size(); }
+        @Override public int getDepth() { return layers.size(); }
         @Override public boolean isManaged() { return false; }
         @Override public int getInternalFormat() { return GL20.GL_RGBA; }
         @Override public int getGLType() { return GL20.GL_UNSIGNED_BYTE; }
 
+        /** The format the layers are stored and kept in: the compressed one, or the sized RGBA8 one. */
+        private int levelFormat() {
+            return format != 0 ? format : color ? GL30.GL_SRGB8_ALPHA8 : GL30.GL_RGBA8;
+        }
+
+        /** How many levels the upload gives: all where this array builds its levels, else level 0 alone. */
+        private int levelCount() {
+            return mipmaps || format != 0 ? GpuTextureCompression.levelCount(width, height) : 1;
+        }
+
         @Override
         public void consumeTextureArrayData() {
             // libGDX's allocator shares internal/input enums; specify the sized storage here.
-            int levels = mipmaps ? 32 - Integer.numberOfLeadingZeros(Math.max(width, height)) : 1;
-            for (int level = 0; level < levels; level++) {
-                Gdx.gl30.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, color ? GL30.GL_SRGB8_ALPHA8 : GL30.GL_RGBA8,
-                      Math.max(1, width >> level), Math.max(1, height >> level), getDepth(), 0, GL20.GL_RGBA,
-                      GL20.GL_UNSIGNED_BYTE, (java.nio.Buffer) null);
+            for (int level = 0; level < levelCount(); level++) {
+                int w = Math.max(1, width >> level), h = Math.max(1, height >> level);
+                if (format != 0) {
+                    GL13.glCompressedTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, format, w, h, getDepth(), 0,
+                          GpuTextureCompression.size(w, h, format) * getDepth(), 0L);
+                } else {
+                    Gdx.gl30.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, levelFormat(), w, h, getDepth(), 0,
+                          GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, (java.nio.Buffer) null);
+                }
             }
             prepared = false;
         }
 
-        /** One layer's pixels and the uploads of its mip levels, level 0 first, which may borrow them. */
-        private record Prepared(Pixmap pixels, List<ByteBuffer> levels) { }
+        /** One layer's pixels (none where read back or encoded) and its levels, which may borrow them. */
+        private record Prepared(Pixmap pixels, List<ByteBuffer> levels) {
+            void dispose() {
+                if (pixels != null) { pixels.dispose(); }
+            }
+        }
 
+        /** A unit's layers as the upload takes them: kept from an earlier load, or made and kept. */
         private List<Prepared> prepare(int[] unit, int[] channels, int level) {
+            var parts = new ArrayList<>(List.of("material array", levelFormat() + " " + levelCount() + ' ' + width + 'x'
+                  + height, Arrays.toString(channels) + " close " + level));
+            for (int layer : unit) { parts.add(layers.get(layer).source()); }
+            String key = GpuTextureCompression.cookKey(parts);
+            if (key != null) {
+                var kept = GpuTextureCompression.readArray(key, levelFormat(), width, height, levelCount(),
+                      unit.length);
+                if (kept != null) {
+                    return Arrays.stream(kept).map(layer -> new Prepared(null, List.of(layer.data()))).toList();
+                }
+            }
+            var sources = new java.util.LinkedHashSet<GpuTextureCompression.Source>();
+            var made = GpuTextureCompression.recording(sources, () -> made(unit, channels, level));
+            if (key != null) {
+                var levels = new GpuTextureCompression.Levels[made.size()];
+                for (int index = 0; index < levels.length; index++) {
+                    levels[index] = new GpuTextureCompression.Levels(levelFormat(), width, height,
+                          made.get(index).levels().toArray(ByteBuffer[]::new));
+                }
+                GpuTextureCompression.writeArray(key, levels, sources);
+            }
+            return made;
+        }
+
+        /** A unit's layers made from their sources: decoded, packed, resized, their levels built and encoded. */
+        private List<Prepared> made(int[] unit, int[] channels, int level) {
             var pixels = new ArrayList<Pixmap>();
             try {
                 var layers = new ArrayList<ByteBuffer>();
                 for (int layer : unit) {
-                    pixels.add(files.get(layer).get());
+                    pixels.add(this.layers.get(layer).pixels().get());
                     layers.add(GpuColorTexture.arrayPixels(pixels.get(pixels.size() - 1), width, height, color));
                 }
                 var mips = mipmaps ? GpuAssets.mipmaps(layers, width, height, channels, level) : null;
                 var prepared = new ArrayList<Prepared>();
                 for (int index = 0; index < unit.length; index++) {
+                    if (format != 0) {
+                        var levels = GpuTextureCompression.colorArrayLevels(layers.get(index), width, height, format);
+                        prepared.add(new Prepared(null, List.of(levels)));
+                        continue;
+                    }
                     var levels = new ArrayList<>(List.of(layers.get(index)));
                     if (mips != null) { levels.addAll(mips.get(index)); }
                     prepared.add(new Prepared(pixels.get(index), levels));
                 }
+                if (format != 0) { pixels.forEach(Pixmap::dispose); }
                 return prepared;
             } catch (RuntimeException | Error failure) { pixels.forEach(Pixmap::dispose); throw failure; }
         }
 
         /**
-         * The caller has an owned TextureArray handle and releases it if source decoding fails. Units decode, pack,
-         * resize and build their mips on the common pool; only their uploads, in unit order, stay on this GL thread.
+         * The caller has an owned TextureArray handle and releases it if source decoding fails. Units are read back or
+         * made on the common pool; only their uploads, in unit order, stay on this GL thread.
          */
         void upload() {
             var oldAlignment = com.badlogic.gdx.utils.BufferUtils.newIntBuffer(1);
@@ -1159,14 +1243,19 @@ final class GpuAssets implements Disposable {
                         for (int index = 0; index < unit.length; index++) {
                             var levels = prepared.get(index).levels();
                             for (int level = 0; level < levels.size(); level++) {
-                                Gdx.gl30.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, 0, 0, unit[index],
-                                      Math.max(1, width >> level), Math.max(1, height >> level), 1, GL20.GL_RGBA,
-                                      GL20.GL_UNSIGNED_BYTE, levels.get(level));
+                                int w = Math.max(1, width >> level), h = Math.max(1, height >> level);
+                                if (format != 0) {
+                                    GL13.glCompressedTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, 0, 0, unit[index],
+                                          w, h, 1, format, levels.get(level));
+                                } else {
+                                    Gdx.gl30.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, 0, 0, unit[index], w, h,
+                                          1, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, levels.get(level));
+                                }
                             }
                         }
                     } finally {
                         Reference.reachabilityFence(prepared);
-                        prepared.forEach(layer -> layer.pixels().dispose());
+                        prepared.forEach(Prepared::dispose);
                     }
                 }
             } finally {
@@ -1174,7 +1263,7 @@ final class GpuAssets implements Disposable {
                 // After a failure, the units still on their way are released as they arrive.
                 discard();
             }
-            if (!mipmaps) { Gdx.gl.glGenerateMipmap(GL30.GL_TEXTURE_2D_ARRAY); }
+            if (!mipmaps && format == 0) { Gdx.gl.glGenerateMipmap(GL30.GL_TEXTURE_2D_ARRAY); }
         }
 
         /** Starts preparing the next units on the common pool, up to {@link #AHEAD} ahead of the upload. */
@@ -1188,7 +1277,7 @@ final class GpuAssets implements Disposable {
 
         /** Releases the started units, as they arrive; none of them is uploaded. */
         void discard() {
-            ahead.forEach(pending -> pending.thenAccept(prepared -> prepared.forEach(layer -> layer.pixels().dispose())));
+            ahead.forEach(pending -> pending.thenAccept(prepared -> prepared.forEach(Prepared::dispose)));
             ahead.clear();
         }
     }
@@ -1259,7 +1348,7 @@ final class GpuAssets implements Disposable {
     List<Model> levels(String name) {
         List<Model> known = plainLevels.get(name);
         if (known != null) { return known; }
-        List<Model> levels = List.copyOf(propLevels(level -> lodModel(name, level)));
+        List<Model> levels = List.copyOf(propLevels(TreeLod.PROPS, level -> lodModel(name, level)));
         // Only a model file's own models live as long as these assets: the marked box and generated models do not.
         if (modelFiles.containsKey(levels.getFirst())) { plainLevels.put(name, levels); }
         return levels;
@@ -1272,13 +1361,13 @@ final class GpuAssets implements Disposable {
      */
     List<Model> levels(String name, megamek.common.board.BoardDecoration.Colours colours, String label) {
         return colours.slots().isEmpty() && label.isEmpty() ? levels(name)
-              : propLevels(level -> model(name, colours, label, level));
+              : propLevels(TreeLod.PROPS, level -> model(name, colours, label, level));
     }
 
-    /** The levels of the props' rule, without the trailing repeats of a file that lacks its last ones. */
-    private static List<Model> propLevels(java.util.function.IntFunction<Model> mesh) {
-        List<Model> result = new ArrayList<>(TreeLod.PROPS.length + 1);
-        for (int level = 0; level <= TreeLod.PROPS.length; level++) { result.add(mesh.apply(level)); }
+    /** The levels of a rule's thresholds, without the trailing repeats of a file that lacks its last ones. */
+    private static List<Model> propLevels(float[] thresholds, java.util.function.IntFunction<Model> mesh) {
+        List<Model> result = new ArrayList<>(thresholds.length + 1);
+        for (int level = 0; level <= thresholds.length; level++) { result.add(mesh.apply(level)); }
         while (result.size() > 1 && result.getLast() == result.get(result.size() - 2)) { result.removeLast(); }
         return result;
     }
@@ -1335,10 +1424,18 @@ final class GpuAssets implements Disposable {
         return result;
     }
 
-    /** A new board's report lists every model it draws as a marked box, whatever earlier boards reported. */
-    void newBoard() {
+    /** Reset the missing-model report and overlap visible roads' texture preparation with the first chunks. */
+    void newBoard(BoardScene scene) {
         reported.clear();
         unreported.clear();
+        if (roadArray != null) { return; }
+        // All boards share the same layer order. Reuse work in progress unless the new board has no roads.
+        if (scene.tiles().stream().anyMatch(BoardRoad::rendered)) {
+            if (preparingRoads == null) { preparingRoads = startPlan(ROAD_PLAN, List.of()); }
+        } else if (preparingRoads != null) {
+            preparingRoads.discard();
+            preparingRoads = null;
+        }
     }
 
     /**
@@ -1393,9 +1490,14 @@ final class GpuAssets implements Disposable {
         return levels.indexOf(levels.get(level));
     }
 
-    /** A placed object's mesh per level, each {@link #slotted}: {@link #levels} for the placed objects' shared meshes. */
+    /**
+     * A placed object's mesh per level, each {@link #slotted}: {@link #levels} for the placed objects' shared meshes,
+     * with the fourth level a small object draws ({@link TreeLod#SMALL_PROPS}). A plant's file has none: its fourth
+     * is its impostor (TreeLod#IMPOSTOR), which only a stand draws.
+     */
     List<Model> objectLevels(String name) {
-        return propLevels(level -> slotted(name, level));
+        return propLevels(GpuTerrain.foliageModel(slotted(name)) ? TreeLod.PROPS : TreeLod.SMALL_PROPS,
+              level -> slotted(name, level));
     }
 
     private record FlagKey(String id, BoardFlag artwork, BoardDecoration.Colours colours) {
@@ -1587,7 +1689,6 @@ final class GpuAssets implements Disposable {
         java.util.Set<Model> liveModels = new java.util.HashSet<>();
         for (Live live : users.values()) { liveBuildings.addAll(live.buildings()); liveModels.addAll(live.models()); }
         this.buildings.values().forEach(building -> building.retain(liveBuildings));
-        retain(this.industrial, liveModels);
         multiHexes.values().removeIf(share -> {
             if (share.levels().stream().anyMatch(liveModels::contains) || liveModels.contains(share.glass())) { return false; }
             dispose(share);
@@ -1609,10 +1710,6 @@ final class GpuAssets implements Disposable {
             if (livePaints.contains(paint)) { return false; }
             paint.dispose(); return true;
         });
-        interiors.entrySet().removeIf(entry -> {
-            if (liveModels.contains(entry.getKey().shell()) || this.models.containsValue(entry.getKey().shell())) { return false; }
-            entry.getValue().dispose(); return true;
-        });
         authoredBuildings.values().removeIf(slice -> {
             if (slice.levels().stream().anyMatch(liveModels::contains)) { return false; }
             slice.dispose(); return true;
@@ -1632,24 +1729,178 @@ final class GpuAssets implements Disposable {
     /** A disposed borrower draws nothing; the next {@link #retain} retires what only it drew. */
     void release(Object user) { users.remove(user); }
 
-    Model industrial(BoardIndustrial.Layout layout) {
-        return industrial.computeIfAbsent(layout, key -> {
-            // Textures are asset-owned; decode before allocating native mesh buffers.
-            Texture paint = material("structures/industrial/paint"), steel = material("structures/industrial/steel");
-            // Their planar repeats widen with their textures (GpuMaterialCatalog); the fan is fitted to its opening.
-            var data = BoardIndustrial.model(key, coverage("structures/industrial/paint"), coverage("structures/industrial/steel"));
-            Texture fan = data.materials.size > 2 ? material("structures/industrial/fan") : null;
-            Model model = new Model(data);
-            for (var surface : model.materials) {
-                // An opaque diffuse material with its finish stays eligible for the existing prop batch.
-                String name = surface.id.equals("fan") ? "structures/industrial/fan"
-                      : surface.id.equals("paint") ? "structures/industrial/paint" : "structures/industrial/steel";
-                surface.set(TextureAttribute.createDiffuse(surface.id.equals("fan") ? fan
-                      : surface.id.equals("paint") ? paint : steel));
-                finish(name, surface);
+    /**
+     * The plant kit (BoardIndustrial#kit) as models, one a kit level, a node a piece: the meshes every plant's machines
+     * and fittings draw as instances of, held once, made on first use.
+     */
+    private List<Model> industrialKit;
+
+    Model industrialKit(int level) {
+        // The last two plant levels use the same machines. MeshLod repeats the last GLB root for the missing level.
+        if (industrialKit == null) {
+            industrialKit = BoardIndustrial.kit().stream().limit(BoardIndustrial.KIT_FAR + 1).map(this::createModel).toList();
+        }
+        return industrialKit.get(BoardIndustrial.kitLevel(level));
+    }
+
+    /** A plant's level: its layout (what its hex keeps) and level of detail. */
+    record PlantLevel(BoardIndustrial.Layout layout, int lod, boolean fine) {
+        PlantLevel(BoardIndustrial.Layout layout, int lod) { this(layout, lod, true); }
+    }
+
+    /**
+     * Every plant's levels: empty models, one a level (BoardIndustrial#LODS), shared by all plants: a plant prop keeps
+     * its layout and level only; what a level draws is made when a chunk lists it (#pipework).
+     */
+    private final List<Model> plantStubs = IntStream.range(0, BoardIndustrial.LODS).mapToObj(lod -> new Model()).toList();
+
+    List<Model> industrialLevels() { return plantStubs; }
+
+    /** Each kit piece's box in its own frame (its node's parts), by its node's name. */
+    private final Map<String, BoundingBox> pieceBounds = new HashMap<>();
+
+    /**
+     * A plant's box in its model's frame, from its layout: its near machines' pieces, and the hex's middle out to the
+     * sides' middles up to its runs' height (its pipework). A plant that draws nothing (#place: nothing fits, or no
+     * level above its roof): the hex, flat.
+     */
+    BoundingBox industrialBounds(BoardIndustrial.Layout layout) {
+        var drawn = BoardIndustrial.machines(layout, 0);
+        Model kit = industrialKit(drawn.lod);
+        String suffix = "-lod" + MeshLod.level(BoardIndustrial.kit().get(Math.min(drawn.lod, BoardIndustrial.kit().size() - 1)).id);
+        var box = new BoundingBox(new Vector3(-36, -36, 0),
+              new Vector3(36, 36, layout.set() < 0 && !layout.vault() ? 0 : 5));
+        for (BoardIndustrial.Piece piece : drawn.pieces) {
+            var source = kit.getNode(piece.name() + suffix, true);
+            if (source == null) { continue; }
+            var local = pieceBounds.computeIfAbsent(piece.name() + suffix,
+                  id -> source.calculateBoundingBox(new BoundingBox(), false));
+            if (!local.isValid()) { continue; }
+            var frame = new Matrix4(piece.frame())
+                  .mul(new Matrix4(new Vector3(), source.rotation, source.scale));
+            // Its eight corners turned one by one: BoundingBox#mul writes libGDX's static scratch.
+            for (int corner = 0; corner < 8; corner++) {
+                box.ext(new Vector3((corner & 1) == 0 ? local.min.x : local.max.x, (corner & 2) == 0 ? local.min.y : local.max.y,
+                      (corner & 4) == 0 ? local.min.z : local.max.z).mul(frame));
             }
-            return model;
-        });
+        }
+        // From its ground up: the bases' plinths sink into it, unseen.
+        return box.set(new Vector3(box.min.x, box.min.y, 0), box.max);
+    }
+
+    /** {@code model} with a node a piece of {@code drawn}: the kit piece's own mesh part and material at its frame. */
+    private Model pieces(Model model, BoardIndustrial.Drawn drawn) {
+        Model kit = industrialKit(drawn.lod);
+        String suffix = "-lod" + MeshLod.level(BoardIndustrial.kit().get(Math.min(drawn.lod, BoardIndustrial.kit().size() - 1)).id);
+        for (BoardIndustrial.Piece piece : drawn.pieces) {
+            var source = kit.getNode(piece.name() + suffix, true);
+            if (source == null) { throw new IllegalArgumentException("No plant kit piece " + piece.name() + suffix); }
+            var node = new Node();
+            node.id = piece.name();
+            var frame = new Matrix4(piece.frame())
+                  .mul(new Matrix4(new Vector3(), source.rotation, source.scale));
+            frame.getTranslation(node.translation);
+            frame.getRotation(node.rotation, true);
+            frame.getScale(node.scale);
+            for (var part : source.parts) {
+                node.parts.add(new NodePart(part.meshPart, part.material));
+                // Its instances copy a material once, not once a part (ModelInstance#invalidate).
+                if (!model.materials.contains(part.material, true)) { model.materials.add(part.material); }
+            }
+            model.nodes.add(node);
+        }
+        model.calculateTransforms();
+        return model;
+    }
+
+    /**
+     * A plant level as made off the render thread (no GL) when a chunk lists it: its machines' pieces, its pipework's
+     * fittings' pieces and its own mesh, welded.
+     */
+    record Pipework(BoardIndustrial.Drawn machines, BoardIndustrial.Drawn drawn, RigidGlb.Data mesh, int level) { }
+
+    static Pipework pipework(PlantLevel level) {
+        return pipework(level, true);
+    }
+
+    /** The near pipework budget changes only the pipes. A pan must leave the machines at the camera's level. */
+    static Pipework pipework(PlantLevel level, boolean nearPipes) {
+        int pipeLevel = nearPipes ? level.lod() : Math.max(1, level.lod());
+        var drawn = BoardIndustrial.pipes(level.layout(), pipeLevel, level.fine());
+        return new Pipework(BoardIndustrial.machines(level.layout(), level.lod()), drawn,
+              BoardIndustrial.welded(drawn.mesh, "plant-pipes"), pipeLevel);
+    }
+
+    /**
+     * A plant's near machines as boxes, in its model's frame (each kit piece's box at its place, twelve triangles):
+     * what a pick meets while its triangles are made on a worker (GpuTerrain#pickingTriangles).
+     */
+    List<Vector3> industrialBoxes(BoardIndustrial.Layout layout) {
+        var drawn = BoardIndustrial.machines(layout, 0);
+        Model kit = industrialKit(drawn.lod);
+        String suffix = "-lod" + MeshLod.level(BoardIndustrial.kit().get(Math.min(drawn.lod, BoardIndustrial.kit().size() - 1)).id);
+        List<Vector3> out = new ArrayList<>();
+        int[][] faces = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
+        for (BoardIndustrial.Piece piece : drawn.pieces) {
+            var source = kit.getNode(piece.name() + suffix, true);
+            if (source == null) { continue; }
+            var local = pieceBounds.computeIfAbsent(piece.name() + suffix, id -> source.calculateBoundingBox(new BoundingBox(), false));
+            if (!local.isValid()) { continue; }
+            var frame = new Matrix4(piece.frame()).mul(new Matrix4(new Vector3(), source.rotation, source.scale));
+            Vector3[] corners = new Vector3[8];
+            for (int corner = 0; corner < 8; corner++) {
+                corners[corner] = new Vector3((corner & 1) == 0 ? local.min.x : local.max.x, (corner & 2) == 0 ? local.min.y : local.max.y,
+                      (corner & 4) == 0 ? local.min.z : local.max.z).mul(frame);
+            }
+            for (int[] face : faces) {
+                out.add(new Vector3(corners[face[0]])); out.add(new Vector3(corners[face[1]])); out.add(new Vector3(corners[face[2]]));
+                out.add(new Vector3(corners[face[0]])); out.add(new Vector3(corners[face[2]])); out.add(new Vector3(corners[face[3]]));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A plant level's pipework as a model to list once and dispose: its own mesh made here (the render thread: GL), drawn
+     * in the kit's own materials (its parts are named by them), its fittings over the kit's pieces.
+     */
+    Model industrialPipes(Pipework pipework) {
+        Model model = new Model();
+        if (pipework.mesh() != null) {
+            Model kit = industrialKit(pipework.drawn().lod);
+            Map<String, MeshPart> meshParts = new HashMap<>();
+            for (var data : pipework.mesh().meshes) {
+                int count = 0;
+                for (var part : data.parts) { count += part.indices.length; }
+                var mesh = new Mesh(true, data.vertices.length / RigidGlb.STRIDE, count,
+                      new VertexAttributes(data.attributes));
+                mesh.setVertices(data.vertices);
+                short[] indices = new short[count];
+                int offset = 0;
+                for (var part : data.parts) {
+                    System.arraycopy(part.indices, 0, indices, offset, part.indices.length);
+                    meshParts.put(part.id, new MeshPart(part.id, mesh, offset, part.indices.length, GL20.GL_TRIANGLES));
+                    offset += part.indices.length;
+                }
+                mesh.setIndices(indices);
+                model.meshes.add(mesh);
+                model.manageDisposable(mesh);
+            }
+            // Each node part names its mesh part and its kit material: pipework past one 16-bit mesh comes in slices
+            // (GeneratedMesh#data), each keeping its material so.
+            for (var source : pipework.mesh().nodes) {
+                for (var nodePart : source.parts) {
+                    var material = kit.getMaterial(nodePart.materialId);
+                    if (material == null) { throw new IllegalArgumentException("No plant kit material " + nodePart.materialId); }
+                    var node = new Node();
+                    node.id = nodePart.meshPartId;
+                    node.parts.add(new NodePart(meshParts.get(nodePart.meshPartId), material));
+                    if (!model.materials.contains(material, true)) { model.materials.add(material); }
+                    model.nodes.add(node);
+                }
+            }
+        }
+        return pieces(pieces(model, pipework.machines()), pipework.drawn());
     }
 
     /** Procedural models belong to this renderer and survive while installed or cached chunks use them. */
@@ -2090,16 +2341,6 @@ final class GpuAssets implements Disposable {
         return new BoardScene.Pixels(frame);
     }
 
-    /** Interior meshes share the shell's local coordinates; geometry tuning only changes their instance transform. */
-    Model interior(String asset, int levels) {
-        return interior(model(asset), levels);
-    }
-
-    Model interior(Model shell, int levels) {
-        return interiors.computeIfAbsent(new Interior(shell, levels),
-              key -> GpuBuildingInterior.build(key.shell(), key.levels()));
-    }
-
     private static org.w3c.dom.Node child(org.w3c.dom.Node parent, String name) {
         for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node.getNodeName().equals(name)) {
@@ -2117,16 +2358,16 @@ final class GpuAssets implements Disposable {
     public void dispose() {
         routes.values().forEach(Model::dispose);
         routes.clear();
-        industrial.values().forEach(Model::dispose);
-        industrial.clear();
+        if (industrialKit != null) {
+            industrialKit.forEach(Model::dispose);
+            industrialKit = null;
+        }
         multiHexes.values().forEach(GpuAssets::dispose);
         multiHexes.clear();
         authoredBuildings.values().forEach(GpuAuthoredBuilding.Slice::dispose);
         authoredBuildings.clear(); GpuAuthoredBuilding.reload();
         buildings.values().forEach(GpuBuilding::dispose);
         buildings.clear();
-        interiors.values().forEach(Model::dispose);
-        interiors.clear();
         models.values().forEach(Model::dispose);
         billboards.values().forEach(levels -> levels.stream().distinct().forEach(Model::dispose)); billboards.clear();
         billboardGhosts.values().forEach(Model::dispose); billboardGhosts.clear();
@@ -2151,6 +2392,7 @@ final class GpuAssets implements Disposable {
         if (scatterPixels != null) { scatterPixels.thenAccept(Pixmap::dispose); scatterPixels = null; }
         if (fullSizeMaps != null) { fullSizeMaps.dispose(); fullSizeMaps = null; }
         roadRelief = null;
+        if (preparingRoads != null) { preparingRoads.discard(); preparingRoads = null; }
         if (roadArray != null) { roadArray.dispose(); roadArray = null; }
         liquids.clear();
         users.clear();

@@ -505,7 +505,7 @@ class GpuLightingConsistencySmokeTest {
     }
 
     private static void assertPreviewGain(GpuSceneDisplay display, float expected) throws ReflectiveOperationException {
-        var shader = (ShaderProgram) previewField(display, "shader");
+        var shader = ((GpuShaderManager.Shared) previewField(display, "shader")).program();
         var actual = BufferUtils.newFloatBuffer(1);
         Gdx.gl.glGetUniformfv(shader.getHandle(), shader.getUniformLocation("u_exposure"), actual);
         assertEquals(expected, actual.get(0), .00001f, "The actual caller uploads its published light's gain");

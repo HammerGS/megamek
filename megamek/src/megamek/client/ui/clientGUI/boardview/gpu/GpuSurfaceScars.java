@@ -49,10 +49,8 @@ final class GpuSurfaceScars implements Disposable {
           "vec3 modelSurface(vec3 albedo, vec3 emission, vec3 normal, vec3 geometric, vec3 view) {";
     /** Where it applies the scar material: before the shading frame's repair. */
     private static final String SHADING_NORMAL = "normal = shadingNormal(normal, geometric, view);";
-    /** The shading frame's derivatives precede a patch's coverage test. */
-    private static final String FRAME_READY = "// surface-frame-ready";
     static final class Marking extends Attribute {
-        static final long TYPE = register("boardSurfaceScar");
+        static final long TYPE = GpuAttributeTypes.BOARD_SURFACE_SCAR;
         Marking() { super(TYPE); }
         @Override public Attribute copy() { return new Marking(); }
         @Override public int compareTo(Attribute other) { return Long.compare(type, other.type); }
@@ -80,20 +78,38 @@ final class GpuSurfaceScars implements Disposable {
         List<VertexAttribute> attributes = new ArrayList<>();
         // By index: a layout's iterator is shared, and a program made while a caller walks this layout must not nest it.
         for (int i = 0; i < source.size(); i++) { attributes.add(source.get(i).copy()); }
-        attributes.add(new VertexAttribute(VertexAttributes.Usage.Generic, 3, UV, 9));
-        return new VertexAttributes(attributes.toArray(VertexAttribute[]::new));
+        // A program maps the page UV beside its mesh's attributes (layout), so its unit must be no terrain layout's:
+        // requireDistinct fails a clash here, and GpuVertexUnitsTest on every declared layout.
+        attributes.add(new VertexAttribute(VertexAttributes.Usage.Generic, 3, UV, 12));
+        return requireDistinct(new VertexAttributes(attributes.toArray(VertexAttribute[]::new)));
     }
 
     /**
-     * The receiver's layout key (getMaskWithSizePacked) of a mesh's attributes: a patch's without its page UV, and a
-     * charted wall's without its chart (GpuMaterialCache.CHART), which only the cache's own programs read (they tell
-     * walls apart themselves).
+     * The layout itself, or a failure naming two of its attributes with one libGDX key (usage and unit). A program maps
+     * a mesh's attributes to its inputs by that key (BaseShader), so of two with one key the second takes the first's
+     * data and leaves its own input unbound, reading (0, 0, 0, 1).
+     */
+    static VertexAttributes requireDistinct(VertexAttributes attributes) {
+        // By index, as attributes(): a layout's iterator is shared.
+        for (int i = 1; i < attributes.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                if (attributes.get(i).getKey() == attributes.get(j).getKey()) {
+                    throw new IllegalStateException("Vertex attributes " + attributes.get(j).alias + " and "
+                          + attributes.get(i).alias + " share usage " + attributes.get(i).usage + " and unit "
+                          + attributes.get(i).unit + ": a program would bind one in the other's place");
+                }
+            }
+        }
+        return attributes;
+    }
+
+    /**
+     * The receiver's layout key (getMaskWithSizePacked) of a mesh's attributes: a patch's without its page UV.
      */
     static long receiverLayout(VertexAttributes attributes) {
         long mask = 0;
         int count = 0;
         for (int i = 0, end = attributes.size() - (patch(attributes) ? 1 : 0); i < end; i++) {
-            if (attributes.get(i).alias.equals(GpuMaterialCache.CHART)) { continue; }
             mask |= attributes.get(i).usage;
             count++;
         }
@@ -138,16 +154,12 @@ final class GpuSurfaceScars implements Disposable {
         String helpers = "#define GROUND_DAMAGE_FRAGMENT\n" + GpuGroundDamage.shaderSource()
               + GpuShaderSource.read("scar-material.glsl");
         source = GpuShaderSource.replaceOnce(source, MODEL_SURFACE, helpers + "\n" + MODEL_SURFACE, "scar model");
-        source = GpuShaderSource.replaceOnce(source, SHADING_NORMAL, "float scarCavity = 1.0;\n"
+        return GpuShaderSource.replaceOnce(source, SHADING_NORMAL, "float scarCavity = 1.0;\n"
               + "scarMaterial(surfaceScarMask, modelVertexNormal(geometric), albedo, 1.0, albedo, normal, scarCavity,"
               + " roughness);\n"
               // Churned soil and char keep none of the receiver's metal, scattering or glow.
               + "metallic *= 1.0 - surfaceScarMask.r; scatter *= 1.0 - surfaceScarMask.r; emission *= 1.0 - surfaceScarMask.r;\n"
               + SHADING_NORMAL, "scar model");
-        // The helpers exist in lit programs only (model-surface.glsl), the only ones a patch draws with.
-        return GpuShaderSource.replaceOnce(source, FRAME_READY, FRAME_READY
-              + "\n#ifdef lightingFlag\nif (!surfaceScarCovers()) { fragColor = vec4(0.0); return; }\n#endif\n",
-              "scar model");
     }
 
     /** The per-draw gate: 1 for a patch's draw, 0 for its receiver's own. */
@@ -213,6 +225,8 @@ final class GpuSurfaceScars implements Disposable {
                 for (int i = 0; i < mesh.indices.length; i += 3) {
                     var a = mesh.point(i); var b = mesh.point(i + 1); var c = mesh.point(i + 2);
                     var candidate = b.cpy().sub(a).crs(c.cpy().sub(a)).nor();
+                    // A collapsed triangle has no plane and would win every distance comparison with zero.
+                    if (candidate.isZero()) { continue; }
                     float distance = Math.abs(candidate.dot(impact.point().cpy().sub(a)));
                     if (distance < nearest && com.badlogic.gdx.math.Intersector.isPointInTriangle(impact.point(), a, b, c)) {
                         nearest = distance; normal = candidate;

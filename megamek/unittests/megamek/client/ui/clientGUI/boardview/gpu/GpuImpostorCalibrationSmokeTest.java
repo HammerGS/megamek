@@ -327,7 +327,6 @@ class GpuImpostorCalibrationSmokeTest {
     private static GpuTerrain terrain(GpuTerrain lender, BoardScene scene, GpuReviewFrame frame) {
         var terrain = lender == null ? new GpuTerrain() : new GpuTerrain(lender);
         terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM));
-        terrain.setMaterialCache(false);
         terrain.setAtmosphere(frame.lighting());
         terrain.setWind(BoardAtmosphere.Effects.NONE);
         terrain.update(scene);

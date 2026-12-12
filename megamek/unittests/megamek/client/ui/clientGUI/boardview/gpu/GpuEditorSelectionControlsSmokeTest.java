@@ -32,20 +32,20 @@ import org.junit.jupiter.api.Test;
 @Tag("on-demand")
 class GpuEditorSelectionControlsSmokeTest {
     @Test void editsSelectedInstancesAndHidesWithoutEditableSelection() throws Exception {
-        Coords owner = new Coords(2, 2);
+        Coords owner = new Coords(2, 2), maglev = new Coords(2, 1);
         var setup = new FutureTask<GpuMapSource>(() -> {
             var editor = new BoardEditorSession();
             Board board = Board.createEmptyBoard(5, 5);
             board.setHex(owner, new Hex(0, "road:1:9", ""));
+            // A maglev is terrain: a route on a deck, which a click selects as its Bridge section.
+            board.setHex(maglev, new Hex(0, "bridge:1:9;bridge_cf:40;bridge_elev:1;bridge_rail:2:9", ""));
             board.getHex(owner).setDecorations(List.of(
                   new BoardDecoration("car", "prop", "scenery/vehicles/car", "Red car", -.2, 0, 60, false, 1.25,
                         BoardDecoration.Placement.surface("ground", "top", .5), 0, false, 18, -15),
                   new BoardDecoration("other", "prop", "scenery/vehicles/car", "Other car", .2, 0, -30, false, .75,
                         BoardDecoration.Placement.ground(), 0, false),
                   new BoardDecoration("paint", "decal", "decal/damage/rubble-light-path", "Ground marking", 0, 0, 25, false, 2,
-                        BoardDecoration.Placement.ground(), 4, false),
-                  new BoardDecoration("route", "prop", RailRoute.Kind.MAGLEV.asset, "Maglev", 0, 0, 0, false, 1,
-                        BoardDecoration.Placement.surface("ground", "top", 1), 0, false)));
+                        BoardDecoration.Placement.ground(), 4, false)));
             editor.game().setBoard(board);
             editor.command(new Command(Action.ASSET, "", "scenery/vehicles/car"), null);
             editor.command(new Command(Action.BRUSH_VALUE, "object:scale", "3"), null);
@@ -114,8 +114,8 @@ class GpuEditorSelectionControlsSmokeTest {
                                 assertNull(source.editorState().selected()); assertFalse(brush().isVisible()); noObject();
                                 assertFalse(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("editor-inspector")),
                                       "The inspector starts hidden without a selection");
-                                assertNull(GpuBoardTestUi.stage().getRoot().findActor("editor-section-panel"),
-                                      "At 1280x800 the board area is too narrow for both corner panels: the side view starts collapsed");
+                                assertNotNull(GpuBoardTestUi.stage().getRoot().findActor("editor-section-panel"),
+                                      "The side view starts fully open whenever the editor opens, at 1280x800 too");
                                 GpuBoardTestUi.category("transportation");
                                 source.editorPointer(owner, 0, 0, false, source.takeFrame().boardGeneration()); source.endEditorStroke();
                             }
@@ -185,15 +185,22 @@ class GpuEditorSelectionControlsSmokeTest {
                                 noObject(); unchangedBrush(4);
                                 assertFalse(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("editor-inspector")),
                                       "Removing the selected object hides the inspector");
-                                source.editorPointer(owner, 0, 0, false, "route", false, source.takeFrame().boardGeneration());
+                                source.editorPointer(maglev, 0, 0, false, RailRoute.DECK_RAIL, false,
+                                      source.takeFrame().boardGeneration());
                                 source.endEditorStroke();
                             }
                             case 16 -> {
-                                selected("Maglev"); assertNull(edit().findActor("editor-Scale")); assertNull(edit().findActor("editor-X"));
-                                value("Height above ground", 1); type("Height above ground", "2");
+                                // The route selects its deck's Bridge section: no object, no object transform.
+                                assertEquals("bridge", source.editorState().component());
+                                assertTrue(source.editorState().object().isEmpty(), "A route is no object");
+                                assertFalse(brush().isVisible(), "Select has no brush options");
+                                assertNull(edit().findActor("editor-Scale")); assertNull(edit().findActor("editor-X"));
+                                GpuBoardTestUi.assertHorizontalBounds(edit(), edit());
+                                value("Deck height above hex level", 1); type("Deck height above hex level", "2");
                             }
                             case 17 -> {
-                                assertEquals(2, object("route").placement().offset()); unchangedBrush(4);
+                                assertEquals(2, source.editorState().property("bridge_elev").value());
+                                unchangedBrush(4);
                                 command(Action.COMPONENT, "", "ground");
                             }
                             case 18 -> { noObject(); Gdx.app.exit(); return; }

@@ -7,6 +7,7 @@ layout(location = 0) out vec4 fragColor;
 
 void main() {
     vec4 mixture = waterPalette(u_waterMaterial.x);
+    waterCoast = 0.0; // spray rises from running water
     vec3 froth = waterFroth(mixture, waterTint(mixture));
     WaterLighting illumination = waterLighting();
     float effects = u_waterEffects, detail = u_rainDetail * effects;

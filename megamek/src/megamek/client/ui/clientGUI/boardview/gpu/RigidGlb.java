@@ -1035,7 +1035,7 @@ final class RigidGlb {
 
     /**
      * Bake the reverse face once at import: vertex lighting needs reversed normals, not merely disabled culling.
-     * All existing colour, shadow, instancing and cutaway paths then use the same ordinary single-sided geometry.
+     * All existing colour, shadow and instancing paths then use the same ordinary single-sided geometry.
      * Shared front vertices also share their reverse vertices, including across material primitives.
      */
     private static short[] doubleSided(FloatArray vertices, ByteArray slots, short[] front, Map<Integer, Integer> backVertices) {

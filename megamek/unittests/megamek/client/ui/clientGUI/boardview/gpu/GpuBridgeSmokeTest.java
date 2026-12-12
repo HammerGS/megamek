@@ -142,13 +142,17 @@ class GpuBridgeSmokeTest {
                         GpuReviewFrame.settle(terrain, null, scene, camera);
                         frame.render(terrain, camera, scene);
                         GpuReviewFrame.save(new File(output, "kozice-ramp-" + (y + 1) + ".png"));
-                        for (float t : new float[] { .35f, .65f }) {
+                        for (float station : new float[] { .35f, .65f }) {
+                            // The eased solid ramp, on its row lines, where the drawn top meets the curve.
+                            float t = BridgeScenes.onRow(station);
                             var point = BoardGeometry.center(at, 0).lerp(BoardGeometry.center(new Coords(19, y), 0), t);
                             var hit = terrain.selectionHit(scene, new Ray(new Vector3(point.x, point.y, 200), new Vector3(0, 0, -1)));
                             assertNotNull(hit, "Both halves of the installed ramp must be pickable");
                             assertEquals(t < .5f ? at : new Coords(19, y), hit.coords());
-                            assertEquals((1.5f - 2 * t) * BoardGeometry.level() + GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale(),
-                                  200 - Math.sqrt(hit.distance()), .02f, "Picking must follow the rendered solid, above the bank");
+                            float grade = (1 - BridgeScenes.eased(t)) * BoardGeometry.level()
+                                  + GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale();
+                            assertEquals(grade, 200 - Math.sqrt(hit.distance()), .02f,
+                                  "Picking must follow the rendered solid, above the bank");
                         }
                     }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -187,7 +191,7 @@ class GpuBridgeSmokeTest {
                         GpuReviewFrame.settle(terrain, null, scene, camera);
                         frame.render(terrain, camera, scene);
                         GpuReviewFrame.save(new File(output, "forests-end-" + (oblique ? "oblique" : "top") + ".png"));
-                        checkMarkings(scene, camera, at);
+                        checkMarkings(scene, camera, at, terrain.tacticalBridge(at));
                     }
                     for (int direction : new int[] { 2, 5 }) { checkJoin(scene, terrain, at, direction); }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -203,12 +207,12 @@ class GpuBridgeSmokeTest {
     }
 
     /** Check actual rendered paint and exposed asphalt between dashes in both camera views. */
-    private static void checkMarkings(BoardScene scene, BoardCamera camera, Coords at) {
+    private static void checkMarkings(BoardScene scene, BoardCamera camera, Coords at, BoardBridge.Shape shape) {
         var tile = scene.tile(at);
         var bridge = tile.features().stream().filter(f -> f.asset().equals("bridge")).findFirst().orElseThrow();
         var paint = BoardRoad.clearance(at, bridge.bridgeExits()).markings(at, bridge.bridgeExits());
         float scale = BoardGeometry.hexScale();
-        var center = BoardGeometry.center(at, tile.elevation() + bridge.elevation()).add(0, 0, .065f * scale);
+        var center = BoardGeometry.center(at, 0);
         var along = BoardGeometry.center(at.translated(2), 0).sub(BoardGeometry.center(at, 0)).nor();
         var across = new Vector3(-along.y, along.x, 0);
         var pixels = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
@@ -221,6 +225,7 @@ class GpuBridgeSmokeTest {
                 if (paint.contains(along.x * (distance - 1), along.y * (distance - 1)) != dash
                       || paint.contains(along.x * (distance + 1), along.y * (distance + 1)) != dash) { continue; }
                 var point = new Vector3(center).mulAdd(along, distance * scale);
+                point.z = BoardBridge.top(shape, point.x, point.y) + .025f * scale;
                 float contrast = brightness(pixels, camera.camera.project(new Vector3(point)))
                       - (brightness(pixels, camera.camera.project(new Vector3(point).mulAdd(across, 2 * scale)))
                       + brightness(pixels, camera.camera.project(new Vector3(point).mulAdd(across, -2 * scale)))) / 2;
@@ -284,8 +289,8 @@ class GpuBridgeSmokeTest {
                             assertTrue(error < 1, "Approaches must leave the deck road's surface at the deck centre: "
                                   + name + ", error " + error);
                         }
-                        // Banked spans carry the authored terminal block, which stands above the rails.
-                        assertEquals(GpuRoads.SURFACE_LIFT + Math.max(2.5f, BoardBridgeFooting.terminalHeight()),
+                        // The rails on the raised deck stand above the terminal blocks on the banks.
+                        assertEquals(BoardBridge.deckZ(scene.tile(CENTER)) + 2.5f * BoardGeometry.hexScale(),
                               terrain.roofBounds(CENTER).max.z, .001f);
                     }
                     assertTrue(difference(plain.get(BoardRoad.Kind.PAVED), plain.get(BoardRoad.Kind.DIRT)) > 8,
@@ -1024,7 +1029,9 @@ class GpuBridgeSmokeTest {
             }
             assertTrue(Float.isFinite(roadHeight),
                   "The road must reach bridge exit " + direction + " at lateral offset " + lateral);
-            assertEquals(deck + coatOffset, roadHeight, .001f,
+            // Compare both sides at the seam. On a slope the samples .05 either side sit at different heights.
+            float edgeZ = BoardBridge.deckZ(BoardBridge.edgeElevation(scene.tile(at), roadTile, direction));
+            assertEquals(edgeZ, (deck + roadHeight - coatOffset) / 2, .001f,
                   "Bridge " + at.getBoardNum() + " must be flush at exit " + direction + ", offset " + lateral);
             // Sample the shared mouth: farther inside, a turning parapet leaves the straight approach axis.
             Vector3 railPoint = new Vector3(gate)

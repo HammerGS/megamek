@@ -19,9 +19,12 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder;
+import com.badlogic.gdx.math.EarClippingTriangulator;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.ShortArray;
 
 /** Solid columns and floor slabs, clipped to the building's external wall outline. */
 final class GpuBuildingInterior {
@@ -31,6 +34,8 @@ final class GpuBuildingInterior {
     static final float SLAB = 1.2f;
     /** How far a floor's edge stays from a wall face beside its slab, beyond depth-buffer precision. */
     static final float CLEARANCE = .2f;
+    /** How far a floor's drawn outline may leave its pieces' own (world units; a hex is 84 across): {@link #rings}. */
+    private static final float STRAIGHT = .01f;
     private static final long ATTRIBUTES = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
 
     private GpuBuildingInterior() { }
@@ -318,7 +323,7 @@ final class GpuBuildingInterior {
         return List.copyOf(result);
     }
 
-    /** Extrude the clipped external footprint through the wall stack for the generated cutaway interior. */
+    /** Extrude the clipped external footprint through the wall stack for the generated interior. */
     static Model build(List<Vector3> roof, float height, int levels) {
         if (roof.isEmpty() || height <= 0 || levels < 1) {
             throw new IllegalArgumentException("Building interior needs a footprint and positive height");
@@ -393,6 +398,14 @@ final class GpuBuildingInterior {
     /** As {@link #floor(MeshPartBuilder, List, List, float)}, with {@code body}'s outline already at hand. */
     static void floor(MeshPartBuilder floors, List<Vector3> top, List<Vector3> body, Area outline, float z) {
         float bottom = z - SLAB;
+        // A kit's floor is many pieces, whose seams leave an outline of hundreds of short edges and sliver rings. The
+        // faces are flat and of one colour: the straightened outline's own triangles draw the same pixels.
+        List<FloatArray> rings = rings(outline);
+        List<Vector3> faces = rings == null ? null : face(rings, body);
+        if (faces == null) { rings = null; }
+        List<Vector3> pieces = body;
+        if (faces != null) { body = faces; }
+        if (top == pieces) { top = body; }
         for (int index = 0; index < top.size(); index += 3) {
             floors.triangle(vertex(top.get(index), z, 1), vertex(top.get(index + 1), z, 1), vertex(top.get(index + 2), z, 1));
         }
@@ -400,17 +413,156 @@ final class GpuBuildingInterior {
             Vector3 a = body.get(index), b = body.get(index + 1), c = body.get(index + 2);
             floors.triangle(vertex(c, bottom, -1), vertex(b, bottom, -1), vertex(a, bottom, -1));
         }
+        if (rings != null) {
+            for (FloatArray ring : rings) {
+                for (int i = 0, n = ring.size / 2; i < n; i++) {
+                    int j = (i + 1) % n;
+                    side(floors, new Vector3(ring.get(2 * i), ring.get(2 * i + 1), z),
+                          new Vector3(ring.get(2 * j), ring.get(2 * j + 1), z), bottom);
+                }
+            }
+            return;
+        }
         Vector3 first = new Vector3(), previous = new Vector3();
         float[] point = new float[6];
         for (var path = outline.getPathIterator(null); !path.isDone(); path.next()) {
             int kind = path.currentSegment(point);
             if (kind == PathIterator.SEG_MOVETO) { first.set(point[0], point[1], z); previous.set(first); continue; }
             Vector3 next = kind == PathIterator.SEG_CLOSE ? first.cpy() : new Vector3(point[0], point[1], z);
-            Vector3 normal = new Vector3(previous.y - next.y, next.x - previous.x, 0).nor();
-            floors.rect(new Vector3(next.x, next.y, bottom), new Vector3(previous.x, previous.y, bottom),
-                  previous, next, normal);
+            side(floors, previous.cpy(), next, bottom);
             previous.set(next);
         }
+    }
+
+    /** A slab's side between two points of its outline at the walking surface, down to {@code bottom}. */
+    private static void side(MeshPartBuilder floors, Vector3 previous, Vector3 next, float bottom) {
+        Vector3 normal = new Vector3(previous.y - next.y, next.x - previous.x, 0).nor();
+        floors.rect(new Vector3(next.x, next.y, bottom), new Vector3(previous.x, previous.y, bottom), previous, next,
+              normal);
+    }
+
+    /**
+     * An outline's rings (x, y pairs) with their straight runs merged: no point of a ring further than
+     * {@link #STRAIGHT} from the ring drawn, and rings that enclose nothing left out. Null where a ring is curved or
+     * turns against the others (a courtyard): the caller keeps the pieces.
+     */
+    static List<FloatArray> rings(Area outline) {
+        List<FloatArray> rings = new ArrayList<>();
+        FloatArray ring = null;
+        float[] point = new float[6];
+        double turn = 0;
+        for (var path = outline.getPathIterator(null); !path.isDone(); path.next()) {
+            int kind = path.currentSegment(point);
+            if (kind == PathIterator.SEG_MOVETO) {
+                ring = new FloatArray();
+                ring.add(point[0], point[1]);
+            } else if (kind == PathIterator.SEG_LINETO && ring != null) {
+                ring.add(point[0], point[1]);
+            } else if (kind == PathIterator.SEG_CLOSE && ring != null) {
+                double area = area(ring);
+                if (Math.abs(area) > STRAIGHT) {
+                    if (turn != 0 && area < 0 != turn < 0) { return null; }
+                    turn = area;
+                    FloatArray straight = straight(ring);
+                    if (straight.size < 6) { return null; }
+                    rings.add(straight);
+                }
+                ring = null;
+            } else {
+                return null;
+            }
+        }
+        return rings.isEmpty() ? null : rings;
+    }
+
+    /** A ring's signed area. */
+    private static double area(FloatArray ring) {
+        double area = 0;
+        for (int i = 0, n = ring.size / 2; i < n; i++) {
+            int j = (i + 1) % n;
+            area += (double) ring.get(2 * i) * ring.get(2 * j + 1) - (double) ring.get(2 * j) * ring.get(2 * i + 1);
+        }
+        return area / 2;
+    }
+
+    /**
+     * A closed ring without the points its straight runs do not need (Ramer-Douglas-Peucker between its leftmost and
+     * rightmost points, {@link #STRAIGHT} the tolerance).
+     */
+    private static FloatArray straight(FloatArray ring) {
+        int n = ring.size / 2, low = 0, high = 0;
+        for (int i = 1; i < n; i++) {
+            if (ring.get(2 * i) < ring.get(2 * low)) { low = i; }
+            if (ring.get(2 * i) > ring.get(2 * high)) { high = i; }
+        }
+        boolean[] keep = new boolean[n];
+        keep[low] = keep[high] = true;
+        keep(ring, n, low, high, keep);
+        keep(ring, n, high, low, keep);
+        FloatArray result = new FloatArray();
+        for (int i = 0; i < n; i++) {
+            if (keep[i]) { result.add(ring.get(2 * i), ring.get(2 * i + 1)); }
+        }
+        return result;
+    }
+
+    /** Marks the points between ring indices {@code from} and {@code to} (wrapping) their chord does not stand for. */
+    private static void keep(FloatArray ring, int n, int from, int to, boolean[] keep) {
+        java.util.ArrayDeque<int[]> spans = new java.util.ArrayDeque<>();
+        spans.push(new int[] { from, to });
+        while (!spans.isEmpty()) {
+            int[] span = spans.pop();
+            float ax = ring.get(2 * span[0]), ay = ring.get(2 * span[0] + 1);
+            float bx = ring.get(2 * span[1]), by = ring.get(2 * span[1] + 1);
+            double length = Math.hypot(bx - ax, by - ay), furthest = STRAIGHT;
+            int at = -1;
+            for (int i = (span[0] + 1) % n; i != span[1]; i = (i + 1) % n) {
+                float px = ring.get(2 * i), py = ring.get(2 * i + 1);
+                double distance = length < 1e-9 ? Math.hypot(px - ax, py - ay)
+                      : Math.abs((double) (bx - ax) * (py - ay) - (double) (by - ay) * (px - ax)) / length;
+                if (distance > furthest) { furthest = distance; at = i; }
+            }
+            if (at >= 0) {
+                keep[at] = true;
+                spans.push(new int[] { span[0], at });
+                spans.push(new int[] { at, span[1] });
+            }
+        }
+    }
+
+    /**
+     * The rings' own triangles (each ring ear-clipped), wound as {@code pieces} are; null where they would not cover
+     * what the rings enclose, or would be no fewer than the pieces.
+     */
+    private static List<Vector3> face(List<FloatArray> rings, List<Vector3> pieces) {
+        double wound = 0, enclosed = 0, covered = 0;
+        for (int i = 0; i < pieces.size(); i += 3) {
+            wound += signedArea(pieces.get(i), pieces.get(i + 1), pieces.get(i + 2));
+        }
+        List<Vector3> result = new ArrayList<>();
+        for (FloatArray ring : rings) {
+            enclosed += Math.abs(area(ring));
+            ShortArray indices = new EarClippingTriangulator().computeTriangles(ring.items, 0, ring.size);
+            for (int i = 0; i < indices.size; i += 3) {
+                Vector3 a = corner(ring, indices.get(i)), b = corner(ring, indices.get(i + 1));
+                Vector3 c = corner(ring, indices.get(i + 2));
+                double area = signedArea(a, b, c);
+                covered += Math.abs(area);
+                boolean flip = area < 0 != wound < 0;
+                result.add(a);
+                result.add(flip ? c : b);
+                result.add(flip ? b : c);
+            }
+        }
+        return result.size() >= pieces.size() || Math.abs(covered - enclosed) > 1e-3 * enclosed ? null : result;
+    }
+
+    private static Vector3 corner(FloatArray ring, int index) {
+        return new Vector3(ring.get(2 * index), ring.get(2 * index + 1), 0);
+    }
+
+    private static double signedArea(Vector3 a, Vector3 b, Vector3 c) {
+        return ((double) (b.x - a.x) * (c.y - a.y) - (double) (b.y - a.y) * (c.x - a.x)) / 2;
     }
 
     private static MeshPartBuilder.VertexInfo vertex(Vector3 point, float z, float normalZ) {

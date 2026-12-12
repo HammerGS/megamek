@@ -79,7 +79,6 @@ import megamek.client.ui.clientGUI.ChatterBox;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
-import megamek.client.ui.dialogs.minimap.MinimapPanel;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyBoardPreviews;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyServices;
 import megamek.client.ui.settings.ClientSettingsForm;
@@ -157,12 +156,15 @@ public final class GpuLobbyWindow {
 
     /** EDT: the lobby holding the window or about to. */
     private static GpuLobbyWindow active;
-    /** EDT: the client whose lobby a scene it opened, such as the 3D preview or the board editor, replaced. */
-    private static ClientGUI displaced;
+    /** EDT: the lobby replaced by a scene it opened, such as the 3D preview or the board editor. */
+    private static DisplacedLobby displaced;
+    private record DisplacedLobby(ClientGUI gui, @Nullable MapSetupPreview mapSetup) { }
+
+    /** Keep the EDT form (including its filters) across preview, without retaining the old screen or controller. */
+    private record MapSetupPreview(MapSetupForm form, LobbyMapSetupView.BrowserPosition position) { }
+
     /** The client whose lobby an open from another thread is about to show. */
     private static volatile ClientGUI pending;
-    /** EDT: the client whose map setup opened the 3D preview, so its lobby comes back to the map setup. */
-    private static ClientGUI previewedFromMapSetup;
 
     private final ClientGUI gui;
     private final GpuSceneDialogs swingDialogs = new GpuSceneDialogs(new GpuSceneDialogs.Host() {
@@ -365,8 +367,8 @@ public final class GpuLobbyWindow {
     private Timer mapTimer;
     private volatile BufferedImage lastMap;
 
-    /** EDT: set when the lobby comes back from a 3D preview the map setup opened, to show the map setup again. */
-    private boolean reopenMapSetup;
+    /** EDT: passed from the lobby opening a full map preview to the lobby that replaces it. */
+    private @Nullable MapSetupPreview reopenMapSetup;
 
     private GpuLobbyWindow(ClientGUI gui) {
         this.gui = gui;
@@ -374,12 +376,9 @@ public final class GpuLobbyWindow {
 
     /**
      * Any thread: shows {@code gui}'s lobby in the native window, replacing the scene there, or brings it to the front
-     * when it already shows. Nothing for a bot's client, which has no screen.
+     * when it already shows.
      */
     public static void open(ClientGUI gui) {
-        if (gui.getClient() instanceof BotClient) {
-            return;
-        }
         if (!SwingUtilities.isEventDispatchThread()) {
             pending = gui;
             SwingUtilities.invokeLater(() -> open(gui));
@@ -388,6 +387,7 @@ public final class GpuLobbyWindow {
         if (pending == gui) {
             pending = null;
         }
+        DisplacedLobby previous = displaced;
         displaced = null;
         if (active != null) {
             if (active.gui == gui && !active.closing) {
@@ -397,8 +397,9 @@ public final class GpuLobbyWindow {
             active.close();
         }
         GpuLobbyWindow window = new GpuLobbyWindow(gui);
-        window.reopenMapSetup = previewedFromMapSetup == gui;
-        previewedFromMapSetup = null;
+        if (previous != null && previous.gui() == gui) {
+            window.reopenMapSetup = previous.mapSetup();
+        }
         active = window;
         gui.getClient().getGame().addGameListener(window.gameListener);
         PreferenceManager.getClientPreferences().addPreferenceChangeListener(window.preferenceListener);
@@ -417,7 +418,7 @@ public final class GpuLobbyWindow {
         if (pending == gui) {
             pending = null;
         }
-        if (displaced == gui) {
+        if (displaced != null && displaced.gui() == gui) {
             displaced = null;
         }
         if (active != null && active.gui == gui) {
@@ -431,14 +432,14 @@ public final class GpuLobbyWindow {
      * Returns whether it did.
      */
     static boolean reopenFor(@Nullable Window owner) {
-        ClientGUI gui = displaced;
-        if (gui == null) {
+        if (displaced == null) {
             return false;
         }
+        ClientGUI gui = displaced.gui();
         for (Window current = owner; current != null; current = current.getOwner()) {
             if (current == gui.getFrame()) {
-                displaced = null;
                 if (!gui.getClient().getGame().getPhase().isLounge()) {
+                    displaced = null;
                     return false;
                 }
                 open(gui);
@@ -740,20 +741,6 @@ public final class GpuLobbyWindow {
                         shown.pulseWarnings();
                     }
                 });
-                return;
-            }
-            Game game = gui.getClient().getGame();
-            if (readying && MinimapPanel.needsGifRecordingConsent(game)) {
-                // Asked here rather than by the Swing question the services ask; the answer readies again
-                onScreen(shown -> shown.nativeDialog(dialogs -> dialogs.yesNo(
-                      Messages.getString("MinimapPanel.RecordGifDialog.title"),
-                      List.of(Messages.getString("MinimapPanel.RecordGifDialog.message"),
-                            Messages.getString("MinimapPanel.RecordGifDialog.warning")),
-                      Messages.getString("MinimapPanel.RecordGifDialog.remember"),
-                      (record, remember) -> SwingUtilities.invokeLater(() -> {
-                          MinimapPanel.recordGifRecordingDecision(game, record, remember);
-                          ready();
-                      }))));
                 return;
             }
             LobbyServices.of(gui).ready();
@@ -1066,7 +1053,7 @@ public final class GpuLobbyWindow {
 
             @Override
             public void mapSetup() {
-                openMapSetup();
+                openMapSetup(null);
             }
 
             @Override
@@ -1538,7 +1525,7 @@ public final class GpuLobbyWindow {
     }
 
     /** EDT: opens the map setup in the forces' place, as the Swing lobby's Map Setup dialog. */
-    private void openMapSetup() {
+    private void openMapSetup(@Nullable MapSetupPreview preview) {
         if (closing) {
             return;
         }
@@ -1546,9 +1533,10 @@ public final class GpuLobbyWindow {
             Client client = gui.getClient();
             MapSetupForm form;
             try {
-                form = new MapSetupForm(client::getMapSettings, client::getAvailableMapSizes,
-                      MapSetupForm.Commands.of(gui.lobbyCommands(), client::sendLobbyBoardGenerationRequest),
-                      MapSetupForm::fileTags, BoardArtwork::themes);
+                form = preview != null ? preview.form()
+                      : new MapSetupForm(client::getMapSettings, client::getAvailableMapSizes,
+                            MapSetupForm.Commands.of(gui.lobbyCommands(), client::sendLobbyBoardGenerationRequest),
+                            MapSetupForm::fileTags, BoardArtwork::themes);
             } catch (RuntimeException failure) {
                 LOGGER.error(failure, "The lobby could not read the map settings");
                 return;
@@ -1557,7 +1545,8 @@ public final class GpuLobbyWindow {
                   (picture, themes) -> onScreen(shown -> shown.mapSetup(picture, themes)),
                   (key, image) -> onScreen(shown -> shown.mapPicture(key, image)));
         }
-        onScreen(GpuLobbyScreen::openMapSetup);
+        LobbyMapSetupView.BrowserPosition position = preview == null ? null : preview.position();
+        onScreen(shown -> shown.openMapSetup(position));
         mapSetup.refresh();
     }
 
@@ -1611,6 +1600,16 @@ public final class GpuLobbyWindow {
             }
 
             @Override
+            public void preview(LobbyMapSetupView.BrowserPosition position) {
+                battlefield(controller -> {
+                    if (mapSetup != null) {
+                        reopenMapSetup = new MapSetupPreview(mapSetup.form(), position);
+                        controller.run(LobbyBattlefieldController.Command.PREVIEW_3D);
+                    }
+                });
+            }
+
+            @Override
             public void run(LobbyMapSetupView.Action action) {
                 SwingUtilities.invokeLater(() -> {
                     if (!closing) {
@@ -1647,10 +1646,6 @@ public final class GpuLobbyWindow {
             case BOARD_EDITOR -> battlefieldCommand(LobbyBattlefieldController.Command.BOARD_EDITOR);
             case RANDOM_MAP -> openRandomMap();
             case CONDITIONS -> openConditions();
-            case PREVIEW_3D -> {
-                previewedFromMapSetup = gui;
-                battlefieldCommand(LobbyBattlefieldController.Command.PREVIEW_3D);
-            }
             case HELP -> tools.mapSetupHelp();
         }
     }
@@ -2630,9 +2625,9 @@ public final class GpuLobbyWindow {
         }
         swingDialogs.presented();
         refresh();
-        if (reopenMapSetup) {
-            reopenMapSetup = false;
-            openMapSetup();
+        if (reopenMapSetup != null) {
+            openMapSetup(reopenMapSetup);
+            reopenMapSetup = null;
         }
     }
 
@@ -2661,7 +2656,7 @@ public final class GpuLobbyWindow {
         }
         if (failure == null && !replaced && gui.getClient().getGame().getPhase().isLounge()) {
             // Another scene took the window, such as the 3D preview; the lobby comes back when it closes
-            displaced = gui;
+            displaced = new DisplacedLobby(gui, reopenMapSetup);
         }
         if (failure != null && !replaced) {
             LOGGER.error(failure, "The native lobby failed; the client leaves the game");

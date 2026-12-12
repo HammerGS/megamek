@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.lang.management.ManagementFactory;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
@@ -130,6 +132,9 @@ class GpuFamilyProgramsSmokeTest {
         // Grass, dirt and cooled lava meet: plain, ordinary-blend and mixed volcanic family programs, under the cap.
         board.setHex(new Coords(4, 4), new Hex(0, "", "dirt"));
         board.setHex(new Coords(5, 4), new Hex(0, "magma:1", ""));
+        // Dirt away from the lava too: with the compact ground a chunk's hexes share one palette, and the one above is
+        // volcanic. This one gives the load its ordinary blend in either path, as the painted hex below needs.
+        board.setHex(new Coords(12, 12), new Hex(0, "", "dirt"));
         Coords painted = new Coords(10, 10);
         StringBuilder report = new StringBuilder();
         try (var fixture = GpuBoardFixture.create(board)) {
@@ -168,8 +173,6 @@ class GpuFamilyProgramsSmokeTest {
                     long start = System.nanoTime(), installed = 0;
                     int waiting = -1, frames = 0;
                     double longest = 0;
-                    // What's timed is a wait for programs: the smoke tasks' cache fill at once would take a whole frame of its own.
-                    terrain.setMaterialCache(false);
                     terrain.update(after, camera.camera);
                     do {
                         long frameStart = System.nanoTime();
@@ -234,7 +237,7 @@ class GpuFamilyProgramsSmokeTest {
                     // Toggle AA while a family link is pending; day/night alone must keep the configuration.
                     boolean night = false;
                     long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
-                    while (terrain.refine(camera.camera) | terrain.busy() || terrain.familyPrograms().pending() > 0) {
+                    while (terrain.refine(camera.camera) | terrain.busy() || terrain.familiesPending()) {
                         if (!night && terrain.familyPrograms().building()) {
                             terrain.setSwitches(terrain.switches().with(BoardSwitch.SPECULAR_ANTI_ALIASING, !antialiasing));
                             frame.configure(NIGHT);
@@ -254,7 +257,7 @@ class GpuFamilyProgramsSmokeTest {
                     terrain.setSwitches(terrain.switches().with(BoardSwitch.SPECULAR_ANTI_ALIASING, antialiasing));
                     frame.configure(BoardAtmosphere.DEFAULTS);
                     frame.prepare(terrain, camera, scene);
-                    while (terrain.refine(camera.camera) | terrain.busy() || terrain.familyPrograms().pending() > 0) {
+                    while (terrain.refine(camera.camera) | terrain.busy() || terrain.familiesPending()) {
                         assertTrue(System.nanoTime() < deadline, "The day must settle");
                         Thread.sleep(5);
                     }
@@ -283,7 +286,7 @@ class GpuFamilyProgramsSmokeTest {
                             frame.configure(settings);
                             frame.prepare(terrain, camera, scene);
                             while (terrain.refine(camera.camera) | terrain.busy()
-                                  || terrain.familyPrograms().pending() > 0 && terrain.familyPrograms().building()) {
+                                  || terrain.familiesPending() && terrain.familyPrograms().building()) {
                                 assertTrue(System.nanoTime() < deadline, "Edits and changes must settle");
                                 Thread.sleep(5);
                             }
@@ -375,7 +378,7 @@ class GpuFamilyProgramsSmokeTest {
             assertTrue(Collections.disjoint(before.keySet(), swapped.keySet()), "The swap releases the replaced programs");
             assertTrue(identities(providerShaders(terrain)).containsAll(swapped.keySet()),
                   "Every group belongs to an installed program");
-            assertEquals(grouped, identities(swapped.keySet()), "one for each family and cached-lit program");
+            assertEquals(grouped, identities(swapped.keySet()), "one for each family program");
             assertEquals(swapped, rejected, "A rejected edit keeps the groups");
             assertFalse(uninitialized, "A program its provider does not keep has no group");
             assertTrue(initialized, "An initialized family program sorts with its generic program");
@@ -419,7 +422,7 @@ class GpuFamilyProgramsSmokeTest {
                     frame.prepare(terrain, camera, scene);
                     // The day's programs are in the provider: taking them back links nothing.
                     long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
-                    while (terrain.refine(camera.camera) | terrain.busy() || terrain.familyPrograms().pending() > 0) {
+                    while (terrain.refine(camera.camera) | terrain.busy() || terrain.familiesPending()) {
                         assertTrue(System.nanoTime() < deadline, "The day's family programs must come back");
                         Thread.sleep(5);
                     }
@@ -487,7 +490,7 @@ class GpuFamilyProgramsSmokeTest {
                         assertTrue(built <= 2 * 3, "Twice the capacity bounds the programs built");
                         assertEquals(built, provider, "The provider holds exactly the programs built");
                         assertEquals(groupedProgramsIn(terrain), identities(shaderGroups(terrain).keySet()),
-                              "each family and cached-lit program with its draw-order group");
+                              "each family program with its draw-order group");
                         assertEquals(0, links, "No link is left behind");
                     }
                 } finally {
@@ -537,13 +540,11 @@ class GpuFamilyProgramsSmokeTest {
         return count;
     }
 
-    /** The programs that sort with a generic program: family programs, and the material cache's cached-lit ones. */
+    /** The programs that sort with a generic program: family programs. */
     private static Set<Shader> groupedProgramsIn(GpuTerrain terrain) throws ReflectiveOperationException {
         Set<Shader> result = identities(List.of());
         for (Shader shader : providerShaders(terrain)) {
-            if (family(shader) || shader instanceof BaseShader base && base.program.getFragmentShaderSource().contains("#define materialCachedFlag")) {
-                result.add(shader);
-            }
+            if (family(shader)) { result.add(shader); }
         }
         return result;
     }
@@ -611,6 +612,45 @@ class GpuFamilyProgramsSmokeTest {
         return count;
     }
 
+    @Test
+    @Order(7)
+    void discreteGroundUsesCachedVariantsWithoutLinkingMissingOnes() throws Exception {
+        Board board = Board.createEmptyBoard(16, 17);
+        board.setHex(new Coords(3, 4), new Hex(2, "", ""));
+        board.setHex(new Coords(10, 10), new Hex(0, "", "dirt"));
+        var supported = new AtomicBoolean();
+        try (var fixture = GpuBoardFixture.create(board)) {
+            SwingUtilities.invokeAndWait(fixture.source::refresh);
+            BoardScene scene = fixture.source.takeFrame().scene();
+            var report = new StringBuilder();
+            run("cached-ground", report, () -> {
+                var cache = GpuProgramCache.open(directory.resolve("discrete-cache"));
+                if (cache == null || GpuGlsl.integrated() || GpuGlsl.steamDeck(GpuGlsl.renderer())) { return; }
+                supported.set(true);
+                GpuGlsl.programCache = cache;
+                System.setProperty(GpuFamilyPrograms.PROPERTY, "false");
+                Frame generic = load(scene, "generic", report);
+                int stored = cache.stored.get();
+                System.clearProperty(GpuFamilyPrograms.PROPERTY);
+                Frame miss = load(scene, "miss", report);
+                assertEquals(0, miss.ready());
+                assertEquals(stored, cache.stored.get(), "Cache misses must keep the generic programs");
+                compare("Missing optional program", generic, miss, report);
+
+                // Seed the cache through the existing full-family override, then restore the device default.
+                System.setProperty(GpuFamilyPrograms.PROPERTY, "true");
+                load(scene, "seed", report);
+                stored = cache.stored.get();
+                System.clearProperty(GpuFamilyPrograms.PROPERTY);
+                Frame hit = load(scene, "hit", report);
+                assertTrue(hit.ready() > 0);
+                assertEquals(stored, cache.stored.get());
+                compare("Cached specialization", generic, hit, report);
+            });
+        }
+        assumeTrue(supported.get(), "Requires the discrete GPU policy and program binaries");
+    }
+
     private interface Body { void run() throws Exception; }
 
     /** Runs the body on a window's GL thread, restoring the program cache and family property; reports to name.txt. */
@@ -624,10 +664,15 @@ class GpuFamilyProgramsSmokeTest {
             public void create() {
                 GpuProgramCache previous = GpuGlsl.programCache;
                 String property = System.getProperty(GpuFamilyPrograms.PROPERTY);
+                int failures = GpuFamilyPrograms.failures();
                 try {
                     PIXEL_FAILURES.clear();
+                    // Use the full set on every card unless the test selects a different policy.
+                    System.setProperty(GpuFamilyPrograms.PROPERTY, "true");
                     body.run();
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
+                    // A family program that fails to build falls back to the generic one, so its frame is still right.
+                    assertEquals(failures, GpuFamilyPrograms.failures(), "Family programs that failed to build");
                     assertTrue(PIXEL_FAILURES.isEmpty(), "Pixels: " + PIXEL_FAILURES);
                 } catch (Throwable error) {
                     failure.set(error);
@@ -824,7 +869,7 @@ class GpuFamilyProgramsSmokeTest {
         terrain.animate(.5f, List.of());
         long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
         // The loading stage, not busy(), waits for a load's family programs: so does this.
-        while (terrain.refine(camera.camera) | terrain.busy() || terrain.familyPrograms().pending() > 0) {
+        while (terrain.refine(camera.camera) | terrain.busy() || terrain.familiesPending()) {
             assertTrue(System.nanoTime() < deadline, () -> "Terrain must settle: " + terrain.buildDetails());
             Thread.sleep(5);
         }
@@ -856,7 +901,7 @@ class GpuFamilyProgramsSmokeTest {
                       gcMillis() - collected));
             }
             assertTrue(System.nanoTime() < deadline, "Family programs must finish");
-        } while (terrain.familyPrograms().pending() > 0);
+        } while (terrain.familiesPending());
         report.append(String.format(Locale.ROOT, "%s: %d frames in %.1f s while family programs built%n", name, frames,
               (System.nanoTime() - start) / 1e9)).append(slow);
         return longest;

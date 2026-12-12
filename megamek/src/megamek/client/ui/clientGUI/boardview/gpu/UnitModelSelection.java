@@ -49,7 +49,8 @@ final class UnitModelSelection {
         String asset = tileset.modelFor(entity, part);
         // Meeples need the captured family, equipment and camouflage even without an authored asset.
         // Support assets may reuse an infantry tileset entry without exposing a personnel count.
-        var icon = tileset.entryFor(entity, part);
+        // A QuadVee's icon follows its mode, its model (MekTileset#modelFor) does not: one assembly serves both.
+        var icon = entity instanceof megamek.common.units.QuadVee ? null : tileset.entryFor(entity, part);
         UnitModelState state = UnitModelState.capture(entity, icon == null ? null : icon.getImageFile(), part);
         int count = 1;
         String variant = entity instanceof Mek ? UnitModelKey.forEntity(entity) : entity.getShortNameRaw();

@@ -230,6 +230,19 @@ final class InfantryMotion {
             var layout = layout(true, scale, room);
             members.values().forEach(member -> member.goal.set(layout.place(member.goal)));
             avoidVehicles(vehicles, true, scale, room);
+            // Too little level ground for the arrival's arrangement (a rim, a crowd): the vehicles pushed a trooper off
+            // it (InfantryFootprint#avoid). The formation parks in its resting layout instead, which it ends in anyway,
+            // each trooper watching out from its new spot. Whatever that leaves outside, the resting pose leaves too.
+            if (members.values().stream().anyMatch(member -> member.rig.trooper()
+                  && !InfantryFootprint.inside(member.goal, member.outline(member.goalHeading), scale, room))) {
+                var rest = restLayout(scale, room);
+                for (Member member : members.values()) {
+                    member.goal.set(member.layout(rest));
+                    member.goalHeading = member.rig.transport() ? member.restHeading
+                          : watchHeading(unit.id(), member.rig.container(), member.goal, travel.destination());
+                }
+                avoidVehicles(vehicles, true, scale, room);
+            }
         }
         for (Member member : members.values()) {
             member.node.scale.set(member.scale);

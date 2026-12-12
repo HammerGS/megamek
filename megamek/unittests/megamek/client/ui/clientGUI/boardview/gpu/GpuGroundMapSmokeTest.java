@@ -20,6 +20,7 @@ import com.badlogic.gdx.utils.BufferUtils;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -40,6 +41,29 @@ class GpuGroundMapSmokeTest {
     @Test
     void theMapHoldsTheGroundTheTerrainDraws() throws Exception {
         scene = GpuCalibrationScenes.scene(new File("data/boards/unofficial/Lanceman/16x17 Nebraska Farmhouse.board"));
+        verifyMap(this::check);
+    }
+
+    @Test
+    void beachClearsOnlyTheMeadowAtLakeLevel() throws Exception {
+        // Only the low side of this coast is a beach. The lake itself is above level zero.
+        scene = BoardScenes.scene(at -> {
+            boolean lake = at.getY() >= 4;
+            return BoardScenes.tile(at, BoardScene.Surface.GRASS, !lake && at.getX() > 4 ? 3 : 2, lake ? 1 : -1, 0);
+        });
+        verifyMap(() -> {
+            Coords low = new Coords(2, 3), high = new Coords(6, 3);
+            Vector3 beach = BoardGeometry.center(low, 2), plateau = BoardGeometry.center(high, 3);
+            float south = BoardGeometry.height() / 2;
+            assertEquals(0, sample(low, beach.x, beach.y - south + BoardRelief.metres(1))[0], .02f,
+                  "The sand on a level shore displaces the meadow");
+            float[] top = sample(high, plateau.x, plateau.y - south + BoardRelief.metres(5));
+            assertEquals(plateau.z, top[1], BoardRelief.metres(.1f), "The sample lies on the upper terrace");
+            assertTrue(top[0] > .9f, "The beach below must leave the plateau's meadow intact");
+        });
+    }
+
+    private void verifyMap(Executable check) {
         var failure = new AtomicReference<Throwable>();
         var config = GpuBoardWindow.configuration(false);
         config.setWindowedMode(1280, 800);
@@ -56,7 +80,7 @@ class GpuGroundMapSmokeTest {
                     camera.setPerspective(false);
                     camera.setIsometric(false);
                     camera.camera.zoom = BoardGeometry.width() / 180f;
-                    check();
+                    check.execute();
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) {
                     failure.set(error);

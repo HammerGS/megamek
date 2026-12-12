@@ -50,13 +50,16 @@ class GpuSurfaceContactSmokeTest {
                             }
                         }
                     }
+                    // Every tier draws at Medium (detail scale 3), on this camera at 83 / zoom px a hex: FULL from 192,
+                    // MEDIUM from 24, COARSE from 18, DISTANT from 8, FAR below. At High a hex is FAR before COARSE.
+                    terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM));
                     for (var family : BoardScene.Surface.values()) {
                         var scene = BoardScenes.scene(c -> BoardScenes.tile(c,
                               c.getX() == 4 && c.getY() < 4 ? BoardRoad.Kind.PAVED : BoardRoad.Kind.NONE,
                               c.getX() == 4 && c.getY() < 4 ? 9 : 0,
                               c.getY() >= 4 ? 0 : c.getX() < 4 || c.getY() < 2 ? 2 : 3, family));
                         var tiers = EnumSet.noneOf(TerrainLod.class);
-                        for (float zoom : new float[] { .16f, 2f, 6f, 30f }) {
+                        for (float zoom : new float[] { .16f, 2f, 4f, 6f, 30f }) {
                             tiers.add(capture(scene, family + "-road-" + zoom, zoom, terrain, frame, camera, output));
                         }
                         assertEquals(EnumSet.allOf(TerrainLod.class), tiers, family + " must render every installed tier");

@@ -794,8 +794,8 @@ class GpuHudRoutingSmokeTest {
 
     /**
      * The card's ✕, on the selected unit as on an inspected one, clears the
-     * selection. In the local turn no unit is then selected at all: no card, no unit commands in the dock (it keeps
-     * only the chat), no selected row; a hex does nothing, an enemy is only inspected, and the keys of MegaMek's
+     * selection. In the local turn no unit is then selected at all: no card, no unit commands in the dock (its box
+     * asks for a unit), no selected row; a hex does nothing, an enemy is only inspected, and the keys of MegaMek's
      * current unit stay with the HUD while a menu-bar bind still reaches MegaMek. A click on the own unit selects it
      * again, afresh.
      */
@@ -807,14 +807,16 @@ class GpuHudRoutingSmokeTest {
             for (Scenario scenario : List.of(SCENARIOS.get(2), SCENARIOS.get(6), SCENARIOS.get(11))) {
                 routing.show(scenario);
                 assertEquals(OWN_ID, state.cardUnit(), scenario + ": the acting unit is the selected one");
-                // The dock's head (the unit's title) comes with its commands; the chat-only dock has none.
-                boolean dock = shown(routing.find("dock-title"));
+                // The dock's main button comes with the unit's commands; the status dock holds them.
+                boolean dock = shown(routing.find("dock-main"));
                 routing.press(routing.find("unit-card-close"));
                 routing.view.render();
                 assertEquals(List.of(Entity.NONE, Entity.NONE), List.of(state.inspected, state.cardUnit()),
                       scenario + ": the ✕ clears the selection");
                 assertFalse(shown(routing.find("unit-card")), scenario + ": no card");
-                assertFalse(shown(routing.find("dock-title")), scenario + ": the dock keeps only the chat");
+                assertFalse(shown(routing.find("dock-main")), scenario + ": no unit commands in the dock");
+                assertEquals(List.of(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.selectUnit"))),
+                      GpuBoardTestUi.texts(routing.find("dock-waiting")), scenario + ": its box asks for a unit");
                 assertEquals(0, highlight(routing, OWN_ID), scenario + ": no row");
                 clearInvocations(routing.source, routing.moves, routing.fire);
 
@@ -822,10 +824,11 @@ class GpuHudRoutingSmokeTest {
                 routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
                 routing.view.render();
                 assertEquals(FOE_ID, state.inspected, scenario + ": an enemy is inspected");
-                assertFalse(shown(routing.find("dock-title")), scenario + ": and the selection stays cleared");
-                assertEquals(Handler.CAMERA, routing.press(key(keys, KeyCommandBind.TURN_LEFT)),
+                assertFalse(shown(routing.find("dock-main")), scenario + ": and the selection stays cleared");
+                assertEquals(Handler.CAMERA,
+                      routing.press(new Key(Input.Keys.A, KeyEvent.VK_A, InputEvent.SHIFT_DOWN_MASK, Set.of())),
                       scenario + ": Shift+A pans even with no unit selected");
-                for (KeyCommandBind bind : List.of(KeyCommandBind.DONE,
+                for (KeyCommandBind bind : List.of(KeyCommandBind.DONE, KeyCommandBind.TURN_LEFT,
                       KeyCommandBind.UNDO_LAST_STEP, KeyCommandBind.FIRE, KeyCommandBind.NEXT_TARGET,
                       KeyCommandBind.PHYS_PUNCH, KeyCommandBind.CENTER_ON_SELECTED)) {
                     assertEquals(Handler.HUD, routing.press(key(keys, bind)), scenario + ": " + bind);
@@ -846,7 +849,7 @@ class GpuHudRoutingSmokeTest {
                     verify(routing.source).selectUnit(OWN_ID);
                 }
                 assertEquals(OWN_ID, state.cardUnit(), scenario + ": a click selects the unit again");
-                assertEquals(dock, shown(routing.find("dock-title")), scenario + ": with its dock");
+                assertEquals(dock, shown(routing.find("dock-main")), scenario + ": with its dock");
             }
         });
     }
@@ -1201,7 +1204,9 @@ class GpuHudRoutingSmokeTest {
             case CANCEL, GAME_MENU, SHOW_NAMEPLATES, ROUND_REPORT, KEY_BINDS, BOT_COMMANDS, LOS_SETTING,
                  UNIT_OVERVIEW, FORCE_DISPLAY, UNIT_DISPLAY, UD_GENERAL, UD_PILOT, UD_ARMOR, UD_WEAPONS, UD_SYSTEMS,
                  UD_EXTRAS, TOGGLE_CHAT, TOGGLE_CHAT_CMD, DONE, TACTICAL_OVERLAYS -> true;
-            case MOVE_MODE_WALK, MOVE_MODE_RUN, MOVE_MODE_JUMP, TURN_LEFT, TURN_RIGHT -> scenario.planning();
+            case MOVE_MODE_WALK, MOVE_MODE_RUN, MOVE_MODE_JUMP -> scenario.planning();
+            // The own deployment turns its placed unit as the board's arrows do (GpuHud.hotkey).
+            case TURN_LEFT, TURN_RIGHT -> scenario.planning() || scenario.myTurn() && phase.isDeployment();
             case TWIST_LEFT, TWIST_RIGHT -> firing;
             case UNDO_LAST_STEP, CLEAR_ORDERS -> scenario.planning() || firing;
             case PLAYBACK_TOGGLE, PLAYBACK_PREV, PLAYBACK_NEXT -> phase.isReport();

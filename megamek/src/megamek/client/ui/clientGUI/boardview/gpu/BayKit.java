@@ -97,8 +97,16 @@ final class BayKit {
     /** A strip {@code width} out from the ground storey's walls at {@code kerb} height, a board material on its axes. */
     record Sidewalk(String material, double repeat, double width, double kerb) { }
 
-    /** A piece laid in stretches of {@code length} along the wall, each stretched a little to fit. */
-    record Stretch(String piece, double length) { }
+    /**
+     * A piece laid in stretches of {@code length} along the wall, each stretched a little to fit. {@code deck}: a roof's
+     * seam that is a flat strip of its deck, kept where the deck is, its inset off the walls, not mitred on into them
+     * as a bevel is.
+     */
+    record Stretch(String piece, double length, boolean deck) {
+        Stretch(String piece, double length) {
+            this(piece, length, false);
+        }
+    }
 
     /**
      * How a module lays a wall. Whole {@code bay}s of the {@code bays} pieces (chosen by the wall's place where there are
@@ -320,7 +328,7 @@ final class BayKit {
      */
     private static GeneratedMesh module(Spec spec, List<ModelData> modelled, String role, KitOutline.Piece piece, int closed,
           int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength, boolean crown) {
-        boolean ground = role.startsWith("base"), top = role.startsWith("roof"), cap = piece.tags().endsWith("-cap");
+        boolean ground = ConnectedKit.ground(role), top = role.startsWith("roof"), cap = piece.tags().endsWith("-cap");
         List<Run> runs = spec.modules().get(role);
         Run run = runs.get(Math.min(lod, runs.size() - 1));
         boolean seamed = top && run.seam() != null;
@@ -489,9 +497,9 @@ final class BayKit {
             }
         }
         double before = reach[0], after = reach[1];
-        // The bays laid on past the wall's ends, for the next piece's cut or mitre to trim: at a cut, they stop exactly
-        // on it, so no sliver of them shows past it where the next piece's own end bay stands.
-        List<Placed> beyond = new ArrayList<>();
+        // The bays laid on past the wall's start and end, for the next piece's cut or mitre to trim: at a cut, they
+        // stop exactly on it, so no sliver of them shows past it where the next piece's own end bay stands.
+        Placed[] beyond = new Placed[2];
         List<Placed> placements = new ArrayList<>(corner != null
               ? List.of(new Placed(-before, corner.piece(), (length + before + after) / corner.length()))
               : layout(run, wall, length, before, after, ground, outlineScale, pads[0], pads[1], laps, beyond, partners, vary));
@@ -499,18 +507,39 @@ final class BayKit {
         if (!cap && pads[1] > 0) { placements.add(new Placed(length - pads[1], run.joints().end(), 1)); }
         var laid = new GeneratedMesh();
         lay(laid, placements, wall, inset, modelled, lod);
-        var past = new GeneratedMesh();
-        lay(past, beyond, wall, inset, modelled, lod);
-        laid.add(past.clipped(cut));
-        if (run.planar() != null) { run.planar().forEach((material, repeat) -> planar(laid, material, wall, repeat)); }
         // An end bay's lap stays clear of the end's keep, and every end's keep a hair past it: a bay's end face never lies
         // on the clip, which cut holes in an awning's end cap at a joint.
         double keepBefore = Math.max(before, Math.max(2 * laps[0], END_CLEAR)),
               keepAfter = Math.max(after, Math.max(2 * laps[1], END_CLEAR));
         keeps.add((x, y) -> (x - p[0]) * u[0] + (y - p[1]) * u[1] + keepBefore);
         keeps.add((x, y) -> length + keepAfter - (x - p[0]) * u[0] - (y - p[1]) * u[1]);
+        for (int k = 0; k < 2; k++) {
+            if (beyond[k] == null) { continue; }
+            var bay = new GeneratedMesh();
+            lay(bay, List.of(beyond[k]), wall, inset, modelled, lod);
+            GeneratedMesh past = bay.clipped(cut);
+            // Round an outer corner (its mitre trims the wall's line just past its end, but not the relief before
+            // it) goes on only what the wall carries to that end: its plinth, its bands, its cornice, its panels up
+            // to their joint, as far as the mitre. What stands within the bay (a canopy over its door) belongs to a
+            // bay that is not there: the mitre cuts a piece of it loose, which is left out.
+            double along = k == 0 ? 0 : length, turn = k == 0 ? -1 : 1;
+            double[] n = normal(p, wall.q());
+            boolean outer = trimmed(keeps, p[0] + u[0] * (along + .5 * turn), p[1] + u[1] * (along + .5 * turn))
+                  && !trimmed(keeps, p[0] + u[0] * (along + .1 * turn) + .5 * n[0],
+                        p[1] + u[1] * (along + .1 * turn) + .5 * n[1]);
+            laid.add(!outer ? past
+                  : past.clipped(keeps).joined((x, y) -> (x - p[0]) * u[0] + (y - p[1]) * u[1] - along, CARRIED));
+        }
+        if (run.planar() != null) { run.planar().forEach((material, repeat) -> planar(laid, material, wall, repeat)); }
         result.add(laid.clipped(keeps));
         return new double[] { before, after };
+    }
+
+    /** How near a bay's end its relief counts as carried to it: within a panel's joint. */
+    private static final double CARRIED = .75;
+
+    private static boolean trimmed(List<GeneratedMesh.Keep> keeps, double x, double y) {
+        return keeps.stream().anyMatch(keep -> keep.at(x, y) < 0);
     }
 
     /** How far in from a hex corner a closed module's side runs: what shows of it from outside. Inside, the building runs on. */
@@ -735,6 +764,10 @@ final class BayKit {
             if (wall && turn > 1e-6) {
                 keeps.add((x, y) -> -((x - p[0]) * n[0] + (y - p[1]) * n[1]) - ((x - at[0]) * m[0] + (y - at[1]) * m[1]) - chamfer);
             }
+            // A deck's own strip stops where the deck does, its inset off the wall.
+            if (wall && seam.deck()) {
+                keeps.add((x, y) -> -((x - at[0]) * m[0] + (y - at[1]) * m[1]) - chamfer);
+            }
         }
         List<Placed> placements = new ArrayList<>();
         stretches(placements, seam, -reach[0], length + reach[1]);
@@ -783,11 +816,11 @@ final class BayKit {
     /**
      * The pieces {@code run} lays along a wall {@code length} long, going on {@code before} and {@code after} it, its bays
      * kept {@code startPad} and {@code endPad} off its ends for its joints and its end bays going on {@code laps} past
-     * them; the bays beyond its ends go into {@code beyond}: those the walls going straight on there lay ({@code
-     * partners}, before and after), else the next of its own.
+     * them; the bays beyond its start and its end go into {@code beyond}: those the walls going straight on there lay
+     * ({@code partners}, before and after), else the next of its own.
      */
     private static List<Placed> layout(Run run, KitOutline.Wall wall, double length, double before, double after,
-          boolean ground, double outlineScale, double startPad, double endPad, double[] laps, List<Placed> beyond,
+          boolean ground, double outlineScale, double startPad, double endPad, double[] laps, Placed[] beyond,
           KitOutline.Wall[] partners, boolean vary) {
         List<Placed> result = new ArrayList<>();
         if (run.under() != null && length + before + after > 1e-6) {
@@ -818,21 +851,22 @@ final class BayKit {
             if (before > 0 && partners[0] != null) {
                 double other = scale(run, partners[0], partners[0].length(), 0, 0, 1, vary);
                 int last = count(run, partners[0].length(), other);
-                beyond.add(new Placed(startPad - run.bay() * other, bay(run, partners[0], last - 1, last, ground), other));
+                beyond[0] = new Placed(startPad - run.bay() * other, bay(run, partners[0], last - 1, last, ground),
+                      other);
             } else if (before > 0) {
-                beyond.add(new Placed(startPad - run.bay() * scale, wall.start() == KitOutline.End.NOTCH ? run.bays().getFirst()
-                      : bay(run, wall, -1, count, ground), scale));
+                beyond[0] = new Placed(startPad - run.bay() * scale, wall.start() == KitOutline.End.NOTCH
+                      ? run.bays().getFirst() : bay(run, wall, -1, count, ground), scale);
             }
             if (after > 0 && partners[1] != null) {
                 double other = scale(run, partners[1], partners[1].length(), 0, 0, 1, vary);
-                beyond.add(new Placed(length - endPad, bay(run, partners[1], 0, count(run, partners[1].length(), other), ground),
-                      other));
+                beyond[1] = new Placed(length - endPad,
+                      bay(run, partners[1], 0, count(run, partners[1].length(), other), ground), other);
             } else if (after > 0 && wall.end() == KitOutline.End.NOTCH) {
                 // Round a notch's corner both walls go on in their run's first bay, its end on the corner (a wall ending
                 // there lays it mirrored): the two meet on the mitre in the same section.
-                beyond.add(new Placed(length - endPad + run.bay() * scale, run.bays().getFirst(), -scale));
+                beyond[1] = new Placed(length - endPad + run.bay() * scale, run.bays().getFirst(), -scale);
             } else if (after > 0) {
-                beyond.add(new Placed(length - endPad, bay(run, wall, count, count, ground), scale));
+                beyond[1] = new Placed(length - endPad, bay(run, wall, count, count, ground), scale);
             }
         }
         return result;
@@ -1134,6 +1168,14 @@ final class BayKit {
         return (zs[b] - zs[a]) / (cs[b] - cs[a]);
     }
 
+    /** A rib's long side reaches this many of its heights out along the roof at its foot (about 27 degrees). */
+    private static final double RIB_SPREAD = 2;
+
+    private static double[] normalized(double[] v) {
+        double length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        return new double[] { v[0] / length, v[1] / length, v[2] / length };
+    }
+
     /** The ribs across one facet's part of a vault (between its lines k and k + 1): each a top and the sides that show. */
     private static void ribs(GeneratedMesh result, Vault vault, Barrel barrel, List<double[]> facet, double base, double[] cs, double[] zs,
           int k) {
@@ -1160,13 +1202,23 @@ final class BayKit {
                 double[] a = top[i], b = top[(i + 1) % top.length];
                 double la = barrel.along(a[0], a[1]), lb = barrel.along(b[0], b[1]), ca = barrel.across(a[0], a[1]), cb = barrel.across(b[0], b[1]);
                 // Its sides along the roof, and its end over an eave; where the facet's own edge cuts it, it goes on.
+                boolean side = Math.abs(la - from) < 1e-6 && Math.abs(lb - from) < 1e-6
+                      || Math.abs(la - to) < 1e-6 && Math.abs(lb - to) < 1e-6;
                 double[] out = Math.abs(la - from) < 1e-6 && Math.abs(lb - from) < 1e-6 ? new double[] { -axis[0], -axis[1], 0 }
                       : Math.abs(la - to) < 1e-6 && Math.abs(lb - to) < 1e-6 ? new double[] { axis[0], axis[1], 0 }
                       : k == 0 && Math.abs(ca - cs[0]) < 1e-6 && Math.abs(cb - cs[0]) < 1e-6 ? new double[] { -right[0], -right[1], 0 }
                       : k == cs.length - 2 && Math.abs(ca - cs[k + 1]) < 1e-6 && Math.abs(cb - cs[k + 1]) < 1e-6 ? new double[] { right[0], right[1], 0 }
                       : null;
                 if (out != null) {
-                    face(result, trim, .8, out, new double[][] { { a[0], a[1], a[2] - vault.ribHeight() }, { b[0], b[1], b[2] - vault.ribHeight() }, b, a });
+                    // A long side slopes out to the sheeting (RIB_SPREAD heights along the roof): an upright one a pixel
+                    // high faces away from the light and reads as a row of dark dashes at a far zoom. An end over an
+                    // eave stands upright.
+                    double spread = side ? RIB_SPREAD * vault.ribHeight() : 0;
+                    double[] foot = { out[0] * spread, out[1] * spread };
+                    double[] lean = side ? normalized(new double[] { out[0], out[1], RIB_SPREAD }) : out;
+                    face(result, trim, side ? 1 : .8, lean, new double[][] {
+                          { a[0] + foot[0], a[1] + foot[1], a[2] - vault.ribHeight() },
+                          { b[0] + foot[0], b[1] + foot[1], b[2] - vault.ribHeight() }, b, a });
                 }
             }
         }

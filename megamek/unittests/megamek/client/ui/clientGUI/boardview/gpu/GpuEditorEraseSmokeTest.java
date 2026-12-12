@@ -35,7 +35,8 @@ class GpuEditorEraseSmokeTest {
         var session = new BoardEditorSession();
         var setup = new FutureTask<GpuMapSource>(() -> {
             Board board = Board.createEmptyBoard(9, 9);
-            board.setHex(BUILDING, new Hex(GROUND, "building:4;bldg_elev:" + HEIGHT + ";bldg_cf:120", ""));
+            // Its exit to the empty hex north leaves it standing open (ConnectedKit#open): it shows its floors.
+            board.setHex(BUILDING, new Hex(GROUND, "building:4:1;bldg_elev:" + HEIGHT + ";bldg_cf:120", ""));
             session.game().setBoard(board);
             return new GpuMapSource(session.game(), null, session);
         });

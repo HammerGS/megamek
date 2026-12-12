@@ -148,7 +148,7 @@ final class GpuUnitCamouflage implements Disposable {
     }
 
     static final class Paint extends Attribute {
-        static final long TYPE = register("unitCamouflage");
+        static final long TYPE = GpuAttributeTypes.UNIT_CAMOUFLAGE;
         final float cos, sin;
         final Texture marker;
         /** The painted plate's albedo, whose light and dark shade the camouflage; null for a plain paint role. */

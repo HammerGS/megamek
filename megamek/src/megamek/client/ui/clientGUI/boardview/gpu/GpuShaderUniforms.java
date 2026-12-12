@@ -25,6 +25,15 @@ final class GpuShaderUniforms extends ShaderProgram {
     private final FloatBuffer floats = BufferUtils.newFloatBuffer(16);
     private final IntBuffer integers = BufferUtils.newIntBuffer(4);
     private boolean inspected;
+    // The last scalar, vector or matrix each location was given through this class, so the same value is not uploaded
+    // again: a frame gives every draw the same light, camera and sampler values (Valencia seen whole: 24,836 uploads a
+    // frame, 19 a draw). Five ints a location: the value's kind (0 none; 1-4 floats; 5-8 ints; 9-12 a matrix), then its
+    // components' bits; a matrix keeps its floats in keptMatrices, sixteen a location. Empty while the shader editor
+    // overrides a value (bind): every value is then uploaded as before.
+    private int[] kept = new int[0];
+    private float[] keptMatrices = new float[0];
+    private static final int FLOATS = 0, INTS = 4, MATRIX4 = 9, MATRIX4_TRANSPOSED = 10, MATRIX3 = 11,
+          MATRIX3_TRANSPOSED = 12;
 
     private static final class Uniform {
         final String name, array;
@@ -44,6 +53,53 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
 
     void overrides(Map<String, GpuShaderValue> values) { requested = values; }
+
+    /** Whether {@code location} already holds these components (their upload is skipped); remembers them otherwise. */
+    private boolean holds(int location, int kind, int a, int b, int c, int d) {
+        if (location < 0 || !active.isEmpty()) { return false; }
+        int at = location * 5;
+        if (at + 5 > kept.length) { kept = java.util.Arrays.copyOf(kept, Math.max(at + 5, kept.length * 2)); }
+        if (kept[at] == kind && kept[at + 1] == a && kept[at + 2] == b && kept[at + 3] == c && kept[at + 4] == d) {
+            return true;
+        }
+        kept[at] = kind;
+        kept[at + 1] = a;
+        kept[at + 2] = b;
+        kept[at + 3] = c;
+        kept[at + 4] = d;
+        return false;
+    }
+
+    /** As {@link #holds(int, int, int, int, int, int)} for a matrix of {@code count} floats, compared bit for bit. */
+    private boolean holds(int location, int kind, float[] values, int count) {
+        if (location < 0 || !active.isEmpty()) { return false; }
+        int at = location * 5, from = location * 16;
+        if (at + 5 > kept.length) { kept = java.util.Arrays.copyOf(kept, Math.max(at + 5, kept.length * 2)); }
+        if (from + 16 > keptMatrices.length) {
+            keptMatrices = java.util.Arrays.copyOf(keptMatrices, Math.max(from + 16, keptMatrices.length * 2));
+        }
+        boolean same = kept[at] == kind;
+        for (int i = 0; same && i < count; i++) {
+            same = Float.floatToRawIntBits(keptMatrices[from + i]) == Float.floatToRawIntBits(values[i]);
+        }
+        if (same) { return true; }
+        kept[at] = kind;
+        System.arraycopy(values, 0, keptMatrices, from, count);
+        return false;
+    }
+
+    /**
+     * An upload this class does not remember (an array, a buffer) wrote {@code count} locations from {@code location}
+     * on: they hold no kept value. An array's elements lie at consecutive locations, as libGDX's light arrays assume.
+     */
+    private void forget(int location, int count) {
+        if (location < 0) { return; }
+        for (int at = location * 5, end = Math.min(kept.length, (location + count) * 5); at < end; at += 5) {
+            kept[at] = 0;
+        }
+    }
+
+    private static int bits(float value) { return Float.floatToRawIntBits(value); }
 
     private void inspect() {
         if (inspected) { return; }
@@ -90,6 +146,8 @@ final class GpuShaderUniforms extends ShaderProgram {
     public void bind() {
         super.bind();
         if (requested != applied) {
+            // The editor's overrides change what a location holds beside this class's uploads.
+            java.util.Arrays.fill(kept, 0);
             inspect();
             for (int location : active.keySet()) {
                 var uniform = uniforms.get(location);
@@ -127,22 +185,34 @@ final class GpuShaderUniforms extends ShaderProgram {
     @Override
     public void setUniformf(String name, float x) { setUniformf(fetchUniformLocation(name, pedantic), x); }
     @Override
-    public void setUniformf(int location, float x) { super.setUniformf(location, x); uploaded(location, 1); }
+    public void setUniformf(int location, float x) {
+        if (holds(location, FLOATS + 1, bits(x), 0, 0, 0)) { return; }
+        super.setUniformf(location, x); uploaded(location, 1);
+    }
 
     @Override
     public void setUniformf(String name, float x, float y) { setUniformf(fetchUniformLocation(name, pedantic), x, y); }
     @Override
-    public void setUniformf(int location, float x, float y) { super.setUniformf(location, x, y); uploaded(location, 1); }
+    public void setUniformf(int location, float x, float y) {
+        if (holds(location, FLOATS + 2, bits(x), bits(y), 0, 0)) { return; }
+        super.setUniformf(location, x, y); uploaded(location, 1);
+    }
 
     @Override
     public void setUniformf(String name, float x, float y, float z) { setUniformf(fetchUniformLocation(name, pedantic), x, y, z); }
     @Override
-    public void setUniformf(int location, float x, float y, float z) { super.setUniformf(location, x, y, z); uploaded(location, 1); }
+    public void setUniformf(int location, float x, float y, float z) {
+        if (holds(location, FLOATS + 3, bits(x), bits(y), bits(z), 0)) { return; }
+        super.setUniformf(location, x, y, z); uploaded(location, 1);
+    }
 
     @Override
     public void setUniformf(String name, float x, float y, float z, float w) { setUniformf(fetchUniformLocation(name, pedantic), x, y, z, w); }
     @Override
-    public void setUniformf(int location, float x, float y, float z, float w) { super.setUniformf(location, x, y, z, w); uploaded(location, 1); }
+    public void setUniformf(int location, float x, float y, float z, float w) {
+        if (holds(location, FLOATS + 4, bits(x), bits(y), bits(z), bits(w))) { return; }
+        super.setUniformf(location, x, y, z, w); uploaded(location, 1);
+    }
 
     @Override
     public void setUniform1fv(String name, float[] values, int offset, int length) {
@@ -150,7 +220,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform1fv(int location, float[] values, int offset, int length) {
-        super.setUniform1fv(location, values, offset, length); uploaded(location, length / 1);
+        super.setUniform1fv(location, values, offset, length);
+        forget(location, length / 1);
+        uploaded(location, length / 1);
     }
 
     @Override
@@ -159,7 +231,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform2fv(int location, float[] values, int offset, int length) {
-        super.setUniform2fv(location, values, offset, length); uploaded(location, length / 2);
+        super.setUniform2fv(location, values, offset, length);
+        forget(location, length / 2);
+        uploaded(location, length / 2);
     }
 
     @Override
@@ -168,7 +242,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform3fv(int location, float[] values, int offset, int length) {
-        super.setUniform3fv(location, values, offset, length); uploaded(location, length / 3);
+        super.setUniform3fv(location, values, offset, length);
+        forget(location, length / 3);
+        uploaded(location, length / 3);
     }
 
     @Override
@@ -177,28 +253,42 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform4fv(int location, float[] values, int offset, int length) {
-        super.setUniform4fv(location, values, offset, length); uploaded(location, length / 4);
+        super.setUniform4fv(location, values, offset, length);
+        forget(location, length / 4);
+        uploaded(location, length / 4);
     }
 
     @Override
     public void setUniformi(String name, int x) { setUniformi(fetchUniformLocation(name, pedantic), x); }
     @Override
-    public void setUniformi(int location, int x) { super.setUniformi(location, x); uploaded(location, 1); }
+    public void setUniformi(int location, int x) {
+        if (holds(location, INTS + 1, x, 0, 0, 0)) { return; }
+        super.setUniformi(location, x); uploaded(location, 1);
+    }
 
     @Override
     public void setUniformi(String name, int x, int y) { setUniformi(fetchUniformLocation(name, pedantic), x, y); }
     @Override
-    public void setUniformi(int location, int x, int y) { super.setUniformi(location, x, y); uploaded(location, 1); }
+    public void setUniformi(int location, int x, int y) {
+        if (holds(location, INTS + 2, x, y, 0, 0)) { return; }
+        super.setUniformi(location, x, y); uploaded(location, 1);
+    }
 
     @Override
     public void setUniformi(String name, int x, int y, int z) { setUniformi(fetchUniformLocation(name, pedantic), x, y, z); }
     @Override
-    public void setUniformi(int location, int x, int y, int z) { super.setUniformi(location, x, y, z); uploaded(location, 1); }
+    public void setUniformi(int location, int x, int y, int z) {
+        if (holds(location, INTS + 3, x, y, z, 0)) { return; }
+        super.setUniformi(location, x, y, z); uploaded(location, 1);
+    }
 
     @Override
     public void setUniformi(String name, int x, int y, int z, int w) { setUniformi(fetchUniformLocation(name, pedantic), x, y, z, w); }
     @Override
-    public void setUniformi(int location, int x, int y, int z, int w) { super.setUniformi(location, x, y, z, w); uploaded(location, 1); }
+    public void setUniformi(int location, int x, int y, int z, int w) {
+        if (holds(location, INTS + 4, x, y, z, w)) { return; }
+        super.setUniformi(location, x, y, z, w); uploaded(location, 1);
+    }
 
     @Override
     public void setUniform1iv(String name, int[] values, int offset, int length) {
@@ -206,7 +296,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform1iv(int location, int[] values, int offset, int length) {
-        super.setUniform1iv(location, values, offset, length); uploaded(location, length / 1);
+        super.setUniform1iv(location, values, offset, length);
+        forget(location, length / 1);
+        uploaded(location, length / 1);
     }
 
     @Override
@@ -215,7 +307,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform2iv(int location, int[] values, int offset, int length) {
-        super.setUniform2iv(location, values, offset, length); uploaded(location, length / 2);
+        super.setUniform2iv(location, values, offset, length);
+        forget(location, length / 2);
+        uploaded(location, length / 2);
     }
 
     @Override
@@ -224,7 +318,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform3iv(int location, int[] values, int offset, int length) {
-        super.setUniform3iv(location, values, offset, length); uploaded(location, length / 3);
+        super.setUniform3iv(location, values, offset, length);
+        forget(location, length / 3);
+        uploaded(location, length / 3);
     }
 
     @Override
@@ -233,7 +329,9 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniform4iv(int location, int[] values, int offset, int length) {
-        super.setUniform4iv(location, values, offset, length); uploaded(location, length / 4);
+        super.setUniform4iv(location, values, offset, length);
+        forget(location, length / 4);
+        uploaded(location, length / 4);
     }
 
     @Override
@@ -242,11 +340,14 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniformMatrix(int location, Matrix3 matrix, boolean transpose) {
+        if (holds(location, transpose ? MATRIX3_TRANSPOSED : MATRIX3, matrix.val, 9)) { return; }
         super.setUniformMatrix(location, matrix, transpose); uploaded(location, 1);
     }
     @Override
     public void setUniformMatrix3fv(String name, FloatBuffer buffer, int count, boolean transpose) {
-        super.setUniformMatrix3fv(name, buffer, count, transpose); uploaded(fetchUniformLocation(name, pedantic), count);
+        super.setUniformMatrix3fv(name, buffer, count, transpose);
+        forget(fetchUniformLocation(name, pedantic), count);
+        uploaded(fetchUniformLocation(name, pedantic), count);
     }
 
     @Override
@@ -255,15 +356,20 @@ final class GpuShaderUniforms extends ShaderProgram {
     }
     @Override
     public void setUniformMatrix(int location, Matrix4 matrix, boolean transpose) {
+        if (holds(location, transpose ? MATRIX4_TRANSPOSED : MATRIX4, matrix.val, 16)) { return; }
         super.setUniformMatrix(location, matrix, transpose); uploaded(location, 1);
     }
     @Override
     public void setUniformMatrix4fv(String name, FloatBuffer buffer, int count, boolean transpose) {
-        super.setUniformMatrix4fv(name, buffer, count, transpose); uploaded(fetchUniformLocation(name, pedantic), count);
+        super.setUniformMatrix4fv(name, buffer, count, transpose);
+        forget(fetchUniformLocation(name, pedantic), count);
+        uploaded(fetchUniformLocation(name, pedantic), count);
     }
 
     @Override
     public void setUniformMatrix4fv(int location, float[] values, int offset, int length) {
-        super.setUniformMatrix4fv(location, values, offset, length); uploaded(location, length / 16);
+        super.setUniformMatrix4fv(location, values, offset, length);
+        forget(location, length / 16);
+        uploaded(location, length / 16);
     }
 }

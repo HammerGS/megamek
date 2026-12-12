@@ -14,7 +14,7 @@ import megamek.common.board.TilesetScenery;
 import org.junit.jupiter.api.Test;
 
 class GpuBuildingTest {
-    static final String ASSET = "buildings/standard/fortress-light";
+    static final String ASSET = "buildings/standard/building-light@battlements";
 
     /** A fresh copy of {@code asset}'s generated kit's levels of detail, which a test may change; none kept cached. */
     static List<ModelData> lods(String asset) {
@@ -57,6 +57,13 @@ class GpuBuildingTest {
         assertEquals(List.of("base0", "floor0", "floor0", "top0", "roof0"), GpuBuilding.select(parts, 4, 41));
         assertEquals(List.of("base0", "top0", "roof0"), GpuBuilding.select(parts, 2, 41));
         assertEquals(List.of("base0", "roof0"), GpuBuilding.select(parts, 1, 41), "One level is the base alone");
+    }
+
+    @Test
+    void aOneStoreyHexIsAKitsSingleModuleWhereItHasOne() {
+        var parts = roles(modules("kit-base0", "kit-floor0", "kit-top0", "kit-single0", "kit-roof0"));
+        assertEquals(List.of("single0", "roof0"), GpuBuilding.select(parts, 1, 41));
+        assertEquals(List.of("base0", "top0", "roof0"), GpuBuilding.select(parts, 2, 41), "Taller hexes keep their base");
     }
 
     @Test

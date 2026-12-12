@@ -192,6 +192,8 @@ final class BoardDecals {
     /** An image's alpha by texel, row 0 at the top as the paint texture samples it; empty for a missing image. */
     private record Alpha(int width, int height, byte[] values) {
         static final Alpha NONE = new Alpha(0, 0, new byte[0]);
+        /** A decal on a fill of its own (BoardDecalArt.Footprint#fill) covers its whole rectangle. */
+        static final Alpha SOLID = new Alpha(1, 1, new byte[] { -1 });
 
         static Alpha of(String id) {
             File file = BoardDecalArt.image(id);
@@ -251,7 +253,8 @@ final class BoardDecals {
                 var object = stamp.object();
                 var receiver = object.placement().receiver();
                 if (receiver == null || !receiver.terrain().equals("ground")) { continue; }
-                Alpha image = ALPHA.computeIfAbsent(object.asset(), id -> new BoardKit<>(() -> Alpha.of(id))).get();
+                Alpha image = BoardDecalArt.footprint(object.asset()).fill() != null ? Alpha.SOLID
+                      : ALPHA.computeIfAbsent(object.asset(), id -> new BoardKit<>(() -> Alpha.of(id))).get();
                 if (image.width() == 0) { continue; }
                 PaintUv uv = paintUv(object);
                 Vector3 anchor = anchor(stamp.owner(), object);

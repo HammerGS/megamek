@@ -235,9 +235,10 @@ final class GpuBoardPrint implements Disposable {
         BoardScene scene = terrain.presentation(request.scene());
         // A draw whose program still links skips this tile (GpuShaderProvider): it is drawn again next frame.
         int skipped = GpuShaderProvider.unlinkedDraws();
-        // No cutaway, editor selection, trace image or HUD belongs to a printed board.
-        terrain.animate(0, List.of(), 1);
-        terrain.renderShadows(List.of());
+        // No unit, editor selection, trace image or HUD belongs to a printed board.
+        terrain.animate(0, List.of());
+        // As the game's frame: the tile's detail levels are taken before its shadows draw, fitted to the tile.
+        terrain.renderShadows(camera.camera, List.of());
         atmosphere.setPrintTile(x, y, width, height, printWidth, printHeight);
         atmosphere.beginPixels(width, height, 0);
         terrain.render(camera.camera);

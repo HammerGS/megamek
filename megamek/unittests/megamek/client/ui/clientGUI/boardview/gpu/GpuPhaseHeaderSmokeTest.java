@@ -60,6 +60,11 @@ class GpuPhaseHeaderSmokeTest {
     private static final String SHOT_01 = "01-initiative.jpg";
     private static final List<String> CONDITIONS = List.of("Temperature:  60\u00B0C", "Gravity:  0.5g",
           "Light:  Full Moon Night", "Fog:  Heavy Fog");
+    /**
+     * The phrases of CONDITIONS that differ from the standard ones, as GpuBoardActions#notableConditions
+     * words them: unusual conditions, which the conditions card shows in every phase.
+     */
+    private static final List<String> NOTABLE = List.of("Full Moon Night", "Heavy Fog", "60°C", "0.5g");
     private static final List<String> G1_PANELS = List.of("phase-header", "conditions-card", "initiative-card");
 
     @Test
@@ -403,10 +408,11 @@ class GpuPhaseHeaderSmokeTest {
 
     /** The panels of a frame whose phase display reports the given planetary condition lines, all of them unusual. */
     private static GpuHudData panels(List<String> lines) {
-        return new GpuHudData(new GpuBoardActions.PhaseInfo("", false, "", "", "", List.of(), lines, lines),
-              GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY,
-              GpuUnitRecord.Snapshot.EMPTY, GpuFirePreview.Snapshot.NONE, GpuChat.Snapshot.EMPTY,
-              GpuToasts.Snapshot.EMPTY, RulerModel.Snapshot.NONE, GpuPlayers.Snapshot.EMPTY);
+        GpuBoardActions.PhaseInfo phase = new GpuBoardActions.PhaseInfo("", false, "", "", "", List.of(), lines,
+              lines.isEmpty() ? List.of() : NOTABLE);
+        return new GpuHudData(phase, GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY,
+              GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY, GpuFirePreview.Snapshot.NONE,
+              GpuChat.Snapshot.EMPTY, GpuToasts.Snapshot.EMPTY, RulerModel.Snapshot.NONE, GpuPlayers.Snapshot.EMPTY);
     }
 
     private static GpuHud.Inputs inputs(GpuHudTestStage hud, GpuBoardSource.Frame frame, boolean conditions) {

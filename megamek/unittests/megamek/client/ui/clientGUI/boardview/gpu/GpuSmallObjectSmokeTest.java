@@ -101,16 +101,18 @@ class GpuSmallObjectSmokeTest {
                 var terrain = new GpuTerrain();
                 try {
                     profiler.enable();
-                    int car = indices(assets.model("scenery/vehicles/car"));
+                    // At 9 to 16 px a hex a car is two or three pixels long: it draws its far level.
+                    int car = indices(assets.levels("scenery/vehicles/car").getLast());
                     terrain.update(scene);
                     var camera = new BoardCamera();
                     camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                     camera.center(BoardGeometry.center(new Coords(6, 4), 0));
-                    // The upright cars, whatever their colour, draw in one instanced draw (option A), the mirrored car in
-                    // a batch of its own.
-                    checkZoom(terrain, camera, profiler, 2 * car, "view");
-                    checkHysteresis(terrain, camera, profiler, 2 * car);
-                    checkShadowRedraws(terrain, camera, profiler, 2 * car);
+                    // The four cars (upright, mirrored, on the roof, alone), whatever their colour, draw GPU-driven:
+                    // the count takes each one's geometry (GpuTestSupport.vertices).
+                    int cars = 4 * car;
+                    checkZoom(terrain, camera, profiler, cars, "view");
+                    checkHysteresis(terrain, camera, profiler, cars);
+                    checkShadowRedraws(terrain, camera, profiler, cars);
                     checkOccupiedSmallChunk(terrain, camera, profiler);
                     checkOccupiedBuilding(terrain, camera, profiler, car);
                     checkPins(terrain, scene, camera, profiler, car);
@@ -118,7 +120,7 @@ class GpuSmallObjectSmokeTest {
                     camera.setPerspective(true);
                     assertEquals(0, hidden(terrain, camera, profiler), "Perspective views hide nothing, like grass");
                     camera.setPerspective(false);
-                    checkReusedTile(terrain, edited, camera, profiler, 2 * car, "view");
+                    checkReusedTile(terrain, edited, camera, profiler, cars, "view");
                     checkScar(terrain, edited, camera, profiler);
                     // The Classic graphics build the placed objects too, which follow the same rule there.
                     terrain.setColumns(true);
@@ -126,7 +128,8 @@ class GpuSmallObjectSmokeTest {
                     zoom(camera, 16);
                     assertEquals(0, hidden(terrain, camera, profiler));
                     zoom(camera, 9);
-                    assertEquals(2 * car, hidden(terrain, camera, profiler), "The Classic graphics' objects follow the rule");
+                    assertEquals(cars, hidden(terrain, camera, profiler),
+                          "The Classic graphics' objects follow the rule");
                     terrain.setColumns(false);
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) {
@@ -182,7 +185,10 @@ class GpuSmallObjectSmokeTest {
         assertEquals(all - cars, count(profiler, () -> terrain.renderShadows(null, List.of())));
     }
 
-    /** A unit's arrival or departure on the lone hex fades its car without rebuilding a page; the car packs nothing. */
+    /**
+     * In the Tactical View a unit's arrival or departure on the lone hex hides its car and shows it again without
+     * rebuilding a page; the car packs nothing.
+     */
     private static void checkOccupiedSmallChunk(GpuTerrain game, BoardCamera camera, GLProfiler profiler) throws Exception {
         Object chunk = ((List<?>) GpuTestSupport.field(game, "chunks")).get(1);
         assertEquals(0, ((Array<?>) GpuTestSupport.field(chunk, "shadowPropRenderables")).size, "The lone hex's chunk packs no prop");
@@ -195,24 +201,31 @@ class GpuSmallObjectSmokeTest {
             opaque(game, camera, profiler);
             long builds = pages.rebuilds();
             for (boolean occupied : new boolean[] { true, false, true, false }) {
-                game.animate(0, occupied ? List.of(unit) : List.of(), .5f);
+                game.animate(0, occupied ? List.of(unit) : List.of(), true);
                 opaque(game, camera, profiler);
-                assertEquals(occupied, !((java.util.Set<?>) GpuTestSupport.field(chunk, "faded")).isEmpty(), "The unit fades the prop under it");
+                var hidden = (java.util.Set<?>) GpuTestSupport.field(game, "hiddenBuildings");
+                assertEquals(occupied, hidden.contains(LONE), "The unit hides the prop under it");
             }
             assertEquals(builds, pages.rebuilds(), "Occupancy changes repack no page");
         } finally { box.dispose(); }
     }
 
-    /** The faded car on the roof of a building with a unit inside follows the rule in the transparent pass. */
+    /**
+     * A building with a unit inside stays solid, its roof car drawn; the Tactical View hides the building and its roof
+     * car whole.
+     */
     private static void checkOccupiedBuilding(GpuTerrain game, BoardCamera camera, GLProfiler profiler, int car) {
         var occupant = GpuTestSupport.occupant(ROOF);
-        zoom(camera, 9);
-        game.animate(0, List.of(occupant), .5f);
-        occupant.model.dispose();
-        assertEquals(car, hiddenTransparent(game, camera, profiler), "The faded roof car hides at 9 px");
         zoom(camera, 14);
-        assertEquals(0, hiddenTransparent(game, camera, profiler), "and fades as before at 14 px");
-        game.animate(0, List.of(), .5f);
+        int shown = opaque(game, camera, profiler);
+        game.animate(0, List.of(occupant));
+        assertEquals(shown, opaque(game, camera, profiler), "A unit inside leaves the building and its roof car drawn");
+        game.animate(0, List.of(occupant), true);
+        assertTrue(shown - opaque(game, camera, profiler) > car,
+              "The Tactical View hides the building and its roof car");
+        occupant.model.dispose();
+        game.animate(0, List.of(), true);
+        assertEquals(shown, opaque(game, camera, profiler), "Both return when the unit leaves");
     }
 
     /** Selected or hovered objects draw and pick at every zoom; pins never enter the shadow map. */
@@ -298,13 +311,6 @@ class GpuSmallObjectSmokeTest {
         return all - count(profiler, () -> terrain.renderShadows(null, List.of()));
     }
 
-    private static int hiddenTransparent(GpuTerrain terrain, BoardCamera camera, GLProfiler profiler) {
-        terrain.setSmallObjects(false);
-        int all = count(profiler, () -> terrain.renderTransparent(camera.camera));
-        terrain.setSmallObjects(true);
-        return all - count(profiler, () -> terrain.renderTransparent(camera.camera));
-    }
-
     private static void capture(GpuTerrain terrain, BoardCamera camera, String name) {
         ScreenUtils.clear(.2f, .2f, .2f, 1, true);
         terrain.render(camera.camera);
@@ -317,10 +323,8 @@ class GpuSmallObjectSmokeTest {
     }
 
     private static int count(GLProfiler profiler, Runnable draw) {
-        profiler.reset();
         ScreenUtils.clear(0, 0, 0, 1, true);
-        draw.run();
-        return (int) profiler.getVertexCount().total;
+        return GpuTestSupport.vertices(profiler, draw);
     }
 
     /** A hex this many framebuffer pixels wide in the orthographic view. */

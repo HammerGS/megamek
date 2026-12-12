@@ -82,7 +82,11 @@ class GpuUnitLifecycleSmokeTest {
                     @Override
                     public void render() {
                         try {
-                            if (GpuBoardTestUi.loading(this)) { super.render(); return; }
+                            // Frames whose models still stream in (GpuUnitModels#pump) are not counted.
+                            if (GpuBoardTestUi.loading(this) || GpuBoardTestUi.modelsPending(this)) {
+                                super.render();
+                                return;
+                            }
                             if (frame == 4 || frame == 16) {
                                 SwingUtilities.invokeAndWait(() -> {
                                     try {

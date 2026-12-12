@@ -13,7 +13,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 
 /** Opaque solid/flowing magma materials; GpuAssets owns their repeating maps. */
 final class GpuMagmaShader extends Attribute {
-    static final long TYPE = register("boardMagmaSurface");
+    static final long TYPE = GpuAttributeTypes.BOARD_MAGMA_SURFACE;
     static final int CRUST = 0, LAVA = 1, FALL = 2, BANK = 3;
     private static final float[] CRUST_LAYERS = GpuAssets.magmaLayers(false), LAVA_LAYERS = GpuAssets.magmaLayers(true);
 

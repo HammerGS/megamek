@@ -11,7 +11,8 @@ inserted into a larger program, so editing a helper can affect several materials
 | --- | --- |
 | `terrain-normal.frag`, `terrain-sculpt.frag` | Ground materials; `GpuTerrain` assembles the programs and their material helpers. |
 | `terrain-road.frag` | Road masks/markings; `GpuTerrain` with `GpuRoads`. |
-| `terrain-projection.glsl`, `terrain-materials.glsl`, `terrain-concrete.glsl` | World projection, common surface sampling/blending and concrete finish. |
+| `terrain-projection.glsl`, `terrain-materials.glsl`, `terrain-concrete.glsl` | World projection, the material code both ground paths share (projections, wear and weathering, translated and packed reads, cover weights, lava beside ground) and concrete finish. |
+| `ground-material.glsl`, `old-ground-material.glsl` | The natural ground's material, one file per path and never both in a program (`GpuShaderSource#terrainLighting`): the compact ground (every family from the `BoardMaterials` table, `GroundFamilies`) with `-Dmegamek.gpu.compactGround` or the height field, else the older per-family evaluators. Each implements the three entries `terrain-sculpt.frag`'s `main` calls (`groundPathFields`, `groundPathMaterial`, and `groundPathCovers`, the one blend call site, for walls too). |
 | `terrain-biome.glsl`, `terrain-biome-mask.glsl`, `terrain-meadow.glsl` | Ground response to fields, wetlands and meadow growth. |
 | `terrain-foliage.frag`, `terrain-vegetation.frag` | Tree/plant surface shading; programs configured by `GpuTerrain`. |
 | `terrain-grass.glsl`, `terrain-biome-vegetation.glsl`, `terrain-vegetation-wind.glsl` | Instanced blade/crop shapes and shared wind; `GpuGroundCover` and `GpuBiomeVegetation` inject the vertex helpers. |
@@ -104,8 +105,8 @@ load from the cache in 0.3 s; a warm load of the board takes 6–10 s, and its 4
 programs take 5.5 MB (`GpuProgramCacheSmokeTest`).
 
 While the window shows a menu (start screen, lobby), `GpuShaderWarmup` runs a process of its
-own that builds boards' terrain as a loading stage does and links their generic and family
-programs, blends included, into the program cache; a game, the lobby's map preview or the
+own that builds boards' terrain as a loading stage does and links their generic programs and
+the family programs enabled for the GPU into the program cache. A game, the lobby's map preview or the
 editor then loads them as binaries. It prepares the boards likely next first (the last one
 shown, the lobby's map, a scenario's; the newest four are kept in `warmup-boards/` beside the
 cache), then one sample board per theme with every blueprint component, preset and look, for
@@ -118,7 +119,10 @@ first. A file beside the cache lists the steps done for a fingerprint of driver,
 language, settings, `megamek.gpu.*` properties, shader files, code and blueprint; with nothing
 changed no process starts. It keeps only programs linked off its render thread, where nothing
 draws, as the game's terrain links are without the parallel compiler; programs a board finds
-only by drawing (units, shadows, effects) still link in its loading stage. The window shows the
+only by drawing (units and shadows) still link in its loading stage. The board starts linking the
+common combat effects while its terrain builds. Fire, smoke and water splashes are prepared when
+the board needs them. Route markers, tactical pages and fire control share a single unlit shader
+provider per board. The last batch to close releases its programs. The window shows the
 editor's spinner, translucent in its bottom-right corner, while the warm-up, the link helper or
 a deferred link runs (the editor shows its own). `-Dmegamek.gpu.shaderWarmup=false` turns it
 off (the Gradle GPU test tasks do); `-Dmegamek.gpu.shaderWarmupSteps=` chooses sample boards.
@@ -233,7 +237,7 @@ A board's plant searches run on the pool (`BoardTiles.search`), and before a win
 with the Swing thread free (`BoardTiles.searchAhead`): The Trainjob's capture holds that thread for
 about 2 s instead of 8–11 s, and every plant lands where it did.
 
-Once the board shows, sculpted ground draws with family programs (`GpuFamilyPrograms`): the
+On an integrated GPU, once the board shows, sculpted ground draws with family programs (`GpuFamilyPrograms`): the
 same source with the draw's surface families as constants (`SCULPT_FAMILY`,
 `COVER_FAMILIES`), so the compiler keeps only those families' material paths. The
 generic program of the same flags stays every draw's fallback and draws the same pixels; a
@@ -292,7 +296,16 @@ states; once a terrain holds 64, a third configuration draws with the generic pr
 1080p on Iris Xe that is about 6.5 ms slower fitted and 16 ms at the middle distance (step 4's
 family-program timings). A shader-editor change recompiles
 the family programs with the other variants, on the render thread.
-`-Dmegamek.gpu.familyPrograms=false` draws with the generic programs only.
+On discrete GPUs, the menu warm-up prepares only single-family ground variants alongside the generic programs.
+At load time the board takes those variants from the binary cache. An absent, damaged or rejected entry leaves
+that material on its generic program. No optional source link starts in the game or its link helper. Blends stay
+generic and level tops stay in their original batches. This avoids the additional draws and the load-time cost
+of compiling the full set. The Steam Deck ("AMD Custom GPU") keeps generic programs only.
+
+`GpuGlsl#integrated` uses the vendor and renderer strings. Intel except discrete Arc A- and B-series, Apple and
+AMD's APU graphics use the integrated path. NVIDIA and the rest use the discrete path. The Iris Xe and RTX 4070
+are the cards measured here. `-Dmegamek.gpu.familyPrograms=true` forces the full set on any GPU.
+`-Dmegamek.gpu.familyPrograms=false` forces generic programs only.
 
 The depth pre-pass (`GpuTerrain.renderPrepass`) draws the trees' depth before the opaque colour pass: leaves and
 impostors with their own alpha test, after which `terrain-foliage.frag` returns under `depthPrepassFlag`, trunks
@@ -302,21 +315,22 @@ outer sides left out) must cover more than 0.45 of its hexes' area (`GpuTerrain.
 are prepared. Such a chunk marks its relief materials (`Ground.cliffs`, `Prepass.CLIFFS`), so their draws stay apart
 from other chunks' in shared pages and batches and use the same programs. Their colour draws then test `GL_LEQUAL`
 without writing depth, so hidden leaves and ground are not shaded. It draws building shells too, the walls and roofs of
-buildings and fuel tanks other than kit buildings: their surfaces carry `GpuModelMaterial.occluder`, so each of their
-draws takes its program's objects twin (`Prepass.OBJECTS`), which links behind the loading stage, while a hex is at least
-16 pixels wide on screen (`TreeLod.PREPASS_OBJECTS`, ±10 %); further out they draw as before and keep their twins, so a
-zoom links nothing. Ambient occlusion sees the shells only while they are pre-passed, so ground occlusion beside
-buildings changes slightly across that gate. Every other prop stays out, also where it shares a shell's program: kit buildings' instanced
-modules, walls, industrial structures, steel structures, rubble, fortifications and placed objects. With every object's
-program twinned, the pre-pass took 5 ms in Valencia City's middle view and 16 to 18 ms in its fitted view on an Iris Xe,
-for 1 to 1.5 ms of colour shading saved. Each pre-passed generic program has a depth twin with
+buildings, kit buildings' modules included, and fuel tanks: their surfaces carry `GpuModelMaterial.occluder`, so each
+of their draws takes its program's objects twin (`Prepass.OBJECTS`), which links behind the loading stage, while a hex
+is at least 16 pixels wide on screen (`TreeLod.PREPASS_OBJECTS`, ±10 %); further out they draw as before and keep
+their twins, so a zoom links nothing. Ambient occlusion sees the shells only while they are pre-passed, so ground
+occlusion beside buildings changes slightly across that gate. Every other prop stays out, also where it shares a
+shell's program: walls, industrial structures, steel structures, rubble, fortifications and placed objects. With every
+object's program twinned, the pre-pass took 5 ms in Valencia City's middle view and 16 to 18 ms in its fitted view
+on an Iris Xe, for 1 to 1.5 ms of colour shading saved. Each pre-passed generic program has a depth twin with
 the same prefix and vertex stage, which its family programs share. Twins are programs beside the colour programs,
 outside the family programs' capacity, and link behind the loading stage with the generic programs, every tree detail
 level included. Every terrain vertex stage declares `gl_Position` invariant, and a cutout's vertex stage also the alpha
 test's inputs (`foliage-coverage.glsl`); below GLSL 4.20, `terrain-foliage.frag` declares those inputs invariant too
 (`coverageIn`). An instanced tree's twins, its solid parts' included, run `terrain-foliage.frag` to its alpha test and
 its dissolve between detail levels (`level-dissolve.glsl`), so they keep the pixels its colour draw keeps. A kit
-structure's parts dissolving between levels draw without a twin (kit modules are no occluders anyway). The frame's single gather, draw order and flushes do not change. A draw without a twin, a variant that
+structure's parts dissolving between levels draw without a twin. The frame's single gather, draw order and flushes do
+not change. A draw without a twin, a variant that
 appears later and a shader edit's replacements draw as before until the warm-up pairs them. The Tactical View, the
 Classic columns and the wireframe draw without it. `-Dmegamek.gpu.depthPrepass=false` turns it off; `=all` adds the
 other chunks' relief, for measurements only, since on an Iris Xe their twins cost about what they save. On NVIDIA the
@@ -324,16 +338,16 @@ frames are bit-identical with and without the pre-pass. On an Iris Xe, `GL_EQUAL
 edges and tufts (5 to 2133 of a 1080p view's 2.07 million) and on cliff relief (0 to 5), others each frame, so a still
 camera's frames differ. With `GL_LEQUAL` they repeat exactly (Grassland 3, City Districts, Sand Drift 1, Dome Vent 2).
 City Districts' view took 21.3 to 22.3 ms at `GL_EQUAL` and 22.05 to 23.36 ms at `GL_LEQUAL`, about 0.7 ms on the means
-within a spread of about 1 ms. Only a building without a kit is a shell; City Districts, City (Skyscraper) and the 48 by
-48 city draw kit buildings. Those stay out of the pre-pass: with their modules in it, on an Iris Xe at 1080p and Medium,
-the 48 by 48 city's fitted view went from 39.3 to 45.8 ms and its middle view from 56.9 to 60.8 ms (runs of 55 to 71 ms),
-and City Districts' and City (Skyscraper)'s views stayed within their runs' spread, although the middle view's shaded
-samples of the instanced model program fell from 3.7 to 1.9 million. On an Iris Xe at 1080p the 40
-by 40 forest's middle view draws in 32 ms instead of 53.5 ms; the cliff chunks take the Box Canyon's middle view from
-19.2 to 13.5 ms and the calibration board's from 22.2 to 20.7 ms, leave the Jotun Mountains' unchanged within its
-rounds' spread of about 1 ms, and the 48 by 48 city and Grassland 3 have none. Grass and the crops' plants stay out: they
-shade about 1.55 fragments per visible pixel, and on an Iris Xe their twins saved about 1 ms on the Farmland board's views
-and cost about 1 ms on Mesa City's grass. `GpuDepthPrepassSmokeTest` checks the
+within a spread of about 1 ms. Kit buildings (City Districts, City (Skyscraper), the 48 by 48 city) are shells too: on
+an RTX 4070 Laptop at 3840 by 2160 and High, the 48 by 48 city's play views (62 and 80 px a hex) spend 6.6 to 7.0 ms
+on the pre-pass and the props instead of 7.3 to 7.6 ms and frame in 14.9 to 15.2 ms instead of 16.0 to 16.6 ms, and
+Valencia City's 3.8 to 5.1 ms instead of 4.3 to 5.4 ms; on an Iris Xe at 1080p and Medium their frame intervals stay
+within their runs' spread (Valencia City's play view, at 80 px a hex, 10.5 to 12.3 ms against 9.6 to 13.7 ms). On an
+Iris Xe at 1080p the 40 by 40 forest's middle view draws in 32 ms instead of 53.5 ms; the cliff chunks take the Box
+Canyon's middle view from 19.2 to 13.5 ms and the calibration board's from 22.2 to 20.7 ms, leave the Jotun
+Mountains' unchanged within its rounds' spread of about 1 ms, and the 48 by 48 city and Grassland 3 have none. Grass
+and the crops' plants stay out: they shade about 1.55 fragments per visible pixel, and on an Iris Xe their twins saved
+about 1 ms on the Farmland board's views and cost about 1 ms on Mesa City's grass. `GpuDepthPrepassSmokeTest` checks the
 parity and shader edits; `GpuDepthPrepassBenchmarkSmokeTest` times it.
 
 Ambient occlusion (`GpuAmbientOcclusion`; the Display page's Ambient occlusion, off until switched on, and its
@@ -372,8 +386,16 @@ coarser level keeps the top left texel of every two by two of the one above (`sh
 gaps stay gaps; `GpuShadowLight.levels` writes them once a map revision, at High only (the Shadows choice changes
 only the map's resolution). Widths are per map axis
 (`shadowTexels`), as the fit stretches the square map's texels along one. Both look the shadow up out along the face's
-normal (`shadowLookup`), so a face lit at a grazing angle never shadows itself, and a face turned from the sun that
-neither scatters nor transmits light reads none. The three-texel tent reads six by six texels, nine blocks of two by
+normal (`shadowLookup`), so a face lit at a grazing angle never shadows itself, and 1.5 texels toward the sun along its
+ray, so relief finer than a texel (a cliff's concave foot, scree) does not shadow the ground it stands on: both scale
+with the texel, so a coarser map only softens shadows and adds none. A face turned from the sun that neither scatters
+nor transmits light reads none. The shadow texture holds two maps (`GpuTerrainShadows`): the near map round the
+view's focus in its lower half and the outer map round it in its upper half. Each lookup works in one map's own
+coordinates (`shadowLayer`, `shadowMatrix`) and only its comparisons move into that map's half, held half a texel of
+the level read inside it (`shadowAtlas`); a receiver takes the near map well inside it, the outer map outside it, and
+both across the near map's outer twentieth (`shadowNear`). Both maps' derivatives are taken in uniform control flow,
+each map's comparisons only where the receiver takes it (`sculptShadowLayer`, `modelVisibilityLayer`). Where a lookup
+read the vertex stage's `v_shadowMapUv`, it reads the position (`shadowFixed`, `shadowSingle`). The three-texel tent reads six by six texels, nine blocks of two by
 two: the centre and its four edges lit, against the highest depth any tent compares there, is lit (the corners, a fifth
 of its weight, unseen); all nine shadowed against the lowest is the umbra, exactly, without the tent. When the frame's
 widest penumbra (a caster at most the casters' slab away) passes three texels, the coarse level whose blocks span it must

@@ -395,6 +395,7 @@ public enum PacketCommand {
      * inserting one earlier would shift the handshake commands and break the version check against older builds.</p>
      */
     PLAYER_REFUSED_DIFFERENT_VERSION,
+    SBF_COMBAT_ORDERS,
     /**
      * A Client to Server packet asking to log in as the server admin. It carries nothing; the server answers with
      * {@link #ADMIN_CHALLENGE}, or with {@link #ADMIN_STATUS} when it has no admin login or the address is locked out.

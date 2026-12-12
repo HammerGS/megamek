@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -118,25 +119,15 @@ final class GpuMaterialMaps {
         }
     }
 
-    /**
-     * A resource read once while it and the {@code .gdshader} beside it (a ShaderMaterial's declared parameters) are
-     * unchanged on disk; models share many and parse them on loader threads.
-     */
-    private record Read(long modified, long length, long shader, GodotMaterial material) { }
-
-    private static final java.util.Map<File, Read> READS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Loader threads share parsed material definitions. */
+    private static final java.util.Map<File, GodotMaterial> READS = new java.util.concurrent.ConcurrentHashMap<>();
 
     static GodotMaterial read(File resource, File textures) {
         File key = resource.getAbsoluteFile();
-        String name = key.getName();
-        File shader = new File(key.getParentFile(), name.substring(0, name.length() - ".tres".length()) + ".gdshader");
-        long modified = key.lastModified(), length = key.length(), shaderModified = shader.lastModified();
-        Read read = READS.get(key);
-        if (read == null || read.modified() != modified || read.length() != length || read.shader() != shaderModified) {
-            read = new Read(modified, length, shaderModified, GodotMaterial.read(key, textures));
-            READS.put(key, read);
-        }
-        return read.material();
+        GodotMaterial previous = READS.get(key);
+        GodotMaterial material = GodotMaterial.read(key, textures, previous);
+        if (previous != material) { READS.put(key, material); }
+        return material;
     }
 
     /**
@@ -176,7 +167,9 @@ final class GpuMaterialMaps {
      * A board material's finish for a draw of its own (a model's, a road's, a tile's), as Godot's StandardMaterial3D
      * reads it: roughness, metallic and subsurface scattering factors over the finish map ({@link Layout#METALLIC_ROUGHNESS},
      * which carries the factors itself, so they are 1 where it exists), the emission map's tint and constant glow
-     * ({@link #emission}; without emission of its own, a tint of 1 and no glow leave a model's glTF emission as it is),
+     * ({@link #emission}; without emission of its own, a tint of 1 and no glow leave a model's glTF emission as it is; its
+     * {@code metadata/mmEmissionView} "scale offset", a far atlas's lit slits, follows the tint's RGB: the emission falls
+     * with the view, {@link GpuModelMaterial}'s u_modelEmissionView),
      * and the heightmap's parallax: its depth along U and V in UV units (Godot's heightmap_scale / 100, negative where
      * Godot flips the tangent or binormal) and the deep parallax's layer range, 0 to 0 for a single step.
      */
@@ -198,15 +191,25 @@ final class GpuMaterialMaps {
         // Godot's own range for the deep parallax's layers.
         int minimum = Math.clamp(material.integer("heightmap_min_layers", 8), 1, 64);
         int maximum = Math.clamp(material.integer("heightmap_max_layers", 32), 1, 64);
+        float[] tint = glows ? emission.tint() : new float[] { 1, 1, 1 };
+        String view = material.text("metadata/mmEmissionView");
+        if (glows && view != null) {
+            String[] pair = view.trim().split(" ");
+            tint = Arrays.copyOf(tint, 5);
+            tint[3] = Float.parseFloat(pair[0]);
+            tint[4] = Float.parseFloat(pair[1]);
+        }
         return new ModelFinish(mapped ? 1 : material.roughness(), mapped ? 1 : material.metallic(), mapped ? 1 : scatter, map,
-              glows ? emission.tint() : new float[] { 1, 1, 1 }, glows ? emission.glow() : new float[3], emission.map(),
+              tint, glows ? emission.glow() : new float[3], emission.map(),
               heightmap, material.flag("heightmap_flip_tangent", false) ? -depth : depth,
               material.flag("heightmap_flip_binormal", false) ? -depth : depth,
               deep ? minimum : 0, deep ? maximum : 0);
     }
 
     /** A model's image as one of a board material's maps: the pixels of its GPU layout, and its cache key suffix. */
-    record ModelMap(Supplier<Pixmap> pixels, String suffix) { }
+    record ModelMap(Supplier<Pixmap> pixels, Layout layout) {
+        String suffix() { return cacheSuffix(layout); }
+    }
 
     /**
      * When a model's image is a map of a board material in {@code textures} (Material Maker names it
@@ -240,7 +243,7 @@ final class GpuMaterialMaps {
             default -> null;
         };
         if (layout == null) { return null; }
-        return new ModelMap(() -> pack(material, layout), cacheSuffix(layout));
+        return new ModelMap(() -> pack(material, layout), layout);
     }
 
     /**
@@ -260,6 +263,7 @@ final class GpuMaterialMaps {
 
     /** A packed layout; the caller owns the returned RGBA8888 pixels. */
     static Pixmap pack(GodotMaterial material, Layout layout) {
+        material.sources().forEach(GpuTextureCompression::used);
         Packer packer = new Packer(material, layout);
         byte[] rgba = packer.pack();
         Pixmap pixels = new Pixmap(packer.width, packer.height, Pixmap.Format.RGBA8888);
@@ -313,6 +317,9 @@ final class GpuMaterialMaps {
 
     static Channel channel(File map, int channel) {
         Map8 decoded = Map8.decode(map);
+        if (decoded.channels == 1 && channel != GodotMaterial.ALPHA) {
+            return new Channel(decoded.bytes, decoded.width, decoded.height);
+        }
         byte[] values = new byte[decoded.width * decoded.height];
         for (int pixel = 0; pixel < values.length; pixel++) { values[pixel] = (byte) decoded.value(pixel, channel); }
         return new Channel(values, decoded.width, decoded.height);
@@ -322,10 +329,12 @@ final class GpuMaterialMaps {
     static float[] meanColor(File map) {
         Map8 decoded = Map8.decode(map);
         double[] sum = new double[3];
-        for (int at = 0; at < decoded.rgba.length; at += 4) {
-            for (int channel = 0; channel < 3; channel++) { sum[channel] += GpuColor.linear((decoded.rgba[at + channel] & 255) / 255f); }
+        int texels = decoded.width * decoded.height;
+        for (int pixel = 0; pixel < texels; pixel++) {
+            for (int channel = 0; channel < 3; channel++) {
+                sum[channel] += GpuColor.linear(decoded.value(pixel, channel) / 255f);
+            }
         }
-        int texels = decoded.rgba.length / 4;
         return new float[] { (float) (sum[0] / texels), (float) (sum[1] / texels), (float) (sum[2] / texels) };
     }
 
@@ -348,11 +357,13 @@ final class GpuMaterialMaps {
 
     private static int[] decodeUniformColor(File map) {
         Map8 decoded = Map8.decode(map);
-        byte[] rgba = decoded.rgba;
-        for (int at = 4; at < rgba.length; at += 4) {
-            if (rgba[at] != rgba[0] || rgba[at + 1] != rgba[1] || rgba[at + 2] != rgba[2]) { return null; }
+        int[] rgb = { decoded.value(0, 0), decoded.value(0, 1), decoded.value(0, 2) };
+        for (int pixel = 1; pixel < decoded.width * decoded.height; pixel++) {
+            for (int c = 0; c < 3; c++) {
+                if (decoded.value(pixel, c) != rgb[c]) { return null; }
+            }
         }
-        return new int[] { rgba[0] & 255, rgba[1] & 255, rgba[2] & 255 };
+        return rgb;
     }
 
     private static File required(GodotMaterial material, File map, String what) {
@@ -379,47 +390,36 @@ final class GpuMaterialMaps {
         return (bytes[at] & 255) << 24 | (bytes[at + 1] & 255) << 16 | (bytes[at + 2] & 255) << 8 | bytes[at + 3] & 255;
     }
 
-    /** One decoded map's RGBA bytes. Single-channel PNGs decode as opaque grey (GpuColorTexture.decode). */
-    private record Map8(File file, int width, int height, byte[] rgba) {
+    /** Keep the file's one to four channels until packing, especially for single-channel surface maps. */
+    private record Map8(int width, int height, int channels, byte[] bytes) {
         static Map8 decode(File file) {
             if (!file.isFile()) { throw new IllegalArgumentException("Missing required board material map: " + file); }
-            Pixmap pixels = GpuColorTexture.decode(new FileHandle(file));
+            Pixmap pixels = GpuColorTexture.decodeRaw(new FileHandle(file));
             try {
-                int width = pixels.getWidth(), height = pixels.getHeight();
-                byte[] rgba = new byte[width * height * 4];
-                if (pixels.getFormat() == Pixmap.Format.RGBA8888) {
-                    pixels.getPixels().duplicate().position(0).get(rgba);
-                } else if (pixels.getFormat() == Pixmap.Format.RGB888) {
-                    // Opaque, as getPixel reads it, without a native call per texel.
-                    byte[] rgb = new byte[width * height * 3];
-                    pixels.getPixels().get(0, rgb);
-                    for (int i = 0, at = 0; i < rgb.length; i += 3, at += 4) {
-                        rgba[at] = rgb[i];
-                        rgba[at + 1] = rgb[i + 1];
-                        rgba[at + 2] = rgb[i + 2];
-                        rgba[at + 3] = (byte) 255;
-                    }
-                } else {
-                    for (int y = 0, i = 0; y < height; y++) {
-                        for (int x = 0; x < width; x++, i += 4) {
-                            int value = pixels.getPixel(x, y);
-                            rgba[i] = (byte) (value >>> 24);
-                            rgba[i + 1] = (byte) (value >>> 16);
-                            rgba[i + 2] = (byte) (value >>> 8);
-                            rgba[i + 3] = (byte) value;
-                        }
-                    }
-                }
-                return new Map8(file, width, height, rgba);
+                int channels = switch (pixels.getFormat()) {
+                    case Alpha, Intensity -> 1;
+                    case LuminanceAlpha -> 2;
+                    case RGB888 -> 3;
+                    case RGBA8888 -> 4;
+                    default -> throw new IllegalArgumentException("Unsupported material map format: " + file);
+                };
+                byte[] bytes = new byte[pixels.getWidth() * pixels.getHeight() * channels];
+                pixels.getPixels().get(0, bytes);
+                return new Map8(pixels.getWidth(), pixels.getHeight(), channels, bytes);
             } finally { pixels.dispose(); }
         }
 
         int value(int pixel, int channel) {
-            int at = pixel * 4;
-            if (channel == GodotMaterial.GRAYSCALE) {
-                return Math.round(((rgba[at] & 255) + (rgba[at + 1] & 255) + (rgba[at + 2] & 255)) / 3f);
+            int at = pixel * channels;
+            if (channel == GodotMaterial.ALPHA) {
+                return channels == 1 || channels == 3 ? 255 : bytes[at + channels - 1] & 255;
             }
-            return rgba[at + channel] & 255;
+            // A single colour channel in a decoded file is luminance, even when libGDX calls it Alpha.
+            if (channels <= 2) { return bytes[at] & 255; }
+            if (channel == GodotMaterial.GRAYSCALE) {
+                return Math.round(((bytes[at] & 255) + (bytes[at + 1] & 255) + (bytes[at + 2] & 255)) / 3f);
+            }
+            return bytes[at + channel] & 255;
         }
     }
 
@@ -453,12 +453,15 @@ final class GpuMaterialMaps {
 
         byte[] pack() {
             Map8 primary = map(primary(material, layout));
-            byte[] out = new byte[width * height * 4];
+            // Only these layouts have a single input. Its bytes belong to this packer and can be reused.
+            boolean reuse = primary.channels == 4 && (layout == Layout.COLOR || layout == Layout.FLOES);
+            byte[] out = reuse ? primary.bytes : new byte[width * height * 4];
             switch (layout) {
                 case COLOR, COLOR_HEIGHT -> {
                     Map8 heights = layout == Layout.COLOR_HEIGHT ? map(required(material, material.heightmap(), "heightmap")) : null;
                     float[] tint = material.albedoColor();
                     boolean tinted = tint[0] != 1 || tint[1] != 1 || tint[2] != 1 || tint[3] != 1;
+                    if (reuse && !tinted) { return out; }
                     float[] linear = { GpuColor.linear(tint[0]), GpuColor.linear(tint[1]), GpuColor.linear(tint[2]) };
                     boolean flipped = heights != null && material.heightmapFlipped();
                     for (int pixel = 0, at = 0; pixel < width * this.height; pixel++, at += 4) {
@@ -530,6 +533,7 @@ final class GpuMaterialMaps {
                     }
                 }
                 case FLOES -> {
+                    if (reuse) { return out; }
                     for (int pixel = 0, at = 0; pixel < width * height; pixel++, at += 4) {
                         for (int channel = 0; channel < 4; channel++) { out[at + channel] = (byte) primary.value(pixel, channel); }
                     }

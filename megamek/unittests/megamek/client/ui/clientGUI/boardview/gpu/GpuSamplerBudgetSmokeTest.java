@@ -142,6 +142,9 @@ class GpuSamplerBudgetSmokeTest {
         for (var program : combined) {
             for (String sampler : List.of("u_terrainLayers", "u_terrainData", "u_fullSizeColor", "u_fullSizeData",
                   "u_environmentLut")) {
+                // The analytic sky (analyticSkyFlag: the Low and Medium presets) lights with the environment's analytic
+                // forms (environment-lighting.glsl): its programs read no environment table.
+                if (sampler.equals("u_environmentLut") && program.getKey().contains("analyticSkyFlag")) { continue; }
                 assertTrue(program.getKey().contains(sampler), "Combined program must sample " + sampler + ": " + program);
             }
         }
@@ -275,11 +278,10 @@ class GpuSamplerBudgetSmokeTest {
             // A sampler only the vertex stage reads takes no unit of the fragment stage.
             int fragment = fragmentSamplers(program);
             used.merge(label, fragment, Math::max);
-            // Road ground reads two array pairs, its own 1024-texel and the sculpt 512-texel maps, and cached ground on a
-            // biome board its pages' three arrays, which one array would limit to half the pages: with the crystal stage,
-            // in an editor or on a board with crystals, at High quality with ambient occlusion, each is one over.
+            // Road ground reads two array pairs, its own 1024-texel and the sculpt 512-texel maps: with the crystal
+            // stage, in an editor or on a board with crystals, at High quality with ambient occlusion, it is one over.
             boolean atCrystalLimit = label.contains("crystalTransmissionFlag") && label.contains("ambientOcclusionFlag")
-                  && (label.contains("roadCoatFlag") || label.contains("materialCachedFlag") && label.contains("biomeMaskFlag"));
+                  && label.contains("roadCoatFlag");
             int budget = FRAGMENT_BUDGET + (atCrystalLimit ? 1 : 0);
             if (fragment > budget || units > MAC_TEXTURE_UNITS) { over.merge(label + " in " + scene, fragment, Math::max); }
         }

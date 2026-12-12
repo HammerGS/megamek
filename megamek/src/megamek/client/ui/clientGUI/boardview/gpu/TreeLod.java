@@ -4,13 +4,28 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 /**
  * Screen-pixel budgets for the shared orthographic board, independent of orbit and camera distance: the one rule every
  * board model takes its mesh level by ({@link #level(float[], float, int)}), with two sets of thresholds. Trees in a
- * stand have four levels by their own diameter: the near mesh, two simpler meshes and, below the last threshold, the
- * impostor. Every other prop (buildings, scenery, placed objects) and the effect volumes have three by their larger
- * side ({@link #prop}).
+ * stand have five levels by their own diameter: the near mesh, two simpler meshes, the impostor and, below the last
+ * threshold, none: the ground takes their crowns' colour there (GpuCanopy). Scatter plants have three meshes and below
+ * the last threshold none ({@link #SCATTER}). Every other prop
+ * (buildings, scenery, placed objects) and the effect volumes have three by their larger side ({@link #prop}), a
+ * small placed object a fourth ({@link #SMALL_PROPS}).
  */
 final class TreeLod {
-    private static final float[] PIXELS = { 80, 48, 24 };
+    private static final float[] PIXELS = { 80, 48, 24, 4 };
+    /** A tree's impostor: its last level that draws. */
+    static final int IMPOSTOR = 3;
     static final float[] PROPS = { 80, 24 };
+    /**
+     * A small placed object's levels (GpuTerrain.Prop.small): the props', and a fourth under 8 pixels. A bench, a sign
+     * or a parked car is that small in most views, hundreds at once, and its third level must still pass for the
+     * object at 24 pixels (object_lods.py makes the fourth of a file that lacks one).
+     */
+    static final float[] SMALL_PROPS = { 80, 24, 8 };
+    /**
+     * A scatter plant's levels by its own diameter (scatter_lods.py keeps each far level's coverage at its threshold):
+     * fade out just before the whole-board terrain (TerrainLod.FAR) drops the field entirely.
+     */
+    static final float[] SCATTER = { 20, 8, 2.5f };
     /**
      * The longest side, in world units, that counts against {@link #PROPS}: five hexes. A giant's parts are small against a
      * hex, not against its whole side, so without this the 1,100-unit HPG would keep all its triangles down to 6 pixels a hex.
@@ -30,11 +45,26 @@ final class TreeLod {
     /** Medium quality's relief joins the depth pre-pass while a hex is narrower than this on screen (GpuTerrain.twin). */
     static final float[] PREPASS_RELIEF = { 96 };
     static final int LEVELS = PIXELS.length + 1;
+    /**
+     * The levels of a stand's plants whose cutouts draw their faded texels (GpuCutoutFade): the near one alone, a
+     * tree's from 80 px across and a scatter plant's from 20 px. Smaller, their soft edges show too little for a pass
+     * of their own (the user's choice, 2026-12-01).
+     */
+    static final int FADE_LEVELS = 1;
     /** Seconds a tree takes to dissolve from one level into the next (GpuTreeInstances.Stand#detail). */
     static final float DISSOLVE = .25f;
     static final float HYSTERESIS = 0.1f;
 
     private TreeLod() { }
+
+    /**
+     * Whether a change of scale (pixels a world unit) is a cut: further in one step than the widest gap between two
+     * neighbouring tree levels (48 to 24 pixels). A cut is a new view, with no picture to dissolve from, so levels
+     * switch at once (GpuTreeInstances.Stand#detail); a wheel's notches and a gliding zoom stay under it.
+     */
+    static boolean cut(float from, float to) {
+        return from > 0 && to > 0 && Math.max(from / to, to / from) > PIXELS[1] / PIXELS[2];
+    }
 
     /** A conservative projected bounding diameter, measured in framebuffer pixels. */
     static int level(float pixels, int previous) {
@@ -53,9 +83,14 @@ final class TreeLod {
         return level;
     }
 
-    /** The level of a building or placed object with this larger side, in world units, at this scale. */
-    static int prop(float side, float pixelsPerUnit, int previous) {
-        return level(PROPS, Math.min(side, PROPS_SIDE) * pixelsPerUnit, previous);
+    /** The thresholds a stand's species takes: a scatter plant's (its file under {@code scatter/}) or a tree's. */
+    static float[] pixels(String species) {
+        return species.startsWith("scatter/") ? SCATTER : PIXELS;
+    }
+
+    /** The level of a building or placed object, small or not, with this larger side (world units) at this scale. */
+    static int prop(float side, float pixelsPerUnit, int previous, boolean small) {
+        return level(small ? SMALL_PROPS : PROPS, Math.min(side, PROPS_SIDE) * pixelsPerUnit, previous);
     }
 
     static String asset(String name, int level) {

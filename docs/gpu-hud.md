@@ -36,13 +36,12 @@ Sections: [1 Architecture](#1-architecture) · [2 Input](#2-input-routing) · [3
 ### 1.2 Board state: `BoardClientState`
 
 - Each board has one `BoardClientState` (`megamek.client.ui.clientGUI.boardview`). It holds the tactical marks,
-  overlays, selection, LOS and ruler, field of view, ECM, chat box, tooltips and every GPU capture
+  selection, LOS and ruler, field of view, ECM, chat box, tooltips and every GPU capture
   (`captureFieldOfView`, `getBoardMarkers`).
 - The marks are plain records (`TacticalMark`): envelopes, ranges, zones, route dots, steps, links, markers and the
   like. Sprite handlers, dialogs and the movement display publish them (`addMarks`/`removeMarks`); the state makes the
-  path, C3, fly-over, vector and LOS marks itself. `BoardTacticalMarks` draws them on the 3D board's hexes, the state
-  makes the Legacy 2D sprites from them, and both boards share their look (`TacticalStyle`) and glyphs
-  (`TacticalGlyphs`). The 3D board leaves out the route dots: allied bots' routes reach the overlay as lines
+  path, C3, fly-over, vector and LOS marks itself. `BoardTacticalMarks` draws them on the 3D board's hexes in their
+  look (`TacticalStyle`) and glyphs (`TacticalGlyphs`). Allied bots' routes reach the overlay as lines
   (`BotRouteSpriteHandler.routeLines`, `GpuHudData.botRoutes`), and `GpuBoardOverlay` drapes them over the ground as
   the movement route's dashes (`GpuBoardOverlay.dashes`) with chevrons in the lance's color, the selected lance's wider,
   at full strength and pulsing (a second, quieter `GpuRoutePulse`, still while the player plots a move).
@@ -58,20 +57,17 @@ Sections: [1 Architecture](#1-architecture) · [2 Input](#2-input-routing) · [3
   paint is a colour slot, olive by default.
 - Special hexes draw no pictures in 3D: markers are native icons, and artillery and bomb landings show as their blasts,
   craters and drift lines. The server reports each dropped bomb's landing from the bomb's own mount, so the blast takes
-  its type's area and style (`GpuArtilleryBlast`). `HexDrawPlugin`s paint only the Legacy 2D board and the saved
-  board image.
-- `BoardView` is only the Legacy 2D renderer. `ClientGUI` builds it only while the Legacy 2D view is enabled; in GPU
-  mode no `BoardView` exists.
+  its type's area and style (`GpuArtilleryBlast`).
 - `GpuBoardSource.currentView()` is the shown board's state. Every service reads it per call, so a board switch needs
   no rebinding.
 - Reach a board through `source.currentView()` or `ClientGUI.getBoardState(..)`, `boardStates()` and
-  `onAllBoardStates(..)`. `getBoardView()` and `boardViews()` return the Legacy 2D view, which GPU mode does not build.
+  `onAllBoardStates(..)`.
 - A command captured for a board that is no longer the selected one, was replaced or closed goes stale and does
   nothing (`isCurrentView`, the board generation).
-- `UnitStatusWords` holds a unit's status words and label tiles. The Legacy 2D label (`UnitAnnotations`) and the HUD
+- `UnitStatusWords` holds a unit's status words and label tiles. The unit label painter (`UnitAnnotations`) and the HUD
   (`GpuBattleStatus`) both read it, so each status rule exists once.
-- Tests: `GpuBoardFixture.view` is a `BoardClientState`; `legacy2DView()` builds the renderer only for a test that
-  needs it. A mocked `ClientGUI` that runs captured commands must report its board through `getCurrentBoardState()`.
+- Tests: `GpuBoardFixture.view` is a `BoardClientState`. A mocked `ClientGUI` that runs captured commands must report
+  its board through `getCurrentBoardState()`.
 
 ### 1.3 The capture: `GpuBoardSource`
 
@@ -190,7 +186,7 @@ and `askForm`, and the facades `confirm`, `input`, `doAlertDialog` and `doYesNoD
 | --- | --- |
 | MESSAGE | the text, with the request's image on its left when it has one (an image file, base64 encoded) |
 | CHOICE | a list; the highlighted row is the choice, a double click confirms |
-| MULTI | ticks, at most `max`, with Select all and Clear all |
+| MULTI | ticks, at most `max`, with Select all and Clear all; under the list the request's own button (`ClearRows`), which clears the ticks of its rows, as the automatic ejection warning's "Turn off for unprotected crews" |
 | INPUT | a text field; with `min` or `max` an integer of that range, shown beside the field |
 | FORM | one field per `DialogField`: INTEGER, TEXT, CHOICE or CHECKBOX |
 
@@ -198,8 +194,8 @@ and `askForm`, and the facades `confirm`, `input`, `doAlertDialog` and `doYesNoD
   JOptionPane close box (button -1, the checkbox as the player left it).
 - Only the newest request shows; an outer one shows again after it (last in, first out).
 - While a dialog is pending it takes every key, its scrim takes every press, and no other command runs.
-- With the native window presented, the physical attack's "To hit" yes/no is skipped, aimed shots are offered as a
-  native choice, and the Unit Display window stays closed (the unit card and sheet replace it).
+- With the native window presented, the physical attack's "To hit" yes/no is skipped and aimed shots are offered
+  as a native choice.
 - The bomb payload, mine, called blow, building facing, turret facing and suicide implants dialogs ask natively from
   their own controls: combo boxes as choice lists (`askEntry`), the facings that do not fit or that the mount cannot
   take disabled, and bombs and troopers as live form choices whose every pick goes through the Swing control, so the
@@ -234,9 +230,12 @@ scale. The native window cannot be smaller than 900 x 600 logical pixels.
 | log | 380 | 340 | 310 |
 
 The forces list is `GpuHud.FORCES_WIDTH` wide, at most the left column: narrower than the prototype's column, which
-left its rows much room (the user's request of 2026-10-02). The phase header and the unit card keep the column, the
-forces grid its own width, and the dock's band still starts after the column. The forces panel is as tall as its
-content: a long list ends 12 units above the unit card and scrolls.
+left its rows much room (the user's request of 2026-10-02). The unit card keeps the column, the forces grid its own
+width, and the dock's band still starts after the column. The forces panel starts at the top and is as tall as its
+content: a long list ends 12 units above the unit card and scrolls. The phase header is centred at the top between the
+columns, at most 60 % of the window wide, and as far from the centre on both sides as the utilities leave it (the
+user's rule of 2026-11-14); where that is less than 300 units it lies below their row. The conditions card, the
+Tactical View chip and north mark, the initiative card and a solution card beside the right column stack below it.
 
 Height <= 800 is the low-height layout. The layers, bottom to top: board labels (the Tactical View's north mark,
 guides, traces and leaders, nameplates, other board labels, target cards), panels, forces overview, chat and the More drawer,
@@ -301,9 +300,11 @@ whether the nameplate key shows every nameplate, the log's open state and the pl
 - **Log.** A closed log opens for the report phases after the initiative phase and closes again with the next phase
   that is not a report. A log the player opened stays open.
 - **Playback history.** `GpuBattleView` owns one `GpuPlaybackHistory` over its `UnitPlayback` and hands it to the
-  HUD. The board feeds it; the dock's transport, the phase header's speeds, the log's cards and Replay, the playback keys and the
+  HUD. The board feeds it; the dock's transport, the utility row's speeds, the log's cards and Replay, the playback keys and the
   board's pop-ups all act on it. A review presents a retained shot again and never applies an event, so damage, heat
   and ammunition stay as the client reports them. Live events that arrive during a review play after it, in order.
+  A step pops up as the playback shows it: an attack as its shot lands, a piloting roll once its unit's move, a fall
+  included, has played (`UnitPlayback.moving`), whenever its report arrived.
   A report card's Replay plays only that event and keeps its actor inspected and its camera framing afterwards.
   The dock's Replay and explicit Play transport still traverse the sequence. Historical review never sends a live
   movement-completed notification to the client. While a firing, physical or end report still plays, the dock shows its
@@ -388,7 +389,7 @@ it damages (decals, route markers and building models stay).
      map menu of the unit's hex in sections, as the hex menu lists it, once the source captured that hex's map menu,
      below the items already shown (the user's decision of 2026-10-11), in every phase: for a gamemaster its Gamemaster
      commands (Edit Damage of the units there, Change Terrain, Building, the special commands), in the local movement
-     turn Physicals with Charge and D.F.A., which press their command and click the hex as the Legacy 2D map menu does,
+     turn Physicals with Charge and D.F.A., which press their command and click the hex,
      and the rest of what MapMenu offers for that hex;
    - Alt + left click: native LOS including range, each point at the height the pointer shows there (a unit or
      building floor, else the ground); a plain left click completes a pending measurement. Ctrl + click no longer
@@ -424,8 +425,13 @@ the MP explain, keeps the MP toasts.
 | Local PHYSICAL turn | own: select; enemy: inspect, and make it the target when adjacent | MegaMek's board tool |
 | Any other local turn: deployment, TARGETING and OFFBOARD, movement outside the planner | MegaMek's board tool (`hover` then `click`) | MegaMek's board tool |
 
+A double click (two plain left clicks on one hex within 400 ms, `GpuBattleView`) also sends what its click did: in
+the local deployment turn MegaMek's Done deploys the unit while it stands on that hex (`GpuBoardSource.deployAt`); in
+the planner Confirm move sends the route while it ends legally there (`GpuMovePlan.confirmAt`), walking or running as
+the plan's mode chose by distance. A click that placed nothing or stopped short sends nothing.
+
 While a bot order picks target hexes (Players: Strategic Target, waypoints, fire missions, Scoot-To Hex), every left
-click on the board, in any phase and on a unit too, picks that hex for the order, as on the Legacy 2D board (`click`).
+click on the board, in any phase and on a unit too, picks that hex for the order (`click`).
 The pick shows in a chip on the dock, in the hint line's place: its instructions, the picked hexes, and Done and
 Cancel buttons, whose tooltips name their keys. Done waits for the first hex.
 
@@ -519,20 +525,20 @@ view changes (open panels, the camera) stay on the GL thread. Names in quotes ar
 
 | Component | Where | Shows | Runs |
 | --- | --- | --- | --- |
-| `GpuPhaseHeader` | top left | round, phase ring, phase name ("Deployment · Emplacements" when, under walk-on deployment, the step before play places only emplacements), whose turn; in movement the activation ribbon (hidden under double blind) and, under the header, a tally of each side's units still to move ("● You · 2 to move", "· all moved") and who moves next; the playback speeds in the frame's top right corner as one pill of sections (0.5x, 1x, 2x, 4x, I for Instant), in every phase and turn; the round shortens to its number ("01") only where the line has no room for "Round 01" | the playback history's speed |
+| `GpuPhaseHeader` | top centre | text over the board without a frame, which presses pass through: the phase name ("Deployment · Emplacements" when, under walk-on deployment, the step before play places only emplacements); the turn order as one block per turn in its side's colour, done turns faded and the current one framed in white, each 8 to 32 units wide (hidden under double blind; the row keeps its place while a phase has no turns); an order longer than its room scrolls to keep the current turn centred and fades out over 36 units at a side where it goes on; whose turn: "Your turn", "{player} turn" in the side's colour, or "Opponent turn" for a turn without a name; the initiative, combat playback and end phases say what they show. During movement it counts the units each side still has to move and shows who moves next. | none |
 | `GpuForcesPanel` | left column | own and allied units, or the contacts, as grouped rows or a grid with search, grouping and filter; a unit carried by another reads "Carried" and is dimmed, never offered for deployment or walk-on; in a phase in which units act in turn the rows keep their order and each carries its state badge ("● TO MOVE", "✓ MOVED"; "Can't move" with its most severe reason, "No move this round", "Held position"; a row too narrow for the word keeps the mark), the panel's header counts the units still to act ("2 to move", "All moved"), and that count is a To move filter listing only them | selection rule, unit menu, the phase's next-unit command |
 | `GpuUnitCard` | bottom left and bottom right | own unit on the left, inspected enemy or ally on the right: shared paperdoll, vitals and chips; the left mini card while the sheet is open; anonymous contact card for a sensor contact | "Unit record", Locate |
 | `GpuRecordSheet` | left, at the grid's width | the unit sheet (section 7) | the record service's unit actions |
 | `GpuConditionsCard` | beside the left column | the planetary conditions overlay's lines while its View preference is on | its close button runs that View item |
-| `GpuUtilityBar` | top right | "Tactical view", "Wireframe" (an open grid icon: three lines each way, no border), "Map", "Log" (amber count of the round's reviewable events the board has presented), "Help", "Menu"; the Tactical View chip and north mark | the camera's Tactical View, the tuning model's wireframe view (without the cosmetic scatter), View > minimap, the HUD's toggles |
+| `GpuUtilityBar` | top right | first the playback speeds, one bracketed utility of sections (0.5x, 1x, 2x, 4x, a skip icon for Instant), in every phase and turn; "Tactical view", "Wireframe" (an open grid icon: three lines each way, no border), "Map", "Log" (amber count of the round's reviewable events the board has presented), "Help", "Menu"; the Tactical View chip and north mark | the playback history's speed, the camera's Tactical View, the tuning model's wireframe view (without the cosmetic scatter), View > minimap, the HUD's toggles |
 | `GpuInitiativeCard` | centre, initiative phase | each side's reported roll, "Wins", "Moves first", the turn order in pages of eight (double blind hides the order and "Moves first") | none |
 | `GpuMinimap` | under the utilities | the board in its tileset colours, units at their animated positions, the planned route, the camera's ground area; its close button straight on the panel's corner | a left press or drag centres the camera, a middle drag orbits it and the wheel zooms it as on the board, about the view's centre; no order changes |
-| `GpuTacticalOverlays` | Tactical View only: top right, left of the right column's top panel (the minimap, else the contacts, weapons or log panel that moves up in its place), level with its top; at the right edge when the right column is empty | "OVERLAYS" and a chevron; one column of thirteen checkboxes in four groups, each with a tooltip: Units (Status badges, Links, Move status), Combat (Envelope, Rear arcs, LOS shading, Sensor ranges), ECM (Fields, Jamming), Map (Coordinates, Type, Level shading, Distance rings). Collapsed: the header only, same place and width. The layout shows it collapsed for the frame while the window is too short for its rows or the solution or initiative card beside the right column needs the room | a row runs its View-menu item (Unit Links, Movement Envelope, FOV darken, Sensor Range, Hex Coordinates, Hex Types, FOV highlight) or toggles its client setting on Swing (`TacticalStatusBadges`, `TacticalMoveStatus`, `TacticalRearArcs`, `BoardEcmTacticalFields`, `BoardEcmTacticalHatch`, `TacticalLevelShading`); the header and H toggle `TacticalOverlaysOpen` |
+| `GpuTacticalOverlays` | below the utility bar's Overlays button in both views | Four groups of checkboxes control units, combat, ECM and the map. The Units group includes Status badges, Links, Bot orders and Move status. Deployment also offers Expected damage. Status badges and Level shading apply only in Tactical View. | Each checkbox runs its View menu item or toggles a client setting. Move status reads `TacticalMoveStatus`. |
 | `GpuContactsPanel` | right column | enemy units; in a phase in which units act in turn the header adds "● 2 to move" (dropping the words, then the dot, as it narrows) and each enemy row a To move or Moved badge, a moved enemy with how it moved and its target movement modifier ("RAN +2"); with the movement fire preview, where the unit fires from, each enemy's best salvo both ways and the guide toggles | selection rule, unit menu |
 | `GpuWeaponsPanel` | right column, local weapon declaration | target pills with wrapping names, one row per weapon with its roll and slots (an assigned slot in its target's colour); editable rows drag through `UiList` into the unit's saved custom weapon order, shared with the record sheet, without changing queued attack order; a fixed footer holds HEAT IF FIRED and ALPHA STRIKE, which assigns or retargets all available weapons to the focused target; only the weapon list scrolls, and the minimap shrinks in short windows to leave a complete weapon row visible; no assign line while a weapon is armed, which its row shows selected; on another player's turn the focus unit's draft, read-only. Declaring never ends the turn by default: MegaMek's auto-end firing (`GUIPreferences.AUTO_END_FIRING`, now stored as `AutoEndFiringAfterLastWeapon` so that the old `AutoEndFiring` value is ignored) defaults to off, so FIRE WEAPONS sends the attacks | fire orders |
 | `GpuSolutionCard` | under or beside the right column | the selected weapon's shot: roll, range brackets, arc, modifiers, or why there is no shot; a long target name ends in an ellipsis, the roll after it stays whole | close deselects the weapon |
 | `GpuLogPanel` | right column, log width | the round's events as cards, Summary and Full log, filters, search, totals, earlier rounds, report keywords, copy, artillery in flight | review a step, locate, replay |
-| `GpuCommandDock` | bottom centre | one variant per phase and turn: initiative, walk-on entry, movement plan, flight, waiting, weapon fire, physical, no physical attack, playback, generic, and status, which holds unit commands while a move plays ("Princess is moving" with the unit, "Resolving movement"), while the local selection is cleared ("Select a unit to give orders") or under the forces overview, in the waiting box; the movement plan's first row is a segmented gait control (Walk, Run, Jump, Back, each with its MP; a vehicle's read Cruise, Flank and Back up; a gait MegaMek refuses now is disabled in its place, saying why in place of its MP where the plan knows (`GpuMovePlan.Held`: "immobile" or "stuck" on every gait; on Jump "not while down", "no jump MP", "Mek mode only" for a LAM), Back is absent for a unit without Back Up, Jump for a unit without jump MP or a jump booster or for UMU or SCUBA infantry, whose jump MP is their UMU MP, Run for infantry and battle armor without a run speed above their walk and for a glider ProtoMek or WiGE vehicle on the ground, whose Walk shows its 1 ground MP until it rises), for a VTOL, WiGE, or a submarine or UMU unit in water a compact elevation stepper (the move's end elevation under "Elev", or its depth under "Depth" for a submarine or UMU infantry, then Go up over Go down; a Mek keeps Go up and Go down in More; under water a UMU or SCUBA unit's Walk shows its UMU MP, which it moves with there), and a fixed context slot, a glyph over a short caption no wider than a gait (`GpuMoveContext`: for a Mek down, the plan's own stand (`GpuStandUp`, not MegaMek's Get Up, which would drop the route): "Stand up" (or "Rise" from hull down) over its MP and roll ("2 MP · 7+", "no roll" for a quad with four legs), pressed as "Standing" once planned, the stand then leading the route; with TacOps careful standing the head offers Normal or Careful with their odds in place of the span; the note above Confirm says what standing costs and what a failed roll does (a normal stand may try again with the MP left; a careful one ends the move); a Mek that can't stand has the slot disabled ("can't"), the note saying why, its gaits disabled and Hold position leading; else MegaMek's Get Up, Unjam, Shake off, Unload or Drop cargo when the unit's situation offers it, outlined; otherwise its first stance, such as Go Prone or Hull Down, disabled while unavailable; a unit without a stance, such as a VTOL, has the slot only while a situation is at hand), so its controls keep their places; a walk-on unit has the same layout before MegaMek's click on its entry hex places it, its gaits, More's turns and elevation stepper disabled and the span asking for an entry hex on its edge; a walk-on unit setting up its entry (walk-on step 1), aerospace units included (a Fighter LAM landed or airborne, an aerospace fighter; they fly with the flight variant once entered), has the entry variant instead, deployment's placement layout (one layout, `showPlacement`, its head "NAME · Deploy" in deployment): "NAME · Enter" with "From the X edge" (or the amber prompt for an entry hex), once placed deployment's height stepper (`GpuDeployHeight`, the heights from `DeploymentHelper.placementHeights` as in deployment, less a submarine's seafloor; Go up and Go down leave More), then deployment's setup tiles in the room left, without Power (a shut-down unit can't move, so it can't walk on; one the lobby shut down may only start up) (the rest as the same tiles atop More's panel, which widens for them and stays open while they change; the heat sinks' count on a slider; an on/off pair stays a switch, locked and dimmed while MegaMek would refuse its other state, its tip saying what frees it, as Stealth's ECM can't go off while Stealth is on and Stealth can't come on without an ECM on), Enter (disabled, as Done is, while MegaMek finds the entry illegal; its line the entry hex, facing and setup, "Next: movement") and Clear (withdraws), the foot the setup's consequences in amber or what is free until it enters; once entered (step 2) the plan's head row reads "Entered at 0113 · N" with a Setup button that goes back to step 1; the stepper's height is free (Core Rulebook p. 224: the off-map hex counts as the entry hex's level), its tips saying so; an aerospace unit's stepper (a Fighter LAM's included) reads "Landed" or "Alt N", except on a space map, which has no altitude and so no stepper, and it keeps the entry variant while airborne, flying only once it entered; a LAM, QuadVee or Mek with tracks has a form switch at the right of the dock's head row, in line with More (Mek, AirMek and Fighter; Mek and Vehicle; Legs and Tracks; a plain Mek without tracks has none), the planned form pressed and a form it cannot take disabled, its tip saying why (a standard LAM on a ground map changes one step a round, so Mek and Fighter go through AirMek; damage; the unit has moved) or what choosing it costs; a click plans MegaMek's conversion at the start of the move, a QuadVee's costing its conversion MP, and Confirm move then commits it even without a route; a QuadVee or tracked Mek moves in its new form, while a LAM converts at the end of the phase and moves in its starting form at half MP, so a Mek planning AirMek shows no elevation stepper; a walk-on LAM or QuadVee instead chooses its starting form freely before its first step, as it chooses its entry height (before or after the click on its entry hex; a placed unit keeps its hex at the nearest height the form allows there, a Fighter entering landed, or is taken back off the map): the switch sets the form on the unit, the entry step moves in it, and the server starts the unit in the form the entry step moves in; in deployment the same switch chooses the form a LAM or QuadVee starts the game in, as the lobby does (a bimodal LAM has no AirMek; none on a space map): the starting form pressed, a click sets it on the unit, a placed unit keeps its hex at the nearest height the new form allows there (a Fighter lands, then its altitude stepper offers Landed and its altitudes) or is taken back off the map, and Deploy sends the form with the unit (StartingModes; the server applies it before it checks the deployment); the foot leaves out heat for a unit that tracks none; an airborne aerospace unit (TW aerospace movement, not vector movement) flies instead (`GpuFlight`), MegaMek plotting its path from board clicks: Decelerate and Accelerate ("Vel -1 · 1 thrust") around the velocity read-out ("3→4" once the move changes it; on a ground map with its hexes, the span saying each velocity point is 16 hexes), Turn left and Turn right, each saying whether a turn here is free, costs thrust, or when one comes ("In 5 hexes", "Can't", "Free only" for a conventional fighter), the altitude stepper under "Alt" (none on a space map, which has no altitude), then More; under them two meters (`GpuFlightMeter`): the thrust spent of the safe thrust up to the maximum, amber once over safe, and the hexes flown of those its velocity owes, with how many are left; a note band says the most pressing thing next: a stall (coral), the end-of-move control rolls with their odds, overthrust's +1 to them, leaving the map at an edge, else whether a turn here is free or what it costs; Accelerate and Decelerate tell in their tips, once disabled by another step, that velocity changes come first; a fighter flies its whole velocity, so until it has the main button reads "Fly N more hexes", disabled, and the secondary is Fly on, which flies the owed hexes straight ahead as one undo step; at the map's edge with hexes still owed the main button is MegaMek's Fly off; otherwise Confirm move and, only while MegaMek allows a skip, Hold position; the foot shows the facing and the fuel left (and what this move burns); on the board the route draws as the planner's, at its altitude, in place of MegaMek's step costs and flight-path marks, then the owed hexes straight ahead as white dots, a mint tick across each hex where a free turn opens and an amber one where a turn costs thrust, and an amber arrowhead where the flight leaves the map, under an amber tag ("FLIES OFF · 36 HEXES UNUSED", `GpuMoveConfirm`); a walk-on flight enters first, its controls disabled and the span asking for an entry hex; More lists only the rest (deployment's and the entry's setup choices first, as setup tiles that stay open on a click; Turn left and Turn right lead the plan's, deployment's, the entry's and the flight's items, with their keys, as the board's turn arrows and a drag already turn the unit: in the plan while facing matters, in deployment and the entry once placed, in a flight with MegaMek's Turn and only while it may turn; deployment's More leaves out MegaMek's click-to-face Turn and its Clear, the dock's secondary button), in a panel beside the dock or, without room there, above it right-aligned under More and only as tall as its rows; in the local TARGETING turn the generic option row leads with the off-board targets ("Off-board West"), the edges whose arrows `OffBoardTargetOverlay` shows; the playback transport has no speeds (the phase header holds them) | phase commands (an off-board target runs the overlay's own click), movement, fire and physical services, the playback, the Follow camera toggle |
+| `GpuCommandDock` | bottom centre | one variant per phase and turn: initiative, walk-on entry, movement plan, flight, waiting, weapon fire, physical, no physical attack, playback, generic, and status, which holds unit commands while a move plays ("Princess is moving" with the unit, "Resolving movement"), while the local selection is cleared ("Select a unit to give orders") or under the forces overview, in the waiting box; the movement plan's first row is a segmented gait control (Walk, Run, Jump, Back, each with its MP; a vehicle's read Cruise, Flank and Back up; a gait MegaMek refuses now is disabled in its place, saying why in place of its MP where the plan knows (`GpuMovePlan.Held`: "immobile" or "stuck" on every gait; on Jump "not while down", "no jump MP", "Mek mode only" for a LAM), Back is absent for a unit without Back Up, Jump for a unit without jump MP or a jump booster or for UMU or SCUBA infantry, whose jump MP is their UMU MP, Run for infantry and battle armor without a run speed above their walk and for a glider ProtoMek or WiGE vehicle on the ground, whose Walk shows its 1 ground MP until it rises), for a VTOL, WiGE, or a submarine or UMU unit in water a compact elevation stepper (the move's end elevation under "Elev", or its depth under "Depth" for a submarine or UMU infantry, then Go up over Go down; a Mek keeps Go up and Go down in More; under water a UMU or SCUBA unit's Walk shows its UMU MP, which it moves with there), and a fixed context slot, a glyph over a short caption no wider than a gait (`GpuMoveContext`: for a Mek down, the plan's own stand (`GpuStandUp`, not MegaMek's Get Up, which would drop the route): "Stand up" (or "Rise" from hull down) over its MP and roll ("2 MP · 7+", "no roll" for a quad with four legs), pressed as "Standing" once planned, the stand then leading the route; with TacOps careful standing the head offers Normal or Careful with their odds in place of the span; the note above Confirm says what standing costs and what a failed roll does (a normal stand may try again with the MP left; a careful one ends the move); a Mek that can't stand has the slot disabled ("can't"), the note saying why, its gaits disabled and Hold position leading; else MegaMek's Get Up, Unjam, Shake off, Unload or Drop cargo when the unit's situation offers it, outlined; otherwise its first stance, such as Go Prone or Hull Down, disabled while unavailable; a unit without a stance, such as a VTOL, has the slot only while a situation is at hand), so its controls keep their places; a walk-on unit has the same layout before MegaMek's click on its entry hex places it, its gaits, More's turns and elevation stepper disabled and the span asking for an entry hex on its edge; a walk-on unit setting up its entry (walk-on step 1), aerospace units included (a Fighter LAM landed or airborne, an aerospace fighter; they fly with the flight variant once entered), has the entry variant instead, deployment's placement layout (one layout, `showPlacement`, its head "NAME · Deploy" in deployment): "NAME · Enter" with "From the X edge" (or the amber prompt for an entry hex), once placed deployment's height stepper (`GpuDeployHeight`, the heights from `DeploymentHelper.placementHeights` as in deployment, less a submarine's seafloor; Go up and Go down leave More), then deployment's setup tiles in the room left, without Power (a shut-down unit can't move, so it can't walk on; one the lobby shut down may only start up) (the rest as the same tiles atop More's panel, which widens for them and stays open while they change; the heat sinks' count on a slider; an on/off pair stays a switch, locked and dimmed while MegaMek would refuse its other state, its tip saying what frees it, as Stealth's ECM can't go off while Stealth is on and Stealth can't come on without an ECM on), Enter (disabled, as Done is, while MegaMek finds the entry illegal; its line the entry hex, facing and setup, "Next: movement") and Clear (withdraws), the foot the setup's consequences in amber or what is free until it enters; once entered (step 2) the plan's head row reads "Entered at 0113 · N" with a Setup button that goes back to step 1; the stepper's height is free (Core Rulebook p. 224: the off-map hex counts as the entry hex's level), its tips saying so; an aerospace unit's stepper (a Fighter LAM's included) reads "Landed" or "Alt N", except on a space map, which has no altitude and so no stepper, and it keeps the entry variant while airborne, flying only once it entered; a LAM, QuadVee or Mek with tracks has a form switch at the right of the dock's head row, in line with More (Mek, AirMek and Fighter; Mek and Vehicle; Legs and Tracks; a plain Mek without tracks has none), the planned form pressed and a form it cannot take disabled, its tip saying why (a standard LAM on a ground map changes one step a round, so Mek and Fighter go through AirMek; damage; the unit has moved) or what choosing it costs; a click plans MegaMek's conversion at the start of the move, a QuadVee's costing its conversion MP, and Confirm move then commits it even without a route; a QuadVee or tracked Mek moves in its new form, while a LAM converts at the end of the phase and moves in its starting form at half MP, so a Mek planning AirMek shows no elevation stepper; a walk-on LAM or QuadVee instead chooses its starting form freely before its first step, as it chooses its entry height (before or after the click on its entry hex; a placed unit keeps its hex at the nearest height the form allows there, a Fighter entering landed, or is taken back off the map): the switch sets the form on the unit, the entry step moves in it, and the server starts the unit in the form the entry step moves in; in deployment the same switch chooses the form a LAM or QuadVee starts the game in, as the lobby does (a bimodal LAM has no AirMek; none on a space map): the starting form pressed, a click sets it on the unit, a placed unit keeps its hex at the nearest height the new form allows there (a Fighter lands, then its altitude stepper offers Landed and its altitudes) or is taken back off the map, and Deploy sends the form with the unit (StartingModes; the server applies it before it checks the deployment); the foot leaves out heat for a unit that tracks none; an airborne aerospace unit (TW aerospace movement, not vector movement) flies instead (`GpuFlight`), MegaMek plotting its path from board clicks: Decelerate and Accelerate ("Vel -1 · 1 thrust") around the velocity read-out ("3→4" once the move changes it; on a ground map with its hexes, the span saying each velocity point is 16 hexes), Turn left and Turn right, each saying whether a turn here is free, costs thrust, or when one comes ("In 5 hexes", "Can't", "Free only" for a conventional fighter), the altitude stepper under "Alt" (none on a space map, which has no altitude), then More; under them two meters (`GpuFlightMeter`): the thrust spent of the safe thrust up to the maximum, amber once over safe, and the hexes flown of those its velocity owes, with how many are left; a note band says the most pressing thing next: a stall (coral), the end-of-move control rolls with their odds, overthrust's +1 to them, leaving the map at an edge, else whether a turn here is free or what it costs; Accelerate and Decelerate tell in their tips, once disabled by another step, that velocity changes come first; a fighter flies its whole velocity, so until it has the main button reads "Fly N more hexes", disabled, and the secondary is Fly on, which flies the owed hexes straight ahead as one undo step; at the map's edge with hexes still owed the main button is MegaMek's Fly off; otherwise Confirm move and, only while MegaMek allows a skip, Hold position; the foot shows the facing and the fuel left (and what this move burns); on the board the route draws as the planner's, at its altitude, in place of MegaMek's step costs and flight-path marks, then the owed hexes straight ahead as white dots, a mint tick across each hex where a free turn opens and an amber one where a turn costs thrust, and an amber arrowhead where the flight leaves the map, under an amber tag ("FLIES OFF · 36 HEXES UNUSED", `GpuMoveConfirm`); a walk-on flight enters first, its controls disabled and the span asking for an entry hex; More lists only the rest (deployment's and the entry's setup choices first, as setup tiles that stay open on a click; Turn left and Turn right lead the plan's, deployment's, the entry's and the flight's items, with their keys, as the board's turn arrows and a drag already turn the unit: in the plan while facing matters, in deployment and the entry once placed, in a flight with MegaMek's Turn and only while it may turn; deployment's More leaves out MegaMek's click-to-face Turn and its Clear, the dock's secondary button), in a panel beside the dock or, without room there, above it right-aligned under More and only as tall as its rows; in the local TARGETING turn the generic option row leads with the off-board targets ("Off-board West"), the edges whose arrows `OffBoardTargetOverlay` shows; the playback transport has no speeds (the utility row holds them) | phase commands (an off-board target runs the overlay's own click), movement, fire and physical services, the playback, the Follow camera toggle |
 | `GpuHintLine` | above the dock (hidden at W <= 1350); a bot order's hex pick shows in its chip there instead; the dock keeps the shared window-edge margin below it | what a left click does now ("Plan move · a unit out of reach: select or inspect" while planning, "Choose target" in the charge, DFA and ram gears), the gestures and their keys; the pick's instructions and picked hexes | the chip's Done and Cancel end the pick |
 | `GpuChatPanel` | anchored above the command dock, at its width with the standard 12-unit panel gap | chat replaces the hint line; drag the top grip to resize vertically; the icon-only mini button is always last in the dock footer, including when no unit commands are available, with an unread dot | the board chat's send, which keeps its history |
 | `GpuToastStack` | centre, above the dock | MegaMek's toasts: at most 5, levels INFO, SUCCESS, WARNING, ERROR, GAMEMASTER | presses pass through |
@@ -543,9 +549,9 @@ view changes (open panels, the camera) stay on the GL thread. Names in quotes ar
 | `GpuContextMenu` | popover | unit menus and the hex menu (its header: the hex, MegaMek's terrain line and level, then the hex tooltip's other lines of the hex: a building, bridge or fuel tank with its height and CF, minefields, objects on the ground, clearing and bridge-building work), each starting with a Select or Inspect item per unit of its hex and ending with MegaMek's map menu of its hex in sections (a group's commands between separators, no menu of menus), weapon-row and queued-attack menus, the dock's More, select lists; a group opens its submenu beside its item as a desktop menu does: the menus before it stay open, another group replaces the chain below its menu, Esc closes the deepest and a press outside closes all | existing commands only |
 | `GpuHexTip` | popover, beside the pointer | after the pointer rests on a hex of the board for `GpuHexTip.DELAY` (0.75 s), the hex and its menu header's lines in small text on a faint plate, the first line broken only between its terms into the fewest, most even lines; gone when the pointer leaves the hex or the board, at a press, and while a menu or dialog is open | none; it never takes input |
 | `GpuModalDialog` | top layer | the pending dialog (1.6) | answer |
-| `GpuNameplates` | board labels | a team pip per unit; a tag for the focus, hovered and inspected unit, the physical target and sensor contacts, and every tag as Client Settings > 3D board nameplates chooses (always, by default; while the nameplate key is held; or toggled by it): the unit named in the client's label style (`UnitAnnotations.labelName`) before its status words and, on a hovered enemy, the best roll or distance (a tag with neither name nor words stays a pip); under the pip or tag, each unit's Legacy 2D label marks (damage tile, armor and structure bars, from `UnitAnnotations`), which the unit card's damage label repeats; target cards replace their targets' plates; an exterior rider (battle armor on an OmniMek, a swarmer) shows its plate only while hovered, so it does not cover its carrier's chip; under the Move status overlay (on by default) in the movement phase an amber dot over the pip of each unit still to move, and a moved unit's tag dimmed (not while hovered) with a pill in its movement colour saying how it moved and its TMM ("RAN +2"), a unit that held its position dimmed without one; on the acting unit's tag its planned stand ("STAND 7+") and an airborne flight's altitude and velocity ("ALT 5 · VEL 3") | none |
+| `GpuNameplates` | board labels | a team pip per unit; a tag for the focus, hovered and inspected unit, the physical target and sensor contacts, and every tag as Client Settings > 3D board nameplates chooses (always, by default; while the nameplate key is held; or toggled by it): the unit named in the client's label style (`UnitAnnotations.labelName`) before its status words and, on a hovered enemy, the best roll or distance (a tag with neither name nor words stays a pip); under the pip or tag, each unit's label marks (damage tile, armor and structure bars, from `UnitAnnotations`), which the unit card's damage label repeats; target cards replace their targets' plates; an exterior rider (battle armor on an OmniMek, a swarmer) shows its plate only while hovered, so it does not cover its carrier's chip; under the Move status overlay (on by default) in the movement phase an amber dot over the pip of each unit still to move, and a moved unit's tag dimmed (not while hovered) with a pill in its movement colour saying how it moved and its TMM ("RAN +2"), a unit that held its position dimmed without one; on the acting unit's tag its planned stand ("STAND 7+") and an airborne flight's altitude and velocity ("ALT 5 · VEL 3") | none |
 | `GpuBoardLabels` | board labels | to-hit badges (every shot, on the unit's nameplate), fire-preview guides (the best 50 of each direction), traces of the queued attacks, each guide and trace leaving its shooter outside its rectangle at its front, or its back at a target in its rear arc; leaders to the target cards, the destination tip, waypoint numbers, playback pop-ups (a unit's stack: the newest at its place, each older one 4 over the next) | none |
-| `GpuMoveConfirm` | board labels | in the local movement turn with a planned route whose move MegaMek allows, a chip over the destination's head, as deployment's pair stands over a placed unit (the destination tip hangs above it; kept inside the screen): Move, the context slot's situation command while it is usable (Stand up, Unjam…), and Clear; before a route (a unit on the board, walked-on ones included), the same controls stand on the unit itself, the chip reading Hold (the dock's Hold position: Done for a walked-on unit, whose path already enters the board, so MegaMek disables Skip) with Clear only to withdraw a walked-on unit; a walk-on unit setting up its entry reads Enter instead (Clear withdraws it; no situation command, as loading and unloading wait until it entered), with deployment's amber setup tag above the chip when its setup differs from the lobby's (`GpuSetupTag`: the changes in short, "MASC OFF · +2"; under the pointer it opens upward, its bottom edge fixed, into each change with its state and then the setup's costs), and once entered Clear without a route goes back to the setup; on the unit's own hex the controls and the tip rise above its tag; turn arrows beside the ghost's middle, for a unit whose facing matters (not for infantry or battle armor), repeat More's Turn left and Turn right (their tips name the drag that faces a hex), always below the chip and clear of each other at any zoom (`GpuBoardChip.TurnArrows`, which `GpuDeployConfirm` shows beside a placed unit the same way, turning it a hexside as Shift+A and Shift+D do in deployment); for a unit that changes elevation, a row on the head under the chip (Go down, "Elev N", Go up) repeats the dock's stepper ("Alt N" for an aerospace unit, a Fighter LAM included, and "Landed" at altitude 0, as for a VTOL or WiGE at elevation 0, named as deployment's stepper names it (`GpuDeployHeight.label`, which the dock's read-out shares); a walk-on unit setting up its entry has it only once placed, and it is then deployment's own stepper (`GpuDeployHeight`), choosing for free among the same heights deployment offers on that hex (`DeploymentHelper.placementHeights`), less those MegaMek wouldn't let it enter at, such as a submarine's seafloor), and the tip rises over it; the column (height row on the unit, the chip on it, the setup tag on top, kept inside the window as one piece) is `GpuBoardChip`'s, which `GpuDeployConfirm` stacks the same way over a placed unit; it repeats the dock's Confirm, Hold position and Clear route, as `GpuDeployConfirm` repeats deployment's ; an airborne aerospace unit's flight has the same controls, its turn arrows only with MegaMek's Turn (as is the drag that faces a hex, which replaces the turns at the path's end, so a swing back spends no thrust; a landed aerospace unit and the charge, DFA and ram gears drag the same way) and its stepper reading "Alt N" | Done or the skip command, the context command, `turn`, Go up and Go down, `clearOrWithdraw` |
+| `GpuMoveConfirm` | board labels | in the local movement turn with a planned route whose move MegaMek allows, a chip over the destination's head, as deployment's pair stands over a placed unit (the destination tip hangs above it; kept inside the screen): Move, the context slot's situation command while it is usable (Stand up, Unjam…), and Clear; before a route (a unit on the board, walked-on ones included), the same controls stand on the unit itself, the chip reading Hold (the dock's Hold position: Done for a walked-on unit, whose path already enters the board, so MegaMek disables Skip) with Clear only to withdraw a walked-on unit; a walk-on unit setting up its entry reads Enter instead (Clear withdraws it; no situation command, as loading and unloading wait until it entered), with deployment's amber setup tag above the chip when its setup differs from the lobby's (`GpuSetupTag`: the changes in short, "MASC OFF · +2"; under the pointer it opens upward, its bottom edge fixed, into each change with its state and then the setup's costs), and once entered Clear without a route goes back to the setup; on the unit's own hex the controls and the tip rise above its tag; turn arrows beside the ghost's middle, for a unit whose facing matters (not for infantry or battle armor), repeat More's Turn left and Turn right (their tips name the drag that faces a hex), always below the chip and clear of each other at any zoom (`GpuBoardChip.TurnArrows`, which `GpuDeployConfirm` shows beside a placed unit the same way, turning it a hexside as Ctrl+A and Ctrl+D do in deployment); for a unit that changes elevation, a row on the head under the chip (Go down, "Elev N", Go up) repeats the dock's stepper ("Alt N" for an aerospace unit, a Fighter LAM included, and "Landed" at altitude 0, as for a VTOL or WiGE at elevation 0, named as deployment's stepper names it (`GpuDeployHeight.label`, which the dock's read-out shares); a walk-on unit setting up its entry has it only once placed, and it is then deployment's own stepper (`GpuDeployHeight`), choosing for free among the same heights deployment offers on that hex (`DeploymentHelper.placementHeights`), less those MegaMek wouldn't let it enter at, such as a submarine's seafloor), and the tip rises over it; the column (height row on the unit, the chip on it, the setup tag on top, kept inside the window as one piece) is `GpuBoardChip`'s, which `GpuDeployConfirm` stacks the same way over a placed unit; it repeats the dock's Confirm, Hold position and Clear route, as `GpuDeployConfirm` repeats deployment's ; an airborne aerospace unit's flight has the same controls, its turn arrows only with MegaMek's Turn (as is the drag that faces a hex, which replaces the turns at the path's end, so a swing back spends no thrust; a landed aerospace unit and the charge, DFA and ram gears drag the same way) and its stepper reading "Alt N" | Done or the skip command, the context command, `turn`, Go up and Go down, `clearOrWithdraw` |
 | `GpuTargetCards` | board labels | a card per target in letter order, placed by `GpuCardPlacement` clear of panels and units, its frame neutral; the target's letter square carries its colour, as in the weapons panel and the sheet (`GpuHudKit.targetColour`: MekBay's twelve target colours from A); the focus without attacks has no letter; target names wrap in full; the attack rows (no fire-order number) are a reorderable `UiList`; the footer offers Clear all while attacks are assigned, including on collapsed cards | fire orders; Clear all removes only this target's assigned attacks; a row with a grip drags to another place of the card (from any part of it, as the prototype's draggable `.or`), its focused grip moves it on Alt+Up/Down, each a single `move` |
 | `GpuTuningPanel` | dialogs layer | developer tuning (section 10); the frame rate beside its title | the tuning model |
 
@@ -570,7 +576,9 @@ Two board-space components are world meshes that `GpuBattleView` draws:
   Movement paths follow the snapshot's actual floor heights, including vertical steps within one hex. The path,
   destination ring, facing arrow, waypoint markers and hologram use `GL_ALWAYS` without writing scene depth, so
   opaque walls, floors and terrain cannot hide them. The hologram draws after the route and the units. The
-  Tactical View keeps its flat route projection; both 3D camera projections share the same route geometry.
+  Tactical View draws the same route seen from above. A pinned waypoint has a white ring round its hex and its number,
+  `GpuBoardLabels`' badge, which faces the camera and is centred on the route's own point there, over the line; the
+  Tactical View draws it half as large again.
 - `GpuFireControl`: range walls of the displayed weapon, the firing lines and the flat range labels
   ([attack controls](gpu-attack-controls.md)). During the local weapon declaration the actor's lines are the HUD's
   traces instead; every other line is drawn in its attacker's side colour. Lines hide while an attack plays
@@ -595,8 +603,7 @@ and a cleared selection have none.
   landing the head flares, the destination hex flashes, a ring with a bright edge and a fading wake runs out to 1.65
   hex radii with a fainter echo, and the ghost's glow rises toward white while it turns more opaque, then eases back.
   The ghost never grows: units keep their size.
-- **Tactical View.** The same as flat glows on the dashed line; the destination ring ripples and the ghost icon
-  brightens in the route's last colour.
+- **Tactical View.** The same pulse seen from above; the ghost icon brightens in the route's last colour.
 - **Timing.** 0.16 s a hex or vertical level, at least 0.5 s and at most 1.8 s for a route, divided by the speed in use; the head
   speeds up over the first quarter of that time and settles to rest over the last 35 %. The surge rises in 0.08 s and
   ends 0.9 s after the landing, then the pulse rests 0.6 s. A rebuild for the same plan keeps the rhythm; another plan
@@ -621,11 +628,11 @@ The Menu's items that open a native surface instead of Swing (`GpuMenuPanel`):
 | Players | Players |
 | Help › Keyboard Shortcuts | Help |
 
-The menu bar's items the HUD shows or does itself are left out of the Menu: Unit Display, Force Display, the minimap,
-Player List, Round Report, Rounds in the Air, the keybinds overlay, Planetary Conditions, Reset Window Positions, the
+The menu bar's items the HUD shows or does itself are left out of the Menu: the minimap,
+Planetary Conditions, Reset Window Positions, the
 camera (Zoom In/Out, Overview, Isometric), the hex coordinate and type labels, the field-of-view and LOS settings,
-sensor range, field of fire and unit links. So are the lobby's Load and Quick Load, the GM commands, the cache and
-board-image commands, Reset Nags, skinning, accessibility and the Renderer and Bot commands submenus. A check item shows
+sensor range, field of fire and unit links. So are the lobby's Load and Quick Load, the GM commands, the cache
+commands, Reset Nags, skinning, accessibility and the Renderer and Bot commands submenus. A check item shows
 as a switch that applies at once and keeps the Menu open.
 
 Every other item runs its own action on the EDT. The client's menu shortcuts reach the same items (2.2).
@@ -644,16 +651,16 @@ client captured (`UiPreferences.binds()`). The defaults:
 | `BOT_COMMANDS` | Ctrl+Shift+G | Players |
 | `LOS_SETTING` | L | Native LOS panel, as View > Ruler / LOS Tool |
 | `UNIT_OVERVIEW`, `FORCE_DISPLAY` | Ctrl+U, Ctrl+F | forces overview |
-| `UNIT_DISPLAY` | Ctrl+D | unit sheet (closes the overview) |
+| `UNIT_DISPLAY` | Ctrl+I | unit sheet (closes the overview) |
 | `UD_GENERAL` ... `UD_EXTRAS` | F1-F6 | the sheet's tabs |
 | `FORCES_GRID` | G | forces list or grid |
-| `TACTICAL_OVERLAYS` | H | Tactical View: expand or collapse the Overlays panel (remembered); elsewhere MegaMek's |
+| `TACTICAL_OVERLAYS` | H | Show or hide the Overlays popover in either view |
 | `TOGGLE_CHAT`, `TOGGLE_CHAT_CMD` | Enter, / | open chat; "/" starts the message |
 | `DONE` | Ctrl+Enter | the dock's main button; while a bot order picks hexes, the order with the picked hexes (the pick's chip has Done and Cancel buttons, whose tooltips name both keys) |
 | `SHOW_NAMEPLATES` | Alt, held or toggled (Client Settings) | every nameplate |
 | `MOVE_MODE_WALK`, `_RUN`, `_JUMP` | 1, 2, 3 | movement mode (local planner turn) |
-| `TURN_LEFT`, `TURN_RIGHT` | Shift+A, Shift+D | turn (local planner turn, or the placed unit in the local deployment turn, when rebound away from boosted camera keys) |
-| `TWIST_LEFT`, `TWIST_RIGHT` | Shift+A, Shift+D | torso twist (local FIRING turn, when rebound away from boosted camera keys) |
+| `TURN_LEFT`, `TURN_RIGHT` | Ctrl+A, Ctrl+D | turn (local planner turn, or the placed unit in the local deployment turn) |
+| `TWIST_LEFT`, `TWIST_RIGHT` | Ctrl+A, Ctrl+D | torso twist (local FIRING turn) |
 | `UNDO_LAST_STEP` | Backspace | undo a step (planner) or the last attack (FIRING) |
 | `CLEAR_ORDERS` | Delete | clear the route (planner) or the orders (FIRING) |
 | `PLAYBACK_TOGGLE`, `_PREV`, `_NEXT` | Space, Left, Right | report phases: pause and step the playback |
@@ -700,7 +707,7 @@ the tileset columns, Enhanced the shaded 3D terrain), without the scatter.
   - Level shading (off by default) washes each hex 7 % toward a warm white per level above the board's lowest, at most
     21 %, in the ground layer under its marks, from the elevation its instances already carry (`hex-grid.frag`
     `u_levels`; `GpuHexGrid.LEVEL_SHADE`).
-  - View > Unit Links (`ShowUnitLinks`) hides the C3 lines of the captured board (3D, Tactical View and Legacy 2D) and
+  - View > Unit Links (`ShowUnitLinks`) hides the C3 lines of the captured board (3D and Tactical View) and
     the spotting and TAG links of the board labels.
   - View > Hex Types (`showHexTypes`, off by default; the Type row) writes each hex's type at its bottom edge in every
     view; see [GPU overlays](gpu-overlays.md#point-markers-and-labels). A structure's line carries its height
@@ -779,7 +786,7 @@ Tests:
 
 ## 7. Unit panel and paperdolls
 
-The unit panel replaces Swing's Unit Display window in GPU mode.
+The unit panel shows the own unit and the inspected one.
 - **Cards** (`GpuUnitCard`): the own unit at bottom left and the inspected enemy or ally at bottom right. Each shows the paperdoll with a
   number per location (a Mek's rear armor in a strip under it), four vitals rows by unit family, one line of chips
   for what the doll cannot show, and the "Unit record" and Locate buttons. Hovering the doll shows a hover card. An
@@ -867,8 +874,10 @@ Rules (checkstyle enforces the first):
 grep -nE "extends BaseDrawable|new ScrollPane\(|M00\]|fontScale|private static (String text|Color (alpha|rgba|css|tint))|new ChangeListener|new TextTooltip\(" <files>
 ```
 
-Fonts: the `hud-*` faces are named instances of the shipped Roboto variable font, generated at 4x and drawn at a
-quarter. Characters Roboto lacks come from Noto Sans Symbols 2, then Bitter Bold (the arrows U+2190-U+2193, at 0.8 of
+Fonts: the `hud-*` faces are named instances of the shipped Roboto variable font, laid out at 4x and drawn at a
+quarter from glyphs rasterised at their size on the screen (one-channel pages without mips). A new display scale
+rasterises them again once it has held for 0.3 s, a few glyphs a frame, the old glyphs drawing meanwhile.
+Characters Roboto lacks come from Noto Sans Symbols 2, then Bitter Bold (the arrows U+2190-U+2193, at 0.8 of
 the size), merged into the same font. Icons are Material Symbols Rounded glyphs baked once into one mipmapped sheet.
 
 **How to build a new view with the toolkit:**
@@ -957,32 +966,24 @@ The save test isolates folder preferences and Recent Boards from the player's se
 
 While the native window is active (`GpuBoardWindow.isActiveFor`), the HUD replaces the battle view's Swing surfaces.
 
-Native startup, including scenarios, constructs neither the Swing Unit Display panel nor its dialog. Weapon and
-ammunition selection and the firing solution live in `UnitDisplayState`, owned by `ClientGUI` on the client thread.
-Phase controllers and GPU commands use that state directly. Shared weapon calculations, equipment actions and unit
-text live beside it in `clientGUI.unitDisplay`; they have no dependency on the legacy inspector panels. The Swing
-inspector is created only when requested with the Legacy 2D board and renders the same state.
+Weapon and ammunition selection and the firing solution live in `UnitDisplayState`, owned by `ClientGUI` on the
+client thread. Phase controllers and GPU commands use that state directly. Shared weapon calculations, equipment
+actions and unit text live beside it in `clientGUI.unitDisplay`.
 
 | Swing surface | Native replacement |
 | --- | --- |
 | Menu bar | Menu utility (`GpuMenuPanel`) |
-| Minimap window | `GpuMinimap` |
 | Player list, bot commands | Players panel |
 | Unit Display window | unit card and sheet |
-| Force display, unit overview strips | forces panel and forces overview |
+| Force display | forces panel and forces overview |
 | Rounds in the air | the log's artillery in flight |
-| Chat box overlay | chat panel |
-| Toast overlay | toast stack |
-| Keybindings overlay | Help |
-| Planetary conditions overlay | Conditions card |
-| Turn details overlay | the dock's Steps tooltip |
 | Prompts and choice lists | the modal dialog (1.6) |
 | Bot orders' hex picker dialog | the pick's chip on the dock with Done and Cancel; the board's clicks, the Done key and Esc (2.1, 2.3, 4) |
 | Bot route editor (`BotMoveOrderDialog`) and the map menu's waypoint submenus | the dock's travel row; the waypoint popover (`GpuWaypointPopover`) a flag's click opens; a flag's drag; the hex menu's Remove waypoint. `MapMenu.SWING_ONLY_PROPERTY` leaves the submenus out of the captured menus |
 | Off-board target arrows (`OffBoardTargetOverlay`) | the dock's off-board targets in the local TARGETING turn (3); several units beyond one edge are the modal's choice |
 
-- `ClientGUI` keeps the minimap, player list, rounds in the air, force display, bot commands and Unit Display windows
-  hidden while the native window is active; they show again on the Legacy 2D board as their preferences say.
+- `ClientGUI` has no player list, rounds in the air, force display, round report or bot commands window; the HUD's
+  panels above are the only ones.
   Native LOS uses the EDT-owned `RulerModel` and the shared `LOSModifierCalculator`; `GpuLosPanel` presents its
   immutable snapshot. The card follows the ray's midpoint using the existing floating-card placement, keeping
   24 stage units clear of the full projected ray and endpoints when space permits, including expanded details. It shows
@@ -994,13 +995,12 @@ inspector is created only when requested with the Legacy 2D board and renders th
   reuse UIKit's `UiNumber` (caption click opens a slider; caption drag scrubs; typing commits on blur/Enter).
   The slider popup displays the live numeric value beside its track, including during caption scrubbing.
   Native heights are LOS levels above each hex: zero is the surface, and the ray and calculation use the same
-  absolute level. Actual units use the game's entity LOS path, including in rule comparison. The Legacy 2D ruler's
+  absolute level. Actual units use the game's entity LOS path, including in rule comparison. The
   one-based TW height convention is converted only at its calculation boundary.
   The ray is a six-pixel stroke without a black outline, shared by both native cameras: green until the first
   intervening terrain modifier, solid yellow from that hex's entry edge onward, and dashed red after a blocker.
   Both transitions come from the engine's chosen LOS path and update with Flip and height changes. Both elevated
-  endpoints have the same vertical ground tethers as airborne units, drawn in the same depth-tested pass. The Swing
-  `RulerDialog` and elevation diagram are constructed only for the Legacy 2D board and disposed on switching to native.
+  endpoints have the same vertical ground tethers as airborne units, drawn in the same depth-tested pass.
 - The frame carries no Swing overlay layers, so each toast shows once, in the native stack.
 - **Allowlist.** `GpuBoardWindow.allowedOverBattle(Dialog)` decides which Swing dialogs may still show over the
   presented window: the classes in `GpuBoardWindow.SWING_DIALOGS` (the Menu's settings and tools, the Game Master
@@ -1032,18 +1032,17 @@ Changing maps clears the measurement and rejects commands from an older board ge
 
 The lobby's 3D Preview (`LobbyBoardPreviews`) shows the lobby preview game's board. A roll of the map settings, a map
 change and a server-built battlefield update it without bringing it to the front (`GpuBoardWindow.updatePreview`). It
-belongs to the lobby window, and the lobby's end (Done, the game's start, leaving) closes it. It is 3D only: its View >
-Renderer offers Classic and Enhanced, not Legacy 2D (`GpuBoardWindow.openLobbyPreview`). A file or start-screen 3D preview's View > Renderer > Legacy 2D still switches: it closes the 3D preview and opens a separate 2D
-window of the same board, whose Renderer menu returns to 3D.
+belongs to the lobby window, and the lobby's end (Done, the game's start, leaving) closes it. Its View >
+Renderer offers Classic and Enhanced.
 
 
 ## 10. The developer Tuning utility
 
 A developer and tester tool, to be removed before release.
-- **Button:** "Tuning", before the icon-only Help (?) and Menu buttons at the far right in gameplay. Gameplay,
+- **Button:** "Tuning", icon and caption, in the gameplay utility row after the playback speeds, before the icon-only View. Gameplay,
   preview and editor share Top view, Isometric view and Fit board controls and compact, 34-unit-high buttons.
   Fit board accounts for the current panel clearances. The gameplay right column starts one gap below the utility
-  row and fills the available height; the phase header moves below that row when both cannot fit across the window. Tuning opens
+  row and fills the available height; the forces panel starts below that row where the row reaches over the left column. Tuning opens
   at the same top, 360 wide and ending at least 70 above the bottom, with the pages Display, Board, Atmosphere, Terrain
   and Camera, and in its footer Defaults, Reload assets with its outcome, and Edit shaders (the GLSL editor).
   During Reload assets, an area above the footer shows discovery, checking/copying progress, the checked/total
@@ -1063,23 +1062,11 @@ A developer and tester tool, to be removed before release.
 
 | Page | Sections |
 | --- | --- |
-| Display | Display mode Windowed/Fullscreen, VSync, Render resolution 50-100% with its scene size, UI scale 50-100% (applied when the drag is released), Anti-aliasing Off/SMAA, Specular anti-aliasing, Normal maps (on until chosen), Ambient occlusion (off until chosen), Grass blades (on until chosen), the detected graphics and the Graphics card choice with its in-use and pending notes, Terrain cache with its live A/B switch and status. Resolution, UI scale, both anti-aliasing choices, normal maps, ambient occlusion and grass blades are saved across sessions; Defaults leaves the whole Display page alone |
-| Board | Geometry (with Unit display), Unit family sizes, Zoom-out unit scaling, Route pulse (on/off, speed, intensity), Unit visibility, Outside field of view, Outside sensor range, Unit damage |
+| Display | Display mode Windowed/Fullscreen, VSync, Render resolution 50-100% with its scene size, UI scale 50-100% (applied when the drag is released), Anti-aliasing Off/SMAA, Specular anti-aliasing, Normal maps (on until chosen), Ambient occlusion (off until chosen), Grass blades (on until chosen), the detected graphics and the Graphics card choice with its in-use and pending notes. Resolution, UI scale, both anti-aliasing choices, normal maps, ambient occlusion and grass blades are saved across sessions; Defaults leaves the whole Display page alone |
+| Board | Geometry (with Unit display), Unit family sizes, Zoom-out unit scaling, Route pulse (on/off, speed, intensity), Outside field of view, Outside sensor range, Unit damage |
 | Atmosphere | Atmosphere presets with "Planetary conditions…" (the native conditions card), Lighting (time of day, exposure, moonlight, fixed sun, the lighting environment and Show lighting sky, not saved, which shows the sky that lights the scene, or its image, as the backdrop), Planet properties, Clouds and ground air, Weather effects, Light and fog effects |
 | Terrain | Terrain build progress, Hex joins (Hex transitions, Hex padding), Water (Cliffs directly into water), Terrain detail (Grass height, Water effects). Terrain and object detail levels are always on |
 | Camera | Fixed sun/moon, framing on selection, framing on movement (combat framing is the dock's Follow toggle); the model's camera rows: Free Flight, the thermal wireframe view, the Free Flight field of view; the live view as one line with Copy (`BoardCamera.readout`: `cam ortho\|persp\|fly fov az tilt span at x,y,z hex`) |
-
-The Terrain cache section reports the ground material cache's render-thread state: building/rebuilding, prefetching,
-ready, partial coverage, inactive, disabled or unavailable. Its percentage is the share of **admitted view pages**
-that are current, including walls; it is not a whole-board or time estimate. The readout also shows requested/admitted
-pages, cache level, occupied/allocated slots, stale and partly built pages, pending prefetches and any wall pages
-outside the page table. Off-view stale pages wait until needed, and prefetches can remain pending when storage is full.
-GPU allocation is an estimate from texture formats and mip levels, fill targets and page-table buffers; it excludes
-driver overhead and unrelated terrain resources. Page storage and its occupied share are shown separately, including
-rebuild spares. Turning the checkbox off uses direct rendering and pauses fills while retaining storage and pages;
-turning it back on resumes the cache without a geometry rebuild. The choice lasts for this window, survives asset
-reloads, and respects startup cache-disable flags. Diagnostics refresh only while Display is open, resolve the current
-renderer after asset reloads, and retain the completed plan's counts when an unchanged frame skips cache planning.
 
 **Removing it before release:**
 1. Delete `GpuTuningPanel`, `GpuTuningPanelSmokeTest` and `BoardCamera.readout`.
@@ -1133,7 +1120,7 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
 | Live view | `GpuLiveBoardSpaceSmokeTest` (board labels, overlay, traces, minimap, 100 v 100), `GpuLivePlaybackSmokeTest` (presented units, review, speeds, stride), `GpuHudParitySmokeTest` (the live view of a real battle beside each of the 16 hud-v3 shots: every anchored panel within 2 units of the mock's frame; `parity-NN-sbs.png`) |
 | Layout and coverage | `GpuHudLayoutSmokeTest` (900 x 600, 1280 x 720, 1920 x 1080), `GpuMenuCoverageSmokeTest` (every menu item and every phase command of real phase displays reachable) |
 | Board overlay | `GpuBoardOverlaySmokeTest` (beside the mock's shots; envelopes, route, hover preview, ghost, rebuilds), `GpuRoutePulseSmokeTest` (the route's pulse frame by frame: the head from the unit to the destination, the surge, the rhythm across rebuilds, a jump's arc, a turn in place, none without a plotted route or switched off, the Tactical View, and the real view's own frames moving it on without a rebuild; `pulse-*.png` and its measured cost in `pulse-cost.txt`) |
-| Services | `GpuHudServicesTest`, `GpuMovePlanTest`, `GpuFireOrdersTest`, `GpuFireDraftsTest`, `GpuOffBoardTargetsTest` (the Legacy 2D off-board arrows pinned; the dock's command sends the same attack; the native choice and its Esc), `GpuPhysicalOptionsTest`, `GpuUnitRecordTest`, `GpuFirePreviewTest`, `GpuLosResultTest`, `GpuHudMessagesTest`, `GpuChatRoundLinesTest`, `GpuBattleStatusTest`, `GpuReportLogTest`, `GpuPlaybackHistoryTest`, `GpuBotCommandsTest` |
+| Services | `GpuHudServicesTest`, `GpuMovePlanTest`, `GpuFireOrdersTest`, `GpuFireDraftsTest`, `GpuOffBoardTargetsTest` (the off-board target rules pinned; the dock's command sends the same attack; the native choice and its Esc), `GpuPhysicalOptionsTest`, `GpuUnitRecordTest`, `GpuFirePreviewTest`, `GpuLosResultTest`, `GpuHudMessagesTest`, `GpuChatRoundLinesTest`, `GpuBattleStatusTest`, `GpuReportLogTest`, `GpuPlaybackHistoryTest`, `GpuBotCommandsTest` |
 | Components | one smoke test per component, e.g. `GpuPhaseHeaderSmokeTest`, `GpuForcesPanelSmokeTest`, `GpuCommandDockSmokeTest`, `GpuWeaponsPanelSmokeTest`, `GpuTargetCardsSmokeTest`, `GpuLogPanelSmokeTest`, `GpuUnitCardSmokeTest`, `GpuTuningPanelSmokeTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
 | Toolkit and skin | `UiGallerySmokeTest`, `UiListSmokeTest`, `UiTreeSmokeTest`, `DisplayScaleTest`, `GpuHudKitSmokeTest`, `GpuHudSkinSmokeTest`, `GpuPaperdollsTest`, `GpuPaperdollSmokeTest` |
 
@@ -1147,9 +1134,8 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
   differ from Swing there.
 - **Running game.** The automated tests use fixtures, real phase displays and mocked or local clients. These checks
   in a game against a server were not performed: a `MovementDisplay.ready()` nag opens no Swing dialog, the native
-  window is raised when a dialog is asked, no Unit Display window opens in any phase, and a punch declares without the
-  yes/no question. Full games across all phases and usability sessions with new and experienced players are still
-  needed before the native view could replace the Legacy 2D one by default.
+  window is raised when a dialog is asked, and a punch declares without the yes/no question. Full games across all phases and usability sessions with new and experienced players are still
+  needed.
 
 ### 12.2 Behaviour
 

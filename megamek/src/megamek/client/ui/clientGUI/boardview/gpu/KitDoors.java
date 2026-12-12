@@ -432,7 +432,7 @@ final class KitDoors {
                       { right, face - groove, z1 + groove }, { left, face - groove, z1 + groove } }, 0);
             }
         }
-        // Its inside, seen in a cutaway.
+        // Its inside, seen from within a building that stands open.
         quad(mesh, leaf, o, IN, .5, new double[][] { { right, face - .4, 0 }, { left, face - .4, 0 }, { left, face - .4, head }, { right, face - .4, head } }, 0);
         double proud = face + .05;
         if (style.section() > 0 && lod == 0) {

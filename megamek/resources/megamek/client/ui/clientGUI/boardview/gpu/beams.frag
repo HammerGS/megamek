@@ -6,39 +6,54 @@ in vec2 v_effect;
 // A laser's colour (display RGB) and, in alpha, how white its hot core burns (GpuAttackEffects.laserTint).
 in vec4 v_color;
 // LIGHT_MODEL
-// Kind: 0 laser, 1 PPC beam/arc, 2 PPC charge/impact glow, 3 TAG designator line, 4 TAG designator spot. Alpha is
-// driven by the shared attack clock.
+// Integer kind: laser, PPC / arc, charge, TAG line, TAG spot, tinted glare. Beam phase follows playback.
 
 void main() {
-    if (v_effect.x > 3.5) {
+    float kind = floor(v_effect.x);
+    if (kind > 4.5) {
+        // A compact white source under a chromatic veil. The horizontal diffraction streak stays in screen space.
+        float r2 = dot(v_uv, v_uv);
+        float edge = 1.0 - smoothstep(.45, 1.0, r2);
+        float source = exp(-r2 * 135.0);
+        float streak = exp(-abs(v_uv.y) * 66.0 - abs(v_uv.x) * 3.5);
+        vec3 tint = toLinear(v_color.rgb);
+        vec3 veil = tint * (.18 * exp(-r2 * 4.8) + .65 * exp(-r2 * 23.0));
+        vec3 hot = mix(tint, vec3(1.0), .68);
+        fragColor = vec4(veil + hot * (2.8 * source + .65 * streak), edge * v_effect.y);
+    } else if (kind > 3.5) {
         // The designator's spot: a small hot red point with a soft red bloom around it.
         float radius = length(v_uv);
-        float core = 1.0 - smoothstep(0.05, 0.18, radius);
-        float halo = exp(-radius * radius * 7.0) * (1.0 - smoothstep(0.7, 1.0, radius));
-        vec3 color = mix(toLinear(vec3(1.0, 0.02, 0.01)), toLinear(vec3(1.0, 0.55, 0.45)), core);
-        fragColor = vec4(color, max(core, halo * 0.75) * v_effect.y);
-    } else if (v_effect.x > 2.5) {
+        float core = 1.0 - smoothstep(.04, .16, radius);
+        float halo = exp(-radius * radius * 5.0);
+        float ring = 1.0 - smoothstep(.012, .065, abs(radius - .6));
+        float ticks = smoothstep(.26, .42, min(abs(v_uv.x), abs(v_uv.y)) * 2.0);
+        vec3 red = toLinear(vec3(1.0, .035, .014));
+        fragColor = vec4(red * (halo + ring * ticks * .7) + vec3(2, .45, .28) * core, v_effect.y);
+    } else if (kind > 2.5) {
         // The designator's line: thin, deep red and even, with none of a weapon laser's white-hot core.
-        float edge = 1.0 - smoothstep(0.35, 1.0, abs(v_uv.x));
-        float core = 1.0 - smoothstep(0.0, 0.3, abs(v_uv.x));
-        fragColor = vec4(mix(toLinear(vec3(0.85, 0.0, 0.0)), toLinear(vec3(1.0, 0.18, 0.12)), core), edge * 0.9 * v_effect.y);
-    } else if (v_effect.x > 1.5) {
+        float d = abs(v_uv.x);
+        float edge = exp(-d * d * 5.0);
+        float core = 1.0 - smoothstep(.03, .35, d);
+        fragColor = vec4(vec3(1.0, .012, .003), (.34 * edge + core) * v_effect.y);
+    } else if (kind > 1.5) {
         float radius = length(v_uv);
         float core = 1.0 - smoothstep(0.08, 0.32, radius);
         float halo = exp(-radius * radius * 5.0) * (1.0 - smoothstep(0.7, 1.0, radius));
         vec3 color = mix(toLinear(vec3(0.08, 0.45, 1.0)), toLinear(vec3(0.92, 0.98, 1.0)), core);
         fragColor = vec4(color, max(core, halo * 0.8) * v_effect.y);
-    } else if (v_effect.x > 0.5) {
-        float radius = abs(v_uv.x);
-        float core = 1.0 - smoothstep(0.08, 0.28, radius);
-        float halo = exp(-radius * radius * 6.0) * (1.0 - smoothstep(0.7, 1.0, radius));
-        vec3 color = mix(toLinear(vec3(0.06, 0.38, 1.0)), toLinear(vec3(0.92, 0.98, 1.0)), core);
-        fragColor = vec4(color, max(core, halo * 0.7) * v_effect.y);
     } else {
-        float edge = 1.0 - smoothstep(0.25, 1.0, abs(v_uv.x));
-        float core = 1.0 - smoothstep(0.0, 0.4, abs(v_uv.x));
-        vec3 outer = toLinear(v_color.rgb);
-        vec3 hot = mix(toLinear(mix(v_color.rgb, vec3(1.0), .55)), vec3(1.0), v_color.a);
-        fragColor = vec4(mix(outer, hot, core), edge * v_effect.y);
+        bool ppc = kind > .5;
+        float train = 6.283185 * (v_uv.y * 2.0 - fract(v_effect.x));
+        float pulse = pow(.5 + .5 * cos(train), 6.0);
+        float d = abs(v_uv.x);
+        float width = (ppc ? .088 : .063) * (1.0 + .26 * pulse);
+        float aa = max(.02, .5 * fwidth(v_uv.x));
+        float core = 1.0 - smoothstep(width - aa, width + aa, d);
+        float sheath = exp(-d * d * 47.0);
+        float halo = exp(-d * d * 5.2);
+        vec3 outer = ppc ? toLinear(vec3(.09, .45, 1.0)) : toLinear(v_color.rgb);
+        vec3 hot = ppc ? vec3(.74, .96, 1.0) : mix(toLinear(mix(v_color.rgb, vec3(1.0), .55)), vec3(1.0), v_color.a);
+        vec3 light = outer * (sheath * 1.6 + halo * (.19 + .10 * pulse)) + hot * core * (1.5 + pulse);
+        fragColor = vec4(light, v_effect.y);
     }
 }

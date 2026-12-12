@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -136,6 +137,7 @@ class GpuPolishSmokeTest {
             entity.setWeight(50);
             for (int loc = 0; loc < entity.locations(); loc++) { entity.initializeInternal(10, loc); }
             var before = unit(entity, tileset);
+            Set<String> tokens = new java.util.HashSet<>();
             for (int mode : entity instanceof QuadVee ? new int[] { 1, 0 } : new int[] { 1, 2, 1, 0 }) {
                 entity.setConversionMode(mode);
                 var after = unit(entity, tileset);
@@ -143,6 +145,16 @@ class GpuPolishSmokeTest {
                 if (entity instanceof QuadVee) {
                     assertSame(library.get(before.model(), entity.getId()), library.get(after.model(), entity.getId()),
                           "QuadVee conversion must reuse the same assembly and buffers");
+                    // As a meeple a QuadVee is its artwork token (GpuUnitModels#load), the tileset's for its mode
+                    // (GpuBoardSource#unitImage): the icon its model state no longer carries never chose it.
+                    library.setDisplayMode(UnitDisplayMode.ALL_MEEPLES, false);
+                    try {
+                        assertNull(library.get(after.model(), entity.getId()),
+                              "A QuadVee meeple in mode " + mode + " is its artwork token");
+                    } finally {
+                        library.setDisplayMode(UnitDisplayMode.MODELS, false);
+                    }
+                    tokens.add(tileset.entryFor(entity, -1).getImageFile());
                 }
                 var animator = new UnitAnimator();
                 for (int frame = 0; frame <= 32; frame++) {
@@ -158,6 +170,9 @@ class GpuPolishSmokeTest {
                     renderer.frame(List.of(instance), origin, null);
                 }
                 before = after;
+            }
+            if (entity instanceof QuadVee) {
+                assertEquals(2, tokens.size(), "A QuadVee's token follows its mode: " + tokens);
             }
         }
     }
@@ -259,8 +274,9 @@ class GpuPolishSmokeTest {
                             assertEquals(hits, attack.missileHits(unit.id(), mount.getEquipmentNum(), 20));
                         }
                         if ("ISMediumLaser".equals(weapon) && frame == 12) {
-                            int redPixels = renderer.effectPixels(false);
-                            assertTrue(redPixels > 100, "The beam must be visible for both hits and long off-board misses: " + redPixels);
+                            int beamPixels = renderer.effectPixels(false);
+                            assertTrue(beamPixels > 100,
+                                  "The beam must be visible for both hits and long off-board misses: " + beamPixels);
                         }
                         if (frame == 12 && hit) {
                             if ("Flamer".equals(weapon)) { normalFlame = effects.flameSize(); assertTrue(normalFlame > 0); }

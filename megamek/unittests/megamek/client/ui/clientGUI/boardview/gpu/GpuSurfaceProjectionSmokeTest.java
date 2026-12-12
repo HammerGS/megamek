@@ -50,16 +50,20 @@ class GpuSurfaceProjectionSmokeTest {
               uniform sampler2DArray u_terrainLayers, u_terrainData;
               uniform vec4 u_sculptTiles, u_sculptLayers;
               const mat2 TURN = mat2(.8253, .5646, -.5646, .8253);
-              """ + GpuShaderSource.read("terrain-projection.glsl") + GpuShaderSource.read("terrain-hexes.glsl") + """
+              """ + GpuShaderSource.read("terrain-projection.glsl") + GpuShaderSource.read("terrain-hexes.glsl")
+              + GpuShaderSource.read("terrain-beach.glsl") + """
               void main() {
                   vec2 p = (gl_FragCoord.xy - 32.0) * .73;
                   if (u_test == 0) {
                       fragColor = vec4(vec3(sandExposure(p)), 1.0);
-                  } else {
+                  } else if (u_test == 1) {
                       vec2 q = TURN * p / 2.37 + .31;
                       vec3 normal = normalize(vec3(-.7 * cos(q.x * 6.2831853), -.4 * sin(q.y * 6.2831853), 1.0));
                       vec4 texel = vec4(normal * .5 + .5, 1.0);
                       fragColor = vec4(planarNormal(texel, texel, 1.0).rgb * .5 + .5, 1.0);
+                  } else {
+                      vec3 bank = sandBank(p, 2.0);
+                      fragColor = vec4(bank.xy * .5 + .5, beachCover(p, 2.0).x, sandBank(p, 3.0).z / 25.0);
                   }
               }
               """);
@@ -68,11 +72,23 @@ class GpuSurfaceProjectionSmokeTest {
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
             Gdx.gl.glDisable(GL20.GL_BLEND);
             shader.bind();
-            for (int test = 0; test < 2; test++) {
+            shader.setUniformf("u_beachShoreCount", 1f);
+            for (int test = 0; test < 4; test++) {
                 shader.setUniformi("u_test", test);
+                // A horizontal river and a diagonal lake shore, both at level two.
+                shader.setUniformf("u_beachShore[0]", 0f, 0f, 2f, test == 2 ? 4f : 1f);
                 quad.render(shader, GL20.GL_TRIANGLE_STRIP);
                 var image = ScreenUtils.getFrameBufferPixmap(0, 0, SIZE, SIZE);
                 try {
+                    if (test >= 2) {
+                        int center = image.getPixel(32, 32);
+                        assertEquals(test == 2 ? 0 : 255, center >>> 8 & 255, "Only the lake deposits sand");
+                        assertEquals(255, center & 255, "The plateau keeps its wind ripples");
+                        int bank = image.getPixel(test == 2 ? 32 : 20, test == 2 ? 46 : 39);
+                        assertEquals(test == 2 ? 0 : -.866, (bank >>> 24) / 127.5 - 1, .015, "Across shore X");
+                        assertEquals(test == 2 ? 1 : .5, (bank >>> 16 & 255) / 127.5 - 1, .015, "Across shore Y");
+                        continue;
+                    }
                     for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) {
                         float px = (x + .5f - 32) * .73f, py = (y + .5f - 32) * .73f;
                         int rgba = image.getPixel(x, y);

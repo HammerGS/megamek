@@ -46,6 +46,7 @@ class BoardSurfaceContactTest {
             var scene = BoardScenes.scene(c -> BoardScenes.tile(c, family,
                   c.equals(at) ? rise : 0));
             for (var lod : TerrainLod.values()) {
+                if (lod == TerrainLod.FAR) { continue; } // FAR has no cliff between hexes in a chunk
                 var surface = new BoardSurface(scene, scene.tile(at), lod);
                 var rim = surface.walls(scene, BoardGeometry.floor(scene)).stream()
                       .flatMap(w -> List.of(w.a(), w.b(), w.c()).stream())
@@ -99,6 +100,7 @@ class BoardSurfaceContactTest {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, family,
               c.equals(at) ? 3 : c.equals(at.translated(0)) ? 1 : 0));
         for (var lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // FAR has no cliff between hexes in a chunk
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             Map<String, BoardRelief.Shade> shades = new HashMap<>();
             Map<String, Integer> edges = new HashMap<>();

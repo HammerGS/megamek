@@ -23,6 +23,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Tag;
@@ -103,8 +104,10 @@ class GpuEditorLayerIconsSmokeTest {
                                 assertSame(reorderable.getSkin().getDrawable("icon-grip"), ((Image) reorderable.icons.getFirst()).getDrawable(),
                                       "A reorderable row leads with its drag handle");
                                 // A repainted car names its colour; the model's own paint adds nothing.
-                                assertTrue(GpuBoardTestUi.texts(root.findActor("editor-content-car-2")).contains("Car · Blue"));
-                                assertTrue(GpuBoardTestUi.texts(root.findActor("editor-content-car-1")).contains("Car"));
+                                String car = BoardEditorBlueprint.get().asset("scenery/vehicles/car").label();
+                                assertTrue(GpuBoardTestUi.texts(root.findActor("editor-content-car-2"))
+                                      .contains(car + " · Blue"));
+                                assertTrue(GpuBoardTestUi.texts(root.findActor("editor-content-car-1")).contains(car));
                                 // The rows' tooltips: the raw terrain codes, the whole hex on Ground, its own on a component.
                                 assertEquals("water:1", tooltip(root.findActor("editor-component-water")));
                                 assertTrue(tooltip(root.findActor("editor-component-ground")).contains("bridge:1:9"),

@@ -72,7 +72,8 @@ class GpuCutoutFadeSmokeTest {
         layers = GpuGlsl.compile("cutout fade layers", "#define blendedFlag\n#define alphaTestFlag\n#define modelSurfaceFlag\n"
               + "#define diffuseTextureFlag\n", VERTEX, "#version 330 core\nlayout(location = 0) out vec4 fragColor;\n"
               + "uniform sampler2D u_diffuseTexture;\nuniform vec4 u_colour;\n" + GpuShaderSource.read("cutout-fade.glsl")
-              + "\nvoid main() { if (u_colour.a <= cutoutFadeCut(0.0, vec2(0.0))) discard; fragColor = u_colour; cutoutFadeWrite(fragColor); }\n");
+              + "\nvoid main() { if (u_colour.a <= cutoutFadeCut(0.0, vec2(0.0))) discard; fragColor = u_colour;"
+              + " cutoutFadeWrite(fragColor); cutoutFadeSplit(fragColor); }\n");
 
         // Each layer lets through what the last one left, times its own remainder: more layers, less background.
         Layer half = new Layer(1, 0, .5f, .3f);
@@ -102,7 +103,16 @@ class GpuCutoutFadeSmokeTest {
         assertEquals(1, draw(.5f, List.of(new Layer(1, 0, .5f, .7f)))[2], .002f, "A fade behind a solid texel");
         assertEquals(.5f, draw(.5f, List.of(new Layer(1, 0, .5f, .3f)))[2], .005f, "A fade before a solid texel");
 
-        // Glass at depth .5 splits them: each pass draws only the layers on its side of it.
+        // Kept to an area, a flush lays the sums there alone: inside it the layers compose as before, and outside it
+        // the scene shows alone, whatever an earlier flush drew there.
+        assertEquals(.5f, draw(1, List.of(half), new float[] { -1, -1, .5f, .5f })[2], .005f,
+              "A layer inside the area");
+        draw(1, List.of(half));
+        assertEquals(1, draw(1, List.of(), new float[] { .5f, .5f, 1, 1 })[2], .002f,
+              "Outside the area, the scene alone");
+
+        // Glass at depth .5 splits them in one pass: the sums behind it go over the scene before the glass draws, those
+        // in front of it after.
         Gdx.gl.glClearDepthf(.5f);
         scene.begin();
         int bound = glass.begin();
@@ -110,23 +120,33 @@ class GpuCutoutFadeSmokeTest {
         scene.end();
         Gdx.gl.glClearDepthf(1);
         Layer nearer = new Layer(1, 0, .5f, .3f), farther = new Layer(0, 1, .5f, .7f);
-        side = -1;
-        float[] behind = draw(1, List.of(nearer, farther));
         side = 1;
-        float[] inFront = draw(1, List.of(nearer, farther));
+        float[] behind = new float[3];
+        fade.split(() -> System.arraycopy(pixel(), 0, behind, 0, 3));
+        float[] both = draw(1, List.of(nearer, farther));
         side = 0;
         assertTrue(behind[1] > .4f && behind[0] < .01f, "Behind the glass, the farther layer alone: " + behind[0] + ", " + behind[1]);
-        assertTrue(inFront[0] > .4f && inFront[1] < .01f, "In front of it, the nearer layer alone: " + inFront[0] + ", " + inFront[1]);
+        assertTrue(both[0] > .4f && both[1] > .2f && both[1] < .3f,
+              "In front of it, the nearer layer over the farther: " + both[0] + ", " + both[1]);
+    }
+
+    private static float[] pixel() {
+        FloatBuffer pixel = BufferUtils.newFloatBuffer(4);
+        Gdx.gl.glReadPixels(32, 32, 1, 1, GL20.GL_RGBA, GL20.GL_FLOAT, pixel);
+        return new float[] { pixel.get(0), pixel.get(1), pixel.get(2) };
     }
 
     /** A blue background whose depth is {@code solid}, then these layers; the resulting pixel. */
-    private float[] draw(float solid, List<Layer> order) {
+    private float[] draw(float solid, List<Layer> order) { return draw(solid, order, null); }
+
+    /** {@link #draw}, the flush kept to {@code area} (GpuCutoutFade#cover; null: the whole view). */
+    private float[] draw(float solid, List<Layer> order, float[] area) {
         scene.begin();
         Gdx.gl.glDepthMask(true);
         Gdx.gl.glClearDepthf(solid);
         ScreenUtils.clear(0, 0, 1, 1, true);
         Gdx.gl.glClearDepthf(1);
-        int bound = fade.begin();
+        int bound = fade.begin(area);
         assertTrue(bound > 0, "The scene shares its depth");
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE);
@@ -150,10 +170,9 @@ class GpuCutoutFadeSmokeTest {
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDisable(GL20.GL_BLEND);
         fade.end(bound);
-        FloatBuffer pixel = BufferUtils.newFloatBuffer(4);
-        Gdx.gl.glReadPixels(32, 32, 1, 1, GL20.GL_RGBA, GL20.GL_FLOAT, pixel);
+        float[] result = pixel();
         scene.end();
-        return new float[] { pixel.get(0), pixel.get(1), pixel.get(2) };
+        return result;
     }
 
     private void dispose() {

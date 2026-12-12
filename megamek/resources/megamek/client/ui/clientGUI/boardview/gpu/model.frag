@@ -46,12 +46,14 @@ vec2 modelShift = vec2(0.0);
 
 void main() {
 #ifdef lightingFlag
-    // The shading frame takes its derivatives before any scar or alpha discard.
+    // The shading frame takes its derivatives before any alpha discard.
     vec3 modelView = -viewDirection();
     vec3 modelFace;
     vec3 modelShading = modelNormal(modelView, modelFace);
 #endif
-    // surface-frame-ready
+#ifdef SURFACE_SCARS
+    readSurfaceScar();
+#endif
     vec4 diffuse = vec4(1.0);
     float paintShare = 1.0;
 #ifdef diffuseTextureFlag
@@ -121,5 +123,8 @@ void main() {
 #ifdef levelDissolveFlag
     // Last, after every texture read: a discard leaves its neighbours' derivatives undefined.
     levelDissolve();
+#endif
+#ifdef SURFACE_SCARS
+    maskSurfaceScar(fragColor);
 #endif
 }

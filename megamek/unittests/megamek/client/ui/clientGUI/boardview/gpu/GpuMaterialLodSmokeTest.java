@@ -21,7 +21,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
-import megamek.client.ui.gdx.UiTestStage;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,80 +28,6 @@ import org.junit.jupiter.api.Test;
 /** Mapped material response: normal maps, dry reflection, plateau outcrops and fungal pigment; authored roughness. */
 @Tag("on-demand")
 class GpuMaterialLodSmokeTest {
-    @Test
-    void cacheDebugFollowsDrawPathAndNeverBakesTheTint() {
-        UiTestStage.onGl(GpuBoardWindow.configuration(false), () -> {
-            var terrain = new GpuTerrain();
-            var frame = new GpuReviewFrame(GpuCalibrationScenes.NOON);
-            try {
-                var camera = new BoardCamera();
-                BoardScene scene = scene("dirt");
-                GpuCalibrationScenes.prepare(terrain, frame, camera, scene);
-                terrain.setGrass(false);
-                terrain.setSmallObjects(false);
-                camera.setIsometric(false);
-                for (float footprint : new float[] { .15f, .55f }) {
-                    camera.camera.zoom = footprint * BoardGeometry.width() / 30;
-                    camera.center(BoardGeometry.center(new Coords(3, 3), 0));
-                    terrain.setMaterialCache(false);
-                    GpuCalibrationScenes.settle(terrain, frame, camera, scene);
-                    byte[] plain = debugPixels(frame, terrain, camera, scene);
-                    terrain.setMaterialCacheDebug(true);
-                    byte[] direct = debugPixels(frame, terrain, camera, scene);
-                    assertDominant(direct, 0, "Uncached ground is red even when caching is disabled");
-                    terrain.setMaterialCacheDebug(false);
-                    assertArrayEquals(plain, debugPixels(frame, terrain, camera, scene), "Debug off restores the frame");
-
-                    // Fill with diagnostics enabled too: its colour must never enter the stored material.
-                    terrain.setMaterialCacheDebug(true);
-                    terrain.setMaterialCache(true);
-                    for (int i = 0; i < 600 && !terrain.materialCacheComplete(); i++) {
-                        terrain.refine(camera.camera);
-                        frame.render(terrain, camera, scene);
-                    }
-                    assertTrue(terrain.materialCacheComplete(), terrain.materialCacheReport());
-                    assertEquals(footprint < .2f ? 0 : 2, terrain.materialCacheStatus().level());
-                    assertDominant(debugPixels(frame, terrain, camera, scene), footprint < .2f ? 1 : 2,
-                          "Cache level 0 is green; level 2 is blue");
-                    terrain.setMaterialCacheDebug(false);
-                    byte[] cached = debugPixels(frame, terrain, camera, scene);
-                    // DIRT stays near-neutral; a baked red, green or blue tint would exceed this by a wide margin.
-                    double[] rgb = meanRgb(cached);
-                    assertTrue(Math.max(rgb[0], Math.max(rgb[1], rgb[2]))
-                          - Math.min(rgb[0], Math.min(rgb[1], rgb[2])) < 65, "Cache fills contain no diagnostic tint");
-                    terrain.setMaterialCacheDebug(true);
-                    debugPixels(frame, terrain, camera, scene);
-                    terrain.setMaterialCacheDebug(false);
-                    assertArrayEquals(cached, debugPixels(frame, terrain, camera, scene));
-                }
-                assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
-            } finally {
-                frame.dispose();
-                terrain.dispose();
-            }
-        });
-    }
-
-    private static byte[] debugPixels(GpuReviewFrame frame, GpuTerrain terrain, BoardCamera camera, BoardScene scene) {
-        frame.render(terrain, camera, scene);
-        return ScreenUtils.getFrameBufferPixels(Gdx.graphics.getBackBufferWidth() / 2 - 32,
-              Gdx.graphics.getBackBufferHeight() / 2 - 32, 64, 64, false);
-    }
-
-    private static double[] meanRgb(byte[] pixels) {
-        double[] mean = new double[3];
-        for (int i = 0; i < pixels.length; i += 4) {
-            for (int c = 0; c < 3; c++) { mean[c] += (pixels[i + c] & 255) / (pixels.length / 4.0); }
-        }
-        return mean;
-    }
-
-    private static void assertDominant(byte[] pixels, int channel, String message) {
-        double[] mean = meanRgb(pixels);
-        assertTrue(mean[channel] > mean[(channel + 1) % 3] + 40
-              && mean[channel] > mean[(channel + 2) % 3] + 40, message + ": " + java.util.Arrays.toString(mean));
-    }
-
     @Test
     void materialsUseTheirDetailMapsAndKeepTheirColourAndHeat() {
         var failure = new AtomicReference<Throwable>();
@@ -120,15 +45,9 @@ class GpuMaterialLodSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Material LOD", failure.get()); }
     }
 
-    /** The ground's rule: a far pixel shows the close view (GpuMaterialCache.CLOSE_PIXEL) averaged into it. */
+    /** The ground's rule: a far pixel shows the close view (GpuAssets.CLOSE_PIXEL) averaged into it. */
     @Test
-    void farGroundAveragesTheCloseView() { averages(false); }
-
-    /** The same rule where the material cache draws the far ground from its pages. */
-    @Test
-    void farCachedGroundAveragesTheCloseView() { averages(true); }
-
-    private static void averages(boolean cached) {
+    void farGroundAveragesTheCloseView() {
         var failure = new AtomicReference<Throwable>();
         var config = GpuBoardWindow.configuration(false);
         config.setWindowedMode(960, 720);
@@ -136,7 +55,7 @@ class GpuMaterialLodSmokeTest {
             @Override
             public void create() {
                 var manager = new GpuShaderManager();
-                try { manager.run(() -> checkAveraging(cached)); }
+                try { manager.run(GpuMaterialLodSmokeTest::checkAveraging); }
                 catch (Throwable error) { failure.set(error); }
                 finally { manager.close(); Gdx.app.exit(); }
             }
@@ -146,9 +65,9 @@ class GpuMaterialLodSmokeTest {
 
     /**
      * Each family's close frame (0.1 m a pixel) against the central eighth of a frame eight times coarser, in the board
-     * view's own frame, whose warmed programs the material cache needs. The close frame is finer than the cache draws.
+     * view's own frame.
      */
-    private static void checkAveraging(boolean cached) {
+    private static void checkAveraging() {
         var failures = new ArrayList<String>();
         for (String material : List.of("grass", "dirt", "sand", "rock", "snow", "desert", "concrete")) {
             var terrain = new GpuTerrain();
@@ -160,12 +79,11 @@ class GpuMaterialLodSmokeTest {
                 // The ground alone: grass blades and small objects have their own levels of detail.
                 terrain.setGrass(false);
                 terrain.setSmallObjects(false);
-                terrain.setMaterialCache(cached);
                 camera.setIsometric(false);
-                double close = meanLuminance(terrain, frame, camera, scene, .1f, 1, false);
-                double far = meanLuminance(terrain, frame, camera, scene, .8f, 8, cached);
-                System.out.printf(Locale.ROOT, "%s%s: close %.5f far %.5f (%+.2f%%)%n", material, cached ? " cached" : "",
-                      close, far, 100 * (far - close) / close);
+                double close = meanLuminance(terrain, frame, camera, scene, .1f, 1);
+                double far = meanLuminance(terrain, frame, camera, scene, .8f, 8);
+                System.out.printf(Locale.ROOT, "%s: close %.5f far %.5f (%+.2f%%)%n", material, close, far,
+                      100 * (far - close) / close);
                 if (Math.abs(far - close) > close * .05) {
                     failures.add(material + ": a far pixel shows the close view averaged");
                 }
@@ -182,15 +100,10 @@ class GpuMaterialLodSmokeTest {
 
     /** The mean linear luminance of the central 1/k of the frame at {@code footprint} metres a pixel. */
     private static double meanLuminance(GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera, BoardScene scene,
-          float footprint, int k, boolean cached) throws InterruptedException {
+          float footprint, int k) throws InterruptedException {
         camera.camera.zoom = footprint * BoardGeometry.width() / 30;
         camera.center(BoardGeometry.center(new Coords(3, 3), 0));
         GpuCalibrationScenes.settle(terrain, frame, camera, scene);
-        for (int i = 0; cached && i < 600 && !terrain.materialCacheComplete(); i++) {
-            terrain.refine(camera.camera);
-            frame.render(terrain, camera, scene);
-        }
-        assertTrue(!cached || terrain.materialCacheComplete(), "The material cache fills: " + terrain.materialCacheReport());
         frame.render(terrain, camera, scene);
         int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();
         var pixels = com.badlogic.gdx.graphics.Pixmap.createFromFrameBuffer(0, 0, width, height);
@@ -318,7 +231,7 @@ class GpuMaterialLodSmokeTest {
             terrain.update(roughnessScene());
             var center = BoardGeometry.center(new Coords(3, 3), 1);
             var camera = new OrthographicCamera();
-            // Finer than the close view (GpuMaterialCache.CLOSE_PIXEL), whose mips hold plain means as the height's do;
+            // Finer than the close view (GpuAssets.CLOSE_PIXEL), whose mips hold plain means as the height's do;
             // coarser ones widen the roughness by the normals' spread (GpuAssets.mipmaps).
             camera.viewportWidth = Gdx.graphics.getBackBufferWidth() * BoardRelief.metres(.05f);
             camera.viewportHeight = Gdx.graphics.getBackBufferHeight() * BoardRelief.metres(.05f);
@@ -521,7 +434,7 @@ class GpuMaterialLodSmokeTest {
 
     private static double visiblePatchFraction(GpuSceneTestOutput surface, GpuShaderManager manager, GpuTerrain terrain,
           OrthographicCamera camera, byte[] original, String family) {
-        String material = GpuShaderSource.readDisk("terrain-materials.glsl");
+        String material = GpuShaderSource.readDisk("old-ground-material.glsl");
         // Volcanic programs mix their roles in naturalMaterialFor, every other family in cliffMaterial.
         String natural = "vec4 roles = vec4(cover, soil,", cliff = "vec4 roles = vec4(cover, clamp(mantle,";
         String coverOnly = GpuShaderSource.replaceOnce(GpuShaderSource.replaceOnce(material, natural,
@@ -547,12 +460,12 @@ class GpuMaterialLodSmokeTest {
             sculpt = sculpt.replace(result, result + "\n    result = finish.emission;")
                   .replace(output, "fragColor = vec4(result, ground ? .25 : 1.0);");
             var probe = manager.apply(Map.of("terrain-sculpt.frag", sculpt,
-                  "terrain-materials.glsl", material.replace(emission, roles)));
+                  "old-ground-material.glsl", material.replace(emission, roles)));
             assertTrue(probe.success(), probe.message());
             render(surface, terrain, camera);
             float[] selected = linearPixels(surface);
             probe = manager.apply(Map.of("terrain-sculpt.frag", sculpt,
-                  "terrain-materials.glsl", coverOnly.replace(emission, roles)));
+                  "old-ground-material.glsl", coverOnly.replace(emission, roles)));
             assertTrue(probe.success(), probe.message());
             render(surface, terrain, camera);
             float[] cover = linearPixels(surface);
@@ -574,7 +487,7 @@ class GpuMaterialLodSmokeTest {
             assertTrue(ground > 100, "The rock scene must render visible material-role samples");
             return patches / (double) ground;
         }
-        var changed = manager.apply(Map.of("terrain-materials.glsl", coverOnly));
+        var changed = manager.apply(Map.of("old-ground-material.glsl", coverOnly));
         assertTrue(changed.success(), changed.message());
         byte[] hardpan = render(surface, terrain, camera);
         int ground = 0, patches = 0;
@@ -620,7 +533,7 @@ class GpuMaterialLodSmokeTest {
         var result = new HashMap<String, String>();
         // C1 separates color and numerical arrays. Perturb only actual normal/AO reads, retaining their
         // projection and coverage branches; odd semantic IDs no longer pass through color helpers.
-        for (String file : List.of("terrain-materials.glsl", "terrain-sculpt.frag")) {
+        for (String file : List.of("terrain-materials.glsl", "old-ground-material.glsl", "terrain-sculpt.frag")) {
             String source = GpuShaderSource.readDisk(file);
             String changed = source.replaceAll(
                   "\\b(?:materialTexel|fungusTexel|translatedTexel|cliffTexel)\\(u_terrainData,",
@@ -640,10 +553,10 @@ class GpuMaterialLodSmokeTest {
               }
               """ + projection.replace(normal, normal + " return vec4(.95, .05, .65, .1);"));
         String magma = GpuShaderSource.readDisk("terrain-magma.glsl");
-        String magmaSample = "vec4 magmaTexel(float map, vec2 uv, vec2 dx, vec2 dy) {";
+        String magmaSample = "vec4 magmaTexel(float layer, vec2 uv, vec2 dx, vec2 dy) {";
         assertTrue(magma.contains(magmaSample), "Volcanic numerical-map diagnostic must be installed");
         result.put("terrain-magma.glsl", magma.replace(magmaSample, magmaSample
-              + " if (map == MAGMA_NORMAL) return vec4(.95, .05, .65, .1);"));
+              + " if (layer == MAGMA_NORMAL) return vec4(.95, .05, .65, .1);"));
         return result;
     }
 

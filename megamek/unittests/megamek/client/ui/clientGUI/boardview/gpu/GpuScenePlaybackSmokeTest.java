@@ -37,15 +37,20 @@ class GpuScenePlaybackSmokeTest {
                 fixture.source.refresh();
             });
             new Lwjgl3Application(new GpuBattleView(fixture.source) {
-                private UnitPlayback playback;
+                private UnitPlayback replayed;
+                private boolean arrived;
+                private int waiting;
 
                 @Override
                 public void render() {
                     try {
+                        // A unit in water rides the swell (GpuTerrain#bob), which follows the clock: from the first
+                        // arrival on the clock stands, so the settled pose and its expected height share one instant.
+                        if (frames() >= 4) { GpuTestSupport.set(Gdx.graphics, "deltaTime", 0f); }
                         super.render();
                         if (frames() == 1) {
-                            playback = (UnitPlayback) GpuTestSupport.field(this, "playback");
-                            playback.togglePaused();
+                            replayed = (UnitPlayback) GpuTestSupport.field(this, "playback");
+                            replayed.togglePaused();
                             boardCamera.setIsometric(false);
                             boardCamera.center(BoardGeometry.center(changed, 0));
                             boardCamera.zoom(.35f);
@@ -56,36 +61,51 @@ class GpuScenePlaybackSmokeTest {
                                 GpuSceneSourceTest.move(fixture, middle, end);
                             });
                         } else if (frames() == 2) {
-                            playback.togglePaused();
-                            playback.advance(0, UnitMotion.Speed.NORMAL);
-                            playback.advance(playback.motions.get(1).remainingSeconds() / (2 * UnitMotion.Speed.NORMAL.rate),
+                            replayed.togglePaused();
+                            replayed.advance(0, UnitMotion.Speed.NORMAL);
+                            replayed.advance(
+                                  replayed.motions.get(1).remainingSeconds() / (2 * UnitMotion.Speed.NORMAL.rate),
                                   UnitMotion.Speed.NORMAL);
-                            playback.togglePaused();
+                            replayed.togglePaused();
                         } else if (frames() == 3 || frames() == 4) {
                             var scene = (BoardScene) GpuTestSupport.field(this, "scene");
                             assertEquals(0, scene.tile(changed).elevation());
                             var poses = (Map<?, ?>) GpuTestSupport.field(this, "unitFootprints");
                             var pose = (UnitFootprint.Pose) poses.values().iterator().next();
-                            assertTrue(pose.position().epsilonEquals(playback.motions.get(1).surfacePosition(scene), .001f));
-                            assertTrue(pose.position().dst(playback.motions.get(1).destination()) > BoardGeometry.HEIGHT / 2);
+                            assertTrue(pose.position().epsilonEquals(replayed.motions.get(1).surfacePosition(scene),
+                                  .001f));
+                            assertTrue(pose.position().dst(replayed.motions.get(1).destination())
+                                  > BoardGeometry.HEIGHT / 2);
                             GpuBoardTestUi.capture(new File(output, frames() == 3 ? "scene-playback-top.png" : "scene-playback-isometric.png"));
                             if (frames() == 3) {
                                 boardCamera.setIsometric(true);
                             } else {
-                                playback.togglePaused();
-                                playback.advance(playback.motions.get(1).remainingSeconds() / UnitMotion.Speed.NORMAL.rate,
+                                replayed.togglePaused();
+                                replayed.advance(
+                                      replayed.motions.get(1).remainingSeconds() / UnitMotion.Speed.NORMAL.rate,
                                       UnitMotion.Speed.NORMAL);
-                                playback.togglePaused();
+                                replayed.togglePaused();
                             }
-                        } else if (frames() == 5) {
-                            assertEquals(1, ((BoardScene) GpuTestSupport.field(this, "scene")).tile(changed).elevation());
-                            assertSettledPose(this, middle);
-                            GpuBoardTestUi.capture(new File(output, "scene-playback-first-arrival.png"));
-                            playback.finish();
-                        } else if (frames() == 6) {
-                            assertEquals(2, ((BoardScene) GpuTestSupport.field(this, "scene")).tile(changed).elevation());
-                            assertSettledPose(this, end);
-                            Gdx.app.exit();
+                        } else if (frames() >= 5) {
+                            // The presented terrain follows the playback once the terrain has published its rebuild
+                            // (GpuTerrain#presentation), which may take frames; it never runs ahead of the playback.
+                            int level = ((BoardScene) GpuTestSupport.field(this, "scene")).tile(changed).elevation();
+                            int wanted = arrived ? 2 : 1;
+                            assertTrue(level <= wanted, "the presented terrain runs ahead of the playback: " + level);
+                            if (level < wanted || GpuBoardTestUi.busy(this)) {
+                                assertTrue(++waiting < 600, "the presented terrain reaches level " + wanted);
+                            } else if (!arrived) {
+                                System.out.println("presented level 1 after " + waiting + " frames");
+                                assertSettledPose(this, middle);
+                                GpuBoardTestUi.capture(new File(output, "scene-playback-first-arrival.png"));
+                                replayed.finish();
+                                arrived = true;
+                                waiting = 0;
+                            } else {
+                                System.out.println("presented level 2 after " + waiting + " frames");
+                                assertSettledPose(this, end);
+                                Gdx.app.exit();
+                            }
                         }
                         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                     } catch (Throwable error) {
@@ -102,6 +122,10 @@ class GpuScenePlaybackSmokeTest {
         var poses = (Map<?, ?>) GpuTestSupport.field(view, "unitFootprints");
         var pose = (UnitFootprint.Pose) poses.values().iterator().next();
         assertEquals(coords, pose.unit().location().coords());
-        assertTrue(pose.position().epsilonEquals(BoardGeometry.center(coords, pose.unit().location().elevation()), .001f));
+        var center = BoardGeometry.center(coords, pose.unit().location().elevation());
+        // A unit standing in water rides the swell (GpuTerrain#bob): the middle hex is water.
+        GpuTerrain terrain = GpuTestSupport.field(view, "terrain");
+        center.z += terrain.bob(GpuTestSupport.field(view, "scene"), center);
+        assertTrue(pose.position().epsilonEquals(center, .001f), () -> pose.position() + " is not " + center);
     }
 }

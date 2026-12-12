@@ -55,6 +55,9 @@ coverageIn float v_alphaTest;
 #endif
 #endif
 uniform float u_foliage; // 0 solid, 1 canopy, 2 snow, 3 fungal tissue
+#ifdef levelDissolveFlag
+flat in float v_instanceTint;
+#endif
 uniform float u_metre; // world units per metre
 uniform float u_foliageProxy; // Exact authored branch-card roles, not all thin tissue.
 // 1 for a mirror image drawn as it is, whose reversed winding turns its visible faces into back faces (GpuTerrain);
@@ -89,11 +92,19 @@ void main() {
     vec2 du, dv;
     vec3 frameView;
     vec2 uv = impostorUV(du, dv, frameView);
-#else
+#elif defined(diffuseTextureFlag)
     vec2 uv = v_diffuseUV;
-#ifdef normalTextureFlag
+#else
+    // Untextured foliage (a scatter bush's vertex colours) has no coordinate to read.
+    vec2 uv = vec2(0.0);
+#endif
+#if !defined(impostorFlag) && defined(normalTextureFlag)
     vec2 du = dFdx(v_diffuseUV), dv = dFdy(v_diffuseUV);
 #endif
+#ifdef diffuseTextureFlag
+    // The coordinate's gradients for the maps read below the alpha test: past a discard, implicit derivatives are
+    // undefined.
+    vec2 uvDx = dFdx(v_diffuseUV), uvDy = dFdy(v_diffuseUV);
 #endif
     surfaceVariance = normalVariance(dFdx(baseNormal), dFdy(baseNormal));
     vec4 diffuse = vec4(1.0);
@@ -137,6 +148,10 @@ void main() {
 #endif
 #ifdef diffuseColorFlag
     diffuse *= u_diffuseColor;
+#endif
+#ifdef levelDissolveFlag
+    // A stand's plant in its own shade (tree-instances.glsl's instanceTint): a scatter bush's by its turn, 1 for a tree.
+    diffuse.rgb *= v_instanceTint;
 #endif
 #ifdef blendedFlag
     float opacity = diffuse.a * v_opacity;
@@ -190,6 +205,8 @@ void main() {
             vec3 perpendicular = cross(face, tangent);
             bitangent = dot(perpendicular, bitangent) < 0.0 ? -perpendicular : perpendicular;
             vec3 detail = (textureGrad(u_normalTexture, v_diffuseUV, du, dv).rgb * 255.0 - 128.0) / 127.0;
+            // A two-channel (BC5) normal map reads blue 0: z from x and y (GpuTextureCompression).
+            detail.z = detail.z < -.99 ? sqrt(max(0.0, 1.0 - dot(detail.xy, detail.xy))) : detail.z;
             face = normalize(tangent * detail.x + bitangent * detail.y + face * detail.z);
         }
     }
@@ -216,9 +233,9 @@ void main() {
     // Godot's emission: the map times its tint, plus the constant glow.
     vec3 emission = vec3(0.0);
 #if defined(emissiveTextureFlag) && defined(diffuseTextureFlag) && defined(emissiveColorFlag)
-    emission = texture(u_emissiveTexture, v_diffuseUV).rgb * u_emissiveColor.rgb;
+    emission = textureGrad(u_emissiveTexture, v_diffuseUV, uvDx, uvDy).rgb * u_emissiveColor.rgb;
 #elif defined(emissiveTextureFlag) && defined(diffuseTextureFlag)
-    emission = texture(u_emissiveTexture, v_diffuseUV).rgb;
+    emission = textureGrad(u_emissiveTexture, v_diffuseUV, uvDx, uvDy).rgb;
 #elif defined(emissiveColorFlag)
     emission = u_emissiveColor.rgb;
 #endif
@@ -237,7 +254,7 @@ void main() {
     if (u_modelBoard > .5) {
         vec3 finish = vec3(1.0);
 #ifdef diffuseTextureFlag
-        if (u_modelSurface.w > .5) finish = texture(u_modelSurfaceMap, v_diffuseUV).rgb;
+        if (u_modelSurface.w > .5) finish = textureGrad(u_modelSurfaceMap, v_diffuseUV, uvDx, uvDy).rgb;
 #endif
         scatter = u_modelSurface.z * finish.r;
         roughness = u_modelSurface.x * finish.g;

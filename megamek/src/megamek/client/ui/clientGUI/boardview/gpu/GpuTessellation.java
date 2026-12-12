@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -76,6 +77,13 @@ final class GpuTessellation {
 
     static boolean curved(Material material) { return material.id.endsWith(CURVED); }
 
+    /** The material a curved copy ({@link #curvedCopy}) was made from: what draws its chunk's faces that stay flat. */
+    static Material flatCopy(Material curved) {
+        Material copy = new Material(curved);
+        copy.id = curved.id.substring(0, curved.id.length() - CURVED.length());
+        return copy;
+    }
+
     /**
      * A curved relief's layout with whether each vertex stays where its mesh puts it (a_tessFixed, from
      * BoardSurface#fixedTessellation): the one input for the rigid contacts its colour and texture coordinates do not
@@ -112,6 +120,51 @@ final class GpuTessellation {
             values[values.length - 1] = fixed ? 1 : 0;
         }
         return mesh.vertex(values);
+    }
+
+    /**
+     * A vertex's values as the key of the vertices one mesh holds ({@code written} below): equal when every float has
+     * the same bits (any NaN alike). An index means nothing in the next mesh: its map starts empty.
+     */
+    record Values(float[] floats) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Values values && Arrays.equals(floats, values.floats);
+        }
+
+        @Override
+        public int hashCode() { return Arrays.hashCode(floats); }
+    }
+
+    /** The vertices a run of triangles has written to the mesh it writes now: a new mesh starts with none. */
+    static final class Written {
+        private final Map<Values, Short> indices = new HashMap<>();
+        private MeshPartBuilder mesh;
+
+        Map<Values, Short> in(MeshPartBuilder current) {
+            if (current != mesh) {
+                indices.clear();
+                mesh = current;
+            }
+            return indices;
+        }
+    }
+
+    /** {@link #vertex(MeshPartBuilder, MeshPartBuilder.VertexInfo, BoardSurface)}, written once in this mesh. */
+    static short vertex(MeshPartBuilder mesh, MeshPartBuilder.VertexInfo vertex, BoardSurface surface,
+          Map<Values, Short> written) {
+        boolean fixed = hasContacts(mesh.getAttributes()) && surface != null
+              && surface.fixedTessellation(vertex.position);
+        float[] key = { vertex.position.x, vertex.position.y, vertex.position.z, vertex.color.toFloatBits(),
+              vertex.normal.x, vertex.normal.y, vertex.normal.z, vertex.uv.x, vertex.uv.y, fixed ? 1 : 0 };
+        return written.computeIfAbsent(new Values(key), absent -> vertex(mesh, vertex, surface));
+    }
+
+    /** {@link #vertex(MeshPartBuilder, boolean, float...)}, written once in this mesh. */
+    static short vertex(MeshPartBuilder mesh, boolean fixed, Map<Values, Short> written, float... values) {
+        float[] key = Arrays.copyOf(values, values.length + 1);
+        key[values.length] = fixed && hasContacts(mesh.getAttributes()) ? 1 : 0;
+        return written.computeIfAbsent(new Values(key), absent -> vertex(mesh, fixed, values));
     }
 
     /**

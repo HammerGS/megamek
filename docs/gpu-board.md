@@ -16,12 +16,9 @@ and the map preview get the HUD's map tools (`GpuMapHud`) instead.
 
 `ClientGUI` retains the network connection, phase controllers and common commands.
 [BoardClientState](../megamek/src/megamek/client/ui/clientGUI/boardview/BoardClientState.java)
-holds client presentation state used by the renderers. `BoardView` supplies Legacy 2D
-Swing painting when that view is selected. Native startup can use the shared state
-without constructing the Legacy 2D viewport, and the native capture API (planar hexes,
+holds client presentation state used by the renderers. The native capture API (planar hexes,
 tactical geometry, field of view, overlays, annotations) exists only on the state.
-Tests build a `BoardClientState` directly (`GpuBoardFixture`); a `BoardView` appears
-only in tests that exercise both renderers on the same state.
+Tests build a `BoardClientState` directly (`GpuBoardFixture`).
 Visual fixtures load map files through `BoardFile.loadSheet(file, false, true)`.
 In-memory legacy boards pass through `BoardSceneryLayouts.convert` before capture,
 including in `GpuBoardFixture`, so scenery and inferred bridge roads match gameplay.
@@ -118,6 +115,21 @@ Selecting Instant also removes any death effects already in progress, including 
 The Camera tuning tab's **Dramatic death slow motion** checkbox starts
 from `DRAMATIC_DEATH` and can disable the effect immediately, including while paused.
 `UnitSlowMotion` derives this presentation-only scale from the pending death; it retains no recovery clock.
+
+**Display → Impact shake** is saved and on by default. At 1080p a visible 10-damage hit kicks the
+board about 1.7 pixels at peak, a 20-damage hit about 4 and a 25-damage hit about 4.7. Larger hits
+approach a 9-pixel limit. Only the strongest current impulse moves the scene, for at most 0.32 seconds
+at normal speed. The HUD, camera position and picking stay steady. Paused and Instant playback stay steady too.
+Direct hits use the sum of the reported impacts, falling back to damage per hit when no damage was reported.
+Artillery and bombs use the actual landing, including scatter. Fuel-air rounds wait for ignition.
+Scheduled strikes use their reported base damage. Duds, mines and illumination rounds give no kick.
+
+To review attack effects with a fixed camera and clock, run
+`./gradlew :megamek:gpuBoardSmoke --tests '*GpuAttackEffectsSmokeTest'` on an OpenGL machine.
+Add `-Dmegamek.gpu.attackSequence=true` for all 446 frames instead of two stills per case.
+The captures go in `megamek/build/gpu-board-review/attacks` by default. Set
+`-Dmegamek.gpu.screenshots=<absolute-directory>` to keep separate before and after captures.
+
 A `DEATH` that directly follows the hit that caused it joins that hit's action and plays
 from its landing; one no hit caused plays as its own action. The server reports a death
 before the movement or fall it happened in: `GpuBoardSource` queues it once the game shows
@@ -128,13 +140,23 @@ settle: the next action begins about two seconds after the explosion. The deaths
 explosion causes play with it (`UnitPlayback.collectCasualties`): each unit dies as the blast's front reaches it,
 while what the blast brings down gives way, and the action ends with them. Attacks resolve together: one a destroyed
 unit still fires or takes after its death plays on the unit itself (`GpuBattleView.ghost`), in its colours and
-camouflage, fading in and out with that attack. A review (a log entry's Replay) shows a unit the game has dead or gone
-since the same way: it fades in, plays the attack and fades out, and does not die again. A destroyed unit draws no
+camouflage: the action builds it up from its feet as a deployed unit materializes, holds half a second, plays its
+attacks, holds half a second and builds it back down in reverse (`UnitPlayback.built`, at 1x: 0.75 s, 0.5 s, the
+attacks, 0.5 s, 0.75 s). A review (a log entry's Replay) of a unit the game has dead or gone since plays the same
+way, and the unit does not die again. One that dies within the same action fades in and out with its attack. A destroyed unit draws no
 firing line (`GpuBoardSource.firingLines`).
 
 A move that ends with other events waiting and no checkpoint behind it leaves its unit where it ended until a
 checkpoint shows it there (`UnitPlayback.arrived`): a walk onto a structure its weight brings down is followed by the
-collapse and the fall, and only then by its checkpoint, and the structure gives way as the unit gets onto it.
+collapse and the fall, and only then by its checkpoint, and the structure gives way as the unit gets onto it. That walk
+does not brake for its last hex (`UnitMotion.append`, `through`), and the terrain without the structure is built
+while the unit walks (`UnitPlayback.preparingTerrain`), so a bridge's span, which falls only once the terrain shows
+it gone, breaks in the frame the unit arrives. The collapse's clock, on which the unit falls, waits for that span
+(`TerrainFalls.ready`): a unit never falls through a span that still stands.
+
+Travel sets off at 30% of its pace (`UnitMotion.LAUNCH_SPEED`), gains speed at the rate that would reach the pace
+2.5 hexes from a standstill (`RAMP_HEXES`) and brakes to a stop over 2.5 hexes, on a curved ramp: a move of a few
+hexes never reaches its pace, which makes the unit feel heavy, by design.
 
 A confirmed attack (`ResolvedAttack`) arrives before its damage and displacement packets, so the checkpoint captured
 with it shows the board before it, and what follows plays from its contact. Charges, deaths from above and rams send
@@ -190,7 +212,10 @@ habitat (`buildings/lunar_habitat/`, generated from its JSON spec and pieces GLB
 most of the Lunar Base board, as the printed lunar maps draw it: rounded blocks of dark ribbed steel with window strips, a battered skirt, piers at the joints rising past the
 roof's edge, which rounds down into the walls, riveted roof plating with low vents and hatches (six layouts). Each storey above the ground picks lit or
 dimmed windows per hex and level. Drawn Angled, its plating runs along the building, mitred where arms meet (behind
-a 60-degree bend through `ConnectedKit`'s `-bend` corner pieces), and its fittings are round.
+a 60-degree bend through `ConnectedKit`'s `-bend` corner pieces), and its fittings are round. Its kit says `hull`:
+its far level is its outer hull, as the standard kits' are, its near level alone enterable: no wall thickness and no
+body under the roof's deck (but under a parapet's, the roof's foot), the round fittings eight-sided (the pieces GLB's
+`lod1`), its corners and piers as near.
 Multi-hex domes (`BoardMultiHexBuilding`) generate one design over a whole building: the glass dome and biodome looks
 (`buildings/multihex/<design>`). Each hex draws only its own share, so picking, clearance, chunking and a collapsed hex
 stay per hex, and neighbouring shares meet exactly on their hexsides. A domed building's heights shape its domes: one over each
@@ -208,7 +233,13 @@ podium. A domed building's hex wholly outside every podium is an annex, rectangu
 printed lunar map's level 1 and 2 structures round the biodome); towards a hex under the domes to its north or south,
 a wing as wide as its core runs straight on into the podium's ring, else it meets the plinth. The glass is a transparent board material: its `.tres`
 says so (Godot's `transparency`, and `blend_mode` 4, premultiplied alpha, so its reflections stay whole), and it
-draws last among the scene's surfaces, over the water and the faded edges of the plants it shelters, without depth writes or shadows. A
+draws last among the scene's surfaces, over the water and the faded edges of the plants it shelters, without depth writes or shadows.
+The glass has one level; the rest of a share three (`BoardMultiHexBuilding.LODS`, one a `TreeLod.PROPS` band): the near
+one; from 80 pixels a hex the same shapes without what shows under a third of a pixel (`detail`), fasteners, the sides
+of facade relief, cap shoulders and plate joints; from 24 pixels besides the struts as their outer faces, the ring beam
+in half its segments round the nearer one's, passages without hoops, coarser tubes and a storey's windows as one band.
+Facades keep their backing at every level: where a corridor meets a podium or a passage cuts a facade, it closes the
+shell. Shares draw packed, so they switch level at once (no dissolve). A
 legacy board's lunar-theme buildings take these designs at conversion (`BoardSceneryLayouts`): a building
 glazed over half its hexes (skylights, glass roofs) with a full ring of hexes holding most of it becomes a
 glass dome, two full rings a biodome, any other a habitat; a dome's own glazing objects go.
@@ -375,13 +406,20 @@ The HUD's Wireframe utility (beside Tactical view; also on the tuning panel's Ca
 draws terrain, buildings and trees as green lines,
 and units with a separate thermal shader. All cosmetic scatter, including baked field stones and shrubs and
 instanced ground/cliff fungi, is omitted from both wireframe lines and its depth fill.
-The terrain's packed meshes and instanced scatter models share the same chunk scatter visibility in color,
-depth and shadow passes; the wireframe excludes that layer.
+Color and depth use the same scatter selection. Baked pieces are culled by chunk, while each
+instanced bush dissolves between meshes by its own size on screen. The shadow map also
+skips scatter too small for its texels.
 The two views exclude each other: turning the wireframe on leaves the Tactical
 View, and entering the Tactical View turns the wireframe off. The unit pass borrows the same posed models,
 visible parts, sprite alpha cutouts and scene depth as the shaded view. Sensor contacts
 and tactical overview icons retain their existing presentation. Source bloom, glare and lens reflections are
 suppressed in wireframe; leaving it restores the configured glare strength.
+
+On Intel graphics, the wireframe depth fill and line pass draw each instanced mesh range
+with explicit attribute offsets. On Iris Xe, using a base instance in polygon line mode
+caused walls and roofs to blink out even with a stationary camera. Both passes still
+skip offscreen chunks, but draw all instances in the visible chunks. Shaded views
+keep their usual GPU culling and draw path.
 
 `GpuBoardSource` captures `Entity.heat` only when `tracksHeat()` is true. The value stays
 in `BoardScene.Unit` and follows the displayed movement/combat snapshots; the render
@@ -409,7 +447,7 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
 
 - **Art.** The update plan composes each hex's column art on a terrain worker: its Classic art
   (`BoardScene.Tile.tileset`, which `BoardArtwork` composes from the Classic tileset, `data/models/board/classic`, never
-  the 2D board's) with `BoardRim.column`'s incline mask along each edge above a lower neighbour, or its high-incline mask
+  the user's map tileset) with `BoardRim.column`'s incline mask along each edge above a lower neighbour, or its high-incline mask
   where the drop exceeds two levels or the map marks a cliff side there. It goes into the hex's base slot of the ground
   atlas, which a water neighbour's bank borrows. Terrain sprites such as rubble and geysers use a separate Classic
   scenery atlas. Both graphics draw placed decals through the same native `BoardDecoration` pipeline, including
@@ -444,7 +482,7 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   (`GpuTerrain.columnFeature`), standing on their shared carrier or column (`GpuTerrain.GroundView`).
   Tileset decals and sprites, authored paint and tactical markings follow that supporting surface.
 - **Shared.** Everything else is the Enhanced path: the opaque layer draws, casts and receives shadows through the
-  terrain pages and the depth snapshot, the liquid layer through the transparent pass, liquids animate with the
+  ground's draw buckets and the depth snapshot, the liquid layer through the transparent pass, liquids animate with the
   terrain's clocks, picking and overlay draping (`GpuTerrain.tacticalSurface`) read the supporting carrier or column, the wireframe draws it,
   and an edit rebuilds only the chunks it touches; the change scan also notices the tileset art, tileset
   decals and sprites, which only a Classic build reads. Classic chunks have one level of detail, so the camera never
@@ -504,7 +542,7 @@ one draw rule. The terrain does not follow the view: the 3D Graphics setting cho
   and biome vegetation hide, and only the shadow map is redrawn. Everything else draws as in every view. Picking is
   unchanged (`GpuTacticalViewSmokeTest.verifyScatterHidden`).
 - **Units.** Every unit is its flat icon (`MeepleVisual.icon`, the artwork the 3D view's token extrudes, with no shading
-  baked in: `EntityImage` keeps the facing's camouflage overlay to the 2D board's rotated images) on a `GpuUnitBases` base,
+  baked in: `EntityImage` keeps the facing's camouflage overlay to its rotated images) on a `GpuUnitBases` base,
   unlit and casting no shadow. Icons draw after the water, in the depth range up to `MeepleVisual.ICON_DEPTH`, nearer than
   anything on the board, and write no depth, so weapon effects see the board and draw over them. After the composite
   `GpuUnitVisibility.renderDepth` adds that depth, for what follows. What says something about one hex or unit draws over the icons:
@@ -512,8 +550,9 @@ one draw rule. The terrain does not follow the view: the 3D Graphics setting cho
   movement step markers, the tactical text (movement steps, heat-map turns, crane countdowns), the board's markers (`GpuMarkers`:
   collapse warnings, incoming strikes, minefields, objectives) and incoming rounds' target hexes. What paints an area or a path lies
   under them: route lines and pulses (they test at exactly `ICON_DEPTH`), range borders, tints and hatching.
-- **Buildings.** An occupied building fades away fully (opacity 0): `GpuTerrain` then counts it as no cover and draws no
-  shadow from it, and the ground layer marks its roof. Hovering opens none.
+- **Buildings.** An occupied building's hex hides its building props whole (shell, placed objects, cutouts, interior
+  floors; no blending), which cast no shadow, and the ground layer marks its roof. Every other view draws buildings
+  opaque over the units inside, which show by their outlines.
 - **Overlays.** The ground layer of `GpuHexGrid` marks cliffs (including Cliff Top exits, by `BoardRim.high`), 1- and
   2-level steps, woods, roofs with their CF, water by depth, smoke and fire.
 - **Look.** The fixed north-west light (`BoardAtmosphere.TACTICAL`) replaces the hour's, with clear air and no weather;

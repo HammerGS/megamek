@@ -15,7 +15,7 @@ final class GpuLiquidShader {
 
     /** The next frame, and how far the surface has blended towards it. */
     static final class Frame extends TextureAttribute {
-        static final long TYPE = register("boardLiquidNextFrame");
+        static final long TYPE = GpuAttributeTypes.BOARD_LIQUID_NEXT_FRAME;
 
         static { Mask |= TYPE; }
 

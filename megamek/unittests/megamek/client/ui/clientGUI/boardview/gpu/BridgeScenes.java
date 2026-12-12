@@ -46,6 +46,15 @@ final class BridgeScenes {
         return s * s * (3 - 2 * s);
     }
 
+    /**
+     * The row line of an eased ramp nearest {@code t} (0 at the deck's centre, 1 at the bank's): the drawn top meets
+     * the curve on its rows ({@link BoardBridgeSlope#EASED_ROWS} a half) and runs on chords between them.
+     */
+    static float onRow(float t) {
+        float rows = 4 * BoardBridgeSlope.EASED_ROWS;
+        return Math.round(t * rows) / rows;
+    }
+
     static float height(BoardBridge.Shape shape, Vector3 point, boolean underside) {
         var ray = new Ray(new Vector3(point.x, point.y, underside ? -200 : 200),
               new Vector3(0, 0, underside ? 1 : -1));

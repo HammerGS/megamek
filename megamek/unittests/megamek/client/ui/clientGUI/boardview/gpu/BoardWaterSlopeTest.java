@@ -58,8 +58,8 @@ class BoardWaterSlopeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
-    void descendingDomeVentBanksMeetBothEndsOfTheirWalls(TerrainLod lod) {
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR has no bank walls
+    void descendingDomeVentBanksMeetAcrossGradedStripsAndRemainingWalls(TerrainLod lod) {
         BoardScene lava = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         for (BoardScene scene : List.of(lava, BoardWaterfallTest.withWater(lava))) {
             for (boolean transitions : new boolean[] { false, true }) {
@@ -75,6 +75,15 @@ class BoardWaterSlopeTest {
             if (!tile.liquid().present()) { continue; }
             BoardSurface surface = new BoardSurface(scene, tile, lod);
             var walls = surface.walls(scene, floor);
+            for (int edge = 0; edge < 6; edge++) {
+                var lower = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
+                if (!BoardSurface.waterSlope(tile, lower) || lower.elevation() >= tile.elevation()) { continue; }
+                for (int k : new int[] { edge, (edge + 1) % 6 }) {
+                    if (!surface.relief.sharedStreamBank(k)) { continue; }
+                    assertSharedBank(surface, new BoardSurface(scene, lower, lod), edge, k);
+                    checked++;
+                }
+            }
             for (var side : surface.sides(scene, floor)) {
                 var lower = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(side.edge())));
                 if (!BoardSurface.waterSlope(tile, lower) || lower.elevation() >= tile.elevation()) { continue; }
@@ -85,11 +94,82 @@ class BoardWaterSlopeTest {
                     assertTrue(distance < .004f, "A descending bank's wall must reach its rim and foot: "
                           + tile.coords() + ", " + tile.liquid().kind() + ", " + lod + ", transitions="
                           + BoardGeometry.tuning().transitions() + ", point=" + point + ", gap=" + distance);
-                    checked++;
                 }
+                checked++;
             }
         }
-        assertTrue(checked >= 16, "Exercise several narrow banks on Dome Vent 2");
+        assertTrue(checked >= 4, "Exercise several narrow banks on Dome Vent 2");
+    }
+
+    private static void assertSharedBank(BoardSurface high, BoardSurface low, int edge, int k) {
+        Vector3 end = high.outline.get(k * BoardSurface.SHORE_SEGMENTS);
+        Vector3 rim = high.relief.seam(edge, k, 0);
+        rim.z = (high.tile.elevation() + low.tile.elevation()) * .5f * BoardGeometry.level();
+        for (float t : new float[] { 0, .25f, .5f, .75f, 1 }) {
+            Vector3 p = new Vector3(end).lerp(rim, t);
+            for (var surface : List.of(high, low)) {
+                float gap = Float.POSITIVE_INFINITY;
+                for (var face : surface.faces) {
+                    if (face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE) {
+                        gap = Math.min(gap, distanceToFace(p, face));
+                    }
+                }
+                assertTrue(gap < .005f, "Both banks must reach the shared strip at " + surface.tile.coords()
+                      + ", sample=" + p + ", gap=" + gap);
+            }
+        }
+    }
+
+    @Test
+    void mountainLakeHasContinuousBanksAtEachShortDescent() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Set 2/16x17 Mountain Lake.board"));
+        for (var step : List.of(List.of(new Coords(6, 7), new Coords(7, 6)),
+              List.of(new Coords(7, 6), new Coords(8, 6)), List.of(new Coords(8, 9), new Coords(9, 9)))) {
+            var high = new BoardSurface(scene, scene.tile(step.getFirst()));
+            var low = new BoardSurface(scene, scene.tile(step.getLast()));
+            int edge = Math.floorMod(1 - step.getFirst().direction(step.getLast()), 6);
+            assertTrue(high.sides(scene, BoardGeometry.floor(scene)).stream().noneMatch(side -> side.edge() == edge),
+                  "No vertical wall may cut across the descent at " + step);
+            assertSharedBank(high, low, edge, edge);
+            assertSharedBank(high, low, edge, (edge + 1) % 6);
+        }
+        // The toe of the hillside at 1009 used to fold the dry ground back into a vertical wedge.
+        var opposite = new BoardSurface(scene, scene.tile(new Coords(8, 10)));
+        for (var bank : List.of(new BoardSurface(scene, scene.tile(new Coords(9, 8))), opposite)) {
+            for (var face : bank.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+                assertTrue(normal.z > .3f, "Sharp or inverted grass triangle beside the stream: " + face);
+            }
+        }
+        // The cliff recedes towards the water at 0911. Its inland end must still meet the level plateau.
+        Vector3 far = opposite.relief.seam(0, 0, 0);
+        assertTrue(opposite.faces.stream().filter(face -> face.finish() == BoardSurface.Finish.TOP)
+              .anyMatch(face -> face.a().epsilonEquals(far, .005f) || face.b().epsilonEquals(far, .005f)
+                    || face.c().epsilonEquals(far, .005f)), "Detached inland end at " + far);
+    }
+
+    @Test
+    void mountainLakeDoesNotPaintAnotherWaterlineOnTheDryBank() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Set 2/16x17 Mountain Lake.board"));
+        for (var at : List.of(new Coords(8, 9), new Coords(9, 9))) {
+            var surface = new BoardSurface(scene, scene.tile(at));
+            boolean damp = false;
+            boolean dry = false;
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    var shade = surface.relief.shade(p);
+                    if (shade == null || shade.kind() != BoardRelief.Kind.GROUND) { continue; }
+                    var data = GpuTerrain.sculptVertex(p, shade, 0, surface).color;
+                    float water = (data.g * 255 - 64 + data.b * 8) * BoardGeometry.level() - BoardGeometry.hexScale();
+                    assertTrue(water <= p.z + .001f, "Detached water on " + at + " near " + p);
+                    damp |= Math.abs(p.z - water) < .01f;
+                    dry |= p.z - water > BoardGeometry.hexScale() * .9f;
+                }
+            }
+            assertTrue(damp && dry, "The margin grades from wet gravel to dry ground on " + at);
+        }
     }
 
     @ParameterizedTest
@@ -372,7 +452,7 @@ class BoardWaterSlopeTest {
         BoardScene scene = scene(Map.of(high, 1, low, 0), Map.of(high, 2, low, 2));
         for (TerrainLod lod : TerrainLod.values()) {
             BoardSurface surface = new BoardSurface(scene, scene.tile(high), lod);
-            assertTrue(surface.waterGeometry().graded());
+            assertTrue(surface.waterGeometry().graded(), "A gentle step slopes at every level, FAR's fan too: " + lod);
             BoardSurface copied = surface.waterGeometry().surface(scene);
             for (var face : surface.waterFaces) {
                 for (Vector3 point : List.of(face.a(), face.b(), face.c(),

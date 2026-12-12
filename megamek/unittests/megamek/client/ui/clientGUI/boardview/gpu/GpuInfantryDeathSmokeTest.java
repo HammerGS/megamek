@@ -174,6 +174,14 @@ class GpuInfantryDeathSmokeTest {
         var casualties = (MeepleCasualties) field(view, "casualties");
         assertEquals(1, casualties.casualties().size(), example.weapon() + ": " + key + " fatal=" + fatal);
         var casualty = casualties.casualties().getFirst();
+        // The cuts run on the cutters' threads (MeepleCasualties#shatter): a node stands whole until its cut is in.
+        var ground = (MeepleDebris.Ground) field(view, "debrisGround");
+        List<?> waiting = field(casualty, "pending");
+        for (long deadline = System.nanoTime() + 10_000_000_000L; !waiting.isEmpty(); ) {
+            assertTrue(System.nanoTime() < deadline, "The casualty's cuts come in");
+            Thread.sleep(1);
+            casualties.advance(0, ground, 1);
+        }
         var survivor = fatal ? null : (GpuUnitInstance) instances.get(key);
         int vehicles = 0, soldiers = 0;
         if (tactical) {
@@ -212,7 +220,6 @@ class GpuInfantryDeathSmokeTest {
               (GpuUnitModels) field(view, "unitModels"), Map.of());
         effects.render(view.boardCamera.camera, null, casualties.casualties());
         assertEquals(vehicles, effects.explosionCount(), "Only transports emit internal fireballs");
-        var ground = (MeepleDebris.Ground) field(view, "debrisGround");
         casualties.advance(.3f, ground, 1);
         carbonized.forEach((node, pose) -> assertArrayEquals(pose.val, node.localTransform.val, .0001f,
               "Carbonized figures fade in place, without a fall animation"));

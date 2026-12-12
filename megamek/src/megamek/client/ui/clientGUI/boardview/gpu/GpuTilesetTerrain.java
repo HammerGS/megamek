@@ -36,7 +36,7 @@ import megamek.common.board.Coords;
 final class GpuTilesetTerrain {
     /** Isolates graded column artwork from props and animated liquids with otherwise identical materials. */
     static final class Grading extends Attribute {
-        static final long TYPE = register("boardColumnGrading");
+        static final long TYPE = GpuAttributeTypes.BOARD_COLUMN_GRADING;
         Grading() { super(TYPE); }
         @Override public Attribute copy() { return new Grading(); }
         @Override public int compareTo(Attribute other) { return Long.compare(type, other.type); }

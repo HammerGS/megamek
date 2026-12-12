@@ -92,6 +92,16 @@ class UnitModelStateTest {
     }
 
     @Test
+    void aMobileStructuresRoofTurretMovesTowardWhereItsHullLeavesRoom() {
+        assertEquals(0, UnitModelState.roofSpot(null)[1], "A static building's turret stands in the middle");
+        float[] inner = UnitModelState.roofSpot(new boolean[] { true, true, true, true, true, true });
+        assertTrue(inner[0] == 0 && inner[1] == 0, "A hex joined all round keeps its turret in the middle");
+        // Joined to the south-east and south only, like a ring hex of a flower: its hull closes the other four faces.
+        float[] outer = UnitModelState.roofSpot(new boolean[] { false, false, true, true, false, false });
+        assertTrue(outer[0] > 2 && outer[1] < -2, "Its turret moves toward its neighbours: " + outer[0] + ", " + outer[1]);
+    }
+
+    @Test
     void armedBuildingHexesCaptureTheirOwnWeaponsAndWalls() throws Exception {
         var building = new BuildingEntity(BuildingType.MEDIUM, 1);
         building.getInternalBuilding().setBuildingHeight(2);
@@ -116,9 +126,15 @@ class UnitModelStateTest {
         assertEquals(2, roof.building().height());
         var walled = UnitModelState.capture(building, null, 1).structure();
         assertEquals(List.of(ground.getEquipmentNum(), upper.getEquipmentNum()), indices(walled));
-        assertEquals(java.util.Map.of(ground.getEquipmentNum(), new UnitModelState.Wall(2, 0),
-              upper.getEquipmentNum(), new UnitModelState.Wall(4, 1)), walled.building().walls(),
-              "Wall weapons fire from casemates on their face and floor");
+        assertEquals(java.util.Map.of(ground.getEquipmentNum(), new UnitModelState.Wall(2, 0, null),
+              upper.getEquipmentNum(), new UnitModelState.Wall(4, 1, null)), walled.building().walls(),
+              "Wall weapons fire from casemates on their face and floor, a static building's on its hexsides");
+        assertFalse(roof.building().capital(), "A laser's roof turret is drawn at its own scale");
+        var capital = new WeaponMounted(building, new megamek.common.weapons.subCapitalWeapons.SubCapLaserWeapon1());
+        building.addEquipment(capital, building.getLocationsAt(parts.get(0)).getLast(), false);
+        assertTrue(UnitModelState.capture(building, null, 0).structure().building().capital(),
+              "A roof turret carrying a sub-capital laser is drawn at capital scale");
+        assertFalse(UnitModelState.capture(building, null, 1).structure().building().capital(), "Each hex its own turret");
     }
 
     private static List<Integer> indices(UnitModelState.Structure structure) {

@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.awt.geom.Area;
 import java.awt.geom.Rectangle2D;
@@ -25,7 +24,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Vector2;
@@ -152,6 +150,40 @@ class BoardRoadTest {
                 }
             }
         }
+    }
+
+    @Test
+    void riverCoastRoadWearsOutOnLandBeforeTheBeach() {
+        var scene = BoardScenes.scene("unofficial/SimonLandmine/River+Coast/16x17 River+Coast-river+coast-2.board");
+        var at = new Coords(5, 7);
+        var tile = scene.tile(at);
+        var road = BoardRoad.of(scene, tile);
+        var grade = BoardRoadGrade.of(scene, tile, true);
+        var out = gate(at, at.direction(new Coords(6, 8)));
+        var across = new Vector3(-out.y, out.x, 0).nor();
+        for (float side : new float[] { -1, 0, 1 }) {
+            var beach = out.cpy().scl(.75f).mulAdd(across, side * tile.road().halfWidth);
+            assertTrue(road.distance(beach.x, beach.y) > BoardRoad.SHOULDER);
+            var world = BoardGeometry.center(at, 0).mulAdd(beach, BoardGeometry.hexScale());
+            assertFalse(grade.contains(world.x, world.y), "No shelf of level road bed over the bank");
+        }
+        var patches = GpuRoads.patches(scene, tile, GpuRoads.painted(scene, tile, road), road);
+        var asphalt = patches.stream().filter(p -> p.texture().equals("roads/asphalt"))
+              .map(p -> GpuRoads.mask(road, p)).toList();
+        for (float t = -.1f; t < .06f; t += .005f) {
+            var p = out.cpy().scl(t);
+            assertTrue(asphalt.stream().anyMatch(mask -> BoardScenes.maskAlpha(mask, p.x, p.y) > .95f),
+                  "No gap between the worn approach and the apron");
+        }
+        var gravel = out.cpy().scl(.4f);
+        assertTrue(asphalt.stream().allMatch(mask -> BoardScenes.maskAlpha(mask, gravel.x, gravel.y) == 0));
+        assertTrue(patches.stream().anyMatch(p -> p.texture().equals("roads/gravel") && p.shape().contains(gravel.x, gravel.y)
+              && GpuRoads.coverage(road, p, gravel.x, gravel.y) > 0));
+        var divider = patches.stream().filter(p -> p.texture().equals("concrete-ground")).findFirst().orElseThrow();
+        var apron = road.endZone(BoardBridgeFooting.apronLength());
+        apron.intersect(divider.shape());
+        assertTrue(apron.isEmpty(), "Lane paint stops before the worn end");
+        BoardRoadSlopeTest.assertClosed(scene, at, TerrainLod.FULL);
     }
 
     @Test
@@ -528,9 +560,7 @@ class BoardRoadTest {
     @Test
     void repeatedRoadsShareMaterialsWithoutSharingWorldCoordinates() {
         Texture texture = mock(Texture.class);
-        when(texture.getWidth()).thenReturn(512);
-        when(texture.getHeight()).thenReturn(512);
-        var region = new TextureRegion(texture, 16, 32, 128, 96);
+        var region = new GpuRoadMaskAtlas.Place(texture, 16 / 512f, 32 / 512f, 128 / 512f, 96 / 512f);
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS));
         var road = BoardRoad.of(scene, scene.tile(BoardScenes.CENTER));
         var patch = GpuRoads.patches(scene.tile(BoardScenes.CENTER), road).stream()
@@ -543,7 +573,8 @@ class BoardRoadTest {
         assertEquals(first, new Material("surface", new GpuRoads.Mask(region, data)), "Repeated roads share one material batch");
         assertEquals(first, new Material(first), "Chunk rebuilds preserve the atlas region and mask coordinates");
         assertEquals(first.hashCode(), new Material(first).hashCode());
-        var moved = new Material("surface", new GpuRoads.Mask(new TextureRegion(texture, 160, 200, 128, 96), data));
+        var moved = new Material("surface",
+              new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 160 / 512f, 200 / 512f, 128 / 512f, 96 / 512f), data));
         assertNotEquals(first, moved, "Edit metadata retains each mask's placement");
         assertEquals(GpuRoads.batchMaterial(first), GpuRoads.batchMaterial(moved), "Regions on one page share a draw");
         assertEquals(GpuRoads.batchMaterial(first).hashCode(), GpuRoads.batchMaterial(moved).hashCode());
@@ -577,8 +608,6 @@ class BoardRoadTest {
     @Test
     void allCoatsOnAMaskPageShareOneDrawAndCarryTheirOwnAppearanceInTheirVertices() {
         Texture page = mock(Texture.class);
-        when(page.getWidth()).thenReturn(512);
-        when(page.getHeight()).thenReturn(512);
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS));
         var road = BoardRoad.of(scene, scene.tile(BoardScenes.CENTER));
         var maps = new GpuAssets.MaterialArrays(mock(TextureArray.class), mock(TextureArray.class));
@@ -587,7 +616,7 @@ class BoardRoadTest {
         var patches = GpuRoads.patches(scene.tile(BoardScenes.CENTER), road);
         List<Material> batches = new ArrayList<>();
         for (int i = 0; i < patches.size(); i++) {
-            var mask = new GpuRoads.Mask(new TextureRegion(page, 64 * i, 0, 64, 64), GpuRoads.mask(road, patches.get(i)));
+            var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(page, i / 8f, 0, 1 / 8f, 1 / 8f), GpuRoads.mask(road, patches.get(i)));
             batches.add(GpuRoads.batchMaterial(new Material("surface", coats, GpuRoads.attribute(patches.get(i)), mask)));
         }
         assertTrue(patches.stream().map(GpuRoads::attribute).distinct().count() > 2, "A paved road has several distinct coats");

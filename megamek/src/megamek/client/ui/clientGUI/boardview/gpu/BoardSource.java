@@ -38,26 +38,26 @@ interface BoardSource extends AutoCloseable {
         }
 
         /**
-         * The client settings of the Tactical View's Overlays panel (GpuTacticalOverlays), View > Unit Links, View >
-         * Hex Types and Client Settings > Hex label outline, the one switch of each overlay for the panel and for the
-         * passes that draw it: the panel is expanded, the bases show their status badges, the enemy's rear arcs are
-         * shaded, the E(C)CM fields are outlined and the jammed hexes hatched, the ground layer is lightened by level,
-         * the lines between units are drawn, the hexes' captured labels carry their type block (so the Tactical View
-         * adds no depth of its own), the hex labels are drawn on their outline (GpuHexText) and the allied bots' orders
-         * are marked and, in the movement phase, the units still to move and how the others moved are marked.
+         * The client settings of the Overlays popover (GpuTacticalOverlays), View > Unit Links, View > Hex Types and
+         * Client Settings > Hex label outline, the one switch of each overlay for the popover and for the passes that
+         * draw it: the bases show their status badges, the enemy's rear arcs are shaded, the E(C)CM fields are
+         * outlined and the jammed hexes hatched, the ground layer is lightened by level, the lines between units are
+         * drawn, the hexes' captured labels carry their type block (so the Tactical View adds no depth of its own),
+         * the hex labels are drawn on their outline (GpuHexText) and the allied bots' orders are marked.
+         * During movement, Move status marks units still to move and how the others moved.
          */
-        public record Overlays(boolean panelOpen, boolean statusBadges, boolean rearArcs, boolean ecmFields,
-              boolean ecmHatch, boolean levelShading, boolean unitLinks, boolean hexTypes, boolean hexLabelOutline,
-              boolean botOrders, boolean moveStatus) {
+        public record Overlays(boolean statusBadges, boolean rearArcs, boolean ecmFields, boolean ecmHatch,
+              boolean levelShading, boolean unitLinks, boolean hexTypes, boolean hexLabelOutline, boolean botOrders,
+              boolean moveStatus) {
             /** The settings' defaults. */
-            public static final Overlays DEFAULTS = new Overlays(true, true, true, true, true, false, true, false,
-                  false, true, true);
+            public static final Overlays DEFAULTS = new Overlays(true, true, true, true, false, true, false, false, true,
+                  true);
 
             static Overlays capture(GUIPreferences gui) {
-                return new Overlays(gui.getTacticalOverlaysOpen(), gui.getTacticalStatusBadges(),
-                      gui.getTacticalRearArcs(), gui.getEcmTacticalFields(), gui.getEcmTacticalHatch(),
-                      gui.getTacticalLevelShading(), gui.getShowUnitLinks(), gui.getHexTypesEnabled(),
-                      gui.getHexLabelOutline(), gui.getTacticalBotOrders(), gui.getTacticalMoveStatus());
+                return new Overlays(gui.getTacticalStatusBadges(), gui.getTacticalRearArcs(),
+                      gui.getEcmTacticalFields(), gui.getEcmTacticalHatch(), gui.getTacticalLevelShading(),
+                      gui.getShowUnitLinks(), gui.getHexTypesEnabled(), gui.getHexLabelOutline(),
+                      gui.getTacticalBotOrders(), gui.getTacticalMoveStatus());
             }
         }
 

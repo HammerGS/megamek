@@ -18,6 +18,7 @@ in vec4 v_weights;
 layout(location = 0) out vec4 fragColor;
 // The board's hex table and biome stencil (terrain-hexes.glsl, terrain-biome-mask.glsl), which GpuGroundMap adds here.
 // ground-map-functions
+// BEACH_SHORE
 
 // The board hex holding a point, in metres: its column's, or the previous column's where that one's corner reaches in.
 ivec2 boardHexAt(vec2 point) {
@@ -60,6 +61,9 @@ void main() {
     float tundra;
     biomeCoverage(world, 14.0, 0.0, cover, fringe, tundra);
     float meadow = grass * smoothstep(.55, .9, grass) * slope * (1.0 - clamp(dot(cover, vec4(1.0)) + tundra, 0.0, 1.0));
+    if (meadow > 0.0 && u_beachShoreCount > 0.0) {
+        meadow *= 1.0 - beachCover(world.xy, v_world.z / u_levelHeight).x * sandOnSlope(up);
+    }
     // Earth tundra: its carpets where no pavement lies, clear of the Snow theme's remnants.
     float earth = tundra * dot(v_weights, u_earth)
           * (1.0 - dot(v_weights, u_snow) * smoothstep(.55, .72, biomeNoise(world.xy / 8.0 + 29.0)));
