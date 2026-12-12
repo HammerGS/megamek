@@ -36,7 +36,7 @@ final class OpenGlInstanceCheck {
                 throw new IllegalStateException("OpenGL instance shader link failed");
             }
             try (var pass = new GlInstancePass(compact, cull)) {
-                checkBuffers(pass);
+                verify("OpenGL " + glGetString(GL_RENDERER), data -> checkBuffers(pass, data));
             }
         } finally {
             GL.setCapabilities(null);
@@ -45,8 +45,7 @@ final class OpenGlInstanceCheck {
         }
     }
 
-    private static void checkBuffers(GlInstancePass pass) {
-        int[][] data = input();
+    private static void checkBuffers(GlInstancePass pass, int[][] data) {
         int[] b = new int[data.length];
         glGenBuffers(b);
         try {
@@ -54,9 +53,10 @@ final class OpenGlInstanceCheck {
                 glBindBuffer(GL_SHADER_STORAGE_BUFFER, b[i]);
                 glBufferData(GL_SHADER_STORAGE_BUFFER, data[i], GL_DYNAMIC_COPY);
             }
-            pass.compact(b[SOURCE], b[COMPACT], b[JOBS], 4);
+            pass.compact(b[SOURCE], b[COMPACT], b[JOBS], data[JOBS].length / InstancePass.JOB_WORDS);
             pass.cull(b[SOURCE], b[VISIBLE], b[JOBS], b[PARTS], b[BOUNDS], PLANES, MIN_RADIUS,
-                  new int[] { 0, 2 }, new int[] { b[GROUP_A], b[GROUP_B] }, 2, 4);
+                  new int[] { 0, data[GROUP_A].length / InstancePass.COMMAND_WORDS },
+                  new int[] { b[GROUP_A], b[GROUP_B] }, 2, data[PARTS].length / InstancePass.PART_WORDS);
             glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
             for (int i = 0; i < data.length; i++) {
                 glBindBuffer(GL_SHADER_STORAGE_BUFFER, b[i]);
@@ -64,7 +64,6 @@ final class OpenGlInstanceCheck {
             }
             int error = glGetError();
             if (error != GL_NO_ERROR) { throw new IllegalStateException("OpenGL error " + error); }
-            verify("OpenGL " + glGetString(GL_RENDERER), data);
         } finally {
             glDeleteBuffers(b);
         }

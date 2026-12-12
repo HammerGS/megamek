@@ -10,25 +10,25 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanInstancePass.Slice;
 
-/** Headless, single submission. Coherent memory and readback are confined to this verification task. */
+/** Headless compute checks. Coherent memory and readback are confined to this verification task. */
 public final class VulkanBoardSmoke {
     private VulkanBoardSmoke() { }
 
     public static void main(String[] args) throws IOException {
         var shaders = Path.of(args[0]);
         try (var gpu = VulkanDevice.open(args.length > 1 ? args[1] : "");
-              var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 3,
+              // Each of the two fixtures uses three descriptor sets, freed with the pass.
+              var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 6,
                     shader(shaders, "compact"), shader(shaders, "cull"))) {
             System.out.println("Vulkan " + gpu.name() + ", portability subset " + gpu.portability());
-            int[][] data = input();
-            run(gpu, pass, data);
-            verify(gpu.name(), data);
+            verify(gpu.name(), data -> run(gpu, pass, data));
         }
         if (Boolean.getBoolean("compareOpenGl")) { OpenGlInstanceCheck.run(); }
     }
@@ -60,9 +60,10 @@ public final class VulkanBoardSmoke {
             long compact = pass.bindings(s[SOURCE], s[COMPACT], s[JOBS], s[GROUP_A], s[PARTS], s[BOUNDS]);
             long first = pass.bindings(s[SOURCE], s[VISIBLE], s[JOBS], s[GROUP_A], s[PARTS], s[BOUNDS]);
             long second = pass.bindings(s[SOURCE], s[VISIBLE], s[JOBS], s[GROUP_B], s[PARTS], s[BOUNDS]);
-            pass.compact(cmd, compact, 4);
-            pass.cull(cmd, first, PLANES, MIN_RADIUS, 0, 2);
-            pass.cull(cmd, second, PLANES, MIN_RADIUS, 2, 2);
+            int firstCount = data[GROUP_A].length / InstancePass.COMMAND_WORDS;
+            pass.compact(cmd, compact, data[JOBS].length / InstancePass.JOB_WORDS);
+            pass.cull(cmd, first, PLANES, MIN_RADIUS, 0, firstCount);
+            pass.cull(cmd, second, PLANES, MIN_RADIUS, firstCount, data[GROUP_B].length / InstancePass.COMMAND_WORDS);
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
             commands.submit();
             commands.await();

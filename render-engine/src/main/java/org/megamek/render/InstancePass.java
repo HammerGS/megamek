@@ -135,7 +135,10 @@ public final class InstancePass {
                       }
                       kept[local] = shown ? 1u : 0u;
                       barrier();
-                      for (uint step = 1u; step < 64u; step <<= 1) {
+                      // Only the live prefix needs a sum. Its length is shared by the group, so all lanes
+                      // reach the same barriers even when a run ends with one record.
+                      uint activeCount = uint(min(run.z - start, 64));
+                      for (uint step = 1u; step < activeCount; step <<= 1) {
                           uint before = local >= step ? kept[local - step] : 0u;
                           barrier();
                           kept[local] += before;
@@ -146,7 +149,7 @@ public final class InstancePass {
                           for (int k = 0; k < VEC4S; k++) { target[to + k] = source[at + k]; }
                       }
                       barrier();
-                      if (local == 63u) { total += kept[63]; }
+                      if (local + 1u == activeCount) { total += kept[local]; }
                       barrier();
                   }
               }
