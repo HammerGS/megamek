@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -231,11 +232,13 @@ final class GpuTreeInstances {
     }
 
     /**
-     * One chunk's trees, grouped by species; each tree as {@link #STRIDE} floats, largest first, so the trees that take
-     * one detail level at a scale ({@link #detail}) lie in one run of them.
+     * One chunk's trees, grouped by species, largest first, so the trees that take one detail level at a scale
+     * ({@link #detail}) lie in one run. Each record starts with the {@link #STRIDE} placement floats.
      */
     static final class Stand {
         final Map<String, FloatArray> trees = new LinkedHashMap<>();
+        private final int stride;
+        private FloatArray placement;
         /** Each species' trees' bounding diagonals, in world units, in their order. */
         private final Map<String, FloatArray> diameters = new HashMap<>();
         /** Each species' first tree at each detail level, then its count ({@link TreeLod#LEVELS} + 1 entries). */
@@ -261,6 +264,14 @@ final class GpuTreeInstances {
          */
         int contents, runs;
 
+        Stand() { this(STRIDE); }
+
+        /** A wider record can carry per-instance data such as the picking ID through sorting and dissolves. */
+        Stand(int stride) {
+            if (stride < STRIDE) { throw new IllegalArgumentException("Incomplete tree instance"); }
+            this.stride = stride;
+        }
+
         /** A species' trees between two levels: the level each leaves (-1: none) and when it began to (clock seconds). */
         private static final class Dissolve {
             final int[] leaving;
@@ -281,15 +292,22 @@ final class GpuTreeInstances {
 
         /** A felled tree ({@link GpuDestruction}), whose instance names its hex's slot + 1 ({@code owner}). */
         void add(String species, Matrix4 transform, float diameter, int owner) {
+            if (placement == null) { placement = new FloatArray(stride); }
+            placement.clear();
+            append(placement, transform, owner);
+            add(species, diameter, placement.items, 0);
+        }
+
+        /** Copy a complete record now. Only the dissolve time changes in the runs built from it. */
+        void add(String species, float diameter, float[] packed, int offset) {
+            Objects.checkFromIndexSize(offset, stride, packed.length);
             FloatArray sizes = diameters.computeIfAbsent(species, key -> new FloatArray());
             int at = sizes.size;
             while (at > 0 && sizes.get(at - 1) < diameter) { at--; }
             sizes.insert(at, diameter);
-            FloatArray tree = new FloatArray(STRIDE);
-            append(tree, transform, owner);
             FloatArray placed = trees.computeIfAbsent(species, key -> new FloatArray());
-            placed.insertRange(at * STRIDE, STRIDE);
-            System.arraycopy(tree.items, 0, placed.items, at * STRIDE, STRIDE);
+            placed.insertRange(at * stride, stride);
+            System.arraycopy(packed, offset, placed.items, at * stride, stride);
             levels.remove(species);
             contents++;
             runs++;
@@ -417,17 +435,17 @@ final class GpuTreeInstances {
                     result[lod] = old[lod];
                     continue;
                 }
-                int count = (next[lod + 1] - next[lod]) * STRIDE;
+                int count = (next[lod + 1] - next[lod]) * stride;
                 FloatArray run = new FloatArray(Math.max(count, 1));
-                run.addAll(all, next[lod] * STRIDE, count);
+                run.addAll(all, next[lod] * stride, count);
                 // A dissolving tree draws at the level it takes from when it began, and at the one it leaves until it ends.
                 for (int i = next[lod]; dissolving && i < next[lod + 1]; i++) {
-                    if (dissolve.leaving[i] >= 0) { run.items[(i - next[lod]) * STRIDE + DISSOLVE] = dissolve.began[i]; }
+                    if (dissolve.leaving[i] >= 0) { run.items[(i - next[lod]) * stride + DISSOLVE] = dissolve.began[i]; }
                 }
                 for (int i = 0; dissolving && i < sizes.size; i++) {
                     if (dissolve.leaving[i] != lod) { continue; }
-                    run.addAll(all, i * STRIDE, STRIDE);
-                    run.items[run.size - STRIDE + DISSOLVE] = -dissolve.began[i];
+                    run.addAll(all, i * stride, stride);
+                    run.items[run.size - stride + DISSOLVE] = -dissolve.began[i];
                 }
                 result[lod] = run;
             }

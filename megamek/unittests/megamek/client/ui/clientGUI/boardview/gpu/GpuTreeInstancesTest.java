@@ -93,6 +93,41 @@ class GpuTreeInstancesTest {
     }
 
     @Test
+    void packedTreesKeepTheirPickingIdsWhenSortedAndDissolvingInBothDirections() {
+        var stand = new GpuTreeInstances.Stand(16);
+        float[] records = new float[32];
+        records[13] = 17;
+        records[16 + 13] = 42;
+        stand.add("tree", .9f, records, 0);
+        stand.add("tree", 1, records, 16);
+        records[13] = records[16 + 13] = 0;
+
+        stand.detail(100, 1, DURATION);
+        assertPackedTree(stand.levels("tree")[0], 0, 42, 0);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, 0);
+
+        // Only the smaller tree changes level. Reverse the zoom before its first dissolve ends.
+        stand.detail(75, 2, DURATION);
+        assertPackedTree(stand.levels("tree")[0], 0, 42, 0);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, -2);
+        assertPackedTree(stand.levels("tree")[1], 0, 17, 2);
+        stand.detail(100, 2.1f, DURATION);
+        stand.detail(100, 2.25f, DURATION);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, 2.25f);
+        assertPackedTree(stand.levels("tree")[1], 0, 17, -2.25f);
+
+        assertEquals(0, stand.detail(100, 2.5f, DURATION));
+        assertEquals(0, stand.levels("tree")[1].size);
+        assertPackedTree(stand.levels("tree")[0], 0, 42, 0);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, 0);
+    }
+
+    private static void assertPackedTree(FloatArray run, int index, float owner, float began) {
+        assertEquals(owner, run.get(index * 16 + 13));
+        assertEquals(began, run.get(index * 16 + 7));
+    }
+
+    @Test
     void lastBushRemainsVisibleThroughItsDissolveAndReturnsAtItsOwnThreshold() {
         var stand = new GpuTreeInstances.Stand();
         String bush = "scatter/bush";
