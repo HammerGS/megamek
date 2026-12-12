@@ -465,6 +465,24 @@ class GpuMovePlanTest {
     }
 
     @Test
+    void aRouteShowsItsPilotingRollsOnTheirHexes() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getBoard().getHex(NORTH_1).addTerrain(new Terrain(Terrains.RUBBLE, 1));
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            plan.planTo(NORTH_2, 0, false);
+            Snapshot shown = shown(moving);
+            assertEquals(1, shown.rolls().size());
+            GpuMovePlan.Roll roll = shown.rolls().get(0);
+            assertEquals(NORTH_1, roll.coords());
+            assertTrue(roll.text().matches("PSR \\d+\\+"), roll.text());
+            assertFalse(shown.warnings().isEmpty());
+        }
+    }
+
+    @Test
     void orientationKeepsTheDestinationAndPinsAndUndoesInOneStep() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             GpuMovePlan plan = plan(moving);
@@ -834,6 +852,34 @@ class GpuMovePlanTest {
             plan.undo();
             assertEquals(end, shown(moving).route().getLast().coords(), "One undo takes the run and its turn back");
             assertEquals(facing, shown(moving).facing());
+        }
+    }
+
+    /**
+     * A flight's click behind it, which MegaMek's pathfinder reaches only by turning three times on the spot, keeps the
+     * route as it was: the board tool, like the planner, plots no path its unit cannot fly.
+     */
+    @Test
+    void aFlightsClickBehindItKeepsTheRoute() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            Coords end = new Coords(4, 4);
+            flyTo(moving, end);
+            plan(moving);
+            int facing = shown(moving).facing();
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+
+            moving.board.source.hover(new Coords(4, 7), 0);
+            moving.board.source.click(new Coords(4, 7), false, 0);
+            settle();
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()));
+            assertEquals(end, shown(moving).route().getLast().coords());
+            assertEquals(facing, shown(moving).facing());
+
+            moving.board.source.hover(new Coords(4, 2), 0);
+            moving.board.source.click(new Coords(4, 2), false, 0);
+            settle();
+            assertEquals(new Coords(4, 2), shown(moving).route().getLast().coords(), "A hex ahead is flown to");
         }
     }
 

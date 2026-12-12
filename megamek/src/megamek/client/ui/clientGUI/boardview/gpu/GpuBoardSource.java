@@ -2825,7 +2825,7 @@ final class GpuBoardSource implements BoardSource {
     public void click(Coords coords, boolean doubleClick, int modifiers) {
         SwingUtilities.invokeLater(() -> {
             if (acceptsInput()) {
-                clickNow(coords, doubleClick, modifiers);
+                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers));
                 refresh();
             }
         });
@@ -2863,10 +2863,15 @@ final class GpuBoardSource implements BoardSource {
 
     public void hover(Coords coords, int modifiers) {
         SwingUtilities.invokeLater(() -> {
-            if (acceptsInput() && coords != null && !isMeasurement(modifiers) && view.game.getPhase().isOnMap()) {
-                view.mouseAction(coords, BoardClientState.BOARD_HEX_DRAG, modifiers | InputEvent.BUTTON1_DOWN_MASK, 1);
-            }
+            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers)); }
         });
+    }
+
+    /** EDT: the board drag {@link #hover} posts, run now, as a HUD command runs it inside its own guard. */
+    void hoverNow(Coords coords, int modifiers) {
+        if (coords != null && !isMeasurement(modifiers) && view.game.getPhase().isOnMap()) {
+            view.mouseAction(coords, BoardClientState.BOARD_HEX_DRAG, modifiers | InputEvent.BUTTON1_DOWN_MASK, 1);
+        }
     }
 
     public UiPreferences uiPreferences() { return uiPreferences; }

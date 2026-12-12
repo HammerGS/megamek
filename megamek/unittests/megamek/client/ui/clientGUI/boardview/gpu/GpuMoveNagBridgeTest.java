@@ -59,7 +59,7 @@ import org.mockito.MockedStatic;
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(120)
 class GpuMoveNagBridgeTest {
-    private static final Coords RUBBLE = new Coords(5, 4);
+    private static final Coords HAZARD = new Coords(5, 4);
     private static final Coords BEYOND = new Coords(5, 3);
 
     @Test
@@ -90,8 +90,9 @@ class GpuMoveNagBridgeTest {
                 keys.set(mockStatic(MegaMekGUI.class, CALLS_REAL_METHODS));
                 keys.get().when(MegaMekGUI::getKeyDispatcher).thenReturn(controller);
                 preferences.setNagForPSR(true);
-                Hex rubble = fixture.game.getBoard().getHex(RUBBLE);
-                rubble.addTerrain(new Terrain(Terrains.RUBBLE, 1));
+                // Rolls show on the route in this HUD; the nag still confirms hazards that have none, like magma.
+                Hex magma = fixture.game.getBoard().getHex(HAZARD);
+                magma.addTerrain(new Terrain(Terrains.MAGMA, 1));
                 MovementDisplay display = new MovementDisplay(gui);
                 fixture.view.addBoardViewListener(display);
                 display.selectEntity(fixture.entity.getId());
@@ -103,7 +104,7 @@ class GpuMoveNagBridgeTest {
             try {
                 // Without the refresh timer, only a command that runs republishes the scene.
                 SwingUtilities.invokeAndWait(() -> timer(source).stop());
-                source.hover(RUBBLE, 0);
+                source.hover(HAZARD, 0);
                 SwingUtilities.invokeAndWait(() -> { });
 
                 // No, with the box ticked: nothing is sent, and as with ConfirmDialog the box only counts with Yes.
@@ -144,8 +145,8 @@ class GpuMoveNagBridgeTest {
                 ArgumentCaptor<MovePath> sent = ArgumentCaptor.forClass(MovePath.class);
                 verify(client).moveEntity(eq(fixture.entity.getId()), sent.capture());
                 List<MoveStep> steps = sent.getValue().getStepVector();
-                assertEquals(1, steps.size(), "Only the confirmed step into the rubble is sent");
-                assertEquals(RUBBLE, sent.getValue().getFinalCoords());
+                assertEquals(1, steps.size(), "Only the confirmed step onto the magma is sent");
+                assertEquals(HAZARD, sent.getValue().getFinalCoords());
                 assertFalse(preferences.getNagForPSR(), "Yes with the box ticked turns the nag off");
                 assertNull(source.dialog());
 

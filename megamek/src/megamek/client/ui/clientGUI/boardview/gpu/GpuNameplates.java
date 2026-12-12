@@ -381,7 +381,8 @@ final class GpuNameplates implements GpuHud.Component {
     /**
      * A unit's mark under the Move status overlay in the movement phase: an amber dot while it still moves, else, once
      * it moved, a dimmed tag with a pill saying how it moved and, when it counts, its target movement modifier ("RAN
-     * +2") in its movement colour; a unit that held its position dims without a pill. {@link #NONE} marks nothing.
+     * +2") in its movement colour; a unit that held its position says so in a muted pill ("HELD +0"). {@link #NONE}
+     * marks nothing.
      */
     record Move(boolean toMove, boolean moved, String pill, int rgb) {
         static final Move NONE = new Move(false, false, "", 0);
@@ -392,7 +393,10 @@ final class GpuNameplates implements GpuHud.Component {
             } else if (!unit.done()) {
                 return NONE;
             } else if (unit.moved().isEmpty()) {
-                return new Move(false, true, "", 0);
+                String held = text("GpuBoard.hud.plate.held");
+                return new Move(false, true, unit.tmmShown()
+                      ? text("GpuBoard.hud.plate.moved", held, String.format(Locale.ROOT, "%+d", unit.tmm())) : held,
+                      Color.rgb888(UiTheme.MUTED));
             }
             String gait = UiTheme.upper(unit.moved());
             return new Move(false, true, unit.tmmShown()

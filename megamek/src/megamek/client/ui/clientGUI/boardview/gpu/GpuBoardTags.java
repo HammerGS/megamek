@@ -23,11 +23,16 @@ import megamek.client.ui.gdx.UiTheme;
 final class GpuBoardTags implements GpuHud.Component {
     /**
      * A plate's text and where it lies in stage units (y up): centred on {@code at}, or {@code beside} it, its left
-     * edge there; a {@code number} other than 0 goes before the text in a ring of the colour {@code rgb}.
+     * edge there; a {@code number} other than 0 goes before the text in a ring of the colour {@code rgb}. The text is
+     * in {@code ink}.
      */
-    record Tag(Vector2 at, String text, boolean beside, int number, int rgb) {
+    record Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink) {
         Tag(Vector2 at, String text, boolean beside) {
             this(at, text, beside, 0, 0);
+        }
+
+        Tag(Vector2 at, String text, boolean beside, int number, int rgb) {
+            this(at, text, beside, number, rgb, UiTheme.TEXT);
         }
     }
 
@@ -83,6 +88,7 @@ final class GpuBoardTags implements GpuHud.Component {
         private String text;
         private int shownNumber;
         private int shownRgb;
+        private Color shownInk;
 
         Plate() {
             table.setBackground(ui.skin.getDrawable("tip"));
@@ -94,6 +100,10 @@ final class GpuBoardTags implements GpuHud.Component {
         }
 
         void show(Tag tag) {
+            if (!tag.ink().equals(shownInk)) {
+                shownInk = tag.ink();
+                label.getStyle().fontColor = shownInk;
+            }
             if (!tag.text().equals(text) || tag.number() != shownNumber || tag.rgb() != shownRgb) {
                 text = tag.text();
                 shownNumber = tag.number();

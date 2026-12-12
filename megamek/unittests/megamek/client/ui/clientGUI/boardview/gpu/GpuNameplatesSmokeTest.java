@@ -592,7 +592,7 @@ class GpuNameplatesSmokeTest {
             }
             assertEquals("RAN +2", pill(plates.tag(WARHAMMER)));
             assertEquals("WALKED", pill(plates.tag(TIMBER_WOLF)), "Without a shown TMM the pill names the gait");
-            assertEquals("", pill(plates.tag(MARAUDER)), "A unit that held its position has no pill");
+            assertEquals("HELD", pill(plates.tag(MARAUDER)), "A unit that held its position says so");
             for (int id : List.of(WARHAMMER, TIMBER_WOLF, MARAUDER)) {
                 assertEquals(.62f, plates.tag(id).getColor().a, .001f, "unit " + id + " moved");
             }

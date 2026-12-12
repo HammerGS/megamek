@@ -181,6 +181,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
     public static int NO_UNIT_SELECTED = -1;
 
     private boolean isUnJammingRAC;
+    private boolean rollsShownOnPath;
     private boolean isUsingChaff;
     private int mobileLinkActionEntity = Entity.NONE;
     private int originalFacing = -1;
@@ -2595,6 +2596,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
+     * Sets whether the board shows the planned path's piloting and control rolls on its hexes
+     * ({@link SharedUtility#getPathRolls}). While it does, Done asks about none of them; it still asks about the path's
+     * hazards that need no roll.
+     */
+    public void setRollsShownOnPath(boolean shown) {
+        rollsShownOnPath = shown;
+    }
+
+    /**
      * Whether the selected walk-on unit is still setting up its entry (walk-on step 1): waiting off the map, or placed
      * on its entry hex and not yet entered. Its entry hex, facing, height, form and setup (stance, power, heat sinks,
      * activated equipment) are free choices until it enters (Core Rulebook p. 224).
@@ -2867,8 +2877,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     private boolean checkNags() {
-        String check = SharedUtility.doPSRCheck(cmd);
-        String thrustCheck = SharedUtility.doThrustCheck(cmd, clientgui.getClient());
+        // The board shows the path's rolls on its hexes, so Done asks only about the hazards that need none.
+        String check = rollsShownOnPath ? SharedUtility.doHazardCheck(cmd) : SharedUtility.doPSRCheck(cmd);
+        String thrustCheck = rollsShownOnPath ? "" : SharedUtility.doThrustCheck(cmd, clientgui.getClient());
 
         Entity currentlySelectedEntity = currentEntity();
 

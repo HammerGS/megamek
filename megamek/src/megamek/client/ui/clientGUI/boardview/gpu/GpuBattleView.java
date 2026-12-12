@@ -1610,13 +1610,15 @@ class GpuBattleView extends ApplicationAdapter {
 
     /**
      * The board's tags on each hex the camera shows, where its centre lies in stage units (y up): the Damage overlay's
-     * expected damage on each hex, none while the hexes are too small on the screen for a number each, and the names
-     * of the selected bot lances' role marks beside their hexes.
+     * expected damage on each hex, none while the hexes are too small on the screen for a number each, the names
+     * of the selected bot lances' role marks beside their hexes, and the rolls the planned route needs beside its
+     * hexes, in amber.
      */
     private List<GpuBoardTags.Tag> boardTags(boolean drawn) {
         Map<Coords, Integer> numbers = overlay.damageNumbers();
         List<GpuBoardOverlay.HexTag> botTags = overlay.botTags();
-        if (!drawn || scene == null || numbers.isEmpty() && botTags.isEmpty()) {
+        List<GpuMovePlan.Roll> rolls = overlay.routeRolls();
+        if (!drawn || scene == null || numbers.isEmpty() && botTags.isEmpty() && rolls.isEmpty()) {
             return List.of();
         }
         com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
@@ -1637,6 +1639,13 @@ class GpuBattleView extends ApplicationAdapter {
                 Vector2 at = onStage(camera, stage, tag.hex(), BoardGeometry.WIDTH / 2);
                 if (at != null) {
                     shown.add(new GpuBoardTags.Tag(at, tag.text(), true, tag.number(), tag.rgb()));
+                }
+            }
+            for (GpuMovePlan.Roll roll : rolls) {
+                // beside the route hex, clear of the unit and the route's line
+                Vector2 at = onStage(camera, stage, roll.coords(), BoardGeometry.WIDTH / 2);
+                if (at != null) {
+                    shown.add(new GpuBoardTags.Tag(at, roll.text(), true, 0, 0, UiTheme.AMBER));
                 }
             }
         }

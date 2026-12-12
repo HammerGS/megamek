@@ -828,6 +828,9 @@ final class GpuBoardOverlay implements Disposable {
         Attribute cutOut = alphaTest == null ? null : material.get(TextureAttribute.Diffuse);
         Attribute cullFace = material.get(IntAttribute.CullFace);
         Attribute linearColors = material.get(GpuLinearColors.TYPE);
+        // A meeple's solid token is drawn without depth, so it keeps only its faces toward the camera, as the token
+        // shows them; otherwise its underside, drawn last, lies over its cap and the token reads upside down.
+        boolean token = MeepleVisual.solid(material);
         material.clear();
         if (linearColors != null) { material.set(linearColors); }
         material.set(ColorAttribute.createDiffuse(GpuLinearColors.authored(material, colour)),
@@ -836,7 +839,9 @@ final class GpuBoardOverlay implements Disposable {
         if (cutOut != null) {
             material.set(alphaTest, cutOut);
         }
-        if (cullFace != null) {
+        if (token) {
+            material.set(IntAttribute.createCullFace(GL20.GL_BACK));
+        } else if (cullFace != null) {
             material.set(cullFace);
         }
     }
@@ -1009,6 +1014,16 @@ final class GpuBoardOverlay implements Disposable {
      */
     List<HexTag> botTags() {
         return botTags;
+    }
+
+    /** The rolls the drawn route needs, by hex on the shown board ({@link GpuMovePlan.Snapshot#rolls}). */
+    List<GpuMovePlan.Roll> routeRolls() {
+        if (scene == null || move == null || !GpuMovePlan.drawsRoute(move) || move.rolls().isEmpty()) {
+            return List.of();
+        }
+        return move.rolls().stream()
+              .filter(roll -> roll.boardId() == scene.boardId() && scene.tile(roll.coords()) != null)
+              .toList();
     }
 
     /** A fire mission hex the chevrons come down on: its ground, the bot's colour and the mark's strength. */
