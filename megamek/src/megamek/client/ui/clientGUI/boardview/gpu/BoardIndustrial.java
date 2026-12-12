@@ -1475,6 +1475,8 @@ final class BoardIndustrial {
             legs[0] = out;
             legs[k + 1] = in;
             float[] minimum = new float[legs.length], extra = new float[legs.length], lengths = new float[legs.length];
+            // Reuse the trial coordinates until a route wins. Only the winner's points must survive the next trial.
+            float[][] points = new float[legs.length + 1][2];
             for (int c = 0; c < combos; c++) {
                 for (int j = 0, code = c; j < k; j++, code /= 8) { legs[j + 1] = COMPASS[code % 8]; }
                 if (!turns(legs, goalMachine < 0)) { continue; }
@@ -1500,14 +1502,15 @@ final class BoardIndustrial {
                             cost += lengths[j] + (j > 0 ? 4 : 0) + extra[j];
                         }
                         if (!ok || cost >= bestCost) { continue; }
-                        float[][] points = new float[legs.length + 1][];
                         points[0] = s;
                         for (int j = 0; j < legs.length; j++) {
-                            points[j + 1] = new float[] { points[j][0] + legs[j][0] * lengths[j], points[j][1] + legs[j][1] * lengths[j] };
+                            points[j + 1][0] = points[j][0] + legs[j][0] * lengths[j];
+                            points[j + 1][1] = points[j][1] + legs[j][1] * lengths[j];
                         }
                         List<float[]> hops = clean(points, from.machine(), goalMachine, blocks, laid, top, width);
                         if (hops == null || cost + 8 * hops.size() >= bestCost) { continue; }
                         best = points;
+                        points = new float[legs.length + 1][2];
                         bestHops = hops;
                         bestCost = cost + 8 * hops.size();
                     }
@@ -1606,7 +1609,7 @@ final class BoardIndustrial {
      */
     private static List<float[]> clean(float[][] points, int fromMachine, int goalMachine, List<float[]> blocks, List<Run> laid,
           float[] top, float width) {
-        List<float[]> hops = new ArrayList<>();
+        List<float[]> hops = null;
         int legs = points.length - 1;
         // Check each point once. A shared run's last point is on the hex side.
         int inside = goalMachine < 0 ? legs : points.length;
@@ -1630,8 +1633,10 @@ final class BoardIndustrial {
                     Vector3 c = run.path().get(i - 1), d = run.path().get(i);
                     float[] c2 = { c.x, c.y }, d2 = { d.x, d.y };
                     if (distance(a, b, c2, d2) >= gap) { continue; }
+                    if (j == 0 || j == legs - 1) { return null; }
                     float[] hop = hop(a, b, c, d, j, length, width, width(run.bundle()), fitting(run, i));
-                    if (hop == null || j == 0 || j == legs - 1) { return null; }
+                    if (hop == null) { return null; }
+                    if (hops == null) { hops = new ArrayList<>(); }
                     for (float[] other : hops) {
                         if (other[0] == j && Math.abs(other[1] - hop[1]) < other[2] + hop[2] + 1) { return null; }
                     }
@@ -1642,7 +1647,7 @@ final class BoardIndustrial {
                 if (distance(a, b, points[i], points[i + 1]) < GAP + 2 * width) { return null; }
             }
         }
-        return hops;
+        return hops == null ? List.of() : hops;
     }
 
     /**
@@ -1668,12 +1673,17 @@ final class BoardIndustrial {
 
     /** Whether segment a-b meets the box (x0, y0)-(x1, y1) (Liang-Barsky). */
     private static boolean crosses(float[] a, float[] b, float x0, float y0, float x1, float y1) {
-        float t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1];
-        float[] p = { -dx, dx, -dy, dy }, q = { a[0] - x0, x1 - a[0], a[1] - y0, y1 - a[1] };
-        for (int i = 0; i < 4; i++) {
-            if (Math.abs(p[i]) < 1e-9f) { if (q[i] < 0) { return false; } continue; }
-            float t = q[i] / p[i];
-            if (p[i] < 0) { t0 = Math.max(t0, t); } else { t1 = Math.min(t1, t); }
+        float t0 = 0, t1 = 1;
+        for (int axis = 0; axis < 2; axis++) {
+            float start = a[axis], delta = b[axis] - start;
+            float low = axis == 0 ? x0 : y0, high = axis == 0 ? x1 : y1;
+            if (Math.abs(delta) < 1e-9f) {
+                if (start < low || start > high) { return false; }
+                continue;
+            }
+            float enter = delta > 0 ? low : high, exit = delta > 0 ? high : low;
+            t0 = Math.max(t0, (enter - start) / delta);
+            t1 = Math.min(t1, (exit - start) / delta);
             if (t0 > t1) { return false; }
         }
         return true;
@@ -2244,7 +2254,7 @@ final class BoardIndustrial {
     static List<Vector3> machineTriangles(Layout layout) {
         Drawn drawn = machines(layout, 0);
         for (Piece piece : drawn.pieces) { GeneratedKit.piece(drawn.mesh, kit.get(), drawn.lod, piece.name(), piece.frame(), 0); }
-        return drawn.mesh.parts.isEmpty() ? new ArrayList<>() : points(drawn.mesh.data("heavy-industrial", false));
+        return drawn.mesh.opaqueTriangles();
     }
 
     private static List<Vector3> points(RigidGlb.Data data) {

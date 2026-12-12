@@ -342,12 +342,21 @@ final class BoardRoadBank {
      */
     List<BoardSurface.Face> conform(List<BoardSurface.Face> faces, float floor) {
         if (banks.isEmpty()) { return faces; }
+        // All points of a face already in the common road plane stay there, including every grid intersection.
+        // Adjacent faces that do move still generate their own cuts for BoardSurface.closeTJunctions.
+        float plane = banks.getFirst().grade().low();
+        for (Bank bank : banks) {
+            if (bank.grade().low() != plane || bank.grade().high() != plane) {
+                plane = Float.NaN;
+                break;
+            }
+        }
         Map<Cut, Vector3> cuts = new HashMap<>();
         Map<Vector3, Vector3> moved = new IdentityHashMap<>();
         List<BoardSurface.Face> result = new ArrayList<>(faces.size());
         List<BoardSurface.Face> pieces = new ArrayList<>();
         for (var face : faces) {
-            if (!reached(face)) {
+            if ((face.a().z == plane && face.b().z == plane && face.c().z == plane) || !reached(face)) {
                 result.add(face);
                 continue;
             }

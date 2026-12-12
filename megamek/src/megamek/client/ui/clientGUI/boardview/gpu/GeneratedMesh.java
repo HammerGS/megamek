@@ -179,12 +179,11 @@ final class GeneratedMesh {
             short[] indices = meshParts.get(nodePart.meshPartId).indices;
             for (int i = 0; i < indices.length; i++) {
                 int at = Short.toUnsignedInt(indices[mirror && i % 3 > 0 ? i - i % 3 + 3 - i % 3 : i]) * RigidGlb.STRIDE;
-                float[] vertex = Arrays.copyOfRange(mesh.vertices, at, at + RigidGlb.STRIDE);
-                point.set(vertex[0], vertex[1], vertex[2]).mul(placement);
-                vertex[0] = point.x; vertex[1] = point.y; vertex[2] = point.z;
-                point.set(vertex[3], vertex[4], vertex[5]).mul(normals).nor();
-                vertex[3] = point.x; vertex[4] = point.y; vertex[5] = point.z;
-                target.addAll(vertex);
+                point.set(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(placement);
+                target.add(point.x, point.y, point.z);
+                point.set(mesh.vertices[at + 3], mesh.vertices[at + 4], mesh.vertices[at + 5]).mul(normals).nor();
+                target.add(point.x, point.y, point.z);
+                target.addAll(mesh.vertices, at + 6, RigidGlb.STRIDE - 6);
             }
         }
     }
@@ -349,6 +348,18 @@ final class GeneratedMesh {
 
     private static boolean blended(String material) {
         return BLENDED.computeIfAbsent(material, name -> GpuMaterialMaps.board(boardName(name)).blended());
+    }
+
+    /** Clearance uses the opaque triangles in draw order, without building and copying an indexed render model. */
+    List<Vector3> opaqueTriangles() {
+        List<Vector3> points = new ArrayList<>();
+        parts.forEach((material, vertices) -> {
+            if (blended(material)) { return; }
+            for (int i = 0; i < vertices.size; i += RigidGlb.STRIDE) {
+                points.add(new Vector3(vertices.items[i], vertices.items[i + 1], vertices.items[i + 2]));
+            }
+        });
+        return points;
     }
 
     /** Clipped authored geometry keeps the GLB's own materials and textures, including embedded images. */
