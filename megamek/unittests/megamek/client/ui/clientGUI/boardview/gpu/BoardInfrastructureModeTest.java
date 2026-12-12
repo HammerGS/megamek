@@ -165,7 +165,7 @@ class BoardInfrastructureModeTest {
         var scene = scene();
         float floor = BoardGeometry.floor(scene);
         var enhanced = GpuTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), TerrainSettings.capture(),
-              Set.of(), Map.of(), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks());
+              BoardDecals.index(scene), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks());
         var classic = GpuTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
               () -> { }, new TerrainLoadProgress());
         assertEquals(3, enhanced.bridges().size());

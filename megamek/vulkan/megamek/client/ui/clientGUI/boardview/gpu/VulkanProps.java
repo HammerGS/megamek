@@ -2,9 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -37,10 +36,7 @@ final class VulkanProps {
         this.sink = sink;
     }
 
-    void collect(BoardScene scene, GpuTerrain.Prepared prepared) {
-        // Surface queries can borrow adjacent tiles. Emit only this chunk's owners, in board order.
-        var owners = new ArrayList<>(prepared.topography().keySet());
-        owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
+    void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }

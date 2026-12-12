@@ -2,11 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.concurrent.ForkJoinTask;
+import java.util.function.Consumer;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -79,16 +81,30 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
-        for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
-            for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {
-                var prepared = GpuTerrain.prepare(scene, x, y, floor, lod, currents, settings, Set.of(), Map.of(),
-                      () -> { }, new TerrainLoadProgress(), masks);
-                picking.putAll(prepared.topography());
-                VulkanGround.emit(scene, prepared, builder);
-                props.collect(scene, prepared);
-                roads.collect(prepared);
-                water.collect(scene, prepared);
+        var paint = BoardDecals.index(scene);
+        Consumer<GpuTerrain.Prepared> emit = prepared -> {
+            // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
+            var owners = new ArrayList<>(prepared.topography().keySet());
+            owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
+            picking.putAll(prepared.topography());
+            VulkanGround.emit(scene, prepared, owners, builder);
+            props.collect(scene, prepared, owners);
+            roads.collect(prepared);
+            water.collect(scene, prepared, owners);
+        };
+        // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
+        try (var workers = TerrainSettings.workers(GpuTerrain.DEFAULT_WORKERS)) {
+            ForkJoinTask<GpuTerrain.Prepared> previous = null;
+            for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
+                for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {
+                    int column = x, row = y;
+                    var next = workers.submit(() -> settings.call(() -> GpuTerrain.prepare(scene, column, row, floor,
+                          lod, currents, settings, paint, () -> { }, new TerrainLoadProgress(), masks)));
+                    if (previous != null) { emit.accept(previous.join()); }
+                    previous = next;
+                }
             }
+            if (previous != null) { emit.accept(previous.join()); }
         }
         var atlas = roads.pack(builder);
         builder.endHex();

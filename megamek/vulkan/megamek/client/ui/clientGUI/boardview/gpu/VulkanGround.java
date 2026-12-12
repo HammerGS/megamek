@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,10 +37,7 @@ final class VulkanGround {
         return (wall ? WALL : GROUND)[family];
     }
 
-    static void emit(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink) {
-        // surfaces() and bridgeShapes() can include borrowed neighbours. Only topography owns the chunk's hexes.
-        var owners = new ArrayList<>(prepared.topography().keySet());
-        owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
+    static void emit(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Sink sink) {
         var waters = new IdentityHashMap<BoardSurface, GpuWaterCover>();
         for (Coords owner : owners) {
             var tile = scene.tile(owner);

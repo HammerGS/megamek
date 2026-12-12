@@ -4968,13 +4968,12 @@ final class GpuTerrain implements Disposable {
         return true;
     }
 
-    /** The CPU side of one chunk: pure terrain work that any worker can run, with no GL or renderer state. */
+    /** Initial CPU build of one chunk. All chunks of a revision share its decal index and road masks. */
     static Prepared prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
-          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Set<Coords> reused,
-          Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
-          GpuRoads.Masks masks) {
-        return prepare(scene, startX, startY, floor, lod, currents, settings, reused, waterShapes, check, progress,
-              masks, BoardDecals.index(scene), Map.of(), null, Map.of(), null);
+          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
+          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
+        return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
+              masks, paint, Map.of(), null, Map.of(), null);
     }
 
     private static Prepared prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,

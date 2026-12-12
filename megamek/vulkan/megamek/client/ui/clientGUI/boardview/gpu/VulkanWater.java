@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,17 +40,14 @@ final class VulkanWater {
     private List<GpuWaterShader.Impact> impacts;
     private GpuWaterShader.Field.Prepared field;
 
-    void collect(BoardScene scene, GpuTerrain.Prepared prepared) {
+    void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
         field = prepared.water();
         if (field == null) { return; }
         GpuWaterShader.prepareDetail();
         // Keep the pixels only. Pools retain the chunk's surface builders.
         fields.add(new GpuWaterShader.Field.Prepared(field.width(), field.height(), field.spacing(),
               field.firstX(), field.firstY(), field.pixels(), null));
-        // The water field can borrow adjacent pools. Only topography owns this chunk's hexes.
         boolean hasFalls = prepared.surfaces().values().stream().anyMatch(s -> !s.waterfalls.isEmpty());
-        var owners = new ArrayList<>(prepared.topography().keySet());
-        owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
         for (var owner : owners) {
             var tile = scene.tile(owner);
             if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten()) { continue; }

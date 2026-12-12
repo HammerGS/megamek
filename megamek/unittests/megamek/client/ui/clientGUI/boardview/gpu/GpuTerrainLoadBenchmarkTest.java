@@ -155,11 +155,12 @@ class GpuTerrainLoadBenchmarkTest {
             TreeMap<Long, Coords> largest = new TreeMap<>();
             AtomicLong lastPrepared = new AtomicLong();
             long start = System.nanoTime();
+            var paint = BoardDecals.index(scene);
             for (int next = 0, done = 0; done < chunks.size(); ) {
                 if (next < chunks.size() && next - done < 4) {
                     int[] chunk = chunks.get(next++);
                     var result = CompletableFuture.supplyAsync(() -> settings.call(() -> GpuTerrain.prepare(scene,
-                          chunk[0], chunk[1], floor, lod, currents, settings, Set.of(), Map.of(), () -> { },
+                          chunk[0], chunk[1], floor, lod, currents, settings, paint, () -> { },
                           new TerrainLoadProgress(), masks)), pool);
                     result.thenRun(() -> lastPrepared.accumulateAndGet(System.nanoTime(), Math::max));
                     results.add(result);
