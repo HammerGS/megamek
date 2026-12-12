@@ -30,6 +30,7 @@ import megamek.common.actions.SearchlightAttackAction;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.board.DeploymentReach;
 import megamek.common.compute.Compute;
 import megamek.common.compute.ComputeECM;
 import megamek.common.enums.GamePhase;
@@ -43,6 +44,7 @@ import megamek.common.rules.RulesGame;
 import megamek.common.turns.SpecificEntityTurn;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityClassTurn;
+import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
@@ -182,6 +184,8 @@ final class GpuBattleStatus {
      * board) and {@code walkOnRound} the round in whose movement phase it enters. {@code deployWait} is why an own unit to
           * deploy or move waits for a later turn of the deployment or movement phase ({@link Wait}). {@code turns} is
           * whether its facing means anything ({@code GpuMovePlan.facingMatters}); deployment offers no turning otherwise.
+          * {@code stranded} is whether an own unit still to deploy or walk on has no hex of its zone it may stand in
+          * ({@code DeploymentReach.hasLegalHex}), so it can never enter.
           */
     record UnitStatus(int id, Side side, boolean sensorContact, String name, String chassis, String model,
           double tons, String weightClass, String formation, String pilot, int gunnery, int piloting, double armor,
@@ -190,7 +194,8 @@ final class GpuBattleStatus {
           boolean destroyed, int damageLevel, List<String> destroyedLocations, String heatEffects, Coords position,
           int boardId, BoardScene.Pixels icon, List<UnitStatusWords.StatusWord> statusWords, int weightClassIndex,
           int declaredAttacks, int ownerId, List<UnitStatusWords.StatusWord> statusTiles, String label, Marks marks,
-          int twist, int moveRgb, boolean tmmShown, int walkOnZone, int walkOnRound, Wait deployWait, boolean turns) {
+          int twist, int moveRgb, boolean tmmShown, int walkOnZone, int walkOnRound, Wait deployWait, boolean turns,
+          boolean stranded) {
         UnitStatus {
             destroyedLocations = List.copyOf(destroyedLocations);
             statusWords = List.copyOf(statusWords);
@@ -211,7 +216,7 @@ final class GpuBattleStatus {
                   piloting, armor, structure, heat, heatRgb, heatCapacity, walk, run, jump, moved, mpUsed, hexesMoved,
                   facing, tmm, canActNow, pending, done, destroyed, damageLevel, destroyedLocations, heatEffects,
                   position, boardId, icon, statusWords, weightClassIndex, declaredAttacks, ownerId, statusTiles,
-                  label, marks, twist, moveRgb, tmmShown, walkOnZone, walkOnRound, deployWait, true);
+                  label, marks, twist, moveRgb, tmmShown, walkOnZone, walkOnRound, deployWait, true, false);
         }
 
         /** A unit that does not walk on, as the HUD tests that do not deploy build it. */
@@ -245,7 +250,7 @@ final class GpuBattleStatus {
                   now.mpUsed, now.hexesMoved, now.facing, now.tmm, canActNow, now.pending, now.done, destroyed,
                   damageLevel, destroyedLocations, heatEffects, now.position, now.boardId, icon, statusWords,
                   weightClassIndex, declaredAttacks, ownerId, statusTiles, label, marks, now.twist, now.moveRgb,
-                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns);
+                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded);
         }
 
         /** A unit without a twist, movement colour or shown modifier, as the HUD tests that do not draw bases build it. */
@@ -300,10 +305,15 @@ final class GpuBattleStatus {
     /** Total, roll and bonus of one roll in an {@code InitiativeRoll} text. */
     private record Roll(int total, int roll, int bonus) { }
 
+    /** What whether a unit can deploy anywhere depends on: the unit, its zone, its movement mode and the phase. */
+    private record ReachKey(int id, int zone, EntityMovementMode mode, int round, GamePhase phase) { }
+
     /** What a unit's arcs depend on: the unit, its hex, its facing and its board. */
     private record ArcKey(int id, Coords position, int facing, int boardId) { }
 
     private Snapshot snapshot = Snapshot.EMPTY;
+    /** Whether a unit to deploy is stranded, by what that depends on ({@link #stranded(Game, Entity)}). */
+    private final Map<ReachKey, Boolean> stranded = new HashMap<>();
     /** The unit and placement the shown arcs were worked out for, or null. */
     private ArcKey arcKey;
 
@@ -377,8 +387,10 @@ final class GpuBattleStatus {
                   ComputeECM.isAffectedByECM(entity, entity.getPosition(), entity.getPosition(), ecm),
                   local);
             List<UnitStatusWords.StatusWord> tiles = UnitStatusWords.statusTiles(entity, game.isOnSpaceMap(entity), local);
+            boolean stranded = side == Side.OWN && !carried && (deploying || game.getPhase().isMovement())
+                  && stranded(game, entity);
             units.add(unit(game, entity, side, canActNow, pending,
-                  icon.apply(entity), words, tiles, attacks.getOrDefault(entity.getId(), 0), wait));
+                  icon.apply(entity), words, tiles, attacks.getOrDefault(entity.getId(), 0), wait, stranded));
         }
         boolean doubleBlind = game.getOptions().booleanOption(OptionsConstants.ADVANCED_DOUBLE_BLIND);
         // The arcs follow the pointer and the focus, which the source knows only later: they stay until arcs() runs.
@@ -645,7 +657,7 @@ final class GpuBattleStatus {
     /** The values the Swing unit display and tooltip show; no rule is recomputed here. */
     private static UnitStatus unit(Game game, Entity entity, Side side, boolean canActNow, boolean pending,
           BoardScene.Pixels icon, List<UnitStatusWords.StatusWord> statusWords, List<UnitStatusWords.StatusWord> statusTiles,
-          int declaredAttacks, Wait wait) {
+          int declaredAttacks, Wait wait, boolean stranded) {
         Force formation = game.getForces().getForce(entity);
         boolean tracksHeat = entity.getHeatCapacity() != Entity.DOES_NOT_TRACK_HEAT;
         String heatEffects = "";
@@ -684,7 +696,20 @@ final class GpuBattleStatus {
               GUIPreferences.getInstance().getColorForMovement(entity.moved).getRGB(),
               UnitAnnotations.tmmShown(entity, game.getPhase()),
               walkOnZone(entity), Math.max(Math.max(1, entity.getDeployRound()), game.getRoundCount()), wait,
-              GpuMovePlan.facingMatters(entity));
+              GpuMovePlan.facingMatters(entity), stranded);
+    }
+
+    /**
+     * Whether {@code entity}, still to deploy or walk on, has no hex of its zone it may stand in. The board scan runs
+     * once per unit, zone, movement mode and phase of a round; the capture runs every frame.
+     */
+    private boolean stranded(Game game, Entity entity) {
+        if (entity.isDeployed() || entity.isOffBoard() || entity.getPosition() != null) {
+            return false;
+        }
+        var key = new ReachKey(entity.getId(), entity.getStartingPos(), entity.getMovementMode(),
+              game.getRoundCount(), game.getPhase());
+        return stranded.computeIfAbsent(key, ignored -> !DeploymentReach.hasLegalHex(game, entity));
     }
 
     /**

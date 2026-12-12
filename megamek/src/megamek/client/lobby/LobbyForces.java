@@ -2,6 +2,7 @@
 package megamek.client.lobby;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.Set;
 import jakarta.annotation.Nullable;
 import megamek.common.Player;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
+import megamek.common.board.Board;
 import megamek.common.force.Force;
 import megamek.common.force.Forces;
 import megamek.common.game.Game;
@@ -20,6 +22,8 @@ import megamek.common.interfaces.ForceAssignable;
 import megamek.common.loaders.MapSettings;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
+import megamek.logging.MMLogger;
+import megamek.server.ServerBoardHelper;
 
 /**
  * The lobby's forces as the local player may see them: every unit's card, the units by owner, and the formations
@@ -37,6 +41,8 @@ import megamek.common.units.Entity;
  */
 public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Formation> formations, List<Row> tree,
       List<String> sorts, int sort, Grouping grouping) {
+
+    private static final MMLogger LOGGER = MMLogger.create(LobbyForces.class);
 
     /** No units and no formations. */
     public static final LobbyForces EMPTY = new LobbyForces(List.of(), List.of(), List.of(), List.of(), List.of(), -1);
@@ -192,6 +198,38 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
         return units.stream().anyMatch(LobbyUnit::c3);
     }
 
+    /** The map settings the probed board was made of, and that board ({@link #boards}). */
+    private static MapSettings probedSettings;
+    private static List<Board> probed = List.of();
+
+    /**
+     * The boards the units will deploy on, as far as the lobby knows them: the server's map once it made one, else the
+     * one the map settings make while all of its boards are fixed ones (a generated or surprise board is unknown until
+     * the game starts). Made again only when the map settings change, as making it reads the boards.
+     */
+    private static synchronized Collection<Board> boards(LobbySession session) {
+        Game game = session.game();
+        if (game.getBoards().values().stream().anyMatch(board -> board.getWidth() > 0 && board.getHeight() > 0)) {
+            return game.getBoards().values();
+        }
+        MapSettings settings = session.client().getMapSettings();
+        if (settings != probedSettings) {
+            probedSettings = settings;
+            probed = List.of();
+            boolean fixed = settings != null && settings.getMedium() != MapSettings.MEDIUM_SPACE
+                  && settings.getBoardsSelectedVector().stream().allMatch(name -> name != null && !name.isEmpty()
+                  && !name.startsWith(MapSettings.BOARD_GENERATED) && !name.startsWith(MapSettings.BOARD_SURPRISE));
+            if (fixed) {
+                try {
+                    probed = List.of(ServerBoardHelper.getPossibleGameBoard(MapSettings.getInstance(settings), true));
+                } catch (RuntimeException failure) {
+                    LOGGER.warn(failure, "The lobby could not read the board to check deployment against");
+                }
+            }
+        }
+        return probed;
+    }
+
     /**
      * Reads the forces from {@code session}'s game. Call it on the thread that changes the game (the Swing thread).
      *
@@ -217,13 +255,14 @@ public record LobbyForces(List<LobbyUnit> units, List<Owner> owners, List<Format
               .thenComparingInt(Entity::getId));
         int medium = session.client().getMapSettings() == null ? MapSettings.MEDIUM_GROUND
               : session.client().getMapSettings().getMedium();
+        Collection<Board> boards = boards(session);
         List<LobbyUnit> units = new ArrayList<>();
         Map<Integer, List<Entity>> byOwner = new LinkedHashMap<>();
         for (Entity entity : visible) {
             boolean editable = local != null && commands.isEditable(entity);
             LobbyUnit unit = LobbyUnit.of(entity, game, local, medium, editable, editable
                   && (!(entity instanceof BattlefieldSupportAsset)
-                  || LobbyCommands.canEditDamage(session.client(), entity)));
+                  || LobbyCommands.canEditDamage(session.client(), entity)), boards);
             // A C3 network the formations split apart has no master in the rows above to hang from
             boolean split = unit.link() == LobbyUnit.Link.C3 && order.splitC3NetIds().contains(entity.getC3NetId());
             units.add(split ? unit.unindented() : unit);

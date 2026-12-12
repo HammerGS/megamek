@@ -872,6 +872,17 @@ final class GpuMovePlan implements AutoCloseable {
         command(this::withdraw);
     }
 
+    /** The dock's Remove for a walk-on unit no edge hex takes: it leaves the game and its turn ends. */
+    void removeWalkOn() {
+        source.command(() -> {
+            MovementDisplay md = display;
+            Entity entity = acting(md);
+            if ((entity != null) && (entity.getId() == entityId)) {
+                md.removeWalkOn();
+            }
+        });
+    }
+
     /** The dock's ✕: the route back to the mode's start, else a walk-on unit's placement; in flight, the same. */
     void clearOrWithdraw() {
         command(md -> {

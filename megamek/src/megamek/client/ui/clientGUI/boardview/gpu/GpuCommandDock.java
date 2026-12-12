@@ -69,7 +69,7 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** The action awaiting an explicit choice beside its triggering button. */
     private enum Confirm {
-        TWIST_LEFT, TWIST_RIGHT, RESOLVE, HOLD_ALL;
+        TWIST_LEFT, TWIST_RIGHT, RESOLVE, HOLD_ALL, REMOVE;
 
         boolean twist() {
             return this == TWIST_LEFT || this == TWIST_RIGHT;
@@ -891,6 +891,9 @@ final class GpuCommandDock implements GpuHud.Component {
             return Variant.PLAYBACK;
         } else if (turns && !status.myTurn()) {
             return current() == null ? Variant.GENERIC : Variant.WAITING;
+        } else if (phase.isMovement() && panels.move().active() && stranded(panels.move().entityId())) {
+            // A walk-on unit no edge hex takes, an aerospace unit too: it can only leave the game.
+            return Variant.ENTRY;
         } else if (phase.isMovement() && panels.move().active() && panels.move().traits().flight() == null
               && settingUpEntry(panels.move().entityId())) {
             // A walk-on unit sets up its entry first: its entry hex, facing, height, mode and setup are free. An
@@ -909,6 +912,12 @@ final class GpuCommandDock implements GpuHud.Component {
             return panels.physical().adjacentTargets().isEmpty() ? Variant.NO_PHYSICAL : Variant.PHYSICAL;
         }
         return Variant.GENERIC;
+    }
+
+    /** Whether {@code unitId} is still to walk on and no hex of its edge takes it (DeploymentReach). */
+    private boolean stranded(int unitId) {
+        GpuBattleStatus.UnitStatus unit = state.presented(unitId);
+        return unit != null && unit.stranded() && unit.position() == null;
     }
 
     /** Whether the walk-on unit {@code unitId} is setting up its entry (walk-on step 1). */
@@ -960,6 +969,10 @@ final class GpuCommandDock implements GpuHud.Component {
         if (open == Confirm.HOLD_ALL) {
             if (variant != Variant.PLAN || move.entityId() != confirmActor || !enabled(skip())
                   || move.holdingRemaining() > 0) {
+                cancel();
+            }
+        } else if (open == Confirm.REMOVE) {
+            if (variant != Variant.ENTRY || move.entityId() != confirmActor || !stranded(confirmActor)) {
                 cancel();
             }
         } else if (variant != Variant.FIRE || fire.actorId() != confirmActor
@@ -1343,6 +1356,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private void showEntry() {
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
+        if (stranded(move.entityId())) {
+            showStranded(unit);
+            return;
+        }
         boolean placed = walkOnEntry().placed();
         String edge = unit == null || !unit.walksOn() ? ""
               : text("GpuBoard.hud.move.entry.from", IStartingPositions.getDisplayName(unit.walkOnZone()));
@@ -1352,6 +1369,22 @@ final class GpuCommandDock implements GpuHud.Component {
               placed && enabled(command(holdId())), text("GpuBoard.hud.move.entry.clear"), placed,
               text("GpuBoard.hud.move.entry.then"), placed ? text("GpuBoard.hud.move.entry.footReady",
               GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)) : text("GpuBoard.hud.move.entry.footPick")));
+    }
+
+    /**
+     * A walk-on unit no hex of its edge takes (a submarine on an edge without water): its turn can't end by entering,
+     * so the main button removes it from the game, behind a confirmation, as deployment's Remove does.
+     */
+    private void showStranded(GpuBattleStatus.UnitStatus unit) {
+        String edge = IStartingPositions.getDisplayName(unit.walkOnZone());
+        showPlacement(new Placement(unit, false, false, "", text("GpuBoard.hud.move.entry.remove"), true,
+              text("GpuBoard.hud.move.entry.clear"), false, "", text("GpuBoard.hud.move.entry.footStranded")));
+        span(text("GpuBoard.hud.status.noEntry", edge), UiTheme.CORAL);
+        if (open == Confirm.REMOVE) {
+            confirmation.text(text("GpuBoard.hud.move.entry.removeTitle"),
+                  text("GpuBoard.hud.move.entry.removeConfirm", name(unit), edge),
+                  text("GpuBoard.hud.move.entry.remove"), text("Cancel"));
+        }
     }
 
     /**
@@ -2160,7 +2193,13 @@ final class GpuCommandDock implements GpuHud.Component {
         switch (variant) {
             case FLIGHT -> run(flyingOff(panels.move().traits().flight()) ? FLY_OFF : panels.phase().doneId());
             case INITIATIVE, PLAN, GENERIC -> run(panels.phase().doneId());
-            case ENTRY -> source.setEntered(panels.move().entityId(), true);
+            case ENTRY -> {
+                if (stranded(panels.move().entityId())) {
+                    requestConfirmation(Confirm.REMOVE);
+                } else {
+                    source.setEntered(panels.move().entityId(), true);
+                }
+            }
             case NO_PHYSICAL -> run(noAction());
             case PLAYBACK -> {
                 if (!playbackPhase().isEndReport() && state.history.running()) {
@@ -2258,6 +2297,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case TWIST_LEFT -> twistLeft;
             case TWIST_RIGHT -> twistRight;
             case RESOLVE -> resolve;
+            case REMOVE -> main;
         };
     }
 
@@ -2267,13 +2307,16 @@ final class GpuCommandDock implements GpuHud.Component {
             return;
         }
         open = action;
-        confirmActor = action == Confirm.HOLD_ALL ? inputs.frame().panels().move().entityId()
+        confirmActor = action == Confirm.HOLD_ALL || action == Confirm.REMOVE
+              ? inputs.frame().panels().move().entityId()
               : inputs.frame().panels().fire().actorId();
         confirmTurn = inputs.frame().status().turnIndex();
         confirmRound = inputs.frame().status().round();
         confirmPhase = inputs.frame().status().phase();
         if (action == Confirm.HOLD_ALL) {
             showPlan();
+        } else if (action == Confirm.REMOVE) {
+            showEntry();
         } else {
             showFire();
         }
@@ -2294,6 +2337,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case TWIST_RIGHT -> source.fire().twist(1);
             case RESOLVE -> source.fire().resolvePhase();
             case HOLD_ALL -> source.moves().holdAll();
+            case REMOVE -> source.moves().removeWalkOn();
         }
     }
 

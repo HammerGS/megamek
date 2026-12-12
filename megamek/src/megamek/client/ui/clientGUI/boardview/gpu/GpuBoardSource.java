@@ -56,10 +56,10 @@ import megamek.common.TagInfo;
 import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.actions.AttackAction;
 import megamek.common.actions.WeaponAttackAction;
-import megamek.common.board.AllowedDeploymentHelper;
 import megamek.common.board.Board;
 import megamek.common.board.BridgeConstruction;
 import megamek.common.board.Coords;
+import megamek.common.board.DeploymentReach;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.Flare;
 import megamek.common.event.GameAttackResolvedEvent;
@@ -2215,15 +2215,7 @@ final class GpuBoardSource implements BoardSource {
      * tank, a building a hover cannot enter), as DeploymentHelper asks before it places it. Space maps keep any height.
      */
     private boolean deployableAt(Entity entity, Coords coords) {
-        if (board.isSpace()) {
-            return true;
-        }
-        var allowed = new AllowedDeploymentHelper(entity, coords, board, board.getHex(coords), view.game);
-        if (!allowed.findAllowedElevations().isEmpty()) {
-            return true;
-        }
-        var facings = allowed.findAllowedFacings(0);
-        return facings != null && facings.hasValidFacings();
+        return DeploymentReach.canDeployAt(view.game, board, entity, coords);
     }
 
     private Entity reportEntity(int id) {

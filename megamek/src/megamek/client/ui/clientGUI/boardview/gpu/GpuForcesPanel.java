@@ -673,6 +673,12 @@ final class GpuForcesPanel implements GpuHud.Component {
             return new Line(cannotMove(unit), Tone.BAD);
         }
         boolean acting = unit.id() == acting();
+        if (unit.stranded() && unit.position() == null) {
+            // No hex of its zone takes the unit (a submarine whose edge has no water): it can only be removed.
+            return new Line(unit.walksOn()
+                  ? text("GpuBoard.hud.status.noEntry", IStartingPositions.getDisplayName(unit.walkOnZone()))
+                  : text("GpuBoard.hud.status.noDeployHex"), Tone.BAD);
+        }
         if (phase.isMovement() && !acting && GpuDeployment.waits(unit)) {
             // An aerospace unit moves, or walks on, only after every ground unit: it is no unit to pick now.
             return new Line(text("GpuBoard.hud.deploy.wait." + unit.deployWait().name()), Tone.NORMAL);

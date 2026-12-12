@@ -2351,6 +2351,25 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
+     * Removes the walk-on unit moving now, with the units it carries, from the game, as deployment's Remove does: no hex
+     * of its edge takes it, so it never joins. The server ends its turn. EDT only.
+     *
+     * @return {@code false} when the unit moving now is no unit still to walk on
+     */
+    public boolean removeWalkOn() {
+        Entity entity = currentEntity();
+        if ((entity == null) || entity.isDeployed() || !game.getPhase().isMovement()) {
+            return false;
+        }
+        List<Integer> ids = new ArrayList<>();
+        ids.add(entity.getId());
+        entity.getLoadedUnits().forEach(carried -> ids.add(carried.getId()));
+        endMyTurn();
+        clientgui.getClient().sendDeleteEntities(ids);
+        return true;
+    }
+
+    /**
      * Turns a walk-on unit that is only placed on its entry hex (no movement after it yet) to {@code facing}, free, as
      * Shift+click on the board turns it. EDT only.
      *
