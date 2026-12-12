@@ -2309,6 +2309,10 @@ final class GpuTerrain implements Disposable {
         return SCULPT_MATERIALS[family.ordinal()][0];
     }
 
+    static String wallMaterial(BoardScene.Surface family) {
+        return SCULPT_MATERIALS[family.ordinal()][family == BoardScene.Surface.CONCRETE ? 3 : 2];
+    }
+
     /** Whether sunken ground (level -1 and below) takes its family's floor material from {@link #FLOORS}. */
     static final boolean SUBLEVEL_FLOORS = true;
 
@@ -5200,7 +5204,7 @@ final class GpuTerrain implements Disposable {
         return block == null ? new BoardSurface(scene, tile) : fieldSurface(scene, tile, TerrainLod.FULL, block, field);
     }
 
-    private static boolean naturalPlant(BoardScene.Feature feature) {
+    static boolean naturalPlant(BoardScene.Feature feature) {
         return feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
               || feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset());
     }
@@ -5826,6 +5830,27 @@ final class GpuTerrain implements Disposable {
         }
     }
 
+    /** World placement on a sampled support. Kit storeys keep their authored height and trees fit their near mesh. */
+    static void placeProp(Matrix4 transform, BoardScene.Feature feature, float px, float py, float base,
+          float sourceHeight, float minZ, float coralScale, boolean assembled) {
+        boolean coral = feature.asset().startsWith("mars/");
+        boolean metal = feature.kind() == BoardScene.FeatureKind.METAL;
+        float verticalScale = coral ? coralScale
+              : BoardIndustrial.supports(feature) ? feature.modelScale() * BoardGeometry.level() / BoardGeometry.MODEL_LEVEL_HEIGHT
+              : assembled ? BoardGeometry.level() / GpuBuilding.LEVEL_HEIGHT
+              : feature.height() * BoardGeometry.level() / sourceHeight;
+        // Authored colonies and understory retain their proportions when fitted to the foliage height.
+        float horizontalScale = feature.kind() == BoardScene.FeatureKind.TREE
+              ? BoardTreeCoverage.scale(feature, sourceHeight) * BoardGeometry.hexScale()
+              : BoardFungus.asset(feature.asset()) || coral || feature.asset().startsWith("vegetation/foliage-")
+                    ? verticalScale : feature.modelScale() * BoardGeometry.hexScale();
+        transform.setToTranslation(px, py, base + feature.elevation() * BoardGeometry.level()
+                    - (metal ? minZ * verticalScale + .02f * BoardGeometry.level() : 0))
+              .rotate(Vector3.Z, feature.rotation())
+              .scale(horizontalScale * (float) feature.stretch().x(), horizontalScale * (float) feature.stretch().y(),
+                    verticalScale * (float) feature.stretch().z());
+    }
+
     /** The surface, fallback ground height and bridge deck supporting a hex's placements and paint. */
     private record GroundView(List<BoardSurface.Face> faces, float fallback, BoardBridge.Shape deck) {
         float height(float x, float y) { return BoardSurface.sampleHeight(faces, x, y, fallback); }
@@ -6221,22 +6246,8 @@ final class GpuTerrain implements Disposable {
                       || fungus || metal || feature.kind() == BoardScene.FeatureKind.BUILDING || feature.asset().startsWith("buildings/")
                       || BoardFeatures.mobileGear(feature.asset());
                 float sourceHeight = fitHeight ? bounds.getDepth() : 1;
-                float verticalScale = coral ? coralScale
-                      : generatedIndustrial ? feature.modelScale() * BoardGeometry.level() / BoardGeometry.MODEL_LEVEL_HEIGHT
-                      : building == null && wallLayout == null && multiHexLayout == null
-                            ? feature.height() * BoardGeometry.level() / sourceHeight
-                      : BoardGeometry.level() / GpuBuilding.LEVEL_HEIGHT;
-                // Authored colonies and understory retain their proportions when fitted to the foliage height.
-                float horizontalScale = feature.kind() == BoardScene.FeatureKind.TREE
-                      ? BoardTreeCoverage.scale(feature, sourceHeight) * BoardGeometry.hexScale() : fungus || coral
-                      || feature.asset().startsWith("vegetation/foliage-") ? verticalScale
-                      : feature.modelScale() * BoardGeometry.hexScale();
-                instance.transform.setToTranslation(px, py,
-                      base + feature.elevation() * BoardGeometry.level()
-                            - (metal ? bounds.min.z * verticalScale + .02f * BoardGeometry.level() : 0))
-                      .rotate(Vector3.Z, feature.rotation())
-                      .scale(horizontalScale * (float) feature.stretch().x(), horizontalScale * (float) feature.stretch().y(),
-                            verticalScale * (float) feature.stretch().z());
+                placeProp(instance.transform, feature, px, py, base, sourceHeight, bounds.min.z, coralScale,
+                      building != null || wallLayout != null || multiHexLayout != null);
             }
             if (savedPose != null) { instance.transform.set(savedPose.orElseThrow()); }
             else if (poses != null) { poses.put(feature, java.util.Optional.of(new Matrix4(instance.transform))); }
