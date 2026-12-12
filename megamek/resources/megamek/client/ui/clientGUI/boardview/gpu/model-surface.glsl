@@ -25,6 +25,7 @@ uniform vec4 u_modelRelief; // depth along U and V in UV units; deep parallax's 
 #endif
 #if defined(modelSurfaceFlag) && (defined(normalTextureFlag) || defined(modelReliefFlag))
 uniform float u_normalMaps; // the board's normal maps and parallax, as one switch
+// MODEL_FRAME
 #endif
 #if defined(modelSurfaceFlag) && defined(ambientTextureFlag)
 uniform sampler2D u_ambientTexture;
@@ -73,29 +74,20 @@ vec3 modelNormal(vec3 view, out vec3 geometric) {
     float visibleSide = dot(normal, geometric) < 0.0 ? -1.0 : 1.0;
 #if defined(modelSurfaceFlag) && (defined(normalTextureFlag) || defined(modelReliefFlag))
     // Derive the glTF tangent frame from the original mesh UVs, independent of projected unit camouflage.
-    // Degenerate UVs keep the geometric normal; mirrored UVs preserve their handedness.
     vec2 ux = dFdx(v_modelUV), uy = dFdy(v_modelUV);
-    float determinant = ux.x * uy.y - ux.y * uy.x;
-    if (abs(determinant) > 1e-10) {
-        vec3 tangent = (dx * uy.y - dy * ux.y) / determinant;
-        tangent -= normal * dot(normal, tangent);
-        if (dot(tangent, tangent) > 1e-10) {
-            tangent = normalize(tangent);
-            vec3 bitangent = cross(normal, tangent);
-            vec3 uvBitangent = (dy * ux.x - dx * uy.x) / determinant;
-            bitangent *= dot(bitangent, uvBitangent) < 0.0 ? -1.0 : 1.0;
+    vec3 tangent, bitangent;
+    if (modelFrame(normal, dx, dy, ux, uy, tangent, bitangent)) {
 #ifdef modelReliefFlag
-            if (u_normalMaps > .5) modelShift = modelParallax(view, tangent, bitangent, normal, ux, uy);
+        if (u_normalMaps > .5) modelShift = modelParallax(view, tangent, bitangent, normal, ux, uy);
 #endif
 #ifdef normalTextureFlag
-            if (u_normalMaps > .5) {
-                vec3 mapped = textureGrad(u_normalTexture, v_modelUV + modelShift, ux, uy).xyz * 2.0 - 1.0;
-                // A two-channel (BC5) normal map reads blue 0: z from x and y (GpuTextureCompression).
-                mapped.z = mapped.z < -.99 ? sqrt(max(0.0, 1.0 - dot(mapped.xy, mapped.xy))) : mapped.z;
-                normal = normalize(mat3(tangent, bitangent, normal) * mapped);
-            }
-#endif
+        if (u_normalMaps > .5) {
+            vec3 mapped = textureGrad(u_normalTexture, v_modelUV + modelShift, ux, uy).xyz * 2.0 - 1.0;
+            // A two-channel (BC5) normal map reads blue 0: z from x and y (GpuTextureCompression).
+            mapped.z = mapped.z < -.99 ? sqrt(max(0.0, 1.0 - dot(mapped.xy, mapped.xy))) : mapped.z;
+            normal = normalize(mat3(tangent, bitangent, normal) * mapped);
         }
+#endif
     }
 #endif
     normal *= visibleSide;

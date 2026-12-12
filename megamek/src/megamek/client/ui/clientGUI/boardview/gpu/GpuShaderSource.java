@@ -103,6 +103,7 @@ final class GpuShaderSource {
             case "SCENE_RADIANCE" -> "scene-radiance.glsl";
             case "OVERLAY_CONTRAST" -> "overlay-contrast.glsl";
             case "LIGHT_MODEL" -> "light-model.glsl";
+            case "MODEL_FRAME" -> "model-frame.glsl";
             case "FULL_SIZE_MAPS" -> "full-size-maps.glsl";
             case "SURFACE_NOISE" -> "surface-noise.glsl";
             case "LAVA_LIGHTS" -> "lava-lights.glsl";
