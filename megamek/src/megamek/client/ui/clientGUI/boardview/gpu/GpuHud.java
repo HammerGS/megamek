@@ -196,6 +196,7 @@ final class GpuHud implements GpuBoardHud {
     private final GpuArrivalCues arrivalCues;
     private final GpuIncomingCues incomingCues;
     private final GpuBoardTags boardTags;
+    private final GpuBoardTags routeRolls;
     /** The layer of Help, Menu, Players and the tuning panel: a focus in it is that dialog's Esc step. */
     private final Group dialogs;
     private final UiModal centeredDialogs;
@@ -342,7 +343,8 @@ final class GpuHud implements GpuBoardHud {
         GpuHexTip hexTip = new GpuHexTip(kit, state, contextMenu);
         arrivalCues = new GpuArrivalCues(kit, source, state);
         incomingCues = new GpuIncomingCues(kit, source, state);
-        boardTags = new GpuBoardTags(kit);
+        boardTags = new GpuBoardTags(kit, "board-tags");
+        routeRolls = new GpuBoardTags(kit, "route-rolls");
         GpuAimDialog aim = new GpuAimDialog(kit, source, state, paperdolls);
         List<Component> parts = new ArrayList<>(List.of(nameplates, deployConfirm, moveConfirm, boardLabels,
               targetCards, losPanel,
@@ -351,7 +353,7 @@ final class GpuHud implements GpuBoardHud {
               hint,
               minimap, overlays,
               contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, waypoint, hexTip, aim,
-              toasts, modal, arrivalCues, incomingCues, boardTags));
+              toasts, modal, arrivalCues, incomingCues, boardTags, routeRolls));
 
         // The Tactical View's north mark first: the prototype draws it on the board, under the labels (G4). Then the
         // prototype's #fx strokes (guides, traces, leaders) under every board label, the nameplates included (G8b).
@@ -363,6 +365,8 @@ final class GpuHud implements GpuBoardHud {
               // The edges' incoming marks lie on the board, under every unit's label and the move and deploy controls.
               slot(labels, incomingCues.boardActor()),
               slot(labels, nameplates.actor()), slot(labels, boardLabels.actor()), slot(labels, targetCards.actor()), slot(labels, losPanel.actor()),
+              // A planned route's rolls over the units' labels, which crowd its hexes in the Tactical View.
+              slot(labels, routeRolls.actor()),
               slot(labels, deployConfirm.actor()), slot(labels, moveConfirm.actor()),
               slot(popover, hexTip.actor()), slot(popover, incomingCues.actor()), slot(popover, arrivalCues.actor()),
               slot(popover, unitCard.overlay()),
@@ -640,6 +644,11 @@ final class GpuHud implements GpuBoardHud {
     /** The board's tags on the hexes the camera shows, before this frame's update. */
     void boardTags(List<GpuBoardTags.Tag> tags) {
         boardTags.tags(tags);
+    }
+
+    /** The plates of the rolls the planned route needs, before this frame's update. */
+    void routeRolls(List<GpuBoardTags.Tag> tags) {
+        routeRolls.tags(tags);
     }
 
     private void restoreDeployOverlay(GpuBoardSource.Frame frame) {

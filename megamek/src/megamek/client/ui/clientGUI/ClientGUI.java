@@ -3134,7 +3134,7 @@ public class ClientGUI extends AbstractClientGUI
      *
      * @return null when the caller must show its Swing dialog (no native window draws it); otherwise the answer. Its
      *       values are empty unless button 0 was pressed, and then hold one value per field: an INTEGER of the field's
-     *       range, one of a CHOICE's choices, "true" or "false" for a CHECKBOX, or the text of a TEXT field
+     *       range, one of a CHOICE's choices, "true" or "false" for a CHECKBOX, or the text of a TEXT or PASSWORD field
      */
     public @Nullable DialogAnswer askForm(@Nullable String message, String title, List<DialogField> fields,
           List<String> buttons, int cancelButton) {
@@ -3170,7 +3170,7 @@ public class ClientGUI extends AbstractClientGUI
             case INTEGER -> isIntegerWithin(value, field.min(), field.max());
             case CHOICE -> field.choices().contains(value);
             case CHECKBOX -> "true".equals(value) || "false".equals(value);
-            case TEXT -> true;
+            case TEXT, PASSWORD -> true;
         };
     }
 

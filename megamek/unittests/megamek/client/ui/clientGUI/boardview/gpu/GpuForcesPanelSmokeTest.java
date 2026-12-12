@@ -569,6 +569,11 @@ class GpuForcesPanelSmokeTest {
             assertFalse(GpuBoardTestUi.texts(panel.find("forces-group-Bravo lance")).contains(
                   Messages.getString("GpuBoard.hud.forces.allMove")), "A shut-down unit did not move");
             assertEquals(Messages.getString("GpuBoard.hud.forces.held"), panel.detail(2));
+            // Once its modifier counts, a held unit shows it as a moved one does.
+            show(hud, panel, frame(status(GamePhase.MOVEMENT, true, 5, 0, frame.status().units().stream()
+                  .map(unit -> unit.id() == 2 ? tmmShown(unit) : unit).toList())));
+            assertEquals(Messages.getString("GpuBoard.hud.forces.held") + " \u00B7 +0", panel.detail(2));
+            show(hud, panel, frame);
             assertTrue(GpuBoardTestUi.texts(panel.find("forces-unit-4")).contains(
                   UiTheme.upper(Messages.getString("GpuBoard.hud.forces.cantMove"))));
             assertEquals(.62f, panel.<Actor>find("forces-unit-4").getColor().a, 1e-4, "A unit that cannot move fades");
@@ -784,6 +789,18 @@ class GpuForcesPanelSmokeTest {
         return copy(unit, unit.id(), unit.side(), unit.ownerId(), unit.formation(), unit.tons(), unit.weightClass(),
               unit.weightClassIndex(), unit.canActNow(), unit.pending(), unit.done(), unit.moved(), unit.mpUsed(),
               unit.heat(), unit.heatEffects(), List.of(new UnitStatusWords.StatusWord(key, key, severity)));
+    }
+
+    /** A copy of a unit that holds still, its target movement modifier (+0) counting now. */
+    private static UnitStatus tmmShown(UnitStatus unit) {
+        return new UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(), unit.chassis(), unit.model(),
+              unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(), unit.gunnery(), unit.piloting(),
+              unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(), unit.heatCapacity(), unit.walk(), unit.run(),
+              unit.jump(), unit.moved(), unit.mpUsed(), unit.hexesMoved(), unit.facing(), 0, unit.canActNow(),
+              unit.pending(), unit.done(), unit.destroyed(), unit.damageLevel(), unit.destroyedLocations(),
+              unit.heatEffects(), unit.position(), unit.boardId(), unit.icon(), unit.statusWords(),
+              unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(), unit.statusTiles(), unit.label(),
+              unit.marks(), -1, 0, true);
     }
 
     /** The one copy the helpers above make: the unit with every field these tests vary replaced. */

@@ -101,8 +101,8 @@ public final class GpuBoardWindow {
     /** Kinds of native modal request; FORM carries the long-tail forms. */
     public enum DialogKind { MESSAGE, CHOICE, MULTI, INPUT, FORM }
 
-    /** Input kind of one FORM field. */
-    public enum FieldKind { INTEGER, TEXT, CHOICE, CHECKBOX }
+    /** Input kind of one FORM field; a PASSWORD is a TEXT that shows its characters as bullets. */
+    public enum FieldKind { INTEGER, TEXT, CHOICE, CHECKBOX, PASSWORD }
 
     /** One CHOICE or MULTI row; the icon is optional. */
     public record DialogRow(String label, String detail, BoardScene.Pixels icon, boolean enabled) { }

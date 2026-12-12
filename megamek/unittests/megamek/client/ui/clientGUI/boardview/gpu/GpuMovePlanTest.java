@@ -482,6 +482,31 @@ class GpuMovePlanTest {
         }
     }
 
+    /** A VTOL flanking past its cruise MP and turning sideslips (TW): its roll shows where it turns into a new hex. */
+    @Test
+    void aFlankingVtolsTurnShowsItsSideslipRoll() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity vtol = new MekFileParser(new File("testresources/megamek/common/units/Cobra Transport VTOL.blk"))
+                  .getEntity();
+            onSwing(() -> {
+                vtol.setElevation(2);
+                return null;
+            });
+            select(moving, vtol, 7, new Coords(3, 16));
+            GpuMovePlan plan = plan(moving);
+            int cruise = vtol.getWalkMP();
+            // Straight on to a hex past the cruise MP, then a turn into the next.
+            plan.planTo(new Coords(3, 16 - cruise), 0, true);
+            Coords turned = new Coords(4, 16 - cruise - 1);
+            plan.planTo(turned, 0, false);
+            Snapshot shown = shown(moving);
+            assertEquals(EntityMovementType.MOVE_VTOL_RUN, shown.type());
+            assertEquals(1, shown.rolls().size(), () -> "" + shown.rolls());
+            assertEquals(turned, shown.rolls().get(0).coords());
+            assertTrue(shown.rolls().get(0).text().matches("PSR \\d+\\+"), shown.rolls().get(0).text());
+        }
+    }
+
     @Test
     void orientationKeepsTheDestinationAndPinsAndUndoesInOneStep() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {

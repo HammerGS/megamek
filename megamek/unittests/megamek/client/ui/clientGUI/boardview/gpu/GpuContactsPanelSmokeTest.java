@@ -170,6 +170,12 @@ class GpuContactsPanelSmokeTest {
             panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
             assertEquals(List.of("LCT-1M", "LOCUST", "No available shot \u00B7 7 hexes", "+2", "TMM"),
                   panel.texts("contacts-preview-" + LOCUST));
+            // So does one that held its hex.
+            List<UnitStatus> heldLocust = change(MOCK.units(), unit -> unit.id() == LOCUST ? held(unit) : unit);
+            panel.update(hud, status(GamePhase.MOVEMENT, true, 4, 0, heldLocust), shot03());
+            panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
+            assertEquals(List.of("LCT-1M", "LOCUST", "No available shot \u00B7 7 hexes", "+0", "TMM"),
+                  panel.texts("contacts-preview-" + LOCUST));
             panel.update(hud, status(GamePhase.MOVEMENT, true, 4, 0, MOCK.units()), shot03());
             panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
             assertEquals(List.of("?", "Unidentified", "SENSOR CONTACT", "Sensor return \u00B7 13 hexes", "\u2014"),
@@ -628,6 +634,17 @@ class GpuContactsPanelSmokeTest {
               unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(), unit.gunnery(), unit.piloting(),
               unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(), unit.heatCapacity(), unit.walk(), unit.run(),
               unit.jump(), "Walked", 4, 4, unit.facing(), tmm, false, false, true, unit.destroyed(),
+              unit.damageLevel(), unit.destroyedLocations(), unit.heatEffects(), unit.position(), unit.boardId(),
+              unit.icon(), unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(),
+              unit.statusTiles(), unit.label(), unit.marks(), -1, 0, true);
+    }
+
+    /** The unit done for the movement phase without moving, its target movement modifier shown. */
+    private static UnitStatus held(UnitStatus unit) {
+        return new UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(), unit.chassis(), unit.model(),
+              unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(), unit.gunnery(), unit.piloting(),
+              unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(), unit.heatCapacity(), unit.walk(), unit.run(),
+              unit.jump(), "", 0, 0, unit.facing(), 0, false, false, true, unit.destroyed(),
               unit.damageLevel(), unit.destroyedLocations(), unit.heatEffects(), unit.position(), unit.boardId(),
               unit.icon(), unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(),
               unit.statusTiles(), unit.label(), unit.marks(), -1, 0, true);

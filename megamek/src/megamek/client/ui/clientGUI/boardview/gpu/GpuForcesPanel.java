@@ -695,8 +695,10 @@ final class GpuForcesPanel implements GpuHud.Component {
             String moved = text("GpuBoard.hud.forces.moved", unit.moved(), unit.hexesMoved());
             return new Line(unit.tmmShown() ? moved + SEPARATOR + String.format(Locale.ROOT, "%+d", unit.tmm())
                   : moved, Tone.OK);
-        } else if (phase.isMovement() && unit.done()) {
-            return new Line(text("GpuBoard.hud.forces.held"), Tone.OK);
+        } else if (UnitRow.held(unit, phase)) {
+            String held = text("GpuBoard.hud.forces.held");
+            return new Line(unit.tmmShown() ? held + SEPARATOR + String.format(Locale.ROOT, "%+d", unit.tmm())
+                  : held, Tone.OK);
         }
         return new Line(text("GpuBoard.hud.forces.mp", unit.walk(), unit.run(), unit.jump()), Tone.NORMAL);
     }
@@ -1082,8 +1084,9 @@ final class GpuForcesPanel implements GpuHud.Component {
                 railSprite.set(unit.icon(), UnitRow.spriteColor(unit));
                 code.setText(code(unit));
                 codeMarker.setText(marker(unit));
-                // A moved unit's dot gives way to its target movement modifier.
-                boolean showTmm = state == State.DONE && !unit.moved().isEmpty() && unit.tmmShown();
+                // A moved or held unit's dot gives way to its target movement modifier.
+                boolean showTmm = state == State.DONE && unit.tmmShown()
+                      && (!unit.moved().isEmpty() || UnitRow.held(unit, shown.status().phase()));
                 tmm.setText(showTmm ? String.format(Locale.ROOT, "%+d", unit.tmm()) : "");
                 dot.setActor(showTmm ? tmm : dot(state));
                 railArmor.set(unit.armor(), unit.marks().armorArgb());

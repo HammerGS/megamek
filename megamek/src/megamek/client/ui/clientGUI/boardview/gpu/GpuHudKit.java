@@ -656,6 +656,15 @@ final class GpuHudKit implements Disposable {
             return word(unit, SHUTDOWN);
         }
 
+        /**
+         * The unit held its position this round: its movement is over without a move, in the movement phase or
+         * later while its target movement modifier counts.
+         */
+        static boolean held(UnitStatus unit, GamePhase phase) {
+            return unit.moved().isEmpty() && unit.position() != null
+                  && (phase.isMovement() && unit.done() || unit.tmmShown());
+        }
+
         /** The unit's board label says it is prone ({@code UnitStatusWords.statusWords}). */
         static boolean prone(UnitStatus unit) {
             return word(unit, PRONE);

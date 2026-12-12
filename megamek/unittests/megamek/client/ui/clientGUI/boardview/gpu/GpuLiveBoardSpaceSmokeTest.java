@@ -129,6 +129,47 @@ class GpuLiveBoardSpaceSmokeTest {
     }
 
     /**
+     * A prone Mek's route stands first: the stand's roll shows on a plate beside the hex it stands in, over the units'
+     * labels, which sit on the hexes in the Tactical View.
+     */
+    @Test
+    void aPlannedRouteShowsItsPilotingRollOnTheBoard() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Coords start = onSwing(() -> {
+                moving.unit.setProne(true);
+                return moving.unit.getPosition();
+            });
+            plan(moving);
+            moving.board.source.moves().planTo(WAYPOINT, 0, true);
+            settle();
+            moving.board.source.moves().planTo(DESTINATION, 0, false);
+            settle();
+            awaitPreview(moving.board.source);
+            run(moving.board.source, live -> {
+                live.publish();
+                live.draw(20, .1f);
+                GpuMovePlan.Snapshot move = live.frame.get().panels().move();
+                assertEquals(List.of(start), move.rolls().stream().map(GpuMovePlan.Roll::coords).toList());
+                live.zoom(start, 120);
+                live.draw(5, .1f);
+                live.capture("i1b-movement-psr.png");
+                List<String> plates = GpuBoardTestUi.texts(live.actor("route-rolls"));
+                assertTrue(plates.stream().anyMatch(text -> text.startsWith("PSR")), () -> "Route rolls: " + plates);
+                // Over the units' labels, which sit on the hexes in the Tactical View.
+                Actor rolls = live.actor("route-rolls");
+                Actor labels = live.actor("nameplates");
+                assertSame(rolls.getParent().getParent(), labels.getParent().getParent(), "One layer");
+                assertTrue(rolls.getParent().getZIndex() > labels.getParent().getZIndex(), "The rolls over the labels");
+                live.view.setTacticalView(true);
+                live.draw(5, .1f);
+                live.zoom(start, 120);
+                live.capture("i1b-movement-psr-tactical.png");
+                live.view.setTacticalView(false);
+            });
+        }
+    }
+
+    /**
      * An airborne fighter flies 3 of the 48 hexes its velocity owes: the overlay dots the owed hexes straight ahead to
      * the north edge, an amber tag there says it flies off with the rest unused, and its plate reads ALT and VEL.
      */

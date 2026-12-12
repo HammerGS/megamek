@@ -463,32 +463,49 @@ public class GameCommandsMenu {
         JMenuItem commandItem = new JMenuItem(Messages.getString("GameCommands." + messageKey + ".title"));
         commandItem.setToolTipText(Messages.getString("GameCommands." + messageKey + ".tooltip"));
         commandItem.addActionListener(event -> {
-            JPasswordField passwordField = new JPasswordField(
-                  PreferenceManager.getClientPreferences().getLastServerPass(), PASSWORD_FIELD_COLUMNS);
-            passwordField.setToolTipText(Messages.getString("GameCommands.password.tooltip"));
-            JPanel confirmPanel = new JPanel(new BorderLayout(0, UIUtil.scaleForGUI(PANEL_GAP)));
-            confirmPanel.add(new JLabel(toHtmlLines(
-                  Messages.getString("GameCommands." + messageKey + ".confirm.message"))), BorderLayout.NORTH);
-            JPanel passwordRow = new JPanel(new BorderLayout(UIUtil.scaleForGUI(PANEL_GAP), 0));
-            passwordRow.add(new JLabel(Messages.getString("GameCommands.password.label")), BorderLayout.WEST);
-            passwordRow.add(passwordField, BorderLayout.CENTER);
-            confirmPanel.add(passwordRow, BorderLayout.CENTER);
-            confirmPanel.add(new JLabel(toHtmlLines(Messages.getString("GameCommands.password.note"))),
-                  BorderLayout.SOUTH);
-
-            int answer = JOptionPane.showConfirmDialog(clientGUI.getFrame(), confirmPanel,
-                  Messages.getString("GameCommands." + messageKey + ".confirm.title"),
-                  JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-            if (answer != JOptionPane.OK_OPTION) {
+            String password = askPassword(messageKey);
+            if (password == null) {
                 LOGGER.debug("[GameCommands] {} canceled at the confirmation dialog", chatCommand);
                 return;
             }
-            String password = new String(passwordField.getPassword());
             LOGGER.debug("[GameCommands] {}: sending {} {}", messageKey, chatCommand,
                   password.isBlank() ? "without a password" : "with a password");
             getClient().sendChat(buildPasswordedCommand(chatCommand, password));
         });
         return commandItem;
+    }
+
+    /**
+     * Asks the player to confirm a passworded command and for the server password: in the battle window's own dialog
+     * when it draws this client's prompts, otherwise in a Swing one.
+     *
+     * @return the password typed, possibly blank, or null when the player cancelled
+     */
+    private @Nullable String askPassword(String messageKey) {
+        String title = Messages.getString("GameCommands." + messageKey + ".confirm.title");
+        String message = Messages.getString("GameCommands." + messageKey + ".confirm.message");
+        String lastPassword = PreferenceManager.getClientPreferences().getLastServerPass();
+        GpuBoardWindow.DialogAnswer answer = clientGUI.askForm(
+              message + "\n\n" + Messages.getString("GameCommands.password.note"), title,
+              List.of(new GpuBoardWindow.DialogField(Messages.getString("GameCommands.password.label"),
+                    GpuBoardWindow.FieldKind.PASSWORD, List.of(), 0, 0, lastPassword)),
+              List.of(Messages.getString("GameCommands." + messageKey + ".title"), Messages.getString("Cancel")), 1);
+        if (answer != null) {
+            return answer.button() == 0 ? answer.values().getFirst() : null;
+        }
+        JPasswordField passwordField = new JPasswordField(lastPassword, PASSWORD_FIELD_COLUMNS);
+        passwordField.setToolTipText(Messages.getString("GameCommands.password.tooltip"));
+        JPanel confirmPanel = new JPanel(new BorderLayout(0, UIUtil.scaleForGUI(PANEL_GAP)));
+        confirmPanel.add(new JLabel(toHtmlLines(message)), BorderLayout.NORTH);
+        JPanel passwordRow = new JPanel(new BorderLayout(UIUtil.scaleForGUI(PANEL_GAP), 0));
+        passwordRow.add(new JLabel(Messages.getString("GameCommands.password.label")), BorderLayout.WEST);
+        passwordRow.add(passwordField, BorderLayout.CENTER);
+        confirmPanel.add(passwordRow, BorderLayout.CENTER);
+        confirmPanel.add(new JLabel(toHtmlLines(Messages.getString("GameCommands.password.note"))),
+              BorderLayout.SOUTH);
+        int answerOption = JOptionPane.showConfirmDialog(clientGUI.getFrame(), confirmPanel, title,
+              JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        return answerOption == JOptionPane.OK_OPTION ? new String(passwordField.getPassword()) : null;
     }
 
     /**

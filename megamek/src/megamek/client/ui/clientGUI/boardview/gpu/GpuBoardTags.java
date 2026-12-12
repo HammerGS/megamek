@@ -18,7 +18,7 @@ import megamek.client.ui.gdx.UiTheme;
 /**
  * Short text on small plates over the board's hexes: the Damage overlay's expected damage centred on each tinted hex,
  * so the board says how much rather than only where, and the names of the bot order marks beside their hexes, a fire
- * mission hex's after its number.
+ * mission hex's after its number. A second set, over the units' labels, holds the rolls a planned route needs.
  */
 final class GpuBoardTags implements GpuHud.Component {
     /**
@@ -44,9 +44,9 @@ final class GpuBoardTags implements GpuHud.Component {
     private final List<Plate> plates = new ArrayList<>();
     private List<Tag> tags = List.of();
 
-    GpuBoardTags(GpuHudKit kit) {
+    GpuBoardTags(GpuHudKit kit, String name) {
         ui = kit.ui;
-        root.setName("board-tags");
+        root.setName(name);
         root.setTransform(false);
         root.setTouchable(Touchable.disabled);
     }
