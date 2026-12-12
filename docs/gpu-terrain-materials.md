@@ -90,6 +90,10 @@ Poured tops use six triangles and a rectangular cast wall panel uses two. A road
 water contact or junction can require additional boundary vertices. Concrete keeps
 its own material down to the foot, without a rock foundation or fallen rubble.
 Natural terrain must not spread its material across concrete or subdivide it for that blend.
+A natural step of up to two levels above paving, a paved road included, slopes back inside its own hex
+(`BoardRelief.room`, `band`), so its foot ends on the paving's straight edge; a roadless cliff stands on that edge.
+A bank's corner that stays on the lattice beside paving (a paved road changing level, a road ramp, lower natural
+ground beside the paving) never stands out over it (`computeCornerOffset`).
 Concrete shores continue vertically to the water bed using the same fitted boundary
 as the land; no independent shoreline shortcut or sloping beach crosses that wall.
 Fitting defaults to Everywhere. A material boundary on one ground plane can move
@@ -650,11 +654,7 @@ The ground material does not change its look with zoom: medium and far views sho
 close view averaged into their pixels. Nothing fades with distance; texture filtering
 (trilinear and anisotropic) does the averaging.
 
-- **Cache.** The ground material cache (`GpuMaterialCache`) draws a top from its pages only at
-  the level the view needs, once every page under it is built; until then the top draws
-  directly, which looks the same. No coarser page stands in, so a zoom never shows blurred
-  pages sharpening one by one.
-- **Reference.** The close view at `GpuMaterialCache.CLOSE_PIXEL` (0.1 m per pixel) is the
+- **Reference.** The close view at `GpuAssets.CLOSE_PIXEL` (0.1 m per pixel) is the
   look every zoom averages. Detail finer than it shades as the close
   view always has: the normals' mean direction and the plain mean roughness.
 - **Mips.** The sculpt data array and the magma surface maps build their own mips on the
@@ -662,7 +662,7 @@ close view averaged into their pixels. Nothing fades with distance; texture filt
   means, normals renormalised. Above it they average that level's unit normals,
   unnormalised, and its roughness as GGX alpha^2, widened by the normals' spread as a von
   Mises-Fisher lobe: alpha^2 += 1 / (2 kappa), with kappa = l (3 - l^2) / (1 - l^2) and l the
-  mean normal's length, as the ground material cache widens its roughness. Each
+  mean normal's length. Each
   surface's finish layer takes its normal layer's spread; mud and scorch also widen the
   roughness in their normal maps.
 - **Relief.** A natural surface's normal length is its relief: how well the close view's

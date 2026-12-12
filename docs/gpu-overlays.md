@@ -127,7 +127,10 @@ former cache per chunk copied them over and over, and with the outline a rebuild
 on) took 0.3 to 2 s on the Iris Xe; now 36 to 86 ms, 8 to 30 ms without the outline (Types off and on, 3D and Tactical
 View, a scratch harness alternating both in one process at 1920 x 1080). It keeps its meshes when the scene's new
 tiles change only their markings and no roof moved (`sameLabels`), as a path preview's do: 3 to 7 ms even with every
-hex repainted. The outline adds about 1.5 to 2.3 ms to a frame showing that whole board (10th percentile; the medians
+hex repainted. A chunk laid out draws from its own meshes; the view's chunks merge into one set of meshes once no
+chunk was laid out or let go for 30 frames (`MERGE_REST`), so a pan, which does one or the other every few frames,
+merges once when it ends (merging at every rest cost about 150 ms of a 480-frame pan across Valencia on the RTX 4070,
+each merge dropped by the next chunk). The outline adds about 1.5 to 2.3 ms to a frame showing that whole board (10th percentile; the medians
 are too noisy to tell). A line is fitted to the hex's width at its baseline, outline included: on the bottom edge (49
 px wide at the export's scale) the longest lines, such as `HARDENED▲12`, `FUEL TANK▲12` and `INDUSTRIAL▲3`, shrink
 below 10 points (about 6 points before the space before the ▲ was dropped), a line higher up less.

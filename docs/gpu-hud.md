@@ -1062,24 +1062,11 @@ A developer and tester tool, to be removed before release.
 
 | Page | Sections |
 | --- | --- |
-| Display | Display mode Windowed/Fullscreen, VSync, Render resolution 50-100% with its scene size, UI scale 50-100% (applied when the drag is released), Anti-aliasing Off/SMAA, Specular anti-aliasing, Normal maps (on until chosen), Ambient occlusion (off until chosen), Grass blades (on until chosen), the detected graphics and the Graphics card choice with its in-use and pending notes, Terrain cache with its live A/B switch and status. Resolution, UI scale, both anti-aliasing choices, normal maps, ambient occlusion and grass blades are saved across sessions; Defaults leaves the whole Display page alone |
+| Display | Display mode Windowed/Fullscreen, VSync, Render resolution 50-100% with its scene size, UI scale 50-100% (applied when the drag is released), Anti-aliasing Off/SMAA, Specular anti-aliasing, Normal maps (on until chosen), Ambient occlusion (off until chosen), Grass blades (on until chosen), the detected graphics and the Graphics card choice with its in-use and pending notes. Resolution, UI scale, both anti-aliasing choices, normal maps, ambient occlusion and grass blades are saved across sessions; Defaults leaves the whole Display page alone |
 | Board | Geometry (with Unit display), Unit family sizes, Zoom-out unit scaling, Route pulse (on/off, speed, intensity), Outside field of view, Outside sensor range, Unit damage |
 | Atmosphere | Atmosphere presets with "Planetary conditions…" (the native conditions card), Lighting (time of day, exposure, moonlight, fixed sun, the lighting environment and Show lighting sky, not saved, which shows the sky that lights the scene, or its image, as the backdrop), Planet properties, Clouds and ground air, Weather effects, Light and fog effects |
 | Terrain | Terrain build progress, Hex joins (Hex transitions, Hex padding), Water (Cliffs directly into water), Terrain detail (Grass height, Water effects). Terrain and object detail levels are always on |
 | Camera | Fixed sun/moon, framing on selection, framing on movement (combat framing is the dock's Follow toggle); the model's camera rows: Free Flight, the thermal wireframe view, the Free Flight field of view; the live view as one line with Copy (`BoardCamera.readout`: `cam ortho\|persp\|fly fov az tilt span at x,y,z hex`) |
-
-The Terrain cache section reports the ground material cache's render-thread state: building/rebuilding, prefetching,
-ready, partial coverage, inactive, disabled or unavailable. Its percentage is the share of **admitted view pages**
-that are current, including walls; it is not a whole-board or time estimate. The readout also shows requested/admitted
-pages, cache level, occupied/allocated slots, stale and partly built pages, pending prefetches and any wall pages
-outside the page table. Off-view stale pages wait until needed, and prefetches can remain pending when storage is full.
-GPU allocation is an estimate from texture formats and mip levels, fill targets and page-table buffers; it excludes
-driver overhead and unrelated terrain resources. Page storage and its occupied share are shown separately, including
-rebuild spares. Turning the checkbox off uses direct rendering and frees the pages; turning it back on allocates
-them again, and they fill over the next frames without a geometry rebuild. The choice lasts for this window,
-survives asset reloads, and respects startup cache-disable flags. Diagnostics refresh only while Display is open,
-resolve the current renderer after asset reloads, and retain the completed plan's counts when an unchanged frame
-skips cache planning.
 
 **Removing it before release:**
 1. Delete `GpuTuningPanel`, `GpuTuningPanelSmokeTest` and `BoardCamera.readout`.

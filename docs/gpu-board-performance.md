@@ -53,11 +53,11 @@ by the root of that (the Grass blades option keeps its choice, disabled). Medium
   13.0-14.8 s against 11.5-15.3 s on 64x34. A level switch on an open board keeps each chunk's plants until it is rebuilt.
 - **Rocks on coarse chunks:** coarse chunks on such a level also carry the rim and fallen rocks, waterfall rocks and planting
   pits (`TerrainLod.formations`), in the places every detail gives them, so a first close zoom shows them at once; the coarse
-  ground itself still refines about 3 s later. On Iris Xe at 1920x1080, terrain cache off: Kozice Valley's coarse surfaces
+  ground itself still refines about 3 s later. On Iris Xe at 1920x1080: Kozice Valley's coarse surfaces
   rise from 144,856 to 218,364 triangles with no measurable overview cost (20.6-21.6 ms against 20.8 ms), 48x48 The Trainjob's
   from 1,029,131 to 1,169,240 with at most about 1 ms (23.9-25.2 ms against 25.2-25.8 ms); loads unchanged.
 
-Measured on an RTX 4070 Laptop at 3840x2160 and 100% render resolution, terrain cache off, Enhanced,
+Measured on an RTX 4070 Laptop at 3840x2160 and 100% render resolution, Enhanced,
 `GpuBoardPerformanceSmokeTest` with `performanceCompareQuality` (`performanceComparedQuality` for Low): High, the level, the
 level, High in one process, 60 warm-up and 120 sampled frames per view. Median frame-interval gain against High, overview /
 close / moving:
@@ -84,184 +84,11 @@ Limits:
 - GPU time misleads on CPU-limited views: the GPU idles, its clocks drop and even untouched stages slow by up to 1.8x.
   Normalise by the depth and composite stages, or trust only GPU-limited views. The first phase of an A/B runs slow.
 - Look: Medium's fields fade to their flat stand colour by 120-72 px a hex (High 40-24); COARSE also drops rim rocks below about 72 px a hex; meadows are sparser and up to 2.6% brighter
-  in mean display value; shadow edges are crisper. Cached tops keep High's material: fills take no lighting flag.
+  in mean display value; shadow edges are crisper.
 - Not measured on Iris Xe. Texture reads cost little on this NVIDIA GPU and arithmetic costs more, so the mix may differ.
 - `TerrainLodTest.waterFieldDoesNotIntroduceASeamBetweenDetailLevels` fails identically at the prior commit.
 
-## Citadel material cache diagnosis (2026-11-02)
-
-Display → Terrain cache has an inline **Debug** switch. It starts off for each view,
-is never saved, and remains usable with the cache disabled. It tints sculpted ground
-and cliffs by the material actually submitted: red means direct rendering; cached
-levels 0–6 are green, cyan, blue, violet, magenta, yellow and orange. Water surfaces,
-objects and other passes are not tinted, although tinted beds show through water.
-The tint is applied after material evaluation and never written into cache fills.
-The Display panel includes a legend and counts of terrain chunks actually using
-the cache. “Admitted pages built” measures completion of admitted texture pages,
-not the fraction of the board rendered from them.
-
-With the default 0.1 m base texel, each level doubles the texel's world size.
-The 240×240 usable texels of a page cover 24×24 m at L0, 96×96 m at L2, and
-1,536×1,536 m at L6. Every page has the same storage cost, about 0.984 MiB for its
-three material arrays and three mip levels. A frame selects one cache level to
-match its pixel footprint; the colours do not indicate separate caching systems.
-These are alternative resolutions, not seven successive rendering passes. Fewer
-levels would make the resolution and memory changes between levels larger.
-For equal world coverage, L0 needs nominally 16 times the texture storage of L2,
-or 4,096 times that of L6, before page-edge rounding. Keeping Citadel entirely at
-L0 would therefore require several GiB for material pages alone, while the far
-view cannot display most of that detail.
-
-### Initial reproduction and measurements, before admission changes
-
-The full-view benchmark loaded `data/boards/buildingsnobasement/citadel.board`
-(50×50) on an NVIDIA GeForce RTX 4070 Laptop GPU. Its physical framebuffer was
-3840×2259, render scale 100%, Enhanced graphics, AA off, specular AA and AO on.
-VSync and the application's FPS limiter were disabled. The camera readout matched:
-
-`cam ortho fov 45.0 az 45.00 tilt 54.74 span 2977.81 at 1568.98,-1818.00,-54.00 hex 2727`
-
-The fixture includes one Atlas and the game HUD, with a fixed clear 13:00 atmosphere;
-it is a hidden window with the screenshot's framebuffer dimensions, not the user's
-original fullscreen/editor session. Each variant settled its geometry and admitted
-cache pages, warmed for 60 frames, and sampled 180 frames without `glFinish`.
-GPU timestamps were collected separately from frame intervals. Debug captures,
-draw counting and 32-frame shader-family attribution ran outside those samples.
-
-| Allocation / toggle | Admitted view pages | Cached top / wall batches | Median GPU frame | Median opaque terrain | Average FPS |
-|---|---:|---:|---:|---:|---:|
-| 94 slots, off | — | 0 / 0 | 13.81 ms | 10.07 ms | 66.1 |
-| 94 slots, on | 86 / 421 | 0 of 4 / 0 of 4 | 14.03 ms | 10.22 ms | 68.0 |
-| Automatic 552 slots, off | — | 0 / 0 | 14.12 ms | 10.35 ms | 69.1 |
-| Automatic 552 slots, on | 421 / 421 | 4 of 4 / 4 of 4 | 11.17 ms | 7.22 ms | 86.9 |
-
-The 94-slot run used `-Dmegamek.gpu.materialCacheMiB=93` to reproduce the screenshot's
-92.5 MiB page storage and 97.2 MiB estimated total allocation. The automatic run
-allocated about 543 MiB of pages. Requested coverage was 421 pages in this fixture
-versus 420 in the screenshot. Cross-run FPS is affected by CPU scheduling and GPU
-clocks; the limited-cache GPU measurements and identical draw paths demonstrate
-no useful rendering benefit, rather than a meaningful 66-to-68 FPS improvement.
-
-### Why the original toggle did nothing at 94 slots
-
-The original `GpuMaterialCache.plan` reserved eight slots, then admitted top pages
-nearest the view centre before wall pages. At capacity 94, 86 pages fit out of 180
-requested top pages and 241 wall pages. Its final selection required every needed page of a terrain
-mesh batch to be readable before any of that batch's tops (or walls) draw cached.
-Citadel spans four such batches. None is completely covered at this budget:
-`cached=[]`, `wallsCached=[]`, despite every admitted page being current. The debug
-capture is therefore red throughout. This is an admission/batch-granularity mismatch,
-not a failure to finish filling the admitted pages.
-
-Opaque terrain is the main GPU cost: approximately 10.2 ms of a 14.0 ms frame.
-The colour pass submits 369 draws and 7.53 million indexed vertices before any
-tessellation amplification; the depth pre-pass submits another 7.06 million.
-At the limited budget, depth takes about 1.1 ms, transparent effects (including
-water) 0.8 ms, AO 0.35 ms and the atmosphere composite 0.52 ms. Cached geometry
-shadows are negligible in this stationary view. Shader-family attribution also
-identifies direct sculpted grass tops/walls and mixed ground as the large costs.
-The cache replaces material evaluation, not geometry, lighting or these other passes.
-
-Automatic capacity uses half of driver-reported free GPU memory when allocating,
-subject to texture-array limits and the scene's estimated need; a startup MiB
-override replaces that budget. Originally the memory limit stayed fixed until reallocation.
-The screenshot alone cannot establish why its initial capacity was only 94 slots.
-These initial results motivated the admission and allocation changes below.
-
-Reproduce with `gpuBoardBenchmark --tests '*GpuBoardPerformanceSmokeTest.measuresTheCompleteBoardViewWithLiveCapture'`
-and these `-Dmegamek.gpu.` properties: `performanceFullView=true`,
-`performanceBoard=data/boards/buildingsnobasement/citadel.board`,
-`performanceOverviewOnly=true`, `performanceCompareMaterialCache=true`,
-`performanceWidth=3840`, `performanceHeight=2259`, `performanceSpan=2977.81`,
-`performanceAt=1568.98,-1818.00,-54.00`, `performanceWarmupFrames=60`,
-`performanceSampleFrames=180`, `performanceNoFinish=true`, `performanceFixedAtmosphere=true`,
-`performancePinnedSettings=true`, `performanceAmbientOcclusion=true`,
-`performanceGraphics=ENHANCED`, `performanceFamilyFrames=32`, `performanceDrawAudit=true`,
-`performanceSettleSeconds=300`, `card=DISCRETE`, `expectedRenderer=NVIDIA`.
-Add `materialCacheMiB=93` for the limited run. Local logs and captures are under
-`work/citadel-cache/`, with the two benchmark logs at `work/citadel-cache-profile.log`
-and `work/citadel-cache-limited-profile.log`.
-
-Validation passed all 16 selected native tests: the complete `GpuTuningPanelSmokeTest`,
-both `GpuMaterialCacheSmokeTest` cases, and the new material-debug rendering test.
-They cover the inline control at three window sizes, a fresh view starting with
-Debug off, red direct rendering, green L0 and blue L2, byte-identical restoration
-when Debug is disabled, and fills containing no diagnostic tint. Checkstyle and
-Spotless passed for the changed Java files. The final run compiled into an isolated
-directory and reused the already-staged assets to avoid shared build-output and
-mapped-font conflicts; its log is `work/citadel-cache-isolated-final.log`.
-
-### Coverage and allocation improvements
-
-The planner now admits all required pages of a chunk's visible tops or walls
-together, charging shared pages only once. Readable regions retain priority while
-visible; remaining regions are ordered by distance, with tops and walls competing
-together. A region that cannot fit is skipped in favour of another complete one.
-Wall regions outside the page table are excluded before admission, and an
-unaddressable top window does not spend time building unusable pages.
-
-Material selection is per chunk. A chunk's tops and walls are rows of the draw
-bucket of the material they draw in (`GpuBucketBridge`): the cached twin while the
-cache covers the chunk (`GpuMaterialCache.cached`), their own material otherwise.
-A change of coverage makes that chunk's rows again; camera motion and changing
-coverage change no buffer and never the original materials. A part outside the
-geometry pool draws alone in the same selection.
-
-The page pool is sized once a load, behind the loading stage: the render-size
-estimate of the tops, twice that on a board with charted walls (a close view on
-Kozice Valley asks for 1.9 to 3.4 times its tops' pages in walls), or the starting
-view's demand plus 25% for prefetch and eight rebuild slots where that is larger;
-at most the memory budget (half the driver's free memory when the pool is
-allocated), the board's extent and the array limit. It never grows in play: a view
-asking for more pages than the pool holds evicts the least recently needed and
-draws the rest directly, as the cache looks with Display's checkbox off. Only a
-settled render-resolution change (30 frames) resizes it. Display reports the reason
-for capacity: driver/configured/default memory budget, array limit, board extent or
-view estimate. Measured 2026-11-28 (NVIDIA, 1920x1080): 619 MiB where the pool was
-sized from three shares (926 MiB); every standard view of Large Mountain 2, Kozice
-Valley, CanalCity2 and Valencia fits it (the largest, Kozice at 200 px a hex, 527
-pages) with ground GPU time unchanged.
-
-The native regression fixture exercises limited coverage under a controlled low
-driver budget, and a pool that holds when that budget rises later. The mesh-page
-fixture compares mixed-material pixels
-against unmerged draws, checks merged draw counts at full coverage, then replaces
-and hides sources and checks that coverage changes never rebuild geometry.
-
-The final overview-only comparisons retain the camera and framebuffer above and
-wait for geometry, admitted cache pages **and mesh-page merging** before timing.
-The larger run explicitly uses `materialCacheMiB=544` to hold capacity at 552 slots
-rather than let other applications change the budget. Each row is an independent
-off/on pair with identical submitted terrain geometry.
-
-| Capacity | Cached top / wall chunks | Median GPU frame, off → on | Median opaque terrain, off → on | Terrain draws, off → on |
-|---|---:|---:|---:|---:|
-| 94 slots | 4 / 49 tops; 6 / 36 walls | 13.63 → 13.17 ms | 9.90 → 9.46 ms | 381 → 383 |
-| 552 slots | 49 / 49 tops; 36 / 36 walls | 13.86 → 10.85 ms | 10.06 → 6.87 ms | 387 → 387 |
-
-The small allocation still admits 86 of 421 requested texture pages, but now those
-pages enable real cached draws. Its GPU-frame reduction is about 3.4%; the larger
-allocation's is about 21.7%. The small budget does not make close views broadly
-cacheable: the separate close/moving diagnostic stayed near 21/23 ms GPU time with
-either toggle. Moving GPU p95 was 24.46 ms off and 24.32 ms on, while median CPU
-submission rose from 12.24 to 14.96 ms as pages were planned and filled. These
-results support an overview improvement, not a general close-view or motion gain.
-
-Final validation passed 18 native tests (all tuning-panel, material-cache and
-terrain-page tests, plus the debug rendering check), the mesh-page unit test, and
-Checkstyle/Spotless. The memory fixture also verifies that reducing render
-resolution releases excess storage. The benchmark's `performanceCacheCoverage`
-property asserts `partial` or `full` overview coverage as appropriate. Native
-pixel comparisons cover mixed materials, culling, source replacement and ownership.
-
-Reproduction commands and captures are under `work/citadel-cache-improve/`:
-`benchmark.ps1 -Label limited-settled -OverviewOnly` and
-`benchmark.ps1 -Budget 544 -Label full-settled -Coverage full -OverviewOnly`.
-The corresponding `*-profile.log` files contain GPU timestamps, draw audits and
-coverage reports; the same-named directories contain normal/debug screenshots and
-timing tables. `final-checks.log` and `benchmark-style.log` record final verification.
-
-### Hex-label batching
+## Hex-label batching
 
 Cosmetic scatter does not change the captured hex elevation. Its visual height
 previously split the labels at one elevation into separate font groups, because
@@ -304,7 +131,7 @@ The isolated original/fixed comparisons, timings and captures are
 the scoped Checkstyle and Spotless checks. The stage profiler now separates hex
 grid, hex labels and later overlay labels from the surrounding tactical overlays.
 
-### Instanced labels and Tidewater loading
+## Instanced labels and Tidewater loading
 
 The next text change combines elevations, outlines, ink and font atlas pages in
 ordered instance buffers. Each glyph takes 64 bytes, replacing four 36-byte
@@ -326,8 +153,7 @@ Citadel also uses one label draw in the original overview, uncached close view
 (span 1129.50, centre 1600.16/-1872/0), and moving view. Against the preceding
 headroom-batched implementation, median label CPU submission was respectively
 0.559 → 0.065 ms, 0.611 → 0.070 ms, and 0.375 → 0.055 ms. GPU times remained
-about 0.06–0.09 ms. These runs use the same 3840×2259 NVIDIA settings with the
-terrain cache disabled; `work/tidewater/citadel-instanced.log` contains the
+about 0.06–0.09 ms. These runs use the same 3840×2259 NVIDIA settings; `work/tidewater/citadel-instanced.log` contains the
 camera, draw-count and timing reports. They establish a label CPU improvement,
 not an isolated whole-scene FPS comparison against other concurrent changes.
 
@@ -339,8 +165,7 @@ terrain/cover shaders, without an additional terrain draw. Other tactical layers
 can use more pages, materials and passes; they are not all one global draw.
 
 The isolated `terrain markers` stage in `work/tidewater/citadel-markers-top.log`
-measured the following medians at 3840×2259 on the RTX 4070 Laptop GPU, ENHANCED,
-terrain cache off. Each entry used one draw in overview, close and moving views:
+measured the following medians at 3840×2259 on the RTX 4070 Laptop GPU, ENHANCED. Each entry used one draw in overview, close and moving views:
 
 | Top-view pass | Close CPU | Close GPU | Moving GPU |
 |---|---:|---:|---:|
@@ -773,11 +598,25 @@ split them against every triangle of the water surface. Its internal diagonals
 turned even a flat six-triangle floor into 293 triangles, without adding shape
 or shading information.
 
-A fully submerged bed under level water now keeps its original triangles and
-receives that pool's water optics directly. Material transitions still use the
-same sampler and adaptive subdivision. Depth-zero bars, descending streams,
-waterfall lips and refined cliff contacts retain coverage clipping. Canonical
-bed geometry, depth sampling, picking and the animated water surface are unchanged.
+A fully submerged bed under level water keeps its original triangles and
+receives that pool's water optics directly. So does a depth-zero pool's bed face
+that only level water at its own height reaches (`GpuWaterCover.oneLevel`): wet
+or dry, its ground takes that one water height. Material transitions still use
+the same sampler and adaptive subdivision. Descending streams, waterfall lips and
+refined cliff contacts retain coverage clipping; a face that ends wholly under
+one hex's water is then drawn whole again where that water runs straight across
+it, within 5% of its depth and never less than 2 cm (`coveredPolygons`), its
+corners carrying the water's height. Ground triangles and the pieces of cut
+faces write each distinct vertex once a mesh (`GpuTessellation.Written`).
+Canonical bed geometry, depth sampling, picking and the animated water surface
+are unchanged.
+
+Kozice Valley, 544 hexes, ground triangles before and after these two changes
+(2026-12-10): medium 527,845 → 425,388, coarse 284,902 → 255,361 (the second
+change alone), distant 207,900 → 106,402; medium vertex memory 64.8 → 20.8 MB.
+On the Iris Xe at 1080p Medium the frame costs about 0.7–0.8 ms per 100,000
+ground triangles at 16–28 px a hex; at 16 px a hex the ground and its pre-pass
+are 2.4 ms of a 5.6 ms GPU frame and the atmosphere composite 1.8 ms.
 
 On Valencia, columns 65–96 and rows 17–48 contain 277 depth-positive water hexes.
 Comparing the saved original sources with this change gives these **prepared
@@ -1217,7 +1056,7 @@ hex), the building kits draw 354,157 triangles, all props 1,096,760 (`ZzLodCensu
 `work/gpu-driven/profile/out/census-f8`); with the far levels before the hulls 4,827,103 and 5,569,706
 (`work/city-lod/shots/census-fin-a`). At 166 pixels a hex and closer every building draws its near level, as before.
 GPU frame time, median ms, of the standing profile with the first hulls (233,747 triangles there, before the panes,
-lids and stretched corners; `ZzStandingProfileTest`: 1920x1080, Medium, terrain cache off, hour pinned, 600 warm-up
+lids and stretched corners; `ZzStandingProfileTest`: 1920x1080, Medium, hour pinned, 600 warm-up
 frames; runs alternating before, after, after, before):
 
 | View (pixels a hex column) | NVIDIA before | NVIDIA after | Iris Xe before | Iris Xe after |
@@ -1254,7 +1093,9 @@ on the NVIDIA machine, 390-653 and 338-808 ms with the Iris Xe; sampled, half of
 400-701 and 273-319 ms (Iris 620-1,446 and 490-941: its snapshots and leaving lists on top), and the 8 frames that
 draw both levels took 24-46 ms (median) on NVIDIA and 65-113 ms on the Iris. A live view's props therefore take their
 new levels within 4 ms a frame, at least one, those of the chunks it sees first (`GpuTerrain#takeLevels`), which the
-dissolve hides: the worst frame is 44-83 ms zooming out and 20-24 ms zooming in on NVIDIA (317-449 and 238-285 ms
+dissolve hides. A chunk the camera installs takes the view's scale alone (`GpuTerrain#scale`): the other chunks'
+props are not walked again (they were for every chunk a pan brought in, 135 ms of a 480-frame pan across Valencia on
+the RTX 4070). For a zoom: the worst frame is 44-83 ms zooming out and 20-24 ms zooming in on NVIDIA (317-449 and 238-285 ms
 at once), 135-158 and 52-67 ms on the Iris Xe (330-502 and 284-338 ms at once), the switch spread over 36-87 frames
 of 6-15 ms (median) on NVIDIA and 20-64 frames of 24-42 ms on the Iris. The first zoom-out after a load is still one
 frame of about 480 ms on the Iris, spread or not (GPU time, not traced). Captures, previews, the wireframe and the
@@ -1303,7 +1144,7 @@ a dome's fall links two programs ("model cloud shadow instanced", deferred), as 
 | `GpuPropBatch` | Static opaque prop ranges with compatible state. |
 | `GpuMeshPage`, `GpuTerrainPages` | Small ranges from nearby chunks in persistent page buffers: props, water, surface scars. |
 | `GpuGeometryPool`, `GpuDrawBuckets`, `GpuBucketBridge` | The ground, its level tops, the road coats and the authored paint: meshes in shared slabs (2 MB of vertices, 65,536 indices), all parts of one material in one bucket, drawn by one multi-draw per slab. In a perspective view every part draws alone. |
-| `GpuIndirectInstances` | Every instanced draw of the board (building parts, placed objects, trees, fades, falling pieces): each part's geometry once in a pool of its vertex layout, every placement in one board-wide instance buffer, written only when a snapshot changes; a pass regroups its visible instances part by part (a compute pass) only when its visible snapshots change, and draws one multi-draw indirect per material, layout and mirror. The view's passes cull each instance on the GPU where the camera sees a drawn chunk only in part; the shadow map's always. A part no list holds stays placed until the scene commit, so zooming across levels and back places nothing. On OpenGL 4.1 the same pools and lists draw a command at a time. 48x48 city, 1080p Medium: see ROADMAP A1 for the measured numbers per stage (render() on the RTX 4070 62-78 ms before stage 1, 5-6 ms now in every view; Iris Xe close view 87-93 ms CPU before, about 10 ms now). |
+| `GpuIndirectInstances` | Every instanced draw of the board (building parts, placed objects, trees, fades, falling pieces): each part's geometry once in a pool of its vertex layout, every placement in one board-wide instance buffer, written only when a snapshot changes; a pass regroups its visible instances part by part (a compute pass) only when its visible snapshots change, and draws one multi-draw indirect per material, pool block and mirror. A pool is a list of blocks: the first grows by a quarter with a copy until it holds 64 MB of vertices, then the layout takes whole 64 MB blocks that are never copied (Valencia's 48-byte layout: nine blocks; grown as one buffer, its copies of 325 to 508 MB took 0.7 to 1.1 s each on the Iris Xe in the middle of a pan). The view's passes cull each instance on the GPU where the camera sees a drawn chunk only in part; the shadow map's always. A part no list holds stays placed until the scene commit, so zooming across levels and back places nothing. On OpenGL 4.1 the same pools and lists draw a command at a time. 48x48 city, 1080p Medium: see ROADMAP A1 for the measured numbers per stage (render() on the RTX 4070 62-78 ms before stage 1, 5-6 ms now in every view; Iris Xe close view 87-93 ms CPU before, about 10 ms now). |
 | `GpuTreeInstances`, `GpuInstancedMesh` | Trees: each chunk's stand keeps its trees per species by size; each tree takes the level its own projected diameter asks (`Stand.detail`), and its lists (`GpuTreeInstances.list`, drawn by `GpuIndirectInstances`) hold each species and level's run, written again only when a run changes (a dissolve changes it twice: when it begins and when its old level drops the tree). In the live view a tree that changes level dissolves into it over `TreeLod.DISSOLVE` (0.25 s of the terrain clock): meanwhile it draws at both levels, which keep complementary pixels of one screen pattern (`level-dissolve.glsl`, and the depth twin alike), and holds the level it takes, so a reversed or continued zoom starts the next dissolve only after this one (larger trees wait for it too, as none takes a coarser level than a smaller one). Captures and previews, whose clock stands still between frames, and the wireframe view switch at once; the shadow map keeps its own levels without a dissolve. `GpuInstancedMesh` draws ground cover's runs, the hex grid and labels and biome vegetation. |
 | `TerrainLod` | Ground sampling per level, chosen by projected hex size (64/8/6 px, times the preset's detail scale: at Medium MEDIUM down to 24 px a hex, below the play zooms where COARSE's banks, cliffs and rocks showed as a pop; FAR below 8 px at every preset) with hysteresis. `BoardRelief` already emits six-triangle fans for ordinary planar hex tops at every LOD. Shaped cliff/coast boundaries retain their shared samples; concave outlines use polygon triangulation. Rounded cliff tops refine interior shading samples at the same playing height, so the six-triangle budget applies to ordinary tops without those rims. Dressing, slopes and walls have separate geometry costs. The earlier 573-face flat-ground measurement predates this implementation and is not a current cost or a pending optimization. Measure the installed scene before changing sample counts or thresholds. |
 | `TreeLod` | Five tree levels by projected diameter (80/48/24/4 px, 10% hysteresis): the near mesh, two decimated meshes, below 24 px an impostor and below 4 px none. There the ground takes the crowns' colour (`GpuCanopy`, `terrain-canopy.glsl`): per hex the crowns' mean colour and the share of the hex they cover, read once a species from its own impostor's top-view frames and summed over the hex's standing trees, kept as one texel a hex in the local lights' texture between the falls' slots and the hex table (which stays its last rows), and mixed into the sculpted ground's albedo between hex centres. The tint comes in from twice that size down to it, by the standing trees' mean diameter, so a tree dissolves over ground already tinted; the trees' shadows go at the same size. Only a board with woods compiles it (`canopyFlag`, a feature of the lighting key as biomes are). The impostor: one quad (2 triangles) turned toward each pass's own camera (colour, depth, shadow), each pixel showing the nearest of 32 renders of the far mesh it replaces (8 directions at 10, 35.26, 60 and 90 degrees above the horizon, `impostor-frames.glsl`): its unlit colour, and its surface's normal and depth, with which each texel is lit and takes its shadow at that surface (`mm-data/tools/prepare_tree_lods.py -- impostors`). The quad is alpha-tested, so it shadows and picks like the meshes; each texel writes its surface's depth, and the quad itself takes the depth of its plant's front (`impostorFrontZ`) with conservative depth (`depth_greater` from GLSL 4.20), so the early depth test stays on. Against the earlier crossed cards (12 triangles), measured on the Iris Xe at Medium before texels wrote their own depth (2026-11-08, cards/frames/frames/cards): every tree and city view within its run-to-run spread, e.g. far forest 16.9 vs 16.8 ms. Far and middle views were primitive-bound (halving the window changed frame time little), so fewer triangles, not cheaper shading, is what pays there. A tree-only vertex shader without the scene shader's per-vertex light loops, shadow projection and fog was tried and measured identical (the driver already discards that unused work), so trees keep the shared vertex shader. |
@@ -1854,7 +1695,30 @@ drawn from `GpuIndirectInstances`' pools with the plain model programs
 (`GpuTerrain#plantCache`): their geometry is held once, not again in the chunk caches
 and the prop pages (Valencia, High: GPU memory -521 MB, private bytes -2.4 GB), and on
 the Iris Xe they cost the GPU what packed plants did (the instanced programs cost it
-about 3 ns more a triangle).
+about 3 ns more a triangle). A chunk's merge is 5-18 MB of vertices on Valencia (the 22
+merges of a pan at play zoom: 246 MB). A live view has a worker thread merge a chunk's
+plants into the pools' form when the chunk first draws (`GpuPropBatch#runs`, `#packed`;
+`GpuTerrain#takePlants`); the render thread only uploads the finished merge
+(`GpuIndirectInstances.Prepared`), a part at a time within 4 MB a frame
+(`GpuTerrain#installPlants`), except in the frames that first draw a commit's terrain. A chunk that waits draws the merge it has (a new chunk none), and
+the shadow map redraws as for a refined chunk once it is in. Captures and previews merge
+and install at once. A commit and the terrain's disposal wait for the workers before
+plant models are retired. Valencia's pan at play zoom (the board's width in 120 frames,
+1080p Medium, 2026-12-10, alternated runs alone on the machine), against merging on the
+render thread one a frame (20-86 ms a merge on the RTX 4070 machine, 70-170 ms with the
+Iris Xe): on the RTX 4070 the 99th-percentile frame 106, 100, 69 ms -> 65, 43, 54 ms and
+the frames over 33 ms 25, 22, 17 -> 9, 6, 11 of 119; on the Iris Xe 130, 130, 104,
+142 ms -> 117, 119, 111, 155 ms and 27-31 -> 26-32 frames. On the Iris the longest
+frames are now those that rebuild the instanced passes' lists as the shadow map's outer
+half redraws (every 17th frame of this pan): 118-141 ms, of which 20-34 ms a pass is
+`glBufferData` (a new command buffer a group). In the NVIDIA pan no chunk in view drew
+without its plants: the shadow map asks for them before the view reaches them. Pictures
+with every view settled match merging on the render thread (0, 1 and 24 pixels of
+2 million, at 1/255). Not explained: in about a third of first pans the Iris Xe holds
+one frame for 0.4-1.5 s in the buffer swap, with either way of merging; the render
+thread is idle and the process burns about one core meanwhile. Ruled out by logs beside
+the frame: pool copies, merges, a program's first bind to a framebuffer, the upload
+call, free system memory, a pass's instance buffer growing.
 
 What went: the `editableObjects` flag, its setter and `GpuBattleView`'s call; the
 `assets.decoration` branch for placed objects and its per-level variant (the CPU colour
@@ -1989,7 +1853,7 @@ Checked by native tests (not timed), all in the game view unless named:
 
 ## Direct full-quality shader experiments (2026-11-02)
 
-Two shader-only experiments were tested on Citadel with the terrain cache disabled. Neither demonstrated a
+Two shader-only experiments were tested on Citadel. Neither demonstrated a
 repeatable improvement, so both were removed. No production shader variants, quality reductions or shader changes
 from these experiments remain.
 
@@ -2026,9 +1890,8 @@ artifacts, not a claim of pixel-identical output. Since neither change was retai
 The retained benchmark option is `-Dmegamek.gpu.performanceCompareShaders=<absolute-folder>`: place the original
 shader files in that folder before editing, then run
 `GpuBoardPerformanceSmokeTest.measuresTheCompleteBoardViewWithLiveCapture` with the candidate in the checkout.
-Use `performanceOverviewOnly=true`, `performanceFrozenCapture=true`, explicit camera settings and
-`performanceMaterialCache=false` for the direct-rendering comparison. The benchmark waits for any enabled material
-cache to settle after a shader swap and rejects simultaneous graphics/cache/page comparisons. It uses the shader
+Use `performanceOverviewOnly=true`, `performanceFrozenCapture=true` and explicit camera settings. The benchmark
+rejects simultaneous graphics/page comparisons. It uses the shader
 editor's in-memory replacement mechanism; it does not save or modify shader files. Existing
 `performanceShaderDirectory` overrides remain available for a single-source run.
 
@@ -2041,7 +1904,7 @@ not a full-workspace build validation.
 
 ## Authored finish specialization and direct-path diagnostics (2026-11-03)
 
-The sculpt shader now uses the material cache's existing authored-finish eligibility rule for direct rendering too.
+The sculpt shader drops authored finish channels that every sculpt material leaves at zero.
 Only when every sculpt material has zero metallic/scattering and no emission map or constant glow does its existing
 program discard those channels before live effects. Volcanic programs remain excluded because their emission is
 procedural; nuclear scorch can still add emission afterward. Fungal props use the separate foliage program. Adding
@@ -2145,33 +2008,10 @@ This did not establish a substantial gain and was not applied to production. The
 `work/shader-workload/register-probes/early-primary-normal`; results are in
 `work/citadel-fps/nvidia-fireice-primary-abba`. Material construction needs a larger reduction in repeated work.
 
-A close-cache experiment is prepared only under `work/shader-workload/close-cache-java`: storage uses .05 m base
-texels while the .1 m direct-material reference and `GpuAssets.closeMip` remain unchanged. Using the existing
-`materialCacheClosePixel` override alone would change all three and would not be a controlled cache experiment.
-The prototype shifts the coarse-fill and wall level cutoffs to retain their physical thresholds, keeps the 544 MiB
-budget, and has a fixed-time off/on/off image probe prepared for .075, .1, .15 and .25 m pixel footprints. Finer
-storage still needs visual validation, particularly normal variance and roughness near the reference footprint.
-
-**No fine-cache speedup or visual-equivalence result is established.** Its three attempted runs
-(`nvidia-fireice-finecache`, `-fixed`, `-visible`) were stopped before obtaining valid comparisons. After the first
-attempt, the redundant per-scenario setup above was fixed and independently reviewed; the long native stalls
-persisted. Thread samples then found `glFinish` and `glGenBuffers`, with NVIDIA repeatedly reporting P8, 210 MHz and
-0% utilization. Visible-window capture also timed out. Do not infer a cache regression or gain from those aborted
-loads. The prototype is not installed, and the isolated build was restored to production Java sources.
-
-Fire And Ice 2's earlier Iris direct run (`iris-fireice-direct-cached`, despite its label) used cache off only: an
-incorrect comparison-property name was ignored. It measured 82.8410 / 207.6808 / 203.1657 ms whole-GPU medians for
-overview/close/moving. The following visible cache-enabled run (`iris-fireice-visible-cached`) passed artwork and
-GL checks: 57.2172 / 193.1053 / 186.1135 ms whole GPU and 17.06 / 5.12 / 5.32 average FPS. Its overview cached all
-eligible top/wall chunks; both close views reported the cache inactive because their pixel footprint was too fine.
-These unusually slow Iris figures remain provisional as representative user FPS: the subsequent native stalls and
-window-capture failures need resolution, and the user reports approximately 30 FPS in usual play. They do not
-establish the 60 FPS target or a successful optimization.
-
 ### Direct material evaluation: underground-material control flow
 
-The user narrowed the work to direct opaque terrain; further cache experiments were stopped. All measurements
-below render the complete Fire And Ice 2 view at 3840 x 2259 with the terrain cache disabled.
+The user narrowed the work to direct opaque terrain. All measurements
+below render the complete Fire And Ice 2 view at 3840 x 2259.
 
 Skipping floor-contour noise above ground and on steep faces did not establish a gain. Its NVIDIA ABBA close GPU
 medians were 20.6612 / 20.5240 ms for the original and 21.0483 / 20.2209 ms for the bounds shortcut. It was not
@@ -2350,7 +2190,7 @@ startup-time improvement is claimed. Independent source review found no actionab
 ### Iris Xe: three maps at 1080p (2026-11-03)
 
 These runs use the full board window at a verified physical 1920 x 1080 framebuffer on Intel Iris Xe, render scale
-1, Enhanced graphics, terrain cache disabled, VSync disabled and no per-frame `glFinish`. Normal maps, tessellation,
+1, Enhanced graphics, VSync disabled and no per-frame `glFinish`. Normal maps, tessellation,
 specular antialiasing and AO are enabled; parallax and SMAA are disabled. Lighting is fixed at clear 13:00. Labels,
 HUD, live scene capture and one fixture unit remain present. They measure actual window frame intervals as well as
 independent GPU timestamps, unlike the isolated material probes above.
@@ -2459,8 +2299,8 @@ Latest full-window FPS, averaging the two candidate runs with both retained chan
 
 These remain far from stable 60 FPS. Different runs drift, so the separate ABBA comparisons, not subtraction from
 the first baseline table, establish the incremental savings. Source equality checks confirm that the three final
-production shader files match the measured candidates. No additional shader variants or terrain-cache changes
-are introduced; new changes remain unstaged.
+production shader files match the measured candidates. No additional shader variants are introduced; new changes
+remain unstaged.
 
 ### Iris Xe shader compilation survey (2026-11-03)
 
@@ -2502,7 +2342,7 @@ maps, lower texture resolution, reduced lighting, or an added shader specializat
 
 Survey sources, runner, raw timings and prototype snapshots are under `work/compile-survey`: `sources`,
 `CompileSurveyMain.java`, `run.ps1`, `iris-current/timings.csv`, `iris-generic-repeat/timings.csv`,
-`iris-loop/timings.csv` and `iris-loop-repeat/timings.csv`. The existing terrain cache is not modified.
+`iris-loop/timings.csv` and `iris-loop-repeat/timings.csv`.
 
 The loop was initially held out of production because faster compilation did not establish faster rendering;
 the deployment decision after the requested retest is recorded below. NVIDIA Fire And

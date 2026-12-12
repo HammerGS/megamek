@@ -66,7 +66,8 @@ placed `decorations` retain their existing fields. Gameplay and appearance are r
 Structure `type`: `building` or `wall`. Both have a separate `weight`: `civilian`, `light`, `medium`, `heavy`,
 `hardened`, or `castleBrian`. The rules know the four in the middle: to them a civilian building is light and a
 Castle Brian hardened.
-Building `class`: `standard` (the default), `hangar`, `fortress`, or `gunEmplacement`.
+Building `class`: `standard` (the default), `hangar`, `fortress`, or `gunEmplacement`. The class is the rules';
+a fortress draws as a standard building of its weight.
 Thus a medium hangar stores `"type":"building","weight":"medium","class":"hangar"`;
 a heavy wall stores `"type":"wall","weight":"heavy"`. A building's kit and a wall's look follow the `weight`, never
 the `cf`. Walls always have no interiors and no basement,
@@ -161,7 +162,9 @@ appearance owners are folded into the building's appearance when saving.
 `"water": {"depth": 1, "appearance": {"separated": ["se", "s"]}}`. Absent means every side joins. It is cosmetic: the 3D
 views draw a strip of ground along those sides, between hexes at one level; rules and the 2D views ignore it. The editor
 stores a side on both hexes, and either one parts it. A legacy file's hand-set exits on these terrains stay in
-`legacyExits`, where they choose 2D tiles and part nothing.
+`legacyExits`, where they choose 2D tiles and part nothing. A water hex's `appearance.variant` `water/current-<side>`
+(side 0 north, clockwise to 5) is the author's current: the side its water leaves by, which tells the 3D views which way a
+level river runs. Absent, they work it out from the land. Cosmetic as well.
 
 | Component | Fields |
 |---|---|

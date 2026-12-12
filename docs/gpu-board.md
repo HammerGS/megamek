@@ -415,6 +415,12 @@ visible parts, sprite alpha cutouts and scene depth as the shaded view. Sensor c
 and tactical overview icons retain their existing presentation. Source bloom, glare and lens reflections are
 suppressed in wireframe; leaving it restores the configured glare strength.
 
+On Intel graphics, the wireframe depth fill and line pass draw each instanced mesh range
+with explicit attribute offsets. On Iris Xe, using a base instance in polygon line mode
+caused walls and roofs to blink out even with a stationary camera. Both passes still
+skip offscreen chunks, but draw all instances in the visible chunks. Shaded views
+keep their usual GPU culling and draw path.
+
 `GpuBoardSource` captures `Entity.heat` only when `tracksHeat()` is true. The value stays
 in `BoardScene.Unit` and follows the displayed movement/combat snapshots; the render
 thread never reads live entities. A value of -1 selects a fixed warm signature for

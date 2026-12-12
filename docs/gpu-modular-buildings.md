@@ -17,7 +17,10 @@
 
 A building hex draws its explicit look or, without one, the standard kit of its gameplay class and weight
 (`TilesetScenery.genericBuilding`): `data/models/buildings/standard/<class>-<weight>.json`, for example
-`standard/fortress-light.json`. The weights are civilian, light, medium, heavy, hard and castle-brian
+`standard/hangar-light.json`. The classes with a look of their own are the ordinary building (`building`), the hangar
+and the gun emplacement. A fortress is a rule, not a look: its class stays in the board for the rules, and it draws its
+weight's ordinary building (`TilesetScenery.ordinaryLook`); the former light fortress kit is the light building's
+variant `battlements`, which an author chooses as any variant. The weights are civilian, light, medium, heavy, hard and castle-brian
 (`TilesetScenery.buildingWeight`). The rules know the four in the middle: a building's `BUILDING` type is its weight as
 they see it (a civilian building is light, a Castle Brian hardened), and only those two store their own in
 `BLDG_WEIGHT`. A look's kit is `data/models/buildings/<look>/<look>.json`; the kit file's format is
