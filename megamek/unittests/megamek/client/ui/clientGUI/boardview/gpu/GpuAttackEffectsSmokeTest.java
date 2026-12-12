@@ -110,8 +110,11 @@ class GpuAttackEffectsSmokeTest {
               new Sample("spray", "Fire Extinguisher", "spray", 0, 0),
               new Sample("screen", "Screen Launcher", "screen", 0, 0),
               new Sample("melee", "", "", 0, 0),
-              new Sample("destruction", "", "", 0, 0))) {
-            boolean melee = sample.name.equals("melee"), death = sample.name.equals("destruction");
+              new Sample("destruction", "", "", 0, 0),
+              new Sample("core", "", "", 0, 0),
+              new Sample("ammo", "ISMediumLaser", "laser", 5, 0))) {
+            boolean core = sample.name.equals("core"), ammo = sample.name.equals("ammo");
+            boolean melee = sample.name.equals("melee"), death = sample.name.equals("destruction") || core;
             boolean artillery = sample.name.equals("artillery"), missiles = sample.name.equals("missiles");
             var from = melee ? TO.translated(4) : FROM;
             var unit = new BoardScene.Unit(1, -1, "Shooter", new BoardScene.Waypoint(from, 0, 1),
@@ -132,13 +135,15 @@ class GpuAttackEffectsSmokeTest {
             var kind = melee ? ResolvedAttack.Kind.PUNCH : death ? ResolvedAttack.Kind.DEATH : ResolvedAttack.Kind.SHOT;
             // Use the Atlas's own emitters where present and the board's fallback for unmodelled mounts.
             int mount = switch (sample.name) {
-                case "laser", "cannon", "missiles" -> model.equipment().stream()
+                case "laser", "ammo", "cannon", "missiles" -> model.equipment().stream()
                       .filter(binding -> binding.emitters().stream().anyMatch(e -> sample.effect.equals(e.effect())))
                       .findFirst().orElseThrow().index();
                 default -> 999;
             };
             var result = new ResolvedAttack(new UUID(7, 821), kind, death ? destination : source, destination,
                   Targetable.TYPE_ENTITY, mount, sample.weapon, Mek.LOC_LEFT_ARM, true, null, melee || death ? null : shot);
+            if (core) { result = result.withInternalBlast(ResolvedAttack.InternalBlast.CORE); }
+            if (ammo) { result = result.withInternalBlast(new ResolvedAttack.InternalBlast(false, 80)); }
             var attack = new UnitAttack(new BoardScene.Combat(result, death ? victim : unit, victim, victim.location()));
             if (attack.shot()) { assertEquals(sample.effect, attack.effect(1, mount), sample.name); }
             effects.clearArtilleryBlasts();
@@ -179,7 +184,7 @@ class GpuAttackEffectsSmokeTest {
                     GpuReviewFrame.save(new File(output, "%s-%02d.png".formatted(sample.name, i)));
                 }
             }
-            assertEquals(sample.damage >= 10, sawShake, sample.name);
+            assertEquals(sample.damage >= 10 || core || ammo, sawShake, sample.name);
         }
     }
 }

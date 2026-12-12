@@ -21,6 +21,7 @@ import megamek.common.board.BoardLocation;
 import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
+import megamek.common.units.Targetable;
 
 /** One synchronous rules resolution. Complete visual metadata before sending, preserving the original packet order. */
 final class AttackAnimationCapture {
@@ -28,6 +29,7 @@ final class AttackAnimationCapture {
     private final List<Delivery> deliveries = new ArrayList<>();
     private final List<ResolvedAttack> attacks = new ArrayList<>();
     private final Map<UUID, List<ResolvedAttack.Impact>> impacts = new HashMap<>();
+    private final Map<UUID, Integer> ammoExplosions = new HashMap<>();
     private final Map<UUID, List<BoardLocation>> collapses = new HashMap<>();
     private final Map<UUID, Set<BoardLocation>> cleared = new HashMap<>();
 
@@ -91,7 +93,24 @@ final class AttackAnimationCapture {
     }
 
     void attack(ResolvedAttack result, List<Integer> recipients) {
-        attacks.add(result);
+        if (result.kind() == ResolvedAttack.Kind.AMMO_EXPLOSION) {
+            if (result.internalBlast() == null || result.internalBlast().ammoDamage() <= 0) { return; }
+            // Observers of the hit see the explosion at contact. Others may see the victim but not the shooter.
+            var hit = doer();
+            if (hit != null && hit.hit() && hit.targetType() == Targetable.TYPE_ENTITY
+                  && hit.target().entityId() == result.target().entityId()) {
+                ammoExplosions.merge(hit.id(), result.internalBlast().ammoDamage(), Math::max);
+                recipients = new ArrayList<>(recipients);
+                for (var delivery : deliveries) {
+                    if (delivery.packet().command() == PacketCommand.ENTITY_ATTACK_RESOLVED
+                          && delivery.packet().getObject(0) == hit) {
+                        recipients.remove(delivery.connection());
+                    }
+                }
+            }
+        } else {
+            attacks.add(result);
+        }
         for (int recipient : recipients) { packet(recipient, new Packet(PacketCommand.ENTITY_ATTACK_RESOLVED, result)); }
     }
 
@@ -154,6 +173,8 @@ final class AttackAnimationCapture {
         for (var delivery : deliveries) {
             Packet packet = delivery.packet();
             if (packet.command() == PacketCommand.ENTITY_ATTACK_RESOLVED && packet.getObject(0) instanceof ResolvedAttack attack) {
+                Integer damage = ammoExplosions.get(attack.id());
+                if (damage != null) { attack = attack.withInternalBlast(new ResolvedAttack.InternalBlast(false, damage)); }
                 packet = new Packet(packet.command(), attack.withImpacts(impacts.getOrDefault(attack.id(), attack.impacts()))
                       .withCollapses(collapses.getOrDefault(attack.id(), attack.collapses()))
                       .withCleared(cleared.containsKey(attack.id()) ? List.copyOf(cleared.get(attack.id())) : attack.cleared()));

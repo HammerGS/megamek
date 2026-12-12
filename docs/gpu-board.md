@@ -121,12 +121,16 @@ board about 1.7 pixels at peak, a 20-damage hit about 4 and a 25-damage hit abou
 approach a 9-pixel limit. Only the strongest current impulse moves the scene, for at most 0.32 seconds
 at normal speed. The HUD, camera position and picking stay steady. Paused and Instant playback stay steady too.
 Direct hits use the sum of the reported impacts, falling back to damage per hit when no damage was reported.
+A destroyed engine or a lost Mek center torso gives a 40-damage-equivalent kick when the unit
+starts exploding. Crew loss and ejection give none. An ammo critical flashes on the victim at contact,
+even if it survives. The kick uses the stronger of the incoming hit and the largest ammo explosion,
+with the same 10-damage threshold. A bin that ignites independently plays a local blast on the unit.
 Artillery and bombs use the actual landing, including scatter. Fuel-air rounds wait for ignition.
 Scheduled strikes use their reported base damage. Duds, mines and illumination rounds give no kick.
 
 To review attack effects with a fixed camera and clock, run
 `./gradlew :megamek:gpuBoardSmoke --tests '*GpuAttackEffectsSmokeTest'` on an OpenGL machine.
-Add `-Dmegamek.gpu.attackSequence=true` for all 446 frames instead of two stills per case.
+Add `-Dmegamek.gpu.attackSequence=true` for the full sequence instead of two stills per case.
 The captures go in `megamek/build/gpu-board-review/attacks` by default. Set
 `-Dmegamek.gpu.screenshots=<absolute-directory>` to keep separate before and after captures.
 

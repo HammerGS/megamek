@@ -28,6 +28,8 @@ final class GpuAttackEffects implements Disposable {
     private static final MMLogger LOGGER = MMLogger.create(GpuAttackEffects.class);
     private static final int MAX_MUZZLES = 512;
     private static final int FLAME_PUFFS = 32;
+    /** A destroyed core has no separate damage roll. Give its visible burst the kick of a 40-point hit. */
+    private static final float CORE_KICK = 40;
     private static final float MUZZLE_BLAST_SECONDS = .11f;
     private static final float MUZZLE_SMOKE_SECONDS = .34f;
     /** A Gauss round's electromagnetic discharge at the muzzle; it burns nothing, so it leaves no fire or smoke. */
@@ -55,6 +57,7 @@ final class GpuAttackEffects implements Disposable {
     private final Trace[] emitted = new Trace[MAX_MUZZLES];
     private final ResolvedAttack.Shot[] profiles = new ResolvedAttack.Shot[MAX_MUZZLES];
     private final Vector3 target = new Vector3();
+    private final Vector3 ammoCenter = new Vector3();
     private final Vector3 direction = new Vector3();
     private final Vector3 point = new Vector3();
     private final Vector3 end = new Vector3();
@@ -161,16 +164,23 @@ final class GpuAttackEffects implements Disposable {
     boolean shake(BoardProjectionCamera view) {
         var shake = artilleryBlasts.shake(view);
         for (var shot : volley) {
-            float age = (shot.seconds - shot.contactSeconds) * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
-            if (age < 0 || age >= ImpactShake.MAX_SECONDS || shot.death() || shot.removal() || shot.defensive()
-                  || !shot.event.result().hit() || shot.event.attacker().sensorContact()) { continue; }
-            var profile = shot.event.result().shot();
-            if (profile != null && (profile.artillery() || GpuArtilleryBlast.drawsLanding(profile))) { continue; }
-            float damage = shot.damage();
+            // The death clock starts when the killing hit lands. Its contactSeconds is the end of the fall.
+            float elapsed = shot.death() ? shot.seconds : shot.seconds - shot.contactSeconds;
+            float age = elapsed * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+            var result = shot.event.result();
+            if (age < 0 || age >= ImpactShake.MAX_SECONDS || shot.removal() || shot.defensive()
+                  || !result.hit() || result.crewLoss() || shot.event.attacker().sensorContact()) { continue; }
+            var internal = result.internalBlast();
+            float damage = internal == null ? 0 : internal.ammoDamage();
+            if (internal != null && internal.coreDestroyed()) { damage = Math.max(damage, CORE_KICK); }
+            var profile = result.shot();
+            if (!shot.death() && (profile == null || !profile.artillery() && !GpuArtilleryBlast.drawsLanding(profile))) {
+                damage = Math.max(damage, shot.damage());
+            }
             if (damage < ImpactShake.MIN_DAMAGE) { continue; }
             var destination = shot.event.destination();
             shake = shake.stronger(view, BoardGeometry.center(destination.coords(), destination.elevation()),
-                  damage, age, shot.event.result().id().hashCode());
+                  damage, age, result.id().hashCode());
         }
         return shake.apply(view);
     }
@@ -192,6 +202,10 @@ final class GpuAttackEffects implements Disposable {
         var victim = receiving == null ? null : instances.get(receiving.id() + ":" + receiving.part());
         UnitAttack.center(instance, unit.location(), point);
         attack.endpoint(victim, point, target);
+        var internal = event.result().internalBlast();
+        if (internal != null && internal.ammoDamage() > 0) {
+            UnitAttack.center(victim, event.destination(), ammoCenter);
+        }
         var captured = launches.computeIfAbsent(attack, ignored -> new HashMap<>());
         var paths = traces.computeIfAbsent(attack, ignored -> new HashMap<>());
         captured.values().forEach(missiles::add);
@@ -627,6 +641,15 @@ final class GpuAttackEffects implements Disposable {
                 blast(target, age, 5, 46, seed);
             }
             return;
+        }
+        var internal = attack.event.result().internalBlast();
+        if (internal != null && internal.ammoDamage() > 0 && attack.contactFlash() > 0) {
+            // A surviving unit can cook off too. Keep the flash on its hull, independent of the firing mount.
+            float age = 1 - attack.contactFlash();
+            float size = Math.min(14, 3 + (float) Math.sqrt(internal.ammoDamage()));
+            int seed = attack.event.result().id().hashCode();
+            explosions.burst(ammoCenter, size, age, seed);
+            impactSparks(ammoCenter, ammoCenter, age, size * .25f, 18, seed, false);
         }
         if (attack.shot()) {
             for (int index = 0; index < muzzleCount; index++) {

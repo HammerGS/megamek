@@ -1041,6 +1041,15 @@ final class GpuBoardSource implements BoardSource {
         if (receivedAttacks.size() > 2048) {
             receivedAttacks.removeFirst();
         }
+        if (result.kind() == megamek.common.ResolvedAttack.Kind.AMMO_EXPLOSION) {
+            // A bin ignited without a direct hit. Play a local blast with no invented shot or terrain changes.
+            if (result.internalBlast() == null || result.internalBlast().ammoDamage() <= 0) { return; }
+            var at = result.attacker();
+            var location = waypoint(at.coords(), at.elevation(), at.facing());
+            queueAnimation(new BoardScene.Detonation(megamek.common.NuclearDetonation.explosion(result.id(),
+                  at.boardId(), at.coords(), Math.round(location.elevation()), result.internalBlast().ammoDamage(), 1)));
+            return;
+        }
         reports.combat(result, attacker, event.target(), view.game.getRoundCount(), view.game.getPhase());
         if (result.kind() == megamek.common.ResolvedAttack.Kind.DEATH && frame != null
               && frame.scene().units().stream().anyMatch(unit -> unit.id() == attacker.getId() && unit.attachment() != null)) {

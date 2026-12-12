@@ -32,6 +32,40 @@ class GpuPlaybackCameraTest {
     }
 
     @Test
+    void internalBlastsKickAtContactEvenAfterALightHit() {
+        var shooter = UnitPlaybackFixture.unit(1, 1);
+        var target = UnitPlaybackFixture.unit(2, 2);
+        var board = new BoardCamera();
+        board.resize(1920, 1080);
+        board.center(BoardGeometry.center(target.location().coords(), 0));
+        board.update();
+        var effects = new GpuAttackEffects();
+        var hit = impact(target, true, 5).event;
+        var death = UnitPlaybackFixture.attack(target, target, ResolvedAttack.Kind.DEATH, true);
+        for (var event : List.of(hit, death)) {
+            boolean cored = event == death;
+            var blast = cored ? ResolvedAttack.InternalBlast.CORE : new ResolvedAttack.InternalBlast(false, 60);
+            var marked = new BoardScene.Combat(event.result().withInternalBlast(blast), event.attacker(), target, target.location());
+            var playback = new UnitPlayback();
+            playback.accept(cored ? List.of(hit, marked) : List.of(marked), UnitPlaybackFixture.scene(shooter, target), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL);
+            double contact = playback.attack().contactSeconds / UnitMotion.Speed.NORMAL.rate;
+            playback.advance(contact - .01, UnitMotion.Speed.NORMAL);
+            effects.update(playback.attacks(), null, Map.of());
+            assertFalse(effects.shake(board.camera));
+            playback.advance(.011, UnitMotion.Speed.NORMAL);
+            assertTrue(effects.shake(board.camera));
+            board.camera.update();
+            playback.advance(.33, UnitMotion.Speed.NORMAL);
+            assertFalse(effects.shake(board.camera));
+        }
+        for (var event : List.of(death.result(), death.result().withCrewLoss(true))) {
+            effects.update(new UnitAttack(new BoardScene.Combat(event, target, target, target.location())), null, Map.of());
+            assertFalse(effects.shake(board.camera));
+        }
+    }
+
+    @Test
     void onlyHeavyVisibleContactsShiftTheSceneAndNeverAccumulate() {
         var board = new BoardCamera();
         board.resize(1920, 1080);

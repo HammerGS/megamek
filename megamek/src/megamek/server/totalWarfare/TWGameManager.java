@@ -22890,6 +22890,7 @@ public class TWGameManager extends AbstractGameManager {
                     reports.add(r);
                 }
                 hit = new HitData(loc);
+                ammoExplosionAnimation(tank, damage);
                 reports.addAll(damageEntity(tank, hit, damage, true));
                 break;
             case Tank.CRIT_CARGO:
@@ -24502,8 +24503,13 @@ public class TWGameManager extends AbstractGameManager {
                       || Messages.getString("MovementDisplay.CVEP.destroyReason.crewLossDuringEscape").equals(reason)
                       || Messages.getString("MovementDisplay.CVEP.destroyReason.crewExited").equals(reason);
             };
+            boolean coreDestroyed = switch (reason) {
+                case "engine destruction", "engine explosion", "center torso destroyed" -> true;
+                case "damage" -> entity instanceof Mek mek && mek.getInternal(Mek.LOC_CENTER_TORSO) <= 0;
+                default -> false;
+            };
             sendAttackAnimation(entity, entity, megamek.common.ResolvedAttack.Kind.DEATH, -1, Entity.LOC_NONE, true,
-                  null, null, crewLoss);
+                  null, null, crewLoss, coreDestroyed ? megamek.common.ResolvedAttack.InternalBlast.CORE : null);
             r = new Report(6365);
             r.subject = entity.getId();
             r.addDesc(entity);
@@ -25114,6 +25120,10 @@ public class TWGameManager extends AbstractGameManager {
 
         if (damage <= 0) {
             return vDesc;
+        }
+
+        if (mounted.getType() instanceof AmmoType || mounted.isHotLoaded()) {
+            ammoExplosionAnimation(en, damage);
         }
 
         Report r = new Report(6390);
@@ -28947,6 +28957,13 @@ public class TWGameManager extends AbstractGameManager {
         sendReport(false);
     }
 
+    /** A detonation without a visible firing action (e.g. heat or collateral damage) plays on the unit itself. */
+    private void ammoExplosionAnimation(Entity unit, int damage) {
+        if (damage <= 0) { return; }
+        sendAttackAnimation(unit, unit, megamek.common.ResolvedAttack.Kind.AMMO_EXPLOSION, -1, Entity.LOC_NONE, true,
+              null, null, false, new megamek.common.ResolvedAttack.InternalBlast(false, damage));
+    }
+
     /** Publish only a confirmed shot/contact, to players who can visually see both participants at resolution. */
     public void sendAttackAnimation(Entity attacker, Targetable target, megamek.common.ResolvedAttack.Kind kind,
           int equipmentIndex, int limb, boolean hit) {
@@ -28961,17 +28978,19 @@ public class TWGameManager extends AbstractGameManager {
     public void sendAttackAnimation(Entity attacker, Targetable target, megamek.common.ResolvedAttack.Kind kind,
           int equipmentIndex, int limb, boolean hit, megamek.common.ResolvedAttack.Shot shot,
           List<megamek.common.ResolvedAttack.Mount> firingMounts) {
-        sendAttackAnimation(attacker, target, kind, equipmentIndex, limb, hit, shot, firingMounts, false);
+        sendAttackAnimation(attacker, target, kind, equipmentIndex, limb, hit, shot, firingMounts, false, null);
     }
 
     private void sendAttackAnimation(Entity attacker, Targetable target, megamek.common.ResolvedAttack.Kind kind,
           int equipmentIndex, int limb, boolean hit, megamek.common.ResolvedAttack.Shot shot,
-          List<megamek.common.ResolvedAttack.Mount> firingMounts, boolean crewLoss) {
+          List<megamek.common.ResolvedAttack.Mount> firingMounts, boolean crewLoss,
+          megamek.common.ResolvedAttack.InternalBlast internalBlast) {
         // A Mek's limbs make the other physical attacks; any unit that charges, jumps on or rams another displaces or
         // damages both, which plays from the attack's contact.
         if (attacker == null || target == null || attacker.getPosition() == null || target.getPosition() == null
               || attacker.getBoardId() != target.getBoardId()
               || kind != megamek.common.ResolvedAttack.Kind.SHOT && kind != megamek.common.ResolvedAttack.Kind.DEATH
+                    && kind != megamek.common.ResolvedAttack.Kind.AMMO_EXPLOSION
                     && kind != megamek.common.ResolvedAttack.Kind.SHAKE_OFF && kind != megamek.common.ResolvedAttack.Kind.STOP_SWARM
                     && kind != megamek.common.ResolvedAttack.Kind.CHARGE && kind != megamek.common.ResolvedAttack.Kind.DFA
                     && kind != megamek.common.ResolvedAttack.Kind.RAM && !(attacker instanceof Mek)) {
@@ -28986,6 +29005,7 @@ public class TWGameManager extends AbstractGameManager {
               equipment == null ? "" : equipment.getType().getInternalName(), limb, hit,
               firingMounts == null ? megamek.common.ResolvedAttack.captureMounts(attacker, equipmentIndex) : firingMounts,
               shot == null ? megamek.common.ResolvedAttack.Shot.capture(equipment) : shot).withCrewLoss(crewLoss);
+        if (internalBlast != null) { result = result.withInternalBlast(internalBlast); }
         List<Player> recipients = new ArrayList<>(game.getPlayersList());
         if (doBlind() || attacker.isHidden()) {
             recipients.retainAll(whoCanSee(attacker, false, null));
