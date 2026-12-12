@@ -1,0 +1,154 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardSmoke.shader;
+import static org.lwjgl.vulkan.VK11.*;
+
+import java.io.IOException;
+import java.nio.file.Path;
+
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.*;
+
+/** Verify the complete compute -> indirect -> color, ID and depth sequence. No CPU visibility readback. */
+public final class VulkanKitSmoke {
+    private static final int WIDTH = 1024, HEIGHT = 768;
+    private static final String[] NAMES = { "industrial", "modular", "trees" };
+
+    private VulkanKitSmoke() { }
+
+    public static void main(String[] args) throws IOException {
+        Path shaders = Path.of(args[0]);
+        String filter = args.length > 1 ? args[1] : "";
+        boolean present = Boolean.getBoolean("present");
+        boolean compare = !present && Boolean.getBoolean("compareOpenGl");
+        long start = System.nanoTime();
+        var frames = new KitFrame[NAMES.length * 3];
+        var trees = KitFrame.trees(3);
+        for (int lod = 0; lod < 3; lod++) {
+            frames[lod] = KitFrame.load(true, lod);
+            frames[lod + 3] = KitFrame.load(false, lod);
+            frames[lod + 6] = trees.get(lod);
+        }
+        long built = System.nanoTime();
+        var textures = KitTextures.pack(frames);
+        long packed = System.nanoTime();
+        try (var window = present ? new KitWindow(WIDTH, HEIGHT, Boolean.getBoolean("showWindow")) : null;
+              var gpu = present ? window.openDevice(filter) : VulkanDevice.open(filter);
+              var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
+              var commands = new VulkanCommands(gpu);
+              var timings = present ? null : new VulkanTimings(gpu, commands, 3);
+              var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
+              var shadow = new VulkanShadow(gpu, 2048);
+              var materials = new VulkanMaterials(gpu, KitTextures.SIZE, KitTextures.LEVELS, textures.layers(), shadow);
+              var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 1,
+                    shader(shaders, "compact"), shader(shaders, "cull"));
+              var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
+                    shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
+              var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
+                    shader(shaders, "shadow.vert"), shader(shaders, "shadow.frag"), true);
+              var gl = compare ? new GlKitReference(VulkanShaders.mesh("mesh.vert", false, false),
+                    VulkanShaders.mesh("mesh.frag", false, false), VulkanShaders.mesh("mesh.vert", false, true),
+                    VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size()) : null;
+              var swapchain = present ? new VulkanSwapchain(gpu) : null;
+              var targets = present ? window.new Targets(gpu, target, commands, swapchain) : null;
+              var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            boolean offsets = Boolean.getBoolean("explicitOffsets");
+            System.out.printf("%s, firstInstance %s, indirect limit %d, pipeline cache loaded %s, saved %s%n",
+                  gpu.name(), gpu.indirectFirstInstance(), gpu.indirectLimit(), cache.loaded(), cache.save());
+            int bytes = Math.addExact(Math.addExact(textures.albedo().remaining(), textures.finish().remaining()),
+                  textures.normal().remaining());
+            long uploading = System.nanoTime();
+            try (var staging = new VulkanBuffer(gpu, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true)) {
+                materials.upload(commands.begin(), staging, textures.albedo(), textures.finish(), textures.normal());
+                commands.submit();
+                commands.await();
+            }
+            System.out.printf("Kit preparation ms: geometry %.1f, textures %.1f, material upload %.1f (%d layers, %d bytes)%n",
+                  (built - start) / 1e6, (packed - built) / 1e6, (System.nanoTime() - uploading) / 1e6, textures.layers(), bytes);
+            var failures = new AssertionError("Vulkan image comparisons failed");
+            for (int i = 0; i < frames.length; i++) {
+                String label = NAMES[i / 3] + "-lod" + i % 3;
+                var view = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
+                try (var batch = view.upload(gpu, compute, commands, offsets)) {
+                    var cmd = commands.begin();
+                    if (timings != null) { timings.begin(cmd); }
+                    // The light and casters stay fixed when the camera or framebuffer changes.
+                    batch.cull(cmd, view.lightPlanes, view.minRadius);
+                    VulkanInstancePass.beforeDraw(cmd);
+                    shadow.begin(cmd);
+                    depth.bind(cmd, shadow.size(), shadow.size(), view.camera);
+                    batch.draw(cmd, depth);
+                    shadow.end(cmd);
+                    VulkanInstancePass.beforeRewrite(cmd);
+                    if (present) {
+                        if (!present(window, swapchain, commands, targets, mesh, batch, view, i, cmd)) { return; }
+                        continue;
+                    }
+                    timings.mark(cmd);
+                    int calls = draw(cmd, target, mesh, batch, view, timings);
+                    timings.mark(cmd);
+                    target.copyTo(cmd, readback.handle(), 0);
+                    VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                    commands.submit();
+                    commands.await();
+                    if (timings.read()) {
+                        System.out.printf("%s GPU intervals ms: shadow %.3f, camera cull %.3f, draw %.3f%n", label,
+                              timings.elapsedNanos(0) / 1e6, timings.elapsedNanos(1) / 1e6, timings.elapsedNanos(2) / 1e6);
+                    }
+                    System.out.printf("%s %d triangles x %d objects in %d indirect calls%n",
+                          label, view.indices.length / 3, view.objects, calls);
+                    var reference = gl == null ? null : gl.compare(view, textures);
+                    try {
+                        KitPixels.verify(label, WIDTH, HEIGHT, readback.mapped(), reference, view.objects,
+                              Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-")));
+                    } catch (AssertionError mismatch) {
+                        failures.addSuppressed(mismatch);
+                    }
+                }
+            }
+            if (failures.getSuppressed().length != 0) { throw failures; }
+        }
+    }
+
+    private static int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass mesh,
+          VulkanIndexedBatch batch, KitView view, VulkanTimings timings) {
+        batch.cull(cmd, view.planes, view.minRadius);
+        VulkanInstancePass.beforeDraw(cmd);
+        if (timings != null) { timings.mark(cmd); }
+        target.begin(cmd);
+        mesh.bind(cmd, target.width(), target.height(), view.camera);
+        int calls = batch.draw(cmd, mesh);
+        target.end(cmd);
+        return calls;
+    }
+
+    private static boolean present(KitWindow window, VulkanSwapchain swapchain, VulkanCommands commands,
+          KitWindow.Targets targets, VulkanMeshPass mesh, VulkanIndexedBatch batch, KitView view, int index,
+          VkCommandBuffer first) {
+        if (index == 3) { window.resize(800, 600); }
+        if (index == 6) { window.resize(WIDTH, HEIGHT); }
+        int shown = 0;
+        int frames = Boolean.getBoolean("showWindow") ? 90 : 5;
+        try {
+            for (int i = 0; i < frames + 20 && shown < frames; i++) {
+                if (!window.poll()) { return false; }
+                var target = targets.current();
+                if (target == null) { continue; }
+                view.resize(target.width(), target.height());
+                view.update(0.25f);
+                draw(first != null ? first : commands.begin(), target, mesh, batch, view, null);
+                first = null;
+                commands.submit();
+                if (swapchain.present(target, window.width(), window.height())) { shown++; }
+            }
+            if (shown != frames) { throw new IllegalStateException("Swapchain did not recover on resize"); }
+            System.out.printf("Presented %d frames at %d x %d%n", shown, window.width(), window.height());
+            return true;
+        } finally {
+            commands.await();
+            swapchain.await();
+        }
+    }
+}

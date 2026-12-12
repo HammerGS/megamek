@@ -1,0 +1,80 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan;
+
+import static org.lwjgl.vulkan.VK11.*;
+import static org.megamek.render.vulkan.VulkanDevice.check;
+
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.*;
+
+/** One device-local 2D image, its dedicated memory and its full view. Passes own all layout transitions. */
+final class VulkanImage implements AutoCloseable {
+    private final VkDevice device;
+    private long handle, memory, view;
+
+    VulkanImage(VulkanDevice gpu, int width, int height, int format, int usage, int aspect) {
+        this(gpu, width, height, format, usage, aspect, VK_IMAGE_VIEW_TYPE_2D, 1, 1);
+    }
+
+    static VulkanImage materialArray(VulkanDevice gpu, int size, int levels, int layers, int format) {
+        // A sampler2DArray needs an array view even when only one layer was uploaded.
+        return new VulkanImage(gpu, size, size, format, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+              VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers);
+    }
+
+    private VulkanImage(VulkanDevice gpu, int width, int height, int format, int usage, int aspect,
+          int viewType, int levels, int layers) {
+        device = gpu.handle();
+        if (width < 1 || height < 1 || layers < 1 || levels < 1
+              || levels > Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(width, height))) {
+            throw new IllegalArgumentException("Invalid image dimensions or mip count");
+        }
+        try (var stack = MemoryStack.stackPush()) {
+            var limits = VkImageFormatProperties.malloc(stack);
+            check(vkGetPhysicalDeviceImageFormatProperties(gpu.physical(), format, VK_IMAGE_TYPE_2D,
+                  VK_IMAGE_TILING_OPTIMAL, usage, 0, limits), "Check Vulkan image format " + format);
+            if (width > limits.maxExtent().width() || height > limits.maxExtent().height()
+                  || levels > limits.maxMipLevels() || layers > limits.maxArrayLayers()) {
+                throw new IllegalArgumentException("Image exceeds device limits for format " + format
+                      + " (" + width + "x" + height + ", " + layers + " layers, " + levels + " mips)");
+            }
+            var info = VkImageCreateInfo.calloc(stack).sType$Default().imageType(VK_IMAGE_TYPE_2D)
+                  .format(format).mipLevels(levels).arrayLayers(layers).samples(VK_SAMPLE_COUNT_1_BIT)
+                  .tiling(VK_IMAGE_TILING_OPTIMAL).usage(usage).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
+            info.extent().set(width, height, 1);
+            var result = stack.mallocLong(1);
+            check(vkCreateImage(device, info, null, result), "Create image");
+            handle = result.get(0);
+
+            var requirements = VkMemoryRequirements.malloc(stack);
+            vkGetImageMemoryRequirements(device, handle, requirements);
+            var allocation = VkMemoryAllocateInfo.calloc(stack).sType$Default().allocationSize(requirements.size())
+                  .memoryTypeIndex(gpu.memoryType(requirements.memoryTypeBits(), VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+                  .pNext(VkMemoryDedicatedAllocateInfo.calloc(stack).sType$Default().image(handle));
+            check(vkAllocateMemory(device, allocation, null, result), "Allocate image");
+            memory = result.get(0);
+            check(vkBindImageMemory(device, handle, memory, 0), "Bind image");
+
+            var viewInfo = VkImageViewCreateInfo.calloc(stack).sType$Default().image(handle).format(format)
+                  .viewType(viewType);
+            viewInfo.subresourceRange().aspectMask(aspect).levelCount(levels).layerCount(layers);
+            check(vkCreateImageView(device, viewInfo, null, result), "Create image view");
+            view = result.get(0);
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    long handle() { return handle; }
+    long view() { return view; }
+
+    @Override
+    public void close() {
+        if (handle == 0) { return; }
+        vkDestroyImageView(device, view, null);
+        vkDestroyImage(device, handle, null);
+        vkFreeMemory(device, memory, null);
+        view = handle = memory = 0;
+    }
+}

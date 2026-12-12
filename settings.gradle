@@ -1,4 +1,4 @@
 rootProject.name = 'MegaMekRoot'
 includeBuild('../mm-data')
 
-include 'megamek'
+include 'render-engine', 'render-vulkan', 'megamek'

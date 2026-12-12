@@ -51,6 +51,8 @@ import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryUtil;
+import org.megamek.render.GlInstancePass;
+import org.megamek.render.InstancePass;
 
 /**
  * Every instanced draw of the board: building parts, placed objects, trees, fades, outlines and falling pieces, drawn
@@ -79,7 +81,7 @@ final class GpuIndirectInstances implements Disposable {
      * Floats per instance: GpuTreeInstances' eight, four slot colours, which only colour-slotted layouts read, and a
      * falling piece's record ({@link #RECORD_LOCATION}: its index among the records, 0 for none) and three to spare.
      */
-    static final int STRIDE = GpuTreeInstances.STRIDE + 8;
+    static final int STRIDE = InstancePass.INSTANCE_FLOATS;
     private static final int RECORD = GpuTreeInstances.STRIDE + 4;
     /** The piece record's attribute (tree-instances.glsl a_instance3): a fixed location, not in any part's layout. */
     static final int RECORD_LOCATION = 12;
@@ -89,7 +91,7 @@ final class GpuIndirectInstances implements Disposable {
     private static final int RECORD_BASE = 9;
     /** The unit the records' buffer texture is bound on: past GpuPoses#UNIT, which nothing else binds either. */
     static final int RECORDS_UNIT = GpuPoses.UNIT + 1;
-    private static final int COMMAND = 5;
+    private static final int COMMAND = InstancePass.COMMAND_WORDS;
     private static final int GL_DRAW_INDIRECT_BUFFER = 0x8F3F;
     private static final float[] NO_COLOURS = new float[4];
     /** A list's parts, groups and geometries are sorted in one long key: 21 bits each (#write). */
@@ -573,7 +575,8 @@ final class GpuIndirectInstances implements Disposable {
          * none since it was last built.
          */
         int partBuffer, commandCount;
-        float[] culledFor;
+        final float[] culledFor = new float[InstancePass.PLANE_FLOATS + 1];
+        boolean cullValid;
         /** The smallest bounding sphere's radius it draws, world units ({@link #minimum}); 0 for all. */
         float minRadius;
         /** Whether it was built for the culling pass (its jobs and parts uploaded, its instances left to it). */
@@ -616,93 +619,13 @@ final class GpuIndirectInstances implements Disposable {
     private FloatBuffer floats = BufferUtils.newFloatBuffer(1024);
     private ShortBuffer shorts = BufferUtils.newShortBuffer(1024);
     private IntBuffer ints = BufferUtils.newIntBuffer(1024);
+    // Each pass consumes its jobs and culling inputs in build. Only the commands must stay for the draw.
+    private int[] jobs = new int[0], partInfo = new int[0];
 
-    /** How much larger a swaying instance's culling sphere is ({@link #CULL}). */
-    private static final float SWAY_ROOM = 1.5f;
-    /** Copies runs of instances from the board's buffer into a pass's: a work group a run (src, dst, count). */
-    private static final String COMPACT = """
-          #version 430
-          layout(local_size_x = 64) in;
-          layout(std430, binding = 0) readonly buffer Source { vec4 source[]; };
-          layout(std430, binding = 1) writeonly buffer Target { vec4 target[]; };
-          layout(std430, binding = 2) readonly buffer Jobs { ivec4 jobs[]; };
-          uniform int u_jobs;
-          void main() {
-              int job = int(gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x);
-              if (job >= u_jobs) { return; }
-              ivec4 run = jobs[job];
-              for (int i = int(gl_LocalInvocationID.x); i < run.z * VEC4S; i += 64) {
-                  target[run.y * VEC4S + i] = source[run.x * VEC4S + i];
-              }
-          }
-          """.replace("VEC4S", Integer.toString(STRIDE / 4));
-    /**
-     * The culling pass ({@link #cull}): a work group a command of one group, which keeps the instances of its part's runs
-     * whose bounding spheres reach inside the view's side planes, in their order (a prefix sum a 64-instance step), and
-     * writes their count into the group's command. The near and far planes cull nothing: the shadow map clamps depth.
-     * An instance with a piece record (a standing tree) may sway about its foot in a blast (tree-instances.glsl, about
-     * 0.3 rad a blast, more where blasts overlap): its sphere takes {@link #SWAY_ROOM} times its radius.
-     */
-    private static final String CULL = """
-          #version 430
-          layout(local_size_x = 64) in;
-          layout(std430, binding = 0) readonly buffer Source { vec4 source[]; };
-          layout(std430, binding = 1) writeonly buffer Target { vec4 target[]; };
-          layout(std430, binding = 2) readonly buffer Jobs { ivec4 jobs[]; };
-          layout(std430, binding = 3) buffer Commands { uint commands[]; };
-          layout(std430, binding = 5) readonly buffer Parts { ivec4 parts[]; };
-          layout(std430, binding = 6) readonly buffer Bounds { vec4 bounds[]; };
-          uniform vec4 u_planes[4];
-          uniform float u_minRadius;
-          uniform int u_firstPart, u_parts;
-          shared uint kept[64];
-          shared uint total;
-          INSTANCE_PLACE
-          void main() {
-              uint command = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
-              if (command >= uint(u_parts)) { return; }
-              ivec4 part = parts[u_firstPart + int(command)];
-              vec4 sphere = bounds[part.z];
-              uint local = gl_LocalInvocationID.x;
-              if (local == 0u) { total = 0u; }
-              barrier();
-              for (int job = part.x; job < part.x + part.y; job++) {
-                  ivec4 run = jobs[job];
-                  for (int start = 0; start < run.z; start += 64) {
-                      int i = start + int(local);
-                      int at = (run.x + i) * VEC4S;
-                      bool shown = false;
-                      if (i < run.z) {
-                          vec4 place = source[at], turn = source[at + 1];
-                          vec3 centre = placePoint(place, turn, sphere.xyz);
-                          float radius = sphere.w * max(abs(place.w), turn.z) * (source[at + 3].x > 0.5 ? SWAY_ROOM : 1.0);
-                          shown = radius >= u_minRadius;
-                          for (int p = 0; p < 4; p++) { shown = shown && dot(u_planes[p].xyz, centre) + u_planes[p].w >= -radius; }
-                      }
-                      kept[local] = shown ? 1u : 0u;
-                      barrier();
-                      for (uint step = 1u; step < 64u; step <<= 1) {
-                          uint before = local >= step ? kept[local - step] : 0u;
-                          barrier();
-                          kept[local] += before;
-                          barrier();
-                      }
-                      if (shown) {
-                          int to = (part.w + int(total + kept[local]) - 1) * VEC4S;
-                          for (int k = 0; k < VEC4S; k++) { target[to + k] = source[at + k]; }
-                      }
-                      barrier();
-                      if (local == 63u) { total += kept[63]; }
-                      barrier();
-                  }
-              }
-              if (local == 0u) { commands[command * 5u + 1u] = total; }
-          }
-          """.replace("VEC4S", Integer.toString(STRIDE / 4)).replace("SWAY_ROOM", Float.toString(SWAY_ROOM));
     /** {@code false} draws every instance of the visible snapshots (a comparison); the culling pass runs otherwise. */
     private static final boolean CULLING = !"false".equals(System.getProperty("megamek.gpu.indirectCulling"));
-    private static final int MAX_GROUPS = 65535;
-    private final int compact, compactJobs, cull, cullPlanes, cullFirstPart, cullParts, cullMinRadius;
+    private final GlInstancePass compute;
+    private final float[] cullPlanes = new float[InstancePass.PLANE_FLOATS + 1];
     /** The compute passes and multi-draws ({@link #fullContext}); false: the 4.1 way. */
     private final boolean full;
     // Iris Xe (Windows 32.0.101.7092) drops different instances from GL_LINE draws with a base instance.
@@ -711,9 +634,8 @@ final class GpuIndirectInstances implements Disposable {
 
     private GpuIndirectInstances(int compact, int cull) {
         Arrays.setAll(passes, pass -> new Drawn());
-        this.compact = compact;
-        this.cull = cull;
         full = compact != 0;
+        compute = full ? new GlInstancePass(compact, cull) : null;
         instances = new GpuBufferStore(STRIDE * Float.BYTES, !full);
         records = new GpuBufferStore(RECORD_FLOATS * Float.BYTES, !full);
         bounds = new GpuBufferStore(4 * Float.BYTES, !full);
@@ -722,11 +644,6 @@ final class GpuIndirectInstances implements Disposable {
             logged = true;
             LOGGER.info("3D board instanced draws: {}", full ? "culled and multi-drawn on the GPU" : "the OpenGL 4.1 way");
         }
-        compactJobs = full ? GL20C.glGetUniformLocation(compact, "u_jobs") : -1;
-        cullPlanes = full ? GL20C.glGetUniformLocation(cull, "u_planes") : -1;
-        cullFirstPart = full ? GL20C.glGetUniformLocation(cull, "u_firstPart") : -1;
-        cullParts = full ? GL20C.glGetUniformLocation(cull, "u_parts") : -1;
-        cullMinRadius = full ? GL20C.glGetUniformLocation(cull, "u_minRadius") : -1;
         // Record 0 stands for none, and the buffer texture always has a buffer: its programs never find it incomplete.
         records.take(1);
         recordsTexture = GL11C.glGenTextures();
@@ -739,10 +656,11 @@ final class GpuIndirectInstances implements Disposable {
      */
     static GpuIndirectInstances create() {
         if (!fullContext()) { return new GpuIndirectInstances(0, 0); }
-        int program = GpuGlProgram.compute("GpuIndirectInstances compaction", COMPACT);
+        int program = GpuGlProgram.compute("GpuIndirectInstances compaction",
+              InstancePass.compact(InstancePass.Target.OPENGL));
         // Placed as the instanced vertex stages place them (instance-place.glsl).
         int cull = program == 0 ? 0 : GpuGlProgram.compute("GpuIndirectInstances culling",
-              CULL.replace("INSTANCE_PLACE", GpuShaderSource.read("instance-place.glsl")));
+              InstancePass.cull(InstancePass.Target.OPENGL, GpuShaderSource.read("instance-place.glsl")));
         if (program == 0 || cull == 0) {
             // A driver that links neither draws the 4.1 way.
             if (program != 0) { GL20C.glDeleteProgram(program); }
@@ -1279,7 +1197,7 @@ final class GpuIndirectInstances implements Disposable {
     /** The pass's commands and its instances' runs, uploaded: copied by the compaction pass, or left to {@link #cull}. */
     private void build(Drawn drawn, Pass pass, boolean culled) {
         drawn.builtCulled = culled;
-        drawn.culledFor = null;
+        drawn.cullValid = false;
         drawn.drawn.clear();
         drawn.drawn.addAll(drawn.lists);
         drawn.drawnShown.clear();
@@ -1320,9 +1238,11 @@ final class GpuIndirectInstances implements Disposable {
         drawn.groups.sort(GpuIndirectInstances::drawOrder);
         int commands = drawn.parts.size;
         if (drawn.commands.length < commands * COMMAND) { drawn.commands = new int[commands * COMMAND * 2]; }
-        int[] jobs = new int[runs * 4], partInfo = new int[commands * 4];
+        int jobWords = runs * InstancePass.JOB_WORDS, partWords = commands * InstancePass.PART_WORDS;
+        if (jobs.length < jobWords) { jobs = new int[jobWords * 2]; }
+        if (culled && partInfo.length < partWords) { partInfo = new int[partWords * 2]; }
         drawn.renderables.clear();
-        int at = 0, job = 0, placed = 0, command = 0;
+        int job = 0, placed = 0, command = 0;
         drawn.firsts.clear();
         for (Group group : drawn.groups) {
             Renderable renderable = group.renderables[pass.ordinal()];
@@ -1330,25 +1250,19 @@ final class GpuIndirectInstances implements Disposable {
             // Its mesh part names its place among the pass's groups, whose commands it draws (#draw).
             renderable.meshPart.offset = drawn.firsts.size;
             renderable.meshPart.size = parts.size();
-            drawn.firsts.add(at / COMMAND);
+            drawn.firsts.add(command);
             for (Part part : parts) {
                 Geometry geometry = part.geometry;
-                drawn.commands[at++] = geometry.indices;
-                drawn.commands[at++] = part.total;
-                drawn.commands[at++] = geometry.index;
-                drawn.commands[at++] = geometry.vertex;
-                drawn.commands[at++] = placed;
-                // What the culling pass reads of it: its runs among the jobs, its bounds and its first instance.
-                partInfo[command++] = job / 4;
-                partInfo[command++] = part.runs.size / 2;
-                partInfo[command++] = geometry.bound;
-                partInfo[command++] = placed;
+                InstancePass.writeCommand(drawn.commands, command, geometry.indices, part.total, geometry.index,
+                      geometry.vertex, placed);
+                if (culled) {
+                    InstancePass.writePart(partInfo, command, job, part.runs.size / 2, geometry.bound, placed);
+                }
+                command++;
                 for (int r = 0; r < part.runs.size; r += 2) {
-                    jobs[job++] = part.runs.get(r);
-                    jobs[job++] = placed;
-                    jobs[job++] = part.runs.get(r + 1);
-                    job++;
-                    placed += part.runs.get(r + 1);
+                    int count = part.runs.get(r + 1);
+                    InstancePass.writeJob(jobs, job++, part.runs.get(r), placed, count);
+                    placed += count;
                 }
             }
             drawn.renderables.add(renderable);
@@ -1357,7 +1271,7 @@ final class GpuIndirectInstances implements Disposable {
         for (int group = 0; full && group < drawn.firsts.size; group++) {
             if (group == drawn.buffers.size) { drawn.buffers.add(0); }
             int first = drawn.firsts.get(group) * COMMAND;
-            int end = group + 1 < drawn.firsts.size ? drawn.firsts.get(group + 1) * COMMAND : at;
+            int end = (group + 1 < drawn.firsts.size ? drawn.firsts.get(group + 1) : commands) * COMMAND;
             drawn.buffers.set(group, commands(drawn.buffers.get(group), drawn.commands, first, end - first));
         }
         drawn.commandCount = commands;
@@ -1365,25 +1279,36 @@ final class GpuIndirectInstances implements Disposable {
         if (placed == 0) { return; }
         if (full) {
             if (drawn.jobs == 0) { drawn.jobs = Gdx.gl.glGenBuffer(); }
-            upload(drawn.jobs, jobs, runs * 4, GL20.GL_STREAM_DRAW);
+            upload(drawn.jobs, jobs, jobWords, GL20.GL_STREAM_DRAW);
         }
         if (culled) {
             if (drawn.partBuffer == 0) { drawn.partBuffer = Gdx.gl.glGenBuffer(); }
-            upload(drawn.partBuffer, partInfo, commands * 4, GL20.GL_STREAM_DRAW);
+            upload(drawn.partBuffer, partInfo, partWords, GL20.GL_STREAM_DRAW);
         } else if (full) {
-            compact(drawn, runs);
+            compute.compact(instances.handle, drawn.output, drawn.jobs, runs);
         } else {
             // The 4.1 way: the runs, which follow one another in the pass's buffer, gathered from the instances kept in
             // memory and uploaded at once.
             int instance = STRIDE * Float.BYTES;
             if (gathered.capacity() < placed * instance) { gathered = BufferUtils.newByteBuffer(placed * instance * 2); }
             long to = MemoryUtil.memAddress(gathered.clear());
-            for (int r = 0; r < runs; r++) {
-                MemoryUtil.memCopy(instances.address(jobs[r * 4]), to + (long) jobs[r * 4 + 1] * instance,
-                      (long) jobs[r * 4 + 2] * instance);
+            for (int at = 0; at < jobWords; at += InstancePass.JOB_WORDS) {
+                MemoryUtil.memCopy(instances.address(jobs[at]), to + (long) jobs[at + 1] * instance,
+                      (long) jobs[at + 2] * instance);
             }
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, drawn.output);
             GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, 0, gathered.limit(placed * instance));
+        }
+    }
+
+    static void sidePlanes(Camera camera, float[] planes) {
+        for (int side = 0; side < 4; side++) {
+            // libGDX's frustum: near, far, then left, right, top and bottom.
+            Plane plane = camera.frustum.planes[side + 2];
+            planes[side * 4] = plane.normal.x;
+            planes[side * 4 + 1] = plane.normal.y;
+            planes[side * 4 + 2] = plane.normal.z;
+            planes[side * 4 + 3] = plane.d;
         }
     }
 
@@ -1395,40 +1320,14 @@ final class GpuIndirectInstances implements Disposable {
      */
     private void cull(Drawn drawn, Camera camera) {
         // The side planes, and the smallest radius drawn after them: what it was culled for.
-        float[] planes = new float[17];
-        planes[16] = drawn.minRadius;
-        for (int side = 0; side < 4; side++) {
-            // libGDX's frustum: near, far, then left, right, top and bottom.
-            Plane plane = camera.frustum.planes[side + 2];
-            planes[side * 4] = plane.normal.x;
-            planes[side * 4 + 1] = plane.normal.y;
-            planes[side * 4 + 2] = plane.normal.z;
-            planes[side * 4 + 3] = plane.d;
-        }
-        if (Arrays.equals(planes, drawn.culledFor)) { return; }
-        drawn.culledFor = planes;
-        if (drawn.firsts.size == 0) { return; }
-        GL20C.glUseProgram(cull);
-        GL20C.glUniform4fv(cullPlanes, Arrays.copyOf(planes, 16));
-        GL20C.glUniform1f(cullMinRadius, drawn.minRadius);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, instances.handle);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, drawn.output);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 2, drawn.jobs);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, drawn.partBuffer);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 6, bounds.handle);
-        int groups = drawn.firsts.size;
-        for (int group = 0; group < groups; group++) {
-            int first = drawn.firsts.get(group);
-            int count = (group + 1 < groups ? drawn.firsts.get(group + 1) : drawn.commandCount) - first;
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, drawn.buffers.get(group));
-            GL20C.glUniform1i(cullFirstPart, first);
-            GL20C.glUniform1i(cullParts, count);
-            int width = Math.min(count, MAX_GROUPS);
-            GL43C.glDispatchCompute(width, (count + width - 1) / width, 1);
-        }
-        GL43C.glMemoryBarrier(GL43C.GL_COMMAND_BARRIER_BIT | GL43C.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
-        for (int binding : new int[] { 0, 1, 2, 3, 5, 6 }) { GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, binding, 0); }
-        GL20C.glUseProgram(0);
+        float[] planes = cullPlanes;
+        planes[InstancePass.PLANE_FLOATS] = drawn.minRadius;
+        sidePlanes(camera, planes);
+        if (drawn.cullValid && Arrays.equals(planes, drawn.culledFor)) { return; }
+        compute.cull(instances.handle, drawn.output, drawn.jobs, drawn.partBuffer, bounds.handle, planes,
+              drawn.minRadius, drawn.firsts.items, drawn.buffers.items, drawn.firsts.size, drawn.commandCount);
+        System.arraycopy(planes, 0, drawn.culledFor, 0, planes.length);
+        drawn.cullValid = true;
     }
 
     /** Whether the list's instance at {@code at} draws: not hidden by its key, and among the pass's selection. */
@@ -1497,20 +1396,6 @@ final class GpuIndirectInstances implements Disposable {
         }
     }
 
-    /** Copies the pass's runs (its jobs, uploaded) into its instance buffer. */
-    private void compact(Drawn drawn, int runs) {
-        GL20C.glUseProgram(compact);
-        GL20C.glUniform1i(compactJobs, runs);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, instances.handle);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, drawn.output);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 2, drawn.jobs);
-        int width = Math.min(runs, MAX_GROUPS);
-        GL43C.glDispatchCompute(width, (runs + width - 1) / width, 1);
-        GL43C.glMemoryBarrier(GL43C.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
-        for (int binding = 0; binding < 3; binding++) { GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, binding, 0); }
-        GL20C.glUseProgram(0);
-    }
-
     /** The commands of the pass's group at {@code group} (its place among Drawn#groups): {@code count} of them. */
     private void draw(Drawn drawn, int group, int count, boolean mirrored) {
         if (mirrored) { Gdx.gl.glFrontFace(GL20.GL_CW); }
@@ -1574,8 +1459,7 @@ final class GpuIndirectInstances implements Disposable {
             drawn.buffers.clear();
             drawn.output = drawn.jobs = drawn.partBuffer = 0;
         }
-        GL20C.glDeleteProgram(compact);
-        GL20C.glDeleteProgram(cull);
+        if (compute != null) { compute.close(); }
         geometriesByRange.clear();
         groupsByKey.clear();
     }

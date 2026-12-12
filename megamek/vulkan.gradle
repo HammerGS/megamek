@@ -1,0 +1,70 @@
+// Vulkan development uses the game's actual instance format and placement shader.
+// The optional backend, compiler and diagnostics stay off the application's runtime classpath.
+sourceSets {
+    vulkanSmoke {
+        java.srcDirs = ['vulkanSmoke']
+        resources.srcDirs = ['vulkanSmoke']
+        resources.include '**/*.vert', '**/*.frag'
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    vulkanSmokeImplementation.extendsFrom implementation
+    vulkanSmokeRuntimeOnly.extendsFrom runtimeOnly
+}
+
+dependencies {
+    vulkanSmokeImplementation project(':render-vulkan')
+    vulkanSmokeImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
+    def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def arch = System.getProperty('os.arch')
+    def platform = os.startsWith('windows') ? 'windows' : (os.contains('mac') || os.contains('darwin')) ? 'macos' : 'linux'
+    def suffix = arch in ['aarch64', 'arm64'] ? '-arm64' : ''
+    if (platform == 'macos') {
+        // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
+        vulkanSmokeRuntimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
+    }
+    vulkanSmokeRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
+}
+
+def shaders = layout.buildDirectory.dir('vulkan/shaders')
+tasks.register('bakeVulkanShaders', JavaExec) {
+    group = 'build'
+    description = 'Build board compute and graphics shaders as Vulkan SPIR-V.'
+    classpath = sourceSets.vulkanSmoke.runtimeClasspath
+    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanShaders'
+    outputs.dir(shaders)
+    args shaders.get().asFile
+}
+
+['vulkanSmoke', 'vulkanKits', 'vulkanWindow'].each { taskName ->
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        boolean kits = taskName != 'vulkanSmoke'
+        boolean present = taskName == 'vulkanWindow'
+        description = present ? 'Test Vulkan presentation and resizing.' :
+                kits ? 'Render real kits and verify indirect color, ID and depth.' :
+                        'Compare GPU instance buffers and indirect commands with the board reference.'
+        dependsOn 'bakeVulkanShaders'
+        if (kits) {
+            dependsOn 'stageDataFiles'
+            systemProperty 'megamek.vulkan.data', file('data').absolutePath
+        }
+        if (kits && System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
+            jvmArgs '-XstartOnFirstThread'
+        }
+        // Isolate test log rotation from the running client.
+        workingDir layout.buildDirectory.dir('vulkan').get().asFile
+        systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
+        classpath = sourceSets.vulkanSmoke.runtimeClasspath
+        mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
+        // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
+        systemProperty 'org.lwjgl.system.stackSize', 256
+        systemProperty 'present', present
+        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow']) {
+            systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
+        }
+        args shaders.get().asFile, providers.gradleProperty('vulkanDevice').getOrElse('')
+    }
+}

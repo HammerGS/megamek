@@ -1,0 +1,42 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+layout(location=0) in vec3 position;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 color;
+layout(location=4) in vec4 material;
+layout(location=14) in vec4 place;
+layout(location=15) in vec4 turn;
+layout(location=2) out vec2 texCoord;
+layout(location=3) out vec4 tint;
+layout(location=4) flat out vec4 surface;
+#ifndef SHADOW_PASS
+layout(location=1) in vec3 normal;
+layout(location=12) in vec4 recordData;
+layout(location=0) out vec3 world;
+layout(location=1) out vec3 direction;
+layout(location=5) flat out uint objectID;
+layout(location=6) out vec3 lightPosition;
+#endif
+INSTANCE_PLACE
+invariant gl_Position;
+void main() {
+    precise vec3 placed = placePoint(place, turn, position);
+    vec4 p = vec4(placed, 1.0);
+    vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
+    texCoord = uv;
+    tint = color;
+    surface = material;
+#ifdef SHADOW_PASS
+    precise vec4 clip = vec4(light, 1.0);
+#else
+    world = placed;
+    direction = placeTurn(turn, normal / placeScale(place, turn));
+    objectID = uint(recordData.y);
+    lightPosition = light;
+    precise vec4 clip = u_view * p;
+#endif
+#ifdef VK_BOARD
+    clip.y = -clip.y;
+    clip.z = (clip.z + clip.w) * 0.5;
+#endif
+    gl_Position = clip;
+}

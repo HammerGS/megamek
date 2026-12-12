@@ -91,7 +91,7 @@ def gitOutput = { File directory, String... arguments ->
             def scopes = directory.canonicalFile == new File(rootDir, '../mm-data').canonicalFile
                     ? ['data', 'src']
                     : directory.canonicalFile == rootDir.canonicalFile
-                            ? ['megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs',
+                            ? ['render-engine/src/main', 'megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs',
                                'megamek/mmconf', 'megamek/scripts', 'megamek/userdata',
                                ':(top,glob)megamek/*.ini', 'megamek/SubmitBug.html',
                                'megamek/sentry.properties']
@@ -238,6 +238,7 @@ tasks.register('validateSuiteRecord', JavaExec) {
 }
 
 dependencies {
+    implementation project(':render-engine')
     // The optional GPU battle window shares the Java game model with the Swing client.
     def gdxVersion = '1.14.2'
     implementation "com.badlogicgames.gdx:gdx:${gdxVersion}"
@@ -355,6 +356,8 @@ application {
 }
 
 jar {
+    // The manifest and distribution enumerate runtime files eagerly, losing project JAR task dependencies.
+    dependsOn configurations.runtimeClasspath
     archiveFileName = 'MegaMek.jar'
 
     manifest {
@@ -1366,3 +1369,5 @@ tasks.register('roundTripSaveUnitsTest', Test) {
         includeTestsMatching 'megamek.common.loaders.BulkRoundTripTest'
     }
 }
+
+apply from: 'vulkan.gradle'
