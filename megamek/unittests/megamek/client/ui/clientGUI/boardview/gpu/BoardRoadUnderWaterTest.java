@@ -44,7 +44,8 @@ class BoardRoadUnderWaterTest {
             var road = scene.tile(AT);
             assertTrue(BoardBridge.road(deck, road, SOUTH));
             assertTrue(BoardBridge.bank(deck, road, SOUTH));
-            assertEquals(-.5f, BoardBridge.edgeElevation(deck, road, SOUTH), "The deck starts down its half of the ramp");
+            assertEquals((BoardBridge.deckLevel(deck) - 1) / 2, BoardBridge.edgeElevation(deck, road, SOUTH),
+                  "The deck starts down its half of the ramp");
         }
     }
 
@@ -54,7 +55,7 @@ class BoardRoadUnderWaterTest {
               scene(new Hex(-2, ROAD, ""), deckAtTheSurface()))) {
             var deck = scene.tile(AT.translated(NORTH));
             assertFalse(BoardBridge.road(deck, scene.tile(AT), SOUTH));
-            assertEquals(0, BoardBridge.edgeElevation(deck, scene.tile(AT), SOUTH));
+            assertEquals(BoardBridge.deckLevel(deck), BoardBridge.edgeElevation(deck, scene.tile(AT), SOUTH));
         }
     }
 
@@ -64,7 +65,7 @@ class BoardRoadUnderWaterTest {
         var deck = scene.tile(AT.translated(NORTH));
         var ford = scene.tile(AT);
         assertTrue(BoardBridge.road(deck, ford, SOUTH));
-        assertEquals(BoardRoadGrade.ground(ford) / 2, BoardBridge.edgeElevation(deck, ford, SOUTH));
+        assertEquals((BoardBridge.deckLevel(deck) + BoardRoadGrade.ground(ford)) / 2, BoardBridge.edgeElevation(deck, ford, SOUTH));
         assertEquals(BoardRoadGrade.ground(ford), BoardRoadGrade.edgeLevel(ford, deck, NORTH),
               "The deck's solid ramp carries it, as over any road below a deck");
         assertEquals(0, BoardRoadGrade.ramps(scene, ford), "A ford's dip is no climb that would change its road's course");
@@ -240,7 +241,7 @@ class BoardRoadUnderWaterTest {
             for (float in = .1f; in <= 1; in += .1f) {
                 var point = edge.cpy().mulAdd(inward, in * ramp).mulAdd(across, lateral * road * HexTile.ROAD_HALF_WIDTH * BoardGeometry.hexScale());
                 float height = BoardSurface.sampleHeight(ground, point.x, point.y, Float.NEGATIVE_INFINITY);
-                float surface = BoardBridge.deckZ(low * (1 - in));
+                float surface = BoardBridge.deckZ(low * (1 - in) + BoardBridge.deckLevel(scene.tile(AT)) * in);
                 assertTrue(height <= surface + .02f * level, "Ground at " + height + " stands over the ramp at " + surface + ", "
                       + in + " of the way up and " + lateral + " across, exit " + exit);
             }

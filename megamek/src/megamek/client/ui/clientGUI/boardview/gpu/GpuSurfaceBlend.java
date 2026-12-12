@@ -18,7 +18,7 @@ import com.badlogic.gdx.math.Vector3;
 
 /** Extra data only on material boundaries. Palettes are shared by a chunk, never unique to individual hexes. */
 final class GpuSurfaceBlend extends Attribute {
-    static final long TYPE = register("boardSurfaceBlend");
+    static final long TYPE = GpuAttributeTypes.BOARD_SURFACE_BLEND;
     static final VertexAttributes VERTICES = new VertexAttributes(VertexAttribute.Position(), VertexAttribute.Normal(),
           VertexAttribute.ColorPacked(), VertexAttribute.TexCoords(0),
           new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_coverWeights"),
@@ -127,17 +127,18 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     record Triangle(Point a, Point b, Point c) {
-        /** {@code surface}: what keeps a vertex fixed in a curved layout (GpuTessellation.contacts); null in a plain one. */
-        void write(MeshPartBuilder mesh, Palette palette, BoardSurface surface) { write(mesh, palette, surface, null); }
-
-        /** As write; a charted wall's with {@code chart}, its corners' chart positions (GpuMaterialCache.charted). */
-        void write(MeshPartBuilder mesh, Palette palette, BoardSurface surface, float[] chart) {
-            mesh.triangle(write(mesh, a, palette, surface, chart, 0), write(mesh, b, palette, surface, chart, 1),
-                  write(mesh, c, palette, surface, chart, 2));
+        /**
+         * {@code surface}: what keeps a vertex fixed in a curved layout (GpuTessellation.contacts); null in a plain
+         * one. {@code written}: the mesh's vertices, each written once (GpuTessellation.Values).
+         */
+        void write(MeshPartBuilder mesh, Palette palette, BoardSurface surface,
+              Map<GpuTessellation.Values, Short> written) {
+            mesh.triangle(write(mesh, a, palette, surface, written), write(mesh, b, palette, surface, written),
+                  write(mesh, c, palette, surface, written));
         }
 
         private static short write(MeshPartBuilder mesh, Point point, Palette palette, BoardSurface surface,
-              float[] chart, int corner) {
+              Map<GpuTessellation.Values, Short> written) {
             var v = point.vertex();
             var cover = point.cover();
             var foot = point.foot();
@@ -146,12 +147,8 @@ final class GpuSurfaceBlend extends Attribute {
                   slot(cover, palette.second(), palette), slot(cover, palette.third(), palette), cover.interpolation(),
                   foot.weight(palette.base()), slot(foot, palette.first(), palette), slot(foot, palette.second(), palette),
                   slot(foot, palette.third(), palette) };
-            if (chart != null) {
-                values = Arrays.copyOf(values, values.length + 2);
-                values[values.length - 2] = chart[2 * corner];
-                values[values.length - 1] = chart[2 * corner + 1];
-            }
-            return GpuTessellation.vertex(mesh, surface != null && surface.fixedTessellation(v.position), values);
+            boolean fixed = surface != null && surface.fixedTessellation(v.position);
+            return GpuTessellation.vertex(mesh, fixed, written, values);
         }
 
         /** Unused slots repeat the base family and carry nothing. */
@@ -168,6 +165,8 @@ final class GpuSurfaceBlend extends Attribute {
 
     /** Broad cover changes span several metres; texture height and noise provide the fine contact detail. */
     static float spacing(TerrainLod detail) {
+        // A far fan's triangle is never split: its whole hex is one cover's sampling.
+        if (detail == TerrainLod.FAR) { return BoardRelief.metres(60); }
         return BoardRelief.metres(detail == TerrainLod.DISTANT ? 8 : detail == TerrainLod.COARSE ? 4 : 3);
     }
 

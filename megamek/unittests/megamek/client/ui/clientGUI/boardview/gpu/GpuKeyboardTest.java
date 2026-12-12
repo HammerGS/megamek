@@ -30,12 +30,9 @@ import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
-import megamek.client.ui.clientGUI.boardview.overlay.KeyBindingsOverlay;
-import megamek.client.ui.clientGUI.boardview.overlay.PlanetaryConditionsOverlay;
 import megamek.client.ui.dialogs.BotCommands.BotCommandsPanel;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.MegaMekController;
-import megamek.common.KeyBindParser;
 import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import org.junit.jupiter.api.AfterEach;
@@ -51,8 +48,6 @@ class GpuKeyboardTest {
     private Client client;
     private CommonMenuBar menu;
     private TestController controller;
-    private KeyBindingsOverlay keys;
-    private PlanetaryConditionsOverlay conditions;
     private boolean originalKeys;
     private boolean originalConditions;
 
@@ -69,9 +64,9 @@ class GpuKeyboardTest {
         SwingUtilities.invokeAndWait(() -> {
             try {
                 fixture.source.close();
-                originalKeys = preferences.getShowKeybindsOverlay();
+                originalKeys = preferences.getTurnDetailsOverlay();
                 originalConditions = preferences.getShowPlanetaryConditionsOverlay();
-                preferences.setValue(GUIPreferences.SHOW_KEYBINDS_OVERLAY, true);
+                preferences.setValue(GUIPreferences.TURN_DETAILS_OVERLAY, true);
                 preferences.setValue(GUIPreferences.SHOW_PLANETARY_CONDITIONS_OVERLAY, true);
                 menu = CommonMenuBar.getMenuBarForGame();
                 menu.setPhase(GamePhase.MOVEMENT);
@@ -92,10 +87,6 @@ class GpuKeyboardTest {
                 }
                 view = new BoardClientState(fixture.game, controller, gui, 0, null);
                 view.setLocalPlayer(fixture.player);
-                keys = new KeyBindingsOverlay(view);
-                conditions = new PlanetaryConditionsOverlay(view);
-                view.addOverlay(keys);
-                view.addOverlay(conditions);
                 when(gui.getCurrentBoardState()).thenReturn(java.util.Optional.of(view));
                 when(gui.getBoardState()).thenReturn(view);
                 source = new GpuBoardSource(view, () -> fixture.panel);
@@ -119,15 +110,7 @@ class GpuKeyboardTest {
             if (menu != null) {
                 menu.die();
             }
-            if (keys != null) {
-                preferences.removePreferenceChangeListener(keys);
-                KeyBindParser.removePreferenceChangeListener(keys);
-            }
-            if (conditions != null) {
-                preferences.removePreferenceChangeListener(conditions);
-                KeyBindParser.removePreferenceChangeListener(conditions);
-            }
-            preferences.setValue(GUIPreferences.SHOW_KEYBINDS_OVERLAY, originalKeys);
+            preferences.setValue(GUIPreferences.TURN_DETAILS_OVERLAY, originalKeys);
             preferences.setValue(GUIPreferences.SHOW_PLANETARY_CONDITIONS_OVERLAY, originalConditions);
             if (controller != null) {
                 controller.close();
@@ -164,49 +147,29 @@ class GpuKeyboardTest {
     }
 
     @Test
-    void nativeUnitOverviewHasNoToggleAndPreservesTheLegacy2DPreference() throws Exception {
-        boolean original = preferences.getShowUnitOverview();
-        AtomicInteger clicks = new AtomicInteger();
-        try {
-            SwingUtilities.invokeAndWait(() -> {
-                preferences.setShowUnitOverview(false);
-                findItem(ClientGUI.VIEW_UNIT_OVERVIEW).addActionListener(event -> clicks.incrementAndGet());
-                source.refresh();
-            });
-            press(KeyCommandBind.UNIT_OVERVIEW);
-            assertEquals(0, clicks.get());
-            assertFalse(preferences.getShowUnitOverview());
-            assertFalse(source.takeFrame().globalCommands().stream().flatMap(command -> command.children().stream())
-                  .anyMatch(command -> command.id().contains(ClientGUI.VIEW_UNIT_OVERVIEW + ":")));
-        } finally {
-            SwingUtilities.invokeAndWait(() -> preferences.setShowUnitOverview(original));
-        }
-    }
-
-    @Test
     void remappedMenuShortcutsCheckLiveAvailabilityAndDialogSuppression() throws Exception {
-        JMenuItem keysItem = findItem(ClientGUI.VIEW_KEYBINDS_OVERLAY);
-        SwingUtilities.invokeAndWait(() -> keysItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F8,
+        JMenuItem detailsItem = findItem(ClientGUI.VIEW_TURN_DETAILS_OVERLAY);
+        SwingUtilities.invokeAndWait(() -> detailsItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F8,
               InputEvent.ALT_DOWN_MASK)));
-        press(KeyCommandBind.KEY_BINDS);
-        assertTrue(preferences.getShowKeybindsOverlay(), "The old accelerator no longer applies");
+        press(KeyCommandBind.TURN_DETAILS);
+        assertTrue(preferences.getTurnDetailsOverlay(), "The old accelerator no longer applies");
         press(KeyEvent.VK_F8, InputEvent.ALT_DOWN_MASK);
-        assertFalse(preferences.getShowKeybindsOverlay());
-        SwingUtilities.invokeAndWait(() -> keysItem.setEnabled(false));
+        assertFalse(preferences.getTurnDetailsOverlay());
+        SwingUtilities.invokeAndWait(() -> detailsItem.setEnabled(false));
         press(KeyEvent.VK_F8, InputEvent.ALT_DOWN_MASK);
-        assertFalse(preferences.getShowKeybindsOverlay());
+        assertFalse(preferences.getTurnDetailsOverlay());
         SwingUtilities.invokeAndWait(() -> {
-            keysItem.setEnabled(true);
+            detailsItem.setEnabled(true);
             when(gui.shouldIgnoreHotKeys()).thenReturn(true);
         });
         press(KeyEvent.VK_F8, InputEvent.ALT_DOWN_MASK);
-        assertFalse(preferences.getShowKeybindsOverlay());
+        assertFalse(preferences.getTurnDetailsOverlay());
         SwingUtilities.invokeAndWait(() -> when(gui.shouldIgnoreHotKeys()).thenReturn(false));
         press(KeyEvent.VK_F8, InputEvent.ALT_DOWN_MASK);
-        assertTrue(preferences.getShowKeybindsOverlay());
+        assertTrue(preferences.getTurnDetailsOverlay());
         SwingUtilities.invokeAndWait(source::close);
         press(KeyEvent.VK_F8, InputEvent.ALT_DOWN_MASK);
-        assertTrue(preferences.getShowKeybindsOverlay());
+        assertTrue(preferences.getTurnDetailsOverlay());
     }
 
     @Test
@@ -228,7 +191,9 @@ class GpuKeyboardTest {
 
     @Test
     void botPauseShortcutsUseTheSameAvailabilityAsTheActualPanel() throws Exception {
-        SwingUtilities.invokeAndWait(() -> new BotCommandsPanel(client, null, controller));
+        // The game window registers its GamePause's Pause and Continue for these keys (ClientGUI#initialize), which a
+        // mocked ClientGUI cannot: the panel registers the same actions of its own GamePause, as the Commander window.
+        SwingUtilities.invokeAndWait(() -> new BotCommandsPanel(client, null, controller).usePauseKeys());
         press(KeyCommandBind.PAUSE);
         verify(client, never()).sendPause();
         SwingUtilities.invokeAndWait(() -> {
@@ -237,6 +202,8 @@ class GpuKeyboardTest {
         });
         press(KeyCommandBind.PAUSE);
         verify(client).sendPause();
+        // Continue is offered once the server holds the game paused (GamePause#isPaused).
+        when(client.isGamePaused()).thenReturn(true);
         press(KeyCommandBind.UNPAUSE);
         verify(client).sendUnpause();
     }

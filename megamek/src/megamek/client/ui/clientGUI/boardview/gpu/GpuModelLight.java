@@ -11,7 +11,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 
 /** Immutable controls for a model material's authored emission; copied LODs and instance batches share the clock. */
 final class GpuModelLight extends Attribute {
-    static final long TYPE = register("boardModelLight");
+    static final long TYPE = GpuAttributeTypes.BOARD_MODEL_LIGHT;
     private final float intensity;
     private final float blinkSeconds;
     private final float offDiffuse;

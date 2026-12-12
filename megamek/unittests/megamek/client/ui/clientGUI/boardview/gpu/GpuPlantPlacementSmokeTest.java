@@ -88,6 +88,12 @@ class GpuPlantPlacementSmokeTest {
             @Override
             public void create() {
                 var terrain = new GpuTerrain();
+                // Terrain edits are the editor's: in a game a height change uproots the hex's plants (BoardPlanting).
+                terrain.setEditable(true);
+                // Every level at Medium's detail scale: MEDIUM holds down to FAR's size (TerrainLod.DEFAULTS), so at
+                // High's scale of 1 no zoom selects COARSE or DISTANT.
+                terrain.setSwitches(terrain.switches().with(BoardSwitch.DETAIL_SCALE,
+                      BoardSwitches.of(BoardSwitches.Preset.MEDIUM).get(BoardSwitch.DETAIL_SCALE)));
                 var frame = new GpuReviewFrame(new BoardAtmosphere.Settings(13, 0, 0,
                       BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0));
                 try {
@@ -98,6 +104,7 @@ class GpuPlantPlacementSmokeTest {
                         var camera = new BoardCamera();
                         camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                         camera.setIsometric(true);
+                        float[] zooms = levelZooms(camera, terrain.switches().get(BoardSwitch.DETAIL_SCALE));
                         List<String> previous = List.of();
                         for (int elevation : new int[] { 1, 3, 1 }) {
                             var scene = scene(asset, elevation);
@@ -105,7 +112,7 @@ class GpuPlantPlacementSmokeTest {
                             camera.center(BoardGeometry.center(AT, elevation));
                             var lods = new HashSet<String>();
                             List<String> original = null;
-                            for (float zoom : new float[] { .08f, 1, 3, 12, 48, .08f }) {
+                            for (float zoom : zooms) {
                                 camera.camera.zoom = zoom;
                                 camera.camera.update();
                                 GpuReviewFrame.settle(terrain, null, scene, camera);
@@ -117,7 +124,8 @@ class GpuPlantPlacementSmokeTest {
                                 }
                                 if (original == null) { original = current; }
                                 assertEquals(original, current, asset + ": camera/LOD must preserve every transform");
-                                if (!captured && BoardFungus.COVER.contains(asset) && elevation == 1 && zoom == .08f) {
+                                if (!captured && BoardFungus.COVER.contains(asset) && elevation == 1
+                                      && zoom == zooms[0]) {
                                     frame.prepare(terrain, camera, scene);
                                     for (int step = 0; step < 4; step++) {
                                         frame.render(terrain, camera, scene);
@@ -128,7 +136,7 @@ class GpuPlantPlacementSmokeTest {
                                     captured = true;
                                 }
                             }
-                            assertEquals(TerrainLod.values().length, lods.size(), "Exercise every terrain LOD: " + lods);
+                            assertEquals(TerrainLod.values().length, lods.size(), "Exercise every LOD: " + lods);
                             assertNotEquals(previous, original, "A changed terrain height must update root support");
                             previous = original;
                         }
@@ -143,6 +151,26 @@ class GpuPlantPlacementSmokeTest {
             }
         }, configuration);
         assertNull(failure.get(), String.valueOf(failure.get()));
+    }
+
+    /**
+     * Zooms that put a hex in the middle of each level's range at this detail scale, from TerrainLod's tuning (as
+     * TerrainLod#select reads it, FAR by the hex's own size): FULL, MEDIUM, COARSE, DISTANT, FAR, and FULL again.
+     */
+    private static float[] levelZooms(BoardCamera camera, float scale) {
+        var tuning = TerrainLod.tuning();
+        // A threshold in detail pixels as a hex's width on screen (TerrainLod#detailPixels).
+        float width = 1 / TerrainLod.detailPixels(1, scale);
+        float full = tuning.threshold(0) * width, medium = tuning.threshold(1) * width;
+        float coarse = tuning.threshold(2) * width, far = tuning.farPixels();
+        float[] widths = { 2 * full, (float) Math.sqrt(full * medium), (float) Math.sqrt(medium * coarse),
+              (float) Math.sqrt(coarse * far), far / 2, 2 * full };
+        camera.camera.zoom = 1;
+        camera.camera.update();
+        float perUnit = BoardCamera.pixelsPerUnit(camera.camera);
+        float[] zooms = new float[widths.length];
+        for (int i = 0; i < widths.length; i++) { zooms[i] = perUnit * BoardGeometry.width() / widths[i]; }
+        return zooms;
     }
 
     private static BoardScene scene(String asset, int elevation) {

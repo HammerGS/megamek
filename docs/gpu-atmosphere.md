@@ -368,13 +368,43 @@ sun/moon) keeps depth along the light instead.
 Shafts reuse the scene depth rather than drawing the board into a second
 camera-depth pass. The composite combines scene color, fog, shafts,
 grading, exposure and glare, then restores scene depth for later draws.
+`GpuAtmosphere` holds two programs of `atmosphere-composite.frag`. A frame with
+none of the pass's effects in it (no fog or shafts, sand, weather layer, heat,
+depth cues, glare, flash, field of view, space backdrop, lighting sky or
+transparent print) takes the one compiled with `plainFrameFlag`, which leaves
+those sections out and draws the same pixels; any other frame takes the whole
+program. Both are compiled at construction. The UI's backdrop depends on the
+height on screen alone (`backdropAt` in `atmosphere-grade.glsl`): the composite
+draws the screen as 32 bands and `atmosphere.vert` evaluates it per vertex
+(`VERTEX_BACKDROP`), so sky pixels differ from a per-pixel evaluation by at most
+1/255. A program compiled without that define, as isolated tests do, evaluates
+it per pixel. On the Iris Xe at 1080p Medium (Kozice Valley, 2026-12-10) the
+stage's GPU time went from 0.72–0.74 to 0.46–0.50 ms with the board filling the
+view, from 1.17–1.30 to 0.59–0.63 ms at 28 px a hex and from 1.4–2.7 to
+0.75–1.0 ms at 16 px a hex, where most pixels are backdrop.
 Weather particles and tactical/UI passes must retain the intended depth/order.
 
-**Shadows** (Tuning → Display, Normal until switched, saved). The sun's one shadow map is fitted to the view and
-its texels follow the rendered pixels: 1.2 a pixel along the scene's longer side, from 2304 (1080p) to 4608 (4K);
-High doubles that, up to 8192. Steady frames cost the same at every size (the map is cached; lookups ~3 ms on an
-Iris Xe at 1080p); only a redraw (a zoom or refit) grows with it: on a wooded 76x113 board an Iris Xe takes 28 ms at
-2304, 61 ms at 4608 and 82 ms at 8192. Prints and previews keep 2304.
+**Shadows** (Tuning → Display, Normal until switched, saved). The sun's shadow texture holds two square maps whose
+texels follow the rendered pixels: 1.2 a pixel along the scene's longer side, from 2304 (1080p) to 4608 (4K); High
+doubles that, up to 8192 (`GpuTerrainShadows`). The near map is centred on the view's focus with a texel of 1.6 pixels
+of the focus's zoom (on the texel ladder), so turning or tilting the camera changes no shadow: at the Mines 1 zoom of
+the user's report 0.11 m at every tilt, where one map fitted to the view took 0.09 m top-down, 0.14 m at 55 degrees and
+0.28 m at 79. The outer map, three times as wide round the same focus, holds what a low view shows beyond it, blended
+in across the near map's outer twentieth. Either takes the board-wide fit where its side would hold the board; at a
+whole-board zoom both do, and the one map is drawn once. A map moves when the focus leaves a tenth of its side. Its
+depth is the casters' height wherever it lies (the slab), so a move by whole texels keeps what the map held: the cached
+terrain is copied to its new place (into a third buffer of the map's size, which then holds the map) and the casters
+are drawn only into the strips the move brought in (`GpuTerrainShadows#scroll`). A live view draws one waiting strip a
+frame, the near map's first, and a strip reads as unshadowed until then: the strips lie at the maps' edges, outside a
+top or isometric view. Captures and previews draw them at once. A map is redrawn whole when the zoom passes its
+texel's keep band, when the light or terrain changes, when a move leaves nothing of it inside, and for a light too low
+for the slab; steady frames redraw nothing (lookups ~3 ms on an Iris Xe at 1080p, the two maps' within the Iris's
+run-to-run spread of one map's). Prints and previews keep 2304. A moved map's kept part was drawn up to some dozens
+of frames earlier, with the chunks' detail of that moment; the redraw once refinement settles brings it up to date.
+Valencia's pan at play zoom on the RTX 4070 (1080p Medium, 2026-12-11, three alternated pairs alone on the machine,
+against drawing a moved map whole; with the canopy table read by chunk and plant merges uploaded in parts, which
+changed with it): 99th-percentile frame 91, 51, 47 ms -> 32, 30, 34 ms; frames over 33 ms 33, 9, 8 -> 1, 1, 2 of 119;
+at a quarter of the speed 43 -> 23 ms and 10 -> 1 of 479. Not measured on the Iris Xe.
 
 **Vignette** (Tuning → Display, off until switched on, saved) darkens the composited view toward its corners, as a
 camera lens does: the display colour times 1 - .045 times the squared distance from the centre (corners 9%, edge

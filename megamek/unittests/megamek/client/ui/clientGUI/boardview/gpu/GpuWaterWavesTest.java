@@ -36,7 +36,7 @@ class GpuWaterWavesTest {
                 assertTrue(cross(face) > 0, "Surface triangles must face up");
                 vertices.addAll(List.of(face.a(), face.b(), face.c()));
             }
-            if (lod != TerrainLod.DISTANT) {
+            if (!lod.distant()) {
                 for (int edge = 0; edge < 6; edge++) {
                     for (Vector3 p : surface.waterBoundary(edge)) {
                         assertTrue(vertices.stream().anyMatch(v -> v.epsilonEquals(p, .0001f)),
@@ -44,6 +44,46 @@ class GpuWaterWavesTest {
                     }
                 }
             } else { assertTrue(faces.size() <= 6, "Flat distant water needs only its hex corners"); }
+        }
+        assertEquals(original, surface.waterFaces, "Rendering must not mutate canonical geometry");
+    }
+
+    @Test
+    void descentsBelowMediumKeepTheirOutlineAndFollowTheirHeight() {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 5; x++) {
+            for (int y = 0; y < 5; y++) {
+                tiles.add(BoardScenes.newTile(new Coords(x, y), x < 2 ? 0 : 1, 1, false, 0, BoardScene.Surface.SAND,
+                      List.of(), List.of()));
+            }
+        }
+        var scene = new BoardScene(0, 5, 5, tiles, List.of(), List.of(), -1, "", List.of());
+        var surface = new BoardSurface(scene, scene.tile(new Coords(2, 2)));
+        List<BoardSurface.Face> original = List.copyOf(surface.waterFaces);
+        assertTrue(original.stream().anyMatch(face -> face.a().z != face.b().z), "The fixture's water must descend");
+        assertSame(original, GpuWaterWaves.faces(original, TerrainLod.MEDIUM), "Close levels keep the rounded descent");
+        for (TerrainLod lod : List.of(TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var faces = GpuWaterWaves.faces(original, lod);
+            assertTrue(faces.size() * 4 < original.size(), lod + " keeps " + faces.size() + " of " + original.size());
+            assertEquals(area(original), area(faces), .01, "LOD may not add water across its shore");
+            var vertices = new HashSet<Vector3>();
+            for (var face : faces) {
+                assertTrue(cross(face) > 0, "Surface triangles must face up");
+                vertices.addAll(List.of(face.a(), face.b(), face.c()));
+            }
+            for (int edge = 0; edge < 6; edge++) {
+                for (Vector3 p : surface.waterBoundary(edge)) {
+                    assertTrue(vertices.stream().anyMatch(v -> v.epsilonEquals(p, .0001f)),
+                          "Shared boundary sample missing at " + lod + ": " + p);
+                }
+            }
+            // Between its samples the coarse surface stays within a tenth of a level of the drawn descent.
+            for (var face : original) {
+                for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
+                    assertEquals(p.z, BoardSurface.sampleHeight(faces, p.x, p.y, Float.NaN), .1f * BoardGeometry.level(),
+                          lod + " at " + p);
+                }
+            }
         }
         assertEquals(original, surface.waterFaces, "Rendering must not mutate canonical geometry");
     }
@@ -107,6 +147,21 @@ class GpuWaterWavesTest {
         for (int y = 0; y < height; y++) { levels[y * width + 12] = 2; }
         fetch = GpuWaterExposure.fetch(levels, width, height, 20, 10);
         assertEquals(0, Byte.toUnsignedInt(fetch[(4 * width + 13) * 4]), "A waterfall does not carry ocean swell between levels");
+    }
+
+    @Test
+    void offshoreDistanceFollowsTheNearestIslandAndIgnoresTheMapCut() {
+        int width = 41, height = 9;
+        boolean[] dry = new boolean[width * height];
+        byte[] sea = GpuWaterExposure.offshore(dry, width, height, 20, 15);
+        assertEquals(255, Byte.toUnsignedInt(sea[0]), "Open sea extends through the corner");
+        dry[4 * width + 3] = true;
+        dry[4 * width + 38] = true;
+        byte[] islands = GpuWaterExposure.offshore(dry, width, height, 20, 15);
+        float metres = GpuWaterExposure.OFFSHORE_METRES / 255;
+        assertEquals(60, Byte.toUnsignedInt(islands[4 * width * 4]) * metres, 1);
+        assertEquals(25, Byte.toUnsignedInt(islands[(3 * width + 37) * 4]) * metres, 1);
+        assertEquals(340, Byte.toUnsignedInt(islands[(4 * width + 21) * 4]) * metres, 1);
     }
 
     @Test

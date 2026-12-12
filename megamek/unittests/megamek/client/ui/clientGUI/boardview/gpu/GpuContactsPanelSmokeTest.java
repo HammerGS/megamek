@@ -79,7 +79,7 @@ class GpuContactsPanelSmokeTest {
         final Table root;
 
         Panel(GpuHudTestStage hud) {
-            // The open list, which these checks read.
+            // Pinned open: unpinned, it shows as its rail until the pointer rests on it (GpuContactsPanel#update).
             state.contactsPinned = true;
             // The HUD's selection rule inspects an enemy (GpuHud.select): a row's click hands it the row's unit.
             contacts = new GpuContactsPanel(hud.kit, mock(GpuBoardSource.class), state, menu,

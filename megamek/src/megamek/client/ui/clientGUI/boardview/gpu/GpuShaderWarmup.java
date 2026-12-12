@@ -64,8 +64,8 @@ import org.lwjgl.system.Platform;
  * settings, the board's system properties, shader files, code and blueprint. With every step done for the same
  * fingerprint nothing starts; a new fingerprint starts over.
  * <p>
- * Each board's family programs (GpuFamilyPrograms), the blends' above all, are prepared with its generic ones, all of
- * them: a game builds only a few each load, or links them during play. Not prepared: programs a board finds only by
+ * Each board's enabled family programs (GpuFamilyPrograms) are prepared with its generic ones. Discrete GPUs normally
+ * use only cached single-family programs. Not prepared: programs a board finds only by
  * drawing (units, shadows, the atmosphere's), which link in its loading stage as before. Without program binaries
  * (macOS may offer none) nothing is prepared.
  */
@@ -792,7 +792,7 @@ final class GpuShaderWarmup {
         String[] fields = chosen.split(",");
         var worker = new Worker(Path.of(args[0]), Integer.parseInt(args[3]), args[4], driver, display(fields),
               BoardGraphics.valueOf(fields[0]), answers);
-        // Every family program, blends first among the most drawn: a game builds a few a load, here no frame waits.
+        // Build every eligible variant here, where no frame waits.
         GpuFamilyPrograms.fresh = Integer.MAX_VALUE;
         GpuFamilyPrograms.capacity = 1 << 20;
         Lwjgl3ApplicationConfiguration.useGlfwAsync();
@@ -963,7 +963,8 @@ final class GpuShaderWarmup {
 
         /**
          * Asks for the board's terrain as a board view configures its own each frame (GpuBattleView, and the lobby's
-         * preview), its lighting configuration's terrain made once for all the boards of that configuration.
+         * preview), its lighting configuration's terrain made once for all the boards of that configuration. The
+         * atmosphere and the occlusion are every configuration's: made once for the process.
          */
         private void begin(Step step) throws IOException {
             current = step;
@@ -973,21 +974,22 @@ final class GpuShaderWarmup {
                 return;
             }
             if (step.lighting() != lighting) {
-                release();
+                if (terrain != null) { terrain.dispose(); }
                 lighting = step.lighting();
                 terrain = new GpuTerrain();
                 terrain.setEditable(lighting.editable);
                 // A game shows combat scars, the editor none (GpuBattleView: the source's gameplay).
                 terrain.setCombatScars(!lighting.editable);
                 terrain.setLightingStages(lighting.biomes, lighting.crystals);
-                // GpuBoardTuning's default.
-                terrain.setMaterialCache(GpuMaterialCache.ENABLED && GpuMaterialCache.SPLIT);
-                atmosphere = new GpuAtmosphere(BoardAtmosphere.DEFAULTS, GpuAtmosphere.Options.DEFAULTS);
-                occlusion = new GpuAmbientOcclusion();
+                if (atmosphere == null) {
+                    atmosphere = new GpuAtmosphere(BoardAtmosphere.DEFAULTS, GpuAtmosphere.Options.DEFAULTS);
+                    occlusion = new GpuAmbientOcclusion();
+                }
             } else {
-                // A new board, as the lobby's preview switches to one: of the same size and id it would be an edit,
-                // which starts no family programs, and the blends would never link.
-                terrain.boardChanged();
+                // A new board with a board state of its own, as the lobby's preview switches to one: of the same size
+                // and id it would be an edit, which starts no family programs (the blends would never link) and keeps
+                // the first board's planting (a later theme's own plants would not be planted).
+                terrain.setBoardState(new GpuBoardState());
             }
             BoardScene scene = step.board() == null ? board(step.theme())
                   : GpuEditorTerrainPreviews.scene(BoardFile.read(step.board()));

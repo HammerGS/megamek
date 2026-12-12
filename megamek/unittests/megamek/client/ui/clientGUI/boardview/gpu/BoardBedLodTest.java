@@ -27,7 +27,11 @@ class BoardBedLodTest {
             var full = new BoardSurface(scene, scene.tile(at), TerrainLod.FULL);
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             var canonical = bed(surface);
-            assertEquals(bed(full), canonical, "Water-depth and support geometry must not depend on render LoD");
+            if (lod == TerrainLod.FAR) {
+                assertEquals(6, canonical.size(), "A far bed is its hex's six-triangle fan (BoardSurface#farTop)");
+            } else {
+                assertEquals(bed(full), canonical, "Water-depth and support geometry must not depend on render LoD");
+            }
             var rendered = surface.renderBed(canonical);
             assertEquals(boundary(canonical), boundary(rendered), "Keep every shoreline and shared mouth vertex");
             assertTrue(rendered.size() <= canonical.size());
@@ -44,7 +48,7 @@ class BoardBedLodTest {
                 case FULL -> 100000;
                 case MEDIUM -> 512;
                 case COARSE -> 128;
-                case DISTANT -> 32;
+                case DISTANT, FAR -> 32;
             };
             for (var face : canonical) {
                 var middle = new Vector3(face.a()).add(face.b()).add(face.c()).scl(1f / 3);

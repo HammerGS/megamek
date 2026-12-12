@@ -98,7 +98,8 @@ public final class BuildingVolumes {
      * The same deterministic module choice used by ordinary connected kits and authored multi-hex buildings: a base,
      * a floor for each storey above it, a roof. Where the kit has {@code top} modules, the storey under the roof is one
      * of those instead of a floor: its windows' heads, an attic, whatever ends a wall under its eave. A building of one
-     * level is its base alone.
+     * level is its base alone, or one of the kit's {@code single} modules where it has them: a storey at once on the
+     * ground and under the roof, as a vehicle's hull runs from its belly to its glacis.
      */
     public static List<String> select(Set<String> roles, int levels, long seed) {
         var random = new SplittableRandom(seed);
@@ -108,7 +109,8 @@ public final class BuildingVolumes {
         };
         String roof = pick.apply("roof");
         List<String> result = new ArrayList<>();
-        result.add(pick.apply("base"));
+        boolean single = levels == 1 && roles.stream().anyMatch(role -> role.startsWith("single"));
+        result.add(pick.apply(single ? "single" : "base"));
         boolean topped = roles.stream().anyMatch(role -> role.startsWith("top"));
         for (int i = 1; i < levels; i++) { result.add(pick.apply(topped && i == levels - 1 ? "top" : "floor")); }
         result.add(roof);

@@ -76,7 +76,10 @@ final class BuildingTurretVisual {
      */
     static GpuUnitModel assemble(GpuUnitModels library, JsonValue recipe, UnitModelState.Structure structure) {
         var building = structure.building();
-        if (building == null || building.walls().isEmpty()) { return head(library, recipe, structure); }
+        if (building == null || building.walls().isEmpty() && !building.capital() && building.roofX() == 0
+              && building.roofY() == 0) {
+            return head(library, recipe, structure);
+        }
         List<UnitModelEquipment.Mount> roof = new ArrayList<>();
         Map<UnitModelState.Wall, List<UnitModelEquipment.Mount>> walls = new LinkedHashMap<>();
         for (var mount : structure.equipment()) {
@@ -101,7 +104,7 @@ final class BuildingTurretVisual {
                           casemate(library, recipe, structure.withEquipment(pair)), wall, slot, slots));
                 }
             }
-            return merge(pieces, building.height());
+            return merge(pieces, building);
         } catch (RuntimeException error) {
             pieces.forEach(piece -> piece.model().dispose());
             throw error;
@@ -304,11 +307,17 @@ final class BuildingTurretVisual {
         }
     }
 
+    /** How many times larger a roof turret carrying capital or sub-capital weapons stands (UnitModelState.Building). */
+    private static final float CAPITAL_SCALE = 2;
+
     /**
      * One building hex's roof turret and wall casemates as one model, as squadrons merge their fighters. The casemates
-     * are placed on their walls in world units each time the model is placed ({@link GpuUnitModel#walls}).
+     * are placed on their walls in world units each time the model is placed ({@link GpuUnitModel#walls}), the roof
+     * turret on its spot ({@link GpuUnitModel#roof}); a capital roof turret stands CAPITAL_SCALE times larger.
      */
-    private static GpuUnitModel merge(List<Piece> pieces, int height) {
+    private static GpuUnitModel merge(List<Piece> pieces, UnitModelState.Building building) {
+        int height = building.height();
+        boolean capital = building.capital();
         Model assembled = new Model();
         List<UnitEquipmentAssembly.Binding> bindings = new ArrayList<>();
         List<UnitRig> rigs = new ArrayList<>();
@@ -321,9 +330,11 @@ final class BuildingTurretVisual {
             var model = piece.model();
             if (piece.wall() != null) {
                 walls.add(new GpuUnitModel.WallAnchor(piece.prefix(), piece.wall().face(), piece.wall().floor(), height,
-                      piece.slot(), piece.slots(), model.instance.calculateBoundingBox(new BoundingBox())));
+                      piece.slot(), piece.slots(), model.instance.calculateBoundingBox(new BoundingBox()), piece.wall().nose()));
             }
-            assembled.nodes.add(UnitEquipmentAssembly.nest(model, piece.prefix(), -1, rigs, bindings));
+            var nested = UnitEquipmentAssembly.nest(model, piece.prefix(), -1, rigs, bindings);
+            if (capital && piece.wall() == null) { nested.scale.scl(CAPITAL_SCALE); }
+            assembled.nodes.add(nested);
             var levels = model.detailLevels();
             meshes.get(0).addAll(levels.lod0());
             meshes.get(1).addAll(levels.lod1());
@@ -334,7 +345,7 @@ final class BuildingTurretVisual {
         return new GpuUnitModel(assembled, null, true, bindings, size, rigs, UnitFamilyScale.STATIC)
               .detailLevels(new GpuUnitModel.DetailLevels(meshes.get(0), meshes.get(1), meshes.get(2),
                     FormationLod.MEK_LOD1_PIXELS, FormationLod.MEK_LOD2_PIXELS))
-              .walls(walls);
+              .walls(walls).roof(building.roofX(), building.roofY());
     }
 
     /**

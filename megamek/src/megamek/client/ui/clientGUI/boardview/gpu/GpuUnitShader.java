@@ -13,6 +13,8 @@ import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.Shader;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.shaders.BaseShader;
 import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
@@ -46,6 +48,7 @@ final class GpuUnitShader extends DefaultShader {
     private final int damageTransform = register("u_damageTransform");
     private final int opacity = register("u_unitOpacity");
     private final int materialize = register("u_materialize");
+    private final Layout layout;
     /** The renderable being drawn shows translucent ({@link Shown#opacity}): it blends over the scene. */
     private boolean translucent;
     private final boolean displayOutput;
@@ -59,6 +62,7 @@ final class GpuUnitShader extends DefaultShader {
                     + "#define sceneUnlitFlag\n" + (encodeOutput ? "#define displayOutputFlag\n" : ""),
               config.vertexShader, displayOutput ? config.fragmentShader : GpuSceneRadiance.fragment(config.fragmentShader)));
         this.displayOutput = displayOutput;
+        layout = Layout.of(renderable, config);
         environmentFlags = GpuEnvironmentLighting.flags(renderable.environment);
         ruby = GpuCrystalTransmission.ruby(renderable.material);
         registerMaterialColors(this, true);
@@ -98,11 +102,43 @@ final class GpuUnitShader extends DefaultShader {
         });
     }
 
-    /** DefaultShader.canRender compares the environment's mask, which leaves out its lighting's features. */
+    /** The environment's mask leaves out its lighting's features: they are compared here. */
     @Override
     public boolean canRender(Renderable renderable) {
-        return super.canRender(renderable) && GpuEnvironmentLighting.flags(renderable.environment) == environmentFlags
+        return layout.draws(renderable) && GpuEnvironmentLighting.flags(renderable.environment) == environmentFlags
               && GpuCrystalTransmission.ruby(renderable.material) == ruby;
+    }
+
+    /**
+     * DefaultShader.canRender without the attributes that set only uniforms (GpuOpaqueSorter.PER_DRAW: a unit's
+     * camouflage and damage overlay, a building's paint, a model's light): a program sets them for every draw (render)
+     * and no define reads them, so a unit's first damage needs no program of its own. The unit and thermal programs'.
+     */
+    record Layout(long attributes, long vertexMask, int textureCoordinates, boolean lighting, int bones,
+          int boneWeights) {
+        /** DefaultShader's optional attributes, which its canRender counts as set. */
+        private static final long OPTIONAL = IntAttribute.CullFace | DepthTestAttribute.Type;
+
+        static Layout of(Renderable created, Config config) {
+            VertexAttributes vertices = created.meshPart.mesh.getVertexAttributes();
+            return new Layout(mask(created), vertices.getMaskWithSizePacked(), vertices.getTextureCoordinates(),
+                  created.environment != null, config.numBones, config.numBoneWeights);
+        }
+
+        boolean draws(Renderable renderable) {
+            VertexAttributes vertices = renderable.meshPart.mesh.getVertexAttributes();
+            return (renderable.bones == null
+                  || renderable.bones.length <= bones && vertices.getBoneWeights() <= boneWeights)
+                  && vertices.getTextureCoordinates() == textureCoordinates
+                  && vertices.getMaskWithSizePacked() == vertexMask
+                  && ((mask(renderable) ^ attributes) & ~GpuOpaqueSorter.PER_DRAW) == 0
+                  && (renderable.environment != null) == lighting;
+        }
+
+        private static long mask(Renderable renderable) {
+            return (renderable.environment == null ? 0 : renderable.environment.getMask())
+                  | (renderable.material == null ? 0 : renderable.material.getMask()) | OPTIONAL;
+        }
     }
 
     static DefaultShaderProvider provider() {
@@ -311,16 +347,21 @@ final class GpuUnitShader extends DefaultShader {
         var paint = attributes.get(GpuUnitCamouflage.Paint.class, GpuUnitCamouflage.Paint.TYPE);
         var damage = attributes.get(UnitDamageDisplay.Overlay.class, UnitDamageDisplay.Overlay.TYPE);
         var diffuse = attributes.get(TextureAttribute.class, TextureAttribute.Diffuse);
-        // A sampler the draw does not read still holds a texture on its unit (GpuModelMaterial#spare).
+        // A sampler the draw does not read still holds a texture on its unit (GpuModelMaterial#spare): the part's
+        // own or the clouds', else one of its overlays; with none, unit 0, as a program that never drew an overlay
+        // keeps. Never the unit an earlier draw of this program left: one program draws parts with and without
+        // overlays.
         var spare = GpuModelMaterial.spare(attributes);
-        int spareUnit = spare == null ? -1 : context.textureBinder.bind(spare);
+        if (spare == null && damage != null) { spare = damage.texture; }
+        if (spare == null && paint != null) { spare = paint.marker != null ? paint.marker : paint.plate; }
+        int spareUnit = spare == null ? 0 : context.textureBinder.bind(spare);
         set(damageEnabled, damage == null ? 0f
               : part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX) ? 2f : 1f);
         if (damage != null) {
             set(damageOpacity, damage.opacity);
             set(damageTexture, context.textureBinder.bind(damage.texture));
             set(damageTransform, damage.cos, damage.sin, damage.offsetU, damage.offsetV);
-        } else if (spareUnit >= 0) {
+        } else {
             set(damageTexture, spareUnit);
         }
         set(rotation, paint == null ? 1 : paint.cos, paint == null ? 0 : paint.sin);
@@ -338,14 +379,14 @@ final class GpuUnitShader extends DefaultShader {
         set(markerEnabled, marker ? 1f : 0f);
         if (marker) {
             set(markerTexture, context.textureBinder.bind(paint.marker));
-        } else if (spareUnit >= 0) {
+        } else {
             set(markerTexture, spareUnit);
         }
         boolean plate = paint != null && paint.plate != null;
         set(paintPlateEnabled, plate ? 1f : 0f);
         if (plate) {
             set(paintPlate, context.textureBinder.bind(paint.plate));
-        } else if (spareUnit >= 0) {
+        } else {
             set(paintPlate, spareUnit);
         }
         float shown = part.userData instanceof Shown unit ? unit.opacity : 1;

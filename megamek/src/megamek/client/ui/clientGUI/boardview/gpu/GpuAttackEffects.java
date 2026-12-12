@@ -34,12 +34,14 @@ final class GpuAttackEffects implements Disposable {
     private static final float GAUSS_DISCHARGE_SECONDS = .18f;
     private static final float PPC_BEAM_WIDTH = 4.3f;
     // Beam shader kinds; particle kinds belong to the separate particle shader.
-    private static final int LASER = 0, PPC = 1, PPC_GLOW = 2;
+    private static final int LASER = 0, PPC = 1, PPC_GLOW = 2, GLARE = 5;
+    private static final float AMBER = Color.toFloatBits(1f, .49f, .16f, 1f);
+    private static final float ION = Color.toFloatBits(.18f, .62f, 1f, 1f);
     /** A TAG that misses only flickers, faintly and briefly, off past its target. */
     private static final float DESIGNATOR_MISS_SECONDS = .3f;
     // projectiles.frag kinds. Fractional parts carry animation phase from the existing attack clock.
     static final int TRACER = 0, ENERGY_TRAIL = 1, ENERGY_GLOW = 2, FLARE_GLOW = 3, SPRAY = 4, SCREEN = 5, CONTACT_GLOW = 6;
-    static final int IMPACT_SPARK = 7;
+    static final int IMPACT_SPARK = 7, SHOCK = 8;
     private final Vector3[] origins = new Vector3[MAX_MUZZLES];
     private final Vector3[] muzzles = new Vector3[MAX_MUZZLES];
     private final Vector3[] forwards = new Vector3[MAX_MUZZLES];
@@ -101,7 +103,7 @@ final class GpuAttackEffects implements Disposable {
     private Function<Ray, BoardGeometry.Hit> minedLandscape = ray -> null;
     private final GpuEffectBatch flames = new GpuEffectBatch(2048);
     private final GpuEffectBatch beams = new GpuEffectBatch(MAX_MUZZLES * 4, "beams");
-    private final GpuEffectBatch projectiles = new GpuEffectBatch(512, "projectiles");
+    private final GpuEffectBatch projectiles = new GpuEffectBatch(2048, "projectiles");
     private final Vector3 electricAxis = new Vector3(), electricSide = new Vector3(), electricUp = new Vector3();
     private final Vector3 electricStart = new Vector3(), electricEnd = new Vector3();
     private final Vector3 flameWidth = new Vector3(), flameLength = new Vector3();
@@ -152,7 +154,25 @@ final class GpuAttackEffects implements Disposable {
         traces.keySet().retainAll(retained);
         groundComplete.retainAll(retained);
         missiles.begin();
-        explosions.begin();
+        // Keep the last frame's fireballs until render() so lights() can illuminate the opaque pass.
+    }
+
+    /** Area rounds contribute once from the actual blast, including a server-placed scatter landing. */
+    boolean shake(BoardProjectionCamera view) {
+        var shake = artilleryBlasts.shake(view);
+        for (var shot : volley) {
+            float age = (shot.seconds - shot.contactSeconds) * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+            if (age < 0 || age >= ImpactShake.MAX_SECONDS || shot.death() || shot.removal() || shot.defensive()
+                  || !shot.event.result().hit() || shot.event.attacker().sensorContact()) { continue; }
+            var profile = shot.event.result().shot();
+            if (profile != null && (profile.artillery() || GpuArtilleryBlast.drawsLanding(profile))) { continue; }
+            float damage = shot.damage();
+            if (damage < ImpactShake.MIN_DAMAGE) { continue; }
+            var destination = shot.event.destination();
+            shake = shake.stronger(view, BoardGeometry.center(destination.coords(), destination.elevation()),
+                  damage, age, shot.event.result().id().hashCode());
+        }
+        return shake.apply(view);
     }
 
     private void prepare(UnitAttack next) {
@@ -164,7 +184,6 @@ final class GpuAttackEffects implements Disposable {
         laserLight = laserLight(laser);
         beamScale = beamScale(weapon,
               attack.event.attacker().location().coords().distance(attack.event.destination().coords()));
-        if (attack.event.attacker().sensorContact()) { return; }
         var event = attack.event;
         var unit = event.attacker();
         var instance = instances.get(unit.id() + ":" + unit.part());
@@ -390,7 +409,11 @@ final class GpuAttackEffects implements Disposable {
     int shocks(float[] out) { return artilleryBlasts.shocks(out); }
 
     /** A different board ends persistent blasts; their reusable GPU effects and warm programs stay owned here. */
-    void clearArtilleryBlasts() { artilleryBlasts.clear(); }
+    void clearArtilleryBlasts() {
+        artilleryBlasts.clear();
+        weaponLights.clear();
+        explosions.begin();
+    }
 
     /**
      * The density of each minefield the local player knows of, by hex, whose mines lie on the ground until it is
@@ -404,7 +427,6 @@ final class GpuAttackEffects implements Disposable {
     /** Where each illumination round that just landed burst, by its target hex. */
     Map<Coords, Vector3> starShellOpenings() { return artilleryBlasts.starShellOpenings(); }
 
-    /** Scorch marks where artillery debris has just landed in the rings around its target hex. */
     /**
      * The last drawn frame's fireballs and weapon lights as local lights, the brightest {@link #MAX_LIGHTS}: the
      * terrain draws before the effects, so its light trails the effects by one frame.
@@ -499,7 +521,7 @@ final class GpuAttackEffects implements Disposable {
         casualties.forEach(casualty -> casualty.explosions(explosions));
         collapses.forEach(collapse -> collapse.accept(explosions));
         for (var shot : volley) {
-            if (shot.defensive() && shot.interception() != null) { continue; }
+            if (shot.event.attacker().sensorContact() || (shot.defensive() && shot.interception() != null)) { continue; }
             if (shot.seconds < (shot.death() ? 0 : UnitAttack.ANTICIPATION_SECONDS) && !shot.chargingPpc()
                   || shot.seconds >= shot.duration) { continue; }
             prepare(shot);
@@ -511,11 +533,11 @@ final class GpuAttackEffects implements Disposable {
         artilleryBlasts.emit(explosions);
         artilleryBlasts.restingMines(explosions, minefields, minedLandscape);
         missiles.render(camera);
-        projectiles.render(camera, 0);
         if (depth == null) { explosions.render(camera); }
         else { explosions.render(camera, depth); }
         // Alpha blending retains orange/red detail where flame puffs overlap instead of bleaching into a beam.
         flames.render(camera, flames.size());
+        projectiles.render(camera, 0);
         beams.render(camera, 0);
     }
 
@@ -577,7 +599,7 @@ final class GpuAttackEffects implements Disposable {
                         if (age < -.04f || age > .06f) { continue; }
                         GpuMissileEffects.position(launch, missile,
                               Math.min(stop, GpuMissileEffects.progress(launch, missile, salvo.seconds)), end);
-                        beam(counter.origin(), end, .5f, LASER, 1 - Math.max(0, age) / .06f);
+                        beam(counter.origin(), end, .5f, LASER, 1 - Math.max(0, age) / .06f, salvo.seconds);
                         interceptionBeams.add(new Trace(counter.origin().cpy(), new Vector3(), end.cpy(), destroyed));
                     } else {
                         if (destroyed && age >= 0 && age < UnitAttack.RECOVERY_SECONDS) {
@@ -599,7 +621,10 @@ final class GpuAttackEffects implements Disposable {
     private void renderShot(boolean infantryMeeples) {
         if (attack.death()) {
             if (!attack.event.result().crewLoss() && !infantryMeeples) {
-                explosions.burst(target, 18, attack.deathProgress(), attack.event.result().id().hashCode());
+                float age = attack.deathProgress();
+                int seed = attack.event.result().id().hashCode();
+                explosions.burst(target, 18, age, seed);
+                blast(target, age, 5, 46, seed);
             }
             return;
         }
@@ -611,7 +636,10 @@ final class GpuAttackEffects implements Disposable {
                 if ("ppc".equals(effect)) {
                     ppc(muzzles[index], target, index);
                     float flash = attack.contactFlash(attack.roundContactSeconds(profiles[index], 0));
-                    if (impacts[index] && flash > 0) { electricGlow(target, 3 + (1 - flash) * 5, flash); }
+                    if (impacts[index] && flash > 0) {
+                        electricGlow(target, 5 + (1 - flash) * 9, flash);
+                        discharge(target, 1 - flash, 13, index);
+                    }
                     continue;
                 }
                 if ("designator".equals(effect)) {
@@ -640,8 +668,13 @@ final class GpuAttackEffects implements Disposable {
                         boolean targetHit = attack.event.result().hit() && attack.event.target() != null
                               && (profiles[index] == null || profiles[index].impact() == null);
                         ballisticImpact(start, target, flash, profiles[index], attack.event.result().id().hashCode() ^ index * 31, targetHit);
-                    } else if ("energy".equals(effect)) { glow(target, 1.5f + (1 - flash) * 3, ENERGY_GLOW, 1 - flash, flash); }
-                    else if (!"laser".equals(effect) || !emitted[index].infantryFigure()) {
+                    } else if ("energy".equals(effect)) {
+                        glow(target, 6 + (1 - flash) * 8, ENERGY_GLOW, 1 - flash, flash);
+                        glare(target, 22, flash * flash, ION);
+                        light(target.cpy(), 1.6f * flash * flash, PPC_LIGHT, 29);
+                    } else if ("spray".equals(effect) || "screen".equals(effect)) {
+                        mist(start, target, "screen".equals(effect), 1 - flash, true);
+                    } else if (!"laser".equals(effect) || !emitted[index].infantryFigure()) {
                         // A soldier carbonizes under a laser without a fireball; armor and vehicles keep their impact flash.
                         Trace flight = emitted[index];
                         boolean opened = (flight != null) && flight.opening();
@@ -651,30 +684,32 @@ final class GpuAttackEffects implements Disposable {
                 if (attack.seconds >= contact) { continue; }
                 float t = MathUtils.clamp(age / Math.max(.0001f, contact - UnitAttack.ANTICIPATION_SECONDS - roundDelays[index]), 0, 1);
                 switch (effect) {
-                    case "laser" -> beam(muzzles[index], target, .65f, LASER, Math.min(1, t * 8));
+                    case "laser" -> {
+                        float power = Math.min(1, t * 8);
+                        beam(muzzles[index], target, .65f, LASER, power, attack.seconds);
+                        if (impacts[index] && !emitted[index].infantryFigure()) {
+                            glare(target, 14, power, laser.toFloatBits());
+                        }
+                    }
                     case "energy" -> {
                         point.set(start).lerp(target, t);
-                        glow(point, 2.5f, ENERGY_GLOW, t, 1);
-                        end.set(start).lerp(target, Math.max(0, t - .13f));
-                        projectiles.ribbon(camera, end, point, .7f, ENERGY_TRAIL, .8f);
+                        glow(point, 6, ENERGY_GLOW, t, 1);
+                        glare(point, 13, .8f, ION);
+                        light(point.cpy(), 1, PPC_LIGHT, 24);
+                        end.set(start).lerp(target, Math.max(0, t - .18f));
+                        projectiles.ribbon(camera, end, point, 3, ENERGY_TRAIL, 1);
                         float muzzleFlash = Math.max(0, 1 - (attack.seconds - UnitAttack.ANTICIPATION_SECONDS) / .12f);
                         if (muzzleFlash > 0) { glow(muzzles[index], 2 * muzzleFlash, ENERGY_GLOW, t, muzzleFlash); }
                     }
-                    case "spray", "screen" -> {
-                        int kind = "screen".equals(effect) ? SCREEN : SPRAY;
-                        for (int puff = 0; puff < 6; puff++) {
-                            float progress = MathUtils.clamp(t * 1.3f - puff * .06f, 0, 1);
-                            point.set(start).lerp(target, progress).add(0, 0, puff * .5f);
-                            glow(point, .75f + progress * 1.5f, kind, progress, .65f);
-                        }
-                    }
+                    case "spray", "screen" -> mist(start, target, "screen".equals(effect), t, false);
                     default -> {
-                        float travel = age / (contact - UnitAttack.ANTICIPATION_SECONDS - roundDelays[index]);
-                        emitted[index].position(travel, arcs[index], point);
-                        emitted[index].position(Math.max(0, travel - .07f), arcs[index], end);
+                        emitted[index].position(t, arcs[index], point);
+                        emitted[index].position(Math.max(0, t - (gauss ? .21f : .115f)), arcs[index], end);
                         // A Gauss slug streaks blue-white; propellant rounds leave the warm tracer.
-                        if (gauss) { projectiles.ribbon(camera, end, point, .2f * gaussSize(profiles[index]), ENERGY_TRAIL, 1); }
-                        else { projectiles.ribbon(camera, end, point, .275f * Math.max(1, cannon), TRACER, 1); }
+                        float size = gauss ? gaussSize(profiles[index]) : Math.max(.7f, cannon);
+                        projectiles.ribbon(camera, end, point, 1.2f * size, gauss ? ENERGY_TRAIL : TRACER, 1);
+                        glare(point, 4 * size, .85f, gauss ? ION : AMBER);
+                        if (size > 1) { light(point.cpy(), .38f * size, gauss ? PPC_LIGHT : MUZZLE_FIRE, 13 * size); }
                     }
                 }
             }
@@ -709,7 +744,7 @@ final class GpuAttackEffects implements Disposable {
             }
         } else if (attack.event.result().hit() && attack.contactFlash() > 0) {
             float impact = attack.contactFlash();
-            glow(target, 1 + (1 - impact) * 2, CONTACT_GLOW, 1 - impact, impact);
+            impactSparks(target, target, 1 - impact, 2.45f, 22, attack.event.result().id().hashCode(), false);
         }
     }
 
@@ -731,7 +766,9 @@ final class GpuAttackEffects implements Disposable {
         if (flameSide.isZero()) { flameSide.set(Vector3.X); }
         flameUp.set(flameSide).crs(forward).nor();
         time = age / MUZZLE_BLAST_SECONDS;
-        light(muzzle.cpy().mulAdd(forward, size), 1.2f * (1 - time * time), MUZZLE_FIRE, size * 8);
+        point.set(muzzle).mulAdd(forward, size * (1 + time * 3));
+        glare(point, size * (9 + time * 4), 1 - time * time, AMBER);
+        light(point.cpy(), 1.8f * (1 - time * time), MUZZLE_FIRE, size * 15);
         for (int puff = 0; puff < 7; puff++) {
             float angle = seed + puff * 2.399963f;
             point.set(muzzle).mulAdd(forward, size * (.5f + time * (3 + puff * .6f)))
@@ -747,6 +784,7 @@ final class GpuAttackEffects implements Disposable {
         float time = age / GAUSS_DISCHARGE_SECONDS, fade = (1 - time) * (1 - time);
         point.set(muzzle).mulAdd(forward, size * .5f);
         electricGlow(point, size * (2 + time * 4), fade);
+        glare(point, size * 10, fade, ION);
         point.set(muzzle).mulAdd(forward, size * (1 + time * 6));
         glow(point, size * (1.3f + time * 2), ENERGY_GLOW, time, .9f * fade);
     }
@@ -780,9 +818,24 @@ final class GpuAttackEffects implements Disposable {
         } else if (attack.seconds < contact) {
             float fade = MathUtils.clamp((contact - attack.seconds) / .05f, 0, 1);
             electricGlow(muzzle, 5, fade);
-            beam(muzzle, finish, PPC_BEAM_WIDTH, PPC, fade);
-            electricArc(muzzle, finish, 5, 8, seed, fade);
-            electricArc(muzzle, finish, 9, 8, seed + 137, fade * .8f);
+            beam(muzzle, finish, PPC_BEAM_WIDTH, PPC, fade, attack.seconds);
+            electricArc(muzzle, finish, 7, 16, seed, fade);
+            electricArc(muzzle, finish, 12, 13, seed + 137, fade * .8f);
+            if (impacts[index]) { glare(finish, 21, fade, ION); }
+        }
+    }
+
+    /** Branches crawl over the impact point as the bolt collapses. */
+    private void discharge(Vector3 center, float age, float reach, int index) {
+        float fade = (1 - age) * (1 - age);
+        glare(center, reach * 2, fade, ION);
+        int seed = attack.event.result().id().hashCode() ^ index * 31 ^ (int) (age * 10);
+        for (int i = 0; i < 6; i++) {
+            float angle = i * 2.399963f + UnitAttack.noise(seed + i);
+            float length = reach * (.55f + age + UnitAttack.noise(seed - i) * .45f);
+            point.set(center).add(MathUtils.cos(angle) * length, MathUtils.sin(angle) * length,
+                  (UnitAttack.noise(seed + i * 37) - .4f) * length);
+            electricArc(center, point, 2, 5, seed + i * 13, fade);
         }
     }
 
@@ -857,7 +910,7 @@ final class GpuAttackEffects implements Disposable {
             electricEnd.set(start).mulAdd(electricAxis, t)
                   .mulAdd(electricSide, (UnitAttack.noise(seed + segment * 31) * 2 - 1) * width)
                   .mulAdd(electricUp, (UnitAttack.noise(seed + segment * 53) * 2 - 1) * width * .5f);
-            beams.ribbon(camera, electricStart, electricEnd, .4f, PPC, alpha);
+            beams.ribbon(camera, electricStart, electricEnd, 1.15f, PPC, alpha);
             electricStart.set(electricEnd);
         }
     }
@@ -885,8 +938,12 @@ final class GpuAttackEffects implements Disposable {
     }
 
     /** Constant width even when a missed beam continues far off-board. */
-    private void beam(Vector3 start, Vector3 finish, float width, float kind, float alpha) {
-        beams.ribbon(camera, start, finish, width, kind, alpha, kind == LASER ? laser.toFloatBits() : Color.WHITE_FLOAT_BITS);
+    private void beam(Vector3 start, Vector3 finish, float width, float kind, float alpha, float seconds) {
+        float tint = kind == LASER ? laser.toFloatBits() : ION;
+        float phase = seconds * 6;
+        beams.ribbon(camera, start, finish, width * (kind == LASER ? 6 : 2.3f),
+              kind + Math.min(.999f, phase - (int) phase), alpha, tint);
+        glare(start, kind == LASER ? 9 : 18, alpha, tint);
         float power = alpha * beamScale;
         if (kind == LASER) {
             beamLights(start, finish, width, laserLight, BEAM_LIGHT * power, STRIKE_LIGHT * power, weaponLights);
@@ -921,6 +978,20 @@ final class GpuAttackEffects implements Disposable {
         // The stream lights from the nozzle to its leading packet, growing with it, as wide as its packets midway.
         light(weaponLights, start.cpy(), start.cpy().mulAdd(direction, Math.min(1, time)), .9f * burning, FLAMER_LIGHT,
               size * 10, size * 2);
+        point.set(start).mulAdd(direction, Math.min(1, time));
+        glare(point, size * 10, burning * .7f, AMBER);
+        // Entrained embers move with the stream, then rise out of its curling end.
+        for (int i = 0; i < 21; i++) {
+            float age = time - i * .04f;
+            if (age < 0 || age > 1.4f) { continue; }
+            float angle = seed + i * 2.399963f + age * 3;
+            float reach = size * (1 + i % 5) * age;
+            point.set(start).mulAdd(direction, Math.min(1, age))
+                  .mulAdd(flameSide, reach * MathUtils.sin(angle)).mulAdd(flameUp, reach * MathUtils.cos(angle))
+                  .add(0, 0, size * age * age * 3);
+            end.set(point).mulAdd(direction, -Math.min(.025f, age) * Math.max(0, 1 - age)).add(0, 0, -size * age);
+            projectiles.ribbon(camera, end, point, .15f * size, IMPACT_SPARK + age * .6f, fade * (1 - age / 1.4f));
+        }
         // These wisps are transient exhaust; the game alone decides whether terrain actually catches fire.
         for (int puff = 0; puff < 6; puff++) {
             float age = time - .7f - puff * .12f;
@@ -939,12 +1010,12 @@ final class GpuAttackEffects implements Disposable {
             if (age <= 0 || age >= 1.12f) { continue; }
             float travel = Math.min(1, age);
             float swirl = seed + puff * 2.399963f + age * 8;
-            float spread = size * travel * 1.25f;
+            float spread = size * travel * (1.2f + 1.7f * travel);
             point.set(start).mulAdd(direction, travel)
                   .mulAdd(flameSide, MathUtils.sin(swirl) * spread)
                   .mulAdd(flameUp, MathUtils.cos(swirl * 1.3f) * spread * .65f)
                   .add(0, 0, travel * travel * size * 1.5f);
-            float radius = size * (.55f + travel * 3.4f) * (.85f + .15f * MathUtils.sin(swirl));
+            float radius = size * (.65f + travel * 4.2f) * (.85f + .15f * MathUtils.sin(swirl));
             flameWidth.set(direction).crs(camera.direction).nor();
             if (flameWidth.isZero()) { flameWidth.set(camera.up); }
             flameLength.set(camera.direction).crs(flameWidth).nor()
@@ -954,6 +1025,31 @@ final class GpuAttackEffects implements Disposable {
                   * (1 - MathUtils.clamp((age - 1) / .12f, 0, 1)) * fade;
             // Integer part identifies a packet; the fractional part is its normalized age for the flame shader.
             flames.quad(point, flameWidth, flameLength, -1, 2 + puff + age / 1.12f, opacity);
+        }
+    }
+
+    /** Support streams spread and settle at contact without a damaging fireball. */
+    private void mist(Vector3 start, Vector3 finish, boolean screen, float t, boolean landed) {
+        direction.set(finish).sub(start);
+        flameSide.set(direction).crs(Vector3.Z).nor();
+        if (flameSide.isZero()) { flameSide.set(Vector3.X); }
+        flameWidth.set(direction).crs(camera.direction).nor();
+        if (flameWidth.isZero()) { flameWidth.set(camera.up); }
+        flameLength.set(camera.direction).crs(flameWidth).nor();
+        float distance = direction.len();
+        for (int i = 0; i < 32; i++) {
+            float age = (landed ? 1 + t : t) * 1.65f - i * .021f;
+            if (age <= 0) { continue; }
+            float travel = Math.min(1, age);
+            float spread = (screen ? 6 : 2.7f) * age;
+            float angle = i * 2.399963f + age;
+            point.set(start).mulAdd(direction, travel).mulAdd(flameSide, MathUtils.sin(angle) * spread)
+                  .add(0, 0, spread * (MathUtils.cos(angle) + (screen ? .9f : .2f)));
+            float alpha = (landed ? 1 - t : 1) * (.055f + .11f * (1 - travel));
+            float radius = 1 + spread * 1.4f;
+            sparkSide.set(flameWidth).scl(radius);
+            sparkUp.set(flameLength).scl(radius + distance * Math.min(.025f, Math.min(age, 1 - travel)));
+            projectiles.quad(point, sparkSide, sparkUp, -1, (screen ? SCREEN : SPRAY) + age * .29f, alpha);
         }
     }
 
@@ -975,9 +1071,16 @@ final class GpuAttackEffects implements Disposable {
         }
         else if (GpuArtilleryBlast.drawsLanding(profile)) {
             boolean opened = !ground.equals(center);
-            artilleryBlasts.detonate(ground, opened ? center : null, profile, attack, seed);
+            var style = artilleryBlasts.detonate(ground, opened ? center : null, profile, attack, seed);
+            switch (style) {
+                case CROWN, MUSHROOM, FIREBALL -> blast(center, 1 - fade, GpuArtilleryBlast.size(profile) * .18f, 54, seed);
+                default -> { }
+            }
         }
-        else if (!smoke) { explosions.burst(center, 5.5f, 1 - fade, seed); }
+        else if (!smoke) {
+            explosions.burst(center, 6, 1 - fade, seed);
+            blast(center, 1 - fade, 1.5f, 9, seed);
+        }
         if (smoke || fire) {
             for (int puff = 0; puff < 4; puff++) {
                 float angle = puff * 2.399963f, spread = (1 - fade) * 8;
@@ -985,6 +1088,17 @@ final class GpuAttackEffects implements Disposable {
                 explosions.add(point, 1.5f + spread * .6f, 1 - fade, fire ? .4f : 0, fade * .8f, seed + puff * 31);
             }
         }
+    }
+
+    /** A lit, expanding pressure front in the horizontal plane and a spray of hot fragments. */
+    private void blast(Vector3 center, float age, float size, int count, int seed) {
+        impactSparks(center, center, age, size, count, seed, false);
+        if (size < 2) { return; }
+        float radius = size * (2 + 12 * age * (2 - age));
+        flameWidth.set(radius, 0, 0);
+        flameLength.set(0, radius, 0);
+        point.set(center).add(0, 0, size * .4f);
+        projectiles.quad(point, flameWidth, flameLength, -1, SHOCK + Math.min(.99f, age), (1 - age) * (1 - age));
     }
 
     /** Solid rounds spark only. Calibre sets their extent; each MG round has a short, separate contact pulse. */
@@ -995,7 +1109,7 @@ final class GpuAttackEffects implements Disposable {
         if (age >= 1) { return; }
         // Square-root scaling keeps small rounds readable and larger racks visibly larger without a linear-size blast.
         int rack = Math.max(1, profile == null ? 5 : profile.rackSize());
-        float size = 1.5f * (float) Math.sqrt(rack / 5f);
+        float size = gauss ? 1.65f * gaussSize(profile) : 1.65f * (float) Math.sqrt(Math.min(rack, 30) / 5f);
         impactSparks(origin, center, age, size, 4 + Math.min(rack, 28), seed, targetHit);
     }
 
@@ -1007,17 +1121,31 @@ final class GpuAttackEffects implements Disposable {
         if (sparkSide.isZero()) { sparkSide.set(Vector3.X); }
         sparkUp.set(sparkSide).crs(sparkAxis).nor();
         float rotation = Math.floorMod(seed, 4096) * .17f;
-        float tail = Math.max(0, age - .18f);
         for (int spark = 0; spark < count; spark++) {
-            float angle = rotation + spark * 2.399963f;
-            float spread = 7 + spark % 3 * 2;
-            sparkVelocity.set(sparkAxis).scl(3 + spark % 4)
+            int key = seed + spark * 97;
+            float life = age / (.94f + UnitAttack.noise(key) * .06f);
+            if (life >= 1) { continue; }
+            float angle = rotation + spark * 2.399963f + UnitAttack.noise(key + 1);
+            float spread = 4 + UnitAttack.noise(key + 2) * (spark % 3 == 0 ? 14 : 7);
+            sparkVelocity.set(sparkAxis).scl(2 + UnitAttack.noise(key + 3) * 6)
                   .mulAdd(sparkSide, MathUtils.cos(angle) * spread).mulAdd(sparkUp, MathUtils.sin(angle) * spread).scl(size);
-            point.set(center).mulAdd(sparkVelocity, age * (1.5f - age * .5f)).add(0, 0, -size * age * age * 2.5f);
-            end.set(center).mulAdd(sparkVelocity, tail * (1.5f - tail * .5f)).add(0, 0, -size * tail * tail * 2.5f);
-            projectiles.ribbon(camera, end, point, size * .38f, IMPACT_SPARK + Math.min(age, .99f), 1 - age);
+            float tail = Math.max(0, age - (.14f + .10f * UnitAttack.noise(key + 4)) * (1 - life * .12f));
+            point.set(center).mulAdd(sparkVelocity, age * (2 - age)).add(0, 0, -size * age * age * 5);
+            end.set(center).mulAdd(sparkVelocity, tail * (2 - tail)).add(0, 0, -size * tail * tail * 5);
+            float width = .32f + Math.min(3, size) * (.18f + .32f * UnitAttack.noise(key + 5));
+            projectiles.ribbon(camera, end, point, width, IMPACT_SPARK + Math.min(life, .99f), 1 - life * life);
         }
-        glow(center, size * 1.4f, CONTACT_GLOW, age, Math.max(0, 1 - age * 6));
+        float heat = Math.max(0, 1 - age * 2.5f);
+        if (heat > 0) {
+            point.set(center).add(0, 0, targetHit ? 0 : size);
+            glow(point, size * (2 + age * 4), CONTACT_GLOW, age, heat);
+            glare(point, Math.min(38, size * (10 + age * 6)), heat * heat, AMBER);
+            light(point.cpy(), Math.min(1, size * .3f) * heat, MUZZLE_FIRE, Math.min(36, size * 9));
+        }
+    }
+
+    private void glare(Vector3 center, float radius, float power, float tint) {
+        beams.billboard(camera, center, radius, GLARE, power, tint);
     }
 
     private void glow(Vector3 center, float radius, int kind, float phase, float alpha) {

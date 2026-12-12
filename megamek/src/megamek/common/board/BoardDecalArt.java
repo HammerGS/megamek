@@ -21,16 +21,18 @@ import megamek.common.Configuration;
  */
 public final class BoardDecalArt {
     /** A hex in model px; a decal without a footprint entry covers one hex. */
-    private static final Footprint HEX = new Footprint(HexTile.MODEL_WIDTH, HexTile.HEIGHT, List.of(), null);
+    private static final Footprint HEX = new Footprint(HexTile.MODEL_WIDTH, HexTile.HEIGHT, List.of(), null, null);
 
     /** A parking place in the decal's frame: model px from its centre, and the car's heading (CCW degrees). */
     public record Slot(double x, double y, double heading) { }
 
     /**
      * The decal's size at scale 1 in model px, centred on the object's position, its car slots, and its paint colour
-     * ({@code #rrggbb}) when it is one colour to paint in any other (lettering), else null.
+     * ({@code #rrggbb}) when it is one colour to paint in any other (lettering), else null. {@code fill}: the road
+     * material ({@code roads/asphalt}) its whole rectangle lies on, drawn as that road draws it, its image the paint
+     * on it; else null.
      */
-    public record Footprint(double width, double height, List<Slot> slots, String paint) { }
+    public record Footprint(double width, double height, List<Slot> slots, String paint, String fill) { }
 
     /**
      * A legacy decal id's decal. A one-hex variant is the decal at {@code scale} and {@code rotation} (CCW degrees), in
@@ -90,7 +92,8 @@ public final class BoardDecalArt {
                           slot.path("heading").asDouble()));
                 }
                 footprints.put(entry.getKey(), new Footprint(size.get(0).asDouble(), size.get(1).asDouble(), List.copyOf(slots),
-                      entry.getValue().hasNonNull("colour") ? entry.getValue().get("colour").asText() : null));
+                      entry.getValue().hasNonNull("colour") ? entry.getValue().get("colour").asText() : null,
+                      entry.getValue().hasNonNull("fill") ? entry.getValue().get("fill").asText() : null));
             });
             Map<String, Legacy> legacy = new HashMap<>();
             root.path("legacy").fields().forEachRemaining(entry -> {

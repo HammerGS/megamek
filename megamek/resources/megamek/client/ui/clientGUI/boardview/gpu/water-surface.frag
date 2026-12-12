@@ -5,6 +5,10 @@ layout(location = 0) out vec4 fragColor;
 #define waterSurfaceFlag
 in vec3 v_waterRest;
 in float v_waterCrest;
+in vec3 v_waterFetchEnergy;
+in vec3 v_waterOpen;
+in vec4 v_waterBroad;
+in vec4 v_waterBank;
 // water-uniforms
 // water-lighting-functions
 // biome-water-functions

@@ -72,13 +72,16 @@ class GpuShadowCacheSmokeTest {
             var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
             terrain.setAtmosphere(lighting);
             terrain.renderShadows(camera.camera, List.of());
-            assertNull(GpuTestSupport.field(GpuTestSupport.field(terrain, "shadowMap"), "staticShadow"), "Map-only views keep one shadow framebuffer");
+            assertNull(GpuTestSupport.field(GpuTestSupport.field(terrain, "shadowMap"), "farTerrain"),
+                  "A whole-board view draws one map: the near and the outer map are the board-wide fit");
             camera.zoom(.6f);
             // The zoom changes tree levels, which the map picks up at its next redraw: start from that redraw.
             terrain.refreshShadows();
             terrain.renderShadows(camera.camera, List.of());
-            byte[] stationary = depth(terrain);
             assertCastersIgnoreTheCameraZoom(terrain, camera);
+            terrain.refreshShadows();
+            terrain.renderShadows(camera.camera, List.of());
+            byte[] stationary = depth(terrain);
             for (int pan = 0; pan < 5; pan++) {
                 camera.pan(1, 0);
                 profiler.reset();
@@ -111,6 +114,13 @@ class GpuShadowCacheSmokeTest {
                 profiler.reset();
                 terrain.renderShadows(camera.camera, units);
                 int cached = profiler.getDrawCalls();
+                if (step == 5) {
+                    // The zoom keeps the whole-board map: its trees and plants stand as the view had them when it was
+                    // drawn (GpuTerrain#renderDepth, #addStands) until its next redraw, which brings this view's.
+                    assertTrue(cached < 10, "A zoom over the whole-board map redraws no terrain: " + cached);
+                    terrain.refreshShadows();
+                    terrain.renderShadows(camera.camera, units);
+                }
                 byte[] actual = depth(terrain);
                 profiler.reset();
                 fullPass(terrain, units);
@@ -125,7 +135,9 @@ class GpuShadowCacheSmokeTest {
                 if (step == 7) {
                     assertTrue(cached <= full + 1, "Terrain invalidation may copy its static depth once for moving debris");
                 } else if (step == 5 || step == 6) {
-                    assertEquals(full, cached, "Camera, light and terrain changes must not pay an extra cache copy");
+                    // A refit redraws the map that moved (the outer one may stay), the light both: never more.
+                    assertTrue(cached <= full, "Camera, light and terrain changes must not pay an extra cache copy: "
+                          + cached + " / " + full);
                 }
                 System.out.printf("SHADOW step=%d cached=%d full=%d%n", step, cached, full);
             }
@@ -167,6 +179,7 @@ class GpuShadowCacheSmokeTest {
             }
             profiler.enable();
             assertRefitKeepsTheTexelGrid(terrain, camera, profiler);
+            assertLevelsFollowMovedCasters(terrain, camera, model, center, lighting);
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
         } finally {
             profiler.disable();
@@ -181,8 +194,9 @@ class GpuShadowCacheSmokeTest {
      * slope bias may differ in a few texels, where a depth step meets other 2 by 2 derivative quads.
      */
     private static void assertRefitKeepsTheTexelGrid(GpuTerrain terrain, BoardCamera camera, GLProfiler profiler) {
-        // A view needing well under the whole board, which the board-wide map would otherwise cover.
-        camera.zoom(.5f);
+        // A near map well inside the board, which the board-wide fit would otherwise replace: it spans 1.6 scene
+        // pixels a texel round the focus (GpuTerrainShadows#NEAR_PIXELS), several screens of this view.
+        camera.zoom(.25f);
         terrain.renderShadows(camera.camera, List.of());
         var light = ((DirectionalShadowLight) terrain.environment().shadowMap).getCamera();
         int size = ((DirectionalShadowLight) terrain.environment().shadowMap).getFrameBuffer().getWidth();
@@ -191,7 +205,7 @@ class GpuShadowCacheSmokeTest {
         float x = light.position.dot(right), y = light.position.dot(light.up);
         int[] before = texels(depth(terrain));
         boolean refit = false;
-        for (int pan = 0; pan < 60 && !refit; pan++) {
+        for (int pan = 0; pan < 200 && !refit; pan++) {
             camera.pan(8, 3);
             profiler.reset();
             terrain.renderShadows(camera.camera, List.of());
@@ -221,6 +235,56 @@ class GpuShadowCacheSmokeTest {
         assertTrue(differing <= compared / 1000, "The overlap keeps its depth: " + differing + " of " + compared);
     }
 
+    /**
+     * The map's coarser levels (GpuShadowLight#levels, on without simple shadow edges) are rewritten over the restored
+     * tiles alone: after each move they equal levels written whole from the same map, and the map equals a full pass,
+     * with a still caster beside the moving one and another far away.
+     */
+    private static void assertLevelsFollowMovedCasters(GpuTerrain terrain, BoardCamera camera, Model model,
+          Vector3 center, BoardAtmosphere.Lighting lighting) throws Exception {
+        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.SIMPLE_SHADOWS, false));
+        terrain.setAtmosphere(lighting);
+        camera.look(center, .5f);
+        var moving = new ModelInstance(model);
+        var beside = new ModelInstance(model);
+        var far = new ModelInstance(model);
+        beside.transform.setToTranslation(center.x + 30, center.y, 10);
+        far.transform.setToTranslation(center.x - 300, center.y + 200, 10);
+        moving.transform.setToTranslation(center.x, center.y, 10);
+        List<ModelInstance> units = List.of(moving, beside, far);
+        terrain.refreshShadows();
+        terrain.renderShadows(camera.camera, units);
+        var shadow = (GpuShadowLight) terrain.environment().shadowMap;
+        for (int step = 1; step <= 5; step++) {
+            moving.transform.setToTranslation(center.x + step * 4, center.y, 10);
+            terrain.renderShadows(camera.camera, units);
+            byte[][] partial = coarserLevels(shadow);
+            byte[] map = depth(terrain);
+            shadow.levels(null);
+            byte[][] whole = coarserLevels(shadow);
+            for (int level = 0; level < whole.length; level++) {
+                assertArrayEquals(whole[level], partial[level], "Level " + (level + 1) + " after move " + step);
+            }
+            fullPass(terrain, units);
+            assertArrayEquals(depth(terrain), map, "The map after move " + step + " matches the full pass");
+        }
+    }
+
+    /** The map's coarser levels as stored, read without binding its texture. */
+    private static byte[][] coarserLevels(GpuShadowLight shadow) {
+        var texture = shadow.getFrameBuffer().getColorBufferTexture();
+        byte[][] levels = new byte[GpuShadowLight.LEVELS][];
+        for (int level = 1; level <= GpuShadowLight.LEVELS; level++) {
+            var buffer = com.badlogic.gdx.utils.BufferUtils.newByteBuffer(
+                  (texture.getWidth() >> level) * (texture.getHeight() >> level) * 2);
+            org.lwjgl.opengl.GL45.glGetTextureImage(texture.getTextureObjectHandle(), level, GL20.GL_DEPTH_COMPONENT,
+                  GL20.GL_UNSIGNED_SHORT, buffer);
+            levels[level - 1] = new byte[buffer.remaining()];
+            buffer.get(levels[level - 1]);
+        }
+        return levels;
+    }
+
     private static int[] texels(byte[] depth) {
         int[] result = new int[depth.length / Integer.BYTES];
         java.nio.ByteBuffer.wrap(depth).order(java.nio.ByteOrder.nativeOrder()).asIntBuffer().get(result);
@@ -228,25 +292,75 @@ class GpuShadowCacheSmokeTest {
     }
 
     private static void fullPass(GpuTerrain terrain, List<ModelInstance> units) throws ReflectiveOperationException {
-        var shadow = (DirectionalShadowLight) terrain.environment().shadowMap;
+        fullPass(terrain, units, true);
+    }
+
+    /**
+     * Both maps drawn whole, as the shadow pass draws them: each map's terrain at the origin of a buffer of its own
+     * (the cutouts' and dissolves' patterns go by the fragment's window position), a texel of its edge left clear,
+     * copied into its half of the texture, the near map below and the outer map above; then the units over it.
+     */
+    private static void fullPass(GpuTerrain terrain, List<ModelInstance> units, boolean scatter)
+          throws ReflectiveOperationException {
+        var shadow = (GpuShadowLight) terrain.environment().shadowMap;
         var draw = GpuTerrain.class.getDeclaredMethod("renderDepth", Camera.class, List.class, ModelBatch.class, boolean.class,
               boolean.class);
         draw.setAccessible(true);
-        // As the full shadow pass draws: shadows on, scatter included.
-        shadow.begin();
-        try { draw.invoke(terrain, shadow.getCamera(), units, GpuTestSupport.field(terrain, "depthBatch"), true, true); }
-        finally { shadow.end(); }
+        var drawUnits = GpuTerrain.class.getDeclaredMethod("renderDepthUnits", Camera.class, List.class,
+              ModelBatch.class);
+        drawUnits.setAccessible(true);
+        ModelBatch batch = GpuTestSupport.field(terrain, "depthBatch");
+        int texels = shadow.getFrameBuffer().getWidth();
+        var map = GpuShadowLight.depthBuffer(texels, texels);
+        try {
+            for (int layer = 0; layer < 2; layer++) {
+                Camera light = layer == 0 ? shadow.getCamera() : shadow.far;
+                map.begin();
+                try {
+                    Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                    Gdx.gl.glDepthMask(true);
+                    Gdx.gl.glClearDepthf(1);
+                    Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+                    Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                    Gdx.gl.glScissor(1, 1, texels - 2, texels - 2);
+                    GpuShadowLight.depthClamp(true);
+                    draw.invoke(terrain, light, List.of(), batch, true, scatter);
+                } finally {
+                    GpuShadowLight.depthClamp(false);
+                    Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                    map.end();
+                }
+                GpuShadowLight.copyLayer(map, shadow.getFrameBuffer(), layer * texels);
+                if (units.isEmpty()) { continue; }
+                shadow.getFrameBuffer().begin();
+                try {
+                    Gdx.gl.glViewport(0, layer * texels, texels, texels);
+                    Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                    Gdx.gl.glScissor(1, layer * texels + 1, texels - 2, texels - 2);
+                    GpuShadowLight.depthClamp(true);
+                    batch.begin(light);
+                    try { drawUnits.invoke(terrain, light, units, batch); }
+                    finally { batch.end(); }
+                } finally {
+                    GpuShadowLight.depthClamp(false);
+                    Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                    shadow.getFrameBuffer().end();
+                }
+            }
+        } finally { map.dispose(); }
     }
 
     private static byte[] depth(GpuTerrain terrain) { return GpuFamilyAssemblyReview.shadowDepth(terrain); }
 
     /**
-     * The map's trees take their detail from its texel, not from the camera: a zoom that changes the view's tree levels
-     * changes none of the map's depth at the same projection.
+     * The map's trees take the coarser of the view's level and the map's own: a zoom that brings the view's trees
+     * nearer levels changes none of the map's depth at the same projection. Compared without the scatter, whose plants
+     * cast as the view draws them (GpuTerrain#addStands). It leaves the map without them: the caller redraws it.
      */
     private static void assertCastersIgnoreTheCameraZoom(GpuTerrain terrain, BoardCamera camera) throws Exception {
         var detail = GpuTerrain.class.getDeclaredMethod("updateDetail", Camera.class);
         detail.setAccessible(true);
+        fullPass(terrain, List.of(), false);
         byte[] before = depth(terrain);
         int levels = treeLevels(terrain);
         float zoom = camera.camera.zoom;
@@ -254,7 +368,7 @@ class GpuShadowCacheSmokeTest {
         camera.update();
         detail.invoke(terrain, camera.camera);
         assertTrue(treeLevels(terrain) < levels, "The zoom brings the view's trees nearer levels");
-        fullPass(terrain, List.of());
+        fullPass(terrain, List.of(), false);
         assertArrayEquals(before, depth(terrain), "The camera's tree levels do not reach the map");
         camera.camera.zoom = zoom;
         camera.update();

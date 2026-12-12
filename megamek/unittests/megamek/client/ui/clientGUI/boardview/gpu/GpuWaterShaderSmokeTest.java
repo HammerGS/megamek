@@ -65,12 +65,13 @@ class GpuWaterShaderSmokeTest {
         var terrain = new GpuTerrain(true, true);
         var frame = new GpuReviewFrame(BoardAtmosphere.DEFAULTS);
         String source = GpuShaderSource.readDisk("water-pool.glsl");
-        String point = "float flowing = waterFlowShare(current);";
+        String point = "float flowing = waterColumn(current, offshore) * effects;";
         assertEquals(1, source.split(java.util.regex.Pattern.quote(point), -1).length - 1);
         // Report the real decoded current and branch selector before optics, preserving the provider and field.
         String probe = source.replace(point, point + "\n    return vec4(current, flowing, 1.0);");
         // The normal board configuration enforces a 900 x 600 minimum window. Own this probe's pixel size.
         try (var output = new GpuSceneTestOutput(128, 128)) {
+            checkWaterSections(terrain, frame, output);
             assertTrue(manager.apply(Map.of("water-pool.glsl", probe)).success());
             var camera = new BoardCamera();
             camera.resize(128, 128);
@@ -164,6 +165,54 @@ class GpuWaterShaderSmokeTest {
         }
     }
 
+    /** Look straight at the south edge, just below the surface. The same cut changes tone with its surroundings. */
+    private static void checkWaterSections(GpuTerrain terrain, GpuReviewFrame frame, GpuSceneTestOutput output)
+          throws Exception {
+        BoardScene sea = scene(false, 0);
+        var tiles = new ArrayList<>(sea.tiles());
+        Coords island = new Coords(6, 9);
+        tiles.set(tiles.indexOf(sea.tile(island)), BoardScenes.newTile(island, 0, -1, false, 0,
+              BoardScene.Surface.ROCK, List.of(), List.of()));
+        BoardScene coast = sea.withTiles(tiles);
+        // An island eight rows north is roughly 210 m from the cut, beyond the coastal colour transition.
+        var distantTiles = new ArrayList<>(sea.tiles());
+        Coords distant = new Coords(4, 1);
+        distantTiles.set(distantTiles.indexOf(sea.tile(distant)), BoardScenes.newTile(distant, 0, -1, false, 0,
+              BoardScene.Surface.ROCK, List.of(), List.of()));
+        BoardScene offshore = sea.withTiles(distantTiles);
+        var camera = new BoardCamera();
+        camera.resize(128, 128);
+        camera.tilt(60);
+        Coords edge = new Coords(4, 9);
+        terrain.setWaterEffects(false);
+        float oceanBlue = 0;
+        for (BoardScene scene : List.of(sea, offshore, coast, scene(true, 0))) {
+            terrain.boardChanged();
+            camera.camera.zoom = BoardGeometry.width() / 128;
+            camera.center(BoardGeometry.center(edge, 0).add(0, -BoardGeometry.height() * .5f,
+                  BoardGeometry.waterZ(scene.tile(edge)) - BoardGeometry.level() * .3f));
+            frame.prepare(terrain, camera, scene);
+            terrain.update(scene);
+            GpuReviewFrame.settle(terrain, null, scene, camera);
+            output.begin(0, 0, 0, 0);
+            terrain.renderTransparent(camera.camera);
+            float[] pixels = output.linearPixels();
+            int i = (64 * 128 + 64) * 4;
+            assertTrue(pixels[i + 3] > .5f, "The cut covers the sample");
+            float green = pixels[i + 1], blue = pixels[i + 2];
+            if (scene == sea) { oceanBlue = blue; }
+            if (scene == offshore) {
+                assertEquals(oceanBlue, blue, .001f, "A distant island leaves the full ocean tint at the cut");
+            }
+            if (scene == coast) {
+                assertTrue(green > blue, "The island makes the cut coastal green");
+            } else {
+                assertTrue(blue > green, "Open sea and river cuts stay blue with motion off");
+            }
+        }
+        terrain.setWaterEffects(true);
+    }
+
     @Test
     void reflectedCloudsUseTheirOwnCoverageAndStillWaterKeepsSunlight() {
         var failure = new AtomicReference<Throwable>();
@@ -211,9 +260,9 @@ class GpuWaterShaderSmokeTest {
             terrain.setWind(BoardAtmosphere.Effects.NONE);
             GpuEnvironmentLighting.required(terrain.environment()).cloudShadow = cloud;
             String source = GpuShaderSource.read("water-lighting.glsl");
-            String point = ": pointReflectance(normal, light, view, roughness, vec3(.02037));";
+            String point = "= pointReflectance(normal, light, view, roughness, vec3(.02037));";
             assertEquals(1, source.split(java.util.regex.Pattern.quote(point), -1).length - 1);
-            String noPoint = source.replace(point, ": vec3(0.0);");
+            String noPoint = source.replace(point, "= vec3(0.0);");
             for (boolean falls : new boolean[] { false, true }) {
                 BoardScene scene = parityScene(falls);
                 terrain.setAtmosphere(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS));
@@ -224,6 +273,10 @@ class GpuWaterShaderSmokeTest {
                     camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                     camera.setPerspective(perspective);
                     camera.setIsometric(true);
+                    // A lower view, where water mirrors the sky: 65 degrees from overhead its Fresnel is about .08.
+                    // At the isometric tilt (.03) a reflected cloud changes no pixel visibly, and never did
+                    // (df0cdcb97d); lower still, the layer's footprint blurs it to its mean.
+                    camera.tilt(10);
                     camera.fit(scene);
                     camera.update();
                     var base = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
@@ -256,13 +309,21 @@ class GpuWaterShaderSmokeTest {
                     assertTrue(linearChanges > 100, "Cloud reflection changes raw scene radiance before display");
                     assertTrue(Arrays.equals(clearDepth, waterSceneReadback(output, true)),
                           "Cloud reflection does not change opaque/picking depth");
-                    assertVisibleDifference(clear, reflected, "Coverage changes reflection while R/direct shadow stay fixed");
+                    // Seen in perspective, the falls' sheets and small basin reflect at grazing angles, where the layer
+                    // blurs to its mean: their raw radiance changes (above), no pixel visibly (0 of the 50).
+                    boolean visible = !(falls && perspective);
+                    if (visible) {
+                        assertVisibleDifference(clear, reflected,
+                              "Coverage changes reflection while R/direct shadow stay fixed");
+                    }
                     assertTrue(Arrays.equals(reflected, parityPixels(output, terrain, camera, true)),
                           "Frozen reflection repeats exactly");
                     float offset = projection.val[com.badlogic.gdx.math.Matrix4.M03];
                     projection.val[com.badlogic.gdx.math.Matrix4.M03] += .125f;
-                    assertVisibleDifference(reflected, parityPixels(output, terrain, camera, true),
-                          "The reflected layer follows its world projection");
+                    byte[] moved = parityPixels(output, terrain, camera, true);
+                    if (visible) {
+                        assertVisibleDifference(reflected, moved, "The reflected layer follows its world projection");
+                    }
                     projection.val[com.badlogic.gdx.math.Matrix4.M03] = offset;
                     assertTrue(Arrays.equals(reflected, parityPixels(output, terrain, camera, true)),
                           "Restoring cloud projection restores the image");
@@ -485,9 +546,10 @@ class GpuWaterShaderSmokeTest {
             assertSame(cloud, GpuEnvironmentLighting.cloudShadow(terrain.environment()));
             assertFalse(cloud.enabled, "No moon casts no cloud shadow");
             assertTrue(cloud.reflection, "The moonless cloud layer remains available to sky reflection");
-            assertEquals(0, cloud.projection.val[com.badlogic.gdx.math.Matrix4.M02],
+            // Zero either way: a vertical column's shear is -0 / span (GpuClouds#update).
+            assertEquals(0, cloud.projection.val[com.badlogic.gdx.math.Matrix4.M02], 0,
                   "Moonless preparation actually replaces the old directional atlas projection");
-            assertEquals(0, cloud.projection.val[com.badlogic.gdx.math.Matrix4.M12]);
+            assertEquals(0, cloud.projection.val[com.badlogic.gdx.math.Matrix4.M12], 0);
         } finally { atmosphere.dispose(); }
     }
 
@@ -586,19 +648,31 @@ class GpuWaterShaderSmokeTest {
             Field field = GpuTerrain.class.getDeclaredField("waders");
             field.setAccessible(true);
             var waders = (GpuWaders) field.get(terrain);
-            // Fixed render snapshots isolate the shader's response from unit geometry and animation.
+            field = GpuTerrain.class.getDeclaredField("waterWake");
+            field.setAccessible(true);
+            var wake = (GpuWaterWake) field.get(terrain);
+            // Fixed render snapshots isolate the water's response from unit geometry and animation: two units are set
+            // on the waders and marked into the wake map with no time passing.
+            float radius = BoardGeometry.width() * .2f;
             for (int i = 0; i < 2; i++) {
                 var coords = new Coords(5 + i, 4 + i);
                 Vector3 center = BoardGeometry.center(coords, 0);
                 waders.bodies[i * 4] = center.x;
                 waders.bodies[i * 4 + 1] = center.y;
-                waders.bodies[i * 4 + 2] = BoardGeometry.width() * .12f;
+                waders.bodies[i * 4 + 2] = radius;
                 waders.bodies[i * 4 + 3] = BoardGeometry.waterZ(scene.tile(coords));
+                waders.shapes[i * 4] = radius;
+                waders.shapes[i * 4 + 1] = radius;
+                waders.shapes[i * 4 + 2] = 1;
             }
-            waders.motion[5] = 8;
-            String source = GpuShaderSource.read("water-interactions.glsl");
-            String edited = source.replace("return wading * effects;", "return 0.0;");
-            assertFalse(source.equals(edited), "The draft must change the wake's foam output");
+            // The second unit wades north at 3 m/s: the water runs past it southwards, piling and shedding.
+            waders.flows[5] = -1;
+            waders.flows[6] = 1;
+            waders.flows[7] = 1;
+            String read = "vec4 wake = texture(u_waterWake, rest * u_waterWakeMap.xy + u_waterWakeMap.zw) * effects;";
+            String source = GpuShaderSource.read("water-pool.glsl");
+            String edited = source.replace(read, "vec4 wake = vec4(0.0);");
+            assertFalse(source.equals(edited), "The draft must remove the water's read of what units stir");
             for (boolean perspective : new boolean[] { false, true }) {
                 var camera = new BoardCamera();
                 camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
@@ -607,36 +681,43 @@ class GpuWaterShaderSmokeTest {
                 camera.fit(scene);
                 camera.camera.zoom *= .55f;
                 camera.center(BoardGeometry.center(new Coords(5, 4), 0));
+                // Long enough for every mark to fade away.
                 waders.count = 0;
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 1000);
                 // The water pages coalesce their chunks after two stable frames; references come from the paged state.
                 for (int warmup = 0; warmup < 4; warmup++) { parityPixels(output, terrain, camera, true); }
                 byte[] empty = parityPixels(output, terrain, camera, true);
                 waders.count = 1;
-                waders.motion[0] = 0;
+                Arrays.fill(waders.flows, 0, 4, 0);
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] standing = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(empty, standing, "A standing unit produces a collar and ripples");
-                waders.motion[0] = 8;
+                assertVisibleDifference(empty, standing, "A standing unit draws its waterline");
+                // It wades east at 3 m/s.
+                waders.flows[0] = -1;
+                waders.flows[2] = 1;
+                waders.flows[3] = 1;
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] moving = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(standing, moving, "Unit motion adds a trailing wake");
+                assertVisibleDifference(standing, moving, "A moving unit piles and sheds foam");
                 waders.count = 2;
+                wake.update(scene, Map.of(), waders, 0, 1, 0, 0, 0);
                 byte[] multiple = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(moving, multiple, "Both unit interactions contribute");
+                assertVisibleDifference(moving, multiple, "Both units stir the water");
                 String view = perspective ? "perspective" : "ortho";
                 savePixels(multiple, "water-unit-wakes-" + view);
 
-                var result = manager.apply(Map.of("water-interactions.glsl", edited));
+                var result = manager.apply(Map.of("water-pool.glsl", edited));
                 assertTrue(result.success(), result.message());
-                assertTrue(result.updated() > 0, "The shared helper reloads live water programs");
+                assertTrue(result.updated() > 0, "The shared pool reloads live water programs");
                 byte[] changed = parityPixels(output, terrain, camera, true);
-                assertVisibleDifference(multiple, changed, "Editing the helper changes unit foam");
-                assertFalse(manager.apply(Map.of("water-interactions.glsl", "unfinished water edit")).success());
+                assertVisibleDifference(multiple, changed, "Editing the pool changes unit foam");
+                assertFalse(manager.apply(Map.of("water-pool.glsl", "unfinished water edit")).success());
                 assertParity(changed, parityPixels(output, terrain, camera, true), parityPixels(output, terrain, camera, true),
                       "interaction-rejected-" + view);
-                waders.count = 0;
+                // Without its read of the wake map the water is as it is without units.
                 assertParity(empty, parityPixels(output, terrain, camera, true), parityPixels(output, terrain, camera, true),
                       "interaction-empty-" + view);
                 assertTrue(manager.apply(Map.of()).success());
-                waders.count = 2;
                 assertParity(multiple, parityPixels(output, terrain, camera, true), parityPixels(output, terrain, camera, true),
                       "interaction-restored-" + view);
             }

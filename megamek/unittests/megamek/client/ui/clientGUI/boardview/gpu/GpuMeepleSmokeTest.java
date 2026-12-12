@@ -82,7 +82,8 @@ class GpuMeepleSmokeTest {
                             boardCamera.zoom(.3f);
                         }
                         super.render();
-                        if (GpuBoardTestUi.loading(this)) { return; }
+                        // As a loading frame, a frame whose models still stream in (GpuUnitModels#pump) repeats.
+                        if (GpuBoardTestUi.loading(this) || GpuBoardTestUi.modelsPending(this)) { return; }
                         assertEquals(expected, tuning.unitDisplayMode());
                         var scene = (BoardScene) field(this, "scene");
                         var library = (GpuUnitModels) field(this, "unitModels");

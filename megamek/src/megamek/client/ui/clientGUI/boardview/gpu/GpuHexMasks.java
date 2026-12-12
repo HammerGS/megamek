@@ -164,12 +164,13 @@ final class GpuHexMasks implements Disposable {
 
     /** Uses the same transparent sorting and GL-state owner as ordinary tactical pages and unit icons. */
     private final class MaskShader implements Shader {
-        private ShaderProgram program;
+        private final GpuShaderManager.Shared shared;
         private RenderContext context;
 
         MaskShader() {
-            program = GpuShaderManager.program(() -> GpuGlsl.compile("GPU hex mask",
-                  GpuShaderSource.read("hex-mask.vert"), GpuShaderSource.read("hex-mask.frag")), next -> program = next);
+            // One for the view's masks (the tactical pages' masks and the deployment tint).
+            shared = GpuShaderManager.shared("hex-mask.vert+hex-mask.frag", () -> GpuGlsl.compile("GPU hex mask",
+                  GpuShaderSource.read("hex-mask.vert"), GpuShaderSource.read("hex-mask.frag")));
         }
 
         @Override
@@ -178,6 +179,7 @@ final class GpuHexMasks implements Disposable {
         @Override
         public void begin(Camera camera, RenderContext context) {
             this.context = context;
+            ShaderProgram program = shared.program();
             program.bind();
             program.setUniformMatrix("u_projTrans", camera.combined);
             program.setUniformf("u_board", scene.width(), scene.height(), BoardGeometry.TILE_WIDTH, BoardGeometry.TILE_HEIGHT);
@@ -191,6 +193,7 @@ final class GpuHexMasks implements Disposable {
         @Override
         public void render(Renderable renderable) {
             Layer layer = (Layer) renderable.userData;
+            ShaderProgram program = shared.program();
             program.setUniformi("u_color", context.textureBinder.bind(layer.color()));
             program.setUniformi("u_parameters", context.textureBinder.bind(layer.parameters()));
             renderable.meshPart.render(program);
@@ -206,7 +209,7 @@ final class GpuHexMasks implements Disposable {
         public int compareTo(Shader other) { return 0; }
 
         @Override
-        public void dispose() { GpuShaderManager.dispose(program); }
+        public void dispose() { shared.dispose(); }
     }
 
     boolean active() { return layer != null; }

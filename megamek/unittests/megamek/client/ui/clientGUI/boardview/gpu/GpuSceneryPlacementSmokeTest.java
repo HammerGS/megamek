@@ -160,7 +160,9 @@ class GpuSceneryPlacementSmokeTest {
         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
             for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
                 ModelInstance instance = (ModelInstance) GpuTestSupport.field(prop, "instance");
-                if (CENTER.equals(GpuTestSupport.field(prop, "coords")) && instance.nodes.first().id.equals(name)) { return instance; }
+                // A generated plant's prop draws through its chunk's plant list: its instance holds no node.
+                if (CENTER.equals(GpuTestSupport.field(prop, "coords")) && !instance.nodes.isEmpty()
+                      && instance.nodes.first().id.equals(name)) { return instance; }
             }
         }
         throw new AssertionError("Missing installed scenery: " + asset);

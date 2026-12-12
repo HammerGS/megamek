@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import javax.swing.ImageIcon;
@@ -402,7 +403,11 @@ class GpuLegacyArtReportSmokeTest {
                         String[] familyKey = designFamily(type, added, image);
                         counts.computeIfAbsent(familyKey[0], k -> new TreeMap<>()).computeIfAbsent(familyKey[1], k -> new TreeMap<>())
                               .computeIfAbsent(image, k -> new int[1])[0]++;
-                        first.computeIfAbsent(familyKey[0] + "|" + familyKey[1] + "|" + image, k -> crop(root, file, board, x, y));
+                        String cropKey = familyKey[0] + "|" + familyKey[1] + "|" + image;
+                        if (!first.containsKey(cropKey)) {
+                            Crop crop = crop(root, file, board, x, y);
+                            if (standsAlone(crop)) { first.put(cropKey, crop); }
+                        }
                     }
                 }
             }
@@ -414,11 +419,14 @@ class GpuLegacyArtReportSmokeTest {
             Family fixture = new Family(family.getKey(), family.getValue().size(), 5, 5, 8, "", oblique, true);
             Set<String> names = new java.util.HashSet<>();
             for (var key : family.getValue().entrySet()) {
-                // The key's most used image that draws something (per-image families have one).
+                // The key's most used image that draws something and has a crop that stands as a board (per-image
+                // families have one image).
                 String image = key.getValue().entrySet().stream()
+                      .filter(e -> first.containsKey(family.getKey() + "|" + key.getKey() + "|" + e.getKey()))
                       .max(java.util.Comparator.<Map.Entry<String, int[]>, Boolean>comparing(e -> !e.getKey().endsWith("misc/blank.png"))
                             .thenComparingInt(e -> e.getValue()[0]))
-                      .orElseThrow().getKey();
+                      .map(Map.Entry::getKey).orElse(null);
+                if (image == null) { continue; }
                 Crop crop = first.get(family.getKey() + "|" + key.getKey() + "|" + image);
                 Coords centre = fixture.centre();
                 Map<Coords, Hex> hexes = new LinkedHashMap<>();
@@ -430,9 +438,22 @@ class GpuLegacyArtReportSmokeTest {
                 names.add(unique);
                 fixture.add(unique, crop.source() + " (" + key.getValue().get(image)[0] + " hexes show " + image + ")", hexes, true);
             }
+            assertFalse(fixture.items.isEmpty(), family.getKey() + " keeps a crop that stands as a board");
             result.add(fixture);
         }
         return result;
+    }
+
+    /**
+     * Whether a crop stands as a board of its own (Board#hexErrors), as its family's .board2 must to read back: the
+     * legacy coverage fixture picks building exits for their images, which may join buildings of different types.
+     */
+    private static boolean standsAlone(Crop crop) {
+        Board board = Board.createEmptyBoard(3, 3);
+        List<Coords> cells = new ArrayList<>(List.of(new Coords(1, 1)));
+        for (int direction = 0; direction < 6; direction++) { cells.add(cells.getFirst().translated(direction)); }
+        for (int i = 0; i < cells.size(); i++) { board.setHex(cells.get(i), crop.hexes()[i].duplicate()); }
+        return cells.stream().allMatch(cell -> board.hexErrors(cell).isEmpty());
     }
 
     /** The report family and item key of a token a design took: per image, or per design for building art and transitions. */
@@ -500,6 +521,8 @@ class GpuLegacyArtReportSmokeTest {
                 boolean maglev = maglevs.contains(line);
                 session.command(new Command(Action.ASSET, "", (maglev ? RailRoute.Kind.MAGLEV : RailRoute.Kind.RAIL).asset), null);
                 if (maglev) { session.command(new Command(Action.BRUSH_VALUE, "wayOffset", line >= 10 ? "2" : "1"), null); }
+                // A raised maglev's brush turns Pillars on with its height: these two are drawn without them.
+                if (line >= 10) { session.command(new Command(Action.BRUSH_VALUE, "wayPillars", "false"), null); }
                 GpuEditorRailSmokeTest.stroke(session, GpuEditorRailSmokeTest.run(new Coords(column(line), 0), 3, height - 1));
             }
             for (int stamp = 0; stamp < stamps.length; stamp++) {
@@ -528,26 +551,42 @@ class GpuLegacyArtReportSmokeTest {
         String[] names = { "freight-train", "express-train", "colony-train", "city-maglev", "colony-maglev" };
         for (int stamp = 0; stamp < names.length; stamp++) {
             Coords at = new Coords(column(stamp), height / 2);
-            assertTrue(board.getHex(at).getDecorations().size() > 1, names[stamp] + " stamped onto its track");
+            // Each car stands in the hex it stands on, at 1.3 times its model's size (RailRoute.CONVENTIONAL_SCALE):
+            // a train whose middle falls between two cars has them just north and south of the stamp's hex.
+            assertTrue(onTrack(board, List.of(at.translated(0), at, at.translated(3)), RailRoute::vehicle),
+                  names[stamp] + " stamped onto its track");
             trains.around(names[stamp], List.of(at));
         }
         Family vehicles = new Family("rolling-stock-vehicles", board, 3, 3, 1, true, false, false);
         for (int line = 0; line < singles.length; line++) {
             for (int i = 0; i < singles[line].length; i++) {
                 Coords at = new Coords(column(5 + line), 1 + 2 * i);
-                assertTrue(board.getHex(at).getDecorations().size() > 1, singles[line][i] + " placed on its track");
+                String single = singles[line][i];
+                assertTrue(onTrack(board, List.of(at), single::equals), single + " placed on its track");
                 vehicles.around(singles[line][i].replaceAll("^.*/", line >= 2 ? "maglev-" : ""), List.of(at));
             }
         }
         Family pillars = new Family("maglev-pillars", board, 5, 7, 1, true, false, false);
-        assertTrue(RailRoute.find(board.getHex(new Coords(column(10), 7)), RailRoute.Kind.MAGLEV).pillars(), "The route's Pillars");
-        assertFalse(RailRoute.find(board.getHex(new Coords(column(11), 7)), RailRoute.Kind.MAGLEV).pillars(), "Another route's");
+        // A route's Pillars are its bridge's (HexAppearance#pillars).
+        assertTrue(HexAppearance.pillars(board.getHex(new Coords(column(10), 7)).getAppearance()),
+              "The route's Pillars");
+        assertFalse(HexAppearance.pillars(board.getHex(new Coords(column(11), 7)).getAppearance()),
+              "Another route's");
         pillars.around("pillars-on", List.of(new Coords(column(10), 7)));
         pillars.around("pillars-off", List.of(new Coords(column(11), 7)));
         return List.of(trains, vehicles, pillars);
     }
 
     /** The rolling-stock board's column of line {@code line}. */
+    /**
+     * Whether one of {@code hexes} holds a {@code vehicle} on the track it rides there: a hex's track is its rail
+     * terrain (RailRoute#markers), no decoration of the hex.
+     */
+    private static boolean onTrack(Board board, List<Coords> hexes, Predicate<String> vehicle) {
+        return hexes.stream().map(board::getHex).anyMatch(hex -> hex.getDecorations().stream().anyMatch(object ->
+              vehicle.test(object.asset()) && !RailRoute.markers(hex, RailRoute.rides(object.asset())).isEmpty()));
+    }
+
     private static int column(int line) {
         return 1 + 3 * line;
     }

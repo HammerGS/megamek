@@ -127,6 +127,11 @@ class GpuDefensePlaybackSmokeTest {
                             assertTrue(contact.x >= torso.min.x && contact.x <= torso.max.x
                                   && contact.y >= torso.min.y && contact.y <= torso.max.y,
                                   "The splash must extend with the entering torso rather than being left behind");
+                        }
+                        if (frame == 45) {
+                            // A ripple is the fourth burst's (GpuWaterImpacts): bursts come .05 s apart from the
+                            // contact, which frame 30 has seen, and a fall that gathers speed meets the water late.
+                            var torso = UnitBounds.subtree(instance.getNode("CT")).mul(instance.transform);
                             var placement = instance.transform.cpy();
                             float water = BoardGeometry.waterZ(scene.tile(after.location().coords()));
                             for (boolean top : List.of(false, true)) {

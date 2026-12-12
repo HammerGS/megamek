@@ -111,15 +111,14 @@ final class GpuHud implements GpuBoardHud {
     /**
      * The board view's facts of one frame, by unit id: the view mode and whether the playback still animates; each
      * drawn unit's screen rectangle and label anchor (head) in stage units, y up, left out while its head lies behind
-     * the camera; each drawn unit's animated board position in world units; the hovered hex and unit; a hex's
-     * width on the screen, corner to corner, in stage units; the height of the ring the view draws on a building
+     * the camera; each drawn unit's animated board position in world units; the hovered hex and unit; the height of the ring the view draws on a building
      * floor under the pointer, NaN while the pointer is on the hovered hex's ground (GpuBattleView.hoverTop); and the
      * anchor of each fire target that is no unit, its hex's centre, as a unit's head is its anchor.
      */
     record HudView(boolean tactical, boolean playbackBusy, Map<Integer, Rectangle> unitRects,
           Map<Integer, Vector2> unitHeads, Map<Integer, Vector2> unitPositions, Coords hovered, int hoveredUnit,
-          float hexPixels, Map<TargetKey, Vector2> targetHeads) {
-        static final HudView EMPTY = new HudView(false, false, Map.of(), Map.of(), Map.of(), null, Entity.NONE, 0);
+          Map<TargetKey, Vector2> targetHeads) {
+        static final HudView EMPTY = new HudView(false, false, Map.of(), Map.of(), Map.of(), null, Entity.NONE);
 
         HudView {
             unitRects = Map.copyOf(unitRects);
@@ -130,10 +129,8 @@ final class GpuHud implements GpuBoardHud {
 
         /** The facts while every fire target is a unit. */
         HudView(boolean tactical, boolean playbackBusy, Map<Integer, Rectangle> unitRects,
-              Map<Integer, Vector2> unitHeads, Map<Integer, Vector2> unitPositions, Coords hovered, int hoveredUnit,
-              float hexPixels) {
-            this(tactical, playbackBusy, unitRects, unitHeads, unitPositions, hovered, hoveredUnit, hexPixels,
-                  Map.of());
+              Map<Integer, Vector2> unitHeads, Map<Integer, Vector2> unitPositions, Coords hovered, int hoveredUnit) {
+            this(tactical, playbackBusy, unitRects, unitHeads, unitPositions, hovered, hoveredUnit, Map.of());
         }
 
         /** A fire target's anchor: a unit's head, else its hex's; null where the view draws neither. */
@@ -1161,9 +1158,9 @@ final class GpuHud implements GpuBoardHud {
         } else if (binds.contains(KeyCommandBind.DONE) && picking(inputs)) {
             source.players().endPick(true);
         } else if (binds.contains(KeyCommandBind.DONE)) {
-            if (!locked) {
-                dock.main();
-            }
+            // The dock's main action, as its form has it: none in the chat form of a locked turn; in a report the
+            // playback's skip, which a running playback (a locked turn) still offers.
+            dock.main();
         } else if (binds.contains(KeyCommandBind.NEXT_UNIT) || binds.contains(KeyCommandBind.PREV_UNIT)) {
             if (inputs.view().playbackBusy()) { return true; }
             // MegaMek's next or previous unit becomes the selected one, also when it is the current unit again.
@@ -1240,8 +1237,8 @@ final class GpuHud implements GpuBoardHud {
      * ({@code pointedZ}; NaN on a unit, or in the Tactical View). A right click opens the context menu and never
      * changes orders; Alt opens the native LOS ruler at the pointed height, and a plain left
      * click ends a measurement waiting for its second point with that measurement's modifier;
-     * while a bot order picks hexes, a left click picks one, as the Legacy 2D board's click does. A left click that takes
-     * no unit, on an allied bot's waypoint flag the Bot orders overlay shows, opens its popover. Any other left
+     * while a bot order picks hexes, a left click picks one. A left click that takes no unit, on an allied bot's
+     * waypoint flag the Bot orders overlay shows, opens its popover. Any other left
      * click takes the unit {@link #clickedUnit} gives.
      */
     void boardClick(Coords coords, int unitId, int button, int modifiers, int x, int y, float pointedZ) {
@@ -1375,6 +1372,9 @@ final class GpuHud implements GpuBoardHud {
             if (unit != null) {
                 select(unit.id());
             }
+        } else if (source.strategic()) {
+            // SBF: a left click is MegaMek's board click on the hex, a formation's too
+            source.click(coords, false, modifiers);
         } else if (planning(inputs)) {
             if (shift) {
                 source.moves().faceToward(coords, inputs.frame().scene().boardId());
@@ -1759,8 +1759,10 @@ final class GpuHud implements GpuBoardHud {
                   List.of(phaseSlot, conditionsSlot, chipSlot));
         }
 
-        // Overlays: forces overview, centred dialogs and toasts.
-        place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - RIGHT_BOTTOM);
+        // Overlays: forces overview, centred dialogs and toasts. The overview ends above the dock, whose status says
+        // why the unit commands wait while it is open.
+        float overviewBottom = Math.max(RIGHT_BOTTOM, gap + dockHeight + STACK);
+        place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - overviewBottom);
         float dialogWidth = Math.min(UiKit.DIALOG_WIDTH, width - 2 * gap);
         // The game menu is the lobby's, a column of buttons as wide as its dialog there
         float menuWidth = Math.min(DesignTokens.shipped().size().get("dialog.sm"), width - 2 * gap);

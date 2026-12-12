@@ -49,6 +49,8 @@ class GpuEditorPanLimitSmokeTest {
                         view.create();
                         GpuBoardTestUi.present(view);
                         BoardCamera camera = view.boardCamera;
+                        // The side view starts open; collapsed, Fit board frames the board in the whole area.
+                        GpuBoardTestUi.click("editor-side-view-toggle");
                         GpuBoardTestUi.click("map-view-fit");
                         camera.orbit(180, 0);
                         GpuBoardTestUi.present(view);

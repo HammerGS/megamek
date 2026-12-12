@@ -62,6 +62,8 @@ class GpuTreeLodSmokeTest {
                 GpuTerrain terrain = new GpuTerrain();
                 // Grass and undergrowth draw only up close: the counts below compare the tree's levels alone.
                 terrain.setScatterHidden(true);
+                // Medium's relief pre-pass draws the ground a second time where hexes are small; High has it off.
+                terrain.setSwitches(terrain.switches().with(BoardSwitch.RELIEF_PREPASS, false));
                 ModelBatch depth = new ModelBatch(GpuTreeInstances.depthProvider(new DepthShader.Config()));
                 GLProfiler profiler = new GLProfiler(Gdx.graphics);
                 Model occupant = new ModelBuilder().createBox(4, 4, 40, new Material(), VertexAttributes.Usage.Position);
@@ -79,8 +81,8 @@ class GpuTreeLodSmokeTest {
                         // A board of its own: one board's hex that lost its tree grows no other (BoardPlanting).
                         BoardScene scene = scene(name, TREES.indexOf(name));
                         terrain.update(scene);
-                        int[] triangles = new int[TreeLod.LEVELS];
-                        for (int level = 0; level < TreeLod.LEVELS; level++) {
+                        int[] triangles = new int[RigidGlb.LEVELS];
+                        for (int level = 0; level < RigidGlb.LEVELS; level++) {
                             Model model = assets.lodModel(name, level);
                             for (var part : model.meshParts) {
                                 triangles[level] += part.size / 3;
@@ -124,7 +126,7 @@ class GpuTreeLodSmokeTest {
                         for (int level : new int[] { 0, 1, 2, 3, 0, 3, 2, 1, 0 }) {
                             camera.camera.zoom = level == 0 ? 0.1f : zoomForSize(diameter, PIXELS[level]);
                             camera.update();
-                            terrain.animate(0, List.of(), 1);
+                            terrain.animate(0, List.of());
                             // A level change alone keeps the shadow map until the next refit; redraw it to count
                             // the selected level's geometry.
                             terrain.refreshShadows();
@@ -158,7 +160,8 @@ class GpuTreeLodSmokeTest {
                                   new Vector3(0, 0, -1))), "Picking remains stable across detail levels");
                             // The transparent pass holds the crowns' faded texels (GpuCutoutFade), the same before and after.
                             fadeCounts[level] = count(profiler, () -> terrain.renderTransparent(camera.camera));
-                            terrain.animate(0, List.of(unit), 0);
+                            // The Tactical View hides the buildings units stand in, never a tree.
+                            terrain.animate(0, List.of(unit), true);
                             assertEquals(fadeCounts[level], count(profiler, () -> terrain.renderTransparent(camera.camera)),
                                   "Trees must stay in the opaque pass when a unit enters");
                             assertEquals(colorCount, colour(profiler, terrain, camera));
@@ -223,17 +226,9 @@ class GpuTreeLodSmokeTest {
         return -1;
     }
 
-    /**
-     * The vertices a draw submits: the profiler's count of draw calls, and the indices the GPU-driven path's commands
-     * name (GpuIndirectInstances#indicesDrawn), which the profiler never sees.
-     */
     private static int count(GLProfiler profiler, Runnable draw) {
-        profiler.reset();
         ScreenUtils.clear(0.035f, 0.055f, 0.075f, 1, true);
-        long indirect = GpuIndirectInstances.indicesDrawn;
-        draw.run();
-        // The path's share first, as whole numbers: the profiler's total is a float, too coarse for the running count.
-        return (int) profiler.getVertexCount().total + (int) (GpuIndirectInstances.indicesDrawn - indirect);
+        return GpuTestSupport.vertices(profiler, draw);
     }
 
     private static BoardScene scene(String name, int board) {

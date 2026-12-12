@@ -190,6 +190,15 @@ final class GpuCamouflageReview {
                     fixture.source.refresh();
                 });
                 renderReady(view);
+                // Off the board, the unit is in reserve: the view's loading warm-up draws it until it ends
+                // (GpuBattleView#withReserve), and the first frame after it lets its paint go.
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
+                boolean warm;
+                do {
+                    warm = ((Enum<?>) GpuTestSupport.field(view, "warmUp")).name().equals("DONE");
+                    assertTrue(System.nanoTime() < deadline, "The view's warm-up ends");
+                    view.render();
+                } while (!warm);
                 assertEquals(0, paints.textureCount());
             } finally {
                 view.dispose();

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -160,6 +161,11 @@ final class BoardTacticalGeometry {
     private record Edge(float x1, float y1, float x2, float y2) {
         float x(float y) {
             return x1 + (x2 - x1) * (y - y1) / (y2 - y1);
+        }
+
+        /** Exactly the end's x at its own end, so two edges meeting at a corner give the same corner. */
+        float joinedX(float y) {
+            return y == y2 ? x2 : x(y);
         }
     }
 
@@ -344,11 +350,20 @@ final class BoardTacticalGeometry {
 
     /** Horizontal trapezoids preserve holes, dashed strokes, concave polygons and glyph counters. */
     static List<Triangle> flat(BoardTactical.Fill fill) {
-        return flat(fill.shape(), fill.argb());
+        return flat(fill.shape(), fill.argb(), true);
     }
 
     /** Also used by physical surface markings, which borrow exactly the same tessellator and draping clipper. */
     static List<Triangle> flat(Shape shape, int argb) {
+        return flat(shape, argb, false);
+    }
+
+    /**
+     * Joined (draped tactical fills): each trapezoid's bottom and top are also split at the neighbouring bands'
+     * corners, so no corner lies inside another triangle's side; draped, such a T-junction blends a seam pixel
+     * twice or not at all.
+     */
+    private static List<Triangle> flat(Shape shape, int argb, boolean joined) {
         List<Edge> edges = new ArrayList<>();
         TreeSet<Float> levels = new TreeSet<>();
         PathIterator path = new Area(shape).getPathIterator(null, 0.25);
@@ -374,20 +389,50 @@ final class BoardTacticalGeometry {
         }
         List<Triangle> result = new ArrayList<>();
         List<Float> rows = new ArrayList<>(levels);
+        List<List<Edge>> bands = new ArrayList<>();
         for (int row = 1; row < rows.size(); row++) {
-            float bottom = rows.get(row - 1), top = rows.get(row), middle = (bottom + top) / 2;
-            List<Edge> crossings = edges.stream()
+            float middle = (rows.get(row - 1) + rows.get(row)) / 2;
+            bands.add(edges.stream()
                   .filter(edge -> middle > Math.min(edge.y1(), edge.y2()) && middle < Math.max(edge.y1(), edge.y2()))
-                  .sorted(Comparator.comparingDouble(edge -> edge.x(middle))).toList();
+                  .sorted(Comparator.comparingDouble(edge -> edge.x(middle))).toList());
+        }
+        for (int band = 0; band < bands.size(); band++) {
+            float bottom = rows.get(band), top = rows.get(band + 1);
+            List<Edge> crossings = bands.get(band);
             for (int i = 1; i < crossings.size(); i += 2) {
                 Edge left = crossings.get(i - 1), right = crossings.get(i);
-                Vector3 a = new Vector3(left.x(bottom), bottom, 0), b = new Vector3(right.x(bottom), bottom, 0);
-                Vector3 c = new Vector3(right.x(top), top, 0), d = new Vector3(left.x(top), top, 0);
-                add(result::add, a, b, c, argb);
-                add(result::add, a, c, d, argb);
+                List<Edge> under = !joined ? null : band > 0 ? bands.get(band - 1) : List.of();
+                List<Edge> over = !joined ? null : band + 1 < bands.size() ? bands.get(band + 1) : List.of();
+                List<Vector3> lower = row(under, bottom, left, right), upper = row(over, top, left, right);
+                Vector3 a = lower.getFirst(), c = upper.getLast();
+                for (int k = 1; k < lower.size(); k++) {
+                    add(result::add, lower.get(k - 1), lower.get(k), c, argb);
+                }
+                for (int k = upper.size() - 1; k > 0; k--) {
+                    add(result::add, a, upper.get(k), upper.get(k - 1), argb);
+                }
             }
         }
         return result;
+    }
+
+    /**
+     * A trapezoid side's corners on row y from left to right: its ends and, joined, the neighbouring band's between
+     * them (null: not joined, the ends alone, as they always were).
+     */
+    private static List<Vector3> row(List<Edge> neighbour, float y, Edge left, Edge right) {
+        if (neighbour == null) {
+            float from = left.x(y), to = right.x(y);
+            return from == to ? List.of(new Vector3(from, y, 0))
+                  : List.of(new Vector3(from, y, 0), new Vector3(to, y, 0));
+        }
+        float from = left.joinedX(y), to = right.joinedX(y);
+        TreeSet<Float> corners = new TreeSet<>(List.of(from, to));
+        for (Edge edge : neighbour) {
+            float x = edge.joinedX(y);
+            if (x > from && x < to) { corners.add(x); }
+        }
+        return corners.stream().map(x -> new Vector3(x, y, 0)).toList();
     }
 
     static void drape(BoardScene scene, Consumer<Triangle> destination) {
@@ -419,22 +464,59 @@ final class BoardTacticalGeometry {
           Function<Coords, Surface> surfaces, Clipper clipper) {
         if (floating(scene, fill, destination)) { return; }
         float lift = layerLift(layer);
-        for (Triangle triangle : flat(fill)) {
-            int firstX = Math.max(0, (int) Math.floor(minX(triangle) / (BoardGeometry.TILE_WIDTH * 0.75f)) - 1);
-            int lastX = Math.min(scene.width() - 1, (int) Math.floor(maxX(triangle) / (BoardGeometry.TILE_WIDTH * 0.75f)));
-            int firstY = Math.max(0, (int) Math.floor(minY(triangle) / BoardGeometry.TILE_HEIGHT) - 1);
-            int lastY = Math.min(scene.height() - 1, (int) Math.floor(maxY(triangle) / BoardGeometry.TILE_HEIGHT));
-            Triangle world = new Triangle(world(triangle.a()), world(triangle.b()), world(triangle.c()), fill.argb());
-            clipper.prepare(world);
-            for (int x = firstX; x <= lastX; x++) {
-                for (int y = firstY; y <= lastY; y++) {
-                    Coords coords = new Coords(x, y);
-                    Surface surface = surfaces.apply(coords);
-                    clipSurface(surface, lift, destination, clipper);
-                    for (BoardSurface.Face face : surface.slopes()) {
-                        clipper.clip(face, lift, destination);
-                    }
+        List<Triangle> triangles = flat(fill);
+        float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+        for (Triangle triangle : triangles) {
+            minX = Math.min(minX, minX(triangle));
+            maxX = Math.max(maxX, maxX(triangle));
+            minY = Math.min(minY, minY(triangle));
+            maxY = Math.max(maxY, maxY(triangle));
+        }
+        // The surfaces under the fill, fetched once. A hex's banks reach into its neighbours, so the hexes one past the
+        // last column and row count too.
+        int firstX = Math.max(0, (int) Math.floor(minX / (BoardGeometry.TILE_WIDTH * 0.75f)) - 1);
+        int lastX = Math.min(scene.width() - 1, (int) Math.floor(maxX / (BoardGeometry.TILE_WIDTH * 0.75f)) + 1);
+        int firstY = Math.max(0, (int) Math.floor(minY / BoardGeometry.TILE_HEIGHT) - 1);
+        int lastY = Math.min(scene.height() - 1, (int) Math.floor(maxY / BoardGeometry.TILE_HEIGHT) + 1);
+        List<Surface> under = new ArrayList<>();
+        List<float[]> reach = new ArrayList<>();
+        float scale = BoardGeometry.hexScale();
+        float[] all = { minX * scale, -maxY * scale, maxX * scale, -minY * scale };
+        for (int x = firstX; x <= lastX; x++) {
+            for (int y = firstY; y <= lastY; y++) {
+                Surface surface = surfaces.apply(new Coords(x, y));
+                float[] box = clipper.bounds(surface);
+                if (overlap(box, all)) {
+                    under.add(surface);
+                    reach.add(box);
                 }
+            }
+        }
+        // flat() emits a band's triangles together, each spanning the band's two rows: the faces whose bounds meet the
+        // band are gathered once, in the order the triangles would visit them, and each triangle clips only those.
+        List<BoardSurface.Face> near = new ArrayList<>();
+        for (int start = 0, end; start < triangles.size(); start = end) {
+            Triangle first = triangles.get(start);
+            float left = minX(first), right = maxX(first);
+            for (end = start + 1; end < triangles.size() && minY(triangles.get(end)) == minY(first)
+                  && maxY(triangles.get(end)) == maxY(first); end++) {
+                left = Math.min(left, minX(triangles.get(end)));
+                right = Math.max(right, maxX(triangles.get(end)));
+            }
+            float[] band = { left * scale, -maxY(first) * scale, right * scale, -minY(first) * scale };
+            near.clear();
+            for (int i = 0; i < under.size(); i++) {
+                if (!overlap(reach.get(i), band)) { continue; }
+                for (BoardSurface.Face face : under.get(i).top()) { if (meets(face, band)) { near.add(face); } }
+                for (BoardSurface.Face face : under.get(i).slopes()) { if (meets(face, band)) { near.add(face); } }
+            }
+            for (int t = start; t < end; t++) {
+                Triangle triangle = triangles.get(t);
+                Triangle world = new Triangle(world(triangle.a()), world(triangle.b()), world(triangle.c()),
+                      fill.argb());
+                clipper.prepare(world);
+                for (BoardSurface.Face face : near) { clipper.clip(face, lift, destination); }
             }
         }
     }
@@ -684,8 +766,15 @@ final class BoardTacticalGeometry {
     static final class Clipper {
         // Two convex triangles intersect in at most six corners; spare entries also retain boundary duplicates.
         private final Vector3[] first = vertices(), second = vertices();
+        // The lines each polygon corner lies on: bits 0-2 the triangle's edges, 3-5 the face's (edge i from corner i).
+        private final int[] firstLines = new int[9], secondLines = new int[9];
         private Triangle triangle;
         private float minimumX, maximumX, minimumY, maximumY;
+        // The prepared triangle's winding and, per side, the squared margin past which a face lies wholly beyond.
+        private float winding;
+        private final float[] margins = new float[3];
+        // Each surface's top and slope faces' XY bounds (min x, min y, max x, max y), derived once a rebuild.
+        private final Map<Surface, float[]> bounds = new IdentityHashMap<>();
 
         /** One world triangle is clipped against many faces; its bounds stay fixed throughout those queries. */
         void prepare(Triangle triangle) {
@@ -694,6 +783,13 @@ final class BoardTacticalGeometry {
             maximumX = maxX(triangle);
             minimumY = minY(triangle);
             maximumY = maxY(triangle);
+            winding = Math.signum(cross(triangle.a(), triangle.b(), triangle.c()));
+            float size = 2e-6f * Math.max(Math.max(Math.abs(minimumX), Math.abs(maximumX)),
+                  Math.max(Math.abs(minimumY), Math.abs(maximumY)));
+            for (int i = 0; i < 3; i++) {
+                Vector3 p = corner(triangle, i), q = corner(triangle, i + 1);
+                margins[i] = size * size * ((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y));
+            }
         }
 
         private static Vector3[] vertices() {
@@ -702,22 +798,196 @@ final class BoardTacticalGeometry {
             return result;
         }
 
+        /**
+         * Drapes the prepared triangle on one face. The faces and triangles that share an edge must meet without
+         * overlap, or a seam pixel blends twice: a corner where two edges cross is computed from those two original
+         * edges, each from its lower end, a face corner is the face's own, and a corner on a face edge takes its
+         * height along that edge, so both sides of a seam produce the same corners bit for bit.
+         */
         void clip(BoardSurface.Face face, float lift, Consumer<Triangle> destination) {
-            clip(face, lift, false, destination);
+            if (misses(face) || beyond(face)) { return; }
+            float area = cross(face.a(), face.b(), face.c());
+            if (Math.abs(area) < 0.00001f) { return; }
+            Vector3[] polygon = first, clipped = second;
+            int[] lines = firstLines, clippedLines = secondLines;
+            for (int i = 0; i < 3; i++) {
+                polygon[i].set(corner(triangle, i));
+                lines[i] = 1 << i | 1 << (i + 2) % 3;
+            }
+            int count = 3;
+            for (int edge = 0; edge < 3 && count > 0; edge++) {
+                Vector3 a = corner(face, edge), b = corner(face, edge + 1);
+                boolean forward = lower(a, b);
+                Vector3 low = forward ? a : b, high = forward ? b : a;
+                float sign = forward == area > 0 ? 1 : -1, reach = reach(low, high);
+                int clippedCount = 0, previous = count - 1;
+                float before = sign * side(low, high, polygon[previous], reach);
+                for (int i = 0; i < count; i++) {
+                    float after = sign * side(low, high, polygon[i], reach);
+                    if ((before >= 0) != (after >= 0)) {
+                        clippedLines[clippedCount] = 8 << edge | crossing(clipped[clippedCount], polygon[previous],
+                              polygon[i], lines[previous] & lines[i], face, edge, low, high, reach,
+                              before / (before - after));
+                        clippedCount++;
+                    }
+                    if (after >= 0) {
+                        clipped[clippedCount].set(polygon[i]);
+                        clippedLines[clippedCount++] = lines[i] | (after == 0 ? 8 << edge : 0);
+                    }
+                    previous = i;
+                    before = after;
+                }
+                Vector3[] swap = polygon;
+                polygon = clipped;
+                clipped = swap;
+                int[] swapLines = lines;
+                lines = clippedLines;
+                clippedLines = swapLines;
+                count = clippedCount;
+            }
+            if (count < 3) { return; }
+            for (int i = 0; i < count; i++) { polygon[i].z = height(face, polygon[i], lines[i] >> 3, area) + lift; }
+            Vector3 start = new Vector3(polygon[0]), previous = new Vector3(polygon[1]);
+            for (int i = 2; i < count; i++) {
+                Vector3 point = new Vector3(polygon[i]);
+                add(destination, start, previous, point, triangle.argb());
+                previous = point;
+            }
+        }
+
+        /**
+         * Sets {@code out} where the polygon side from p to q crosses face edge {@code edge} (ends low and high) and
+         * returns the bit of the line that side lies on. {@code common} holds the lines both ends lie on.
+         */
+        private int crossing(Vector3 out, Vector3 p, Vector3 q, int common, BoardSurface.Face face, int edge,
+              Vector3 low, Vector3 high, float reach, float alpha) {
+            if ((common & 7) != 0) {
+                int line = Integer.numberOfTrailingZeros(common);
+                Vector3 c = corner(triangle, line), d = corner(triangle, line + 1);
+                Vector3 from = lower(c, d) ? c : d, to = from == c ? d : c;
+                float start = side(low, high, from, reach), end = side(low, high, to, reach);
+                if (start == 0) { out.set(from); }
+                else if (end == 0) { out.set(to); }
+                else {
+                    out.set(from).lerp(to, start / (start - end));
+                    // Nearly parallel to the face edge, the triangle edge crosses it anywhere: keep it on the side.
+                    if (start > 0 == end > 0 || !within(out, p, q)) { out.set(p).lerp(q, alpha); }
+                }
+                return 1 << line;
+            }
+            if (common != 0) {
+                int other = Integer.numberOfTrailingZeros(common >> 3);
+                out.set(corner(face, other == (edge + 1) % 3 ? edge + 1 : edge));
+                return 8 << other;
+            }
+            out.set(p).lerp(q, alpha);
+            return 0;
+        }
+
+        /** A polygon corner's height: a face corner's own, along a face edge from its low end, else the plane's. */
+        private static float height(BoardSurface.Face face, Vector3 point, int edges, float area) {
+            if (edges == 0) {
+                float b = cross(face.a(), point, face.c()) / area;
+                float c = cross(face.a(), face.b(), point) / area;
+                return face.a().z + b * (face.b().z - face.a().z) + c * (face.c().z - face.a().z);
+            }
+            int edge = Integer.numberOfTrailingZeros(edges), last = 31 - Integer.numberOfLeadingZeros(edges);
+            if (last != edge) { return corner(face, last == edge + 1 ? last : 0).z; }
+            Vector3 a = corner(face, edge), b = corner(face, edge + 1);
+            Vector3 low = lower(a, b) ? a : b, high = low == a ? b : a;
+            float dx = high.x - low.x, dy = high.y - low.y;
+            float t = ((point.x - low.x) * dx + (point.y - low.y) * dy) / (dx * dx + dy * dy);
+            return low.z + t * (high.z - low.z);
+        }
+
+        /**
+         * Twice the area from the face edge low to high to the point; 0 for a point on the edge up to rounding (its
+         * {@link #reach}, compared squared), which both faces of the edge then keep.
+         */
+        private static float side(Vector3 low, Vector3 high, Vector3 point, float reach) {
+            float side = cross(low, high, point);
+            if (side * side > reach) { return side; }
+            float dx = high.x - low.x, dy = high.y - low.y, along = (point.x - low.x) * dx + (point.y - low.y) * dy;
+            float over = along < 0 ? along : Math.max(0, along - (dx * dx + dy * dy));
+            return over * over > reach ? side : 0;
+        }
+
+        /** The squared {@link #side} of a point a few float steps (2e-6 of the coordinates' size) off the edge. */
+        private static float reach(Vector3 low, Vector3 high) {
+            float size = 2e-6f * Math.max(Math.max(Math.abs(low.x), Math.abs(low.y)),
+                  Math.max(Math.abs(high.x), Math.abs(high.y)));
+            float dx = high.x - low.x, dy = high.y - low.y;
+            return size * size * (dx * dx + dy * dy);
+        }
+
+        /** Whether a point on the line through p and q lies between them, up to a few float steps. */
+        private static boolean within(Vector3 point, Vector3 p, Vector3 q) {
+            float dx = q.x - p.x, dy = q.y - p.y, length = dx * dx + dy * dy;
+            float along = (point.x - p.x) * dx + (point.y - p.y) * dy;
+            float size = 2e-6f * Math.max(Math.abs(point.x), Math.abs(point.y));
+            float over = along < 0 ? along : Math.max(0, along - length);
+            return over * over <= size * size * length;
+        }
+
+        private static boolean lower(Vector3 a, Vector3 b) {
+            return a.x < b.x || a.x == b.x && a.y < b.y;
+        }
+
+        private static Vector3 corner(Triangle triangle, int index) {
+            return switch (index % 3) { case 0 -> triangle.a(); case 1 -> triangle.b(); default -> triangle.c(); };
+        }
+
+        private static Vector3 corner(BoardSurface.Face face, int index) {
+            return switch (index % 3) { case 0 -> face.a(); case 1 -> face.b(); default -> face.c(); };
+        }
+
+        /** The XY bounds (min x, min y, max x, max y) of the surface's top and slope faces, once a rebuild. */
+        float[] bounds(Surface surface) {
+            return bounds.computeIfAbsent(surface, Clipper::measure);
+        }
+
+        private static float[] measure(Surface surface) {
+            float[] box = { Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                  Float.NEGATIVE_INFINITY };
+            for (List<BoardSurface.Face> faces : List.of(surface.top(), surface.slopes())) {
+                for (BoardSurface.Face face : faces) {
+                    for (int i = 0; i < 3; i++) {
+                        Vector3 corner = corner(face, i);
+                        box[0] = Math.min(box[0], corner.x);
+                        box[1] = Math.min(box[1], corner.y);
+                        box[2] = Math.max(box[2], corner.x);
+                        box[3] = Math.max(box[3], corner.y);
+                    }
+                }
+            }
+            return box;
+        }
+
+        /** Whether the whole face lies beyond one side of the prepared triangle, by more than a few float steps. */
+        private boolean beyond(BoardSurface.Face face) {
+            for (int i = 0; i < 3; i++) {
+                Vector3 p = corner(triangle, i), q = corner(triangle, i + 1);
+                if (outside(winding * cross(p, q, face.a()), margins[i])
+                      && outside(winding * cross(p, q, face.b()), margins[i])
+                      && outside(winding * cross(p, q, face.c()), margins[i])) { return true; }
+            }
+            return false;
+        }
+
+        private static boolean outside(float side, float margin) {
+            return side < 0 && side * side > margin;
+        }
+
+        private boolean misses(BoardSurface.Face face) {
+            return maximumX < Math.min(face.a().x, Math.min(face.b().x, face.c().x))
+                  || minimumX > Math.max(face.a().x, Math.max(face.b().x, face.c().x))
+                  || maximumY < Math.min(face.a().y, Math.min(face.b().y, face.c().y))
+                  || minimumY > Math.max(face.a().y, Math.max(face.b().y, face.c().y));
         }
 
         /** Add a piecewise planar height field while retaining the source's thickness, including vertical faces. */
         void displace(BoardSurface.Face face, Consumer<Triangle> destination) {
-            clip(face, 0, true, destination);
-        }
-
-        private void clip(BoardSurface.Face face, float lift, boolean displace, Consumer<Triangle> destination) {
-            if (maximumX < Math.min(face.a().x, Math.min(face.b().x, face.c().x))
-                  || minimumX > Math.max(face.a().x, Math.max(face.b().x, face.c().x))
-                  || maximumY < Math.min(face.a().y, Math.min(face.b().y, face.c().y))
-                  || minimumY > Math.max(face.a().y, Math.max(face.b().y, face.c().y))) {
-                return;
-            }
+            if (misses(face)) { return; }
             float area = cross(face.a(), face.b(), face.c());
             if (Math.abs(area) < 0.00001f) { return; }
             Vector3[] polygon = first, clipped = second;
@@ -752,22 +1022,19 @@ final class BoardTacticalGeometry {
                 Vector3 point = polygon[i];
                 float b = cross(face.a(), point, face.c()) / area;
                 float c = cross(face.a(), face.b(), point) / area;
-                point.z = (displace ? point.z : 0)
-                      + face.a().z + b * (face.b().z - face.a().z) + c * (face.c().z - face.a().z) + lift;
+                point.z = point.z + face.a().z + b * (face.b().z - face.a().z) + c * (face.c().z - face.a().z);
             }
             Vector3 start = new Vector3(polygon[0]), previous = new Vector3(polygon[1]);
             for (int i = 2; i < count; i++) {
                 Vector3 point = new Vector3(polygon[i]);
-                if (displace) {
-                    var a = new Vector3(previous).sub(start);
-                    var b = new Vector3(point).sub(start);
-                    float lengths = a.len2() * b.len2();
-                    // Clipping on a profile boundary can leave nearly collinear float slivers. They have no
-                    // visible area, but their unstable plane can produce a spurious distant picking hit.
-                    if (a.crs(b).len2() > 1e-10f * lengths) {
-                        destination.accept(new Triangle(start, previous, point, triangle.argb()));
-                    }
-                } else { add(destination, start, previous, point, triangle.argb()); }
+                var a = new Vector3(previous).sub(start);
+                var b = new Vector3(point).sub(start);
+                float lengths = a.len2() * b.len2();
+                // Clipping on a profile boundary can leave nearly collinear float slivers. They have no
+                // visible area, but their unstable plane can produce a spurious distant picking hit.
+                if (a.crs(b).len2() > 1e-10f * lengths) {
+                    destination.accept(new Triangle(start, previous, point, triangle.argb()));
+                }
                 previous = point;
             }
         }
@@ -777,6 +1044,19 @@ final class BoardTacticalGeometry {
         if (Math.abs(cross(a, b, c)) > 0.00001f) {
             destination.accept(new Triangle(a, b, c, argb));
         }
+    }
+
+    /** Whether two XY bounds (min x, min y, max x, max y) meet, edges included, as Clipper#misses tests. */
+    private static boolean overlap(float[] a, float[] b) {
+        return a[2] >= b[0] && a[0] <= b[2] && a[3] >= b[1] && a[1] <= b[3];
+    }
+
+    /** Whether the face's XY bounds meet the bounds (min x, min y, max x, max y), as Clipper#misses tests. */
+    private static boolean meets(BoardSurface.Face face, float[] box) {
+        return box[2] >= Math.min(face.a().x, Math.min(face.b().x, face.c().x))
+              && box[0] <= Math.max(face.a().x, Math.max(face.b().x, face.c().x))
+              && box[3] >= Math.min(face.a().y, Math.min(face.b().y, face.c().y))
+              && box[1] <= Math.max(face.a().y, Math.max(face.b().y, face.c().y));
     }
 
     private static float minX(Triangle triangle) { return Math.min(triangle.a().x, Math.min(triangle.b().x, triangle.c().x)); }

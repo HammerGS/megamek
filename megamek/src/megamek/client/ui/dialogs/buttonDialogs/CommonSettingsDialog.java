@@ -75,12 +75,10 @@ import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.GifRecordingMode;
 import megamek.client.ui.clientGUI.UITheme;
-import megamek.client.ui.clientGUI.UnitDisplayOrderPreferences;
 import megamek.client.ui.clientGUI.boardview.LabelDisplayStyle;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.client.ui.dialogs.helpDialogs.HelpDialog;
-import megamek.client.ui.dialogs.unitDisplay.UnitDisplayPanel;
 import megamek.client.ui.panels.CommonSettingsPane;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay;
@@ -131,7 +129,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         Messages.getString("CommonSettingsDialog.legend.important"));
     private static final int BEHAVIOR_OPTION_COLUMNS = 2;
     private static final int SLIDER_VALUE_COLUMNS = 5;
-    private static final int UNIT_DISPLAY_ORDER_COLUMNS = 3;
     private static final int SENSOR_PREFERENCE_COLUMNS = 3;
     private static final int BUTTON_ORDER_COLUMNS = 4;
     private static final String REORDER_LIST_CELL_WIDTH = "CommonSettingsDialog.reorderListCellWidth";
@@ -205,7 +202,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
           "CommonSettingsDialog.nagForNoArtilleryDesignation"));
     private final JCheckBox nagForAutoEject = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.nagForAutoEject"));
-    private final JCheckBox animateMove = new JCheckBox(Messages.getString("CommonSettingsDialog.animateMove"));
     private final JCheckBox showWrecks = new JCheckBox(Messages.getString("CommonSettingsDialog.showWrecks"));
     private final JCheckBox chkHighQualityGraphics = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.highQualityGraphics"));
@@ -220,7 +216,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private MMComboBox<WeaponSortOrder> comboDefaultWeaponSortOrder;
     private JSpinner tooltipDelay;
     private JSpinner tooltipDismissDelay;
-    private JSpinner tooltipDistSuppression;
     private JComboBox<String> unitStartChar;
     private JSpinner maxPathfinderTime;
     private final JCheckBox getFocus = new JCheckBox(Messages.getString("CommonSettingsDialog.getFocus"));
@@ -285,23 +280,15 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private final JCheckBox showDamageLevel = new JCheckBox(Messages.getString("CommonSettingsDialog.showDamageLevel"));
     private final JCheckBox showDamageDecal = new JCheckBox(Messages.getString("CommonSettingsDialog.showDamageDecal"));
     private final JCheckBox showMapSheets = new JCheckBox(Messages.getString("CommonSettingsDialog.showMapsheets"));
-    private final JCheckBox aOHexShadows = new JCheckBox(Messages.getString("CommonSettingsDialog.aOHexSHadows"));
-    private final JCheckBox floatingIso = new JCheckBox(Messages.getString("CommonSettingsDialog.floatingIso"));
     private final JCheckBox mmSymbol = new JCheckBox(Messages.getString("CommonSettingsDialog.mmSymbol"));
     private final JCheckBox drawFacingArrowsOnMiniMap = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.drawFacingArrowsOnMiniMap"));
-    private final JCheckBox drawSensorRangeOnMiniMap = new JCheckBox(Messages.getString(
-          "CommonSettingsDialog.drawSensorRangeOnMiniMap"));
     private final JCheckBox paintBordersOnMiniMap = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.paintBordersOnMiniMap"));
     private final JCheckBox entityOwnerColor =
           new JCheckBox(Messages.getString("CommonSettingsDialog.entityOwnerColor"));
     private final JCheckBox teamColoring = new JCheckBox(Messages.getString("CommonSettingsDialog.teamColoring"));
-    private final JCheckBox dockOnLeft = new JCheckBox(Messages.getString("CommonSettingsDialog.dockOnLeft"));
-    private final JCheckBox dockMultipleOnYAxis = new JCheckBox(Messages.getString(
-          "CommonSettingsDialog.dockMultipleOnYAxis"));
     private final JCheckBox useCamoOverlay = new JCheckBox(Messages.getString("CommonSettingsDialog.useCamoOverlay"));
-    private final JCheckBox useSoftCenter = new JCheckBox(Messages.getString("CommonSettingsDialog.useSoftCenter"));
     private final JCheckBox useAutoCenter = new JCheckBox(Messages.getString("CommonSettingsDialog.useAutoCenter"));
     private final JCheckBox useAutoSelectNext = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.useAutoSelectNext"));
@@ -310,10 +297,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private final JCheckBox hexLabelOutline = new JCheckBox(Messages.getString("CommonSettingsDialog.hexLabelOutline"));
     private final JCheckBox shadowMap = new JCheckBox(Messages.getString("CommonSettingsDialog.useShadowMap"));
     private final JCheckBox hexInclines = new JCheckBox(Messages.getString("CommonSettingsDialog.useInclines"));
-    private final JCheckBox mouseWheelZoom = new JCheckBox(Messages.getString("CommonSettingsDialog.mouseWheelZoom"));
-    private final JCheckBox mouseWheelZoomFlip = new JCheckBox(Messages.getString(
-          "CommonSettingsDialog.mouseWheelZoomFlip"));
-
     // Bomb and Artillery displays
     private final JCheckBox artilleryDisplayMisses = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.hexes.ShowArtilleryMisses"));
@@ -340,8 +323,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JSpinner moveFontSize;
     private final JComboBox<String> fontStyleChooserMoveFont = new JComboBox<>();
 
-    private ColourSelectorButton csbFireSolutionCanSeeColor;
-    private ColourSelectorButton csbFireSolutionNoSeeColor;
     private ColourSelectorButton csbFieldOfFireMinColor;
     private ColourSelectorButton csbFieldOfFireShortColor;
     private ColourSelectorButton csbFieldOfFireMediumColor;
@@ -362,15 +343,10 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private ColourSelectorButton csbMapSheetColor;
     private JSpinner attackArrowTransparency;
     private JSpinner ecmTransparency;
-    private JSpinner movePathPersistenceOnMiniMap;
     private JSpinner buttonsPerRow;
     private JSpinner playersRemainingToShow;
 
     private JComboBox<String> tmmPipModeCbo;
-    private final JCheckBox darkenMapAtNight =
-          new JCheckBox(Messages.getString("CommonSettingsDialog.darkenMapAtNight"));
-    private final JCheckBox translucentHiddenUnits = new JCheckBox(Messages.getString(
-          "CommonSettingsDialog.translucentHiddenUnits"));
 
     // Tactical Overlay Options
     private final JCheckBox fovInsideEnabled = new JCheckBox(Messages.getString(
@@ -382,29 +358,21 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         "TacticalOverlaySettingsDialog.FovOutsideEnabled"));
     private JSlider fovDarkenAlpha;
     private JSpinner fovDarkenOpacityPercent;
-    private JSpinner fovStripesSpinner;
     private JCheckBox fovGrayscaleEnabled;
 
     // Labels (there to make it possible to disable them)
     private JLabel darkenAlphaLabel;
-    private JLabel numStripesLabel;
     private JLabel fovHighlightRangesLabel;
     private JLabel highlightAlphaLabel;
 
     private JLabel stampFormatLabel;
     private JLabel gameLogFilenameLabel;
 
-    private final JCheckBox gameSummaryBV =
-          new JCheckBox(Messages.getString("CommonSettingsDialog.gameSummaryBV.name"));
-    private final JCheckBox gameSummaryMM =
-          new JCheckBox(Messages.getString("CommonSettingsDialog.gameSummaryMM.name"));
     private final JComboBox<String> gifGameSummaryRecording = new JComboBox<>(new String[] {
           Messages.getString("CommonSettingsDialog.gifGameSummaryRecording.always"),
           Messages.getString("CommonSettingsDialog.gifGameSummaryRecording.ask"),
           Messages.getString("CommonSettingsDialog.gifGameSummaryRecording.never") });
     private final JTextField gifSaveDirectory = new JTextField(20);
-    private final JCheckBox showUnitDisplayNamesOnMinimap = new JCheckBox(Messages.getString(
-          "CommonSettingsDialog.showUnitDisplayNamesOnMinimap.name"));
     private JComboBox<String> skinFiles;
     private JComboBox<UITheme> uiThemes;
     private final JCheckBox classicThemes = new JCheckBox(Messages.getString("CommonSettingsDialog.classicThemes"));
@@ -412,14 +380,8 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private final JCheckBox colorBlindPalette = new JCheckBox(
           Messages.getString("CommonSettingsDialog.colorBlindPalette"));
 
-    // Advanced Settings
-    private ColourSelectorButton advancedChatboxBackgroundColor;
-    private JSlider advancedChatboxOpacity;
-    private JCheckBox advancedChatboxAutoSlideDown;
     private JSpinner advancedKeyRepeatDelay;
     private JSpinner advancedKeyRepeatRate;
-    private JSpinner advancedMoveStepDelay;
-    private JCheckBox advancedShowDrawTime;
     private JCheckBox advancedSkipSavePrompt;
     private JCheckBox advancedSaveLobbyOnStart;
     private JSpinner advancedLobbyBackupsToKeep;
@@ -434,7 +396,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private DefaultListModel<StatusBarPhaseDisplay.PhaseCommand> targetingPhaseCommands;
 
     // Unit Display order
-    private final DefaultListModel<String> unitDisplayNonTabbed = new DefaultListModel<>();
 
     // Sensor preference order, most preferred first
     private final DefaultListModel<SensorFamily> sensorPreferenceOrder = new DefaultListModel<>();
@@ -455,12 +416,10 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private ColourSelectorButton csbUnitTooltipLightFGColor;
     private ColourSelectorButton csbUnitTooltipBuildingFGColor;
     private ColourSelectorButton csbUnitTooltipAltFGColor;
-    private ColourSelectorButton csbUnitTooltipBlockFGColor;
     private ColourSelectorButton csbUnitTooltipTerrainFGColor;
     private ColourSelectorButton csbUnitTooltipBGColor;
     private ColourSelectorButton csbUnitTooltipBuildingBGColor;
     private ColourSelectorButton csbUnitTooltipAltBGColor;
-    private ColourSelectorButton csbUnitTooltipBlockBGColor;
     private ColourSelectorButton csbUnitTooltipTerrainBGColor;
     private ColourSelectorButton csbUnitTooltipHighlightColor;
     private ColourSelectorButton csbUnitTooltipWeaponColor;
@@ -481,7 +440,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JSpinner unitDisplayHeatLevel5Spinner;
     private JSpinner unitDisplayHeatLevel6Spinner;
     private JComboBox<String> unitTooltipSeenByCbo;
-    private JSpinner unitDisplayWeaponListHeightSpinner;
 
     private ColourSelectorButton csbUnitTooltipArmorMiniIntact;
     private ColourSelectorButton csbUnitTooltipArmorMiniPartial;
@@ -497,21 +455,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JSpinner unitDisplayMekArmorMediumFontSizeSpinner;
     private JSpinner unitDisplayMekArmorSmallFontSizeSpinner;
     private JSpinner unitDisplayMekLargeFontSizeSpinner;
-    private JSpinner unitDisplayMekMediumFontSizeSpinner;
-
     // Auto Display
-    private JComboBox<String> unitDisplayAutoDisplayReportCombo;
-    private JComboBox<String> unitDisplayAutoDisplayNonReportCombo;
-    private JComboBox<String> miniMapAutoDisplayReportCombo;
-    private JComboBox<String> miniMapAutoDisplayNonReportCombo;
-    private JComboBox<String> miniReportAutoDisplayReportCombo;
-    private JComboBox<String> miniReportAutoDisplayNonReportCombo;
-    private JComboBox<String> playerListAutoDisplayReportCombo;
-    private JComboBox<String> playerListAutoDisplayNonReportCombo;
-    private JComboBox<String> forceDisplayAutoDisplayReportCombo;
-    private JComboBox<String> forceDisplayAutoDisplayNonReportCombo;
-    private JCheckBox displayMoveDisplayDuringMovePhases;
-    private JCheckBox displayFireDisplayDuringFirePhases;
 
     // Report
     private final JCheckBox chkReportShowPlayers = new JCheckBox(Messages.getString(
@@ -532,26 +476,15 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private final JCheckBox showReportSprites = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.showReportSprites"));
 
-    private ColourSelectorButton csbUnitOverviewTextShadowColor;
-    private ColourSelectorButton csbUnitOverviewConditionShadowColor;
-
-    private ColourSelectorButton csbPlanetaryConditionsColorTitle;
     private ColourSelectorButton csbPlanetaryConditionsColorText;
-    private ColourSelectorButton csbPlanetaryConditionsColorCold;
-    private ColourSelectorButton csbPlanetaryConditionsColorHot;
-    private ColourSelectorButton csbPlanetaryConditionsColorBackground;
     private final JCheckBox planetaryConditionsShowDefaults = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.planetaryConditionsShowDefaults"));
-    private final JCheckBox planetaryConditionsShowHeader = new JCheckBox(Messages.getString(
-          "CommonSettingsDialog.planetaryConditionsShowHeader"));
     private final JCheckBox planetaryConditionsShowLabels = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.planetaryConditionsShowLabels"));
     private final JCheckBox planetaryConditionsShowValues = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.planetaryConditionsShowValues"));
     private final JCheckBox planetaryConditionsShowIndicators = new JCheckBox(Messages.getString(
         "CommonSettingsDialog.planetaryConditionsShowIndicators"));
-    private JSlider planetaryConditionsBackgroundTransparency;
-
     private final JCheckBox toastEnabled = new JCheckBox(Messages.getString("CommonSettingsDialog.toastEnabled"));
     private final JCheckBox toastReportEvents = new JCheckBox(Messages.getString(
           "CommonSettingsDialog.toastReportEvents"));
@@ -583,7 +516,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
 
     private static final GUIPreferences GUIP = GUIPreferences.getInstance();
     private static final ClientPreferences CLIENT_PREFERENCES = PreferenceManager.getClientPreferences();
-    private static final UnitDisplayOrderPreferences UNIT_DISPLAY_ORDER_PREFERENCES = UnitDisplayOrderPreferences.getInstance();
     private static final ButtonOrderPreferences BOP = ButtonOrderPreferences.getInstance();
 
     private static final String[] LOCALE_CHOICES = { "en", "de", "ru", "es" };
@@ -613,20 +545,15 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private boolean savedFovHighlight;
     private boolean savedFovDarken;
     private boolean savedFovGrayscale;
-    private boolean savedAOHexShadows;
     private boolean savedShadowMap;
     private boolean savedHexInclines;
     private boolean savedLevelHighlight;
     private boolean savedShowHexTypes;
     private boolean savedHexLabelOutline;
-    private boolean savedFloatingIso;
     private boolean savedMmSymbol;
     private boolean savedDrawFacingArrowsOnMiniMap;
-    private boolean savedDrawSensorRangeOnMiniMap;
     private boolean savedPaintBorders;
     private boolean savedTeamColoring;
-    private boolean savedDockOnLeft;
-    private boolean savedDockMultipleOnYAxis;
     private boolean savedUseCamoOverlay;
     private boolean savedUnitLabelBorder;
     private boolean savedShowDamageDecal;
@@ -636,8 +563,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private String savedFovHighlightRingsColors;
     private int savedFovHighlightAlpha;
     private int savedFovDarkenAlpha;
-    private int savedNumStripesSlider;
-    private int savedMovePathPersistenceOnMiniMap;
     private CommonSettingsPane settingsPane;
 
     /**
@@ -756,10 +681,9 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                                        CommonSettingsPane.SETTINGS_UNITDISPLAY + ".interface"),
                                   unitDisplay,
                                   section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".heat", 2),
-                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".order", 3),
-                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".weapons", 4),
-                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".sensors", 5),
-                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".fonts", 6)));
+                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".weapons", 3),
+                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".sensors", 4),
+                                  section(CommonSettingsPane.SETTINGS_UNITDISPLAY + ".fonts", 5)));
 
         CommonSettingsPane.SectionedContent miniMap = sectionedContent(getMiniMapPanel(),
                                                                        CommonSettingsPane.SETTINGS_MINIMAP);
@@ -785,24 +709,10 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                        optionPage(CommonSettingsPane.SETTINGS_OVERLAYS,
                                   path(CommonSettingsPane.SETTINGS_OVERLAYS),
                                   overlays,
-                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".overview", 0),
-                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".planetary", 1),
-                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".toasts", 2),
-                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".trace", 3)));
+                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".planetary", 0),
+                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".toasts", 1),
+                                  section(CommonSettingsPane.SETTINGS_OVERLAYS + ".trace", 2)));
         pages.add(optionPage("buttonOrder", path("buttonOrder"), getButtonOrderSections()));
-
-        CommonSettingsPane.SectionedContent autoDisplay = sectionedContent(getPhasePanel(),
-                                                                           CommonSettingsPane.SETTINGS_AUTODISPLAY);
-        addMappedPages(pages, CommonSettingsPane.SETTINGS_AUTODISPLAY, autoDisplay,
-                       optionPage(CommonSettingsPane.SETTINGS_AUTODISPLAY,
-                                  path(CommonSettingsPane.SETTINGS_AUTODISPLAY),
-                                  autoDisplay,
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".unit", 0),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".minimap", 1),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".report", 2),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".players", 3),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".force", 4),
-                                  section(CommonSettingsPane.SETTINGS_AUTODISPLAY + ".tabs", 5)));
 
         CommonSettingsPane.SectionedContent aiDisplay = sectionedContent(aiDisplayPanel(),
                                                                          CommonSettingsPane.SETTINGS_AIDISPLAY);
@@ -817,14 +727,11 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                        optionPage(CommonSettingsPane.SETTINGS_ADVANCED,
                                   path(CommonSettingsPane.SETTINGS_ADVANCED),
                                   List.of(
-                                          optionSection(CommonSettingsPane.SETTINGS_ADVANCED + ".chat",
+                                          optionSection(CommonSettingsPane.SETTINGS_ADVANCED + ".timing",
                                                         advanced.groups().get(0),
                                                         true),
-                                          optionSection(CommonSettingsPane.SETTINGS_ADVANCED + ".timing",
-                                                        advanced.groups().get(1),
-                                                        true),
                                           optionSection(CommonSettingsPane.SETTINGS_ADVANCED + ".safety",
-                                                        advanced.groups().get(2),
+                                                        advanced.groups().get(1),
                                                         true))));
         settingsPane = new CommonSettingsPane(pages);
         return settingsPane;
@@ -1031,7 +938,9 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         grid.addEqualWidthComponentGrid(2, buttonsPerRowLabel, buttonsPerRowControl);
         playersRemainingLabel.setLabelFor(playersRemainingControl);
         grid.addEqualWidthComponentGrid(2, playersRemainingLabel, playersRemainingControl);
-        grid.addEqualWidthComponentGrid(2, options);
+        if (options.length > 0) {
+            grid.addEqualWidthComponentGrid(2, options);
+        }
         return grid;
     }
 
@@ -1120,8 +1029,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     }
 
     static SettingsFormPanel createGameBoardFovOutsideGrid(JCheckBox enabled, JCheckBox grayscale,
-        JLabel opacityLabel, JComponent opacity,
-        JLabel stripesLabel, JComponent stripes) {
+        JLabel opacityLabel, JComponent opacity) {
         SettingsFormPanel options = new SettingsFormPanel("CommonSettingsGameBoardFovOutsideOptions",
               SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
         options.addEqualWidthComponentGrid(2, enabled, grayscale);
@@ -1129,8 +1037,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         SettingsFormPanel fields = new SettingsFormPanel("CommonSettingsGameBoardFovOutsideFields",
                   SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
         fields.addEqualWidthComponentGrid(2,
-            createGameBoardFovField("FovOutsideOpacity", opacityLabel, opacity),
-            createGameBoardFovField("FovOutsideStripes", stripesLabel, stripes));
+            createGameBoardFovField("FovOutsideOpacity", opacityLabel, opacity));
 
         SettingsFormPanel grid = new SettingsFormPanel("CommonSettingsGameBoardFovOutsideGrid", 0, 0);
         grid.addFullWidthComponent(options);
@@ -1142,7 +1049,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         List<List<Component>> comps = new ArrayList<>();
         ArrayList<Component> row;
 
-        // Tileset (the Legacy 2D board's artwork) and the 3D board's graphics
+        // Tileset (saved board images, the building editor's picture) and the 3D board's graphics
         JLabel tileSetChoiceLabel = new JLabel(Messages.getString("CommonSettingsDialog.tileset"));
         tileSetChoice = new JComboBox<>();
         tileSetChoice.setMaximumSize(new Dimension(400, tileSetChoice.getMaximumSize().height));
@@ -1210,14 +1117,9 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         playersRemainingToShow.setToolTipText(
             Messages.getString("CommonSettingsDialog.playersRemainingToShow.tooltip"));
 
-        List.of(mouseWheelZoom, mouseWheelZoomFlip).forEach(checkBox -> configureCheckBox(checkBox, null));
-        String msg_tooltip = Messages.getString("CommonSettingsDialog.gameSummaryBV.tooltip",
-            Configuration.gameSummaryImagesBVDir());
-        configureCheckBox(gameSummaryBV, msg_tooltip);
         comps.add(List.of(createGameBoardControlsGrid("CommonSettingsGameBoardControlsGrid",
               buttonsPerRowLabel, buttonsPerRow,
-              playersRemainingToShowLabel, playersRemainingToShow,
-              mouseWheelZoom, mouseWheelZoomFlip, gameSummaryBV)));
+              playersRemainingToShowLabel, playersRemainingToShow)));
 
         addLineSpacer(comps);
 
@@ -1238,7 +1140,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         List.of(showDamageLevel, showDamageDecal, showUnitId)
             .forEach(checkBox -> configureCheckBox(checkBox, null));
         configureCheckBox(entityOwnerColor, Messages.getString("CommonSettingsDialog.entityOwnerColor.tooltip"));
-        configureCheckBox(useSoftCenter, Messages.getString("CommonSettingsDialog.useSoftCenter.tooltip"));
         configureCheckBox(useAutoCenter, Messages.getString("CommonSettingsDialog.useAutoCenter.tooltip"));
         configureCheckBox(useAutoSelectNext, Messages.getString("CommonSettingsDialog.useAutoSelectNext.tooltip"));
 
@@ -1251,12 +1152,12 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         csbUnitSelectedColor.setColour(GUIP.getUnitSelectedColor());
         comps.add(List.of(createGameBoardGroupedOptionGrid("CommonSettingsGameBoardUnitsGrid",
               List.of(showDamageLevel, showDamageDecal, showUnitId, entityOwnerColor,
-                    useSoftCenter, useAutoCenter, useAutoSelectNext),
+                    useAutoCenter, useAutoSelectNext),
             List.of(csbUnitTextColor, csbUnitValidColor, csbUnitSelectedColor))));
 
         addLineSpacer(comps);
 
-        List.of(animateMove, showWrecks).forEach(checkBox -> configureCheckBox(checkBox, null));
+        configureCheckBox(showWrecks, null);
         configureCheckBox(chkHighQualityGraphics,
             Messages.getString("CommonSettingsDialog.highQualityGraphics.tooltip"));
         configureCheckBox(chkHighPerformanceGraphics,
@@ -1265,17 +1166,11 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         csbMapSheetColor = new ColourSelectorButton(Messages.getString("CommonSettingsDialog.colors.MapSheetColor"));
         csbMapSheetColor.setColour(GUIP.getMapsheetColor());
 
-        configureCheckBox(aOHexShadows, Messages.getString("CommonSettingsDialog.aOHexSHadows.tooltip"));
         configureCheckBox(shadowMap, Messages.getString("CommonSettingsDialog.useShadowMap.tooltip"));
         configureCheckBox(hexInclines, Messages.getString("CommonSettingsDialog.useInclines.tooltip"));
         configureCheckBox(levelHighlight, Messages.getString("CommonSettingsDialog.levelHighlight.tooltip"));
         configureCheckBox(showHexTypes, Messages.getString("CommonSettingsDialog.showHexTypes.tooltip"));
         configureCheckBox(hexLabelOutline, Messages.getString("CommonSettingsDialog.hexLabelOutline.tooltip"));
-        configureCheckBox(floatingIso, Messages.getString("CommonSettingsDialog.floatingIso.tooltip"));
-        configureCheckBox(darkenMapAtNight, null);
-        darkenMapAtNight.setSelected(GUIP.getDarkenMapAtNight());
-        configureCheckBox(translucentHiddenUnits, null);
-        translucentHiddenUnits.setSelected(GUIP.getTranslucentHiddenUnits());
         configureCheckBox(artilleryDisplayMisses,
             Messages.getString("CommonSettingsDialog.hexes.ShowArtilleryMisses.tooltip"));
 
@@ -1316,9 +1211,8 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             Messages.getString("CommonSettingsDialog.demolitionChargeHazardOutline.tooltip"));
 
         comps.add(List.of(createGameBoardGroupedOptionGrid("CommonSettingsGameBoardRenderingGrid",
-            List.of(animateMove, showWrecks, chkHighQualityGraphics, chkHighPerformanceGraphics),
-              List.of(showMapSheets, aOHexShadows, shadowMap, hexInclines, levelHighlight, floatingIso,
-                  darkenMapAtNight, translucentHiddenUnits,
+            List.of(showWrecks, chkHighQualityGraphics, chkHighPerformanceGraphics),
+              List.of(showMapSheets, shadowMap, hexInclines, levelHighlight,
                   artilleryDisplayMisses, artilleryDisplayDriftedHits, artilleryDisplayDriftArrows,
                   bombsDisplayMisses, bombsDisplayDrifts),
               List.of(showHexTypes, hexLabelOutline),
@@ -1406,13 +1300,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
 
         addLineSpacer(comps);
 
-        csbFireSolutionCanSeeColor = new ColourSelectorButton(Messages.getString(
-              "CommonSettingsDialog.colors.FireSolnCanSeeColor"));
-        csbFireSolutionCanSeeColor.setColour(GUIP.getFireSolnCanSeeColor());
-        csbFireSolutionNoSeeColor = new ColourSelectorButton(Messages.getString(
-              "CommonSettingsDialog.colors.FireSolnNoSeeColor"));
-        csbFireSolutionNoSeeColor.setColour(GUIP.getFireSolnNoSeeColor());
-
         csbFieldOfFireMinColor = new ColourSelectorButton(Messages.getString(
               "CommonSettingsDialog.colors.FieldOfFireMinColor"));
         csbFieldOfFireMinColor.setColour(GUIP.getFieldOfFireMinColor());
@@ -1436,7 +1323,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             new ColourSelectorButton(Messages.getString("CommonSettingsDialog.colors.VisualRangeColor"));
         csbVisualRangeColor.setColour(GUIP.getVisualRangeColor());
         comps.add(List.of(createGameBoardOptionGrid("CommonSettingsGameBoardFireRangesGrid",
-          csbFireSolutionCanSeeColor, csbFireSolutionNoSeeColor,
           csbFieldOfFireMinColor, csbFieldOfFireShortColor,
           csbFieldOfFireMediumColor, csbFieldOfFireLongColor, csbFieldOfFireExtremeColor,
           csbSensorRangeColor, csbVisualRangeColor)));
@@ -1488,18 +1374,12 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         darkenAlphaLabel = new JLabel(Messages.getString("TacticalOverlaySettingsDialog.FovDarkenAlpha"));
         darkenAlphaLabel.setToolTipText(Messages.getString("TacticalOverlaySettingsDialog.AlphaTooltip"));
 
-        fovStripesSpinner = new JSpinner(new SpinnerNumberModel(0, 0, 50, 1));
-        fovStripesSpinner.addChangeListener(this);
-        fovStripesSpinner.setToolTipText(Messages.getString("TacticalOverlaySettingsDialog.FovStripesTooltip"));
-        numStripesLabel = new JLabel(Messages.getString("TacticalOverlaySettingsDialog.FovStripes"));
-        numStripesLabel.setToolTipText(Messages.getString("TacticalOverlaySettingsDialog.FovStripesTooltip"));
-
         fovGrayscaleEnabled = new JCheckBox(Messages.getString("TacticalOverlaySettingsDialog.FovGrayscale"));
         configureCheckBox(fovGrayscaleEnabled,
             Messages.getString("TacticalOverlaySettingsDialog.FovGrayscale.tooltip"));
 
           comps.add(List.of(createGameBoardFovOutsideGrid(fovOutsideEnabled, fovGrayscaleEnabled,
-              darkenAlphaLabel, fovDarkenOpacityControl, numStripesLabel, fovStripesSpinner)));
+              darkenAlphaLabel, fovDarkenOpacityControl)));
 
         return createSettingsPanel(comps);
     }
@@ -1618,14 +1498,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         JLabel tooltipDismissDelayLabel = new JLabel(Messages.getString("CommonSettingsDialog.tooltipDismissDelay"));
         tooltipDismissDelayLabel.setToolTipText(Messages.getString("CommonSettingsDialog.tooltipDismissDelay.tooltip"));
 
-        tooltipDistSuppression = createTooltipIntegerSpinner(GUIP.getTooltipDistSuppression(), 0, 1);
-        tooltipDistSuppression.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.tooltipDistSuppression.tooltip"));
-        JLabel tooltipDistSuppressionLabel = new JLabel(Messages.getString(
-            "CommonSettingsDialog.tooltipDistSuppression"));
-        tooltipDistSuppressionLabel.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.tooltipDistSuppression.tooltip"));
-
         JLabel unitTooltipFontSizeModLabel =
               new JLabel(Messages.getString("CommonSettingsDialog.unitTooltipFontSizeMod"));
 
@@ -1653,9 +1525,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         csbUnitTooltipAltFGColor = new ColourSelectorButton(Messages.getString(
               "CommonSettingsDialog.colors.UnitTooltipAltFGColor"));
         csbUnitTooltipAltFGColor.setColour(GUIP.getUnitToolTipAltFGColor());
-        csbUnitTooltipBlockFGColor = new ColourSelectorButton(Messages.getString(
-              "CommonSettingsDialog.colors.UnitTooltipBlockFGColor"));
-        csbUnitTooltipBlockFGColor.setColour(GUIP.getUnitToolTipBlockFGColor());
         csbUnitTooltipTerrainFGColor = new ColourSelectorButton(Messages.getString(
               "CommonSettingsDialog.colors.UnitTooltipTerrainFGColor"));
         csbUnitTooltipTerrainFGColor.setColour(GUIP.getUnitToolTipTerrainFGColor());
@@ -1669,9 +1538,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         csbUnitTooltipAltBGColor = new ColourSelectorButton(Messages.getString(
               "CommonSettingsDialog.colors.UnitTooltipAltBGColor"));
         csbUnitTooltipAltBGColor.setColour(GUIP.getUnitToolTipAltBGColor());
-        csbUnitTooltipBlockBGColor = new ColourSelectorButton(Messages.getString(
-              "CommonSettingsDialog.colors.UnitTooltipBlockBGColor"));
-        csbUnitTooltipBlockBGColor.setColour(GUIP.getUnitToolTipBlockBGColor());
         csbUnitTooltipTerrainBGColor = new ColourSelectorButton(Messages.getString(
               "CommonSettingsDialog.colors.UnitTooltipTerrainBGColor"));
         csbUnitTooltipTerrainBGColor.setColour(GUIP.getUnitToolTipTerrainBGColor());
@@ -1690,7 +1556,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             new JComponent[] {
                                tooltipDelayLabel, tooltipDelay,
                                tooltipDismissDelayLabel, tooltipDismissDelay,
-                               tooltipDistSuppressionLabel, tooltipDistSuppression,
                                unitTooltipFontSizeModLabel, unitTooltipFontSizeModCbo },
             new JComponent[] { showWpsInTT, showWpsLocinTT, showPilotPortraitTT },
             new JComponent[] {
@@ -1698,7 +1563,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                                csbUnitTooltipLightFGColor, csbUnitTooltipHighlightColor,
                                csbUnitTooltipBuildingFGColor, csbUnitTooltipBuildingBGColor,
                                csbUnitTooltipAltFGColor, csbUnitTooltipAltBGColor,
-                               csbUnitTooltipBlockFGColor, csbUnitTooltipBlockBGColor,
                                csbUnitTooltipTerrainFGColor, csbUnitTooltipTerrainBGColor,
                                csbUnitTooltipWeaponColor, csbUnitTooltipQuirkColor })));
 
@@ -1835,11 +1699,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
 
         addLineSpacer(comps);
 
-        loadUnitDisplayOrder(unitDisplayNonTabbed, savedUnitDisplayOrder());
-        comps.add(List.of(createUnitDisplayOrderGrid(unitDisplayNonTabbed)));
-
-        addLineSpacer(comps);
-
         JLabel defaultSortOrderLabel = new JLabel(Messages.getString("CommonSettingsDialog.defaultWeaponSortOrder"));
         String toolTip = Messages.getString("CommonSettingsDialog.defaultWeaponSortOrder.tooltip");
         defaultSortOrderLabel.setToolTipText(toolTip);
@@ -1850,14 +1709,8 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         comboDefaultWeaponSortOrder = new MMComboBox<>("comboDefaultWeaponSortOrder", defaultWeaponSortOrderModel);
         comboDefaultWeaponSortOrder.setToolTipText(toolTip);
 
-        JLabel weaponListHeightLabel = new JLabel(Messages.getString("CommonSettingsDialog.weaponListHeight"));
-        unitDisplayWeaponListHeightSpinner = createIntegerSpinner(GUIP.getUnitDisplayWeaponListHeight(), 1, 1);
-        String weaponListHeightToolTip = Messages.getString("CommonSettingsDialog.weaponListHeight.tooltip");
-        weaponListHeightLabel.setToolTipText(weaponListHeightToolTip);
-        unitDisplayWeaponListHeightSpinner.setToolTipText(weaponListHeightToolTip);
         comps.add(List.of(createGameBoardFieldGrid("CommonSettingsUnitDisplayWeaponsGrid",
-              defaultSortOrderLabel, comboDefaultWeaponSortOrder,
-              weaponListHeightLabel, unitDisplayWeaponListHeightSpinner)));
+              defaultSortOrderLabel, comboDefaultWeaponSortOrder)));
 
         addLineSpacer(comps);
 
@@ -1887,26 +1740,20 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             "CommonSettingsDialog.unitDisplayMekLargeFontSize"));
         unitDisplayMekLargeFontSizeSpinner = createIntegerSpinner(GUIP.getUnitDisplayMekLargeFontSize(), 1, 1);
 
-        JLabel unitDisplayMekMediumFontSizeLabel = new JLabel(Messages.getString(
-            "CommonSettingsDialog.unitDisplayMekMediumFontSize"));
-        unitDisplayMekMediumFontSizeSpinner = createIntegerSpinner(GUIP.getUnitDisplayMekMediumFontSize(), 1, 1);
 
         JLabel[] fontLabels = {
                                 unitDisplayMekArmorLargeFontSizeLabel, unitDisplayMekArmorMediumFontSizeLabel,
-                                unitDisplayMekArmorSmallFontSizeLabel, unitDisplayMekLargeFontSizeLabel,
-                                unitDisplayMekMediumFontSizeLabel
+                                unitDisplayMekArmorSmallFontSizeLabel, unitDisplayMekLargeFontSizeLabel
         };
         JSpinner[] fontSpinners = {
                                     unitDisplayMekArmorLargeFontSizeSpinner, unitDisplayMekArmorMediumFontSizeSpinner,
-                                    unitDisplayMekArmorSmallFontSizeSpinner, unitDisplayMekLargeFontSizeSpinner,
-                                    unitDisplayMekMediumFontSizeSpinner
+                                    unitDisplayMekArmorSmallFontSizeSpinner, unitDisplayMekLargeFontSizeSpinner
         };
         String[] fontToolTipKeys = {
                                      "CommonSettingsDialog.unitDisplayMekArmorLargeFontSize.tooltip",
                                      "CommonSettingsDialog.unitDisplayMekArmorMediumFontSize.tooltip",
                                      "CommonSettingsDialog.unitDisplayMekArmorSmallFontSize.tooltip",
-                                     "CommonSettingsDialog.unitDisplayMekLargeFontSize.tooltip",
-                                     "CommonSettingsDialog.unitDisplayMekMediumFontSize.tooltip"
+                                     "CommonSettingsDialog.unitDisplayMekLargeFontSize.tooltip"
         };
         for (int index = 0; index < fontLabels.length; index++) {
             String fontToolTip = Messages.getString(fontToolTipKeys[index]);
@@ -1917,8 +1764,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
               unitDisplayMekArmorLargeFontSizeLabel, unitDisplayMekArmorLargeFontSizeSpinner,
               unitDisplayMekArmorMediumFontSizeLabel, unitDisplayMekArmorMediumFontSizeSpinner,
               unitDisplayMekArmorSmallFontSizeLabel, unitDisplayMekArmorSmallFontSizeSpinner,
-              unitDisplayMekLargeFontSizeLabel, unitDisplayMekLargeFontSizeSpinner,
-              unitDisplayMekMediumFontSizeLabel, unitDisplayMekMediumFontSizeSpinner)));
+              unitDisplayMekLargeFontSizeLabel, unitDisplayMekLargeFontSizeSpinner)));
 
         return createSettingsPanel(comps);
     }
@@ -1945,25 +1791,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         overheatLabel.setLabelFor(overheatColour);
         grid.addEqualWidthComponentGrid(2, overheatLabel, overheatColour);
         return grid;
-    }
-
-    static JPanel createUnitDisplayOrderGrid(DefaultListModel<String> orderModel) {
-        if (orderModel.size() != 6) {
-            throw new IllegalArgumentException("Unit Display panel order must contain six positions");
-        }
-
-        JList<String> orderList = new JList<>(orderModel);
-        orderList.setName("unitDisplayOrder");
-        orderList.setToolTipText(Messages.getString("CommonSettingsDialog.unitDisplayOrder.tooltip"));
-        JPanel panel = createReorderListPanel(orderList, UNIT_DISPLAY_ORDER_COLUMNS);
-                setPreferredReorderListCellWidth(orderList, Math.max(orderList.getFixedCellWidth(),
-                UIUtil.scaleForGUI((SettingsFormPanel.DEFAULT_LABEL_WIDTH * 2) / UNIT_DISPLAY_ORDER_COLUMNS)));
-        return panel;
-    }
-
-    static void loadUnitDisplayOrder(DefaultListModel<String> orderModel, List<String> panelOrder) {
-        orderModel.clear();
-        panelOrder.forEach(orderModel::addElement);
     }
 
     /**
@@ -2009,16 +1836,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             }
             return this;
         }
-    }
-
-    private static List<String> savedUnitDisplayOrder() {
-        return List.of(
-            UNIT_DISPLAY_ORDER_PREFERENCES.getString(UnitDisplayPanel.NON_TABBED_A1),
-            UNIT_DISPLAY_ORDER_PREFERENCES.getString(UnitDisplayPanel.NON_TABBED_B1),
-            UNIT_DISPLAY_ORDER_PREFERENCES.getString(UnitDisplayPanel.NON_TABBED_C1),
-            UNIT_DISPLAY_ORDER_PREFERENCES.getString(UnitDisplayPanel.NON_TABBED_A2),
-            UNIT_DISPLAY_ORDER_PREFERENCES.getString(UnitDisplayPanel.NON_TABBED_B2),
-            UNIT_DISPLAY_ORDER_PREFERENCES.getString(UnitDisplayPanel.NON_TABBED_C2));
     }
 
     private JPanel getReportPanel() {
@@ -2139,53 +1956,15 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JPanel getOverlaysPanel() {
         List<List<Component>> comps = new ArrayList<>();
 
-        csbUnitOverviewTextShadowColor = new ColourSelectorButton(Messages.getString(
-              "CommonSettingsDialog.colors.UnitOverviewTextShadowColor"));
-        csbUnitOverviewTextShadowColor.setColour(GUIP.getUnitOverviewTextShadowColor());
-        csbUnitOverviewTextShadowColor.setToolTipText(Messages.getString(
-              "CommonSettingsDialog.colors.UnitOverviewTextShadowColor.tooltip"));
-        csbUnitOverviewConditionShadowColor = new ColourSelectorButton(Messages.getString(
-              "CommonSettingsDialog.colors.UnitOverviewConditionShadowColor"));
-        csbUnitOverviewConditionShadowColor.setColour(GUIP.getUnitOverviewConditionShadowColor());
-        csbUnitOverviewConditionShadowColor.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.colors.UnitOverviewConditionShadowColor.tooltip"));
-        comps.add(List.of(createOverlayOverviewGrid(
-              csbUnitOverviewTextShadowColor, csbUnitOverviewConditionShadowColor)));
-
-        addLineSpacer(comps);
-
-        csbPlanetaryConditionsColorTitle = new ColourSelectorButton(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorTitle"));
-        csbPlanetaryConditionsColorTitle.setColour(GUIP.getPlanetaryConditionsColorTitle());
-        csbPlanetaryConditionsColorTitle.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorTitle.tooltip"));
         csbPlanetaryConditionsColorText = new ColourSelectorButton(Messages.getString(
             "CommonSettingsDialog.colors.PlanetaryConditionsColorText"));
         csbPlanetaryConditionsColorText.setColour(GUIP.getPlanetaryConditionsColorText());
         csbPlanetaryConditionsColorText.setToolTipText(Messages.getString(
             "CommonSettingsDialog.colors.PlanetaryConditionsColorText.tooltip"));
-        csbPlanetaryConditionsColorBackground = new ColourSelectorButton(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorBackground"));
-        csbPlanetaryConditionsColorBackground.setColour(GUIP.getPlanetaryConditionsColorBackground());
-        csbPlanetaryConditionsColorBackground.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorBackground.tooltip"));
-        csbPlanetaryConditionsColorCold = new ColourSelectorButton(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorCold"));
-        csbPlanetaryConditionsColorCold.setColour(GUIP.getPlanetaryConditionsColorCold());
-        csbPlanetaryConditionsColorCold.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorCold.tooltip"));
-        csbPlanetaryConditionsColorHot = new ColourSelectorButton(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorHot"));
-        csbPlanetaryConditionsColorHot.setColour(GUIP.getPlanetaryConditionsColorHot());
-        csbPlanetaryConditionsColorHot.setToolTipText(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsColorHot.tooltip"));
 
           configureCheckBox(planetaryConditionsShowDefaults, Messages.getString(
                 "CommonSettingsDialog.planetaryConditionsShowDefaults.tooltip"));
         planetaryConditionsShowDefaults.setSelected(GUIP.getPlanetaryConditionsShowDefaults());
-          configureCheckBox(planetaryConditionsShowHeader, Messages.getString(
-                "CommonSettingsDialog.planetaryConditionsShowHeader.tooltip"));
-        planetaryConditionsShowHeader.setSelected(GUIP.getPlanetaryConditionsShowHeader());
           configureCheckBox(planetaryConditionsShowLabels, Messages.getString(
                 "CommonSettingsDialog.planetaryConditionsShowLabels.tooltip"));
         planetaryConditionsShowLabels.setSelected(GUIP.getPlanetaryConditionsShowLabels());
@@ -2196,29 +1975,9 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                 "CommonSettingsDialog.planetaryConditionsShowIndicators.tooltip"));
         planetaryConditionsShowIndicators.setSelected(GUIP.getPlanetaryConditionsShowIndicators());
 
-        int planetaryOpacity = Math.clamp(GUIP.getPlanetaryConditionsBackgroundTransparency(), 0, 255);
-        planetaryConditionsBackgroundTransparency = new JSlider(0, 255, planetaryOpacity);
-          JSpinner planetaryConditionsBackgroundOpacityPercent =
-              new JSpinner(new SpinnerNumberModel(0, 0, 100, 1));
-        String planetaryOpacityHelp = Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsBackgroundTransparency.tooltip");
-        planetaryConditionsBackgroundTransparency.setToolTipText(planetaryOpacityHelp);
-        planetaryConditionsBackgroundOpacityPercent.setToolTipText(planetaryOpacityHelp);
-        JPanel planetaryConditionsBackgroundOpacityControl = createGameBoardFovOpacityControl(
-              planetaryConditionsBackgroundTransparency, planetaryConditionsBackgroundOpacityPercent);
-        planetaryConditionsBackgroundOpacityControl.setToolTipText(planetaryOpacityHelp);
-        JLabel planetaryConditionsBackgroundTransparencyLabel = new JLabel(Messages.getString(
-            "CommonSettingsDialog.colors.PlanetaryConditionsBackgroundTransparency"));
-        planetaryConditionsBackgroundTransparencyLabel.setToolTipText(planetaryOpacityHelp);
-        comps.add(List.of(createOverlayPlanetaryGrid(
-              csbPlanetaryConditionsColorTitle, csbPlanetaryConditionsColorText,
-              csbPlanetaryConditionsColorBackground, csbPlanetaryConditionsColorCold,
-              csbPlanetaryConditionsColorHot, planetaryConditionsShowDefaults,
-              planetaryConditionsShowHeader, planetaryConditionsShowLabels,
-              planetaryConditionsShowValues, planetaryConditionsShowIndicators,
-            planetaryConditionsBackgroundTransparencyLabel,
-            planetaryConditionsBackgroundTransparency,
-            planetaryConditionsBackgroundOpacityControl)));
+        comps.add(List.of(createOverlayPlanetaryGrid(csbPlanetaryConditionsColorText,
+              planetaryConditionsShowDefaults, planetaryConditionsShowLabels,
+              planetaryConditionsShowValues, planetaryConditionsShowIndicators)));
 
         addLineSpacer(comps);
 
@@ -2334,25 +2093,12 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         return createSettingsPanel(comps);
     }
 
-    static SettingsFormPanel createOverlayOverviewGrid(JComponent textShadow, JComponent conditionShadow) {
-        SettingsFormPanel grid = new SettingsFormPanel(
-              "CommonSettingsOverlayOverviewGrid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
-        grid.addEqualWidthComponentGrid(2, textShadow, conditionShadow);
-        return grid;
-    }
-
-    static SettingsFormPanel createOverlayPlanetaryGrid(JComponent titleColor, JComponent textColor,
-        JComponent backgroundColor, JComponent coldColor, JComponent hotColor,
-        JCheckBox showDefaults, JCheckBox showHeader, JCheckBox showLabels,
-        JCheckBox showValues, JCheckBox showIndicators, JLabel opacityLabel,
-        JSlider opacitySlider, JComponent opacityControl) {
+    static SettingsFormPanel createOverlayPlanetaryGrid(JComponent textColor, JCheckBox showDefaults,
+        JCheckBox showLabels, JCheckBox showValues, JCheckBox showIndicators) {
         SettingsFormPanel grid = new SettingsFormPanel(
               "CommonSettingsOverlayPlanetaryGrid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
-        grid.addEqualWidthComponentGrid(2, titleColor, textColor, backgroundColor, coldColor, hotColor);
-        grid.addEqualWidthComponentGrid(2,
-              showDefaults, showHeader, showLabels, showValues, showIndicators);
-        opacityLabel.setLabelFor(opacitySlider);
-        grid.addEqualWidthComponentGrid(2, opacityLabel, opacityControl);
+        grid.addEqualWidthComponentGrid(2, textColor);
+        grid.addEqualWidthComponentGrid(2, showDefaults, showLabels, showValues, showIndicators);
         return grid;
     }
 
@@ -2444,8 +2190,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JPanel getMiniMapPanel() {
         List<List<Component>> comps = new ArrayList<>();
         configureCheckBox(mmSymbol, null);
-              configureCheckBox(gameSummaryMM, Messages.getString("CommonSettingsDialog.gameSummaryMM.tooltip",
-                Configuration.gameSummaryImagesMMDir()));
         JLabel gifGameSummaryRecordingLabel =
               new JLabel(Messages.getString("CommonSettingsDialog.gifGameSummaryRecording.name"));
         String gifRecordingTooltip = Messages.getString("CommonSettingsDialog.gifGameSummaryRecording.tooltip");
@@ -2460,51 +2204,29 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         gifSaveDirectoryChooser.addActionListener(event -> selectGifSaveDirectory(gifSaveDirectory, getFrame()));
         JPanel gifSaveDirectoryControl = applicationPathControl(gifSaveDirectory, gifSaveDirectoryChooser);
         configureCheckBox(drawFacingArrowsOnMiniMap, null);
-        configureCheckBox(drawSensorRangeOnMiniMap, null);
         configureCheckBox(paintBordersOnMiniMap, null);
-        configureCheckBox(showUnitDisplayNamesOnMinimap,
-            Messages.getString("CommonSettingsDialog.showUnitDisplayNamesOnMinimap.tooltip"));
-
-        SpinnerNumberModel movePathPersistenceModel = new SpinnerNumberModel(GUIP.getMovePathPersistenceOnMiniMap(),
-              0,
-              100,
-              1);
-        movePathPersistenceOnMiniMap = new JSpinner(movePathPersistenceModel);
-        movePathPersistenceOnMiniMap.setMaximumSize(UIUtil.scaleForGUI(150, 40));
-        movePathPersistenceOnMiniMap.setToolTipText(Messages.getString(
-              "CommonSettingsDialog.movePathPersistence.tooltip"));
-        JLabel movePathPersistenceOnMiniMapLabel = new JLabel(Messages.getString(
-            "CommonSettingsDialog.movePathPersistence"));
-        movePathPersistenceOnMiniMapLabel.setLabelFor(movePathPersistenceOnMiniMap);
         comps.add(List.of(createMiniMapDisplayGrid(
-              mmSymbol, gameSummaryMM,
+              mmSymbol,
               gifGameSummaryRecordingLabel, gifGameSummaryRecording,
               gifSaveDirectoryLabel, gifSaveDirectoryControl,
-              drawFacingArrowsOnMiniMap, drawSensorRangeOnMiniMap,
-              paintBordersOnMiniMap, showUnitDisplayNamesOnMinimap,
-              movePathPersistenceOnMiniMapLabel, movePathPersistenceOnMiniMap)));
+              drawFacingArrowsOnMiniMap, paintBordersOnMiniMap)));
 
         return createSettingsPanel(comps);
     }
 
     static SettingsFormPanel createMiniMapDisplayGrid(
-        JCheckBox symbols, JCheckBox summaryImage,
+        JCheckBox symbols,
         JLabel recordingLabel, JComponent recordingControl,
         JLabel saveDirectoryLabel, JComponent saveDirectoryControl,
-        JCheckBox facingArrows, JCheckBox sensorRange,
-        JCheckBox borders, JCheckBox unitNames,
-        JLabel persistenceLabel, JComponent persistenceControl) {
+        JCheckBox facingArrows, JCheckBox borders) {
         SettingsFormPanel grid = new SettingsFormPanel("CommonSettingsMiniMapDisplayGrid",
               SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
         recordingLabel.setLabelFor(recordingControl);
         saveDirectoryLabel.setLabelFor(saveDirectoryControl);
-        persistenceLabel.setLabelFor(persistenceControl);
-        grid.addEqualWidthComponentGrid(2, symbols, summaryImage);
+        grid.addEqualWidthComponentGrid(2, symbols);
         grid.addEqualWidthComponentGrid(2, recordingLabel, recordingControl);
         grid.addEqualWidthComponentGrid(2, saveDirectoryLabel, saveDirectoryControl);
-        grid.addEqualWidthComponentGrid(2, facingArrows, sensorRange);
-        grid.addEqualWidthComponentGrid(2, borders, unitNames);
-        grid.addEqualWidthComponentGrid(2, persistenceLabel, persistenceControl);
+        grid.addEqualWidthComponentGrid(2, facingArrows, borders);
         return grid;
     }
 
@@ -2710,15 +2432,11 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         addLineSpacer(comps);
 
         configureCheckBox(teamColoring, Messages.getString("CommonSettingsDialog.teamColoring.tooltip"));
-        configureCheckBox(dockOnLeft, null);
-        dockOnLeft.setSelected(GUIP.getDockOnLeft());
-        configureCheckBox(dockMultipleOnYAxis, null);
-        dockMultipleOnYAxis.setSelected(GUIP.getDockMultipleOnYAxis());
         configureCheckBox(useCamoOverlay, null);
         useCamoOverlay.setSelected(GUIP.getUseCamoOverlay());
         row = new ArrayList<>();
         row.add(createBehaviorOptionsGrid("CommonSettingsWindowLayoutGrid",
-              teamColoring, dockOnLeft, dockMultipleOnYAxis, useCamoOverlay));
+              teamColoring, useCamoOverlay));
         comps.add(row);
 
         addLineSpacer(comps);
@@ -2841,18 +2559,14 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             nagForDoomedMove.setSelected(GUIP.getNagForDoomedMove());
             nagForNoArtilleryDesignation.setSelected(GUIP.getNagForNoArtilleryDesignation());
             nagForAutoEject.setSelected(GUIP.getNagForAutoEject());
-            animateMove.setSelected(GUIP.getShowMoveStep());
             showWrecks.setSelected(GUIP.getShowWrecks());
             tooltipDelay.setValue(Math.max(0, GUIP.getTooltipDelay()));
             tooltipDismissDelay.setValue(Math.max(-1, GUIP.getTooltipDismissDelay()));
-            tooltipDistSuppression.setValue(Math.max(0, GUIP.getTooltipDistSuppression()));
             showWpsInTT.setSelected(GUIP.getShowWpsInTT());
             showWpsLocinTT.setSelected(GUIP.getShowWpsLocinTT());
             showArmorMiniVisTT.setSelected(GUIP.getShowArmorMiniVisTT());
             showPilotPortraitTT.setSelected(GUIP.getShowPilotPortraitTT());
             comboDefaultWeaponSortOrder.setSelectedItem(GUIP.getDefaultWeaponSortOrder());
-            mouseWheelZoom.setSelected(GUIP.getMouseWheelZoom());
-            mouseWheelZoomFlip.setSelected(GUIP.getMouseWheelZoomFlip());
 
             moveDefaultClimbMode.setSelected(GUIP.getMoveDefaultClimbMode());
 
@@ -2921,19 +2635,14 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             unitLabelStyle.setSelectedItem(GUIP.getUnitLabelStyle());
             nameplateMode.setSelectedItem(GUIP.getNameplateMode());
             showDamageDecal.setSelected(GUIP.getShowDamageDecal());
-            aOHexShadows.setSelected(GUIP.getAOHexShadows());
-            floatingIso.setSelected(GUIP.getFloatingIso());
             mmSymbol.setSelected(GUIP.getMmSymbol());
             drawFacingArrowsOnMiniMap.setSelected(GUIP.getDrawFacingArrowsOnMiniMap());
-            drawSensorRangeOnMiniMap.setSelected(GUIP.getDrawSensorRangeOnMiniMap());
             paintBordersOnMiniMap.setSelected(GUIP.paintBorders());
-            showUnitDisplayNamesOnMinimap.setSelected(GUIP.showUnitDisplayNamesOnMinimap());
             levelHighlight.setSelected(GUIP.getLevelHighlight());
             showHexTypes.setSelected(GUIP.getHexTypesEnabled());
             hexLabelOutline.setSelected(GUIP.getHexLabelOutline());
             shadowMap.setSelected(GUIP.getShadowMap());
             hexInclines.setSelected(GUIP.getHexInclines());
-            useSoftCenter.setSelected(GUIP.getSoftCenter());
             useAutoCenter.setSelected(GUIP.getAutoCenter());
             useAutoSelectNext.setSelected(GUIP.getAutoSelectNextUnit());
             entityOwnerColor.setSelected(GUIP.getUnitLabelBorder());
@@ -2954,8 +2663,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                 }
             }
 
-            gameSummaryBV.setSelected(GUIP.getGameSummaryBoardView());
-            gameSummaryMM.setSelected(GUIP.getGameSummaryMinimap());
             gifGameSummaryRecording.setSelectedIndex(GUIP.getGifGameSummaryRecording().ordinal());
             boardGraphicsChoice.setSelectedIndex(GUIP.getBoardGraphics().ordinal());
             gifSaveDirectory.setText(GUIP.getGifGameSummarySaveDirectory());
@@ -2987,7 +2694,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
                 GUIP.getFovHighlightRingsRadii(), GUIP.getFovHighlightRingsColorsHsb());
             fovOutsideEnabled.setSelected(GUIP.getFovDarken());
             fovDarkenAlpha.setValue(GUIP.getFovDarkenAlpha());
-            fovStripesSpinner.setValue(GUIP.getFovStripes());
             fovGrayscaleEnabled.setSelected(GUIP.getFovGrayscale());
 
             fovHighlightAlpha.setEnabled(fovInsideEnabled.isSelected());
@@ -2995,11 +2701,9 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             fovHighlightRingsEditor.setEditorEnabled(fovInsideEnabled.isSelected());
             fovDarkenAlpha.setEnabled(fovOutsideEnabled.isSelected());
             fovDarkenOpacityPercent.setEnabled(fovOutsideEnabled.isSelected());
-            fovStripesSpinner.setEnabled(fovOutsideEnabled.isSelected());
             fovGrayscaleEnabled.setEnabled(fovOutsideEnabled.isSelected());
 
             darkenAlphaLabel.setEnabled(fovOutsideEnabled.isSelected());
-            numStripesLabel.setEnabled(fovOutsideEnabled.isSelected());
             fovHighlightRangesLabel.setEnabled(fovInsideEnabled.isSelected());
             highlightAlphaLabel.setEnabled(fovInsideEnabled.isSelected());
 
@@ -3011,20 +2715,15 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             savedFovHighlight = GUIP.getFovHighlight();
             savedFovDarken = GUIP.getFovDarken();
             savedFovGrayscale = GUIP.getFovGrayscale();
-            savedAOHexShadows = GUIP.getAOHexShadows();
             savedShadowMap = GUIP.getShadowMap();
             savedHexInclines = GUIP.getHexInclines();
             savedLevelHighlight = GUIP.getLevelHighlight();
             savedShowHexTypes = GUIP.getHexTypesEnabled();
             savedHexLabelOutline = GUIP.getHexLabelOutline();
-            savedFloatingIso = GUIP.getFloatingIso();
             savedMmSymbol = GUIP.getMmSymbol();
             savedDrawFacingArrowsOnMiniMap = GUIP.getDrawFacingArrowsOnMiniMap();
-            savedDrawSensorRangeOnMiniMap = GUIP.getDrawSensorRangeOnMiniMap();
             savedPaintBorders = GUIP.paintBorders();
             savedTeamColoring = GUIP.getTeamColoring();
-            savedDockOnLeft = GUIP.getDockOnLeft();
-            savedDockMultipleOnYAxis = GUIP.getDockMultipleOnYAxis();
             savedUseCamoOverlay = GUIP.getUseCamoOverlay();
             savedUnitLabelBorder = GUIP.getUnitLabelBorder();
             savedShowDamageDecal = GUIP.getShowDamageDecal();
@@ -3033,9 +2732,7 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             savedFovHighlightRingsColors = GUIP.getFovHighlightRingsColorsHsb();
             savedFovHighlightAlpha = GUIP.getFovHighlightAlpha();
             savedFovDarkenAlpha = GUIP.getFovDarkenAlpha();
-            savedNumStripesSlider = GUIP.getFovStripes();
             savedHighQualityGraphics = GUIP.getHighQualityGraphics();
-            savedMovePathPersistenceOnMiniMap = GUIP.getMovePathPersistenceOnMiniMap();
             loadAdvancedSettingsControls();
 
             for (KeyCommandBind kcb : KeyCommandBind.values()) {
@@ -3060,21 +2757,15 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setFovHighlight(savedFovHighlight);
         GUIP.setFovDarken(savedFovDarken);
         GUIP.setFovGrayscale(savedFovGrayscale);
-        GUIP.setAOHexShadows(savedAOHexShadows);
         GUIP.setShadowMap(savedShadowMap);
         GUIP.setHexInclines(savedHexInclines);
         GUIP.setLevelHighlight(savedLevelHighlight);
         GUIP.setHexTypesEnabled(savedShowHexTypes);
         GUIP.setHexLabelOutline(savedHexLabelOutline);
-        GUIP.setFloatingIso(savedFloatingIso);
         GUIP.setMmSymbol(savedMmSymbol);
-        GUIP.setDrawSensorRangeOnMiniMap(savedDrawSensorRangeOnMiniMap);
         GUIP.setDrawFacingArrowsOnMiniMap(savedDrawFacingArrowsOnMiniMap);
         GUIP.setPaintBorders(savedPaintBorders);
-        GUIP.setMovePathPersistenceOnMiniMap(savedMovePathPersistenceOnMiniMap);
         GUIP.setTeamColoring(savedTeamColoring);
-        GUIP.setDockOnLeft(savedDockOnLeft);
-        GUIP.setDockMultipleOnYAxis(savedDockMultipleOnYAxis);
         GUIP.setUseCamoOverlay(savedUseCamoOverlay);
         GUIP.setUnitLabelBorder(savedUnitLabelBorder);
         GUIP.setShowDamageDecal(savedShowDamageDecal);
@@ -3083,7 +2774,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setFovHighlightRingsColorsHsb(savedFovHighlightRingsColors);
         GUIP.setFovHighlightAlpha(savedFovHighlightAlpha);
         GUIP.setFovDarkenAlpha(savedFovDarkenAlpha);
-        GUIP.setFovStripes(savedNumStripesSlider);
         GUIP.setHighQualityGraphics(savedHighQualityGraphics);
 
         csbWarningColor.setColour(GUIP.getWarningColor());
@@ -3107,8 +2797,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         csbMoveBackColor.setColour(GUIP.getMoveBackColor());
         csbMoveSprintColor.setColour(GUIP.getMoveSprintColor());
 
-        csbFireSolutionCanSeeColor.setColour(GUIP.getFireSolnCanSeeColor());
-        csbFireSolutionNoSeeColor.setColour(GUIP.getFireSolnNoSeeColor());
         csbFieldOfFireMinColor.setColour(GUIP.getFieldOfFireMinColor());
         csbFieldOfFireShortColor.setColour(GUIP.getFieldOfFireShortColor());
         csbFieldOfFireMediumColor.setColour(GUIP.getFieldOfFireMediumColor());
@@ -3138,8 +2826,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         fontTypeChooserMoveFont.setSelectedItem(GUIP.getMoveFontType());
         moveFontSize.setValue(Math.max(1, GUIP.getMoveFontSize()));
         fontStyleChooserMoveFont.setSelectedIndex(GUIP.getMoveFontStyle());
-        darkenMapAtNight.setSelected(GUIP.getDarkenMapAtNight());
-        translucentHiddenUnits.setSelected(GUIP.getTranslucentHiddenUnits());
 
         artilleryDisplayMisses.setSelected(GUIP.getShowArtilleryMisses());
         artilleryDisplayDriftedHits.setSelected(GUIP.getShowArtilleryDrifts());
@@ -3147,21 +2833,8 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         bombsDisplayMisses.setSelected(GUIP.getShowBombMisses());
         bombsDisplayDrifts.setSelected(GUIP.getShowBombDrifts());
 
-        loadUnitDisplayOrder(unitDisplayNonTabbed, savedUnitDisplayOrder());
         loadSensorPreferenceOrder(sensorPreferenceOrder, GUIP.getSensorPreferenceOrder());
 
-        unitDisplayAutoDisplayReportCombo.setSelectedItem(GUIP.getUnitDisplayAutoDisplayReportPhase());
-        unitDisplayAutoDisplayNonReportCombo.setSelectedItem(GUIP.getUnitDisplayAutoDisplayNonReportPhase());
-        miniMapAutoDisplayReportCombo.setSelectedItem(GUIP.getMinimapAutoDisplayReportPhase());
-        miniMapAutoDisplayNonReportCombo.setSelectedItem(GUIP.getMinimapAutoDisplayNonReportPhase());
-        miniReportAutoDisplayReportCombo.setSelectedItem(GUIP.getMiniReportAutoDisplayReportPhase());
-        miniReportAutoDisplayNonReportCombo.setSelectedItem(GUIP.getMiniReportAutoDisplayNonReportPhase());
-        playerListAutoDisplayReportCombo.setSelectedItem(GUIP.getPlayerListAutoDisplayReportPhase());
-        playerListAutoDisplayNonReportCombo.setSelectedItem(GUIP.getPlayerListAutoDisplayNonReportPhase());
-        forceDisplayAutoDisplayReportCombo.setSelectedItem(GUIP.getForceDisplayAutoDisplayReportPhase());
-        forceDisplayAutoDisplayNonReportCombo.setSelectedItem(GUIP.getForceDisplayAutoDisplayNonReportPhase());
-        displayMoveDisplayDuringMovePhases.setSelected(GUIP.getMoveDisplayTabDuringMovePhases());
-        displayFireDisplayDuringFirePhases.setSelected(GUIP.getFireDisplayTabDuringFiringPhases());
 
         csbUnitDisplayHeatLevel1.setColour(GUIP.getUnitDisplayHeatLevel1());
         csbUnitDisplayHeatLevel2.setColour(GUIP.getUnitDisplayHeatLevel2());
@@ -3179,24 +2852,20 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         unitDisplayHeatLevel6Spinner.setValue(GUIP.getUnitDisplayHeatValue6());
 
         unitTooltipSeenByCbo.setSelectedIndex(GUIP.getUnitToolTipSeenByResolution());
-        unitDisplayWeaponListHeightSpinner.setValue(GUIP.getUnitDisplayWeaponListHeight());
 
         unitDisplayMekArmorLargeFontSizeSpinner.setValue(GUIP.getUnitDisplayMekArmorLargeFontSize());
         unitDisplayMekArmorMediumFontSizeSpinner.setValue(GUIP.getUnitDisplayMekArmorMediumFontSize());
         unitDisplayMekArmorSmallFontSizeSpinner.setValue(GUIP.getUnitDisplayMekArmorSmallFontSize());
         unitDisplayMekLargeFontSizeSpinner.setValue(GUIP.getUnitDisplayMekLargeFontSize());
-        unitDisplayMekMediumFontSizeSpinner.setValue(GUIP.getUnitDisplayMekMediumFontSize());
 
         csbUnitTooltipFGColor.setColour(GUIP.getUnitToolTipFGColor());
         csbUnitTooltipLightFGColor.setColour(GUIP.getToolTipLightFGColor());
         csbUnitTooltipBuildingFGColor.setColour(GUIP.getUnitToolTipBuildingFGColor());
         csbUnitTooltipAltFGColor.setColour(GUIP.getUnitToolTipAltFGColor());
-        csbUnitTooltipBlockFGColor.setColour(GUIP.getUnitToolTipBlockFGColor());
         csbUnitTooltipTerrainFGColor.setColour(GUIP.getUnitToolTipTerrainFGColor());
         csbUnitTooltipBGColor.setColour(GUIP.getUnitToolTipBGColor());
         csbUnitTooltipBuildingBGColor.setColour(GUIP.getUnitToolTipBuildingBGColor());
         csbUnitTooltipAltBGColor.setColour(GUIP.getUnitToolTipAltBGColor());
-        csbUnitTooltipBlockBGColor.setColour(GUIP.getUnitToolTipBlockBGColor());
         csbUnitTooltipTerrainBGColor.setColour(GUIP.getUnitToolTipTerrainBGColor());
 
         csbUnitTooltipHighlightColor.setColour(GUIP.getUnitToolTipHighlightColor());
@@ -3222,21 +2891,13 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         fontTypeChooserReportFont.setSelectedItem(GUIP.getReportFontType());
         showReportSprites.setSelected(GUIP.getMiniReportShowSprites());
 
-        csbUnitOverviewTextShadowColor.setColour(GUIP.getUnitOverviewTextShadowColor());
-        csbUnitOverviewConditionShadowColor.setColour(GUIP.getUnitOverviewConditionShadowColor());
 
-        csbPlanetaryConditionsColorTitle.setColour(GUIP.getPlanetaryConditionsColorTitle());
         csbPlanetaryConditionsColorText.setColour(GUIP.getPlanetaryConditionsColorText());
-        csbPlanetaryConditionsColorBackground.setColour(GUIP.getPlanetaryConditionsColorBackground());
-        csbPlanetaryConditionsColorCold.setColour(GUIP.getPlanetaryConditionsColorCold());
-        csbPlanetaryConditionsColorHot.setColour(GUIP.getPlanetaryConditionsColorHot());
 
         planetaryConditionsShowDefaults.setSelected(GUIP.getPlanetaryConditionsShowDefaults());
-        planetaryConditionsShowHeader.setSelected(GUIP.getPlanetaryConditionsShowHeader());
         planetaryConditionsShowLabels.setSelected(GUIP.getPlanetaryConditionsShowLabels());
         planetaryConditionsShowValues.setSelected(GUIP.getPlanetaryConditionsShowValues());
         planetaryConditionsShowIndicators.setSelected(GUIP.getPlanetaryConditionsShowIndicators());
-        planetaryConditionsBackgroundTransparency.setValue(GUIP.getPlanetaryConditionsBackgroundTransparency());
 
         toastEnabled.setSelected(GUIP.getToastEnabled());
         toastDurationSpinner.setValue(clampToastSeconds(GUIP.getToastDurationSeconds()));
@@ -3262,8 +2923,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setShowDamageDecal(showDamageDecal.isSelected());
         GUIP.setUnitLabelBorder(entityOwnerColor.isSelected());
         GUIP.setTeamColoring(teamColoring.isSelected());
-        GUIP.setDockOnLeft(dockOnLeft.isSelected());
-        GUIP.setDockMultipleOnYAxis(dockMultipleOnYAxis.isSelected());
         GUIP.setUseCamoOverlay(useCamoOverlay.isSelected());
         GUIP.setAutoEndFiring(autoEndFiring.isSelected());
         GUIP.setAutoDeclareSearchlight(autoDeclareSearchlight.isSelected());
@@ -3285,7 +2944,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setNagForDoomedMove(nagForDoomedMove.isSelected());
         GUIP.setNagForNoArtilleryDesignation(nagForNoArtilleryDesignation.isSelected());
         GUIP.setNagForAutoEject(nagForAutoEject.isSelected());
-        GUIP.setShowMoveStep(animateMove.isSelected());
         GUIP.setShowWrecks(showWrecks.isSelected());
         GUIP.setShowWpsInTT(showWpsInTT.isSelected());
         GUIP.setShowWpsLocinTT(showWpsLocinTT.isSelected());
@@ -3313,8 +2971,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setMoveBackColor(csbMoveBackColor.getColour());
         GUIP.setMoveSprintColor(csbMoveSprintColor.getColour());
 
-        GUIP.setFireSolutionCanSeeColor(csbFireSolutionCanSeeColor.getColour());
-        GUIP.setFireSolutionNoSeeColor(csbFireSolutionNoSeeColor.getColour());
         GUIP.setFieldOfFireMinColor(csbFieldOfFireMinColor.getColour());
         GUIP.setFieldOfFireShortColor(csbFieldOfFireShortColor.getColour());
         GUIP.setBoardFieldOfFireMediumColor(csbFieldOfFireMediumColor.getColour());
@@ -3339,15 +2995,11 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setAttackArrowTransparency((Integer) attackArrowTransparency.getValue());
         GUIP.setECMTransparency((Integer) ecmTransparency.getValue());
         GUIP.setDrawFacingArrowsOnMiniMap(drawFacingArrowsOnMiniMap.isSelected());
-        GUIP.setDrawSensorRangeOnMiniMap(drawSensorRangeOnMiniMap.isSelected());
         GUIP.setPaintBorders(paintBordersOnMiniMap.isSelected());
-        GUIP.setShowUnitDisplayNamesOnMinimap(showUnitDisplayNamesOnMinimap.isSelected());
         GUIP.setButtonsPerRow((int) buttonsPerRow.getValue());
         GUIP.setPlayersRemainingToShow((int) playersRemainingToShow.getValue());
 
         GUIP.setTMMPipMode(tmmPipModeCbo.getSelectedIndex());
-        GUIP.setDarkenMapAtNight(darkenMapAtNight.isSelected());
-        GUIP.setTranslucentHiddenUnits(translucentHiddenUnits.isSelected());
 
         GUIP.setShowArtilleryMisses(artilleryDisplayMisses.isSelected());
         GUIP.setShowArtilleryDrifts(artilleryDisplayDriftedHits.isSelected());
@@ -3364,7 +3016,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setMoveFontStyle(fontStyleChooserMoveFont.getSelectedIndex());
         GUIP.setTooltipDelay((int) tooltipDelay.getValue());
         GUIP.setTooltipDismissDelay((int) tooltipDismissDelay.getValue());
-        GUIP.setTooltipDistSuppression((int) tooltipDistSuppression.getValue());
 
         GUIP.setValue(GUIPreferences.GUI_SCALE, (float) (guiScale.getValue()) / 10);
         GUIP.setExpandOptionSections(expandOptionSections.isSelected());
@@ -3374,8 +3025,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             CLIENT_PREFERENCES.setUnitStartChar(unitStart.charAt(0));
         }
 
-        GUIP.setMouseWheelZoom(mouseWheelZoom.isSelected());
-        GUIP.setMouseWheelZoomFlip(mouseWheelZoomFlip.isSelected());
 
         GUIP.setMoveDefaultClimbMode(moveDefaultClimbMode.isSelected());
 
@@ -3424,19 +3073,14 @@ public class CommonSettingsDialog extends AbstractButtonDialog
 
         CLIENT_PREFERENCES.setLocale(CommonSettingsDialog.LOCALE_CHOICES[displayLocale.getSelectedIndex()]);
         GUIP.setShowMapSheets(showMapSheets.isSelected());
-        GUIP.setAOHexShadows(aOHexShadows.isSelected());
-        GUIP.setFloatingIso(floatingIso.isSelected());
         GUIP.setMmSymbol(mmSymbol.isSelected());
         GUIP.setLevelHighlight(levelHighlight.isSelected());
         GUIP.setHexTypesEnabled(showHexTypes.isSelected());
         GUIP.setHexLabelOutline(hexLabelOutline.isSelected());
         GUIP.setShadowMap(shadowMap.isSelected());
         GUIP.setHexInclines(hexInclines.isSelected());
-        GUIP.setSoftCenter(useSoftCenter.isSelected());
         GUIP.setAutoCenter(useAutoCenter.isSelected());
         GUIP.setAutoSelectNextUnit(useAutoSelectNext.isSelected());
-        GUIP.setGameSummaryBoardView(gameSummaryBV.isSelected());
-        GUIP.setGameSummaryMinimap(gameSummaryMM.isSelected());
         int selectedRecordingIndex = gifGameSummaryRecording.getSelectedIndex();
         GifRecordingMode[] recordingModes = GifRecordingMode.values();
         boolean isValidRecordingIndex = (selectedRecordingIndex >= 0)
@@ -3445,7 +3089,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
               ? recordingModes[selectedRecordingIndex]
               : GifRecordingMode.ASK);
         GUIP.setGifGameSummarySaveDirectory(gifSaveDirectory.getText().trim());
-        GUIP.setShowUnitDisplayNamesOnMinimap(showUnitDisplayNamesOnMinimap.isSelected());
         UITheme newUITheme = (UITheme) uiThemes.getSelectedItem();
         String oldUITheme = GUIP.getUITheme();
         if (newUITheme != null && !oldUITheme.equals(newUITheme.getClassName())) {
@@ -3470,11 +3113,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
 
         if (tileSetChoice.getSelectedIndex() >= 0) {
             String tileSetFileName = tileSets.get(tileSetChoice.getSelectedIndex());
-            if (!CLIENT_PREFERENCES.getMapTileset().equals(tileSetFileName)
-                  && (clientgui != null)
-                  && (clientgui.getBoardView() != null)) {
-                clientgui.getBoardView().clearShadowMap();
-            }
             CLIENT_PREFERENCES.setMapTileset(tileSetFileName);
         }
 
@@ -3594,36 +3232,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             clientgui.updateButtonPanel(GamePhase.TARGETING);
         }
 
-        String[] unitDisplayPositions = {
-                        UnitDisplayPanel.NON_TABBED_A1, UnitDisplayPanel.NON_TABBED_B1, UnitDisplayPanel.NON_TABBED_C1,
-                        UnitDisplayPanel.NON_TABBED_A2, UnitDisplayPanel.NON_TABBED_B2, UnitDisplayPanel.NON_TABBED_C2
-        };
-        boolean unitDisplayNonTabbedChanged = false;
-        int savedPositions = Math.min(unitDisplayNonTabbed.getSize(), unitDisplayPositions.length);
-        for (int index = 0; index < savedPositions; index++) {
-            String position = unitDisplayPositions[index];
-            String panelName = unitDisplayNonTabbed.get(index);
-            if (!panelName.equals(UNIT_DISPLAY_ORDER_PREFERENCES.getString(position))) {
-                UNIT_DISPLAY_ORDER_PREFERENCES.setValue(position, panelName);
-                unitDisplayNonTabbedChanged = true;
-            }
-        }
-        if (unitDisplayNonTabbedChanged && (clientgui != null) && !GUIP.getUnitDisplayStartTabbed()) {
-            if (clientgui.getUnitDisplay() != null) { clientgui.getUnitDisplay().setDisplayNonTabbed(); }
-        }
-
-        GUIP.setUnitDisplayAutoDisplayReportPhase(unitDisplayAutoDisplayReportCombo.getSelectedIndex());
-        GUIP.setUnitDisplayAutoDisplayNonReportPhase(unitDisplayAutoDisplayNonReportCombo.getSelectedIndex());
-        GUIP.setMinimapAutoDisplayReportPhase(miniMapAutoDisplayReportCombo.getSelectedIndex());
-        GUIP.setMinimapAutoDisplayNonReportPhase(miniMapAutoDisplayNonReportCombo.getSelectedIndex());
-        GUIP.setMiniReportAutoDisplayReportPhase(miniReportAutoDisplayReportCombo.getSelectedIndex());
-        GUIP.setMiniReportAutoDisplayNonReportPhase(miniReportAutoDisplayNonReportCombo.getSelectedIndex());
-        GUIP.setPlayerListAutoDisplayReportPhase(playerListAutoDisplayReportCombo.getSelectedIndex());
-        GUIP.setPlayerListAutoDisplayNonReportPhase(playerListAutoDisplayNonReportCombo.getSelectedIndex());
-        GUIP.setForceDisplayAutoDisplayReportPhase(forceDisplayAutoDisplayReportCombo.getSelectedIndex());
-        GUIP.setForceDisplayAutoDisplayNonReportPhase(forceDisplayAutoDisplayNonReportCombo.getSelectedIndex());
-        GUIP.setMoveDisplayTabDuringMovePhases(displayMoveDisplayDuringMovePhases.isSelected());
-        GUIP.setFireDisplayTabDuringFiringPhases(displayFireDisplayDuringFirePhases.isSelected());
 
         GUIP.setUnitDisplayHeatColorLevel1(csbUnitDisplayHeatLevel1.getColour());
         GUIP.setUnitDisplayHeatColorLevel2(csbUnitDisplayHeatLevel2.getColour());
@@ -3640,24 +3248,20 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setUnitDisplayHeatColorValue6((Integer) unitDisplayHeatLevel6Spinner.getValue());
 
         GUIP.setUnitToolTipSeenByResolution(unitTooltipSeenByCbo.getSelectedIndex());
-        GUIP.setUnitDisplayWeaponListHeight((Integer) unitDisplayWeaponListHeightSpinner.getValue());
 
         GUIP.setUnitDisplayMekArmorLargeFontSize((Integer) unitDisplayMekArmorLargeFontSizeSpinner.getValue());
         GUIP.setUnitDisplayMekArmorMediumFontSize((Integer) unitDisplayMekArmorMediumFontSizeSpinner.getValue());
         GUIP.setUnitDisplayMekArmorSmallFontSize((Integer) unitDisplayMekArmorSmallFontSizeSpinner.getValue());
         GUIP.setUnitDisplayMekLargeFontSize((Integer) unitDisplayMekLargeFontSizeSpinner.getValue());
-        GUIP.setUnitDisplayMekMediumFontSize((Integer) unitDisplayMekMediumFontSizeSpinner.getValue());
 
         GUIP.setUnitToolTipFGColor(csbUnitTooltipFGColor.getColour());
         GUIP.setUnitTooltipLightFGColor(csbUnitTooltipLightFGColor.getColour());
         GUIP.setUnitTooltipBuildingFGColor(csbUnitTooltipBuildingFGColor.getColour());
         GUIP.setUnitTooltipAltFGColor(csbUnitTooltipAltFGColor.getColour());
-        GUIP.setUnitTooltipBlockFGColor(csbUnitTooltipBlockFGColor.getColour());
         GUIP.setUnitTooltipTerrainFGColor(csbUnitTooltipTerrainFGColor.getColour());
         GUIP.setUnitToolTipBGColor(csbUnitTooltipBGColor.getColour());
         GUIP.setUnitTooltipBuildingBGColor(csbUnitTooltipBuildingBGColor.getColour());
         GUIP.setUnitTooltipAltBGColor(csbUnitTooltipAltBGColor.getColour());
-        GUIP.setUnitTooltipBlockBGColor(csbUnitTooltipBlockBGColor.getColour());
         GUIP.setUnitTooltipTerrainBGColor(csbUnitTooltipTerrainBGColor.getColour());
 
         GUIP.setUnitTooltipHighlightColor(csbUnitTooltipHighlightColor.getColour());
@@ -3697,26 +3301,14 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         GUIP.setMiniReportShowUnits(chkReportShowUnits.isSelected());
         GUIP.setMiniReportShowKeywords(chkReportShowKeywords.isSelected());
         GUIP.setMiniReportShowFilter(chkReportShowFilter.isSelected());
-        if ((clientgui != null) && (clientgui.getMiniReportDisplay() != null)) {
-            clientgui.getMiniReportDisplay().refreshSearchPanel();
-        }
 
-        GUIP.setUnitOverviewTextShadowColor(csbUnitOverviewTextShadowColor.getColour());
-        GUIP.setUnitOverviewConditionShadowColor(csbUnitOverviewConditionShadowColor.getColour());
 
-        GUIP.setPlanetaryConditionsColorTitle(csbPlanetaryConditionsColorTitle.getColour());
         GUIP.setPlanetaryConditionsColorText(csbPlanetaryConditionsColorText.getColour());
-        GUIP.setPlanetaryConditionsColorBackground(csbPlanetaryConditionsColorBackground.getColour());
-        GUIP.setPlanetaryConditionsColorCold(csbPlanetaryConditionsColorCold.getColour());
-        GUIP.setPlanetaryConditionsColorHot(csbPlanetaryConditionsColorHot.getColour());
 
         GUIP.setPlanetaryConditionsShowDefaults(planetaryConditionsShowDefaults.isSelected());
-        GUIP.setPlanetaryConditionsShowHeader(planetaryConditionsShowHeader.isSelected());
         GUIP.setPlanetaryConditionsShowLabels(planetaryConditionsShowLabels.isSelected());
         GUIP.setPlanetaryConditionsShowValues(planetaryConditionsShowValues.isSelected());
         GUIP.setPlanetaryConditionsShowIndicators(planetaryConditionsShowIndicators.isSelected());
-        GUIP.setPlanetaryConditionsBackgroundTransparency(
-            planetaryConditionsBackgroundTransparency.getValue());
 
         GUIP.setToastEnabled(toastEnabled.isSelected());
         GUIP.setToastDurationSeconds((Integer) toastDurationSpinner.getValue());
@@ -3757,14 +3349,10 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             GUIP.setFovDarken(fovOutsideEnabled.isSelected());
             fovDarkenAlpha.setEnabled(fovOutsideEnabled.isSelected());
             fovDarkenOpacityPercent.setEnabled(fovOutsideEnabled.isSelected());
-            fovStripesSpinner.setEnabled(fovOutsideEnabled.isSelected());
             darkenAlphaLabel.setEnabled(fovOutsideEnabled.isSelected());
-            numStripesLabel.setEnabled(fovOutsideEnabled.isSelected());
             fovGrayscaleEnabled.setEnabled(fovOutsideEnabled.isSelected());
         } else if (source.equals(fovGrayscaleEnabled)) {
             GUIP.setFovGrayscale(fovGrayscaleEnabled.isSelected());
-        } else if (source.equals(aOHexShadows)) {
-            GUIP.setAOHexShadows(aOHexShadows.isSelected());
         } else if (source.equals(shadowMap)) {
             GUIP.setShadowMap(shadowMap.isSelected());
         } else if (source.equals(hexInclines)) {
@@ -3775,8 +3363,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             GUIP.setHexTypesEnabled(showHexTypes.isSelected());
         } else if (source.equals(hexLabelOutline)) {
             GUIP.setHexLabelOutline(hexLabelOutline.isSelected());
-        } else if (source.equals(floatingIso)) {
-            GUIP.setFloatingIso(floatingIso.isSelected());
         } else if (source.equals(mmSymbol)) {
             GUIP.setMmSymbol(mmSymbol.isSelected());
         } else if (source.equals(teamColoring)) {
@@ -3793,14 +3379,8 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             GUIP.setHighPerformanceGraphics(chkHighPerformanceGraphics.isSelected());
         } else if (source.equals(drawFacingArrowsOnMiniMap)) {
             GUIP.setDrawFacingArrowsOnMiniMap(drawFacingArrowsOnMiniMap.isSelected());
-        } else if (source.equals(drawSensorRangeOnMiniMap)) {
-            GUIP.setDrawFacingArrowsOnMiniMap(drawSensorRangeOnMiniMap.isSelected());
         } else if (source.equals(paintBordersOnMiniMap)) {
             GUIP.setPaintBorders(paintBordersOnMiniMap.isSelected());
-        } else if (source.equals(movePathPersistenceOnMiniMap)) {
-            GUIP.setMovePathPersistenceOnMiniMap((int) movePathPersistenceOnMiniMap.getValue());
-        } else if (source.equals(showUnitDisplayNamesOnMinimap)) {
-            GUIP.setShowUnitDisplayNamesOnMinimap(showUnitDisplayNamesOnMinimap.isSelected());
         }
     }
 
@@ -4001,17 +3581,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         return content;
     }
 
-    private JComboBox<String> createHideShowComboBox(int i) {
-        JComboBox<String> cb = new JComboBox<>();
-        cb.addItem(Messages.getString("ClientGUI.Hide"));
-        cb.addItem(Messages.getString("ClientGUI.Show"));
-        cb.addItem(Messages.getString("ClientGUI.Manual"));
-        cb.setMaximumSize(new Dimension(150, 40));
-        cb.setSelectedIndex(i);
-
-        return cb;
-    }
-
     private JPanel aiDisplayPanel() {
         List<List<Component>> comps = new ArrayList<>();
         configureCheckBox(showAutoResolvePanel,
@@ -4047,88 +3616,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         grid.addEqualWidthComponentGrid(2, autoResolve, experimental);
         favoriteBehaviorLabel.setLabelFor(favoriteBehaviorControl);
         grid.addEqualWidthComponentGrid(2, favoriteBehaviorLabel, favoriteBehaviorControl);
-        return grid;
-    }
-
-    private JPanel getPhasePanel() {
-        List<List<Component>> comps = new ArrayList<>();
-
-        JLabel unitDisplayReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
-        unitDisplayAutoDisplayReportCombo = createHideShowComboBox(GUIP.getUnitDisplayAutoDisplayReportPhase());
-        JLabel unitDisplayNonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));
-        unitDisplayAutoDisplayNonReportCombo = createHideShowComboBox(GUIP.getUnitDisplayAutoDisplayNonReportPhase());
-        comps.add(List.of(createAutoDisplayPhaseGrid("UnitDisplay",
-              unitDisplayReportLabel, unitDisplayAutoDisplayReportCombo,
-              unitDisplayNonReportLabel, unitDisplayAutoDisplayNonReportCombo)));
-
-        addLineSpacer(comps);
-
-        JLabel miniMapReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
-        miniMapAutoDisplayReportCombo = createHideShowComboBox(GUIP.getMinimapAutoDisplayReportPhase());
-        JLabel miniMapNonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));
-        miniMapAutoDisplayNonReportCombo = createHideShowComboBox(GUIP.getMinimapAutoDisplayNonReportPhase());
-        comps.add(List.of(createAutoDisplayPhaseGrid("MiniMap",
-              miniMapReportLabel, miniMapAutoDisplayReportCombo,
-              miniMapNonReportLabel, miniMapAutoDisplayNonReportCombo)));
-
-        addLineSpacer(comps);
-
-        JLabel miniReportReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
-        miniReportAutoDisplayReportCombo = createHideShowComboBox(GUIP.getMiniReportAutoDisplayReportPhase());
-        JLabel miniReportNonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));
-        miniReportAutoDisplayNonReportCombo = createHideShowComboBox(GUIP.getMiniReportAutoDisplayNonReportPhase());
-        comps.add(List.of(createAutoDisplayPhaseGrid("MiniReport",
-              miniReportReportLabel, miniReportAutoDisplayReportCombo,
-              miniReportNonReportLabel, miniReportAutoDisplayNonReportCombo)));
-
-        addLineSpacer(comps);
-
-        JLabel playerListReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
-        playerListAutoDisplayReportCombo = createHideShowComboBox(GUIP.getPlayerListAutoDisplayReportPhase());
-        JLabel playerListNonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));
-        playerListAutoDisplayNonReportCombo = createHideShowComboBox(GUIP.getPlayerListAutoDisplayNonReportPhase());
-        comps.add(List.of(createAutoDisplayPhaseGrid("PlayerList",
-              playerListReportLabel, playerListAutoDisplayReportCombo,
-              playerListNonReportLabel, playerListAutoDisplayNonReportCombo)));
-
-        addLineSpacer(comps);
-
-        JLabel forceDisplayReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.reportPhases"));
-        forceDisplayAutoDisplayReportCombo = createHideShowComboBox(GUIP.getForceDisplayAutoDisplayReportPhase());
-        JLabel forceDisplayNonReportLabel = new JLabel(Messages.getString("CommonSettingsDialog.nonReportPhases"));
-        forceDisplayAutoDisplayNonReportCombo = createHideShowComboBox(GUIP.getForceDisplayAutoDisplayNonReportPhase());
-        comps.add(List.of(createAutoDisplayPhaseGrid("ForceDisplay",
-              forceDisplayReportLabel, forceDisplayAutoDisplayReportCombo,
-              forceDisplayNonReportLabel, forceDisplayAutoDisplayNonReportCombo)));
-
-        addLineSpacer(comps);
-
-        displayMoveDisplayDuringMovePhases = new JCheckBox(
-              Messages.getString("CommonSettingsDialog.tabsMove"), GUIP.getMoveDisplayTabDuringMovePhases());
-        displayFireDisplayDuringFirePhases = new JCheckBox(
-              Messages.getString("CommonSettingsDialog.tabsFire"), GUIP.getFireDisplayTabDuringFiringPhases());
-        comps.add(List.of(createAutoDisplayTabGrid(
-              displayMoveDisplayDuringMovePhases, displayFireDisplayDuringFirePhases)));
-
-        return createSettingsPanel(comps);
-    }
-
-    static SettingsFormPanel createAutoDisplayPhaseGrid(String name,
-        JLabel reportLabel, JComponent reportControl,
-        JLabel nonReportLabel, JComponent nonReportControl) {
-        SettingsFormPanel grid = new SettingsFormPanel(
-              "CommonSettingsAutoDisplay" + name + "Grid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
-        reportLabel.setLabelFor(reportControl);
-        nonReportLabel.setLabelFor(nonReportControl);
-        grid.addEqualWidthComponentGrid(2,
-              reportLabel, reportControl, nonReportLabel, nonReportControl);
-        return grid;
-    }
-
-    static SettingsFormPanel createAutoDisplayTabGrid(JCheckBox movement, JCheckBox firing) {
-        SettingsFormPanel grid = new SettingsFormPanel(
-              "CommonSettingsAutoDisplayTabGrid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
-        grid.addEqualWidthComponentGrid(2, movement, firing);
         return grid;
     }
 
@@ -4672,56 +4159,24 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     private JPanel getAdvancedSettingsPanel() {
         List<List<Component>> comps = new ArrayList<>();
 
-        String backgroundHelp = Messages.getString("AdvancedOptions.Chatbox2BackColor.tooltip");
-        advancedChatboxBackgroundColor = new ColourSelectorButton(
-            Messages.getString("AdvancedOptions.Chatbox2BackColor.name"));
-        advancedChatboxBackgroundColor.setColour(GUIP.getChatbox2BackColor());
-        advancedChatboxBackgroundColor.setToolTipText(backgroundHelp);
-
-        String opacityHelp = Messages.getString("AdvancedOptions.Chatbox2Transparency.tooltip");
-        advancedChatboxOpacity = new JSlider(0, 255);
-        advancedChatboxOpacity.setToolTipText(opacityHelp);
-        JSpinner opacityPercent = new JSpinner(new SpinnerNumberModel(0, 0, 100, 1));
-        opacityPercent.setToolTipText(opacityHelp);
-        JPanel opacityControl = createGameBoardFovOpacityControl(advancedChatboxOpacity, opacityPercent);
-        opacityControl.setToolTipText(opacityHelp);
-        JLabel opacityLabel = new JLabel(Messages.getString("AdvancedOptions.Chatbox2Transparency.name"));
-        opacityLabel.setToolTipText(opacityHelp);
-
-        advancedChatboxAutoSlideDown = new JCheckBox(
-            Messages.getString("AdvancedOptions.Chatbox2AutoSlideDown.name"));
-        advancedChatboxAutoSlideDown.setToolTipText(
-            Messages.getString("AdvancedOptions.Chatbox2AutoSlideDown.tooltip"));
-        comps.add(List.of(createAdvancedChatGrid(
-              advancedChatboxBackgroundColor, advancedChatboxAutoSlideDown,
-              opacityLabel, advancedChatboxOpacity, opacityControl)));
-
-        addLineSpacer(comps);
-
         advancedKeyRepeatDelay = createBoundedIntegerSpinner(
               GUIP.getInt(GUIPreferences.ADVANCED_KEY_REPEAT_DELAY), 0, Integer.MAX_VALUE, 10);
         advancedKeyRepeatRate = createBoundedIntegerSpinner(
               GUIP.getInt(GUIPreferences.ADVANCED_KEY_REPEAT_RATE), 0, 100, 1);
-        advancedMoveStepDelay = createBoundedIntegerSpinner(
-              GUIP.getMoveStepDelay(), 0, Integer.MAX_VALUE, 10);
         JLabel keyRepeatDelayLabel = advancedFieldLabel(
               "AdvancedOptions.KeyRepeatDelay", advancedKeyRepeatDelay);
         JLabel keyRepeatRateLabel = advancedFieldLabel(
               "AdvancedOptions.KeyRepeatRate", advancedKeyRepeatRate);
-        JLabel moveStepDelayLabel = advancedFieldLabel(
-              "AdvancedOptions.MoveStepDelay", advancedMoveStepDelay);
         comps.add(List.of(createAdvancedTimingGrid(
               keyRepeatDelayLabel, advancedKeyRepeatDelay,
-              keyRepeatRateLabel, advancedKeyRepeatRate,
-              moveStepDelayLabel, advancedMoveStepDelay)));
+              keyRepeatRateLabel, advancedKeyRepeatRate)));
 
         addLineSpacer(comps);
 
-        advancedShowDrawTime = advancedCheckBox("AdvancedOptions.ShowFPS");
         advancedSkipSavePrompt = advancedCheckBox("AdvancedOptions.NoSaveNag");
         advancedSaveLobbyOnStart = advancedCheckBox("AdvancedOptions.SaveLobbyOnStart");
         comps.add(List.of(createAdvancedSafetyGrid(
-              advancedShowDrawTime, advancedSkipSavePrompt, advancedSaveLobbyOnStart)));
+              advancedSkipSavePrompt, advancedSaveLobbyOnStart)));
         advancedLobbyBackupsToKeep = createBoundedIntegerSpinner(
               GUIP.getLobbyBackupsToKeep(), 0, MAX_LOBBY_BACKUPS_TO_KEEP, 1);
         JLabel lobbyBackupsToKeepLabel = advancedFieldLabel(
@@ -4732,34 +4187,20 @@ public class CommonSettingsDialog extends AbstractButtonDialog
         return createSettingsPanel(comps);
     }
 
-    static SettingsFormPanel createAdvancedChatGrid(JComponent backgroundColor, JCheckBox autoSlide,
-        JLabel opacityLabel, JSlider opacitySlider, JComponent opacityControl) {
-        SettingsFormPanel grid = new SettingsFormPanel(
-              "CommonSettingsAdvancedChatGrid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
-        grid.addEqualWidthComponentGrid(2, backgroundColor, autoSlide);
-        opacityLabel.setLabelFor(opacitySlider);
-        grid.addEqualWidthComponentGrid(2, opacityLabel, opacityControl);
-        return grid;
-    }
-
     static SettingsFormPanel createAdvancedTimingGrid(JLabel repeatDelayLabel, JComponent repeatDelay,
-        JLabel repeatRateLabel, JComponent repeatRate,
-        JLabel moveDelayLabel, JComponent moveDelay) {
+        JLabel repeatRateLabel, JComponent repeatRate) {
         SettingsFormPanel grid = new SettingsFormPanel(
               "CommonSettingsAdvancedTimingGrid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
         repeatDelayLabel.setLabelFor(repeatDelay);
         repeatRateLabel.setLabelFor(repeatRate);
-        moveDelayLabel.setLabelFor(moveDelay);
-        grid.addEqualWidthComponentGrid(2,
-              repeatDelayLabel, repeatDelay, repeatRateLabel, repeatRate, moveDelayLabel, moveDelay);
+        grid.addEqualWidthComponentGrid(2, repeatDelayLabel, repeatDelay, repeatRateLabel, repeatRate);
         return grid;
     }
 
-    static SettingsFormPanel createAdvancedSafetyGrid(JCheckBox drawTime, JCheckBox skipSavePrompt,
-        JCheckBox saveLobby) {
+    static SettingsFormPanel createAdvancedSafetyGrid(JCheckBox skipSavePrompt, JCheckBox saveLobby) {
         SettingsFormPanel grid = new SettingsFormPanel(
               "CommonSettingsAdvancedSafetyGrid", SettingsFormPanel.DEFAULT_LABEL_WIDTH, 0);
-        grid.addEqualWidthComponentGrid(2, drawTime, skipSavePrompt, saveLobby);
+        grid.addEqualWidthComponentGrid(2, skipSavePrompt, saveLobby);
         return grid;
     }
 
@@ -4795,34 +4236,20 @@ public class CommonSettingsDialog extends AbstractButtonDialog
     }
 
     private void loadAdvancedSettingsControls() {
-        advancedChatboxBackgroundColor.setColour(GUIP.getChatbox2BackColor());
-        advancedChatboxOpacity.setValue(Math.clamp(GUIP.getChatBox2Transparency(), 0, 255));
-        advancedChatboxAutoSlideDown.setSelected(GUIP.getChatbox2AutoSlideDown());
         advancedKeyRepeatDelay.setValue(Math.max(0,
             GUIP.getInt(GUIPreferences.ADVANCED_KEY_REPEAT_DELAY)));
         advancedKeyRepeatRate.setValue(Math.clamp(
               GUIP.getInt(GUIPreferences.ADVANCED_KEY_REPEAT_RATE), 0, 100));
-        advancedMoveStepDelay.setValue(Math.max(0, GUIP.getMoveStepDelay()));
-        advancedShowDrawTime.setSelected(GUIP.getShowFPS());
         advancedSkipSavePrompt.setSelected(GUIP.getNoSaveNag());
         advancedSaveLobbyOnStart.setSelected(GUIP.getSaveLobbyOnStart());
         advancedLobbyBackupsToKeep.setValue(Math.clamp(GUIP.getLobbyBackupsToKeep(), 0, MAX_LOBBY_BACKUPS_TO_KEEP));
     }
 
     private void saveAdvancedSettingsControls() {
-        GUIP.setColor(GUIPreferences.ADVANCED_CHATBOX2_BACKCOLOR,
-            advancedChatboxBackgroundColor.getColour());
-        GUIP.setValue(GUIPreferences.ADVANCED_CHATBOX2_TRANSPARENCY,
-            advancedChatboxOpacity.getValue());
-        GUIP.setValue(GUIPreferences.ADVANCED_CHATBOX2_AUTO_SLIDE_DOWN,
-            advancedChatboxAutoSlideDown.isSelected());
         GUIP.setValue(GUIPreferences.ADVANCED_KEY_REPEAT_DELAY,
             (int) advancedKeyRepeatDelay.getValue());
         GUIP.setValue(GUIPreferences.ADVANCED_KEY_REPEAT_RATE,
             (int) advancedKeyRepeatRate.getValue());
-        GUIP.setValue(GUIPreferences.ADVANCED_MOVE_STEP_DELAY,
-            (int) advancedMoveStepDelay.getValue());
-        GUIP.setValue(GUIPreferences.ADVANCED_SHOW_FPS, advancedShowDrawTime.isSelected());
         GUIP.setValue(GUIPreferences.ADVANCED_NO_SAVE_NAG, advancedSkipSavePrompt.isSelected());
         GUIP.setValue(GUIPreferences.ADVANCED_SAVE_LOBBY_ON_START,
             advancedSaveLobbyOnStart.isSelected());
@@ -4836,8 +4263,6 @@ public class CommonSettingsDialog extends AbstractButtonDialog
             GUIP.setFovHighlightAlpha(Math.clamp(fovHighlightAlpha.getValue(), 0, 255));
         } else if (evt.getSource().equals(fovDarkenAlpha)) {
             GUIP.setFovDarkenAlpha(Math.clamp(fovDarkenAlpha.getValue(), 0, 255));
-        } else if (evt.getSource().equals(fovStripesSpinner)) {
-            GUIP.setFovStripes((int) fovStripesSpinner.getValue());
         } else if (evt.getSource().equals(traceOverlayTransparencySlider)) {
             GUIP.setTraceOverlayTransparency(traceOverlayTransparencySlider.getValue());
         } else if (evt.getSource().equals(traceOverlayScaleSlider)) {

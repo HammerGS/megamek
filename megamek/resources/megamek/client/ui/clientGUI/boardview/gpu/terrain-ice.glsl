@@ -124,15 +124,15 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
     normal = shadingNormal(normal, geometric, view);
     roughness = antialiasedRoughness(roughness, surfaceVariance);
 #ifdef lightingFlag
-#ifdef mediumQualityFlag
+#ifdef analyticSkyFlag
     ambient = skyLight(normal, GROUND_ALBEDO);
 #else
     ambient = skyLight(normal, GROUND_ALBEDO) + lavaIrradiance(v_cloudPosition, normal);
 #endif
 #if numDirectionalLights > 0
-#if defined(mediumQualityFlag) && defined(shadowMapFlag)
+#if defined(simpleShadowFlag) && defined(shadowMapFlag)
     // One bilinear comparison, as Medium's ground.
-    float visibility = shadowVisibility(textureLod(u_shadowTexture, v_shadowMapUv, 0.0));
+    float visibility = shadowVisibility(shadowSingle(v_cloudPosition));
 #else
     float visibility = surfaceVisibility();
 #endif
@@ -150,7 +150,7 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
     lit = ambient + direct;
     vec3 albedo = specularAlbedo(max(0.0, dot(view, normal)), roughness, f0);
     fresnel = albedo.r;
-#if defined(lightingFlag) && defined(mediumQualityFlag)
+#if defined(lightingFlag) && defined(analyticSkyFlag)
     // Snow reflects its face's sky; polished ice the sky along its reflection, whatever may hide it.
     reflection = roughness > .5 ? faceSky * albedo : environmentRadiance(reflect(-view, normal), clamp(roughness, MIN_ROUGHNESS, 1.0),
           environmentGround(GROUND_ALBEDO), ambient) * albedo;
@@ -362,7 +362,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
 
 void main() {
 #ifdef iceFlag
-    // Capture before iceBaseSurface can discard a road-mask fragment or end a scar patch's.
+    // Capture before iceBaseSurface can discard a road-mask fragment.
     vec3 worldDx = dFdx(v_cloudPosition), worldDy = dFdy(v_cloudPosition);
     vec3 iceFace = normalize(v_normal);
     float iceVariance = normalVariance(dFdx(iceFace), dFdy(iceFace));
@@ -394,10 +394,6 @@ void main() {
         if (iceInterior) fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         else iceBaseSurface();
     }
-#ifdef SURFACE_SCARS
-    // Where a scar patch's image leaves its receiver bare (scar-material.glsl), no coat covers the empty texel either.
-    if (u_surfaceScar > .5 && surfaceScarMask.r <= 0.0) return;
-#endif
     // The coat's own normal, not the variance of the support's maps.
     surfaceVariance = iceVariance;
     fragColor.rgb = iceFinish(fragColor.rgb, worldDx, worldDy, iceBorderHere, iceMeasured, iceInterior);
@@ -407,5 +403,8 @@ void main() {
 #endif
 #else
     iceBaseSurface();
+#endif
+#ifdef SURFACE_SCARS
+    maskSurfaceScar(fragColor);
 #endif
 }

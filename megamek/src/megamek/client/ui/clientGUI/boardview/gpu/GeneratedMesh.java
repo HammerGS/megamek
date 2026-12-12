@@ -175,18 +175,62 @@ final class GeneratedMesh {
             if (!boardName(nodePart.materialId).equals(board)) {
                 throw new IllegalArgumentException("Piece material " + nodePart.materialId + " is not named after its board material " + board);
             }
-            var target = parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray());
             short[] indices = meshParts.get(nodePart.meshPartId).indices;
+            var target = parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE));
             for (int i = 0; i < indices.length; i++) {
                 int at = Short.toUnsignedInt(indices[mirror && i % 3 > 0 ? i - i % 3 + 3 - i % 3 : i]) * RigidGlb.STRIDE;
-                float[] vertex = Arrays.copyOfRange(mesh.vertices, at, at + RigidGlb.STRIDE);
-                point.set(vertex[0], vertex[1], vertex[2]).mul(placement);
-                vertex[0] = point.x; vertex[1] = point.y; vertex[2] = point.z;
-                point.set(vertex[3], vertex[4], vertex[5]).mul(normals).nor();
-                vertex[3] = point.x; vertex[4] = point.y; vertex[5] = point.z;
-                target.addAll(vertex);
+                point.set(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(placement);
+                target.add(point.x, point.y, point.z);
+                point.set(mesh.vertices[at + 3], mesh.vertices[at + 4], mesh.vertices[at + 5]).mul(normals).nor();
+                target.add(point.x, point.y, point.z);
+                target.addAll(mesh.vertices, at + 6, RigidGlb.STRIDE - 6);
             }
         }
+    }
+
+    /**
+     * The pieces of this mesh that reach {@code line}: of its triangles joined through shared corners, whatever their
+     * materials, those with a corner within {@code reach} of where {@code line} is 0.
+     */
+    GeneratedMesh joined(Keep line, double reach) {
+        record Corner(int x, int y, int z) { }
+        int stride = RigidGlb.STRIDE, count = 0;
+        for (FloatArray part : parts.values()) { count += part.size / (3 * stride); }
+        int[] group = new int[count];
+        boolean[] reaches = new boolean[count];
+        Map<Corner, Integer> first = new HashMap<>();
+        int triangle = 0;
+        for (FloatArray part : parts.values()) {
+            for (int start = 0; start < part.size; start += 3 * stride, triangle++) {
+                group[triangle] = triangle;
+                for (int at = start; at < start + 3 * stride; at += stride) {
+                    float x = part.items[at], y = part.items[at + 1], z = part.items[at + 2];
+                    reaches[triangle] |= Math.abs(line.at(x, y)) < reach;
+                    Integer other = first.putIfAbsent(
+                          new Corner(Math.round(x * 256), Math.round(y * 256), Math.round(z * 256)), triangle);
+                    if (other != null) { group[root(group, triangle)] = root(group, other); }
+                }
+            }
+        }
+        boolean[] kept = new boolean[count];
+        for (int i = 0; i < count; i++) { kept[root(group, i)] |= reaches[i]; }
+        var result = new GeneratedMesh(lod);
+        triangle = 0;
+        for (var entry : parts.entrySet()) {
+            FloatArray part = entry.getValue();
+            for (int start = 0; start < part.size; start += 3 * stride, triangle++) {
+                if (kept[root(group, triangle)]) {
+                    result.parts.computeIfAbsent(entry.getKey(), ignored -> new FloatArray())
+                          .addAll(part.items, start, 3 * stride);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static int root(int[] group, int index) {
+        while (group[index] != index) { index = group[index] = group[group[index]]; }
+        return index;
     }
 
     /** The part of a triangle over the hex (its outline about the centre), attributes interpolated. */
@@ -213,23 +257,25 @@ final class GeneratedMesh {
         var result = new GeneratedMesh();
         parts.forEach((material, part) -> {
             int stride = RigidGlb.STRIDE;
-            triangles:
-            for (int start = 0; start < part.size; start += 3 * RigidGlb.STRIDE) {
+            // Copy each run of whole triangles in one operation. Only a cut or a gap breaks the run.
+            int first = 0;
+            for (int start = 0; start < part.size; start += 3 * stride) {
                 float ax = part.items[start], ay = part.items[start + 1];
                 float bx = part.items[start + stride], by = part.items[start + stride + 1];
                 float cx = part.items[start + 2 * stride], cy = part.items[start + 2 * stride + 1];
-                if (Math.max(ax, Math.max(bx, cx)) < minX || Math.min(ax, Math.min(bx, cx)) > maxX
-                      || Math.max(ay, Math.max(by, cy)) < minY || Math.min(ay, Math.min(by, cy)) > maxY) { continue; }
-                boolean inside = true;
-                for (Keep keep : keeps) {
+                boolean outside = Math.max(ax, Math.max(bx, cx)) < minX || Math.min(ax, Math.min(bx, cx)) > maxX
+                      || Math.max(ay, Math.max(by, cy)) < minY || Math.min(ay, Math.min(by, cy)) > maxY;
+                boolean inside = !outside;
+                for (int i = 0; !outside && i < keeps.size(); i++) {
+                    Keep keep = keeps.get(i);
                     double a = keep.at(ax, ay), b = keep.at(bx, by), c = keep.at(cx, cy);
-                    if (a < 0 && b < 0 && c < 0) { continue triangles; }
+                    outside = a < 0 && b < 0 && c < 0;
                     inside &= a >= 0 && b >= 0 && c >= 0;
                 }
-                if (inside) {
-                    result.parts.computeIfAbsent(material, ignored -> new FloatArray()).addAll(part.items, start, 3 * stride);
-                    continue;
-                }
+                if (inside) { continue; }
+                result.append(material, part, first, start);
+                first = start + 3 * stride;
+                if (outside) { continue; }
                 List<float[]> polygon = new ArrayList<>(3);
                 for (int k = 0; k < 3; k++) {
                     float[] vertex = new float[RigidGlb.STRIDE];
@@ -242,8 +288,15 @@ final class GeneratedMesh {
                 }
                 result.polygon(material, polygon);
             }
+            result.append(material, part, first, part.size);
         });
         return result;
+    }
+
+    private void append(String material, FloatArray part, int first, int end) {
+        if (end > first) {
+            parts.computeIfAbsent(material, ignored -> new FloatArray(end - first)).addAll(part.items, first, end - first);
+        }
     }
 
     /** {@code polygon} (convex, counter-clockwise) where n.p <= offset, or >= offset with {@code beyond}. */
@@ -304,6 +357,18 @@ final class GeneratedMesh {
 
     private static boolean blended(String material) {
         return BLENDED.computeIfAbsent(material, name -> GpuMaterialMaps.board(boardName(name)).blended());
+    }
+
+    /** Clearance uses the opaque triangles in draw order, without building and copying an indexed render model. */
+    List<Vector3> opaqueTriangles() {
+        List<Vector3> points = new ArrayList<>();
+        parts.forEach((material, vertices) -> {
+            if (blended(material)) { return; }
+            for (int i = 0; i < vertices.size; i += RigidGlb.STRIDE) {
+                points.add(new Vector3(vertices.items[i], vertices.items[i + 1], vertices.items[i + 2]));
+            }
+        });
+        return points;
     }
 
     /** Clipped authored geometry keeps the GLB's own materials and textures, including embedded images. */
@@ -468,25 +533,26 @@ final class GeneratedMesh {
      * already there with every bit the same ({@code welded}), or the record added.
      */
     static int weld(float[] items, int offset, int stride, FloatArray vertices, Map<Weld, Integer> welded) {
-        return welded.computeIfAbsent(key(items, offset, stride), ignored -> {
+        return welded.computeIfAbsent(new Weld(items, offset, stride), ignored -> {
             vertices.addAll(items, offset, stride);
             return vertices.size / stride - 1;
         });
     }
 
-    /** A vertex's attributes, bit for bit: two vertices weld when every bit matches. */
-    record Weld(int[] bits) {
+    /** A vertex in the source geometry, which stays unchanged for the lifetime of the weld table. */
+    record Weld(float[] items, int offset, int stride) {
         @Override
-        public boolean equals(Object other) { return other instanceof Weld weld && Arrays.equals(bits, weld.bits); }
+        public boolean equals(Object other) {
+            return other instanceof Weld weld && stride == weld.stride
+                  && Arrays.equals(items, offset, offset + stride, weld.items, weld.offset, weld.offset + stride);
+        }
 
         @Override
-        public int hashCode() { return Arrays.hashCode(bits); }
-    }
-
-    private static Weld key(float[] items, int offset, int stride) {
-        int[] bits = new int[stride];
-        for (int k = 0; k < bits.length; k++) { bits[k] = Float.floatToIntBits(items[offset + k]); }
-        return new Weld(bits);
+        public int hashCode() {
+            int hash = 1;
+            for (int i = offset; i < offset + stride; i++) { hash = 31 * hash + Float.floatToIntBits(items[i]); }
+            return hash;
+        }
     }
 
     private static VertexAttribute[] attributes() {

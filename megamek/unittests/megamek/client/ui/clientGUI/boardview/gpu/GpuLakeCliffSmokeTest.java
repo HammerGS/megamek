@@ -71,8 +71,12 @@ class GpuLakeCliffSmokeTest {
     private static void assertUnderwaterWall() {
         Pixmap image = Pixmap.createFromFrameBuffer(0, 0, 1440, 900);
         try {
-            // Dry ground projection used to stretch vertical brown stripes across these submerged wall faces.
-            for (int[] point : new int[][] { { 940, 360 }, { 1075, 411 }, { 1150, 440 }, { 870, 360 } }) {
+            // Dry ground projection used to stretch vertical brown stripes across these submerged wall faces. Each
+            // point lies on a face below the waterline, not on the waterline's blend, where the wet tint fades in from
+            // the dry rock above and green and red stand within three levels of each other (rows 357-362 at x 940):
+            // there one level of the material arrays' encoding (BC3, GpuTextureCompression#colorArrayFormat) decides
+            // the order. A stripe runs down the whole face, so a point eight rows below the blend sees it as well.
+            for (int[] point : new int[][] { { 940, 368 }, { 1075, 411 }, { 1150, 440 }, { 870, 360 } }) {
                 int pixel = image.getPixel(point[0], 899 - point[1]);
                 int red = pixel >>> 24, green = (pixel >>> 16) & 255, blue = (pixel >>> 8) & 255;
                 // The wet tint has green leading red; brown dry rock, as those stripes were, has red leading.

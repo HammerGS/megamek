@@ -115,7 +115,7 @@ class GpuWaterProgramsSmokeTest {
                   program.getUniformLocation("u_waterShape") >= 0,
                   "The surface, its depth prepass and both sides of the board-edge section share one wave displacement");
             assertEquals(mode == GpuWaterShader.Mode.SURFACE || mode == GpuWaterShader.Mode.FALL,
-                  program.getUniformLocation("u_waderCount") >= 0, "Only surfaces and crests need unit interactions");
+                  program.getUniformLocation("u_waterWake") >= 0, "Only surfaces and crests read what units stir");
             assertEquals(mode == GpuWaterShader.Mode.SPRAY, program.getUniformLocation("u_cameraUp") >= 0,
                   "Only spray needs particle billboarding");
         }

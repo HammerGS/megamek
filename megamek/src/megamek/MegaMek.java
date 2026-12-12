@@ -38,7 +38,6 @@ package megamek;
 import java.awt.Color;
 import java.awt.Desktop;
 import java.io.File;
-import java.io.IOException;
 import java.io.ObjectInputFilter;
 import java.lang.management.ManagementFactory;
 import java.net.URL;
@@ -59,6 +58,7 @@ import io.sentry.Sentry;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.ButtonOrderPreferences;
 import megamek.client.ui.clientGUI.MegaMekGUI;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuHost;
 import megamek.client.ui.design.swing.MegaMekDarkLaf;
 import megamek.client.ui.design.swing.MegaMekLightLaf;
 import megamek.client.ui.dialogs.MMAboutDialog;
@@ -76,7 +76,6 @@ import megamek.common.ui.RATGeneratorEditor;
 import megamek.common.util.HardwareDescription;
 import megamek.logging.MMLogger;
 import megamek.server.DedicatedServer;
-import megamek.utilities.GifWriter;
 
 /**
  * This is the primary MegaMek class.
@@ -168,10 +167,6 @@ public class MegaMek {
             startQuickLoad(restArgs);
             return;
         }
-        if (parser.writeGif()) {
-            startGifWriter(restArgs);
-            return;
-        }
         if (parser.ratGenEditor()) {
             RATGeneratorEditor.main(restArgs);
         } else {
@@ -201,6 +196,8 @@ public class MegaMek {
     }
 
     public static void initializeLogging(final String originProject) {
+        // On Optimus, even the hardware scan for the log header can commit this process to a GPU.
+        GpuHost.requestGraphicsCard();
         LOGGER.info(getUnderlyingInformation(originProject));
     }
 
@@ -345,14 +342,6 @@ public class MegaMek {
             mmg.start(false);
             mmg.startClient(resolver.playerName, resolver.serverAddress, resolver.port);
         });
-    }
-
-    private static void startGifWriter(String... args) {
-        try {
-            GifWriter.createGifFromGameSummary(args[0]);
-        } catch (IOException e) {
-            LOGGER.error(e, "Error creating GIF");
-        }
     }
 
     /**

@@ -12,7 +12,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 
 /** One shared optical coat on existing surfaces; hidden black ice never receives this attribute. */
 final class GpuIceShader extends FloatAttribute {
-    static final long TYPE = register("boardIce");
+    static final long TYPE = GpuAttributeTypes.BOARD_ICE;
 
     private GpuIceShader(float value) { super(TYPE, value); }
     @Override public GpuIceShader copy() { return new GpuIceShader(value); }
@@ -86,10 +86,8 @@ final class GpuIceShader extends FloatAttribute {
         return result;
     }
 
-    static String fragment(String source) {
-        // Compose after shared lighting/cloud insertion. Only iced material variants compile the extra samplers.
-        return source.replace("void main()", "void iceBaseSurface()") + "\n"
-              + GpuShaderSource.read("terrain-ice.glsl");
+    static String fragment(String source, String ice) {
+        return GpuShaderSource.replaceOnce(source, "void main()", "void iceBaseSurface()", "ice") + "\n" + ice;
     }
 
     static void register(DefaultShader shader, GpuAssets assets) {

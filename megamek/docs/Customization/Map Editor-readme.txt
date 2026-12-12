@@ -10,8 +10,7 @@ board terrain values, the old .board file format and the tileset file format.
     on the computer.
 
     The Menu button at the top right has New, Open, Save, Save As, Save As
-    Image, Recent Boards, Open Board Source File, Run Board Tagger, the Legacy
-    2D Preview (the board as the Legacy 2D board draws it), View (with the
+    Image, Recent Boards, Open Board Source File, Run Board Tagger, View (with the
     Renderer and the Trace Overlay), Client Settings and Help. Help lists every key and mouse gesture
     of the editor.
 
@@ -81,8 +80,8 @@ board terrain values, the old .board file format and the tileset file format.
     The Trace Overlay (Menu, View) lays a reference image, such as a scanned
     paper map, over the board while you look straight down: use the top view
     button at the top right. Choose the image, its opacity, scale and position
-    in Client Settings, Overlays. The position is in pixels of the 2D board at
-    100% zoom, where a hex is 84 x 72 pixels; a position of 84, 72 puts the
+    in Client Settings, Overlays. The position is in board pixels, where a hex
+    is 84 x 72 pixels; a position of 84, 72 puts the
     image's top left corner on the first hex's corner. The image is never
     saved with the board.
 

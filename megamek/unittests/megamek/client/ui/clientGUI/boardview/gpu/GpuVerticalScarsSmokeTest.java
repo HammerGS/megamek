@@ -308,18 +308,23 @@ class GpuVerticalScarsSmokeTest {
             assertTrue(differences(clean, pixels()) > 100, "The native model material must display the wall scar");
             GpuReviewFrame.save(new File(output, "building-ac20.png"));
             int masks = terrain.surfaceScars().tileCount();
+            int[] scarred = pixels();
             var occupant = GpuTestSupport.occupant(at);
-            terrain.animate(0, List.of(occupant), .2f);
+            terrain.animate(0, List.of(occupant));
+            frame.render(terrain, camera, scene);
+            assertEquals(0, differences(scarred, pixels()), "A building stays solid around its unit, its scar on it");
+            terrain.animate(0, List.of(occupant), true);
             occupant.model.dispose();
             frame.render(terrain, camera, scene);
-            int[] cutaway = pixels();
+            int[] hidden = pixels();
             terrain.setCombatScars(false); frame.render(terrain, camera, scene);
-            assertEquals(0, differences(cutaway, pixels()), "A building faded around its unit must not retain an opaque floating scar");
-            terrain.animate(0, List.of(), .2f);
+            assertEquals(0, differences(hidden, pixels()),
+                  "A building the Tactical View hides around its unit must not leave a floating scar");
+            terrain.animate(0, List.of());
             terrain.setCombatScars(true);
             for (int i = 0; i < 4; i++) { frame.render(terrain, camera, scene); }
-            assertEquals(masks, terrain.surfaceScars().tileCount(), "Cutaways retain the stored scar images");
-            assertTrue(differences(clean, pixels()) > 100, "Closing the cutaway restores its scar");
+            assertEquals(masks, terrain.surfaceScars().tileCount(), "Hiding retains the stored scar images");
+            assertTrue(differences(clean, pixels()) > 100, "Showing the building again restores its scar");
             camera.setPerspective(true);
             camera.center(aim);
             camera.camera.position.set(aim).add(-BoardRelief.metres(50), -BoardRelief.metres(10), BoardRelief.metres(5));

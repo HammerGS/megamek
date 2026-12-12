@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -27,9 +28,11 @@ final class GpuWaterPages implements Disposable {
     private long atlasUploads;
     private long maxBuildNanos;
     private boolean enabled = true;
-    private final Array<Renderable> depthParts = new Array<>();
-    private int depthCount;
+    // Pooled copies of the parts a pass draws with a material of its own (depth, beyond), and how many are in use.
+    private final Array<Renderable> copied = new Array<>();
+    private int copies;
     private final Map<Material, Material> depthMaterials = new IdentityHashMap<>();
+    private final Map<Material, Material> beyondMaterials = new IdentityHashMap<>();
 
     void setEnabled(boolean value) { enabled = value; }
 
@@ -103,7 +106,7 @@ final class GpuWaterPages implements Disposable {
         boolean separateChanged = separate.size != previousSeparate.size;
         for (int i = 0; !separateChanged && i < separate.size; i++) { separateChanged = separate.get(i) != previousSeparate.get(i); }
         if (separateChanged) {
-            depthMaterials.clear(); depthParts.clear(); previousSeparate.clear(); previousSeparate.addAll(separate);
+            forgetDerived(); previousSeparate.clear(); previousSeparate.addAll(separate);
         }
         if (!enabled) { return; }
         boolean built = false;
@@ -114,8 +117,7 @@ final class GpuWaterPages implements Disposable {
             if (changed) {
                 page.invalidateMesh(); page.previous.clear(); page.previous.addAll(page.sources);
                 if (page.sources.size <= 1) { page.disposeAtlas(); }
-                depthMaterials.clear();
-                depthParts.clear();
+                forgetDerived();
             } else {
                 page.stableFrames++;
             }
@@ -124,7 +126,7 @@ final class GpuWaterPages implements Disposable {
                 buildStarted = System.nanoTime();
                 if (page.build()) { atlasUploads++; }
                 built = true; rebuilds++;
-                depthMaterials.clear(); depthParts.clear();
+                forgetDerived();
             }
             page.mesh.begin();
             for (int i = 0; i < page.sources.size; i++) {
@@ -138,25 +140,53 @@ final class GpuWaterPages implements Disposable {
     }
 
     void render(ModelBatch batch, Environment environment, boolean depth) {
-        depthCount = 0;
+        copies = 0;
         if (enabled) {
             for (Page page : pages.values()) {
-                page.mesh.forEachVisible(part -> submit(batch, environment, part, depth));
+                page.mesh.forEachVisible(part -> submit(batch, environment, part, depth ? depth(part) : part.material));
             }
         }
-        for (Renderable part : separate) { submit(batch, environment, part, depth); }
+        for (Renderable part : separate) { submit(batch, environment, part, depth ? depth(part) : part.material); }
     }
 
-    private void submit(ModelBatch batch, Environment environment, Renderable part, boolean depth) {
-        if (depth) {
-            Material material = depthMaterials.computeIfAbsent(part.material, GpuWaterPages::depthMaterial);
-            if (material == null) { return; }
-            if (depthCount == depthParts.size) { depthParts.add(new Renderable()); }
-            var copy = depthParts.get(depthCount++).set(part);
+    /**
+     * The far sides of the board-edge sections, for what lies beyond the board ({@link #beyondMaterial}): a page's
+     * merged sections as one draw, the others as they are. After {@link #prepare}, before the water's passes.
+     */
+    void renderBeyond(ModelBatch batch, Environment environment) {
+        copies = 0;
+        BiFunction<Renderable, Material, Material> beyond = (part, material) -> beyond(material);
+        if (enabled) {
+            for (Page page : pages.values()) {
+                page.mesh.forEachVisible((part, material) -> submit(batch, environment, part, material), beyond);
+            }
+        }
+        for (Renderable part : separate) { submit(batch, environment, part, beyond(part.material)); }
+    }
+
+    private Material depth(Renderable part) {
+        return depthMaterials.computeIfAbsent(part.material, GpuWaterPages::depthMaterial);
+    }
+
+    private Material beyond(Material material) {
+        return beyondMaterials.computeIfAbsent(material, GpuWaterPages::beyondMaterial);
+    }
+
+    /** Draws {@code part} with {@code material} (none: not at all), through a pooled copy where that is not its own. */
+    private void submit(ModelBatch batch, Environment environment, Renderable part, Material material) {
+        if (material == null) { return; }
+        if (material != part.material) {
+            if (copies == copied.size) { copied.add(new Renderable()); }
+            var copy = copied.get(copies++).set(part);
             copy.material = material;
             part = copy;
         }
         part.shader = null; part.environment = environment; batch.render(part);
+    }
+
+    /** The depth and beyond materials and copies, made from parts that a change of the sources replaces. */
+    private void forgetDerived() {
+        depthMaterials.clear(); beyondMaterials.clear(); copied.clear();
     }
 
     /**
@@ -212,6 +242,6 @@ final class GpuWaterPages implements Disposable {
     @Override
     public void dispose() {
         pages.values().forEach(Page::dispose); pages.clear(); separate.clear();
-        depthParts.clear(); depthMaterials.clear(); previousSeparate.clear();
+        forgetDerived(); previousSeparate.clear();
     }
 }

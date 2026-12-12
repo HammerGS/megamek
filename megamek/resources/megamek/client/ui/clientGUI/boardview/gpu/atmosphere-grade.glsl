@@ -29,6 +29,18 @@ vec3 backdropRadiance(vec3 authored, float exposure) {
     return mix(target, above, step(vec3(KNEE), target));
 }
 
+uniform vec3 u_backdropSky;
+uniform vec3 u_backdropHorizon;
+uniform float u_backdropExposure; // Positive: UI-authored backdrop with user EV only. Zero: incident lighting sky.
+
+// The UI's backdrop at a height on screen (0 bottom, 1 top), as scene radiance. It depends on that height alone: the
+// board's composite takes it per vertex of its rows (atmosphere.vert, VERTEX_BACKDROP), not per pixel.
+vec3 backdropAt(float height) {
+    vec3 authored = mix(u_backdropHorizon, u_backdropSky, smoothstep(0.0, 1.0, height));
+    return backdropRadiance(authored, u_backdropExposure * (1.0 + u_lightning))
+          / max(u_exposure * (1.0 + u_lightning), 1e-8);
+}
+
 // Night vision (the Purkinje shift): in dim light the eye's rods take over, which see no colour and favour blue-green.
 // The night stays as bright as the light model makes it, for a readable board: a dim exposed pixel turns toward a cool
 // blue-grey at its own luminance, while one with any bright channel (fires, lamps, flashes, coloured emitters) keeps

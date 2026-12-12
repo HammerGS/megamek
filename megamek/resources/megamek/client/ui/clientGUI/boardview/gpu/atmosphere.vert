@@ -11,10 +11,18 @@ out float v_sunVisibility;
 // SUN_VISIBILITY
 #endif
 
+#ifdef VERTEX_BACKDROP
+// ATMOSPHERE_GRADE
+out vec3 v_backdrop;
+#endif
+
 void main() {
     v_uv = a_texCoord0;
     gl_Position = vec4(a_position, 1.0);
     #ifdef VERTEX_SUN_VISIBILITY
         v_sunVisibility = u_sunGlare.z > 0.0 ? sunVisibility() : 0.0;
+    #endif
+    #ifdef VERTEX_BACKDROP
+        v_backdrop = u_backdropExposure > 0.0 ? backdropAt(a_texCoord0.y) : vec3(0.0);
     #endif
 }

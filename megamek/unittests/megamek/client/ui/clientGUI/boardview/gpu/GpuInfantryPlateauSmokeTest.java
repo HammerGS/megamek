@@ -106,6 +106,12 @@ class GpuInfantryPlateauSmokeTest {
                         GpuBoardTestUi.present(view);
                         GpuBoardTestUi.capture(new File(output, "river-plateau-top.png"));
 
+                        // Frames drawn in create carry no time (libGDX's delta is 0 until its loop runs), so a
+                        // formation never ends the walk to the spots an edit gives it: at Instant speed it takes them
+                        // at once, where that walk ends.
+                        var history = (GpuPlaybackHistory) GpuTestSupport.field(view, "history");
+                        var speed = history.speed();
+                        history.speed(UnitMotion.Speed.INSTANT);
                         // Reuse the animators while the neighbouring bed changes the rendered river/cliff shape.
                         SwingUtilities.invokeAndWait(() -> {
                             var coords = new Coords(9, 12);
@@ -116,6 +122,7 @@ class GpuInfantryPlateauSmokeTest {
                         });
                         view.render();
                         verify(view);
+                        history.speed(speed);
 
                         // The completion callback can create an animator before the first visible arrival frame.
                         var scene = (BoardScene) GpuTestSupport.field(view, "scene");

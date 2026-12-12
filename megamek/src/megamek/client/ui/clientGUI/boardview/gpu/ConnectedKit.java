@@ -52,7 +52,12 @@ final class ConnectedKit {
     static final List<String> DIRECTIONS = List.of("n", "ne", "se", "s", "sw", "nw");
     private static final String DIRECTION = "(?:ne|nw|se|sw|n|s)";
     private static final Pattern NODE = Pattern.compile(
-          ".*-(base|floor|top|roof)(0|[1-9][0-9]*)((?:-(?:link|end)-" + DIRECTION + ")*)(-bend|-cap|-closed-[1-9][0-9]*|-notch-[1-9][0-9]*)?");
+          ".*-(base|floor|top|single|roof)(0|[1-9][0-9]*)((?:-(?:link|end)-" + DIRECTION + ")*)(-bend|-cap|-closed-[1-9][0-9]*|-notch-[1-9][0-9]*)?");
+
+    /** Whether a storey of {@code role} stands on the ground: a base, or a one-storey hex's single storey. */
+    static boolean ground(String role) {
+        return role.startsWith("base") || role.startsWith("single");
+    }
     private static final Pattern TAG = Pattern.compile("-(link|end)-(" + DIRECTION + ")");
     private static final Pattern JUNCTION = Pattern.compile(".*-(junction-[0-9]+|fill|sill|crown|closed-[1-9][0-9]*-(?:valley|wall)|aol(-[0-5])?)");
     /**
@@ -216,7 +221,7 @@ final class ConnectedKit {
                   "A bend piece stands in for its plain corner piece: " + piece.node());
             require(piece.closed() == 0 && piece.notch() == 0 || plain.contains(piece.role() + "/" + piece.tags()),
                   "A closed or notched piece stands in for its plain piece: " + piece.node());
-            require(!piece.cap() || roles.keySet().stream().filter(role -> !role.startsWith("base"))
+            require(!piece.cap() || roles.keySet().stream().filter(role -> !ground(role))
                   .allMatch(role -> caps.contains(role + "/" + piece.links())), "Every floor and roof needs the kit's link caps: " + piece.node());
             for (int steps = 1; steps < 6 && symmetric && piece.whole(); steps++) {
                 long turned = piece.turned(steps).tags();
@@ -352,9 +357,9 @@ final class ConnectedKit {
     }
 
     /**
-     * How many levels from its ground the structure of {@code tile}, {@code height} levels high, connects towards each
-     * board direction: 0 where it does not open there ({@link #opens}), else its whole height, lowered by a neighbour of
-     * the same structure terrain (building or fuel tank) that connects back ({@link #arm}).
+     * How many levels from its foot ({@link #foot}) the structure of {@code tile}, {@code height} levels high, connects
+     * towards each board direction: 0 where it does not open there ({@link #opens}), else its whole height, lowered by a
+     * neighbour of the same structure terrain (building or fuel tank) that connects back ({@link #arm}).
      */
     static int[] reach(BoardScene scene, BoardScene.Tile tile, int height) {
         int[] result = new int[6];
@@ -380,7 +385,7 @@ final class ConnectedKit {
             var neighbor = scene.neighbor(tile, direction);
             if (neighbor == null || neighbor.elevation() != tile.elevation() || !alike(tile.cover(), neighbor.cover())) { continue; }
             around[direction] = neighbor;
-            result[direction] = Math.max(1, neighbor.cover().height());
+            result[direction] = Math.max(1, neighbor.cover().height()) - foot(tile);
         }
         for (int direction = 0; direction < 6; direction++) {
             var a = around[direction];
@@ -486,11 +491,26 @@ final class ConnectedKit {
     static int arm(BoardScene.Tile tile, int height, BoardScene.Tile neighbor, int neighborHeight) {
         // No overlapping vertical span means a terrain step separates the structures; do not invent a bridge.
         return overlaps(tile, height, neighbor, neighborHeight)
-              ? Math.min(height, neighbor.elevation() - tile.elevation() + neighborHeight) : height;
+              ? Math.min(height, neighbor.elevation() + neighborHeight - tile.elevation() - foot(tile)) : height;
     }
 
     private static boolean overlaps(BoardScene.Tile tile, int height, BoardScene.Tile neighbor, int neighborHeight) {
-        return neighbor.elevation() - tile.elevation() + neighborHeight > 0 && neighbor.elevation() < tile.elevation() + height;
+        int bottom = tile.elevation() + foot(tile);
+        return neighbor.elevation() + neighborHeight > bottom && neighbor.elevation() + foot(neighbor) < bottom + height;
+    }
+
+    /**
+     * The levels from {@code tile}'s ground up to the foot of the structure on it, whose levels its kit counts from: a
+     * mobile structure's body stands on what it moves on, in the air or in the water ({@link BoardFeatures#mobile}),
+     * the cover's height still its roof; every other structure stands on the ground.
+     */
+    static int foot(BoardScene.Tile tile) {
+        for (var feature : tile.features()) {
+            if (feature.asset().equals(BoardFeatures.MOBILE_STRUCTURE)) {
+                return Math.max(1, tile.cover().height()) - Math.round(feature.height());
+            }
+        }
+        return 0;
     }
 
     /**

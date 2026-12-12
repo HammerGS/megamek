@@ -141,6 +141,17 @@ class GpuAtmosphereSmokeTest {
             }
             BoardAtmosphere.Settings clear = new BoardAtmosphere.Settings(12, 0, 0, 1.5f, 0, 0);
             draw(atmosphere, terrain, batch, tower, camera, scene, clear);
+            // A clear noon without effects is a plain frame: its program draws what the whole composite draws there.
+            assertTrue(atmosphere.plainFrame, "The clear frame must take the plain frame's program");
+            int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();
+            byte[] plainPixels = ScreenUtils.getFrameBufferPixels(0, 0, width, height, false);
+            atmosphere.plainFrames = false;
+            draw(atmosphere, terrain, batch, tower, camera, scene, clear);
+            assertFalse(atmosphere.plainFrame);
+            assertArrayEquals(plainPixels, ScreenUtils.getFrameBufferPixels(0, 0, width, height, false),
+                  "The plain frame's program and the whole composite must draw the same pixels");
+            atmosphere.plainFrames = true;
+            draw(atmosphere, terrain, batch, tower, camera, scene, clear);
             checkCloudVariantReuse(atmosphere, terrain, batch, tower, camera, scene, clear);
             var shadow = terrain.environment().shadowMap;
             Vector3 ground = BoardGeometry.center(new Coords(1, 3), 0);
@@ -321,7 +332,8 @@ class GpuAtmosphereSmokeTest {
         atmosphere.configure(settings);
         atmosphere.updateLight(camera);
         terrain.setAtmosphere(atmosphere.lighting());
-        terrain.renderShadows(units);
+        // As the game's frame (GpuBattleView): the camera's detail levels are taken before the shadows draw.
+        terrain.renderShadows(camera.camera, units);
         atmosphere.prepareClouds(terrain, scene, delta);
         if (cloudOverride != null) {
             GpuEnvironmentLighting.required(terrain.environment()).cloudShadow = cloudOverride;

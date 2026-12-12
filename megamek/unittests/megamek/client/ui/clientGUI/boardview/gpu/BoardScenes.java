@@ -76,12 +76,18 @@ final class BoardScenes {
               List.of(), List.of(), liquid, null);
     }
 
-    static BoardScene scene(Function<Coords, BoardScene.Tile> tiles) {
+    static BoardScene scene(Function<Coords, BoardScene.Tile> tiles) { return scene(0, tiles); }
+
+    /**
+     * A board of its own. A game's reeds are its first scene's (GpuBoardState keeps them per board id and size): a
+     * terrain shown another ground under the same id keeps the first one's planting.
+     */
+    static BoardScene scene(int boardId, Function<Coords, BoardScene.Tile> tiles) {
         List<BoardScene.Tile> result = new ArrayList<>();
         for (int x = 0; x < 9; x++) {
             for (int y = 0; y < 9; y++) { result.add(tiles.apply(new Coords(x, y))); }
         }
-        return new BoardScene(0, 9, 9, result, List.of(), List.of(), -1, "", List.of());
+        return new BoardScene(boardId, 9, 9, result, List.of(), List.of(), -1, "", List.of());
     }
 
     static BoardScene.Tile tile(Coords coords, BoardRoad.Kind road, int exits, int level, BoardScene.Surface family) {
@@ -637,16 +643,26 @@ final class BoardScenes {
         return installedScene.get();
     }
 
-    /** The ground's blended triangles as drawn: the plan's groups and its tops, which the material cache can hold. */
+    /** The ground's blended triangles as drawn: the plan's groups. */
     static List<GpuSurfaceBlend.Triangle> blendedTriangles(GpuTerrain.SculptPlan plan) {
         List<GpuSurfaceBlend.Triangle> triangles = new ArrayList<>();
         plan.blended().values().forEach(triangles::addAll);
-        plan.blendedTops().values().forEach(triangles::addAll);
         return triangles;
     }
 
     static BoardScene minesScene() throws Exception {
         return BoardScenes.installedScene("Deserts/16x17 Mines 1.board");
+    }
+
+    /** The height of a far hex's own fan (BoardSurface#farTop: its ground, bed or ice) at {@code corner}. */
+    static float farFanHeight(BoardSurface surface, Vector3 corner) {
+        for (var face : surface.faces) {
+            if (face.finish() == BoardSurface.Finish.SHORE) { continue; }
+            for (var point : List.of(face.a(), face.b(), face.c())) {
+                if (Math.abs(point.x - corner.x) < .001f && Math.abs(point.y - corner.y) < .001f) { return point.z; }
+            }
+        }
+        throw new AssertionError("No fan corner of " + surface.tile.coords() + " at " + corner);
     }
 
     // ---- Tiles for fixtures: a hex by its fields in capture order, the later ones at their defaults. ----
@@ -922,7 +938,7 @@ final class BoardScenes {
           BoardBackdrop backdrop, MinimapTerrain minimap, int roadCuts, megamek.common.board.RailRoute.Cuts railCuts) {
         return new BoardScene.Tile(coords, new BoardScene.Tile.Ground(elevation, waterDepth, frozen, roadExits,
               surface, liquid, road, biome, cliffTopExits, bare, groundCover, ultraSublevel, appearance,
-              deckRoad, deckRoadExits, deckMud, railBed, corridor, deckCorridor, backdrop, roadCuts, railCuts),
+              deckRoad, deckRoadExits, deckMud, railBed, corridor, deckCorridor, backdrop, roadCuts, railCuts, false),
               features, cover, barren, blackIce, text, tileset, tilesetScenery, fireSmoke, impassable, minimap);
     }
 }

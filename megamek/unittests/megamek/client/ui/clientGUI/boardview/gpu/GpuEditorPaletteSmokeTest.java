@@ -159,7 +159,7 @@ class GpuEditorPaletteSmokeTest {
               (view, source, root) -> { GpuBoardTestUi.click("editor-category-item-buildings"); return true; },
               (view, source, root) -> {
                   assertNotNull(root.findActor("editor-section-buildings/looks"), "The list jumps to Buildings");
-                  for (String section : List.of("standard", "fortresses", "hangars", "gun-emplacements", "walls")) {
+                  for (String section : List.of("standard", "hangars", "gun-emplacements", "walls")) {
                       assertNotNull(root.findActor("editor-section-buildings/" + section));
                   }
                   if (!GpuEditorMaglevSmokeTest.ready(root.findActor("editor-library"))) { return false; }

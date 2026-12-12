@@ -13,7 +13,6 @@
 | `terrain-effects-composite.frag` | Upsample and composite the half-resolution result against scene depth. |
 
 Persistent fire and smoke use a volumetric shader in the GPU board view. They retain the original ground below them.
-The Legacy 2D Swing board still uses its tileset artwork.
 
 ## Map data and ownership
 
@@ -68,8 +67,7 @@ their limit with turbulence, independently of the smoke column. Smoke-only hexes
   the sky therefore fades cleanly instead of switching the entire pixel to the opaque-scene sky color.
 
 The existing unit-outline pass also uses this frame's clipped effect opacity. Dense smoke/flame can trigger the same
-team-colored outline and faint fill as a terrain obstruction. The existing See-through strength setting still controls
-it. Only units/contacts already eligible for the normal outline capture are considered; this adds no visibility rules
+team-colored outline and faint fill as a terrain obstruction, at the outline's one strength. Only units/contacts already eligible for the normal outline capture are considered; this adds no visibility rules
 or hidden-unit models. A depth-matched opacity sample prevents smoky background beside a thin limb from falsely
 outlining a foreground unit. Removing or culling every effect exposes no stale mask, and no extra unit geometry capture
 or full-resolution effect buffer is added.

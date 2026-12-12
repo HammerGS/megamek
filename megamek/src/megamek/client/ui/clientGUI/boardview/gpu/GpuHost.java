@@ -1,11 +1,13 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputAdapter;
@@ -15,8 +17,15 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
+import com.badlogic.gdx.graphics.Cubemap;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture3D;
+import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
+import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.scenes.scene2d.ui.TooltipManager;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
@@ -106,6 +115,8 @@ public final class GpuHost {
     private static ApplicationListener listener;
     /** The board skin every scene of the window shares ({@link #skin}); disposed with the window. */
     private static GpuBoardSkin skin;
+    /** The board asset library every scene of the window shares ({@link #assets}); disposed with the window. */
+    private static GpuAssets assets;
     /** Shows over every scene while programs link in the background; made when it first shows. */
     private static LinkMarker marker;
     private static GpuWindowBounds startBounds;
@@ -115,6 +126,13 @@ public final class GpuHost {
     private static volatile boolean boundsKept;
 
     private GpuHost() {
+    }
+
+    /** Request the Windows graphics card before hardware detection or any Swing windows. */
+    public static void requestGraphicsCard() {
+        if (GpuGraphicsCard.supported() && !GraphicsEnvironment.isHeadless()) {
+            GpuGraphicsCard.apply();
+        }
     }
 
     /**
@@ -142,6 +160,35 @@ public final class GpuHost {
         }
         if (skin == null) { skin = new GpuBoardSkin(true); }
         return skin;
+    }
+
+    /**
+     * The window's board asset library (the materials and their arrays, the models, kits and textures: nothing of one
+     * board), which its lobby preview, map previews, editor and games share, so a scene after the first decodes and
+     * uploads none of them again; made at first use, dropped by an asset reload and while the start screen shows
+     * ({@link #discardAssets}). Null off the window's GPU thread (a test's own application, the shader warm-up),
+     * where a terrain makes and owns its own.
+     */
+    static GpuAssets assets() {
+        synchronized (LOCK) {
+            if (Thread.currentThread() != thread) { return null; }
+        }
+        if (assets == null) { assets = new GpuAssets(); }
+        return assets;
+    }
+
+    /**
+     * The window's GPU thread, at an asset reload or as the start screen shows: disposes its library; the next terrain
+     * makes it from the files.
+     */
+    static void discardAssets() {
+        synchronized (LOCK) {
+            if (Thread.currentThread() != thread) { return; }
+        }
+        if (assets != null) {
+            assets.dispose();
+            assets = null;
+        }
     }
 
     /**
@@ -362,14 +409,31 @@ public final class GpuHost {
         }
     }
 
+    /**
+     * Drops an ended application from libGDX's managed GL resources. libGDX keeps them in static maps keyed by the
+     * application, to rebuild them after a lost context (Android); desktop GL never loses it, and nothing else removes
+     * an ended application's entries, which would keep it, its window and its last scene.
+     */
+    public static void forget(Application ended) {
+        ShaderProgram.clearAllShaderPrograms(ended);
+        Mesh.clearAllMeshes(ended);
+        Texture.clearAllTextures(ended);
+        Cubemap.clearAllCubemaps(ended);
+        TextureArray.clearAllTextureArrays(ended);
+        Texture3D.clearAllTextureArrays(ended);
+        GLFrameBuffer.clearAllFrameBuffers(ended);
+    }
+
     /** The window's thread, as it ends: ends the scenes it leaves, or opens it again for one asked for meanwhile. */
     private static void closed(Throwable failure) {
+        if (application != null) { forget(application); }
         application = null;
         windowHandle = 0;
         clientBounds = null;
         listener = null;
         // Disposed by Root.dispose, unless the window failed: its textures then went with the OpenGL context
         skin = null;
+        assets = null;
         marker = null;
         // No menu shows now (MekHQ goes on without the window): nothing warms until a window opens again.
         GpuShaderWarmup.close();
@@ -498,6 +562,8 @@ public final class GpuHost {
 
         @Override
         public void create() {
+            // Before any screen or worker builds a material: attribute types take their bits in one fixed order.
+            GpuAttributeTypes.registerAll();
             application = (Lwjgl3Application) Gdx.app;
             // Its one program links as the window opens, never beside a board's frames.
             marker = new LinkMarker();
@@ -636,10 +702,14 @@ public final class GpuHost {
             if (current != null) {
                 stop(null);
             }
-            // The shared skin's textures go with the window's OpenGL context.
+            // The shared skin's textures go with the window's OpenGL context, and the asset library's.
             if (skin != null) {
                 skin.dispose();
                 skin = null;
+            }
+            if (assets != null) {
+                assets.dispose();
+                assets = null;
             }
             if (marker != null) {
                 marker.dispose();

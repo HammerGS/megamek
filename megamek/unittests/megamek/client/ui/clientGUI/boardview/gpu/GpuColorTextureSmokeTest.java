@@ -342,14 +342,16 @@ class GpuColorTextureSmokeTest {
                                   .textureDescription.texture;
                             Texture numerical = model.materials.first().get(GpuModelMaterial.class, GpuModelMaterial.TYPE).map;
                             double coverage = alpha ? 64.0 / 255 : 1;
+                            // BC1 and BC3 keep 5 or 6 bits per endpoint (GpuTextureCompression): within two levels there.
+                            double tolerance = color.getTextureData() instanceof GpuTextureCompression.Data ? 2.0 / 255 : .001;
                             for (int upload = 0; upload < 2; upload++) {
                                 assertTrue(GpuColorTexture.isColor(color));
                                 assertFalse(GpuColorTexture.isColor(numerical));
                                 for (int mip = 0; mip < 2; mip++) {
                                     assertPixel(sample.read(color, .5f, .5f, 0, mip), .21586050, .21586050, .21586050,
-                                          coverage, .001, name + " color luminance and coverage");
+                                          coverage, tolerance, name + " color luminance and coverage");
                                     assertPixel(sample.read(numerical, .5f, .5f, 0, mip), 128.0 / 255, 128.0 / 255, 128.0 / 255,
-                                          coverage, .001, name + " numerical luminance and coverage");
+                                          coverage, tolerance, name + " numerical luminance and coverage");
                                 }
                                 if (upload == 0) {
                                     assertTrue(color.isManaged());
@@ -517,10 +519,8 @@ class GpuColorTextureSmokeTest {
             try { PixmapIO.writePNG(wide, pixels); } finally { pixels.dispose(); }
             // Exercise the actual owned pair, including its sized storage and compact material indices. The pair takes
             // its largest layer's grid (2 by 2), so the constant layer is resized up to it.
-            var factory = GpuAssets.class.getDeclaredMethod("repeatingArray", List.class, int.class);
-            factory.setAccessible(true);
-            var arrays = (GpuAssets.MaterialArrays) factory.invoke(null, List.of(layer(constant), layer(constant),
-                  layer(varying), layer(varying), layer(gray), layer(gray)), 2);
+            var arrays = materialArrays(List.of(layer(constant), layer(constant), layer(varying), layer(varying),
+                  layer(gray), layer(gray)));
             try (var sample = new Sampler(true)) {
                 arrays.color().bind();
                 assertEquals(GL30.GL_SRGB8_ALPHA8, GL11.glGetTexLevelParameteri(GL30.GL_TEXTURE_2D_ARRAY, 0,
@@ -550,8 +550,7 @@ class GpuColorTextureSmokeTest {
             assertEquals(0, arrays.data().getTextureObjectHandle(), "Pair disposal releases data");
             // Black and white columns widened from 2 to 4 texels by a wider layer: colour resizes in linear light
             // (0, .25, .75, 1 store sRGB bytes 0, 137, 225, 255), numerical data and coverage in their raw values.
-            arrays = (GpuAssets.MaterialArrays) factory.invoke(null, List.of(layer(varying), layer(varying),
-                  layer(wide), layer(wide)), 2);
+            arrays = materialArrays(List.of(layer(varying), layer(varying), layer(wide), layer(wide)));
             try (var sample = new Sampler(true)) {
                 int[] colour = { 0, 137, 225, 255 }, data = { 0, 64, 191, 255 }, coverage = { 64, 96, 160, 192 };
                 for (boolean isColour : new boolean[] { true, false }) {
@@ -592,10 +591,22 @@ class GpuColorTextureSmokeTest {
         });
     }
 
+    /** The owned colour and data arrays of colour/data layer pairs, as the asset loader prepares and uploads them. */
+    private static GpuAssets.MaterialArrays materialArrays(List<GpuAssets.Layer> layers)
+          throws ReflectiveOperationException {
+        var start = GpuAssets.class.getDeclaredMethod("startedArrays", List.class, int.class, List.class, List.class,
+              int.class);
+        var upload = GpuAssets.class.getDeclaredMethod("arrays", start.getReturnType());
+        start.setAccessible(true);
+        upload.setAccessible(true);
+        // Colour stored as RGBA8 (format 0), as without compressed formats: its texels are compared exactly.
+        return (GpuAssets.MaterialArrays) upload.invoke(null, start.invoke(null, layers, 2, List.of(), List.of(), 0));
+    }
+
     /** A repeating-array layer of one image, at the dimensions its header declares. */
     private static GpuAssets.Layer layer(FileHandle file) {
         int[] size = GpuMaterialMaps.size(file.file());
-        return new GpuAssets.Layer(size[0], size[1], () -> GpuColorTexture.decode(file));
+        return new GpuAssets.Layer(size[0], size[1], () -> GpuColorTexture.decode(file), "image " + file.path());
     }
 
     private static Pixmap pattern() {
@@ -851,8 +862,10 @@ class GpuColorTextureSmokeTest {
                         var combined = assets.sculptArray(List.of("earth"));
                         float[] color = texture.read(separate.color(), .5f, .5f, 0, 0);
                         float[] normal = texture.read(separate.normal(), .5f, .5f, 0, 0);
+                        // The array holds its colour BC3 in sRGB (GpuTextureCompression#colorArrayFormat), the separate
+                        // material RGBA8: block compression moves a texel by up to 2 of 255 levels.
                         org.junit.jupiter.api.Assertions.assertArrayEquals(color,
-                              array.read(combined.color(), .5f, .5f, 0, 0), .001f, "Complete color pair");
+                              array.read(combined.color(), .5f, .5f, 0, 0), 2f / 255, "Complete color pair");
                         org.junit.jupiter.api.Assertions.assertArrayEquals(normal,
                               array.read(combined.data(), .5f, .5f, 0, 0), .001f, "Complete normal pair");
                         assertEquals(3, assets.sculptTile("earth"));

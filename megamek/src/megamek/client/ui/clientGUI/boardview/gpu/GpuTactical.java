@@ -82,7 +82,7 @@ final class GpuTactical implements Disposable {
           VertexAttribute.ColorPacked());
     private static final VertexAttributes INKED_VERTICES = new VertexAttributes(VertexAttribute.Position(),
           VertexAttribute.ColorPacked(), VertexAttribute.TexCoords(0));
-    private final ModelBatch batch = new ModelBatch(GpuShaderManager.provider("Tactical pages", GpuUnitShader::unlitProvider));
+    private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider());
     private final ShapeRenderer rulerShapes;
     /** Luminance differs as well as hue; the blocked section also has a dash pattern. */
     static final int RULER_CLEAR = 0x64D8A2FF;

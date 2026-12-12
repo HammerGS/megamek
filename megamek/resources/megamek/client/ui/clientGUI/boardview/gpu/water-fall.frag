@@ -27,6 +27,7 @@ void main() {
     float palette = u_waterMaterial.x, effects = u_waterEffects;
     vec2 position = v_cloudPosition.xy * u_rainScale;
     vec3 view = -viewDirection();
+    waterCoast = 0.0; // falling water is running water
     vec3 scatter = waterScatter(mixture), froth = waterFroth(mixture, tint);
     float drop = v_color.r;    // 0 where the sheet leaves the pool, 1 where it lands
     float fray = v_color.g;    // 0 at a free side, 1 inside it and where the next fall carries on

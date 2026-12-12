@@ -70,7 +70,7 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void domeVentWaterfallWallsAreClosedForLavaAndWater(TerrainLod lod) {
         BoardScene lava = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         for (BoardScene scene : List.of(lava, withWater(lava))) {
@@ -124,7 +124,7 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void waterfallEndsShareTheAdjoiningCliffShapeAndShading(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             BoardScene scene = mesa(direction);
@@ -206,7 +206,7 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
-    @EnumSource(TerrainLod.class)
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void waterfallRockAndWaterMeetTheReceivingBasin(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
             for (int depth : new int[] { 1, 3 }) {
@@ -295,6 +295,35 @@ class BoardWaterfallTest {
                 for (var face : rock) {
                     assertTrue(!Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), hit),
                           () -> "The rock lip must stay below the falling water: water " + p + ", rock " + hit);
+                }
+            }
+        }
+    }
+
+    /**
+     * FAR (BoardSurface#farFalls) draws no cliff beside or behind a fall: the fall drops from the upper water's crest
+     * to the receiving water's surface, and the fans of its two hexes meet, corner for corner, on the edge between
+     * them.
+     */
+    @Test
+    void farFallsReachTheReceivingWaterAndTheirFansMeet() {
+        for (int direction = 0; direction < 6; direction++) {
+            for (int depth : new int[] { 1, 3 }) {
+                BoardScene scene = mesa(direction, depth);
+                Coords high = new Coords(3, 3), low = high.translated(direction);
+                var upper = new BoardSurface(scene, scene.tile(high), TerrainLod.FAR);
+                var lower = new BoardSurface(scene, scene.tile(low), TerrainLod.FAR);
+                assertTrue(upper.farHex() && lower.farHex());
+                var fall = upper.waterfalls.stream()
+                      .filter(side -> high.translated(BoardGeometry.edgeDirection(side.edge())).equals(low))
+                      .findFirst().orElseThrow(() -> new AssertionError("No fall toward " + low));
+                float receiving = BoardGeometry.waterZ(lower.tile);
+                assertEquals(receiving, fall.lowA(), .0001f, "The fall reaches the receiving water");
+                assertEquals(receiving, fall.lowB(), .0001f, "The fall reaches the receiving water");
+                for (int corner : new int[] { fall.edge(), fall.edge() + 1 }) {
+                    Vector3 at = BoardGeometry.corner(high, 0, corner);
+                    assertEquals(BoardScenes.farFanHeight(upper, at), BoardScenes.farFanHeight(lower, at), .0001f,
+                          "The fans meet at " + high + "'s corner " + corner + ", toward " + low);
                 }
             }
         }
@@ -623,9 +652,9 @@ class BoardWaterfallTest {
                 Vector3 a = BoardGeometry.corner(entry.getKey(), 0, edge);
                 Vector3 b = BoardGeometry.corner(entry.getKey(), 0, edge + 1);
                 for (GpuWaterShader.Impact impact : entry.getValue()) {
-                    // The shader's boil reaches at most 2.1 radii from its landing, and behind a curtain a further
-                    // 0.085 hex widths; one that can reach the shared edge churns both sides of it, so no seam shows.
-                    float reach = 2.1f * impact.radius() + .085f * BoardGeometry.WIDTH, nearest = Float.MAX_VALUE;
+                    // The shader's boil reaches at most GpuWaterShader.BOIL_REACH radii from its landing; one that can
+                    // reach the shared edge churns both sides of it, so no seam shows.
+                    float reach = GpuWaterShader.BOIL_REACH * impact.radius(), nearest = Float.MAX_VALUE;
                     for (int k = 0; k <= 20; k++) {
                         Vector3 point = new Vector3(a).lerp(b, k / 20f);
                         nearest = Math.min(nearest, BoardScenes.distance(point, impact.from(), impact.to()));

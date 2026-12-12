@@ -19,7 +19,8 @@ final class GpuWaterWaves {
     /**
      * A level surface resampled on a world-aligned triangular lattice, so waves keep their shape across every hex
      * and chunk. Every boundary sample is kept at every LOD but the most distant, so neighbours still share their
-     * edges; concave bays keep only triangles inside their outline. Sloping channels keep their rounded descent.
+     * edges; concave bays keep only triangles inside their outline. Sloping channels keep their rounded descent down to
+     * MEDIUM; coarser, their outline as it is and MEDIUM's lattice at the descent's height there.
      */
     static List<BoardSurface.Face> faces(List<BoardSurface.Face> source, TerrainLod lod) {
         if (source.isEmpty()) { return source; }
@@ -27,10 +28,11 @@ final class GpuWaterWaves {
         var boundary = new LinkedHashSet<Vector3>();
         var edges = new HashMap<Segment, Boolean>();
         double area = 0;
+        boolean level = true;
         for (var face : source) {
             Vector3[] corners = { face.a(), face.b(), face.c() };
             for (int i = 0; i < 3; i++) {
-                if (Math.abs(corners[i].z - height) > .0001f) { return source; }
+                level &= Math.abs(corners[i].z - height) <= .0001f;
                 boundary.add(corners[i]);
                 Vector3 from = corners[i], to = corners[(i + 1) % 3];
                 // An edge used by one face only lies on the outline; shared interior edges cancel out.
@@ -38,11 +40,26 @@ final class GpuWaterWaves {
             }
             area += Math.abs(cross(face.a(), face.b(), face.c()));
         }
+        if (!level) {
+            if (lod.compareTo(TerrainLod.COARSE) < 0) { return source; }
+            // Of a descent only the outline's points: the lattice replaces those inside.
+            boundary.clear();
+            for (var face : source) {
+                Vector3[] corners = { face.a(), face.b(), face.c() };
+                for (int i = 0; i < 3; i++) {
+                    if (edges.containsKey(Segment.of(corners[i], corners[(i + 1) % 3]))) {
+                        boundary.add(corners[i]);
+                        boundary.add(corners[(i + 1) % 3]);
+                    }
+                }
+            }
+        }
+        var rim = List.copyOf(boundary);
         var points = new FloatArray(boundary.size() * 2);
         for (Vector3 point : boundary) { points.add(point.x, point.y); }
         float[] hull = new ConvexHull().computePolygon(points, false).toArray();
         boolean convex = Math.abs(Math.abs(hullArea(hull)) - area) <= Math.max(.01, area * .0001);
-        if (lod == TerrainLod.DISTANT) {
+        if (level && lod.distant()) {
             if (!convex) { return source; }
             // Displacement fades before this LOD's refinement threshold, including its hysteresis. Edge samples cannot
             // affect its flat silhouette, so a distant open hex needs four triangles rather than seventy. The hull
@@ -60,12 +77,16 @@ final class GpuWaterWaves {
             addLattice(points, source, edges.keySet(), BoardRelief.metres(switch (lod) {
                 case FULL -> 3;
                 case MEDIUM -> 6;
-                default -> 12;
+                default -> level ? 12 : 6;
             }));
         }
         var indices = new DelaunayTriangulator().computeTriangles(points, false);
         var vertices = new Vector3[points.size / 2];
-        for (int i = 0; i < vertices.length; i++) { vertices[i] = new Vector3(points.get(i * 2), points.get(i * 2 + 1), height); }
+        for (int i = 0; i < vertices.length; i++) {
+            float x = points.get(i * 2), y = points.get(i * 2 + 1);
+            vertices[i] = new Vector3(x, y, level ? height : i < rim.size() ? rim.get(i).z
+                  : BoardSurface.sampleHeight(source, x, y, height));
+        }
         var result = new ArrayList<BoardSurface.Face>(indices.size / 3);
         double covered = 0;
         for (int i = 0; i < indices.size; i += 3) {

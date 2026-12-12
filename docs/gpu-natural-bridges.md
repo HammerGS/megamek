@@ -186,8 +186,13 @@ the resulting shape in the game, editor and previews; flat and sloped decks use 
 and picking. Decals project only onto `Part.TOP`, keeping them off kerbs and steel. No per-mask span model,
 recoloured bridge-model cache or per-frame bridge generation is involved.
 
-**Piers.** A bridge hex whose Pillars toggle is on (`HexAppearance.PILLARS`, the appearance owner `bridge`, variant
-`bridge/pillars`, a built type; legacy pillar art on a bridge hex turns it on) gets one concrete pier under each joint between two
+**Piers.** When converting a legacy `.board`, `BoardSceneryLayouts` enables Pillars for a built span if any two
+deck hexes are at least five hex steps apart (six hexes in a straight line). This keeps short, wide platforms
+and natural arches out of the automatic rule. Legacy pillar art still enables individual supports on shorter
+crossings. Native `.board2` files keep their authored settings at every span length.
+
+A bridge hex whose Pillars toggle is on (`HexAppearance.PILLARS`, the appearance owner `bridge`, variant
+`bridge/pillars`) gets one concrete pier under each joint between two
 bridge hexes of its deck, on the shared edge, never at a hex centre: every hex centre stays at least 29.5 model px clear.
 `BoardBridgeFooting.pier` decides from scene data alone, the same from both hexes: the decks are `connected`, either
 hex has the toggle, no drawn ground road crosses that edge, and the deck there is at least one whole level above both
@@ -218,8 +223,7 @@ joint with a maglev carried on an ordinary deck. The room check, footing samplin
 liquid sink, stretched shaft and LoD remain shared. A maglev joint beside a building,
 industrial plant or fuel tank gets no pier. Piers belong to the bridge's terrain shape
 and select its hex, rather than a retired route object. Limits: chunks of different LOD can meet on one pier with slightly different
-halves; the Tactical View shows no piers (nor decks); the 2D views draw no pier art. A legacy `.board` game shows
-them since batch 9, as the game converts the board (pillar art becomes the toggle). `GpuBridgeSmokeTest.piersReachTheDrawnDeckOnEveryDeckKind`
+halves; the Tactical View shows no piers (nor decks); the 2D views draw no pier art. `GpuBridgeSmokeTest.piersReachTheDrawnDeckOnEveryDeckKind`
 checks paved decks over water and at 1 and 6 levels over dry ground, a one-level joint, a natural span (no piers), a built deck without a road (unmarked, no apron on
 its pavement bank), a junction, a
 one-hex bridge and a ground-level deck at level heights 18 and 30 (captures `bridges/piers-*.png`).

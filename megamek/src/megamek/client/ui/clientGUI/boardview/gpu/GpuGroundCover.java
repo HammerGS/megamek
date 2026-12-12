@@ -36,7 +36,7 @@ import megamek.common.board.Coords;
  */
 final class GpuGroundCover implements Disposable {
     static final class Wind extends FloatAttribute {
-        static final long TYPE = register("boardVegetationWind");
+        static final long TYPE = GpuAttributeTypes.BOARD_VEGETATION_WIND;
         Wind() { super(TYPE, 1); }
         @Override
         public Wind copy() { return new Wind(); }
@@ -221,6 +221,15 @@ final class GpuGroundCover implements Disposable {
     private int revision = -1, boardId = -1;
     /** A board whose map has not been drawn yet. */
     private boolean fresh;
+    /**
+     * Whether the runs and blades are those of the view in {@code keptView} with {@code keptGrass} and
+     * {@code keptSwitches} over the surveyed tiles (#sameView), and whether the map was then updated to the rectangle
+     * kept.
+     */
+    private boolean kept, keptGrass, mapped, mapEvery;
+    private BoardSwitches keptSwitches;
+    private final float[] view = new float[42], keptView = new float[42];
+    private float mapMinX, mapMinY, mapMaxX, mapMaxY;
 
     static String vertex(String source) {
         String meadow = GpuShaderSource.read("surface-noise.glsl") + GpuShaderSource.read("terrain-meadow.glsl")
@@ -310,6 +319,12 @@ final class GpuGroundCover implements Disposable {
      * which thin the meadow and the fields. Nothing is kept per tile or hex but where each kind can grow at all.
      */
     void prepare(BoardScene scene, Camera camera, boolean grass, BoardSwitches switches, GpuGroundMap.Terrain terrain) {
+        // The last frame's view of the same ground: its runs and blades stand, and the map keeps its rectangle.
+        if (scene != null && sameView(scene, camera, grass, switches)) {
+            if (mapped) { map().update(mapMinX, mapMinY, mapMaxX, mapMaxY, mapEvery, terrain); }
+            return;
+        }
+        kept = mapped = false;
         shown.clear();
         for (Layer layer : layers) {
             layer.runs.clear();
@@ -323,6 +338,11 @@ final class GpuGroundCover implements Disposable {
             survey(scene);
             if (map != null) { map.invalidate(); }
         }
+        // From here the runs, the blades and the rectangle follow from the view, the options and the surveyed ground.
+        System.arraycopy(view, 0, keptView, 0, view.length);
+        keptGrass = grass;
+        keptSwitches = switches;
+        kept = true;
         boolean any = false;
         for (Layer layer : layers) { any |= grown[layer.kind.ordinal()] && (grass || !layer.kind.grass()); }
         if (!any) { return; }
@@ -414,6 +434,25 @@ final class GpuGroundCover implements Disposable {
         }
         if (shown.isEmpty()) { return; }
         map().update(minX, minY, maxX, maxY, every, terrain);
+        mapped = true;
+        mapMinX = minX; mapMinY = minY; mapMaxX = maxX; mapMaxY = maxY;
+        mapEvery = every;
+    }
+
+    /**
+     * Whether this frame's view, options and ground are those the kept runs were made for: the camera's matrices,
+     * position, direction, planes and height in pixels, the scene pixel scale, the Grass blades option, the switches,
+     * and the surveyed tiles. Leaves this frame's view in {@link #view}.
+     */
+    private boolean sameView(BoardScene scene, Camera camera, boolean grass, BoardSwitches switches) {
+        System.arraycopy(camera.projection.val, 0, view, 0, 16);
+        System.arraycopy(camera.view.val, 0, view, 16, 16);
+        view[32] = camera.position.x; view[33] = camera.position.y; view[34] = camera.position.z;
+        view[35] = camera.direction.x; view[36] = camera.direction.y; view[37] = camera.direction.z;
+        view[38] = camera.near; view[39] = camera.far; view[40] = camera.viewportHeight;
+        view[41] = BoardCamera.scenePixelScale();
+        return kept && grass == keptGrass && switches.equals(keptSwitches) && revision == BoardGeometry.revision()
+              && boardId == scene.boardId() && tiles == scene.tiles() && java.util.Arrays.equals(view, keptView);
     }
 
     /**
@@ -486,6 +525,7 @@ final class GpuGroundCover implements Disposable {
         for (Layer layer : layers) { layer.dispose(); }
         shown.clear();
         tiles = null;
+        kept = mapped = false;
         if (map != null) { map.dispose(); }
         map = null;
     }

@@ -56,10 +56,13 @@ final class GpuTerrainLayer {
               .add(new Shape(owner, material, route, lift, batch -> shape.accept(() -> batch.reserve(3))));
     }
 
-    /** Finished vertices in {@code material}'s layout and their triangles (a height-field hex's ChunkMesh group). */
-    void addArrays(Material material, float[] vertices, short[] indices) {
+    /**
+     * Finished vertices in {@code material}'s layout, {@code floats} a vertex, and their triangles (a height-field hex's
+     * ChunkMesh group).
+     */
+    void addArrays(Material material, float[] vertices, short[] indices, int floats) {
         if (indices.length == 0) { return; }
-        int count = vertices.length / ChunkMesh.FLOATS;
+        int count = vertices.length / floats;
         geometry.computeIfAbsent(material, key -> new ArrayList<>()).add(new Shape(owner, material, route, lift, batch -> {
             MeshPartBuilder mesh = batch.reserve(count);
             int base = mesh.lastIndex() + 1;
@@ -146,8 +149,10 @@ final class GpuTerrainLayer {
 
     /**
      * Authored decals in painter order, one draw per run of the same material: a decal joins the latest draw of
-     * its texture unless a decal drawn after that one shares a hex with it. One draw blends in index order. The
-     * draws are numbered layers ({@link GpuDecalOrder#layer}), so other chunks' equal draws can share a page.
+     * its texture unless a decal drawn after that one shares a hex with it. One draw blends in index order. A
+     * draw's layer ({@link GpuDecalOrder#layer}) counts the draws under it that share a hex with it, each over the
+     * last: 0 for a decal alone on its hexes, whatever its place in this chunk's list, so the same image has the
+     * same layer in most chunks and a page draws it once. Draws of one layer share no hex and need no order.
      */
     private Map<Material, List<Shape>> paintGroups() {
         var paint = geometry.entrySet().stream().filter(entry -> entry.getKey().has(GpuDecalOrder.TYPE))
@@ -174,10 +179,18 @@ final class GpuTerrainLayer {
         }
         Map<Material, List<Shape>> result = new LinkedHashMap<>();
         geometry.forEach((key, shapes) -> { if (!key.has(GpuDecalOrder.TYPE)) { result.put(key, shapes); } });
-        for (int layer = 0; layer < groups.size(); layer++) {
-            Material key = new Material(groups.get(layer).material());
-            key.set(GpuDecalOrder.layer(layer));
-            result.put(key, groups.get(layer).shapes());
+        int[] layers = new int[groups.size()];
+        for (int i = 0; i < groups.size(); i++) {
+            for (int under = 0; under < i; under++) {
+                if (layers[under] >= layers[i]
+                      && !Collections.disjoint(groups.get(under).hexes(), groups.get(i).hexes())) {
+                    layers[i] = layers[under] + 1;
+                }
+            }
+            Material key = new Material(groups.get(i).material());
+            key.set(GpuDecalOrder.layer(layers[i]));
+            // Two draws of one image on one layer (the later began over another image elsewhere) are one draw.
+            result.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(groups.get(i).shapes());
         }
         return result;
     }
@@ -220,8 +233,7 @@ final class GpuTerrainLayer {
             if (material.has(Sculpt.TYPE) && GpuTessellation.curved(material)) {
                 attributes = GpuTessellation.contacts(attributes);
             }
-            if (GpuMaterialCache.isWall(material)) { attributes = GpuMaterialCache.chartLayout(attributes); }
-            if (TerrainField.isField(material)) { attributes = TerrainField.LAYOUT; }
+            if (TerrainField.isField(material)) { attributes = TerrainField.layout(material, attributes); }
             current = active.computeIfAbsent(attributes, key -> {
                 Buffer buffer = new Buffer(key);
                 buffers.add(buffer);
@@ -303,14 +315,28 @@ final class GpuTerrainLayer {
         }
 
         void upload(Buffer buffer, List<ModelInstance> destination) {
-            upload(buffer, destination, null, null);
+            upload(buffer, destination, null, null, null);
         }
 
+        /** {@code pool}: where the mesh lives, for a layer the draw buckets draw; null: buffers of its own. */
         void upload(Buffer buffer, List<ModelInstance> destination, Map<Coords, TileMesh> tiles,
-              GpuTerrain.Layer layer) {
+              GpuTerrain.Layer layer, GpuGeometryPool pool) {
             ModelBuilder model = new ModelBuilder();
             model.begin();
-            var mesh = buffer.builder.end();
+            // Where buffers copy to buffers (the rule GpuBufferStore keeps), the vertices live on the GPU only and its
+            // parts keep their boxes, from the builder's own arrays, which ending it empties but leaves as they are.
+            // A pooled mesh is such a mesh on every context: nothing copies it.
+            var pooled = pool == null ? null : GpuUploadedMesh.pooled(pool, buffer.builder.getAttributes(),
+                  buffer.builder.getNumVertices(), buffer.builder.getNumIndices());
+            var uploaded = pooled != null ? pooled
+                  : GpuIndirectInstances.fullContext() ? new GpuUploadedMesh(buffer.builder.getAttributes(),
+                        buffer.builder.getNumVertices(), buffer.builder.getNumIndices()) : null;
+            float[] vertices = buffer.builder.vertexArray();
+            short[] indices = buffer.builder.indexArray();
+            var mesh = uploaded == null ? buffer.builder.end() : buffer.builder.end(uploaded);
+            if (uploaded != null) {
+                for (Part part : buffer.parts) { uploaded.keepBox(part.mesh(), vertices, indices); }
+            }
             model.manage(mesh);
             for (Part part : buffer.parts) { model.part(part.mesh(), part.material()); }
             destination.add(new ModelInstance(model.end()));
@@ -322,6 +348,8 @@ final class GpuTerrainLayer {
             }
             // MeshBuilder.end() only fills CPU buffers. Bind now so uploads share the refinement budget instead
             // of all landing on the first shadow draw after publication. No shader attributes are needed yet.
+            // A pooled mesh wrote its slab's buffers when it was ended.
+            if (pooled != null) { return; }
             int[] locations = new int[mesh.getVertexAttributes().size()];
             Arrays.fill(locations, -1);
             mesh.bind(null, locations, null);

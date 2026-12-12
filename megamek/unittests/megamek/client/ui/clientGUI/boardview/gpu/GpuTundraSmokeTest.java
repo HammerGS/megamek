@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -181,15 +182,22 @@ class GpuTundraSmokeTest {
                             camera.camera.zoom = .32f;
                             camera.center(BoardGeometry.center(new Coords(4, 3), 1));
                             var at = new Coords(5, 3);
-                            var surface = new BoardSurface(tundraScene, tundraScene.tile(at));
-                            // Sample the bank itself, halfway between the lower floor and the upper terrace.
-                            var slope = java.util.stream.Stream.concat(surface.faces.stream(),
-                                        surface.walls(tundraScene, BoardGeometry.floor(tundraScene)).stream())
-                                  .filter(f -> center(f).z > BoardGeometry.level() * .2f
-                                        && center(f).z < BoardGeometry.level() * .8f)
-                                  .max(java.util.Comparator.comparingDouble(f -> f.b().cpy().sub(f.a())
-                                        .crs(f.c().cpy().sub(f.a())).len2())).orElseThrow();
-                            var points = List.of(BoardGeometry.center(at, 1), center(slope));
+                            // The plateau, and the banks themselves, halfway between the lower floor and the upper
+                            // terrace, along the tundra half of the row: on concrete the lichen grows in colonies
+                            // metres across, which one hex's bank can fall between.
+                            var points = new ArrayList<>(List.of(BoardGeometry.center(at, 1)));
+                            for (int x = 4; x < 8; x++) {
+                                var surface = new BoardSurface(tundraScene, tundraScene.tile(new Coords(x, 3)));
+                                var bank = center(java.util.stream.Stream.concat(surface.faces.stream(),
+                                            surface.walls(tundraScene, BoardGeometry.floor(tundraScene)).stream())
+                                      .filter(f -> center(f).z > BoardGeometry.level() * .2f
+                                            && center(f).z < BoardGeometry.level() * .8f)
+                                      .max(java.util.Comparator.comparingDouble(f -> f.b().cpy().sub(f.a())
+                                            .crs(f.c().cpy().sub(f.a())).len2())).orElseThrow());
+                                var shown = camera.camera.project(bank.cpy());
+                                if (shown.x >= 24 && shown.y >= 24 && shown.x < Gdx.graphics.getBackBufferWidth() - 24
+                                      && shown.y < Gdx.graphics.getBackBufferHeight() - 24) { points.add(bank); }
+                            }
                             install(terrain, frame, camera, baseScene);
                             frame.render(terrain, camera, baseScene);
                             var samples = points.stream().map(p -> sample(camera, p)).toList();
@@ -197,12 +205,21 @@ class GpuTundraSmokeTest {
                             frame.render(terrain, camera, tundraScene);
                             String name = (i == 0 ? "terraces" : "concrete-lichen") + (oblique ? "-oblique" : "-top");
                             GpuReviewFrame.save(new File(output, name + ".png"));
+                            float[] differences = new float[points.size()];
                             for (int p = 0; p < points.size(); p++) {
                                 float[] painted = sample(camera, points.get(p));
-                                float difference = 0;
-                                for (int c = 0; c < 3; c++) { difference += Math.abs(samples.get(p)[c] - painted[c]); }
-                                assertTrue(difference > .015f, name + (p == 0 ? " plateau" : " slope") + ": " + difference);
+                                for (int c = 0; c < 3; c++) {
+                                    differences[p] += Math.abs(samples.get(p)[c] - painted[c]);
+                                }
                             }
+                            assertTrue(differences[0] > .015f, name + " plateau: " + differences[0]);
+                            assertTrue(points.size() > 2, name + ": the banks in view, " + (points.size() - 1));
+                            float[] banks = Arrays.copyOfRange(differences, 1, points.size());
+                            float mean = 0;
+                            for (float bank : banks) { mean += bank / banks.length; }
+                            String values = name + " plateau " + differences[0] + ", banks " + mean + " of "
+                                  + Arrays.toString(banks);
+                            assertTrue(mean > .015f, values);
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError(), name);
                         }
                     }

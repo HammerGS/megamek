@@ -111,9 +111,11 @@ class GpuWideBridgeSmokeTest {
         float scale = BoardGeometry.hexScale();
         // Probe the deck between the outside ballast foot and kerb, rather than hitting the raised track itself.
         float offset = wide ? BoardRoad.CORRIDOR_HALF - .1f : 4;
-        for (float along : new float[] { .35f, .45f, .55f, .65f }) {
+        for (float station : new float[] { .35f, .45f, .55f, .65f }) {
+            // The eased solid ramp, on its row lines, where the drawn top meets the curve.
+            float along = BridgeScenes.onRow(station);
             var point = BoardGeometry.center(RAMP, 1).lerp(BoardGeometry.center(BANK, 0), along);
-            float height = (1.5f - 2 * along) * BoardGeometry.level() + GpuRoads.SURFACE_LIFT * scale;
+            float height = (1 - BridgeScenes.eased(along)) * BoardGeometry.level() + GpuRoads.SURFACE_LIFT * scale;
             for (int side : new int[] { -1, 1 }) {
                 var ray = new Ray(new Vector3(point.x + side * offset * scale, point.y, height + 20),
                       new Vector3(0, 0, -1));

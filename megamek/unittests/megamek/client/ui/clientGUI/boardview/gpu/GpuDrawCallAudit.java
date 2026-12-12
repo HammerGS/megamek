@@ -142,7 +142,7 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
     private final Map<Long, String> masks = new LinkedHashMap<>();
     private String stage = "unlabelled";
     private boolean indexed;
-    private long terrainPageBytes;
+    private long groundPoolBytes;
     private final FamilyTiming timing;
 
     GpuDrawCallAudit(GpuBattleView view) { this(view, false); }
@@ -430,6 +430,16 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
         return result;
     }
 
+    /**
+     * The chunks that had a part of their own submitted (ground, coats, scatter, water, packed props), over the passes:
+     * how much of the board the view drew, however its parts were then batched.
+     */
+    int chunksDrawn() {
+        Set<Integer> chunks = new HashSet<>();
+        rows.values().forEach(counts -> chunks.addAll(counts.chunks));
+        return chunks.size();
+    }
+
     /** The audited draws from {@code category} whose material has an attribute of {@code type}, over the passes. */
     int draws(String category, long type) {
         return rows.entrySet().stream()
@@ -440,8 +450,8 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
     void report(String scenario) {
         System.out.printf("DRAW AUDIT %s: terrain colour ModelBatch only; stage/category submitted draws=%s%n",
               scenario, categories);
-        System.out.printf("DRAW AUDIT terrainPageGeometry=%.3f MiB (vertex/index capacity; CPU and GPU each store a copy)%n",
-              terrainPageBytes / 1048576.0);
+        System.out.printf("DRAW AUDIT groundPoolGeometry=%.3f MiB (the slabs of the ground's pools, on the GPU only)%n",
+              groundPoolBytes / 1048576.0);
         System.out.println("pass,source,family,shader,materialMask,environmentMask,vertexMask,blended,draws,indices,"
               + "meshes,usedVertices,vertexCapacity,maxMeshVertices,meshesAt48k,meshesAt65532,materialValues,"
               + "repeatedMaterialDraws,knownChunks,knownChunkDraws,chunkMaterialBuckets,sameChunkMaterialExtraDraws,"
@@ -502,15 +512,11 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
                 }
             }
         }
-        Object terrainPages = field(terrain, "terrainPages", true);
-        if (terrainPages != null) {
-            for (Object page : ((Map<?, ?>) field(terrainPages, "pages")).values()) {
-                for (Object value : (Array<?>) field(page, "cached")) {
-                    Mesh mesh = ((Renderable) value).meshPart.mesh;
-                    addOrigin(mesh, "terrain-paged", -1);
-                }
-            }
-            terrainPageBytes = pageBytes(terrainPages);
+        // The ground draws from the draw buckets, whose rows GpuTerrainBatch#ranges gives as the chunks' own parts
+        // ("opaque" below); its geometry lives in two pools.
+        for (String pool : List.of("farGround", "detailGround")) {
+            Object ground = field(terrain, pool, true);
+            if (ground != null) { groundPoolBytes += ((GpuGeometryPool) ground).usage().slabBytes(); }
         }
         List<?> chunks = (List<?>) field(terrain, "chunks");
         for (int index = 0; index < chunks.size(); index++) {
@@ -521,15 +527,8 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
                     for (Mesh mesh : ((ModelInstance) value).model.meshes) { addOrigin(mesh, category, index); }
                 }
             }
-            for (String cache : List.of("propRenderables", "shadowPropRenderables")) {
-                for (Object value : (Array<?>) field(chunk, cache)) {
-                    addOrigin(((Renderable) value).meshPart.mesh, "props", index);
-                }
-            }
-            for (Object prop : (Set<?>) field(chunk, "faded")) {
-                for (Mesh mesh : ((ModelInstance) field(prop, "instance")).model.meshes) {
-                    addOrigin(mesh, "faded-props", index);
-                }
+            for (Object value : (Array<?>) field(chunk, "shadowPropRenderables")) {
+                addOrigin(((Renderable) value).meshPart.mesh, "props", index);
             }
         }
     }

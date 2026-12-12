@@ -53,12 +53,15 @@ class GpuScatterSmokeTest {
         try (GpuBoardFixture fixture = GpuBoardFixture.create(new Board(16, 16, hexes))) {
             SwingUtilities.invokeAndWait(fixture.source::refresh);
             BoardScene captured = fixture.source.takeFrame().scene();
-            // Populate every tile so the comparison isolates placed scatter from generated field dressing.
+            // Populate every tile so the comparison isolates placed scatter from generated field dressing. Only the
+            // baked scatter: captured bushes stand in the scatter stand, at their own levels (TreeLod#SCATTER).
             var rock = new BoardScene.Feature("scatter-rock", 12, 16, 0, 1, .2f, 0, BoardScene.FeatureKind.SCATTER);
-            var tiles = captured.tiles().stream().map(tile -> BoardScenes.newTile(tile.coords(), tile.elevation(),
-                  tile.waterDepth(), tile.frozen(), tile.roadExits(), tile.surface(),
-                  tile.features().isEmpty() ? List.of(rock) : tile.features(), tile.text(), tile.liquid(),
-                  tile.tileset())).toList();
+            var tiles = captured.tiles().stream().map(tile -> {
+                var baked = tile.features().stream().filter(f -> !f.asset().equals("scatter-plant")).toList();
+                return BoardScenes.newTile(tile.coords(), tile.elevation(), tile.waterDepth(), tile.frozen(),
+                      tile.roadExits(), tile.surface(), baked.isEmpty() ? List.of(rock) : baked, tile.text(),
+                      tile.liquid(), tile.tileset());
+            }).toList();
             BoardScene scene = new BoardScene(0, 16, 16, tiles, List.of(), List.of(), -1, "", List.of(),
                   new BoardScene.Light(-24, -30));
             BoardScene bare = new BoardScene(0, 16, 16,
@@ -94,7 +97,6 @@ class GpuScatterSmokeTest {
                         int triangles = scene.tiles().stream().mapToInt(tile -> tile.features().stream()
                               .mapToInt(feature -> switch (feature.asset()) {
                                   case "scatter-dry-grass" -> 6;
-                                  case "scatter-plant" -> BoardScatter.plant(tile.surface()).polygons().size();
                                   default -> {
                                       int count = GpuScatter.rock(tile, feature).polygons().stream()
                                             .mapToInt(polygon -> polygon.points().length - 2).sum();
@@ -109,10 +111,9 @@ class GpuScatterSmokeTest {
                         camera.center(BoardGeometry.center(new Coords(7, 7), 0));
                         profiler.enable();
                         int scatterDraws = 0;
-                        long bushFamilies = scene.tiles().stream().filter(tile -> tile.features().stream()
-                              .anyMatch(feature -> feature.asset().equals("scatter-plant")))
-                              .map(BoardScene.Tile::surface).distinct().count();
-                        float[] pixels = { 6, 2.4f, 1.5f, 2.4f, 4 };
+                        // Baked scatter stays while its largest piece is a pixel across and returns from 1.5 px
+                        // (GpuTerrain#updateDetail): 1.2 px is in the band, where each direction keeps its state.
+                        float[] pixels = { 6, 2.4f, .8f, 1.2f, 4 };
                         for (int step = 0; step < pixels.length; step++) {
                             camera.camera.zoom = diameter / pixels[step] * Gdx.graphics.getBackBufferHeight()
                                   / Gdx.graphics.getHeight();
@@ -131,9 +132,8 @@ class GpuScatterSmokeTest {
                             assertEquals(vertices, decorated[0] - background[0], "Color pass at LoD step " + step);
                             if (step == 0) {
                                 scatterDraws = decorated[1] - background[1];
-                                // Distinct tissue materials cannot merge with the atlas. Allow one part per
-                                // bush family plus the original 16-bit geometry budget, never one per object.
-                                assertTrue(scatterDraws > 0 && scatterDraws <= Math.ceil(vertices / 32768.0) + bushFamilies,
+                                // The 16-bit geometry budget's parts, never one per object.
+                                assertTrue(scatterDraws > 0 && scatterDraws <= Math.ceil(vertices / 32768.0),
                                       "Scatter must stay in material batches rather than draw individual objects");
                             }
                             assertEquals(visible ? scatterDraws : 0, decorated[1] - background[1],
@@ -148,7 +148,14 @@ class GpuScatterSmokeTest {
                                   "Wireframe omits scatter at LoD step " + step);
                             int shadowVertices = count(profiler, () -> terrain.renderShadows(camera.camera, List.of()))[0]
                                   - count(profiler, () -> plain.renderShadows(camera.camera, List.of()))[0];
-                            assertEquals(vertices, shadowVertices, "Shadow pass at LoD step " + step);
+                            // The map's texel decides its scatter, not the view's pixels (GpuTerrain#renderDepth): it
+                            // casts wherever the view shows it; where the view hides it, the map keeps all or none.
+                            if (visible) {
+                                assertEquals(vertices, shadowVertices, "Shadow pass at LoD step " + step);
+                            } else {
+                                assertTrue(shadowVertices == 0 || shadowVertices == triangles * 3,
+                                      "Shadow pass at LoD step " + step + ": " + shadowVertices);
+                            }
                             assertEquals(0, count(profiler, () -> terrain.renderShadows(camera.camera, List.of()))[0],
                                   "An unchanged camera reuses the shadow map");
                             for (var tile : scene.tiles()) {
@@ -200,18 +207,15 @@ class GpuScatterSmokeTest {
                         GpuReviewFrame frame = new GpuReviewFrame(BoardAtmosphere.DEFAULTS);
                         try {
                             for (var family : List.of(BoardScene.Surface.DESERT, BoardScene.Surface.GRASS)) {
+                                // The field's shrubs stand in the scatter stand (BoardRelief#shrubs).
                                 var shrubTile = captured.tiles().stream().filter(tile -> tile.surface() == family
-                                      && tile.features().isEmpty()).filter(tile -> {
-                                          var ground = new BoardSurface(captured, tile);
-                                          return ground.faces.stream().anyMatch(face ->
-                                                ground.relief.shade(face.a()).kind() == BoardRelief.Kind.PLANT);
-                                      }).findFirst().orElseThrow();
-                                var ground = new BoardSurface(captured, shrubTile);
-                                var plantFace = ground.faces.stream().filter(face ->
-                                      ground.relief.shade(face.a()).kind() == BoardRelief.Kind.PLANT).findFirst().orElseThrow();
+                                      && tile.features().isEmpty()).filter(tile ->
+                                      !new BoardSurface(captured, tile).relief.shrubs().isEmpty())
+                                      .findFirst().orElseThrow();
+                                var shrub = new BoardSurface(captured, shrubTile).relief.shrubs().getFirst();
                                 String name = family.name().toLowerCase(java.util.Locale.ROOT);
                                 camera.camera.zoom = .04f;
-                                camera.center(plantFace.a());
+                                camera.center(shrub.transform().getTranslation(new Vector3()));
                                 frame.render(terrain, camera, captured);
                                 String output = System.getProperty("megamek.gpu.screenshots");
                                 if (output != null) { GpuReviewFrame.save(new File(output, "bush-field-" + name + ".png")); }
@@ -252,7 +256,7 @@ class GpuScatterSmokeTest {
 
     /**
      * Draws the views until their deferred work has settled: prop pages merge only after their sources held for
-     * GpuMeshPage.SETTLE_FRAMES frames, then a little each frame, and the ground material cache fills its pages.
+     * GpuMeshPage.SETTLE_FRAMES frames, then a little each frame.
      */
     private static void settle(Camera camera, GpuTerrain... terrains) {
         for (int frame = 0; frame < 2 * GpuMeshPage.SETTLE_FRAMES; frame++) {

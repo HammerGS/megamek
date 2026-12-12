@@ -631,9 +631,9 @@ final class GpuArtilleryBlast {
      *
      * @param opening where the round opened, or {@code null} for a round that came down to the ground
      */
-    void detonate(Vector3 ground, @Nullable Vector3 opening, @Nullable ResolvedAttack.Shot profile,
+    Style detonate(Vector3 ground, @Nullable Vector3 opening, @Nullable ResolvedAttack.Shot profile,
           @Nullable UnitAttack attack, int key) {
-        detonate(ground, opening, profile, attack, key, null);
+        return detonate(ground, opening, profile, attack, key, null);
     }
 
     /** Scheduled stock/custom strike using its server-resolved blast parameters, with no invented weapon or unit. */
@@ -649,10 +649,10 @@ final class GpuArtilleryBlast {
         }
     }
 
-    private void detonate(Vector3 ground, @Nullable Vector3 opening, @Nullable ResolvedAttack.Shot profile,
+    private Style detonate(Vector3 ground, @Nullable Vector3 opening, @Nullable ResolvedAttack.Shot profile,
           @Nullable UnitAttack attack, int key, @Nullable NukeStats scheduledNuke) {
         for (Blast blast : blasts) {
-            if (blast.key == key) { return; }
+            if (blast.key == key) { return blast.style; }
         }
         if (blasts.size() == MAX_BLASTS) {
             // A nuclear front times what it brings down: the oldest other blast makes way first.
@@ -664,6 +664,7 @@ final class GpuArtilleryBlast {
         blasts.add(blast);
         LOGGER.info("[ArtilleryBlast] {} blast of radius {} with {} pieces of debris over R{} at {}", blast.style,
               blast.size, blast.pieces.size(), blast.area.hexRadius(), ground);
+        return blast.style;
     }
 
     /**
@@ -732,6 +733,19 @@ final class GpuArtilleryBlast {
     void advance(float seconds) {
         for (Blast blast : blasts) { blast.seconds += seconds; }
         blasts.removeIf(blast -> blast.seconds >= (nuclear(blast) ? NUCLEAR_SECONDS : SECONDS));
+    }
+
+    /** Use the landing's own clock and damage, including dropped bombs and strikes without a firing unit. */
+    ImpactShake shake(BoardProjectionCamera camera) {
+        var shake = ImpactShake.NONE;
+        for (Blast blast : blasts) {
+            if (blast.style == Style.DUD || blast.style == Style.MINES || blast.style == Style.STAR_SHELL) { continue; }
+            float age = blast.seconds - (blast.style == Style.FUEL_AIR ? FUEL_AIR_IGNITION_SECONDS : 0);
+            float damage = blast.nuke != null ? blast.nuke.baseDamage
+                  : blast.profile == null ? 0 : (float) blast.profile.damagePerHit();
+            shake = shake.stronger(camera, blast.ground, damage, age, blast.drawSeed);
+        }
+        return shake;
     }
 
     /**

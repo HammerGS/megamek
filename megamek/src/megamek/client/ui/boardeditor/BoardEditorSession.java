@@ -62,7 +62,7 @@ import megamek.common.util.BoardUtilities;
 import megamek.utilities.BoardClassifier;
 import megamek.utilities.BoardsTagger;
 
-/** Standalone editor authority, owned by the EDT. No BoardView, Swing editor panel or client is created. */
+/** Standalone editor authority, owned by the EDT. No Swing editor panel or client is created. */
 public final class BoardEditorSession {
     /** In toolbar, menu and key order: shape the ground, paint it, then clean up. */
     public enum Tool { SELECT, SCULPT, PAINT, ERASE }
@@ -176,6 +176,11 @@ public final class BoardEditorSession {
          * pavement appearance (Auto as none). One undo step.
          */
         EDGES, WAY_LAYER, WAY_TRACKS, CORRIDOR,
+        /**
+         * Sets the side the inspected water hex's current leaves by (value "0" to "5", clockwise from north, or "auto"
+         * for none), stored in its water appearance ({@link HexAppearance#current}). One undo step.
+         */
+        CURRENT,
         /**
          * Sets the inspected fortified hex's {@link HexAppearance.Fortification} (value "dug" or "sandbags"); pavement and
          * roads take sandbags only. One undo step.
@@ -720,9 +725,8 @@ public final class BoardEditorSession {
      * file name, so a legacy board gets its scenery as objects, every untyped bridge gets its type, and a converted board
      * is never decoded again. The board is then native: every editor document is a .board2 document, where road level 2
      * is the Alley finish. It holds no token the conversion took ({@link BoardSceneryLayouts#withoutTakenTokens}) and its
-     * roads hold their connections as stored ones, so the document is exactly what its saved .board2 holds, and its 2D
-     * Preview shows what a 2D player of that file sees. The art without a 3D version among the dropped tokens is kept
-     * for the editor's window to tell ({@link #takeDroppedArt}).
+     * roads hold their connections as stored ones, so the document is exactly what its saved .board2 holds. The art
+     * without a 3D version among the dropped tokens is kept for the editor's window to tell ({@link #takeDroppedArt}).
      */
     private void replace(Board board, Path path) {
         List<HexIssue> converted = BoardSceneryLayouts.convert(board);
@@ -755,7 +759,7 @@ public final class BoardEditorSession {
 
     /**
      * Makes {@code board} the game's board: for Open and New ({@link #replace}), a resize and its undo and redo. The views
-     * follow {@code game.setBoard} as for any new board (the 3D views and the 2D Preview); the selection and any stroke
+     * follow {@code game.setBoard} as for any new board; the selection and any stroke
      * are reset and every hex is validated.
      */
     private void install(Board board) {
@@ -936,6 +940,7 @@ public final class BoardEditorSession {
                 case DESIGN_ROTATION -> edit(hex -> rotate(hex, command.target(), command.value(),
                       TilesetScenery.buildingConnected(hex, hex.getCoords(), board()::getHex)));
                 case EDGES -> edit(hex -> setEdges(hex, command.value()));
+                case CURRENT -> edit(hex -> setCurrent(hex, command.value()));
                 case FORTIFICATION -> edit(hex -> setFortification(hex, command.value()));
                 case TRAFFIC_CONTROL -> edit(hex -> setTrafficControl(hex, command.target(), command.value()));
                 case LANES -> edit(hex -> setLanes(hex, command.target(), command.value()));
@@ -3444,6 +3449,15 @@ public final class BoardEditorSession {
         Map<String, HexAppearance> styles = new LinkedHashMap<>(hex.getAppearance());
         HexAppearance look = HexAppearance.withSeparated(HexAppearance.of(edges), HexAppearance.separated(styles, "pavement"));
         if (look == null) { styles.remove("pavement"); } else { styles.put("pavement", look); }
+        hex.setAppearance(styles);
+    }
+
+    private static void setCurrent(Hex hex, String value) {
+        require(hex.containsTerrain(Terrains.WATER), Messages.getString("BoardEditor.addTerrainFirst"));
+        Map<String, HexAppearance> styles = new LinkedHashMap<>(hex.getAppearance());
+        HexAppearance look = HexAppearance.withCurrent(styles.get("water"),
+              value.equals("auto") ? -1 : Integer.parseInt(value));
+        if (look == null) { styles.remove("water"); } else { styles.put("water", look); }
         hex.setAppearance(styles);
     }
 

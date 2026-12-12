@@ -40,6 +40,8 @@ import megamek.common.units.Terrains;
 public final class BoardSceneryLayouts {
     /** The pillar mesh of the legacy pillar art (pillars1-6); on a bridge hex that art is the bridge's Pillars toggle. */
     public static final String PILLAR = "scenery/parks/pillar";
+    /** Five hex steps between deck centres make a six-hex crossing. */
+    private static final int LEGACY_PIER_DISTANCE = 5;
     /** A hex in the rows' model px. */
     private static final float TILE_WIDTH = HexTile.MODEL_WIDTH, TILE_HEIGHT = HexTile.HEIGHT;
     private static final String ROAD_TREES = "scenery/saxarba/roads/road_trees";
@@ -358,11 +360,24 @@ public final class BoardSceneryLayouts {
                 if (!hex.containsTerrain(Terrains.BRIDGE) || types.containsKey(at)
                       || HexAppearance.bridgeBuilt(hex.getAppearance()) != null) { continue; }
                 var span = BridgeSpan.of(hexes, at);
-                var type = BridgeSpan.decode(hexes, pillarArt, span) ? HexAppearance.BUILT_BRIDGE : HexAppearance.NATURAL_BRIDGE;
-                span.forEach(member -> types.put(member, type));
+                var type = HexAppearance.NATURAL_BRIDGE;
+                if (BridgeSpan.decode(hexes, pillarArt, span)) {
+                    boolean piers = !board.isNativeFormat() && longCrossing(span);
+                    type = piers ? HexAppearance.PILLARS : HexAppearance.BUILT_BRIDGE;
+                }
+                for (Coords member : span) { types.put(member, type); }
             }
         }
         return types;
+    }
+
+    /** Measure reach, not area. A wide, short platform can contain many deck hexes. */
+    private static boolean longCrossing(List<Coords> span) {
+        if (span.size() <= LEGACY_PIER_DISTANCE) { return false; }
+        for (Coords start : span) {
+            if (span.stream().anyMatch(end -> start.distance(end) >= LEGACY_PIER_DISTANCE)) { return true; }
+        }
+        return false;
     }
 
     /**
@@ -876,7 +891,7 @@ public final class BoardSceneryLayouts {
      * becomes a lunar habitat, except a round one glazed over most of its hexes (skylights or glass roofs), which is a
      * glass dome: a full ring of hexes round a centre holds most of it. Two full rings make it a biodome. A dome's
      * glazing objects go, since the dome is its glass; the tokens stay for the 2D board. The old sealed buildings of
-     * Mars and volcano boards use glass domes. Fortresses, hangars and gun emplacements keep their class kits.
+     * Mars and volcano boards use glass domes. Hangars and gun emplacements keep their class kits.
      */
     private static void themedBuildings(Board board, List<Coords> hexes) {
         Set<Coords> done = new HashSet<>();
@@ -933,10 +948,11 @@ public final class BoardSceneryLayouts {
         return result;
     }
 
-    /** A standard sealed building, excluding explicit art. */
+    /** A sealed building with an ordinary building's look (TilesetScenery#ordinaryLook), excluding explicit art. */
     private static boolean themedBuilding(Hex hex) {
         return ("lunar".equals(hex.getTheme()) || "mars".equals(hex.getTheme()) || "volcano".equals(hex.getTheme()))
-              && hex.containsTerrain(Terrains.BUILDING) && hex.terrainLevel(Terrains.BLDG_CLASS) <= 0
+              && hex.containsTerrain(Terrains.BUILDING)
+              && TilesetScenery.ordinaryLook(hex.terrainLevel(Terrains.BLDG_CLASS))
               && hex.terrainLevel(Terrains.BUILDING) != megamek.common.enums.BuildingType.WALL.getTypeValue()
               && hex.getTerrain(Terrains.BUILDING).getExits() < 64
               && !hex.containsTerrain(Terrains.BLDG_FLUFF)

@@ -44,6 +44,7 @@ class BoardRiverTest {
                         assertTrue(normal.z >= -.001f * normal.len(), "No folded bank top: " + at + ", " + lod);
                     }
                 }
+                if (lod == TerrainLod.FAR) { continue; } // FAR has no shore outline or sculpted bank to share
                 BoardSurface water = surfaces.get(bridge), land = surfaces.get(peninsula);
                 List<Vector3> bank = water.waterBoundary(5);
                 Vector3 first = bank.getFirst(), last = bank.getLast();
@@ -738,10 +739,17 @@ class BoardRiverTest {
                     }
                 }
                 int feet = 0, rims = 0, feathers = 0, middle = 0;
+                float footArea = 0, footprint = 0;
                 float contact = Math.min(BoardRelief.metres(1.5f), levelHeight * .5f);
                 for (var face : high.walls(scene, BoardGeometry.floor(scene))) {
                     if (!high.tile.coords().translated(BoardGeometry.edgeDirection(face.landEdge()))
                           .equals(low.tile.coords())) { continue; }
+                    // A vertical first row with upward shading normals casts broken shadows across the beach.
+                    if (face.a().z == 0 || face.b().z == 0 || face.c().z == 0) {
+                        Vector3 area = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
+                        footArea += area.len();
+                        footprint += Math.abs(area.z);
+                    }
                     for (var point : List.of(face.a(), face.b(), face.c())) {
                         var normal = high.relief.shade(point).normal();
                         if (point.z == 0 && lowerNormals.containsKey(point)) {
@@ -762,6 +770,7 @@ class BoardRiverTest {
                     }
                 }
                 assertTrue(feet > 0 && rims > 0 && feathers > 0, "Exercise both contacts and their interior rows");
+                assertTrue(footprint > .5f * footArea, "The toe must lie back into the bank as it meets level ground");
                 if (levelHeight == 18) { assertTrue(middle > 0, "The slope's middle retains its steep normals"); }
                 for (var entry : upperNormals.entrySet()) {
                     assertTrue(high.relief.shade(entry.getKey()).normal().epsilonEquals(entry.getValue(), .00001f),
@@ -787,6 +796,7 @@ class BoardRiverTest {
                 assertTrue(scene.tile(coords.translated(BoardGeometry.edgeDirection(wetEdge))).liquid().present());
                 assertFalse(scene.tile(coords.translated(BoardGeometry.edgeDirection(dryEdge))).liquid().present());
                 for (TerrainLod lod : TerrainLod.values()) {
+                    if (lod == TerrainLod.FAR) { continue; } // FAR draws no bank slopes between hexes
                     Map<Coords, BoardSurface> surfaces = new HashMap<>();
                     surfaces.put(coords, new BoardSurface(scene, scene.tile(coords), lod));
                     for (int direction = 0; direction < 6; direction++) {

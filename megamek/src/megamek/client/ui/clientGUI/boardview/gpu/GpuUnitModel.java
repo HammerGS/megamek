@@ -52,6 +52,7 @@ final class GpuUnitModel implements Disposable {
     private final boolean damageLocations;
     private DetailLevels detailLevels = DetailLevels.NONE;
     private List<WallAnchor> walls = List.of();
+    private float roofX, roofY;
     /**
      * World units between a casemate's back and its facade, which stands on the hex edge: no part of it may be buried in
      * the wall, where the see-through pass would outline it.
@@ -59,14 +60,37 @@ final class GpuUnitModel implements Disposable {
     private static final float WALL_GAP = .15f;
     /** The share of a face's length casemates side by side may span, clear of its corners. */
     private static final float WALL_SPAN = .8f;
+    /** Kit units the plating of an Angled hull stands out of its wall line (mm-data mobile_structures.py). */
+    private static final float PLATING = 1;
 
     /**
      * A building hex's wall casemate, the node {@code node} of this model, placed on the face {@code face} (0-5 clockwise
      * from the building's front) at the middle of floor {@code floor} of a hex {@code height} levels high. The model
      * stands on that hex's roof. It is number {@code slot} of {@code slots} casemates side by side on that wall, each
-     * within {@code bounds} in its own model units, +Y out of the wall.
+     * within {@code bounds} in its own model units, +Y out of the wall; {@code nose}: the mobile structure's nose it
+     * stands on (UnitModelState.Wall), or null for a wall on the hexside.
      */
-    record WallAnchor(String node, int face, int floor, int height, int slot, int slots, BoundingBox bounds) { }
+    record WallAnchor(String node, int face, int floor, int height, int slot, int slots, BoundingBox bounds,
+          UnitModelState.Nose nose) { }
+
+    /**
+     * Where casemate {@code slot} of the {@code slots} on a face stands on an Angled hull's nose: the first half on the
+     * nose's wall toward the face before it, the rest toward the face after, spaced along that wall from the apex. The
+     * wall runs from the apex to the next face's nose, or, across a joined side, out to the hex corner there. In the
+     * face's frame, kit units (KitOutline: x out along the face's axis, y along it toward the next face clockwise): the
+     * point on the wall's line and the wall's outward normal.
+     */
+    static float[] noseSpot(UnitModelState.Nose nose, int slot, int slots) {
+        int before = slots / 2;
+        boolean after = slot >= before;
+        int index = after ? slot - before : slot, count = after ? slots - before : before;
+        boolean joined = after ? nose.afterJoined() : nose.beforeJoined();
+        double ex = joined ? KitOutline.H : KitOutline.NOSE / 2, ey = (after ? 1 : -1) * KitOutline.R / 2;
+        double u = (index + 1.0) / (count + 1), dx = ex - KitOutline.NOSE, length = Math.hypot(dx, ey);
+        double nx = ey / length, ny = -dx / length;
+        if (nx < 0) { nx = -nx; ny = -ny; }
+        return new float[] { (float) (KitOutline.NOSE + dx * u), (float) (ey * u), (float) nx, (float) ny };
+    }
 
     /**
      * Resolved mesh sets at each detail level. Sets overlap when a component reuses a preceding level.
@@ -207,6 +231,13 @@ final class GpuUnitModel implements Disposable {
     /** Wall casemates to place on their facades whenever the model is placed. */
     GpuUnitModel walls(List<WallAnchor> anchors) {
         walls = List.copyOf(anchors);
+        return this;
+    }
+
+    /** Where the roof turret (node "roof") stands off its hex's middle, kit units (UnitModelState.Building). */
+    GpuUnitModel roof(float x, float y) {
+        roofX = x;
+        roofY = y;
         return this;
     }
 
@@ -383,32 +414,47 @@ final class GpuUnitModel implements Disposable {
         placed.transform.set(ground, new Quaternion(Vector3.Z, -facing))
               .translate(0, 0, 0.5f)
               .scale(scale, scale, thickness);
-        if (!walls.isEmpty()) { placeWalls(placed, scale, thickness); }
+        if (!walls.isEmpty() || roofX != 0 || roofY != 0) { placeWalls(placed, scale, thickness); }
         return anchor(placed, camera);
     }
 
     /**
      * Casemates stand on the facade of their face at the middle of their floor, in world units below the roof the
-     * model stands on, whatever the unit scale: walls and floors are the board's, not the unit's.
+     * model stands on, whatever the unit scale: walls and floors are the board's, not the unit's. On a mobile
+     * structure's nose ({@link #noseSpot}) each stands flush on its wall, turned to it.
      */
     private void placeWalls(ModelInstance placed, float scale, float thickness) {
-        float facade = (BoardGeometry.height() / 2 + WALL_GAP) / scale;
-        float span = BoardGeometry.height() / (float) Math.sqrt(3) * WALL_SPAN / scale;
+        float apothem = BoardGeometry.height() / 2, side = BoardGeometry.height() / (float) Math.sqrt(3);
+        float unit = apothem / (float) KitOutline.H;
         for (var wall : walls) {
             Node node = placed.getNode(wall.node());
             if (node == null) { continue; }
-            float reach = facade - wall.bounds().min.y;
-            // Casemates side by side close up rather than run past the face's corners.
-            float width = wall.bounds().getWidth();
-            float spacing = wall.slots() < 2 ? 0 : Math.max(0, Math.min(width * 1.15f, (span - width) / (wall.slots() - 1)));
-            float along = (wall.slot() - (wall.slots() - 1) / 2f) * spacing;
+            // In the face's frame: out along its axis, along it toward the next face clockwise; the casemate's turn off
+            // the axis.
+            float out, along, turn;
+            if (wall.nose() != null) {
+                float[] spot = noseSpot(wall.nose(), wall.slot(), wall.slots());
+                float clear = (PLATING * unit + WALL_GAP) / scale - wall.bounds().min.y;
+                out = spot[0] * unit / scale + spot[2] * clear;
+                along = spot[1] * unit / scale + spot[3] * clear;
+                turn = (float) Math.toDegrees(Math.atan2(spot[3], spot[2]));
+            } else {
+                // Casemates side by side close up rather than run past the face's corners.
+                float width = wall.bounds().getWidth(), span = side * WALL_SPAN / scale;
+                float spacing = wall.slots() < 2 ? 0 : Math.max(0, Math.min(width * 1.15f, (span - width) / (wall.slots() - 1)));
+                out = (apothem + WALL_GAP) / scale - wall.bounds().min.y;
+                along = (wall.slot() - (wall.slots() - 1) / 2f) * spacing;
+                turn = 0;
+            }
             // Faces run clockwise like facings, and rotation about Z the other way, as in placeScaled.
             float angle = wall.face() * 60;
             float sin = com.badlogic.gdx.math.MathUtils.sinDeg(angle), cos = com.badlogic.gdx.math.MathUtils.cosDeg(angle);
-            node.rotation.set(Vector3.Z, -angle);
-            node.translation.set(sin * reach + cos * along, cos * reach - sin * along,
+            node.rotation.set(Vector3.Z, -angle - turn);
+            node.translation.set(sin * out + cos * along, cos * out - sin * along,
                   ((wall.floor() + .5f - wall.height()) * BoardGeometry.level() - .5f) / thickness);
         }
+        Node roof = roofX == 0 && roofY == 0 ? null : placed.getNode("roof");
+        if (roof != null) { roof.translation.set(roofX * unit / scale, roofY * unit / scale, roof.translation.z); }
         placed.calculateTransforms();
     }
 

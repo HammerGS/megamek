@@ -116,6 +116,50 @@ class BoardBridgeTypeTest {
     }
 
     @Test
+    void legacyLongBuiltSpansGetPiersButShortWideAndNaturalSpansDoNot() {
+        Board board = Board.createEmptyBoard(10, 8);
+        for (int x : new int[] { 1, 3, 5 }) {
+            if (x != 5) { board.setHex(x, 0, new Hex(1, "road:1:9", "")); }
+            for (int y = 1; y <= (x == 3 ? 5 : 6); y++) {
+                board.setHex(x, y, new Hex(0, "water:2;" + DECK + 1, ""));
+            }
+        }
+        for (int x : new int[] { 7, 8 }) {
+            for (int y = 1; y <= 3; y++) {
+                board.setHex(x, y, new Hex(0, "pavement:1;bridge:1:63;bridge_cf:40;bridge_elev:2", ""));
+            }
+        }
+        BoardSceneryLayouts.convert(board);
+        var scene = new BoardScene(0, board.getWidth(), board.getHeight(), BoardTiles.captureAll(board), List.of(),
+              List.of(), -1, "", List.of());
+        for (int y = 1; y <= 6; y++) {
+            assertTrue(HexAppearance.pillars(board.getHex(1, y).getAppearance()));
+            assertEquals(HexAppearance.NATURAL_BRIDGE, board.getHex(5, y).getAppearance().get("bridge"));
+        }
+        assertTrue(BoardBridgeFooting.pier(scene, scene.tile(1, 3), 3));
+        assertEquals(HexAppearance.BUILT_BRIDGE, board.getHex(3, 3).getAppearance().get("bridge"));
+        assertEquals(HexAppearance.BUILT_BRIDGE, board.getHex(7, 2).getAppearance().get("bridge"));
+    }
+
+    @Test
+    void nativeLongCrossingKeepsItsOwnPillarChoices(@TempDir Path directory) throws Exception {
+        Board board = Board.createEmptyBoard(3, 9);
+        board.setHex(1, 0, new Hex(1, "road:1:9", ""));
+        for (int y = 1; y <= 7; y++) {
+            board.setHex(1, y, new Hex(0, "water:2;" + DECK + 1, ""));
+        }
+        type(board, new Coords(1, 1), HexAppearance.BUILT_BRIDGE);
+        type(board, new Coords(1, 2), HexAppearance.PILLARS);
+        board.setNativeFormat(true);
+        Path file = directory.resolve("Crossing.board2");
+        BoardFile.save(board, file);
+        Board loaded = BoardFile.loadSheet(file.toFile(), false, true);
+        for (int y = 1; y <= 7; y++) {
+            assertEquals(y == 2, HexAppearance.pillars(loaded.getHex(1, y).getAppearance()), "Deck " + y);
+        }
+    }
+
+    @Test
     void theEditorTypesAnOpenedBoardsUntypedBridges(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("Untyped.board2");
         Board board = legacy();

@@ -131,6 +131,14 @@ final class UnitAttack {
         return event.result().kind() == ResolvedAttack.Kind.SHOT;
     }
 
+    /** Damage reported for this attack, falling back to the observed round for e.g. area blasts. */
+    float damage() {
+        var result = event.result();
+        float dealt = 0;
+        for (var impact : result.impacts()) { dealt += impact.weight(); }
+        return dealt > 0 || !result.hit() || result.shot() == null ? dealt : (float) result.shot().damagePerHit();
+    }
+
     /** The strongest individual hit, not a rifle platoon's or a burst's combined damage. Presentation only. */
     double infantryHitDamage() {
         if (!event.result().hit() || defensive()) { return 0; }

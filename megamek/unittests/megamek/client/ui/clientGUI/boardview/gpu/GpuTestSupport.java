@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.utils.Array;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -59,6 +60,18 @@ final class GpuTestSupport {
     static GpuIndirectInstances indirect(GpuTerrain terrain) { return field(terrain, "indirect"); }
 
     /**
+     * The vertices {@code draw} submits: the profiler's count of its draw calls, and the indices the GPU-driven path's
+     * commands name (GpuIndirectInstances#indicesDrawn), which the profiler never sees. Resets the profiler first.
+     */
+    static int vertices(GLProfiler profiler, Runnable draw) {
+        profiler.reset();
+        long indirect = GpuIndirectInstances.indicesDrawn;
+        draw.run();
+        // The path's share first, as whole numbers: the profiler's total is a float, too coarse for the running count.
+        return (int) profiler.getVertexCount().total + (int) (GpuIndirectInstances.indicesDrawn - indirect);
+    }
+
+    /**
      * The draws of {@code list} alone in {@code pass} of the terrain's GPU-driven path, gathered as its frame gathers
      * them (GpuTerrain#renderIndirect): render them with a batch begun on {@code camera}; release the list after its end.
      */
@@ -91,8 +104,8 @@ final class GpuTestSupport {
     }
 
     /**
-     * A unit's stand-in on the ground of a hex at level 0, for {@link GpuTerrain#animate}: a building around it turns
-     * see-through. The caller disposes its model.
+     * A unit's stand-in on the ground of a hex at level 0, for {@link GpuTerrain#animate}: the Tactical View hides a
+     * building around it. The caller disposes its model.
      */
     static ModelInstance occupant(Coords at) {
         var box = new ModelBuilder().createBox(4, 4, 12, new Material(), VertexAttributes.Usage.Position);

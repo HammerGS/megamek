@@ -462,6 +462,23 @@ public record HexAppearance(String variant, String asset, String material, Doubl
         };
     }
 
+    /**
+     * The side a water hex's current leaves by, clockwise from north: the author's word on which way a level river
+     * runs, stored as the {@code "water"} appearance's variant; -1 when none is stored and the views work it out from
+     * the land. Cosmetic, like the pavement {@link Edges}.
+     */
+    public static int current(Map<String, HexAppearance> appearance) {
+        HexAppearance stored = appearance.get("water");
+        String variant = stored == null ? null : stored.variant();
+        return variant != null && variant.startsWith("water/current-") ? variant.charAt(14) - '0' : -1;
+    }
+
+    /** {@code water}, a hex's water appearance, with its current leaving by {@code side}; -1 stores none. */
+    public static HexAppearance withCurrent(HexAppearance water, int side) {
+        HexAppearance look = side < 0 ? null : new HexAppearance("water/current-" + side, null, null, null);
+        return withSeparated(look, water == null || water.separated() == null ? 0 : water.separated());
+    }
+
     /** An appearance without colours. */
     public HexAppearance(String variant, String asset, String material, Double strength) {
         this(variant, asset, material, strength, BoardDecoration.Colours.NONE);

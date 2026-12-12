@@ -6,18 +6,16 @@
 in vec3 v_scarUV;
 uniform float u_surfaceScar;
 vec4 surfaceScarMask = vec4(0.0);
-vec4 surfaceScar() {
+// The draw flag is uniform. Keep every fragment active for the receiver's texture and lighting derivatives.
+void readSurfaceScar() {
+    if (u_surfaceScar < .5) return;
     vec2 uv = (v_scarUV.xy * GROUND_DAMAGE_INNER + GROUND_DAMAGE_BORDER) / GROUND_DAMAGE_TILE;
-    return textureGrad(u_groundDamage, vec3(uv, v_scarUV.z), dFdx(uv), dFdy(uv));
+    surfaceScarMask = textureGrad(u_groundDamage, vec3(uv, v_scarUV.z), dFdx(uv), dFdy(uv));
 }
 
-// False where a patch's image leaves its receiver bare: its draw then ends with alpha 0, which its blending
-// (GpuTerrain.bindMaterial) leaves unseen, and no discard, which would slow every draw of the program. Call it after
-// the shading frame's derivatives.
-bool surfaceScarCovers() {
-    if (u_surfaceScar < .5) return true;
-    surfaceScarMask = surfaceScar();
-    return surfaceScarMask.r > 0.0;
+// Last, after lighting and any ice coat. Alpha zero leaves the receiver untouched (GpuTerrain.bindMaterial).
+void maskSurfaceScar(inout vec4 color) {
+    if (u_surfaceScar > .5 && surfaceScarMask.r <= 0.0) color = vec4(0.0);
 }
 
 // Both ground and projected surfaces keep the receiving material's grain and lighting.

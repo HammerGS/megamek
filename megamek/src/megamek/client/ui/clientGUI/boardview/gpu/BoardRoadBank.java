@@ -36,7 +36,7 @@ final class BoardRoadBank {
      */
     static final float VERGE = 3;
     /** Rise per run of the steepest part of a bank. */
-    private static final float SLOPE = .75f;
+    static final float SLOPE = .75f;
     /** Height, in levels, over which a bank rounds into the ground it leaves. */
     private static final float ROUND = .35f;
     /** Height, in levels, past a road's range over which ground fades back to its own shape. */
@@ -46,7 +46,7 @@ final class BoardRoadBank {
     /** How far from a poured or wet hex natural ground fades into its bank, in tile pixels. */
     private static final float FADE = 12;
     /** How far, in hexes, a grade's reserved ground and bank can reach. */
-    private static final int REACH = 3;
+    static final int REACH = 3;
 
     /** A grade shaping the ground, how far its bank reaches from its outline, and the box that reach spans. */
     private record Bank(BoardRoadGrade grade, int index, float fill, float reach, float minX, float minY, float maxX,
@@ -79,12 +79,31 @@ final class BoardRoadBank {
     /** The poured and wet hexes within reach. */
     private final List<Kept> kept = new ArrayList<>();
     private final float level = BoardGeometry.level(), scale = BoardGeometry.hexScale();
+    /**
+     * Every point #conform and #split cut on the grid. A face left whole beside one cut there has none of them on their
+     * shared edge (BoardSurface#closeTJunctions).
+     */
+    final Set<Vector3> cut = Collections.newSetFromMap(new IdentityHashMap<>());
     /** The hex's relief, which decides where containment walls retain the slopes beside a road. */
     private final BoardRelief relief;
+    /**
+     * The grid this hex's level cuts on: GRID's planes every TerrainLod#rowStride, as the relief samples its rows
+     * ({@code fine}, every plane, at FULL). Every coarser grid's planes are FULL's, and a face's own edges keep FULL's
+     * points (#chain).
+     */
+    private final float grid, fine;
+    /** FULL's cut points along a face's own edge (#chain), by its corners; the chains a point is on. */
+    private final Map<Cut, Chain> chains = new HashMap<>();
+    private final Map<Vector3, List<Chain>> members = new IdentityHashMap<>();
+
+    /** FULL's cut points along one edge, its corners first and last, in order; by plane (axis, index). */
+    private record Chain(List<Vector3> points, Map<Long, Vector3> byPlane) { }
 
     BoardRoadBank(BoardScene scene, BoardScene.Tile tile, BoardRelief relief) {
         this.relief = relief;
         Coords at = tile.coords();
+        fine = GRID * scale;
+        grid = fine * relief.detail().rowStride;
         for (int x = at.getX() - REACH; x <= at.getX() + REACH; x++) {
             for (int y = at.getY() - REACH - 1; y <= at.getY() + REACH + 1; y++) {
                 var other = scene.tile(x, y);
@@ -151,6 +170,14 @@ final class BoardRoadBank {
 
     /** Whether any carriageway's ground or bank reaches this hex's surroundings. */
     boolean active() { return !grades.isEmpty(); }
+
+    /** Whether a carriageway reserves the ground at a point. */
+    boolean reserved(float x, float y) {
+        for (var grade : grades) {
+            if (grade.contains(x, y)) { return true; }
+        }
+        return false;
+    }
 
     /**
      * The surface of the carriageway at a point: the highest reserving it, else the nearest's own grade continued; NaN
@@ -315,18 +342,26 @@ final class BoardRoadBank {
      */
     List<BoardSurface.Face> conform(List<BoardSurface.Face> faces, float floor) {
         if (banks.isEmpty()) { return faces; }
-        float grid = GRID * scale;
+        // All points of a face already in the common road plane stay there, including every grid intersection.
+        // Adjacent faces that do move still generate their own cuts for BoardSurface.closeTJunctions.
+        float plane = banks.getFirst().grade().low();
+        for (Bank bank : banks) {
+            if (bank.grade().low() != plane || bank.grade().high() != plane) {
+                plane = Float.NaN;
+                break;
+            }
+        }
         Map<Cut, Vector3> cuts = new HashMap<>();
         Map<Vector3, Vector3> moved = new IdentityHashMap<>();
         List<BoardSurface.Face> result = new ArrayList<>(faces.size());
         List<BoardSurface.Face> pieces = new ArrayList<>();
         for (var face : faces) {
-            if (!reached(face)) {
+            if ((face.a().z == plane && face.b().z == plane && face.c().z == plane) || !reached(face)) {
                 result.add(face);
                 continue;
             }
             pieces.clear();
-            split(face, grid, cuts, relief, pieces);
+            split(face, cuts, pieces);
             int first = result.size();
             boolean changed = false;
             for (var piece : pieces) {
@@ -360,8 +395,12 @@ final class BoardRoadBank {
             if (from == to) { continue; }
             var shade = relief.shade(from);
             boolean ground = shade != null && shade.normal().z > .95f;
-            relief.reshade(from, to, ground ? normal(from) : normals.get(to));
+            // A poured face and the board's cut keep their own normal (BoardRelief#framed, a shade with a texture
+            // frame): the normal averaged over the faces meeting at the point would take the road's above it.
+            boolean framed = shade != null && !Float.isNaN(shade.projection());
+            relief.reshade(from, to, framed ? null : ground ? normal(from) : normals.get(to));
         }
+        cut.addAll(cuts.values());
         return result;
     }
 
@@ -373,22 +412,39 @@ final class BoardRoadBank {
      */
     List<BoardSurface.Face> split(List<BoardSurface.Face> faces) {
         if (banks.isEmpty()) { return faces; }
-        float grid = GRID * scale;
         Map<Cut, Vector3> cuts = new HashMap<>();
         List<BoardSurface.Face> result = new ArrayList<>(faces.size());
         for (var face : faces) {
             if (face.finish() != BoardSurface.Finish.BED && reached(face)) {
-                split(face, grid, cuts, relief, result);
+                split(face, cuts, result);
             } else {
                 result.add(face);
             }
         }
+        cut.addAll(cuts.values());
         return result;
     }
 
     /** Moves every vertex of the faces in place by the field, without splitting any face or changing the list. */
-    void move(List<BoardSurface.Face> faces) {
+    void move(List<BoardSurface.Face> faces, Vector3[] rim) {
         Set<Vector3> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        // The shore can reach inland into a road bank. Its grid cuts along the unsplit bed must stay on
+        // the straight edge between the moved endpoints, even where the bank curves between them.
+        if (rim != null && !cut.isEmpty()) {
+            float tolerance = .001f * scale;
+            Vector3 delta = new Vector3(), sample = new Vector3();
+            for (int i = 0; i < rim.length; i++) {
+                Vector3 a = rim[i], b = rim[(i + 1) % rim.length];
+                float length2 = delta.set(b).sub(a).len2();
+                if (length2 == 0) { continue; }
+                for (Vector3 p : cut) {
+                    float t = sample.set(p).sub(a).dot(delta) / length2;
+                    if (t > 0 && t < 1 && sample.set(a).mulAdd(delta, t).dst2(p) <= tolerance * tolerance && seen.add(p)) {
+                        p.z = lerp(height(a.x, a.y, a.z), height(b.x, b.y, b.z), t);
+                    }
+                }
+            }
+        }
         for (var face : faces) {
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                 if (seen.add(p)) { p.z = height(p.x, p.y, p.z); }
@@ -425,26 +481,32 @@ final class BoardRoadBank {
         return new Vector3(-dx / (2 * e), -dy / (2 * e), 1).nor();
     }
 
-    /** A face cut by every grid plane it crosses, keeping its winding and its shading at the new vertices. */
-    private static void split(BoardSurface.Face face, float grid, Map<Cut, Vector3> cuts, BoardRelief relief,
-          List<BoardSurface.Face> out) {
+    /**
+     * A face cut by every plane of this level's grid it crosses, keeping its winding and its shading at the new
+     * vertices. Where the level cuts coarser than FULL, its own edges keep FULL's points (#chain): the coarse cuts on
+     * them take those, and the pieces take the rest (#refine); a sliver, a face its coarse cuts would leave one in, a
+     * wall, or one meeting a road's reserved ground, cuts as at FULL (#sliver, #onRoad).
+     */
+    private void split(BoardSurface.Face face, Map<Cut, Vector3> cuts, List<BoardSurface.Face> out) {
         List<Vector3[]> pieces = new ArrayList<>();
-        pieces.add(new Vector3[] { face.a(), face.b(), face.c() });
-        for (int axis = 0; axis < 2; axis++) {
-            float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
-            for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
-                float value = axis == 0 ? p.x : p.y;
-                min = Math.min(min, value);
-                max = Math.max(max, value);
-            }
-            // Each plane from its own index, so every face cuts the same plane at the same coordinate.
-            for (long k = (long) Math.ceil(min / grid); k * grid < max; k++) {
-                float at = k * grid;
-                List<Vector3[]> next = new ArrayList<>(pieces.size() + 4);
-                for (Vector3[] piece : pieces) { cut(piece, axis, at, grid, cuts, relief, next); }
-                pieces = next;
-            }
+        Vector3[] corners = { face.a(), face.b(), face.c() };
+        pieces.add(corners);
+        // A sliver's inside lies on its own edges: it cuts on FULL's grid, where its neighbours' points are (#chain).
+        // So does a face the road's clip cuts (#onRoad), and a wall: the bank lifts its top edge's points apart, so a
+        // coarse piece fanned across them (#refine) would fold where they no longer lie on one line.
+        float step = grid > fine && face.finish() != BoardSurface.Finish.WALL && !sliver(corners) && !onRoad(corners)
+              ? grid : fine;
+        boolean chained = false;
+        for (int i = 0; step > fine && i < 3; i++) {
+            chained |= chain(corners[i], corners[(i + 1) % 3], cuts) != null;
         }
+        pieces = cutAll(pieces, corners, step, cuts);
+        // So does a face its coarse cuts would leave a sliver in: the sliver's chord would lie along an edge.
+        if (step > fine && pieces.stream().anyMatch(this::sliver)) {
+            pieces = cutAll(Collections.singletonList(corners), corners, fine, cuts);
+            chained = false;
+        }
+        if (chained) { pieces = refine(pieces); }
         for (Vector3[] piece : pieces) {
             Vector3 a = piece[0], b = piece[1], c = piece[2];
             float longest = Math.max(a.dst2(b), Math.max(b.dst2(c), c.dst2(a)));
@@ -458,9 +520,8 @@ final class BoardRoadBank {
      * A triangle cut by the plane where the axis coordinate is at: itself, or the pieces on both sides. A vertex within a
      * two-hundredth of the grid of the plane counts as on it, so no sliver is cut beside it; every face through it agrees.
      */
-    private static void cut(Vector3[] piece, int axis, float at, float grid, Map<Cut, Vector3> cuts, BoardRelief relief,
-          List<Vector3[]> out) {
-        float tolerance = Math.max(1e-5f * Math.max(1, Math.abs(at)), .005f * grid);
+    private void cut(Vector3[] piece, int axis, float at, Map<Cut, Vector3> cuts, List<Vector3[]> out) {
+        float tolerance = tolerance(at);
         float[] side = new float[3];
         for (int i = 0; i < 3; i++) {
             float value = (axis == 0 ? piece[i].x : piece[i].y) - at;
@@ -470,15 +531,15 @@ final class BoardRoadBank {
             int j = (i + 1) % 3, k = (i + 2) % 3;
             if (side[i] == 0 && side[j] * side[k] < 0) {
                 // Through a vertex and across the opposite edge.
-                Vector3 p = point(piece[j], piece[k], axis, at, cuts, relief);
+                Vector3 p = point(piece[j], piece[k], axis, at, cuts);
                 out.add(new Vector3[] { piece[i], piece[j], p });
                 out.add(new Vector3[] { piece[i], p, piece[k] });
                 return;
             }
             if (side[i] != 0 && side[j] * side[i] < 0 && side[k] * side[i] < 0) {
                 // A lone vertex on one side.
-                Vector3 p = point(piece[i], piece[j], axis, at, cuts, relief);
-                Vector3 q = point(piece[k], piece[i], axis, at, cuts, relief);
+                Vector3 p = point(piece[i], piece[j], axis, at, cuts);
+                Vector3 q = point(piece[k], piece[i], axis, at, cuts);
                 out.add(new Vector3[] { piece[i], p, q });
                 out.add(new Vector3[] { p, piece[j], piece[k] });
                 out.add(new Vector3[] { p, piece[k], q });
@@ -486,6 +547,211 @@ final class BoardRoadBank {
             }
         }
         out.add(piece);
+    }
+
+    /** The pieces cut by every plane of a grid of this step crossing the corners' box, axis by axis (#cut). */
+    private List<Vector3[]> cutAll(List<Vector3[]> pieces, Vector3[] corners, float step, Map<Cut, Vector3> cuts) {
+        for (int axis = 0; axis < 2; axis++) {
+            float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
+            for (Vector3 p : corners) {
+                float value = axis == 0 ? p.x : p.y;
+                min = Math.min(min, value);
+                max = Math.max(max, value);
+            }
+            // Each plane from its own index, so every face cuts the same plane at the same coordinate.
+            for (long k = (long) Math.ceil(min / step); k * step < max; k++) {
+                float at = k * step;
+                List<Vector3[]> next = new ArrayList<>(pieces.size() + 4);
+                for (Vector3[] piece : pieces) { cut(piece, axis, at, cuts, next); }
+                pieces = next;
+            }
+        }
+        return pieces;
+    }
+
+    /**
+     * Whether a face meets a road's reserved ground in plan, or comes within a hundredth of FULL's grid of it. The
+     * road's clip cuts such a face where it meets the road's surface, in the face's own frame (BoardRoadCut#clip): it
+     * cuts FULL's pieces as today, while coarser ones, bent far by the bank, would place the cut on a shared edge apart
+     * and open a sliver hole.
+     */
+    private boolean onRoad(Vector3[] c) {
+        float margin = .01f * fine;
+        float minX = Math.min(c[0].x, Math.min(c[1].x, c[2].x)) - margin;
+        float maxX = Math.max(c[0].x, Math.max(c[1].x, c[2].x)) + margin;
+        float minY = Math.min(c[0].y, Math.min(c[1].y, c[2].y)) - margin;
+        float maxY = Math.max(c[0].y, Math.max(c[1].y, c[2].y)) + margin;
+        for (var bank : banks) {
+            BoardRoadGrade grade = bank.grade();
+            float[] box = grade.bounds();
+            if (maxX < box[0] || maxY < box[1] || minX > box[2] || minY > box[3]) { continue; }
+            for (Vector3 p : c) {
+                if (grade.contains(p.x, p.y)) { return true; }
+            }
+            float[] o = grade.outline();
+            for (int i = 0; i < o.length; i += 4) {
+                float ax = o[i], ay = o[i + 1], bx = o[i + 2], by = o[i + 3];
+                if (Math.max(ax, bx) < minX || Math.min(ax, bx) > maxX || Math.max(ay, by) < minY
+                      || Math.min(ay, by) > maxY) {
+                    continue;
+                }
+                if (inside(c, ax, ay) || inside(c, bx, by)) { return true; }
+                for (int k = 0; k < 3; k++) {
+                    Vector3 p = c[k], q = c[(k + 1) % 3];
+                    if (segmentDistance(p.x, p.y, q.x, q.y, ax, ay, bx, by) <= margin) { return true; }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether (x, y) lies in the triangle's plan, edges included; an upright triangle holds no point. */
+    private static boolean inside(Vector3[] c, float x, float y) {
+        float d0 = cross(c[0], c[1], x, y), d1 = cross(c[1], c[2], x, y), d2 = cross(c[2], c[0], x, y);
+        return (d0 >= 0 && d1 >= 0 && d2 >= 0 || d0 <= 0 && d1 <= 0 && d2 <= 0) && (d0 != 0 || d1 != 0 || d2 != 0);
+    }
+
+    private static float cross(Vector3 a, Vector3 b, float x, float y) {
+        return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    }
+
+    /** The plan distance between segments pq and ab: zero where they cross. */
+    private static float segmentDistance(float px, float py, float qx, float qy, float ax, float ay, float bx,
+          float by) {
+        float d1 = (qx - px) * (ay - py) - (qy - py) * (ax - px), d2 = (qx - px) * (by - py) - (qy - py) * (bx - px);
+        float d3 = (bx - ax) * (py - ay) - (by - ay) * (px - ax), d4 = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax);
+        if ((d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0) && d1 != 0 && d2 != 0 && d3 != 0 && d4 != 0) { return 0; }
+        float[] pq = { px, py, qx, qy }, ab = { ax, ay, bx, by };
+        return Math.min(Math.min(distance(pq, ax, ay, null), distance(pq, bx, by, null)),
+              Math.min(distance(ab, px, py, null), distance(ab, qx, qy, null)));
+    }
+
+    /** Whether a triangle is narrower than a hundredth of FULL's grid in space, for its longest edge. */
+    private boolean sliver(Vector3[] corners) {
+        Vector3 ab = new Vector3(corners[1]).sub(corners[0]), ac = new Vector3(corners[2]).sub(corners[0]);
+        float longest = Math.max(ab.len2(), Math.max(ac.len2(), corners[2].dst2(corners[1])));
+        return ab.crs(ac).len() < .01f * fine * (float) Math.sqrt(longest);
+    }
+
+    /** How near a plane a vertex counts as on it: a two-hundredth of FULL's grid, so no sliver is cut beside it. */
+    private float tolerance(float at) { return Math.max(1e-5f * Math.max(1, Math.abs(at)), .005f * fine); }
+
+    /**
+     * Where an edge crosses a grid plane: on a face's own edge FULL's own point there (#chain), else computed from its
+     * ends in one order whichever face asks.
+     */
+    private Vector3 point(Vector3 a, Vector3 b, int axis, float at, Map<Cut, Vector3> cuts) {
+        List<Chain> on = members.get(a), with = on == null ? null : members.get(b);
+        for (int i = 0; with != null && i < on.size(); i++) {
+            Chain chain = on.get(i);
+            if (!with.contains(chain)) { continue; }
+            Vector3 p = chain.byPlane().get(plane(axis, at));
+            if (p != null) { return p; }
+            // FULL left that plane uncut where one of its points lay on it already.
+            for (Vector3 q : chain.points()) {
+                if (Math.abs((axis == 0 ? q.x : q.y) - at) <= tolerance(at)) { return q; }
+            }
+        }
+        return point(a, b, axis, at, cuts, relief);
+    }
+
+    /** A plane's key: its axis and its index on FULL's grid. */
+    private long plane(int axis, float at) { return Math.round(at / fine) * 2 + axis; }
+
+    /**
+     * FULL's cut points along edge ab (null where it is too short to cross a plane): every plane of FULL's grid
+     * crossing it, cut in FULL's order, each from the piece of the edge it crosses (#split, #cut), so the points are
+     * FULL's to the last bit. One per edge, whichever face asks.
+     */
+    private Chain chain(Vector3 a, Vector3 b, Map<Cut, Vector3> cuts) {
+        if (Math.hypot(b.x - a.x, b.y - a.y) <= 2 * tolerance(0)) { return null; }
+        boolean flip = a.x > b.x || a.x == b.x && (a.y > b.y || a.y == b.y && a.z > b.z);
+        Vector3 first = flip ? b : a, second = flip ? a : b;
+        Cut key = new Cut(first, second, -1, 0);
+        Chain known = chains.get(key);
+        if (known != null) { return known; }
+        List<Vector3> points = new ArrayList<>(List.of(first, second));
+        Map<Long, Vector3> byPlane = new HashMap<>();
+        for (int axis = 0; axis < 2; axis++) {
+            float from = axis == 0 ? first.x : first.y, to = axis == 0 ? second.x : second.y;
+            for (long k = (long) Math.ceil(Math.min(from, to) / fine); k * fine < Math.max(from, to); k++) {
+                float at = k * fine, tolerance = tolerance(at);
+                for (int i = 0; i + 1 < points.size(); i++) {
+                    Vector3 s = points.get(i), t = points.get(i + 1);
+                    float ss = (axis == 0 ? s.x : s.y) - at, st = (axis == 0 ? t.x : t.y) - at;
+                    if (Math.abs(ss) <= tolerance || Math.abs(st) <= tolerance || ss * st > 0) { continue; }
+                    Vector3 p = point(s, t, axis, at, cuts, relief);
+                    points.add(i + 1, p);
+                    byPlane.put(plane(axis, at), p);
+                    break;
+                }
+            }
+        }
+        Chain chain = new Chain(List.copyOf(points), byPlane);
+        chains.put(key, chain);
+        for (Vector3 p : points) { members.computeIfAbsent(p, ignored -> new ArrayList<>()).add(chain); }
+        return chain;
+    }
+
+    /**
+     * The pieces with FULL's points on their edges (#chain) the coarse cuts left out: fanned from the corner across a
+     * piece's one such edge, or from its middle where two have some, its winding kept.
+     */
+    private List<Vector3[]> refine(List<Vector3[]> pieces) {
+        List<Vector3[]> out = new ArrayList<>(pieces.size() + 8);
+        for (Vector3[] piece : pieces) {
+            List<List<Vector3>> extra = new ArrayList<>(3);
+            int edges = 0, which = -1;
+            for (int i = 0; i < 3; i++) {
+                List<Vector3> between = between(piece[i], piece[(i + 1) % 3]);
+                extra.add(between);
+                if (!between.isEmpty()) {
+                    edges++;
+                    which = i;
+                }
+            }
+            if (edges == 0) {
+                out.add(piece);
+                continue;
+            }
+            List<Vector3> ring = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                ring.add(piece[i]);
+                ring.addAll(extra.get(i));
+            }
+            if (edges == 1) {
+                Vector3 apex = piece[(which + 2) % 3];
+                List<Vector3> run = new ArrayList<>();
+                run.add(piece[which]);
+                run.addAll(extra.get(which));
+                run.add(piece[(which + 1) % 3]);
+                for (int i = 0; i + 1 < run.size(); i++) {
+                    out.add(new Vector3[] { run.get(i), run.get(i + 1), apex });
+                }
+                continue;
+            }
+            Vector3 middle = new Vector3(piece[0]).add(piece[1]).add(piece[2]).scl(1 / 3f);
+            relief.interpolateShade(piece[0], piece[1], piece[2], 1 / 3f, 1 / 3f, 1 / 3f, middle);
+            for (int i = 0; i < ring.size(); i++) {
+                out.add(new Vector3[] { ring.get(i), ring.get((i + 1) % ring.size()), middle });
+            }
+        }
+        return out;
+    }
+
+    /** FULL's points strictly between s and t on the chain both lie on (#chain), in order from s; none elsewhere. */
+    private List<Vector3> between(Vector3 s, Vector3 t) {
+        List<Chain> on = members.get(s), with = on == null ? null : members.get(t);
+        for (int i = 0; with != null && i < on.size(); i++) {
+            Chain chain = on.get(i);
+            if (!with.contains(chain)) { continue; }
+            int from = chain.points().indexOf(s), to = chain.points().indexOf(t);
+            if (Math.abs(to - from) < 2) { return List.of(); }
+            List<Vector3> run = new ArrayList<>(chain.points().subList(Math.min(from, to) + 1, Math.max(from, to)));
+            if (from > to) { Collections.reverse(run); }
+            return run;
+        }
+        return List.of();
     }
 
     /** Where an edge crosses a grid plane, computed from its ends in one order whichever face asks. */

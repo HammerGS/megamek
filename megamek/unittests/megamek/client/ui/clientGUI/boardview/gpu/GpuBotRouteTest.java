@@ -3,18 +3,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.onSwing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.awt.Color;
 import java.io.File;
 import java.util.List;
 
 import megamek.client.ui.clientGUI.AbstractClientGUI;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
-import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.Player;
 import megamek.common.board.Coords;
@@ -23,7 +20,7 @@ import megamek.common.orders.UnitOrders;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 
-/** An allied bot's route on the native board: its waypoint is a flag marker and its trail lies on the hexes. */
+/** An allied bot's route on the native board: its waypoint is a flag marker and its trail a line from the unit. */
 class GpuBotRouteTest {
     @Test
     void anAlliedBotsRouteShowsItsFlagAndTrailOnTheNativeBoard() throws Exception {
@@ -49,20 +46,22 @@ class GpuBotRouteTest {
                 fixture.source.refresh();
                 return fixture.source.takeFrame().scene();
             });
-            BoardScene shown = onSwing(() -> {
+            GpuBoardSource.Frame frame = onSwing(() -> {
                 routes.initialize();
                 fixture.source.refresh();
-                return fixture.source.takeFrame().scene();
+                return fixture.source.takeFrame();
             });
+            BoardScene shown = frame.scene();
             List<BoardMarker> flags = shown.markers().stream()
                   .filter(marker -> marker.kind() == BoardMarker.Kind.OBJECTIVE).toList();
             assertEquals(List.of(waypoint), flags.stream().map(BoardMarker::coords).toList(), "one flag, at the waypoint");
             assertEquals(atlas.getShortName() + " 1", flags.getFirst().label(), "who follows the route, and its step");
-            // The route's first colour (BotRouteSpriteHandler): one dot on each hex between the Atlas and the waypoint.
-            int routeArgb = new Color(240, 140, 30).getRGB();
-            assertTrue(before.tactical().fills().stream().noneMatch(fill -> fill.argb() == routeArgb));
-            assertEquals(4, shown.tactical().fills().stream().filter(fill -> fill.argb() == routeArgb)
-                  .map(BoardTactical.Fill::planeAnchor).distinct().count(), "the trail's dots lie on the hexes on the way");
+            // The trail is one line from the Atlas through the waypoint, in the first route colour, which the overlay
+            // drapes over the hexes on the way (GpuBoardOverlay); the hexes themselves carry no route dots.
+            assertEquals(List.of(new BotRouteSpriteHandler.RouteLine(atlas.getBoardId(), 0, List.of(atlas.getId()),
+                  List.of(atlas.getPosition(), waypoint), true, List.of())), frame.panels().botRoutes(),
+                  "the trail runs from the Atlas to the waypoint");
+            assertEquals(before.tactical(), shown.tactical(), "no route dots on the hexes");
 
             BoardScene gone = onSwing(() -> {
                 routes.dispose();

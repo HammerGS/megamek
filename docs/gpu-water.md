@@ -136,6 +136,42 @@ The two-role limit within each material is unchanged, although the band activate
 the existing second material lookup on more pixels. Exposed banks skip underwater
 tint and caustics calculations, whose contribution is zero above the waterline.
 
+Still, open clear water deposits fine sand along low natural shores. The
+`beach-ground` material uses the grain and warm colour of `sand-ground`.
+On a DESERT shore the sand picks up a warmer ochre tint in proportion to
+the desert cover. The hardpan remains visible inland. The same rules for
+currents and lake size keep river and pond banks free of beach sand.
+On mapped SAND near the water, low ridges curve roughly parallel to the bank.
+The shader blends offsets to nearby shore segments before shaping the relief.
+This leaves the grain fixed in world space as the direction changes around
+a bend. Ridges die away at the wet edge and give way to the wind ripples
+inland. Their contrast fades with pixel size. A same-level river or pond can
+guide existing SAND without depositing a beach over its gravel. Where
+a river meets a beach, both banks and the shallow bed use distance from the
+same shoreline, with the tallest pebbles showing through the sand first.
+The sandy shelf gives way to gravel 0.25 to 0.6 levels below the waterline.
+
+At the foot of a raised dune, `BoardSurfaceBlend` samples the layer exposed
+at the bank's elevation. The same layer supplies the shallow bed. In depth-zero
+water the low parts of the margin collect some loose sand, using the bank's
+existing variation. Grass patches exposed through the dune continue over
+the rim. Level SAND still extends into the shallows.
+
+`GpuTerrain.beachShore` supplies the water level of each shore edge.
+`terrain-beach.glsl` uses the rendered height and slope to taper sand at the
+foot of a rise, within the first quarter level. The meadow map uses the same
+dry margin so grass can grow above the beach. The sculpt shader blends the
+baked sand over the finished surface in the existing draw, sampling colour
+with height and normal with occlusion only where sand contributes. The
+board's terrain and movement rules stay unchanged.
+
+On a one-level bank above water one level deep, `BoardRelief.band` rounds
+the exposed slope into the level shore. Running a single curve from the
+bed to the rim made the mesh steepest exactly where its normals faced up,
+stretching the sand and leaving dark wedges in the sun. The exposed curve
+uses the existing rows and keeps both ends fixed. The bed and the water
+outline retain their own profiles.
+
 Water-tagged ground stores its foot/rim distances in the wall-oriented order
 expected by the shore material. Converting dry ground must swap these channels;
 otherwise a slope's foot is shaded as a turf rim and produces a hard green strip.
@@ -172,22 +208,52 @@ fewer sides and keeps its current.
 Current direction uses height first: direct descents take priority, and higher
 inlets feed the branches of a level receiving reach. A branch can continue off
 the board while another drains into a lower pool. Without height evidence, a
-narrow channel entering at the board edge feeds a wider lake/ocean; an equally
-narrow level channel with no other evidence stays directionless. Lake bodies
+narrow channel entering at the board edge feeds a wider lake or ocean. For this
+inference the whole opening must be less than five hexes wide. A broad coast can
+have just one row of water left on the map, with few neighbours along that row.
+Level water with no lake runs to its mouth (its hexes at the board edge, side by side) with
+the lowest land within two hexes (ties go south, then east), so the rivers of the
+standard map sheets, level from edge to edge, run. Level water that leaves the
+board by two or more mouths and is nowhere five hexes wide (no hex has water two
+hexes around it on every side) is a river throughout: its pools and braids are no
+lake's body and run with it. Level water closed inside the board stays still.
+An author's current on a water hex (`HexAppearance.current`, the side its water
+leaves by; the editor's Current row on the hex's water card, stored as the
+`water` appearance's variant `water/current-<side>`) takes the place of the
+lowest-ground choice: the level water runs to the mouth reached first from the hex
+that current leaves into, and is a river whatever its width. Height still comes
+first: water with a higher inlet or a lower outlet follows its fall.
+Lake bodies
 keep their local waves rather than translating as a whole. Water and lava use
 this same routing and the same continuous current-field sampler.
-Graded streams keep a rounded descent along their flow; flattening it to a straight
-interpolation removes the flowing bulge. Across the channel the water lies about
-level. Mouth/corner heights remain fixed, and bank, bed and surface share the same
-descent correction. A bank eases away from each corner's shared height over the
-same share of its length (`PLATEAU`) that the surface eases inward from its rim.
-Easing over only a third of it beside a descent's mouth tilted the water sideways
-by up to about 60 degrees, and sky reflections traced pale lines along its sides.
+For drops of one or two levels, `BoardSurface` projects each sample along the
+line between the two pool centres. The bed and surface follow the same eased
+profile through the mouth. Its exact shared heights take precedence at bends and
+forks. A natural bank at either pool's height or between them also meets halfway
+down. `BoardRelief` uses the same longitudinal profile for the hillside and eases
+it back to the dry plateau over twelve metres. The shoulder widens with the drop.
+Each grade fades out along the shared edge to preserve the inland corner where
+three surfaces meet. Where the dry outline admits
+a centre fan, the mesh samples the slope in rings along the fan's spokes. This
+keeps each edge shared and avoids thin folds in the turf. The open banks meet
+the same waterline, with occasional rock clusters rooted in the sloping bed.
+Built banks, sheer cliffs, falls and molten channels retain separate rim geometry.
 
-Rapids/torrents increase current speed where a direction exists and add local
-churn and broken foam through the shaders. A completely level reach without an
-inferred outlet can churn without a net downstream direction; the rapids flag
-alone does not specify a flow bearing.
+The terrain shader needs a local water height even at dry vertices outside
+the channel. On a descent the nearest segment of the waterline supplies that
+height. The wet margin fades inland and the encoded water height on exposed
+ground never exceeds the ground itself. The submerged bed and rock projections
+still use the full column.
+
+Speed increases with the height lost. Whitewater builds below the lip and decays
+into the receiving pool. A fixed noise sample on agitated pixels anchors the
+breaking crests to the bed. The distance to the bank shapes the strands of foam
+that trail through constrictions. Each phase forms its own foam before the
+phases crossfade. Two finer samples from the same mipmapped texture, one per
+phase on flowing or agitated pixels, break up the foam and scatter the highlights.
+The moving phases pick up fresh texture at zero weight as the cycle repeats.
+A level reach marked as rapids can
+still churn without a net downstream direction when there is no inferred outlet.
 
 `GpuWaterfall` shapes a sheet between the upper crest and its landing. Receiving
 pools use nearby landing segments to place foam and agitation, including a fall
@@ -230,8 +296,34 @@ Water retains its original added optical tint over the first 0.05 depth levels
 and minimum surface opacity over the first 0.1 levels. Depth-zero water has only
 about 0.056 levels over its bed, so a wider ramp makes it appear almost dry.
 The surface and submerged terrain share `waterTransmission`; the land-material
-fade does not increase water transparency. The existing depth field and opacity
-cap remain in use, with no extra texture lookups or CPU preparation.
+fade does not increase water transparency. Shallow water takes its colour from the
+bed seen through it, stones and caustics included: the surface adds only what a
+deepening column scatters back (nothing in the first 0.1 levels, all of it by 1.6).
+A river's gravel bed is drawn 2.6 times paler under more than 0.1 levels of water
+(`terrain-sculpt.frag`), as washed gravel is paler than its banks' soil.
+
+Clear water comes in three kinds that grade into one another, at 6 m a level
+(`water-optics.glsl`, the file-scope `waterCoast` and `waterOpen` that whoever shades
+water sets first):
+
+| Kind | Where | Bed light kept at 1 / 2 levels (green) | Tone |
+|---|---|---|---|
+| Running (`waterCoast` 0) | where the surface current runs | 29 % / 9 % | blue-green |
+| Coastal (`waterCoast` 1) | still water: ponds, lakes, a sea along its coast | 15 % / 2 % | sea-green |
+| Open sea (`waterOpen` 1) | still water far from land | as coastal | blue |
+
+The surface and the cut at the board edge use the same current and distance from
+land at the undisplaced position. Turning off water effects leaves these inputs
+intact. `waterColumn` sets `waterCoast` to one minus the flow share, so a river's tail
+into a lake blends over a few hexes. `waterOpen` rises smoothly from 0 within 60 m
+of land through 0.5 at 120 m to 1 at 180 m (`waterOffshore`, `water-wave.glsl`). That
+distance is the lower half of `GpuWaterExposure`'s texture, two chamfer sweeps over
+its lattice when water coverage changes, read on the surface's vertices; it follows
+the coastline, where the four directional fetches would draw a box. The coastal
+attenuation, about 0.40 red, 0.12 green and 0.18 blue per metre for a light path of
+2.45 times the depth, is the clearest coastal water type as remembered from the
+standard tables, not looked up; the running kind is a clear sea's. The existing depth field and opacity
+cap remain in use. The cut reads the current once from the existing water field.
 
 `GpuOcean` runs three 128×128 cascades over 250, 55 and 12.5 metre patches, side
 by side in one texture, so each transform stage is one draw for all of them: 16
@@ -240,9 +332,12 @@ with Donelan-Banner spreading, cross-faded in power with its neighbours, plus a
 low, narrow swell so calm open water keeps moving. Amplitudes are in metres: the
 spectrum of a full gale (wind 1, about 20 m/s) gives roughly 3 m significant
 height with 70 m crests, a moderate wind about 1.7 m, calm about 0.3 m of swell.
-At zero wind the short wind sea has zero power. It grows smoothly through light
-air (wind 0–0.15); the numerical minimum wind speed used to keep the spectral
-peak finite must not generate chop in calm weather. The residual swell remains
+The sea never answers to less than `GpuOcean.CALM_BREEZE` (0.1): the game's Calm
+is any wind too light to matter to play, not dead air, so calm water carries a
+light breeze's ripples and wavelets where it is deep and open. The spectrum itself
+has zero short-wave power at zero wind and grows smoothly through light air
+(wind 0–0.15); the numerical minimum wind speed used to keep the spectral
+peak finite generates no chop. The residual swell remains
 at a roughly 110 m wavelength, about an eight-second period at standard gravity.
 As art direction, a full gale is drawn so its tallest waves, crest to trough, reach
 `GpuOcean.MAX_WAVE_HEIGHT`, so its crests fold and foam visibly from a tactical
@@ -310,8 +405,11 @@ foam dense where it is fresh and frays it into lace; from afar the lace fades
 rather than hardening into patches. Detail maps stay fixed in the world: turning them with the wind would
 sweep them across the whole board whenever it changed.
 
-`waterWaveEnergy` (`water-wave.glsl`) gives each cascade's share at a point and is
-used by the vertex and fragment stages alike. Long waves need depth, room across
+`waterWaveEnergy` (`water-wave.glsl`) gives each cascade's share at a point: the
+water's own part (bank, depth, current) times the fetch's part (open water across
+and upwind). The open surface takes the fetch's part, the broad noise and the gusts,
+which vary only over tens of metres, from its vertices (`water-waves.vert`); a fall's
+sheet reads them per pixel. Long waves need depth, room across
 the water and open water upwind (`GpuWaterExposure`); bays, narrows and shallows
 keep only chop and ripples, and every cascade dies out at a real bank. Water that
 reaches the board edge continues past it: the exposure map repeats the edge hexes
@@ -326,19 +424,43 @@ wind bearing. Waves fade
 before elevation transitions, retaining the existing rounded stream descent. This
 is a rendering approximation, not a hydraulic solver or a change to movement rules.
 
-Near an open coast a small normal wave follows the shore-distance field inward,
-even with zero local wind. Its fixed eight-second clock blends with the faster
-wind wash without changing phase when wind strength changes. Existing directional
-fetch limits this residual wash in small lakes and channels; it is not an explicit
-ocean classification or a refraction solver. Calm wash adds no permanent foam rim.
-Wind-driven surf is strongest on shores facing the incoming waves. Fine surface
-detail oscillates over a bounded distance instead of steadily translating a still
-lake along an arbitrary bearing.
+Near land the water and bank vertices use `coast-field.glsl` to estimate the
+shore normal from the signed bank distance. An offshore probe limits surf in narrow inlets.
+The wind raises stronger breakers on exposed shores. Their spacing contracts
+towards land, so the crests slow as they approach. Wave sets arrive at different
+times along a beach. Two scales of the existing water noise travel with
+each breaking crest, leaving patches of foam that thin behind it.
 
-Ordinary rivers carry the same fine surface detail as lakes, with small downstream
-ripples and very slight fine colour variation. Broad reflective faces and large
-clear/silty patches are not used to indicate ordinary flow. Coarser churn belongs
-to actual agitation at rapids, descending water and falls.
+The surface and the sandy bank share the phase in `water-optics.glsl`.
+On the beach a shallow, reflective wash follows the same shore field, with
+the actual bank height limiting run-up. A darker wet margin lingers after the
+retreat. This uses the existing opaque ground and transparent water passes.
+The water level used for picking, movement and support stays fixed.
+
+A current raises its own surface (`water-pool.glsl`, by the current's share
+`running`): riffles a few metres long that travel with it and take the light (the
+rapids' detail read, at a lower strength), and foam where it has a cause. One
+field read 0.3 hex widths upstream tells where the current comes out of open water
+onto a bank, a bar or a rock (the bank is nearer here than it was upstream) and
+where land lies just upstream (the lee of a point or a rock). Within 0.2 hex widths
+of such a bank the foam noise gathers into a lace drawn from the detail map's
+network, its strands thicker towards a patch's core, and the water under it
+lightens towards its shallows' colour (the body's shallow-to-deep blend eases back
+by up to 35 %). Beside every bank the shear draws a little foam into thin broken
+lines that follow the bank. The open channel carries no bank foam. A bridge pier standing
+in running water is a bank in the field (`GpuWaterShader.Pool`, the shaft's outline
+from `BoardBridgeFooting.pierShaft`), so the current foams round it as round a
+rock; in still water piers stay out of the field, whose waves die at every bank.
+Each of the two advection phases draws its own foam and fades it whole, so the
+cover holds steady through the cycle. From afar the detail map's mip levels average the lace away:
+at 60 px a hex it is a light speckle, at 30 px a hex the river is its plain colour. A
+running pixel pays the rapids' two detail reads, and within 0.22 hex widths of a
+bank the upstream field read and the foam's arithmetic; still water does not:
+`waterFlowShare` (`water-wave.glsl`) starts at 0.001 hex widths a second, because
+a still current comes back from the field a hair off zero and a share above zero
+would send every lake pixel down the running-water branches. Large
+clear/silty patches are not used to indicate flow, and the coarse churn and
+broken foam patches belong to rapids, descending water and falls.
 
 `GpuWaterShader.surfaceCurrents` derives the renderer's current map from `BoardFlow`
 once per terrain update. It extends small motion into connected still water with
@@ -348,7 +470,7 @@ cannot carry a fall's fast approach into a lake as rapids. Changes to this deriv
 map use the existing field/chunk invalidation, including removal of an inlet.
 It does not change routed flow or gameplay state, and distant lake interiors stay still.
 
-One continuous current-speed blend (0–0.10 hex widths/s) controls river detail,
+One continuous current-speed blend (0.001–0.10 hex widths/s) controls river detail,
 wind-wave suppression and shore wash. A visual bottom-drag approximation slows
 surface advection and damps ripples across shallow columns (0.02–0.45 levels),
 including depth-zero shelves. It uses the continuous optical depth, with no
@@ -454,7 +576,9 @@ Level pools are resampled on a world-aligned triangular lattice, 3/6/12 metres
 at full/medium/coarse LOD, retaining every boundary sample so neighbours share
 their edges. Concave bays keep only triangles inside their outline and fall back
 to the canonical faces if the triangulation does not follow it. Sloping surfaces
-retain their canonical triangulation. Distant convex pools remove redundant
+retain their canonical triangulation (648 triangles a hex) at full and medium
+LOD; coarser, they keep every outline point at its own height and take the 6 m
+lattice at the descent's height there (about 100 triangles a hex). Distant convex pools remove redundant
 collinear boundary samples after displacement has faded; an open hex then needs
 four triangles. The fade honours configured
 LOD thresholds and hysteresis. Shared indexed vertices reduce vertex traffic,

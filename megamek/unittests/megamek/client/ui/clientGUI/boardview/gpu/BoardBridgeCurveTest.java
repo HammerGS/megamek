@@ -337,7 +337,7 @@ class BoardBridgeCurveTest {
         var at = new Coords(8, 1);
         var tile = scene.tile(at);
         var deck = BoardBridge.deck(scene, tile);
-        var center = BoardGeometry.center(at, tile.elevation());
+        var center = BoardGeometry.center(at, BoardBridge.deckLevel(tile));
         var bank = scene.tile(at.translated(4));
         var bankCenter = BoardGeometry.center(bank.coords(), bank.elevation());
         var a = BoardGeometry.corner(at, 0, 3);
@@ -357,6 +357,10 @@ class BoardBridgeCurveTest {
                 if (!BoardGeometry.contains(at, point.x, point.y)) { continue; }
                 float projected = new Vector3(point).sub(center).dot(normal) / span;
                 float rise = Math.max(0, (bankCenter.z - center.z) * (2 * projected - .5f));
+                // The other two roads now descend from the deck to the water-level banks.
+                float towardBank = Math.max(BoardGeometry.share(at, 0, point.x, point.y),
+                      BoardGeometry.share(at, 1, point.x, point.y));
+                rise -= 4 * scale * BridgeScenes.eased(towardBank / 2);
                 assertEquals(BoardBridge.deckZ(tile) + rise + 2.5f * scale,
                       BridgeScenes.height(shape, point, false), .02f,
                       "A curved parapet must not acquire a diagonal ridge beside the level junction: " + lod + " " + point);

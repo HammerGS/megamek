@@ -1,12 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.BiPredicate;
 
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -37,6 +39,13 @@ final class GpuMeshPage implements Disposable {
     final Array<Renderable> visible = new Array<>();
     final Array<Renderable> cached = new Array<>();
     private final Array<Renderable> previous = new Array<>();
+    // Every source offered (#offer) in the last frame's order, and whether each joined the page (current) or draws
+    // separately: a frame that offers the same parts with the same answers keeps the page's lists as they are.
+    private final Array<Renderable> offered = new Array<>();
+    private final BitSet joined = new BitSet();
+    // This frame's place in offered, and whether its offers have left the last frame's (#diverge).
+    private int cursor;
+    private boolean diverged;
     private final Array<Range> ranges = new Array<>();
     private final Set<Renderable> visibleSet = Collections.newSetFromMap(new IdentityHashMap<>());
     // The sources the cached meshes hold; any other draws as it is.
@@ -50,22 +59,59 @@ final class GpuMeshPage implements Disposable {
     int indices;
 
     void begin() {
-        current.clear();
         visible.clear();
         visibleSet.clear();
+        cursor = 0;
+        diverged = false;
         indices = 0;
     }
 
+    /**
+     * The frame's next source, in its order; whether it draws with the page ({@code joins}, asked of every part every
+     * frame with the page filled as far as it, so a part whose answer changes in place is caught) or separately. While
+     * the parts and their answers are the last frame's, the page's lists stand.
+     */
+    boolean offer(Renderable part, boolean shown, BiPredicate<GpuMeshPage, Renderable> joins) {
+        boolean join = joins.test(this, part);
+        if (diverged || cursor >= offered.size || offered.get(cursor) != part || joined.get(cursor) != join) {
+            if (!diverged) { diverge(); }
+            offered.add(part);
+            joined.set(cursor, join);
+            if (join) { current.add(part); }
+        }
+        cursor++;
+        if (join) {
+            indices += part.meshPart.size;
+            if (shown) { visible.add(part); }
+        }
+        return join;
+    }
+
+    /** A source every page takes (GpuWaterPages), in the frame's order. */
     void add(Renderable part, boolean shown) {
         // A material can finish without triangles. Its end-of-buffer offset is not a readable indexed range.
         if (part.meshPart.size == 0) { return; }
-        current.add(part);
-        indices += part.meshPart.size;
-        if (shown) { visible.add(part); }
+        offer(part, shown, ALL);
+    }
+
+    private static final BiPredicate<GpuMeshPage, Renderable> ALL = (page, part) -> true;
+
+    /** This frame's sources leave the last frame's here: the page keeps those before and takes the rest as offered. */
+    private void diverge() {
+        diverged = true;
+        offered.truncate(cursor);
+        joined.clear(cursor, Math.max(cursor, joined.length()));
+        current.truncate(joined.cardinality());
     }
 
     /** All sources are supplied, including hidden chunks. Only source replacement outdates the merge. */
     void update() {
+        // Fewer sources than the last frame's: the rest went.
+        if (!diverged && cursor < offered.size) { diverge(); }
+        if (!diverged) {
+            stableFrames++;
+            return;
+        }
         boolean changed = current.size != previous.size;
         for (int i = 0; !changed && i < current.size; i++) { changed = current.get(i) != previous.get(i); }
         if (!changed) {
@@ -195,6 +241,10 @@ final class GpuMeshPage implements Disposable {
         if (merge != null) { merge.dispose(); merge = null; }
         clearCache();
         previous.clear();
+        offered.clear();
+        joined.clear();
+        current.clear();
+        indices = 0;
         prepared = false;
         stableFrames = 0;
     }

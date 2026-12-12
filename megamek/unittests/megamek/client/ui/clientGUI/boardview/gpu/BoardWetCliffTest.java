@@ -24,6 +24,7 @@ class BoardWetCliffTest {
             BoardScenes.tune(true);
             var scene = BoardScenes.mapScene(BoardScene.Surface.SAND);
             for (TerrainLod lod : TerrainLod.values()) {
+                if (lod == TerrainLod.FAR) { continue; } // FAR has no cliff walls between hexes
                 var surface = new BoardSurface(scene, scene.tile(new Coords(7, 14)), lod);
                 Vector3 end = surface.waterBoundary(3).getFirst();
                 float base = surface.tile.elevation() * BoardGeometry.LEVEL;

@@ -129,7 +129,9 @@ class GpuWaterFlowTest {
                 Vector2 middle = current(pools, 3, .5f);
                 if (first == null) { first = middle; }
                 else { assertTrue(first.epsilonEquals(middle, .0001f), "Only surface levels affect acceleration"); }
-                if (drop == 0) { assertEquals(0, middle.len(), .0001f, "A depth step in level water creates no flow"); }
+                if (drop == 0) {
+                    assertEquals(.1f, middle.len(), .0001f, "A depth step leaves a level river its ordinary current");
+                }
             }
         }
     }
@@ -151,7 +153,8 @@ class GpuWaterFlowTest {
         BoardScene flat = scene(direction, 0, 1);
         var edited = new GpuWaterShader.Pools(flat, BoardFlow.calculate(flat), Map.of());
         assertTrue(current(upstream, direction, .75f).len() > .2f);
-        assertEquals(0, current(edited, direction, .75f).len(), .0001f, "Removing the surface drop removes its acceleration");
+        assertEquals(.1f, current(edited, direction, .75f).len(), .0001f,
+              "Removing the surface drop leaves the level river's ordinary current");
     }
 
     private static Vector2 current(GpuWaterShader.Pools pools, int direction, float along) {

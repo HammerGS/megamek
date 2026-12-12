@@ -28,11 +28,22 @@ final class BoardProjectionCamera extends Camera {
 
     @Override
     public void update(boolean updateFrustum) {
+        update(updateFrustum, 0, 0);
+    }
+
+    /** Move the projected scene by screen pixels, at every depth. A normal update restores the camera. */
+    void update(boolean updateFrustum, float pixelsX, float pixelsY) {
         if (perspective) {
             projection.setToProjection(near, far, fieldOfView, viewportWidth / viewportHeight);
         } else {
             projection.setToOrtho(-viewportWidth * zoom / 2, viewportWidth * zoom / 2,
                   -viewportHeight * zoom / 2, viewportHeight * zoom / 2, near, far);
+        }
+        if (pixelsX != 0 || pixelsY != 0) {
+            // Perspective clip w is -z. Orthographic clip w is one.
+            float scale = perspective ? -2 : 2;
+            projection.val[perspective ? Matrix4.M02 : Matrix4.M03] += scale * pixelsX / viewportWidth;
+            projection.val[perspective ? Matrix4.M12 : Matrix4.M13] += scale * pixelsY / viewportHeight;
         }
         view.setToLookAt(direction, up);
         view.translate(-position.x, -position.y, -position.z);

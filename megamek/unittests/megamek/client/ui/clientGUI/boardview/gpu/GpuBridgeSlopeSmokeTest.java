@@ -54,8 +54,10 @@ class GpuBridgeSlopeSmokeTest {
                         GpuReviewFrame.settle(terrain, null, scene, camera);
                         frame.render(terrain, camera, scene);
                         GpuReviewFrame.save(new File(output, step + (paved ? "-road-ramp.png" : "-bare-ramp.png")));
-                        for (float t : new float[] { .35f, .45f, .55f, .65f }) {
-                            float height = (1.5f - 2 * t) * BoardGeometry.level()
+                        for (float station : new float[] { .35f, .45f, .55f, .65f }) {
+                            // The eased solid ramp, on its row lines, where the drawn top meets the curve.
+                            float t = BridgeScenes.onRow(station);
+                            float height = (1 - BridgeScenes.eased(t)) * BoardGeometry.level()
                                   + GpuRoads.SURFACE_LIFT * BoardGeometry.hexScale();
                             var p = BoardGeometry.center(at, 1).lerp(BoardGeometry.center(bankAt, 0), t);
                             var ray = new Ray(new Vector3(p.x, p.y, height + 20), new Vector3(0, 0, -1));

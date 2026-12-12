@@ -20,6 +20,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.opengl.GL11;
 
 /** Actual material palettes across height changes, including concrete foundations and emissive volcanic contacts. */
 @Tag("on-demand")
@@ -50,6 +51,8 @@ class GpuTerrainContactSmokeTest {
                             case MEDIUM -> new TerrainLod.Tuning(100_000, 1);
                             case COARSE -> new TerrainLod.Tuning(100_000, 1000);
                             case DISTANT -> new TerrainLod.Tuning(100_000, 100_000);
+                            // FAR below 100 000 px
+                            case FAR -> new TerrainLod.Tuning(100_000, 100_000, 25_000, 100_000);
                         });
                         for (int height : new int[] { 1, 2, 3, 0 }) {
                             boolean shore = height == 0;
@@ -95,19 +98,27 @@ class GpuTerrainContactSmokeTest {
                         TextureArray array = ((GpuAssets) GpuTestSupport.field(terrain, "assets")).sculptArray(names).color();
                         arrayHandle = array.getTextureObjectHandle();
                         // Change only land cover to a sentinel. Deep bed pixels must be independent of those maps.
+                        // Every level of those two layers is written, not regenerated: glGenerateMipmap redoes every
+                        // layer's levels, the bed's included, and a block-compressed array (BC3,
+                        // GpuTextureCompression#colorArrayFormat) comes out of that a level off in the bed's colour.
                         array.bind();
-                        var sentinel = new Pixmap(array.getWidth(), array.getHeight(), Pixmap.Format.RGBA8888);
-                        try {
-                            sentinel.setColor(0xff00ffff);
-                            sentinel.fill();
-                            for (String name : List.of("grassland-ground", "sand-ground")) {
-                                int layer = names.indexOf(name);
-                                assertTrue(layer >= 0, "Sentinel must replace a real material: " + name);
-                                Gdx.gl30.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer,
-                                      array.getWidth(), array.getHeight(), 1, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, sentinel.getPixels());
+                        int target = GL30.GL_TEXTURE_2D_ARRAY;
+                        for (String name : List.of("grassland-ground", "sand-ground")) {
+                            int layer = names.indexOf(name);
+                            assertTrue(layer >= 0, "Sentinel must replace a real material: " + name);
+                            for (int level = 0; level < 16; level++) {
+                                int width = GL11.glGetTexLevelParameteri(target, level, GL11.GL_TEXTURE_WIDTH);
+                                int height = GL11.glGetTexLevelParameteri(target, level, GL11.GL_TEXTURE_HEIGHT);
+                                if (width == 0 || height == 0) { break; }
+                                var sentinel = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+                                try {
+                                    sentinel.setColor(0xff00ffff);
+                                    sentinel.fill();
+                                    Gdx.gl30.glTexSubImage3D(target, level, 0, 0, layer, width, height, 1, GL20.GL_RGBA,
+                                          GL20.GL_UNSIGNED_BYTE, sentinel.getPixels());
+                                } finally { sentinel.dispose(); }
                             }
-                            Gdx.gl.glGenerateMipmap(GL30.GL_TEXTURE_2D_ARRAY);
-                        } finally { sentinel.dispose(); }
+                        }
                         frame.render(terrain, camera, scene, false);
                         var after = screen();
                         try {

@@ -41,7 +41,10 @@ final class GpuFamilyMotionReview {
             var end = new BoardScene.Waypoint(new Coords(2, 0), 1, 0);
             var unit = new BoardScene.Unit(id, -1, family, end, null, false, null, 1, airborne, selection, 0);
             var motion = new UnitMotion(start);
-            motion.append(List.of(start, new BoardScene.Waypoint(new Coords(2, 2), 1, 0), end),
+            // Hex by hex, as a game's path goes, so the hull follows the drawn road up the ramp.
+            motion.append(List.of(start, new BoardScene.Waypoint(new Coords(2, 3), 0, 0),
+                  new BoardScene.Waypoint(new Coords(2, 2), 1, 0), new BoardScene.Waypoint(new Coords(2, 1), 1, 0),
+                  end),
                   EntityMovementType.MOVE_WALK, 0, false, 4);
             float seconds = (float) (motion.remainingSeconds() / 120);
             boolean contact = false;
@@ -162,8 +165,9 @@ final class GpuFamilyMotionReview {
         var tiles = new ArrayList<BoardScene.Tile>();
         for (int x = 0; x < 5; x++) {
             for (int y = 0; y < 6; y++) {
+                // A paved road along every column (exits 9: north and south), graded from level 0 up to 1.
                 tiles.add(BoardScenes.newTile(new Coords(x, y), y <= 2 ? 1 : 0, -1, false, 9,
-                      BoardScene.Surface.GRASS, List.of(), List.of()));
+                      BoardScene.Surface.GRASS, List.of(), List.of(), BoardLiquid.NONE, null, BoardRoad.Kind.PAVED));
             }
         }
         return new BoardScene(0, 5, 6, tiles, List.of(), List.of(), -1, "", List.of());

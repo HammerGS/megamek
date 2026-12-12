@@ -17,8 +17,8 @@ final class GpuDesignators implements Disposable {
     /** The beam shader's designator looks (beams.frag): its line and its spot. */
     static final int LINE = 3, SPOT = 4;
     /** About a weapon laser's width: any thinner falls between pixel rows at board zoom and vanishes. */
-    static final float WIDTH = .55f;
-    static final float SPOT_RADIUS = 4.5f;
+    static final float WIDTH = 1.15f;
+    static final float SPOT_RADIUS = 8;
     static final float PULSES_PER_SECOND = 2.5f;
     /** Designations a frame draws at most; a round rarely has more than a few. */
     private static final int CAPACITY = 64;

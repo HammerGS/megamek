@@ -40,6 +40,8 @@ class GpuFoliageSmokeTest {
                     camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                     camera.setIsometric(true);
                     camera.orbit(-45, 0);
+                    // GpuAssets' one texture per image file, which every model naming that file draws with.
+                    java.util.Map<String, Texture> files = GpuTestSupport.field(assets, "materials");
                     var shared = new java.util.HashMap<String, Texture>();
                     for (boolean snow : new boolean[] { false, true }) {
                         BoardScene scene = treeScene(snow);
@@ -64,18 +66,26 @@ class GpuFoliageSmokeTest {
                                     assertEquals(512, map.textureDescription.texture.getWidth());
                                     var normal = material.get(TextureAttribute.class, TextureAttribute.Normal);
                                     assertNotNull(normal, "Cactus ribs use the authored normal map");
-                                    assertSame(assets.materialNormal("vegetation/cactus-skin"),
+                                    // The cactus skin's own files, each one (compressed) texture.
+                                    assertSame(file(files, "cactus-skin_normal.png"),
                                           normal.textureDescription.texture);
-                                    assertSame(assets.material("vegetation/cactus-skin"), map.textureDescription.texture);
+                                    assertSame(file(files, "cactus-skin_albedo.png"), map.textureDescription.texture);
                                     continue;
                                 }
                                 // Board maps stay within 512 px (only multi-hex terrain takes 1024).
                                 assertTrue(map.textureDescription.texture.getWidth() <= 512
                                       && map.textureDescription.texture.getHeight() <= 512, material.id);
                                 assertEquals(Texture.TextureWrap.Repeat, map.textureDescription.texture.getVWrap());
-                                // Foliage shares its textures: every variant's material of one id uses the same one.
-                                assertSame(shared.computeIfAbsent(material.id, id -> map.textureDescription.texture),
-                                      map.textureDescription.texture, "Tree variants share the small texture maps");
+                                // Foliage shares its textures: a variant's map is its image file's one texture, not a
+                                // copy of its own, and a species' variants (tree, birch, willow, pine; summer and snow)
+                                // use one per material id. Species differ in bark: broadleaf, birch, pine, dead wood.
+                                Texture texture = map.textureDescription.texture;
+                                assertTrue(files.containsValue(texture), name + ": " + material.id + " is shared");
+                                String base = name.replace("-snow", "");
+                                String species = BoardTreeDistributionTest.BASIC_TREES.contains(base)
+                                      ? base.split("-")[0] : base;
+                                assertSame(shared.computeIfAbsent(species + " " + material.id, key -> texture), texture,
+                                      name + ": tree variants share the small texture maps");
                             }
                         }
                         terrain.update(scene);
@@ -128,6 +138,12 @@ class GpuFoliageSmokeTest {
             }
         }, GpuBoardWindow.configuration(false));
         assertNull(failure.get(), () -> String.valueOf(failure.get()));
+    }
+
+    /** The one texture GpuAssets holds for an image file of this name. */
+    private static Texture file(java.util.Map<String, Texture> files, String name) {
+        return files.entrySet().stream().filter(entry -> entry.getKey().endsWith(java.io.File.separator + name))
+              .map(java.util.Map.Entry::getValue).findFirst().orElse(null);
     }
 
     private static BoardScene treeScene(boolean snow) throws Exception {

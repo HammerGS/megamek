@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,14 +38,18 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.utils.DefaultShaderProvider;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
+import com.badlogic.gdx.utils.ShortArray;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -296,7 +301,7 @@ class GpuPropBatchSmokeTest {
         } else {
             aggregate.begin();
             Set<Source> shown = new HashSet<>(visible);
-            for (Source source : sources) { aggregate.add(source, source.page(), shown.contains(source)); }
+            for (Source source : sources) { aggregate.add(source.parts(), source.page(), shown.contains(source)); }
             // No wall clock: a settled page merges within the frame.
             aggregate.advance(Long.MAX_VALUE);
             aggregate.render(batch, environment);
@@ -343,8 +348,11 @@ class GpuPropBatchSmokeTest {
                 points[i * 7 + 6] = Color.WHITE.toFloatBits();
             }
             mesh.setVertices(points);
-            mesh.setIndices(new short[] { 0, 1, 2, (short) 40001, (short) 40002, (short) 40003,
-                  (short) 65533, (short) 65534, (short) 65535, (short) 40003, (short) 40002, (short) 40001 });
+            short[] order = { 0, 1, 2, (short) 40001, (short) 40002, (short) 40003,
+                  (short) 65533, (short) 65534, (short) 65535, (short) 40003, (short) 40002, (short) 40001 };
+            mesh.setIndices(order);
+            checkInstanceRanges(mesh, points, order);
+            checkInstanceOrder(mesh);
             for (int[] range : new int[][] { { 3, 6 }, { 9, 3 }, { 0, 3 } }) {
                 Renderable part = new Renderable();
                 part.material = new Material(ColorAttribute.createDiffuse(Color.WHITE));
@@ -360,6 +368,63 @@ class GpuPropBatchSmokeTest {
         } finally {
             GpuPropBatch.disposeMeshes(copied);
             mesh.dispose();
+        }
+    }
+
+    /** Selection uses source indices even when new geometry joins a long-lived group. */
+    private static void checkInstanceOrder(Mesh mesh) {
+        var first = new Renderable();
+        first.material = new Material(ColorAttribute.createDiffuse(Color.WHITE));
+        first.meshPart.set("first", mesh, 0, 3, GL20.GL_TRIANGLES);
+        var second = new Renderable();
+        second.material = new Material(ColorAttribute.createDiffuse(Color.RED));
+        second.meshPart.set("second", mesh, 3, 3, GL20.GL_TRIANGLES);
+        var third = new Renderable();
+        third.material = first.material;
+        third.meshPart.set("third", mesh, 6, 3, GL20.GL_TRIANGLES);
+        var renderer = GpuIndirectInstances.create();
+        try {
+            var list = renderer.list(null, first, 0, Array.with(first), null, null);
+            // Simulate intervening allocations without uploading millions of parts.
+            GpuTestSupport.set(renderer, "nextGroup", 1 << 22);
+            GpuTestSupport.set(renderer, "nextGeometry", 1 << 22);
+            var mixed = Array.with(second, third, first, second, first, third);
+            list = renderer.list(list, mixed, 1, mixed, null, null);
+            assertArrayEquals(new int[] { 2, 4, 1, 5, 0, 3 }, GpuTestSupport.field(list, "indices"));
+            list.release();
+        } finally {
+            renderer.dispose();
+        }
+    }
+
+    /** Reuse the upload arrays across sparse, reversed and consecutive ranges, including a GPU-only source. */
+    private static void checkInstanceRanges(Mesh mesh, float[] points, short[] order) {
+        var packed = new FloatArray();
+        var indices = new ShortArray();
+        var remap = new IntArray();
+        int stride = mesh.getVertexSize() / Float.BYTES;
+        var uploaded = new GpuUploadedMesh(mesh.getVertexAttributes(), mesh.getNumVertices(), order.length);
+        try {
+            uploaded.setVertices(points);
+            uploaded.setIndices(order);
+            for (Mesh source : List.of(mesh, uploaded)) {
+                for (int offset : new int[] { 3, 9, 0 }) {
+                    int count = offset == 3 ? 9 : 3;
+                    var part = new MeshPart("range", source, offset, count, GL20.GL_TRIANGLES);
+                    GpuTreeInstances.compact(part, packed, indices, remap);
+                    assertEquals(count, indices.size);
+                    assertEquals((offset == 3 ? 6 : 3) * stride, packed.size);
+                    for (int i = 0; i < count; i++) {
+                        int original = Short.toUnsignedInt(order[offset + i]) * stride;
+                        int copy = Short.toUnsignedInt(indices.items[i]) * stride;
+                        for (int k = 0; k < stride; k++) {
+                            assertEquals(points[original + k], packed.items[copy + k]);
+                        }
+                    }
+                }
+            }
+        } finally {
+            uploaded.dispose();
         }
     }
 

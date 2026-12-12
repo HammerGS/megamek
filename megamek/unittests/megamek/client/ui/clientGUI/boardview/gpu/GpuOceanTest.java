@@ -143,7 +143,8 @@ class GpuOceanTest {
     }
 
     /** Retain the three double spatial fields before the finish stencil or a final work-texture store. */
-    static double[][] referenceFields(float[] spectrum, int cascade, float time, float gravity, double[][] trigonometry) {
+    static double[][] referenceFields(float[] spectrum, int cascade, float time, float gravity,
+          double[][] trigonometry) {
         int texels = SIZE * SIZE, width = SIZE * GpuOcean.PATCHES.length;
         double[][] real = new double[3][texels], imaginary = new double[3][texels];
         // The public clock quantizes frequency; integration, transforms and surface geometry below use doubles.

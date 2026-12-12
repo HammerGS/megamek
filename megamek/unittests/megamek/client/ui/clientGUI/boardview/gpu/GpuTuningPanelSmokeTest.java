@@ -46,6 +46,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.MMConstants;
+import megamek.MegaMek;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
@@ -408,77 +410,6 @@ class GpuTuningPanelSmokeTest {
     }
 
     @Test
-    void theDisplayShowsLiveTerrainCacheStatusAndSwitchesItForAB() {
-        GpuHudTestStage.run(harness -> {
-            for (int[] size : SIZES) {
-                harness.size(size[0], size[1]);
-                try (Hud hud = new Hud(harness)) {
-                    var status = new AtomicReference<>(new GpuMaterialCache.Status("Rebuilding stale pages", true,
-                          260L << 20, 1L << 20, new GpuPageCache.Status(256, 150, 25, 1, 100, 75, 25, 12),
-                          2, 120, 100, 0, 4, 2, 4, 1, "Driver memory budget (256 MiB)"));
-                    hud.tuning.terrainCacheStatus(status::get);
-                    hud.show();
-                    hud.click("tuning-button");
-                    Label state = hud.find("tuning-terrain-cache-state");
-                    Label details = hud.find("tuning-terrain-cache-details");
-                    assertFalse(hud.tuning.terrainCacheDebug(), "Each new view starts with Debug off");
-                    Actor cache = hud.find("tuning-terrain-cache");
-                    Actor debug = hud.find("tuning-terrain-cache-debug");
-                    assertEquals(cache.localToStageCoordinates(new Vector2()).y,
-                          debug.localToStageCoordinates(new Vector2()).y, 1, "Debug is inline with Enable terrain cache");
-                    assertTrue(debug.getX() > cache.getX() + cache.getWidth(), "The two checkboxes do not overlap");
-                    assertEquals(((Group) cache).getChildren().first().getWidth(),
-                          ((Group) debug).getChildren().first().getWidth(), .01f,
-                          "The reading column must not squeeze Debug's checkbox icon");
-                    hud.click(debug);
-                    assertTrue(hud.tuning.terrainCacheDebug());
-                    assertTrue(hud.<Label>find("tuning-terrain-cache-legend").getText().toString().contains("red = direct"));
-                    assertTrue(state.getText().toString().contains("75% (75 / 100 pages current)"));
-                    assertTrue(details.getText().toString().contains("260.0 MiB"));
-                    assertTrue(details.getText().toString().contains("stale: 25"));
-                    assertTrue(details.getText().toString().contains("Capacity: Driver memory budget (256 MiB)"));
-                    hud.reveal(details);
-                    hud.capture("tuning-cache-building-" + size[0]);
-                    GpuBoardTestUi.assertHorizontalBounds(hud.find("tuning-frame"), hud.find("tuning-frame"));
-
-                    assertTrue(hud.tuning.terrainCache());
-                    hud.click("tuning-terrain-cache");
-                    assertFalse(hud.tuning.terrainCache(), "The visible checkbox drives the renderer's setting");
-                    assertTrue(hud.tuning.terrainCacheDebug(), "Debug remains usable with the cache disabled");
-                    hud.click("tuning-defaults");
-                    assertFalse(hud.tuning.terrainCache(), "Defaults leaves Display settings alone");
-                    status.set(new GpuMaterialCache.Status("Disabled - direct rendering", false,
-                          260L << 20, 1L << 20, status.get().pages(), 2, 0, 0, 0, 0, 0, 0, 0, "Configured budget"));
-                    hud.hud.draw(); // No board snapshot: live diagnostics still refresh.
-                    assertEquals("Disabled - direct rendering", state.getText().toString());
-                    assertTrue(details.getText().toString().contains("260.0 MiB"), "Disabled retains its allocation");
-                    assertFalse(details.getText().toString().contains("View:"));
-                    hud.click("tuning-terrain-cache");
-                    assertTrue(hud.tuning.terrainCache());
-
-                    status.set(new GpuMaterialCache.Status("Ready - partial coverage", true,
-                          260L << 20, 1L << 20, new GpuPageCache.Status(256, 150, 0, 0, 100, 100, 0, 12),
-                          2, 120, 100, 0, 4, 0, 4, 0, "Configured budget"));
-                    hud.hud.draw();
-                    assertTrue(state.getText().toString().contains("100%"));
-                    assertTrue(details.getText().toString().contains("100 / 120 pages admitted"));
-                    assertTrue(details.getText().toString().contains("tops 0 / 4 · walls 0 / 4"),
-                          "Draw coverage remains distinct from progress through the admitted pages");
-                    hud.reveal(details);
-                    hud.capture("tuning-cache-ready-" + size[0]);
-
-                    status.set(new GpuMaterialCache.Status("Not allocated", false, 0, 1L << 20,
-                          new GpuPageCache.Status(0, 0, 0, 0, 0, 0, 0, 0), 0, 0, 0, 0, 0, 0, 0, 0, "Not allocated"));
-                    hud.hud.draw();
-                    assertEquals("Not allocated", state.getText().toString());
-                    assertFalse(state.getText().toString().contains("%"), "No invented percentage without a view");
-                    assertTrue(details.getText().toString().contains("0.0 MiB"));
-                }
-            }
-        });
-    }
-
-    @Test
     void theUtilityHangsInTheViewPopoverAndOpensThePanelAtItsPlaceOneDialogAtATime() {
         GpuHudTestStage.run(harness -> {
             try (Hud hud = new Hud(harness)) {
@@ -491,7 +422,13 @@ class GpuTuningPanelSmokeTest {
                     UiButton utility = hud.find("tuning-button");
                     Rectangle menu = GpuHudTestStage.bounds(hud.find("utility-menu"));
                     Rectangle view = GpuHudTestStage.bounds(hud.find("utility-view"));
-                    assertEquals(size[0] - metrics.gap(), menu.x + menu.width, .5f, "Menu is last at the right gap " + at);
+                    // One plate holds the utilities: it ends at the right gap, the Menu last in it inside its padding.
+                    com.badlogic.gdx.scenes.scene2d.ui.Table plate = hud.find("utility-plate");
+                    Rectangle plateBounds = GpuHudTestStage.bounds(plate);
+                    assertEquals(size[0] - metrics.gap(), plateBounds.x + plateBounds.width, .5f,
+                          "The utility plate is last at the right gap " + at);
+                    assertEquals(plateBounds.x + plateBounds.width - plate.getPadRight(), menu.x + menu.width, .5f,
+                          "Menu is last in the plate " + at);
                     assertNull(hud.hud.stage.getRoot().findActor("utility-help"), "Help is a page of the Menu " + at);
                     assertEquals("", hud.<UiButton>find("utility-menu").getText().toString());
                     Rectangle phase = GpuHudTestStage.bounds(hud.find("phase-header"));
@@ -511,8 +448,9 @@ class GpuTuningPanelSmokeTest {
                     Rectangle panel = GpuHudTestStage.bounds(hud.find("tuning-frame"));
                     assertEquals(size[0] - metrics.gap(), panel.x + panel.width, .5f, "at the right gap " + at);
                     assertEquals(360, panel.width, .5f, at);
-                    assertEquals(metrics.gap(), view.y - panel.y - panel.height, .5f,
-                          "one gap below the utilities " + at);
+                    Rectangle pill = GpuHudTestStage.bounds(utility);
+                    assertEquals(metrics.gap(), pill.y - panel.y - panel.height, .5f,
+                          "one gap below the Tuning pill " + at);
                     assertEquals(70, panel.y, .5f, "the long Board page fills down to the bottom margin " + at);
                     assertTrue(hud.<ScrollPane>find("tuning-board").isScrollY(), "and scrolls " + at);
                     assertTrue(hud.hits(panel.x + 3, panel.y + panel.height - 3), "the panel takes its presses");
@@ -545,6 +483,34 @@ class GpuTuningPanelSmokeTest {
                 }
             }
         });
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void graphicsCardIsRequestedAtStartupAndOnlyAChangeShowsTheRestartHint() throws Exception {
+        MegaMek.initializeLogging(MMConstants.PROJECT_NAME);
+        GpuGraphicsCard requested = GpuGraphicsCard.applied();
+        assertNotNull(requested, "The card must already be requested before opening a window");
+        GUIPreferences preferences = GUIPreferences.getInstance();
+        String saved = preferences.getBoardGraphicsCard();
+        try {
+            GpuHudTestStage.run(harness -> {
+                if (GpuGraphicsCard.cards().isEmpty()) { return; }
+                try (Hud hud = new Hud(harness)) {
+                    hud.show();
+                    hud.click("tuning-button");
+                    Actor pending = hud.find("tuning-graphics-card-pending");
+                    GpuGraphicsCard other = requested == GpuGraphicsCard.DISCRETE
+                          ? GpuGraphicsCard.INTEGRATED : GpuGraphicsCard.DISCRETE;
+                    hud.choose("tuning-graphics-card", other);
+                    assertTrue(pending.isVisible());
+                    hud.choose("tuning-graphics-card", requested);
+                    assertFalse(pending.isVisible(), "Undoing the change needs no restart");
+                }
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> preferences.setBoardGraphicsCard(saved));
+        }
     }
 
     @Test
@@ -626,7 +592,7 @@ class GpuTuningPanelSmokeTest {
             BoardEditorSession editor = editing ? new BoardEditorSession() : null;
             Game game = editor == null ? new Game() : editor.game();
             game.setBoard(Board.createEmptyBoard(9, 9));
-            return new GpuMapSource(game, null, editor, () -> { }, () -> { });
+            return new GpuMapSource(game, null, editor, () -> { });
         });
         SwingUtilities.invokeAndWait(setup);
         GpuMapSource source = setup.get();
@@ -836,12 +802,6 @@ class GpuTuningPanelSmokeTest {
                 assertTrue(GpuRoutePulse.enabled, "and back on");
                 hud.capture("tuning-route-pulse");
 
-                // Unit visibility.
-                hud.drag("Building opacity", 40);
-                hud.drag("See-through", 25);
-                assertEquals(.4f, hud.tuning.buildingOpacity(), NEAR);
-                assertEquals(.25f, hud.tuning.seeThrough(), NEAR);
-
                 // Outside field of view and sensor range: the modes are segments of one choice.
                 for (GpuFieldOfView.Style style : GpuFieldOfView.Style.values()) {
                     hud.click("fov-style-" + style.name());
@@ -970,11 +930,10 @@ class GpuTuningPanelSmokeTest {
                 assertEquals(readings, right(readingOf(hud, "Time of day")), .5f, "the readings stay in place");
                 GpuBoardTestUi.assertHorizontalBounds(hud.find("tuning-frame"), hud.find("tuning-frame"));
                 // An open list closes with the panel and leaves no keyboard focus to swallow the HUD's keys. Keys
-                // pass no press outside the list, which would close it by itself: the first Esc ends the list's
-                // focus (GpuHud's chain), the second closes the panel.
+                // pass no press outside the list, which would close it by itself: one Esc closes the panel with its
+                // list (GpuHud's chain: the dialog's step closes the list it holds).
                 hud.click("tuning-atmosphere-pressure");
                 assertTrue(hud.find("tuning-choices").isVisible());
-                hud.key(KeyCommandBind.CANCEL);
                 hud.key(KeyCommandBind.CANCEL);
                 assertSame(GpuHudState.Dialog.NONE, hud.hud.state.dialog);
                 assertFalse(hud.find("tuning-choices").isVisible(), "the list closes with the panel");

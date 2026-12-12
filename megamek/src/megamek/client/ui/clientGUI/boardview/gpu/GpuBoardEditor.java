@@ -1814,6 +1814,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         } else if (appearance.hasChildren()) { detail.add(appearance).row(); }
         for (var field : definition.fields()) { if (!field.optional() || snapshot.property(field.terrain()) != null) { field(field); } }
         if (definition.id().equals("pavement")) { pavementEdges(); }
+        if (definition.id().equals("water") && snapshot.property("water") != null) { waterCurrent(); }
         if (definition.id().equals("scenario") && snapshot.property("fortified") != null) { fortification(); }
         if (definition.id().equals("building") && snapshot.property("building") != null) {
             if (snapshot.buildingProfileAvailable()) {
@@ -1957,6 +1958,24 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
               blueprint.variants("scorch").stream().map(variant -> new Option(variant.label(), variant.id())).toList(), choose);
         row.setName("editor-scorch-severity");
         return row;
+    }
+
+    /** The water hex's current ({@link megamek.common.board.HexAppearance#current}): Auto or the side it leaves by. */
+    private void waterCurrent() {
+        heading(UiKit.text("BoardEditor.waterCurrent"));
+        int current = megamek.common.board.HexAppearance.current(snapshot.appearance());
+        String[] sides = UiKit.text("BoardEditor.sides").split(",");
+        Table row = new Table(); row.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
+        for (int side = -1; side < 6; side++) {
+            String value = side < 0 ? "auto" : Integer.toString(side);
+            UiButton button = button(side < 0 ? UiKit.text("BoardEditor.edgesAuto") : sides[side],
+                  () -> send(Action.CURRENT, value));
+            button.setName("editor-water-current-" + value);
+            button.pressed(side == current);
+            ui.tip(button).getActor().setText(UiKit.text("BoardEditor.waterCurrent.tooltip"));
+            row.add(button);
+        }
+        detail.add(row).growX().row();
     }
 
     /** The pavement hex's Edges ({@link megamek.common.board.HexAppearance.Edges}): one row of Auto, Fitted and Hex. */
@@ -2576,7 +2595,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             Consumer<String> choose = value -> chosen.accept(slotIndex, value.equalsIgnoreCase(slot.colour()) ? "" : value);
             Table swatches = new Table();
             swatches.left();
+            // As many swatches a row as the inspector's content holds, between its side pads of 12.
+            int perRow = (int) ((INSPECTOR_WIDTH - 24) / (SWATCH + 2 * SWATCH_PAD));
             for (var preset : slot.presets()) {
+                if (swatches.getCells().size % perRow == 0 && swatches.getCells().size > 0) { swatches.row(); }
                 Actor swatch = swatch(preset, preset.colour().equals(current), choose);
                 swatch.setName("editor-colour-" + index + "-" + swatches.getCells().size);
                 swatches.add(swatch).left();
@@ -2738,10 +2760,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         });
     }
 
+    /** A colour swatch's size and the frame around it, which shows mint on the chosen one. */
+    private static final int SWATCH = 16, SWATCH_PAD = 2;
+
     private Actor swatch(RigidGlb.ColourSlot.Preset preset, boolean chosen, Consumer<String> choose) {
         Table frame = new Table();
         frame.setBackground(ui.skin.newDrawable("white", chosen ? UiTheme.MINT : com.badlogic.gdx.graphics.Color.CLEAR));
-        frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour())))).size(16).pad(2);
+        frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour()))))
+              .size(SWATCH).pad(SWATCH_PAD);
         frame.setTouchable(Touchable.enabled);
         frame.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) { stage.setKeyboardFocus(null); choose.accept(preset.colour()); }

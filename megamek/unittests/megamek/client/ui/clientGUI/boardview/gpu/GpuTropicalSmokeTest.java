@@ -20,6 +20,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
 import megamek.common.board.Board;
+import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,8 @@ class GpuTropicalSmokeTest {
                 material.setHex(new Coords(x, y), new Hex(0, type.equals("mixed") ? "ground_fluff:1:3" : "",
                       type.equals("desert") ? "desert" : "tropical"));
             }
+            // ground_fluff is legacy art: a load site converts it, and an unconverted board does not draw it.
+            BoardSceneryLayouts.convert(material);
             materials.add(BoardScenes.capture(material));
         }
         File output = new File(System.getProperty("megamek.gpu.screenshots", "build/gpu-board-review"), "tropical");

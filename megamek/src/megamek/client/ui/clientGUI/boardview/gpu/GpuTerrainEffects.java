@@ -32,6 +32,8 @@ final class GpuTerrainEffects implements Disposable {
     private final Map<Coords, Volume> sources = new HashMap<>();
     private final List<Volume> visible = new ArrayList<>();
     private final float[] vertices = new float[BATCH_SIZE * 8 * STRIDE];
+    /** A volume's proxy corners for the layer (#box). */
+    private final float[] box = new float[24];
     private final Vector3 center = new Vector3();
     private final Vector3 sun = new Vector3();
     private final Motion motion = new Motion();
@@ -129,13 +131,15 @@ final class GpuTerrainEffects implements Disposable {
             volume.depth = center.dot(camera.direction);
             visible.add(volume);
             lodCounts[volume.lod]++;
+            // The layer clears and composites only where the volumes' proxies reach.
+            layer.cover(box(volume));
         }
         if (visible.isEmpty()) { return; }
         visible.sort(BACK_TO_FRONT);
         prepare();
         Texture opaqueDepth = depth.capture();
         try {
-            layer.begin(depth);
+            layer.begin(depth, camera);
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
             Gdx.gl.glDepthMask(false);
             Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -175,6 +179,20 @@ final class GpuTerrainEffects implements Disposable {
             Gdx.gl.glDisable(GL20.GL_BLEND);
             Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
         }
+    }
+
+    /** The eight world corners of a volume's proxy, as terrain-effects.vert places them, into {@link #box}. */
+    private float[] box(Volume volume) {
+        Vector3 wind = motion.wind;
+        for (int i = 0; i < 8; i++) {
+            float z = (i & 4) == 0 ? 0 : 1, height = z * volume.height, spread = volume.radius * (1 + SPREAD * z);
+            float radiusX = spread + Math.abs(wind.x) * volume.height * .1875f;
+            float radiusY = spread + Math.abs(wind.y) * volume.height * .1875f;
+            box[i * 3] = volume.origin.x + ((i & 1) == 0 ? -radiusX : radiusX) + wind.x * height;
+            box[i * 3 + 1] = volume.origin.y + ((i & 2) == 0 ? -radiusY : radiusY) + wind.y * height;
+            box[i * 3 + 2] = volume.origin.z + height;
+        }
+        return box;
     }
 
     private void upload(int start, int count) {

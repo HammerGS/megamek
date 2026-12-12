@@ -203,6 +203,8 @@ class GpuBiomeSmokeTest {
                             case MEDIUM -> new TerrainLod.Tuning(100_000, 1);
                             case COARSE -> new TerrainLod.Tuning(100_000, 1000);
                             case DISTANT -> new TerrainLod.Tuning(100_000, 100_000);
+                            // FAR below 100 000 px
+                            case FAR -> new TerrainLod.Tuning(100_000, 100_000, 25_000, 100_000);
                         });
                         settle(terrain, plants, frame, camera, marsh);
                         assertEquals(lod, GpuTestSupport.field(((List<?>) GpuTestSupport.field(terrain, "chunks")).getFirst(), "lod"));
@@ -214,7 +216,10 @@ class GpuBiomeSmokeTest {
                                 camera.center(BoardGeometry.center(new Coords(4, 4), 0));
                                 settle(terrain, plants, frame, camera, slope);
                                 GpuReviewFrame.save(new File(output, kind + "-slope-" + (upper ? "upper-" : "lower-") + lod + ".png"));
-                                if (lod == TerrainLod.FULL && !upper) { slopeMaterialResponds(terrain, mask, frame, camera, slope); }
+                                // Marsh soil climbs its bank; crops stop where the ground steepens (biomeCover).
+                                if (lod == TerrainLod.FULL && !upper && kind == BoardScene.Biome.MARSH) {
+                                    slopeMaterialResponds(terrain, mask, frame, camera, slope);
+                                }
                             }
                         }
                     }
@@ -324,8 +329,9 @@ class GpuBiomeSmokeTest {
         frame.render(terrain, camera, scene);
     }
 
+    /** Each biome's ground is a board of its own (BoardScenes#scene): a marsh's reeds are planted for its board. */
     private static BoardScene scene(BoardScene.Biome kind) {
-        return BoardScenes.scene(c -> BoardScenes.tile(c,
+        return BoardScenes.scene(1 + kind.ordinal(), c -> BoardScenes.tile(c,
               c.getX() >= 3 && c.getX() <= 5 && c.getY() >= 3 && c.getY() <= 5 ? kind : BoardScene.Biome.NONE, 0));
     }
 

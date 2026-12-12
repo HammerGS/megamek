@@ -31,6 +31,7 @@ final class GpuShaderProvider implements ShaderProvider, GpuShaderManager.Target
     private final List<Handle> scan;
     private GpuShaderManager.Captured<ShaderProvider> active;
     private ShaderProvider fallback;
+    private int owners = 1;
     /** A draw whose program still links: it draws nothing and suits no other draw. Render thread only. */
     static final Shader UNLINKED = new Shader() {
         @Override public void init() { }
@@ -54,6 +55,9 @@ final class GpuShaderProvider implements ShaderProvider, GpuShaderManager.Target
 
     static Shader unwrap(Shader shader) { return shader instanceof Handle handle ? handle.shader : shader; }
     ShaderProvider active() { return active.value(); }
+
+    /** Each ModelBatch disposes its provider when it closes. */
+    ShaderProvider retain() { owners++; return this; }
 
     /** Draws skipped so far for a program still linking ({@link #UNLINKED}): an image drawn meanwhile is incomplete. */
     static int unlinkedDraws() { return unlinkedDraws; }
@@ -155,6 +159,7 @@ final class GpuShaderProvider implements ShaderProvider, GpuShaderManager.Target
 
     @Override
     public void dispose() {
+        if (--owners > 0) { return; }
         session.remove(this);
         active.value().dispose();
         if (fallback != null) { fallback.dispose(); }

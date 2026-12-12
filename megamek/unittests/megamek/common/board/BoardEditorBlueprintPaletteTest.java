@@ -196,8 +196,8 @@ class BoardEditorBlueprintPaletteTest {
     @Test
     void buildingClassesAndWallsHaveACardPerWeight() {
         var editor = new megamek.client.ui.boardeditor.BoardEditorSession();
-        int[] classes = { 0, 2, 1, 3 };
-        List<String> sections = List.of("standard", "fortresses", "hangars", "gun-emplacements");
+        int[] classes = { 0, 1, 3 };
+        List<String> sections = List.of("standard", "hangars", "gun-emplacements");
         for (int family = 0; family < sections.size(); family++) {
             var cards = section("buildings/" + sections.get(family)).cards();
             assertEquals(List.of("Civilian", "Light", "Medium", "Heavy", "Hardened", "Castle Brian"),
@@ -211,8 +211,9 @@ class BoardEditorBlueprintPaletteTest {
                 Hex painted = editor.board().getHex(at);
                 assertEquals(TilesetScenery.rulesWeight(weight), painted.terrainLevel(Terrains.BUILDING));
                 assertEquals(weight, TilesetScenery.buildingWeight(painted));
-                assertTrue(new java.io.File(megamek.common.Configuration.dataDir(), "models/" + TilesetScenery.genericBuilding(painted) + ".json")
-                      .isFile(), "Every class and weight has its kit: " + TilesetScenery.genericBuilding(painted));
+                // A kit is generated from its JSON spec or modelled as a GLB, as the engine resolves it.
+                assertTrue(TilesetScenery.customBuildingFile(TilesetScenery.genericBuilding(painted)).isFile(),
+                      "Every class and weight has its kit: " + TilesetScenery.genericBuilding(painted));
                 assertEquals(classes[family], painted.terrainLevel(Terrains.BLDG_CLASS));
             }
         }

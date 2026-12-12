@@ -26,10 +26,7 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.common.Hex;
@@ -71,15 +68,10 @@ class GpuUnitVisibilitySmokeTest {
         List<Pixmap> captures = new ArrayList<>();
         try {
             GpuBoardTuning tuning = new GpuBoardTuning(skin.skin);
-            Slider strength = GpuBoardTestUi.tuning(tuning, "See-through");
-            assertNotNull(strength);
-            assertEquals(GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY, tuning.seeThrough());
-            strength.setValue(0);
-            assertEquals(0, tuning.seeThrough());
-            assertEquals(GpuTerrain.DEFAULT_BUILDING_OPACITY, tuning.buildingOpacity());
-            assertNull(tuning.boardRows().findActor("Tree opacity"));
-            tuning.defaults().fire(new ChangeListener.ChangeEvent());
-            assertEquals(GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY, tuning.seeThrough());
+            // Nothing fades over a unit and its outline has one strength: no knob sets either.
+            for (String knob : List.of("Tree opacity", "Building opacity", "See-through")) {
+                assertNull(tuning.boardRows().findActor(knob), knob);
+            }
 
             BoardScene scene = ridge();
             BoardCamera camera = new BoardCamera();
@@ -208,7 +200,9 @@ class GpuUnitVisibilitySmokeTest {
                         BoardScene.FeatureKind.TREE)) : List.of(), List.of())).toList();
             BoardScene grove = new BoardScene(0, scene.width(), scene.height(), groveTiles,
                   List.of(), List.of(), -1, "", List.of());
-            terrain.boardChanged();
+            // Another board, as a view's source gives each board its own state (GpuMapSource#boardState): with the
+            // ridge's, the grove would be that game's ground lowered, whose original planting never had the tree.
+            terrain.setBoardState(new GpuBoardState());
             terrain.update(grove);
             // A tree of the unit's own hex rises above that hex's ground decoration, so it still counts as cover.
             ((Color) unit.userData).a = GpuUnitVisibility.ownHex(grove.tile(wooded));
@@ -221,7 +215,7 @@ class GpuUnitVisibilitySmokeTest {
                 assertTrue(difference(opaque, outlined) > 1000, "Opaque canopies must allow unit outlines in both views");
                 capture("see-through-trees-" + (top ? "top" : "iso") + ".png");
             }
-            // Faded walls still cover an occupant visually, so opening the building must retain its team outline.
+            // A building stays solid over its occupant, which shows by its team outline.
             Coords indoors = new Coords(3, 2);
             var building = new Hex(0, "building:2;bldg_elev:5;bldg_cf:40", "");
             List<BoardScene.Tile> buildingTiles = scene.tiles().stream().map(tile -> BoardScenes.newTile(tile.coords(),
@@ -230,7 +224,7 @@ class GpuUnitVisibilitySmokeTest {
                         Map.of(Terrains.BUILDING, GpuBuildingTest.ASSET)) : List.of(), List.of())).toList();
             BoardScene city = new BoardScene(0, scene.width(), scene.height(), buildingTiles,
                   List.of(), List.of(), -1, "", List.of());
-            terrain.boardChanged();
+            terrain.setBoardState(new GpuBoardState());
             terrain.update(city);
             ((Color) unit.userData).a = GpuUnitVisibility.ownHex(city.tile(indoors));
             for (boolean top : new boolean[] { false, true }) {
@@ -239,24 +233,21 @@ class GpuUnitVisibilitySmokeTest {
                 camera.fit(city);
                 for (int floor : new int[] { 0, 2 }) {
                     atlas.place(unit, camera.camera, BoardGeometry.center(indoors, floor), 0, 2, false);
-                    for (float opacity : new float[] { 1, .5f, .25f }) {
-                        atmosphere.configure(new BoardAtmosphere.Settings(13, 0, opacity == .25f ? .3f : 0,
-                              2.5f, 0, 0));
-                        Pixmap faded = draw(terrain, atmosphere, visibility, batch, camera, city, units, 0, captures,
-                              false, 1, opacity);
+                    for (float fog : new float[] { 0, .3f }) {
+                        atmosphere.configure(new BoardAtmosphere.Settings(13, 0, fog, 2.5f, 0, 0));
+                        Pixmap hidden = draw(terrain, atmosphere, visibility, batch, camera, city, units, 0, captures);
                         Pixmap outlined = draw(terrain, atmosphere, visibility, batch, camera, city, units, .75f,
-                              captures, false, 1, opacity);
-                        assertTrue(coloredPixels(faded, outlined, 8) > 100,
-                              "The occupant retains its blue outline: top=" + top + ", floor=" + floor + ", opacity=" + opacity);
-                        capture("see-through-building-" + (top ? "top" : "iso") + "-" + floor + "-" + opacity + ".png");
+                              captures);
+                        assertTrue(coloredPixels(hidden, outlined, 8) > 100, "The occupant retains its blue outline: "
+                              + "top=" + top + ", floor=" + floor + ", fog=" + fog);
+                        capture("see-through-building-" + (top ? "top" : "iso") + "-" + floor + "-" + fog + ".png");
                     }
                 }
                 float aboveRoof = terrain.roofBounds(indoors).max.z / BoardGeometry.level() + .5f;
                 atlas.place(unit, camera.camera, BoardGeometry.center(indoors, aboveRoof), 0, 2, false);
-                Pixmap roof = draw(terrain, atmosphere, visibility, batch, camera, city, units, 0, captures,
-                      false, 1, .5f);
+                Pixmap roof = draw(terrain, atmosphere, visibility, batch, camera, city, units, 0, captures);
                 assertEquals(0, difference(roof, draw(terrain, atmosphere, visibility, batch, camera, city, units, .75f,
-                      captures, false, 1, .5f)), "A unit standing above the roof remains exposed");
+                      captures)), "A unit standing above the roof remains exposed");
             }
             atmosphere.configure(new BoardAtmosphere.Settings(13, 0, 0, 2.5f, 0, 0));
 
@@ -268,7 +259,7 @@ class GpuUnitVisibilitySmokeTest {
                   BoardLiquid.NONE, null)).toList();
             BoardScene meadow = new BoardScene(0, scene.width(), scene.height(), meadowTiles,
                   List.of(), List.of(), -1, "", List.of());
-            terrain.boardChanged();
+            terrain.setBoardState(new GpuBoardState());
             terrain.update(meadow);
             camera.setIsometric(true);
             camera.camera.zoom = .1f;
@@ -305,15 +296,8 @@ class GpuUnitVisibilitySmokeTest {
     private Pixmap draw(GpuTerrain terrain, GpuAtmosphere atmosphere, GpuUnitVisibility visibility, ModelBatch batch,
           BoardCamera camera, BoardScene scene, List<ModelInstance> units, float intensity, List<Pixmap> captures,
           boolean fullViewport, float scale) {
-        return draw(terrain, atmosphere, visibility, batch, camera, scene, units, intensity, captures, fullViewport,
-              scale, 1);
-    }
-
-    private Pixmap draw(GpuTerrain terrain, GpuAtmosphere atmosphere, GpuUnitVisibility visibility, ModelBatch batch,
-          BoardCamera camera, BoardScene scene, List<ModelInstance> units, float intensity, List<Pixmap> captures,
-          boolean fullViewport, float scale, float buildingOpacity) {
         terrain.setAtmosphere(atmosphere.lighting());
-        terrain.animate(0, units, buildingOpacity);
+        terrain.animate(0, units);
         terrain.renderShadows(camera.camera, units);
         ScreenUtils.clear(0.02f, 0.03f, 0.04f, 1, true);
         atmosphere.begin((int) camera.camera.viewportWidth, (int) camera.camera.viewportHeight, 0);
@@ -330,8 +314,8 @@ class GpuUnitVisibilitySmokeTest {
                   if (method.getName().equals("glScissor")) {
                       capturesAndScissor[1] = (int) args[2] * (int) args[3];
                       if (fullViewport) {
-                          original.glScissor(0, HdpiUtils.toBackBufferY(60), atmosphere.depthTexture().getWidth(),
-                                atmosphere.depthTexture().getHeight());
+                          // Nothing scissored: neither the captures' clears nor the outline (drawn in the viewport).
+                          original.glDisable(GL20.GL_SCISSOR_TEST);
                           return null;
                       }
                   }
@@ -339,10 +323,9 @@ class GpuUnitVisibilitySmokeTest {
                   catch (InvocationTargetException error) { throw error.getCause(); }
               });
         try {
-            visibility.render(camera.camera, units, atmosphere.depthTexture(), 60, intensity, scale, null, null, terrain);
+            visibility.render(camera.camera, units, atmosphere.depthTexture(), 60, intensity, scale, null, null);
             if (capturesAndScissor[1] > 0) {
-                assertEquals(terrain.hasFadedBuildings() ? 2 : 1, capturesAndScissor[0],
-                      "Units share one depth/color capture; only faded buildings need an additional depth capture");
+                assertEquals(1, capturesAndScissor[0], "Units share one depth/color capture");
                 if (units.size() == 1 && scale == 1) {
                     assertTrue(capturesAndScissor[1] < atmosphere.depthTexture().getWidth() * atmosphere.depthTexture().getHeight() / 2,
                           "A single unit must not scan most of the viewport");

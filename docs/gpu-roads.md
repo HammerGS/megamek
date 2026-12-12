@@ -25,6 +25,10 @@ porous margins exposing the local ground. All use a common 30-pixel carriageway
 must not pinch the route. Two exits form a bend, three/four form a
 junction, and five/six form a roundabout unless ground rails require a solid hub. Dead ends extend through the center but retain
 a ground margin before the opposite hex; an exit-free road uses a short isolated stretch.
+On natural ground, a dead end facing water leaves extra room for the bank. The
+road bed and vegetation clearance stop inland together. Asphalt markings end
+before the pavement breaks up into gravel and soil. Shared rail corridors keep
+their full length, and a road with an exit into water keeps its crossing.
 
 At a 120-degree connection with square border crossings, roads and bridges use
 `RailRoute.course` across the whole hex. The shared broad curve keeps the deck and

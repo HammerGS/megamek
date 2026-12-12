@@ -211,10 +211,8 @@ class GpuDepthPrepassSmokeTest {
                           drawn);
                 }
                 for (int i = 0; i < SETTINGS.size(); i++) {
-                    // A category that never drew would leave its parity untested.
-                    // Only a building without a kit is a shell, and this board's have kits: no shell is no failure.
-                    boolean shellsOnly = SETTINGS.get(i).categories().equals(Set.of(GpuTerrain.Prepass.OBJECTS));
-                    if (!shellsOnly && !Collections.disjoint(SETTINGS.get(i).categories(), present) && drawn[i] == 0) {
+                    // A category that never drew would leave its parity untested: the city's kit modules are shells.
+                    if (!Collections.disjoint(SETTINGS.get(i).categories(), present) && drawn[i] == 0) {
                         FAILURES.add(board + ": the " + SETTINGS.get(i).name() + " setting drew no twin in any view");
                     }
                 }
@@ -246,7 +244,10 @@ class GpuDepthPrepassSmokeTest {
      * The shader editor on the twins, with the editor's own session (GpuShaderManager): an edit of the solid twins'
      * terrain-depth.frag rebuilds the twins and no colour program; until the warm-up pairs the rebuilt twins, their draws
      * draw as before; a rejected edit keeps the working twins and their pairs; restoring the file rebuilds the twins,
-     * which draw again once paired. Every frame matches the frame without the pre-pass.
+     * which draw again once paired. Every frame matches the frame without the pre-pass. An edit moves a few of the
+     * scene's floats until the view settles, with the pre-pass or without it (on an Iris Xe 3 pixels by one half-float
+     * step), so an unpaired frame, drawn before the view settles, is held against the frame without the pre-pass drawn
+     * then.
      */
     private static void checkShaderEdits(BoardScene scene, BoardAtmosphere.Settings settings, View view,
           StringBuilder report) {
@@ -285,8 +286,9 @@ class GpuDepthPrepassSmokeTest {
                 FAILURES.add("no twin compiled the edited depth file");
             }
             // Replaced twins are unpaired: their draws draw as before until the warm-up pairs the replacements.
-            expectTwins("shader edits, edited and unpaired", false, off, terrain, frame, camera, scene, view, timings,
-                  report);
+            Capture edited = capture(terrain, frame, camera, scene, view, NONE, GL20.GL_LEQUAL, timings);
+            expectTwins("shader edits, edited and unpaired", false, edited, terrain, frame, camera, scene, view,
+                  timings, report);
             GpuCalibrationScenes.settle(terrain, frame, camera, scene);
             expectTwins("shader edits, edited and paired again", true, off, terrain, frame, camera, scene, view, timings,
                   report);
@@ -304,8 +306,9 @@ class GpuDepthPrepassSmokeTest {
             if (twins.sources().stream().anyMatch(source -> source.fragment().contains(marker))) {
                 FAILURES.add("a twin kept the draft after the file was restored");
             }
-            expectTwins("shader edits, restored and unpaired", false, off, terrain, frame, camera, scene, view, timings,
-                  report);
+            Capture restoredOff = capture(terrain, frame, camera, scene, view, NONE, GL20.GL_LEQUAL, timings);
+            expectTwins("shader edits, restored and unpaired", false, restoredOff, terrain, frame, camera, scene, view,
+                  timings, report);
             GpuCalibrationScenes.settle(terrain, frame, camera, scene);
             expectTwins("shader edits, restored and paired again", true, off, terrain, frame, camera, scene, view,
                   timings, report);
@@ -427,20 +430,22 @@ class GpuDepthPrepassSmokeTest {
     }
 
     /**
-     * Bit-exact: differing scene pixels, scene depths, window bytes and window depths, with the first places, and the
-     * same exit state.
+     * Bit-exact but for one rounding step of the scene's colour (sceneDifferences): differing scene pixels, scene
+     * depths, window bytes and window depths, with the first places, and the same exit state.
      */
     private static void compare(String label, Capture expected, Capture actual, StringBuilder report) {
-        int scene = differences(expected.scene(), actual.scene(), 4), sceneDepth = differences(expected.sceneDepth(),
+        int scene = sceneDifferences(expected.scene(), actual.scene()), sceneDepth = differences(expected.sceneDepth(),
               actual.sceneDepth(), 1), windowDepth = differences(expected.windowDepth(), actual.windowDepth(), 1);
+        int step = differences(expected.scene(), actual.scene(), 4) - scene;
         int window = 0;
         for (int i = 0; i < expected.window().length; i++) {
             if (expected.window()[i] != actual.window()[i]) { window++; }
         }
         boolean state = expected.state().equals(actual.state());
         report.append(String.format(Locale.ROOT, "  %s: scene pixels %d, scene depths %d, window bytes %d,"
-              + " window depths %d differ; exit state %s%n", label, scene, sceneDepth, window, windowDepth,
-              state ? "the same" : expected.state() + " -> " + actual.state()));
+              + " window depths %d differ; exit state %s%s%n", label, scene, sceneDepth, window, windowDepth,
+              state ? "the same" : expected.state() + " -> " + actual.state(),
+              step == 0 ? "" : "; " + step + " scene pixels one half-float step apart"));
         // Up to two pixels of the scene's floats may differ on Iris Xe, none of which reaches the window.
         if (scene <= SCENE_STRAYS && sceneDepth + window + windowDepth == 0 && state) { return; }
         FAILURES.add(label);
@@ -459,6 +464,33 @@ class GpuDepthPrepassSmokeTest {
                   actual.sceneDepth()[i]));
             listed++;
         }
+    }
+
+    /**
+     * The scene pixels in which a channel differs by more than one step of the scene target's half floats
+     * (GpuHeatGlow#buffer, RGBA16F). On an Iris Xe the same colour program shades a few leaf fragments one step apart
+     * in one channel once the depth pre-pass culls their hidden neighbours: the driver contracts multiply-adds
+     * differently (with the foliage colour declared precise, which forbids that, they matched). That is rounding, not a
+     * different surface, so it counts as equal; anything larger counts against SCENE_STRAYS.
+     */
+    private static int sceneDifferences(float[] expected, float[] actual) {
+        if (expected.length != actual.length) { return Math.max(expected.length, actual.length) / 4; }
+        int count = 0;
+        for (int i = 0; i < expected.length; i += 4) {
+            for (int c = 0; c < 4; c++) {
+                if (halfSteps(expected[i + c], actual[i + c]) > 1) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    /** The half-float steps between two of the scene target's values; any sign change counts as many. */
+    private static int halfSteps(float expected, float actual) {
+        short a = Float.floatToFloat16(expected), b = Float.floatToFloat16(actual);
+        return (a ^ b) < 0 ? Integer.MAX_VALUE : Math.abs(a - b);
     }
 
     /** The pixels, of {@code channels} values each, in which any value's bits differ. */
@@ -570,9 +602,9 @@ class GpuDepthPrepassSmokeTest {
     }
 
     /**
-     * Buildings as occupancy fades them (GpuTerrain.animate), at the building of three or more storeys nearest the
-     * view's centre: a unit inside, then whole again. A faded building blends and stays out of the pre-pass; every other
-     * draw must still match.
+     * Buildings as the Tactical View's occupancy hides them (GpuTerrain.animate), at the building of three or more
+     * storeys nearest the view's centre: a unit inside, then whole again. A hidden building leaves the colour pass and
+     * the pre-pass alike; every other draw must still match.
      */
     private static void checkBuildings(String name, GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera,
           BoardScene scene, View view, GpuStageTimings timings, StringBuilder report, int[] drawn) throws Exception {
@@ -580,21 +612,17 @@ class GpuDepthPrepassSmokeTest {
                     .anyMatch(feature -> feature.kind() == BoardScene.FeatureKind.BUILDING && feature.height() >= 3))
               .min(Comparator.comparingInt(candidate -> candidate.coords().distance(view.centre()))).orElseThrow();
         Model box = new ModelBuilder().createBox(3, 3, 3, new Material(), VertexAttributes.Usage.Position);
-        // Refinement replaces chunks, and with them their fades: the view is settled before any fade.
         GpuCalibrationScenes.settle(terrain, frame, camera, scene);
         try {
             ModelInstance unit = new ModelInstance(box, BoardGeometry.center(tile.coords(), tile.elevation() + 1));
             for (String state : List.of("occupied", "whole again")) {
-                terrain.animate(0, state.equals("occupied") ? List.of(unit) : List.of(), GpuTerrain.DEFAULT_BUILDING_OPACITY);
+                terrain.animate(0, state.equals("occupied") ? List.of(unit) : List.of(), true);
                 GpuCalibrationScenes.settle(terrain, frame, camera, scene);
-                int faded = 0;
-                for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
-                    faded += ((Set<?>) GpuTestSupport.field(chunk, "faded")).size();
-                }
-                report.append(String.format(Locale.ROOT, "%s, %s at %s: %d faded props%n", name, state, tile.coords(),
-                      faded));
-                if ((faded > 0) == state.equals("whole again")) {
-                    FAILURES.add(name + ", " + state + ": " + faded + " faded props");
+                int hidden = ((Set<?>) GpuTestSupport.field(terrain, "hiddenBuildings")).size();
+                report.append(String.format(Locale.ROOT, "%s, %s at %s: %d hidden hexes%n", name, state, tile.coords(),
+                      hidden));
+                if ((hidden > 0) == state.equals("whole again")) {
+                    FAILURES.add(name + ", " + state + ": " + hidden + " hidden hexes");
                 }
                 compareSettings(name + ", " + state, terrain, frame, camera, scene, view, timings, report, drawn);
             }
@@ -626,7 +654,7 @@ class GpuDepthPrepassSmokeTest {
                 for (Renderable part : parts) {
                     var surface = part.material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
                     if (surface == null) { continue; }
-                    // An object surface the flag alone keeps out: not a plant's, nor blended, cut away or alpha-tested.
+                    // An object surface the flag alone keeps out: not a plant's, nor blended or alpha-tested.
                     Material flagged = new Material(part.material);
                     flagged.set(surface.occluder(true));
                     if (prepass.invoke(null, flagged) != GpuTerrain.Prepass.OBJECTS) { continue; }

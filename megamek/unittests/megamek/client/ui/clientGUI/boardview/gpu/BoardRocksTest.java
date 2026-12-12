@@ -58,8 +58,12 @@ class BoardRocksTest {
                 assertEquals(expected.faces, actual.faces, "Rough reuses the closed outcrop kit: " + family + detail);
                 Vector3 anchor = BoardGeometry.center(centre, 4);
                 float height = actual.height(anchor.x, anchor.y) - anchor.z;
-                assertTrue(height > 0 && height <= BoardGeometry.level() * .5f,
-                      "Bedrock stays rooted and inside the captured rough height");
+                if (detail == TerrainLod.FAR) {
+                    assertEquals(0, height, .001f, "FAR builds no outcrops: the anchor stands on the hex's fan");
+                } else {
+                    assertTrue(height > 0 && height <= BoardGeometry.level() * .5f,
+                          "Bedrock stays rooted and inside the captured rough height");
+                }
                 assertEquals(rough.tile(centre).features().size(), 1, "No additional obstacles or scene state");
             }
         }

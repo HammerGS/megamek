@@ -6,7 +6,7 @@ import com.badlogic.gdx.graphics.g3d.Attribute;
 
 /** An explicitly paintable building surface, with its placement's linear paint multiplier. */
 final class GpuBuildingPaint extends Attribute {
-    static final long TYPE = register("buildingPaint");
+    static final long TYPE = GpuAttributeTypes.BUILDING_PAINT;
     final Color colour;
 
     GpuBuildingPaint(Color colour) {

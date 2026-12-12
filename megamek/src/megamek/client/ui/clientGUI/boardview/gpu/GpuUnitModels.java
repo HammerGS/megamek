@@ -2,13 +2,17 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -20,6 +24,7 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
@@ -28,15 +33,37 @@ import com.badlogic.gdx.utils.JsonValue;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 
-/** GL-thread ownership of shared unit assets. Failed or absent assets fall back without breaking the board. */
+/**
+ * GL-thread ownership of shared unit assets. Failed or absent assets fall back without breaking the board. While the
+ * board shows (setDisplayMode's deferred) a unit's assembly waits for its assets, which the common pool decodes into
+ * plain data; {@link #pump} makes their Models and assembles the waiting units in a budget a frame, the unit's meeple
+ * standing meanwhile ({@link #pending}).
+ */
 final class GpuUnitModels implements Disposable {
     /** Enable authored unit meshes in both GPU camera views. */
     static final boolean ENABLED = true;
+    /** Render-thread time a shown frame gives {@link #pump}, as GpuMeshPage.BUILD_NANOS gives a page. */
+    private static final long FRAME_NANOS = 2_000_000;
 
     private static final MMLogger LOGGER = MMLogger.create(GpuUnitModels.class);
     private final Path root;
-    private final Map<Path, JsonValue> descriptors = new HashMap<>();
+    /** Recipes and catalogs, parsed on the pool (a unit's hint) or here; read from both. */
+    private final Map<Path, CompletableFuture<JsonValue>> descriptors = new ConcurrentHashMap<>();
     private final Map<Path, ModularAsset> modular = new HashMap<>();
+    /** Each asset's decode on the pool, until its Models are made; in request order. */
+    private final Map<Path, CompletableFuture<Decoded>> decoding = new LinkedHashMap<>();
+    /** The units whose assembly waits for assets, in request order. */
+    private final Map<AssemblyKey, Waiting> waiting = new LinkedHashMap<>();
+    /** The paths an assembly attempt found unready ({@link #pump}), and whether one is running. */
+    private final Set<Path> requested = new HashSet<>();
+    private boolean attempting;
+    private boolean deferred;
+    /** When this frame's {@link #pump} began, and whether the frame did an item of the budget's work yet. */
+    private long frameStart;
+    private boolean frameWorked;
+    /** The warm-up's units (prefetch) and their assets' guesses, until pump requests them. */
+    private final Set<BoardScene.UnitModel> prefetched = new HashSet<>();
+    private final List<CompletableFuture<List<Path>>> prefetches = new java.util.ArrayList<>();
     /** Each unit's assembly, and each drawn part's of a large unit drawn in parts (an armed building hex by hex). */
     private final Map<AssemblyKey, Assembly> assemblies = new HashMap<>();
 
@@ -50,8 +77,59 @@ final class GpuUnitModels implements Disposable {
 
     /** @param tactical whether the window shows the Tactical View, where every unit is its artwork token */
     void setDisplayMode(UnitDisplayMode mode, boolean tactical) {
+        setDisplayMode(mode, tactical, false);
+    }
+
+    /** @param deferred whether the board shows: assemblies wait for {@link #pump} instead of loading at once */
+    void setDisplayMode(UnitDisplayMode mode, boolean tactical, boolean deferred) {
         displayMode = mode;
         this.tactical = tactical;
+        this.deferred = deferred;
+    }
+
+    /**
+     * Starts decoding, on the pool, the assets of this unit's authored model (once a unit; null does nothing), so that
+     * {@link #model} finds them made: the loading stage's warm-up (its units: GpuBattleView#warmUnits).
+     */
+    void prefetch(BoardScene.UnitModel selection) {
+        if (selection != null && selection.state() != null && prefetched.add(selection)) {
+            prefetches.add(GpuAssets.pooled(() -> hint(selection, false)));
+        }
+    }
+
+    /**
+     * The unit's authored model, assembled now whatever the display, for the caller to own and dispose: the loading
+     * stage's warm-up poses and prepares it, so the first switch to 3D Models runs code already loaded.
+     */
+    GpuUnitModel model(BoardScene.UnitModel selection) {
+        return selection == null || selection.state() == null ? null : assemble(selection, false);
+    }
+
+    /** Whether the unit stands as its meeple until its assembly is ready. */
+    boolean pending(int unitId, int part) {
+        return waiting.containsKey(new AssemblyKey(unitId, part));
+    }
+
+    /** A modular asset as the pool decodes it: plain data, no GL and no libGDX scene object. */
+    private record Decoded(UnitModelDescriptor descriptor, List<ModelData> levels, List<Integer> triangles) { }
+
+    /** A unit's assembly waiting for assets: {@code needs} the paths to resolve, first its recipe's guess (hint). */
+    private static final class Waiting {
+        final Assembly wanted;
+        final BoardScene.UnitModel selection;
+        final Set<Path> needs = new HashSet<>();
+        CompletableFuture<List<Path>> hint;
+        boolean hinted;
+
+        Waiting(Assembly wanted, BoardScene.UnitModel selection) {
+            this.wanted = wanted;
+            this.selection = selection;
+        }
+    }
+
+    /** An attempt met an asset still decoding: it waits ({@link GpuGlsl.Pending}'s way, without a stack trace). */
+    static final class Pending extends RuntimeException {
+        private Pending() { super(null, null, false, false); }
     }
 
     GpuUnitModels() {
@@ -89,9 +167,19 @@ final class GpuUnitModels implements Disposable {
 
     JsonValue descriptor(String asset) {
         Path file = root.resolve(asset).normalize();
+        var parsed = descriptors.computeIfAbsent(file, path -> GpuAssets.pooled(() -> parse(path, asset)));
+        if (attempting && !parsed.isDone()) {
+            requested.add(file);
+            throw new Pending();
+        }
+        return GpuAssets.joined(parsed);
+    }
+
+    /** {@code file} ({@code asset}) read once, its path checked then; GL-free, on the pool or here. */
+    private JsonValue parse(Path file, String asset) {
         try {
             UnitModelDescriptor.contained(root, file);
-            return descriptors.computeIfAbsent(file, path -> new JsonReader().parse(new FileHandle(path.toFile())));
+            return new JsonReader().parse(new FileHandle(file.toFile()));
         } catch (IOException error) {
             throw new IllegalArgumentException("Cannot read model descriptor: " + asset, error);
         }
@@ -102,53 +190,84 @@ final class GpuUnitModels implements Disposable {
         if (!descriptor.startsWith(root) || failed.contains(descriptor)) {
             return null;
         }
-        try {
-            if (!modular.containsKey(descriptor)) {
-                UnitModelDescriptor.contained(root, descriptor);
-                var value = UnitModelDescriptor.read(descriptor);
-                Path mesh = UnitModelDescriptor.contained(root, descriptor.getParent().resolve(value.mesh()));
-                var file = new FileHandle(mesh.toFile());
-                // The descriptor only accepts GLB meshes, whose levels are named groups.
-                var data = RigidGlb.loadLods(file, root);
-                List<Model> levels = new java.util.ArrayList<>();
-                List<Integer> counts = new java.util.ArrayList<>();
-                try {
-                    for (int level = 0; level < 3; level++) {
-                        var geometry = data.get(Math.min(level, data.size() - 1));
-                        int previous = data.indexOf(geometry);
-                        if (previous < level) {
-                            levels.add(levels.get(previous));
-                            counts.add(counts.get(previous));
-                            continue;
-                        }
-                        counts.add(value.validate(geometry, level));
-                        Model model = ModelTextures.create(geometry, modelTextures, (filename, color) -> modelTextures.computeIfAbsent(
-                              (color ? "color:" : "data:") + filename, key -> color
-                                    ? GpuColorTexture.create(new FileHandle(filename), true)
-                                    : GpuColorTexture.createData(new FileHandle(filename), true)));
-                        levels.add(model);
-                        for (var material : model.materials) {
-                            if ("bark".equals(material.id) && !material.has(TextureAttribute.Diffuse)) {
-                                if (bark == null) {
-                                    bark = GpuColorTexture.create(() -> GpuMaterialMaps.color("vegetation/bark"), true, true);
-                                    bark.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
-                                    bark.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-                                }
-                                material.set(TextureAttribute.createDiffuse(bark));
-                            }
-                        }
-                    }
-                    modular.put(descriptor, new ModularAsset(value, List.copyOf(levels), List.copyOf(counts)));
-                } catch (RuntimeException error) {
-                    new HashSet<>(levels).forEach(Model::dispose);
-                    throw error;
-                }
-            }
+        if (modular.containsKey(descriptor)) {
             return modular.get(descriptor);
-        } catch (IOException | RuntimeException error) {
+        }
+        var decoded = decoding.computeIfAbsent(descriptor, path -> GpuAssets.pooled(() -> decode(path)));
+        if (attempting && !decoded.isDone()) {
+            requested.add(descriptor);
+            throw new Pending();
+        }
+        decoding.remove(descriptor);
+        return create(descriptor, decoded);
+    }
+
+    /** The asset's Models from its finished (or here finished) decode, or null for the fallback when it failed. */
+    private ModularAsset create(Path descriptor, CompletableFuture<Decoded> decoded) {
+        try {
+            var asset = create(GpuAssets.joined(decoded));
+            modular.put(descriptor, asset);
+            return asset;
+        } catch (RuntimeException error) {
             failed.add(descriptor);
             LOGGER.warn("Cannot load modular unit asset {}; using its fallback: {}", descriptor, error.getMessage());
             return null;
+        }
+    }
+
+    /** The descriptor and its mesh's levels, checked: GL-free, on the pool or here. */
+    private Decoded decode(Path descriptor) {
+        try {
+            UnitModelDescriptor.contained(root, descriptor);
+            var value = UnitModelDescriptor.read(descriptor);
+            Path mesh = UnitModelDescriptor.contained(root, descriptor.getParent().resolve(value.mesh()));
+            // The descriptor only accepts GLB meshes, whose levels are named groups.
+            var data = RigidGlb.loadLods(new FileHandle(mesh.toFile()), root);
+            List<ModelData> levels = new java.util.ArrayList<>();
+            List<Integer> counts = new java.util.ArrayList<>();
+            for (int level = 0; level < 3; level++) {
+                var geometry = data.get(Math.min(level, data.size() - 1));
+                int previous = data.indexOf(geometry);
+                levels.add(geometry);
+                counts.add(previous < level ? counts.get(previous) : value.validate(geometry, level));
+            }
+            return new Decoded(value, List.copyOf(levels), List.copyOf(counts));
+        } catch (IOException error) {
+            throw new UncheckedIOException(error.getMessage(), error);
+        }
+    }
+
+    /** A decoded asset's Models: GL, render thread. */
+    private ModularAsset create(Decoded decoded) {
+        List<Model> levels = new java.util.ArrayList<>();
+        try {
+            for (int level = 0; level < decoded.levels().size(); level++) {
+                var geometry = decoded.levels().get(level);
+                int previous = decoded.levels().indexOf(geometry);
+                if (previous < level) {
+                    levels.add(levels.get(previous));
+                    continue;
+                }
+                Model model = ModelTextures.create(geometry, modelTextures, (filename, color) ->
+                      modelTextures.computeIfAbsent((color ? "color:" : "data:") + filename, key -> color
+                            ? GpuColorTexture.create(new FileHandle(filename), true)
+                            : GpuColorTexture.createData(new FileHandle(filename), true)));
+                levels.add(model);
+                for (var material : model.materials) {
+                    if ("bark".equals(material.id) && !material.has(TextureAttribute.Diffuse)) {
+                        if (bark == null) {
+                            bark = GpuColorTexture.create(() -> GpuMaterialMaps.color("vegetation/bark"), true, true);
+                            bark.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
+                            bark.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+                        }
+                        material.set(TextureAttribute.createDiffuse(bark));
+                    }
+                }
+            }
+            return new ModularAsset(decoded.descriptor(), List.copyOf(levels), decoded.triangles());
+        } catch (RuntimeException error) {
+            new HashSet<>(levels).forEach(Model::dispose);
+            throw error;
         }
     }
 
@@ -162,6 +281,8 @@ final class GpuUnitModels implements Disposable {
         try {
             String asset = new UnitEquipmentModels(descriptor(catalog)).asset(internalName);
             return asset == null ? null : modular(asset);
+        } catch (Pending pending) {
+            throw pending;
         } catch (RuntimeException error) {
             failed.add(path);
             LOGGER.warn("Cannot read equipment catalog {}; keeping flat ground markers: {}", path, error.getMessage());
@@ -201,19 +322,154 @@ final class GpuUnitModels implements Disposable {
         if (selection.state() != null && cached != null && cached.matches(selection, meeple)) {
             return cached.model();
         }
+        if (deferred && selection.state() != null) {
+            // The board shows: assembled at once while the frame has time and every asset is made (a second switch);
+            // otherwise it waits for pump, its meeple standing meanwhile. A unit already shown as an assembly of the
+            // same kind (a squad's losses, a refit) is assembled at once whatever the budget when its assets are made:
+            // a formation's lost figures fall as casualties only where one assembly replaces the other
+            // (GpuBattleView's update), never through a meeple standing between them.
+            boolean again = cached != null && cached.meeple() == meeple;
+            var unit = waiting.get(key);
+            if (unit == null || !unit.wanted.matches(selection, meeple)) {
+                if (cached != null) {
+                    cached.dispose();
+                    assemblies.remove(key);
+                }
+                unit = new Waiting(assembly(selection, meeple, null), selection);
+                if ((again || !spent()) && attempt(key, unit)) {
+                    waiting.remove(key);
+                    return assemblies.get(key).model();
+                }
+                unit.hint = GpuAssets.pooled(() -> hint(selection, meeple));
+                waiting.put(key, unit);
+            }
+            return null;
+        }
+        GpuUnitModel model = assemble(selection, meeple);
+        if (selection.state() != null) {
+            if (cached != null) {
+                cached.dispose();
+            }
+            assemblies.put(key, assembly(selection, meeple, model));
+        }
+        return model;
+    }
+
+    private static Assembly assembly(BoardScene.UnitModel selection, boolean meeple, GpuUnitModel model) {
+        return new Assembly(selection.asset(), selection.fallback(), selection.variant(), selection.figures(), meeple,
+              selection.state().structure(), model);
+    }
+
+    private GpuUnitModel assemble(BoardScene.UnitModel selection, boolean meeple) {
         GpuUnitModel model = meeple ? singleMeeple(selection) : null;
         if (model == null) { model = load(selection.asset(), selection, meeple); }
         if (model == null && !java.util.Objects.equals(selection.asset(), selection.fallback())) {
             model = load(selection.fallback(), selection, meeple);
         }
-        if (selection.state() != null) {
-            if (cached != null) {
-                cached.dispose();
-            }
-            assemblies.put(key, new Assembly(selection.asset(), selection.fallback(), selection.variant(),
-                  selection.figures(), meeple, selection.state().structure(), model));
-        }
         return model;
+    }
+
+    /**
+     * Shown frames' share of the work: the Models of the assets decoded since, in request order, then the waiting
+     * units' assemblies, for 2 ms after the first item (unlimited while the loading stage hides the board). Render
+     * thread only; GpuBattleView calls it once a frame.
+     */
+    void pump() {
+        frameStart = System.nanoTime();
+        frameWorked = false;
+        prefetches.removeIf(guess -> {
+            if (guess.isDone()) { request(GpuAssets.joined(guess)); }
+            return guess.isDone();
+        });
+        for (var iterator = decoding.entrySet().iterator(); iterator.hasNext(); ) {
+            var entry = iterator.next();
+            if (!entry.getValue().isDone()) { continue; }
+            if (spent()) { return; }
+            iterator.remove();
+            create(entry.getKey(), entry.getValue());
+            frameWorked = true;
+        }
+        for (var iterator = waiting.entrySet().iterator(); iterator.hasNext(); ) {
+            var entry = iterator.next();
+            var unit = entry.getValue();
+            if (!unit.hinted && unit.hint.isDone()) {
+                unit.hinted = true;
+                // Only the guess's assets decode: what an attempt found unready (needs) may be a recipe, parsing.
+                var guess = GpuAssets.joined(unit.hint);
+                unit.needs.addAll(guess);
+                request(guess);
+            }
+            if (!unit.hinted || unit.needs.stream().anyMatch(this::unresolved)) { continue; }
+            if (spent()) { return; }
+            if (attempt(entry.getKey(), unit)) { iterator.remove(); }
+        }
+    }
+
+    /** Whether this shown frame's budget is spent, after at least one item ({@link #pump}). */
+    private boolean spent() {
+        return deferred && frameWorked && System.nanoTime() - frameStart >= FRAME_NANOS;
+    }
+
+    /** Assembles the unit if every asset it needs is made; otherwise it keeps the ones it found unready (Pending). */
+    private boolean attempt(AssemblyKey key, Waiting unit) {
+        frameWorked = true;
+        requested.clear();
+        attempting = true;
+        try {
+            var model = assemble(unit.selection, unit.wanted.meeple());
+            assemblies.put(key, assembly(unit.selection, unit.wanted.meeple(), model));
+            return true;
+        } catch (Pending pending) {
+            unit.needs.addAll(requested);
+            return false;
+        } finally {
+            attempting = false;
+        }
+    }
+
+    /** Starts the decodes of these assets that are neither made, failed nor decoding yet. */
+    private void request(java.util.Collection<Path> assets) {
+        for (Path asset : assets) {
+            if (asset.startsWith(root) && !modular.containsKey(asset) && !failed.contains(asset)) {
+                decoding.computeIfAbsent(asset, path -> GpuAssets.pooled(() -> decode(path)));
+            }
+        }
+    }
+
+    /** Whether an asset or descriptor a waiting unit needs is still decoding or parsing. */
+    private boolean unresolved(Path path) {
+        var parsed = descriptors.get(path);
+        return decoding.containsKey(path) || (parsed != null && !parsed.isDone());
+    }
+
+    /**
+     * A guess at the assets a unit needs, so that their decodes start together: its recipe's body and troopers, and
+     * each mount's model in its equipment catalog (UnitEquipmentModels#asset). The assembly finds what it misses
+     * (Pending). On the pool; reads plain data only.
+     */
+    private List<Path> hint(BoardScene.UnitModel selection, boolean meeple) {
+        List<Path> assets = new java.util.ArrayList<>();
+        try {
+            if (meeple || selection.asset() == null) { return assets; }
+            JsonValue recipe = GpuAssets.joined(descriptors.computeIfAbsent(root.resolve(selection.asset()).normalize(),
+                  path -> GpuAssets.pooled(() -> parse(path, selection.asset()))));
+            for (String key : new String[] { "body", "bodyLod1", "farBody", "trooper", "trooperLod1", "farTrooper" }) {
+                String asset = recipe.getString(key, null);
+                if (asset != null) { assets.add(root.resolve(asset).normalize()); }
+            }
+            String catalog = recipe.getString("equipment", null);
+            if (catalog != null) {
+                var equipment = new UnitEquipmentModels(GpuAssets.joined(descriptors.computeIfAbsent(
+                      root.resolve(catalog).normalize(), path -> GpuAssets.pooled(() -> parse(path, catalog)))));
+                for (var mount : selection.state().structure().equipment()) {
+                    String asset = equipment.asset(mount.internalName());
+                    if (asset != null) { assets.add(root.resolve(asset).normalize()); }
+                }
+            }
+        } catch (RuntimeException guess) {
+            // Only a guess: the assembly reports what is wrong with the recipe.
+        }
+        return assets;
     }
 
     /** A rider and motorcycle form one vehicle, regardless of the infantry transport/compression recipe. */
@@ -230,6 +486,8 @@ final class GpuUnitModels implements Disposable {
                   : List.of(new InfantryVisual.Part("vehicle-0", component, 0, 0, 0, 1));
             // The rider shares the human reference scale used by the other authored meeples.
             return formation(parts, Map.of(), UnitFamilyScale.INFANTRY);
+        } catch (Pending pending) {
+            throw pending;
         } catch (RuntimeException error) {
             failed.add(path);
             LOGGER.warn("Cannot load single-unit meeple {}; using its normal model: {}", catalog, error.getMessage());
@@ -252,6 +510,8 @@ final class GpuUnitModels implements Disposable {
             if (value.getInt("schema", 0) != 2) {
                 throw new IllegalArgumentException("Unsupported unit-model schema " + value.getInt("schema", 0));
             }
+        } catch (Pending pending) {
+            throw pending;
         } catch (RuntimeException error) {
             failed.add(descriptor);
             LOGGER.warn("Cannot load 3D unit asset {}; using its fallback: {}", descriptor, error.getMessage());
@@ -292,6 +552,8 @@ final class GpuUnitModels implements Disposable {
                 default -> throw new IllegalArgumentException("Unknown formation family");
             };
             return formation(parts, lod1Suits(value), UnitFamilyScale.forFamily(value.getString("family")));
+        } catch (Pending pending) {
+            throw pending;
         } catch (RuntimeException error) {
             // A bad custom loadout must not poison a shared descriptor for every other unit.
             LOGGER.warn("Cannot load 3D unit asset {}; using its fallback: {}", descriptor, error.getMessage());
@@ -428,6 +690,7 @@ final class GpuUnitModels implements Disposable {
     }
 
     void retainAssemblies(Set<Integer> visibleIds) {
+        waiting.keySet().removeIf(key -> !visibleIds.contains(key.unit()));
         assemblies.entrySet().removeIf(entry -> {
             if (visibleIds.contains(entry.getKey().unit())) {
                 return false;
@@ -451,5 +714,10 @@ final class GpuUnitModels implements Disposable {
         }
         descriptors.clear();
         failed.clear();
+        // Decodes still running end in plain data, which no one takes.
+        decoding.clear();
+        waiting.clear();
+        prefetches.clear();
+        prefetched.clear();
     }
 }

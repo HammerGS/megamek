@@ -2,7 +2,6 @@
 
 [Docs index](README.md). Human command behavior lives in
 [phaseDisplay](../megamek/src/megamek/client/ui/panels/phaseDisplay/).
-The Legacy 2D and native boards expose the same phase operations.
 
 ## Phase controllers and commands
 
@@ -13,8 +12,7 @@ actions for a hex or unit using the current game and phase.
 
 Start a behavior change here. For example, a movement tool must update the existing
 movement controller and path, while a firing action must use the existing weapon
-selection and attack declaration. The native UI presents those controls even when the
-Legacy 2D board viewport is absent.
+selection and attack declaration. The native UI presents those controls.
 
 [GpuBoardActions](../megamek/src/megamek/client/ui/clientGUI/boardview/gpu/GpuBoardActions.java)
 captures descriptions of the existing controls for rendering. Execution returns to
@@ -71,7 +69,7 @@ own layout. `GpuReportLog` captures already-filtered game reports, while
 `GpuReportText` retains glyph-based link hit areas for `GpuReportPanel`.
 Keep report filtering with the client and native scrolling/link presentation here.
 
-`UnitOverviewOverlay` supplies the shared unit strips and visible enemy cards.
+`GpuForcesPanel` lists the own and allied units; `GpuForceOverview` shows a card for every presented unit.
 `GpuBoardSkin` applies the configured client skin. `GpuDisplayScale` handles
 physical framebuffer/DPI sizing, so font/layout fixes should not be implemented
 as changes to board geometry.
@@ -89,7 +87,7 @@ Terrain tints and lines that
 span hexes have their own placement requirements, so changing one overlay should not
 redefine the board's physical surface or flatten every annotation.
 [Overlays and occlusion](gpu-overlays.md) covers field-of-view masks, raised
-symbols, labels, building cutaways and unit outlines.
+symbols, labels, occupied buildings and unit outlines.
 
 [KeyCommandBind](../megamek/src/megamek/client/ui/util/KeyCommandBind.java) defines key
 bindings; `MegaMekController` dispatches them to the active handlers.
@@ -106,8 +104,7 @@ existing setting (a View-menu item, or a client setting in `GUIPreferences`) and
 
 [BoardEditorSession](../megamek/src/megamek/client/ui/boardeditor/BoardEditorSession.java)
 owns the document, tools, brush settings, file operations and undo history.
-The native view uses `GpuMapSource` to send picks back to those session commands. The
-Legacy 2D editor is gone; the editor's Legacy 2D Preview is a `BoardView` on the same document.
+The native view uses `GpuMapSource` to send picks back to those session commands.
 
 A brush drag is one undo transaction. Wheel elevation changes also use the editor's
 stroke machinery, and finishing a gesture, losing focus or switching views must finish

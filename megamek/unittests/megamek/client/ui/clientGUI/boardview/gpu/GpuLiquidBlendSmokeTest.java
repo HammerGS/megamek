@@ -105,6 +105,8 @@ class GpuLiquidBlendSmokeTest {
                             case MEDIUM -> new TerrainLod.Tuning(100_000, 1);
                             case COARSE -> new TerrainLod.Tuning(100_000, 1000);
                             case DISTANT -> new TerrainLod.Tuning(100_000, 100_000);
+                            // FAR below 100 000 px
+                            case FAR -> new TerrainLod.Tuning(100_000, 100_000, 25_000, 100_000);
                         });
                         var scene = BoardScenes.scene(c -> tile(c, c.getX() < 4 ? 0 : c.getY() < 4 ? 2 : 3, 0, false));
                         capture(terrain, frame, camera, scene);

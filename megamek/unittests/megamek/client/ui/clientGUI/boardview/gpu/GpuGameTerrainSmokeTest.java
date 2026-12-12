@@ -144,17 +144,21 @@ class GpuGameTerrainSmokeTest {
                     boolean checkedField = false;
                     for (var tile : scene.tiles()) {
                         if (!tile.features().isEmpty() || tile.barren()) { continue; }
-                        var field = planting.support(tile.coords());
+                        // The support the terrain itself reads: its build's field (none with the switch off) and scene.
+                        var field = planting.support(tile.coords(), GpuTestSupport.field(terrain, "fieldBoard"), scene);
+                        // The field's stones are scatter faces; its shrubs are plants of the chunk's scatter stand.
                         int stones = (int) field.faces.stream().filter(BoardSurface.Face::scatter)
                               .filter(f -> field.relief.shade(f.a()).kind() == BoardRelief.Kind.ROCK).count();
                         int fieldFaces = (int) field.faces.stream().filter(BoardSurface.Face::scatter).count();
-                        if (stones == 0 || fieldFaces == stones) { continue; }
+                        if (stones == 0 || scatterPlants(terrain, tile.coords()) == 0) { continue; }
                         assertEquals(fieldFaces * 3, scatterIndices(terrain, tile.coords()));
                         scene = BoardScenes.replace(scene, tile.withoutGroundCover(false));
                         terrain.update(scene);
                         assertEquals(0, scatterIndices(terrain, tile.coords()),
-                              "Scorching removes every decorative stone and shrub without rebuilding ground");
+                              "Scorching removes every decorative stone without rebuilding ground");
+                        assertEquals(0, scatterPlants(terrain, tile.coords()), "Scorching removes every shrub of the stand");
                         assertEquals(unburnedGround, ground(terrain));
+                        checkScatterZoom(terrain, scene, camera, tile.coords());
                         checkedField = true;
                         break;
                     }
@@ -194,12 +198,52 @@ class GpuGameTerrainSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Gameplay terrain updates", failure.get()); }
     }
 
+    /** The live game's field survives refinement in both directions, including a return to a cached chunk. */
+    private static void checkScatterZoom(GpuTerrain terrain, BoardScene scene, BoardCamera camera, Coords burned) throws Exception {
+        List<GpuTerrain.Chunk> chunks = GpuTestSupport.field(terrain, "chunks");
+        var first = chunks.getFirst();
+        var plants = first.scatterStand.trees;
+        assertFalse(plants.isEmpty());
+        var stones = first.tileMeshes.keySet().stream().filter(at -> first.tileMeshes.get(at).scatterDiameter > 0)
+              .filter(at -> !at.equals(burned)).findFirst().orElseThrow();
+        int indices = scatterIndices(terrain, stones);
+        assertTrue(indices > 0);
+        assertTrue(first.scatterDiameter < BoardGeometry.width() / 10, "Stone culling measures one stone, not a whole hex");
+        float scale = terrain.switches().get(BoardSwitch.DETAIL_SCALE);
+        float full = TerrainLod.tuning().fullPixels() / TerrainLod.detailPixels(1, scale);
+        camera.camera.zoom = 1;
+        camera.center(BoardGeometry.center(new Coords(3, 3), 0));
+        float width = BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera.camera);
+        for (var lod : List.of(TerrainLod.MEDIUM, TerrainLod.FULL)) {
+            camera.camera.zoom = width / (lod == TerrainLod.MEDIUM ? .75f * full : 1.25f * full);
+            camera.update();
+            GpuReviewFrame.settle(terrain, null, scene, camera);
+            terrain.render(camera.camera);
+            assertEquals(lod, chunks.getFirst().lod);
+            assertEquals(plants, chunks.getFirst().scatterStand.trees, "Every shrub keeps its position");
+            assertEquals(indices, scatterIndices(terrain, stones));
+            assertEquals(0, scatterIndices(terrain, burned));
+            assertEquals(0, scatterPlants(terrain, burned));
+        }
+    }
+
     private static List<ModelInstance> ground(GpuTerrain terrain) throws Exception {
         var result = new java.util.ArrayList<ModelInstance>();
         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
             result.addAll((List<ModelInstance>) GpuTestSupport.field(GpuTestSupport.field(chunk, "ground"), "opaque"));
         }
         return result;
+    }
+
+    /** The hex's plants on its chunks' scatter stands (GpuTerrain#scatterPlant). */
+    private static int scatterPlants(GpuTerrain terrain, Coords at) throws Exception {
+        int count = 0;
+        for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
+            for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
+                if ((boolean) GpuTestSupport.field(prop, "scatter") && at.equals(GpuTestSupport.field(prop, "coords"))) { count++; }
+            }
+        }
+        return count;
     }
 
     private static int scatterIndices(GpuTerrain terrain, Coords at) throws Exception {

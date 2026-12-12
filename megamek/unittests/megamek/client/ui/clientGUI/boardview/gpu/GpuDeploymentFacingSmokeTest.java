@@ -32,6 +32,7 @@ import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.game.GameTurn;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Tank;
@@ -87,6 +88,7 @@ class GpuDeploymentFacingSmokeTest {
                     when(client.getGame()).thenReturn(fixture.game);
                     when(client.getLocalPlayer()).thenReturn(fixture.player);
                     when(client.isMyTurn()).thenReturn(true);
+                    when(client.getMyTurn()).thenReturn(new GameTurn(fixture.player.getId()));
                     BoardClientState view = spy(fixture.view);
                     doReturn(gui).when(view).getClientgui();
                     doReturn(List.of(view)).when(gui).boardStates();

@@ -104,11 +104,17 @@ class GpuMirroredObjectSmokeTest {
                             GpuReviewFrame.settle(terrain, null, scene, camera);
                             frame.render(terrain, camera, scene);
                             parts.put(entry.getKey(), parts(terrain));
+                            // The colour pass's own draws, without the depth pre-pass (which draws the coral
+                            // again): the profiler's and the GPU-driven path's commands, one a model part.
+                            var prepass = GpuTerrain.depthPrepass;
+                            GpuTerrain.depthPrepass = java.util.EnumSet.noneOf(GpuTerrain.Prepass.class);
                             profiler.enable();
                             profiler.reset();
                             ScreenUtils.clear(0, 0, 0, 1, true);
-                            terrain.render(camera.camera);
-                            draws.put(entry.getKey(), profiler.getDrawCalls());
+                            long commands = GpuIndirectInstances.commandsDrawn;
+                            try { terrain.render(camera.camera); } finally { GpuTerrain.depthPrepass = prepass; }
+                            draws.put(entry.getKey(),
+                                  profiler.getDrawCalls() + (int) (GpuIndirectInstances.commandsDrawn - commands));
                             profiler.disable();
                             for (var at : List.of(BARRIER, CAR, CORAL)) {
                                 camera.center(BoardGeometry.center(at, 0));
@@ -133,10 +139,13 @@ class GpuMirroredObjectSmokeTest {
         assertEquals(0, parts.get(Variant.MIRRORED)[1], "Every mirrored part draws instanced");
         assertEquals(parts.get(Variant.MIRRORED)[0], parts.get(Variant.MIRRORED)[2], "as a mirror image");
         assertEquals(0, parts.get(Variant.TILTED)[0], "A tilted part cannot be instanced");
-        // One draw per part of each model, whatever the number of its mirror images and their colours: the three cars
-        // drawn one by one cost two more draws per car part, the barrier and the coral (one placement each) none.
-        assertEquals(draws.get(Variant.MIRRORED) + 2 * carParts, draws.get(Variant.TILTED),
-              "The three mirrored cars share one draw per model part");
+        // Mirror images cost no draws of their own, whatever their colours; the three cars share theirs: drawn one by
+        // one, the other two cars cost two more draws a car part (a settled view packs the instanced objects' pages,
+        // fewer draws still than one a model part).
+        assertEquals(draws.get(Variant.UPRIGHT), draws.get(Variant.MIRRORED),
+              "Mirror images draw as upright objects do");
+        assertTrue(draws.get(Variant.MIRRORED) + 2 * carParts <= draws.get(Variant.TILTED),
+              "The three mirrored cars share their draws");
         for (var at : List.of(BARRIER, CAR, CORAL)) {
             int area = differing(Variant.NONE, Variant.MIRRORED, at, 8);
             int ties = differing(Variant.TILTED, Variant.MIRRORED, at, 32);

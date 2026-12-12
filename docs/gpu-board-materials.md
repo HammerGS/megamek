@@ -84,7 +84,7 @@ Two contracts carry it to the shaders:
   (the heightmap is the material's bump texture, so no attribute type is added). A GLB material whose base colour is a board material's `_albedo.png` *is*
   that board material: its `.tres` replaces the GLB's own metallic-roughness and adds every map
   the GLB leaves out (normal, occlusion, emission, height). `GpuAssets.finish` gives the board's
-  own single-material draws (classic tiles, industrial plants) the same.
+  own single-material draws (classic tiles) the same.
 
 `mmEmission` says when a material glows: `always`, `night` (fades with daylight) or `off`. GLB material extras
 override a shared `.tres`'s `metadata/mmEmission`; with neither it is always on. Off keeps the albedo, reflectivity,
@@ -261,12 +261,11 @@ surface's or road's Material Maker project measures its relief and crack shading
 catalogue alone sets its size (mm-data's `tools/materials/README.md`, which also says how to edit
 these values safely).
 
-### Loose (47)
+### Loose (55)
 
 | Material | Catalogued pixels | Metres |
 | --- | --- | --- |
 | `roads/asphalt`, `roads/dirt`, `roads/gravel` | 1024 | 12 |
-| `structures/industrial/paint`, `structures/industrial/steel` | 1024 | – |
 | `terrain/ice/ice-sheet` | 1024 | – |
 | `terrain/lava/lava-crust`, `terrain/lava/lava-flow` | 1024 | – |
 | `terrain/surfaces/concrete-mulch` | 512 | 1 |
@@ -278,12 +277,12 @@ these values safely).
 | `terrain/surfaces/tundra-crust` | 512 | 28 |
 | `terrain/surfaces/biome-mud`, `ground-scorch` | 512 | 64 |
 
-### Constrained (106)
+### Constrained (201)
 
 - `scenery/`: `demolition-materials`, `geyser-travertine`, `pool-water`, `rubble-brick`, `rubble-debris-concrete`, `rubble-debris-masonry`, `rubble-debris-timber`, `rubble-fines`, `rubble-slab`, `rubble-steel`, `rubble-timber`, `timber-bark`, `timber-endgrain`, `tunnel-concrete`
 - `structures/common/`: `chrome`, `corrugated`, `corrugated-painted`, `diamond-plate`, `hazard-stripes`, `iron`, `louvre`, `rusted-steel`, `safety-yellow`, `steel`, `vent-slots`, `weathered-paint`
 - `structures/facades/`: `facade-fortress`, `facade-hangar`, `facade-hard`, `facade-heavy`, `facade-industrial`, `facade-light`, `facade-medium`
-- `structures/industrial/`: `fan`
+- `structures/industrial/`: `fan`, `plant-pipes`, `plant-process`, `plant-reactor`, `plant-shafts`, `plant-smelter`, `plant-tower`, `plant-works`
 - `structures/turret/`: `turret-dark`, `turret-edge`, `turret-paint`
 - `terrain/classic/`: `concrete`, `dirt`, `fungus`, `high-incline-dark`, `incline-dark`, `lunar`, `mars`, `rock`, `sand`, `snow`, `volcano`, `water-bed`
 - `terrain/damage/`: `ballistic-blast`, `ballistic-gouge`, `explosive-blast`, `fire-burn`, `laser-blast`, `laser-gouge`, `plasma-splash`, `ppc-blast`, `ppc-gouge`

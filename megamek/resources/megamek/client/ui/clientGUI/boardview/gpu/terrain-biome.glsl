@@ -94,31 +94,10 @@ vec3 fieldCrop(bool maize, float broad) {
     return cropCanopy(maize, broad, sqrt(max(0.0, 1.0 - incline * incline)));
 }
 
-// A cached top's field (GpuMaterialCache): the fill holds its tilled ground and the field's share of it (`amount`).
-// Grass and bounce light follow that share, and where the view thins the plants out the stand's colour takes it, as
-// biomeSurface lays them.
-void cachedField(vec3 world, vec3 face, vec3 worldDx, float foot, float amount, inout vec3 color, inout float grass,
-      inout vec3 bounce) {
-    if (amount < .0001) return;
-    grass *= 1.0 - amount;
-    bounce = mix(bounce, FIELD_BOUNCE, amount);
-    float thinned = cropThinned(worldDx);
-    if (thinned <= 0.0) return;
-    float headland;
-    int code = fieldParcel(world.xy, headland);
-    vec4 cover, fringe;
-    float tundra;
-    biomeCover(world, face, false, 99.0, foot, 0.0, cover, fringe, tundra);
-    float canopy = fieldCanopy(thinned, headland, cover, fringe);
-    if (canopy <= 0.0) return;
-    color = mix(color, fieldCrop((code & 1) == 1, biomeNoise(world.xy / 4.7 + 13.0)), canopy * amount);
-}
-
-// `field`: the field's share of the ground (its tilled earth's), which the cache fill keeps for cachedField.
 void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, float rim, float materialHeight, float sand,
       float deckMud, float region, inout vec3 color, inout vec3 normal, inout float cavity, inout Finish finish,
-      inout float grass, inout vec3 bounce, out float pool, out float damp, out float field) {
-    pool = 0.0; damp = 0.0; field = 0.0;
+      inout float grass, inout vec3 bounce, out float pool, out float damp) {
+    pool = 0.0; damp = 0.0;
     // Capture every quad derivative before any spatial return/branch. Projection already contains world XYZ.
     MaterialProjection projection = materialProjection(world, face);
     vec3 worldDx = vec3(projection.topGradient[0] * vec2(1.0, -1.0), -projection.xGradient[0].y);
@@ -142,7 +121,7 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
     float broad = 0.0, grain = .5;
     if (max(fringe.x, max(fringe.y, fringe.z)) > 0.0) {
         broad = biomeNoise(world.xy / 4.7 + 13.0);
-#ifndef mediumQualityFlag
+#ifndef lighterGroundFlag
         if (pixelMetres < .15) {
             float fine = biomeNoise(world.xy * 12.0);
             grain = mix(fine, .5, smoothstep(.03, .15, pixelMetres));
@@ -163,18 +142,14 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
         float visible = 1.0 - smoothstep(.25, .8, rowWidth);
         float ridge = .5 + .5 * cos(row * 6.2831853);
         // Between the plants the ground is tilled earth. As they fade (cropPlants), it takes the stand's own colour from
-        // above (fieldCanopy), under the billboards too, which fade later; never in the cache's fill, which holds the
-        // ground as the close view shows it.
+        // above (fieldCanopy), under the billboards too, which fade later.
         vec4 soil = biomePlanar(u_biomeSoilLayer, projection, broad, false);
         vec3 earth = cropEarth(soil.a) * mix(.78, 1.20, grain);
         float amount = materialWeights(vec4(1.0 - fringe.x, fringe.x, 0.0, 0.0),
               vec4(materialHeight, soil.a, 0.0, 0.0)).y;
         amount *= tilled;
-        field = amount;
-#ifndef materialFillFlag
         float canopy = fieldCanopy(cropThinned(worldDx), headland, cover, fringe);
         if (canopy > 0.0) earth = mix(earth, fieldCrop((code & 1) == 1, broad), canopy);
-#endif
         color = mix(color, earth, amount);
         finish = mixFinish(finish, planarFinish(u_biomeSoilLayer, projection.top, projection.topGradient, u_biomeSoilTile,
               broad), amount);
@@ -204,7 +179,7 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
         // A draining lip breaks into peat shelves before the drop. Leave uphill/shore waterlines level.
         if (!shore) {
             // Low-step rim distances refer to the original seam through the bank, not its receded plateau lip.
-#ifdef mediumQualityFlag
+#ifdef lighterGroundFlag
             float retreat = mix(2.5, 7.0, broad);
 #else
             float retreat = mix(2.5, 7.0, biomeNoise(world.xy / 2.0 + 19.0));
