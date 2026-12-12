@@ -28,7 +28,7 @@ public final class VulkanShaders {
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
         String prefix = vulkan
               ? "#version 450\n#define VK_BOARD\n"
-                    + "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; vec4 u_light[3]; };\n"
+                    + "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; float u_levelClock; vec4 u_light[3]; };\n"
               : "#version 410 core\nuniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
         String source = read(file);
@@ -37,6 +37,17 @@ public final class VulkanShaders {
         }
         String lighting = shadow ? "" : read("color-space.glsl") + "\n" + read("light-model.glsl") + "\n"
               + read("model-frame.glsl");
+        if (!shadow) {
+            String dissolve = read("level-dissolve.glsl")
+                  .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");
+            if (vulkan) {
+                dissolve = dissolve.replace("uniform float u_levelClock;", "");
+            } else {
+                // Use Vulkan's top-left pattern origin in the diagnostic GL context only.
+                prefix += "layout(origin_upper_left) in vec4 gl_FragCoord;\n";
+            }
+            lighting += "\n#define levelDissolveFlag\n#define LEVEL_DISSOLVE " + TreeLod.DISSOLVE + "\n" + dissolve;
+        }
         return prefix + source.replace("MODEL_LIGHTING", lighting);
     }
 

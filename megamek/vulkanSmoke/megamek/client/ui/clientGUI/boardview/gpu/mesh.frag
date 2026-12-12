@@ -95,6 +95,7 @@ void main() {
         if (alpha < surface.z) { discard; }
     }
 #ifndef SHADOW_PASS
+    levelDissolve();
     vec4 orm = textureLod(u_finish, uv, lod);
     vec3 L = normalize(-u_light[2].xyz);
     float NoL = max(dot(N, L), 0.0);

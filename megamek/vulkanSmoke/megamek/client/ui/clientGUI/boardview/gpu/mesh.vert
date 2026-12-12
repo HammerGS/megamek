@@ -15,6 +15,7 @@ layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
+layout(location=7) flat out float v_levelDissolve;
 #endif
 INSTANCE_PLACE
 invariant gl_Position;
@@ -32,6 +33,7 @@ void main() {
     direction = placeTurn(turn, normal / placeScale(place, turn));
     objectID = uint(recordData.y);
     lightPosition = light;
+    v_levelDissolve = turn.w;
     precise vec4 clip = u_view * p;
 #endif
 #ifdef VK_BOARD

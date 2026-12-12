@@ -21,7 +21,7 @@ final class GlKitReference implements AutoCloseable {
     private KitTextures loaded;
     private long window;
     private boolean ready;
-    private int program, view, eye, light, framebuffer, vao, mesh, elements, placements;
+    private int program, view, eye, light, levelClock, framebuffer, vao, mesh, elements, placements;
     private int shadowProgram, shadowLight, shadowFramebuffer;
 
     GlKitReference(String vertex, String fragment, String shadowVertex, String shadowFragment,
@@ -51,6 +51,7 @@ final class GlKitReference implements AutoCloseable {
             view = glGetUniformLocation(program, "u_view");
             eye = glGetUniformLocation(program, "u_eye");
             light = glGetUniformLocation(program, "u_light[0]");
+            levelClock = glGetUniformLocation(program, "u_levelClock");
             glUniform1i(glGetUniformLocation(program, "u_albedo"), 0);
             glUniform1i(glGetUniformLocation(program, "u_finish"), 1);
             glUniform1i(glGetUniformLocation(program, "u_shadow"), 2);
@@ -192,15 +193,16 @@ final class GlKitReference implements AutoCloseable {
 
     /** Reference renders for checking subpixel coverage of isolated branches and cutout texels. */
     final class Reference {
-        private final KitView view;
+        private final KitView view, leaving;
         private final KitTextures textures;
         private final ByteBuffer pixels;
         private final ByteBuffer[] probes = new ByteBuffer[6];
 
-        private Reference(KitView view, KitTextures textures) {
+        private Reference(KitView view, KitTextures textures, KitView leaving) {
             this.view = view;
+            this.leaving = leaving;
             this.textures = textures;
-            pixels = render(view.vertices, view.indices, view.direct, view.camera, textures, true);
+            pixels = render(view, leaving, textures, view.camera, 0, true);
         }
 
         ByteBuffer pixels() { return pixels; }
@@ -208,13 +210,10 @@ final class GlKitReference implements AutoCloseable {
         private int probe(int variant, int offset) {
             if (probes[variant] == null) {
                 float sign = (variant & 1) == 0 ? -1 : 1;
-                var vertices = view.vertices;
+                float cutoffDelta = 0;
                 var camera = view.camera;
                 if (variant < 2) {
-                    vertices = vertices.clone();
-                    for (int at = 14; at < vertices.length; at += 16) {
-                        if (vertices[at] > 0) { vertices[at] += sign * .5f / 255; }
-                    }
+                    cutoffDelta = sign * .5f / 255;
                 } else {
                     // One raster grid unit at most, capped at 1/256 pixel. The kit cameras are orthographic.
                     camera = camera.clone();
@@ -223,7 +222,7 @@ final class GlKitReference implements AutoCloseable {
                     else { camera[13] += 2 * step / height; }
                 }
                 // Probes compare IDs only, so they can sample the original shadow map.
-                var frame = render(vertices, view.indices, view.direct, camera, textures, false);
+                var frame = render(view, leaving, textures, camera, cutoffDelta, false);
                 probes[variant] = frame.slice(plane.capacity(), plane.capacity()).order(frame.order());
             }
             return probes[variant].getInt(offset);
@@ -241,11 +240,35 @@ final class GlKitReference implements AutoCloseable {
         }
     }
 
-    Reference compare(KitView view, KitTextures textures) { return new Reference(view, textures); }
+    Reference compare(KitView view, KitTextures textures) { return compare(view, textures, null); }
+
+    Reference compare(KitView view, KitTextures textures, KitView leaving) {
+        return new Reference(view, textures, leaving);
+    }
+
+    private void uploadGeometry(KitView kit, float cutoffDelta) {
+        var vertices = kit.vertices;
+        if (cutoffDelta != 0) {
+            vertices = vertices.clone();
+            for (int at = 14; at < vertices.length; at += VERTEX_FLOATS) {
+                if (vertices[at] > 0) { vertices[at] += cutoffDelta; }
+            }
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, mesh);
+        glBufferData(GL_ARRAY_BUFFER, vertices, GL_STREAM_DRAW);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, kit.indices, GL_STREAM_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, placements);
+        glBufferData(GL_ARRAY_BUFFER, kit.direct, GL_STREAM_DRAW);
+    }
+
+    private static void draw(KitView kit) {
+        glDrawElementsInstanced(GL_TRIANGLES, kit.indices.length, GL_UNSIGNED_INT, 0L,
+              kit.direct.length / InstancePass.INSTANCE_FLOATS);
+    }
 
     /** Returns new native-order planes of RGBA8, unsigned ID and float depth with a top-left origin. */
-    private ByteBuffer render(float[] vertices, int[] indices, float[] instances, float[] camera,
-          KitTextures textures, boolean updateShadow) {
+    private ByteBuffer render(KitView incoming, KitView leaving, KitTextures textures, float[] camera,
+          float cutoffDelta, boolean updateShadow) {
         if (!ready) { throw new IllegalStateException("Closed OpenGL kit reference"); }
         if (loaded != textures) {
             upload(0, GL_SRGB8_ALPHA8, textures.layers(), textures.albedo());
@@ -254,12 +277,7 @@ final class GlKitReference implements AutoCloseable {
             check("Upload kit textures");
             loaded = textures;
         }
-        glBindBuffer(GL_ARRAY_BUFFER, mesh);
-        glBufferData(GL_ARRAY_BUFFER, vertices, GL_STREAM_DRAW);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices, GL_STREAM_DRAW);
-        glBindBuffer(GL_ARRAY_BUFFER, placements);
-        glBufferData(GL_ARRAY_BUFFER, instances, GL_STREAM_DRAW);
-        int count = instances.length / InstancePass.INSTANCE_FLOATS;
+        uploadGeometry(incoming, cutoffDelta);
         System.arraycopy(camera, 20, lightRows, 0, lightRows.length);
         if (updateShadow) {
             glBindFramebuffer(GL_FRAMEBUFFER, shadowFramebuffer);
@@ -267,19 +285,25 @@ final class GlKitReference implements AutoCloseable {
             glUseProgram(shadowProgram);
             glUniform4fv(shadowLight, lightRows);
             glClear(GL_DEPTH_BUFFER_BIT);
-            glDrawElementsInstanced(GL_TRIANGLES, indices.length, GL_UNSIGNED_INT, 0L, count);
+            draw(incoming);
             check("Render kit shadow");
         }
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glViewport(0, 0, width, height);
         glUseProgram(program);
         glUniform4fv(light, lightRows);
+        glUniform1f(levelClock, camera[19]);
         glUniformMatrix4fv(view, false, Arrays.copyOf(camera, 16));
         glUniform3f(eye, camera[16], camera[17], camera[18]);
         glClearBufferfv(GL_COLOR, 0, new float[] { .035f, .055f, .075f, 1 });
         glClearBufferuiv(GL_COLOR, 1, new int[4]);
         glClearBufferfv(GL_DEPTH, 0, new float[] { 1, 0, 0, 0 });
-        glDrawElementsInstanced(GL_TRIANGLES, indices.length, GL_UNSIGNED_INT, 0L, count);
+        draw(incoming);
+        if (leaving != null) {
+            // Both levels share the incoming camera, dissolve clock and depth buffer.
+            uploadGeometry(leaving, cutoffDelta);
+            draw(leaving);
+        }
         var result = BufferUtils.createByteBuffer(Math.multiplyExact(3, plane.capacity()));
         glReadBuffer(GL_COLOR_ATTACHMENT0);
         read(result, 0, GL_RGBA, GL_UNSIGNED_BYTE);

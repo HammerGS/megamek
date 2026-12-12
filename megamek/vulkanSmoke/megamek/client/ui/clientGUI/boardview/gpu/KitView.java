@@ -15,7 +15,7 @@ final class KitView {
     final int[] indices;
     final int objects;
     final float minRadius;
-    // The view matrix, padded eye and three orthographic light rows fit in 128 push-constant bytes.
+    // View, eye, LOD clock and three light rows fit in 128 push-constant bytes.
     final float[] camera = new float[32];
     final float[] planes = new float[InstancePass.PLANE_FLOATS], lightPlanes = new float[InstancePass.PLANE_FLOATS];
     private final float spanX, spanY;
@@ -116,6 +116,12 @@ final class KitView {
         camera[17] = board.camera.position.y;
         camera[18] = board.camera.position.z;
         GpuIndirectInstances.sidePlanes(board.camera, planes);
+    }
+
+    /** Signed start in turn.w, matching GpuTreeInstances. Zero denotes a stable placement. */
+    void transition(float start) {
+        for (int i = 7; i < source.length; i += InstancePass.INSTANCE_FLOATS) { source[i] = start; }
+        for (int i = 7; i < direct.length; i += InstancePass.INSTANCE_FLOATS) { direct[i] = start; }
     }
 
     VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass compute, VulkanCommands transfer, boolean offsets) {
