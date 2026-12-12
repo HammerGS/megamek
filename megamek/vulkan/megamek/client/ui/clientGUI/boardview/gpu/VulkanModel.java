@@ -125,9 +125,11 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
         return result.shrink();
     }
 
+    int packedSize() { return Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16); }
+
     void appendTo(VulkanTextures textures, FloatArray stream) {
         int offset = stream.size;
-        int count = Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16);
+        int count = packedSize();
         float[] result = stream.ensureCapacity(count);
         stream.size = Math.addExact(offset, count);
         for (var range : ranges) {

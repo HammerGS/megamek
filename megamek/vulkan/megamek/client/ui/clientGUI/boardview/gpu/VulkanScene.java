@@ -52,7 +52,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final BoardScene scene;
     private final GpuAssets assets = new GpuAssets();
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
-    private final Map<RigidGlb.Data, Group> placements = new LinkedHashMap<>();
+    private final Map<RigidGlb.Data, Group> shared = new HashMap<>();
+    private final List<Group> placements = new ArrayList<>();
     private final FloatArray vertices = new FloatArray(), instances = new FloatArray(), bounds = new FloatArray();
     private final IntArray indices = new IntArray();
     private final List<Draw> draws = new ArrayList<>();
@@ -271,20 +272,38 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!GpuTreeInstances.instanceable(transform)) {
             var mesh = new GeneratedMesh();
             for (var node : source.nodes) { mesh.placed(source, node, transform); }
-            add(at, mesh.data(source.id, source), identity, true, mask);
+            unique(at, mesh.data(source.id, source), identity, mask);
             return;
         }
-        var group = placements.computeIfAbsent(source, data ->
-              new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new LinkedHashMap<>()));
+        var group = shared.computeIfAbsent(source, data -> {
+            var result = new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new LinkedHashMap<>());
+            placements.add(result);
+            return result;
+        });
         place(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform);
     }
 
+    /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
+    @Override
+    public void unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
+        var record = new FloatArray(InstancePass.INSTANCE_FLOATS);
+        place(record, at, transform);
+        placements.add(new Group(VulkanModel.baked(source), Map.of(mask, record)));
+    }
+
     private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water) {
+        shared.clear();
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
-        for (var group : placements.values()) {
-            group.model().ranges().forEach(range -> materials.add(range.material()));
+        int vertexFloats = 0, indexCount = 0;
+        for (var group : placements) {
+            var model = group.model();
+            model.ranges().forEach(range -> materials.add(range.material()));
+            vertexFloats = Math.addExact(vertexFloats, model.packedSize());
+            indexCount = Math.addExact(indexCount, model.indices().length);
         }
+        vertices.ensureCapacity(vertexFloats);
+        indices.ensureCapacity(indexCount);
         var textures = new VulkanTextures(materials);
         int[] layers = new int[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
@@ -298,7 +317,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int i = 15; i < vertices.size; i += 16) {
             if (vertices.items[i] >= 0) { vertices.items[i] = layers[(int) vertices.items[i]]; }
         }
-        for (var group : placements.values()) {
+        for (var group : placements) {
             var model = group.model();
             for (var run : group.runs().entrySet()) {
                 var records = run.getValue();
@@ -325,7 +344,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writePart(parts, i, i, 1, i, draw.first());
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
-        var batch = new Batch(vertices.toArray(), indices.toArray(), instances.toArray(), jobs, parts, bounds.toArray(), commands);
+        var batch = new Batch(vertices.shrink(), indices.shrink(), instances.shrink(), jobs, parts, bounds.shrink(), commands);
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, opaqueDraws, liquid, waterBox);
     }
 }

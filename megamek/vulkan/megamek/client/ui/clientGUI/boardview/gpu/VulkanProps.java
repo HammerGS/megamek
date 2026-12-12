@@ -18,6 +18,7 @@ final class VulkanProps {
     interface Sink {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
+        void unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
     }
 
     private record Tree(RigidGlb.Data model, float height) { }
@@ -78,7 +79,7 @@ final class VulkanProps {
 
     private void pipes(Coords owner, BoardIndustrial.Drawn drawn, int mask) {
         // The Vulkan material packer welds the routed mesh once. Fittings share the kit's geometry across hexes.
-        if (!drawn.mesh.parts.isEmpty()) { sink.add(owner, drawn.mesh.data("plant-pipes", false), world, true, mask); }
+        if (!drawn.mesh.parts.isEmpty()) { sink.unique(owner, drawn.mesh.data("plant-pipes", false), world, mask); }
         pieces(owner, drawn, mask);
     }
 
