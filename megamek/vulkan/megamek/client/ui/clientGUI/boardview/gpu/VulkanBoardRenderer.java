@@ -16,6 +16,7 @@ import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
 import org.megamek.render.vulkan.VulkanShadow;
 import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanTimings;
 import org.megamek.render.vulkan.VulkanUploads;
 
 /** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
@@ -94,27 +95,33 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     @Override
     public void accept(VkCommandBuffer cmd, VulkanTarget target) {
-        render(cmd, target, (System.nanoTime() - started) * 1e-9f);
+        render(cmd, target, (System.nanoTime() - started) * 1e-9f, null);
     }
 
-    void render(VkCommandBuffer cmd, VulkanTarget target, float seconds) {
+    /** Return recorded indirect calls, independent of how many commands survive visibility culling. */
+    int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, VulkanTimings timings) {
         camera.update(board);
         camera.camera[19] = seconds;
+        if (timings != null) { timings.begin(cmd); }
         batch.cull(cmd, camera.planes, 0);
         VulkanInstancePass.beforeDraw(cmd);
+        if (timings != null) { timings.mark(cmd); }
         target.begin(cmd);
         mesh.bind(cmd, target.width(), target.height(), camera.camera);
-        batch.draw(cmd, mesh, 0, opaqueDraws);
+        int calls = batch.draw(cmd, mesh, 0, opaqueDraws);
         target.end(cmd);
+        if (timings != null) { timings.mark(cmd); }
         if (waterDraws > 0) {
             camera.project(board, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
             if (!snapshot.isEmpty()) {
                 long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
                 water.bind(cmd, target.width(), target.height(), camera.camera, set);
-                batch.draw(cmd, water, opaqueDraws, waterDraws);
+                calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
                 target.end(cmd);
             }
         }
         VulkanInstancePass.beforeRewrite(cmd);
+        if (timings != null) { timings.mark(cmd); }
+        return calls;
     }
 }

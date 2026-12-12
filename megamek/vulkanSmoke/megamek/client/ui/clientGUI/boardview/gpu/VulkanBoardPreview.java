@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.concurrent.FutureTask;
 import javax.imageio.ImageIO;
@@ -97,9 +98,11 @@ public final class VulkanBoardPreview {
                 try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                     var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
                     Files.createDirectories(path);
+                    profile(gpu, board, target, commands, "iso");
                     capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
                     camera.setTactical(true, scene);
                     camera.fit(scene);
+                    profile(gpu, board, target, commands, "top");
                     capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
                 }
             }
@@ -139,10 +142,65 @@ public final class VulkanBoardPreview {
         }
     }
 
+    /** Two command slots, like presentation. Sample on slot reuse, with no readback or present in the interval. */
+    private static void profile(VulkanDevice gpu, VulkanBoardRenderer board, VulkanTarget target,
+          VulkanCommands first, String view) {
+        int count = Integer.getInteger("profileFrames", 0);
+        if (count <= 0) { return; }
+        long[] cpu = new long[count], total = new long[count];
+        long[] cull = new long[count], opaque = new long[count], water = new long[count];
+        int samples = 0, calls = 0;
+        try (var second = new VulkanCommands(gpu);
+              var even = new VulkanTimings(gpu, first, 3);
+              var odd = new VulkanTimings(gpu, second, 3)) {
+            // Warm the pipelines for 30 frames. Read each slot's last sample after the final submission.
+            for (int frame = -30; frame < count + 2; frame++) {
+                var commands = (frame & 1) == 0 ? first : second;
+                var timer = (frame & 1) == 0 ? even : odd;
+                commands.await();
+                if (timer.read() && frame >= 2) {
+                    long a = timer.elapsedNanos(0), b = timer.elapsedNanos(1), c = timer.elapsedNanos(2);
+                    if (a >= 0 && b >= 0 && c >= 0) {
+                        cull[samples] = a;
+                        opaque[samples] = b;
+                        water[samples] = c;
+                        total[samples++] = a + b + c;
+                    }
+                }
+                if (frame >= count) { continue; }
+                long start = System.nanoTime();
+                calls = board.render(commands.begin(), target, (frame + 30) / 60f, timer);
+                commands.submit();
+                if (frame >= 0) { cpu[frame] = System.nanoTime() - start; }
+            }
+        }
+        System.out.printf("Profile %s %dx%d, %d/%d GPU samples, %d indirect calls, offscreen, fixed camera%n",
+              view, target.width(), target.height(), samples, count, calls);
+        report("CPU record and submit", cpu, count);
+        if (samples == 0) { return; }
+        report("GPU cull", cull, samples);
+        report("GPU opaque", opaque, samples);
+        if (board.snapshotPixels() != 0) { report("GPU water and copies", water, samples); }
+        report("GPU frame", total, samples);
+    }
+
+    private static void report(String name, long[] times, int count) {
+        Arrays.sort(times, 0, count);
+        int over33 = 0, over50 = 0;
+        for (int i = 0; i < count; i++) {
+            if (times[i] > 33_000_000) { over33++; }
+            if (times[i] > 50_000_000) { over50++; }
+        }
+        double median = (times[(count - 1) / 2] + (double) times[count / 2]) / 2;
+        System.out.printf("%s ms median %.3f p95 %.3f p99 %.3f worst %.3f >33 %d >50 %d%n", name, median / 1e6,
+              times[(int) Math.ceil(count * .95) - 1] / 1e6, times[(int) Math.ceil(count * .99) - 1] / 1e6,
+              times[count - 1] / 1e6, over33, over50);
+    }
+
     private static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, float seconds) {
         var cmd = commands.begin();
-        board.render(cmd, target, seconds);
+        board.render(cmd, target, seconds, null);
         target.copyTo(cmd, readback.handle(), 0);
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();
