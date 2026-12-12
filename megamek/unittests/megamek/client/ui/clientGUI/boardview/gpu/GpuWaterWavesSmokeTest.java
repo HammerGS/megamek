@@ -293,7 +293,7 @@ class GpuWaterWavesSmokeTest {
     }
 
     @Test
-    void calmWaterRetainsSwellWithoutDirectionalShortChop() {
+    void calmWaterKeepsSwellAndALightBreezesRipples() {
         run(ocean -> {
             var calm = new Vector3(.8f, .6f, 0);
             float time = run(ocean, 0, calm, 1);
@@ -305,10 +305,12 @@ class GpuWaterWavesSmokeTest {
             time = settle(ocean, time, new Vector3(.8f, .6f, .25f));
             double breeze = slopeVariance(read(ocean.waves(2)));
             assertTrue(swell > .001, "Open water keeps gentle residual swell");
-            assertTrue(quiet < breeze * .02, "Calm short-wave power must be small: " + quiet + " vs " + breeze);
+            assertTrue(quiet > breeze * .02 && quiet < breeze * .8,
+                  "Calm water carries a light breeze's ripples, fewer than a breeze's: " + quiet + " vs " + breeze);
             time = settle(ocean, time, calm);
             double settled = slopeVariance(read(ocean.waves(2)));
-            assertTrue(settled < breeze * .02, "Short chop must also subside after the wind stops: " + settled);
+            assertTrue(settled < quiet * 1.25, "Short chop must subside to the calm level after the wind stops: "
+                  + settled + " vs " + quiet);
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
         });
     }

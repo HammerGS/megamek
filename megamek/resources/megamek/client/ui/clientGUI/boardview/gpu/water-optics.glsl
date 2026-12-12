@@ -21,13 +21,23 @@ const float WATER_PATH = 1.7;
 // The surface never hides more than this share of what lies below it, so units stay readable in deep water. Beds
 // take the rest of their column's absorption themselves, which keeps the look of the water physical.
 const float WATER_MAX_OPACITY = 0.5;
+// Still, coastal water hides more: a bed is tinted as under running water whatever lies over it (its hex cannot follow
+// the surface's gradual change of kind), so the coast's veil is the surface's own, up to this share.
+const float WATER_COAST_OPACITY = 0.75;
+
+// Clear water comes in three kinds that grade into one another, at 6 m a level. Running water (waterCoast 0) is fresh
+// and clear: about a third of its bed's light survives 6 m. Still water (waterCoast 1), a lake or a sea along its
+// coast, carries particles and dissolved matter that take the blue first: sea-green, its bed faint at 6 m and gone
+// from 12 m. Far from land (waterOpen 1) it is the open sea, blue. Whoever shades water sets both before these
+// functions: the surface by its current and its distance from land, a bed by its hex.
+float waterCoast = 1.0, waterOpen = 0.0;
 
 // Absorption per level of optical path. Red goes first, which turns shallow water over pale gravel turquoise.
 vec4 waterPalette(float palette) {
     return vec4(lessThan(abs(vec4(0.0, 1.0, 2.0, 3.0) - palette), vec4(.5)));
 }
 vec3 waterAbsorption(vec4 weights) {
-    return weights.x * vec3(1.9, .5, .33) + weights.y * vec3(.75, 1.25, 2.4)
+    return weights.x * mix(vec3(3.0, .66, .5), vec3(3.5, 1.05, 1.6), waterCoast) + weights.y * vec3(.75, 1.25, 2.4)
           + weights.z * vec3(.7, 1.4, 2.2) + weights.w * vec3(1.8, .9, 2.8);
 }
 vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palette)); }
@@ -35,14 +45,16 @@ vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palett
 // Linear colour of light scattered back out of a deep column lit by white light. Decode the authored palette
 // before mixing its constituents; optical transmission and scattered light then share the scene's linear space.
 vec3 waterScatter(vec4 weights) {
-    return weights.x * toLinear(vec3(.012, .13, .26)) + weights.y * toLinear(vec3(.46, .26, .10))
+    vec3 clear = mix(toLinear(vec3(.012, .13, .26)), toLinear(vec3(.12, .30, .25)), waterCoast * (1.0 - waterOpen));
+    return weights.x * clear + weights.y * toLinear(vec3(.46, .26, .10))
           + weights.z * toLinear(vec3(.40, .16, .065)) + weights.w * toLinear(vec3(.16, .24, .06));
 }
 vec3 waterScatter(float palette) { return waterScatter(waterPalette(palette)); }
 
 // Shallow water over a pale bed glows with the bed's light scattered back through it: clear water turquoise.
 vec3 waterShallows(vec4 weights) {
-    return weights.x * toLinear(vec3(.08, .66, .62)) + weights.y * toLinear(vec3(.66, .44, .20))
+    vec3 clear = mix(toLinear(vec3(.08, .66, .62)), toLinear(vec3(.18, .58, .48)), waterCoast * (1.0 - waterOpen));
+    return weights.x * clear + weights.y * toLinear(vec3(.66, .44, .20))
           + weights.z * toLinear(vec3(.64, .30, .12)) + weights.w * toLinear(vec3(.30, .40, .14));
 }
 vec3 waterShallows(float palette) { return waterShallows(waterPalette(palette)); }
@@ -50,7 +62,9 @@ vec3 waterShallows(float palette) { return waterShallows(waterPalette(palette));
 // Even depth-zero water has only about .056 levels over its bed. Build the tint within that thin column so it
 // still reads as water, while fading continuously to clear at the actual waterline. The bed shares this curve.
 vec3 waterTransmission(vec4 palette, float levels) {
-    float optical = max(levels, 0.0) + 0.16 * smoothstep(0.0, 0.05, levels);
+    // Clear water's stronger absorption needs less of this stand-in column for the same tint.
+    float optical = max(levels, 0.0)
+          + (0.16 - palette.x * (0.04 + 0.04 * waterCoast)) * smoothstep(0.0, 0.05, levels);
     return exp(-waterAbsorption(palette) * (optical * WATER_PATH));
 }
 vec3 waterTransmission(float palette, float levels) { return waterTransmission(waterPalette(palette), levels); }

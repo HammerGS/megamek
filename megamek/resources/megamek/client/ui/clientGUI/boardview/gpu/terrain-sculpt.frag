@@ -356,6 +356,12 @@ void main() {
     shallowSediment = zeroDepth ? mix(nearWaterSediment, bankProgress, .5) : -1.0;
     // Dry cover is gone just before the waterline; the endpoints still match the adjoining ground and bed.
     float sediment = riverBank ? bankProgress : nearWaterSediment;
+#ifdef BANK_MATERIALS
+    // A beach (still water: the bank's earth repeat is negative) keeps its sand under the water as a shelf. The bed's
+    // gravel, the same under every hex, takes over between .25 and .6 levels of water, its edge broken like the bank's.
+    beachGravel = riverBank && u_bankMaterials.y < 0.0 ? smoothstep(.25, .6, max(0.0, -above) * u_metre / u_levelHeight
+          + (broad * .35 + fine * .65 - .5) * .15) : 1.0;
+#endif
     // Levels of water over a submerged bed; none elsewhere.
     float submerged = 0.0;
     vec3 transmission = vec3(1.0);
@@ -622,7 +628,25 @@ void main() {
         if (dot(mixture, vec4(1.0)) < .5) mixture = waterPalette(palette);
         // Water-owned triangles include exposed bars. Apply suspended sediment only below the actual
         // waterline, or the dry marsh changes colour at the straight boundary of the bed mesh.
-        vec3 bedTint = mix(waterBedTint(mixture, submerged), toLinear(vec3(.92, .88, .73)), clamp(biomeDamp * 2.0, 0.0, 1.0));
+        // Every bed is tinted as running water's (water-optics.glsl), whatever its hex: still water hides the rest of
+        // its bed itself, by its surface, pixel by pixel.
+        waterCoast = 0.0;
+        // A river's bed is washed gravel, paler than the soil of its banks: the gain stands in for the washing.
+        float washed = 2.6;
+#ifdef BANK_MATERIALS
+        // A beach's sand is pale by itself: on its shelf the gain follows the gravel's share of the bed.
+        if (beachGravel < 1.0) {
+            float sandy = mix(1.0, washed, beachGravel);
+#ifdef terrainBlendFlag
+            washed = mix(washed, sandy, dot(materialCoverage, vec4(soilBankFamily(coverFamilies.x),
+                  soilBankFamily(coverFamilies.y), soilBankFamily(coverFamilies.z), soilBankFamily(coverFamilies.w))));
+#else
+            if (soilBankFamily(sculptFamily)) washed = sandy;
+#endif
+        }
+#endif
+        vec3 bedTint = mix(waterBedTint(mixture, submerged) * mix(1.0, washed, smoothstep(0.0, .1, submerged)),
+              toLinear(vec3(.92, .88, .73)), clamp(biomeDamp * 2.0, 0.0, 1.0));
         transmission = mix(vec3(1.0), bedTint, smoothstep(0.0, .12, -above));
         if (u_rainDetail > 0.0 && u_waterEffects > 0.0) {
             caustic = waterBedCaustics(v_cloudPosition.xy * u_rainScale, submerged) * u_rainDetail * u_waterEffects;

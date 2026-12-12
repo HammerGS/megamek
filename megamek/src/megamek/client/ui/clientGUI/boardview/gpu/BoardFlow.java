@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Set;
 
 import com.badlogic.gdx.math.Vector2;
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 
 /** Visual currents inferred from connected surface elevations. Never supplies game movement or terrain rules. */
 final class BoardFlow {
@@ -81,17 +83,36 @@ final class BoardFlow {
                 }
                 if (edge(scene, tile.coords())) { boundary.add(tile); }
             }
+            // A river's pools and braids run with it: they are no lake's still body. Nor is water its author set
+            // running.
+            List<List<BoardScene.Tile>> mouths = mouths(boundary);
+            List<BoardScene.Tile> authored = authored(scene, plateau, mouths, neighbors);
+            if (authored != null || river(scene, plateau, mouths, neighbors)) {
+                plateau.forEach(tile -> lakes.remove(tile.coords()));
+            }
             // Height is the first source of direction. Carry an incoming descent along every branch of its flat
             // receiving reach; routing everything back from one outlet instead turns the other arms into sources.
             if (!inlets.isEmpty()) {
                 spreadFromInlets(scene, plateau, inlets, neighbors, downstream, lakes);
                 continue;
             }
-            // With no height evidence, a narrow river entering at the map edge feeds a wider lake/ocean. An equally
-            // narrow edge-to-edge reach remains ambiguous, and the open lake body keeps its local waves, not a drift.
+            // With no height evidence, a narrow river entering at the map edge feeds a wider lake/ocean, and the open
+            // lake body keeps its local waves, not a drift.
             if (pending.isEmpty() && boundary.stream().anyMatch(tile -> neighbors.get(tile.coords()).size() <= 2)) {
                 for (BoardScene.Tile tile : plateau) {
                     if (lakes.contains(tile.coords())) { distance.put(tile.coords(), 0); pending.add(tile); }
+                }
+            }
+            // A level river with nothing else to go by runs towards the mouth its author chose, or else the one on the
+            // lowest ground.
+            if (pending.isEmpty() && plateau.stream().noneMatch(tile -> lakes.contains(tile.coords()))) {
+                for (BoardScene.Tile outlet : authored != null ? authored : outlet(scene, mouths)) {
+                    distance.put(outlet.coords(), 0);
+                    pending.add(outlet);
+                    for (int direction = 0; direction < 6; direction++) {
+                        Coords outside = outlet.coords().translated(direction);
+                        if (scene.tile(outside) == null) { downstream.put(outlet.coords(), outside); break; }
+                    }
                 }
             }
             while (!pending.isEmpty()) {
@@ -161,6 +182,100 @@ final class BoardFlow {
                 }
             }
         }
+    }
+
+    /** The plateau's mouths: its hexes at the board's edge, side by side. */
+    private static List<List<BoardScene.Tile>> mouths(List<BoardScene.Tile> boundary) {
+        List<List<BoardScene.Tile>> mouths = new ArrayList<>();
+        Set<Coords> grouped = new HashSet<>();
+        for (BoardScene.Tile start : boundary) {
+            if (!grouped.add(start.coords())) { continue; }
+            List<BoardScene.Tile> mouth = new ArrayList<>(List.of(start));
+            for (int i = 0; i < mouth.size(); i++) {
+                for (BoardScene.Tile other : boundary) {
+                    if (other.coords().distance(mouth.get(i).coords()) == 1 && grouped.add(other.coords())) {
+                        mouth.add(other);
+                    }
+                }
+            }
+            mouths.add(mouth);
+        }
+        return mouths;
+    }
+
+    /**
+     * Level water that leaves the board by two or more mouths and is nowhere five hexes wide (no hex has water two
+     * hexes around it on every side) is a river through and through, its pools and braids included.
+     */
+    private static boolean river(BoardScene scene, List<BoardScene.Tile> plateau, List<List<BoardScene.Tile>> mouths,
+          Map<Coords, List<BoardScene.Tile>> neighbors) {
+        if (mouths.size() < 2) { return false; }
+        for (BoardScene.Tile tile : plateau) {
+            boolean open = true;
+            for (Coords near : tile.coords().allAtDistanceOrLess(2)) {
+                open &= scene.tile(near) == null || neighbors.containsKey(near);
+            }
+            if (open) { return false; }
+        }
+        return true;
+    }
+
+    /**
+     * The mouth an author's current runs to ({@link HexAppearance#current}): the one reached first from the hex that
+     * current leaves into, without passing back through its own hex; a current that leaves the board names its own
+     * mouth. Null when no hex of the plateau has one that leads to a mouth.
+     */
+    private static List<BoardScene.Tile> authored(BoardScene scene, List<BoardScene.Tile> plateau,
+          List<List<BoardScene.Tile>> mouths, Map<Coords, List<BoardScene.Tile>> neighbors) {
+        for (BoardScene.Tile tile : plateau) {
+            int side = HexAppearance.current(tile.appearance());
+            if (side < 0) { continue; }
+            Coords next = tile.coords().translated(side);
+            Coords start = scene.tile(next) == null ? tile.coords() : next;
+            if (start == next && neighbors.get(tile.coords()).stream().noneMatch(
+                  other -> other.coords().equals(next) && other.elevation() == tile.elevation())) { continue; }
+            Set<Coords> seen = new HashSet<>(List.of(tile.coords(), start));
+            ArrayDeque<Coords> pending = new ArrayDeque<>(List.of(start));
+            while (!pending.isEmpty()) {
+                Coords at = pending.removeFirst();
+                for (List<BoardScene.Tile> mouth : mouths) {
+                    if (mouth.stream().anyMatch(end -> end.coords().equals(at))) { return mouth; }
+                }
+                for (BoardScene.Tile neighbor : neighbors.get(at)) {
+                    if (neighbor.elevation() == tile.elevation() && seen.add(neighbor.coords())) {
+                        pending.add(neighbor.coords());
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The mouth with the lowest land within two hexes; ties go to the south, then the east. */
+    private static List<BoardScene.Tile> outlet(BoardScene scene, List<List<BoardScene.Tile>> mouths) {
+        Comparator<Coords> southEast = Comparator.comparingInt(Coords::getY).thenComparingInt(Coords::getX);
+        List<BoardScene.Tile> best = List.of();
+        float lowest = Float.MAX_VALUE;
+        Coords last = null;
+        for (List<BoardScene.Tile> mouth : mouths) {
+            float sum = 0;
+            int count = 0;
+            for (BoardScene.Tile other : scene.tiles()) {
+                if (!other.liquid().present()
+                      && mouth.stream().anyMatch(tile -> other.coords().distance(tile.coords()) <= 2)) {
+                    sum += other.elevation();
+                    count++;
+                }
+            }
+            float land = count == 0 ? 0 : sum / count;
+            Coords end = mouth.stream().map(BoardScene.Tile::coords).max(southEast).orElseThrow();
+            if (land < lowest || land == lowest && southEast.compare(end, last) > 0) {
+                best = mouth;
+                lowest = land;
+                last = end;
+            }
+        }
+        return best;
     }
 
     /** Follow the connected stream, not straight-line proximity to an unrelated waterfall. */

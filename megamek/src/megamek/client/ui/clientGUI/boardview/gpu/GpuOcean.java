@@ -58,6 +58,11 @@ final class GpuOcean implements Disposable {
     static final float FOAM_ONSET = .3f;
     /** How the cover grows from the onset to full wind: 1 in proportion, above 1 slowly at first, below 1 quickly. */
     static final float FOAM_CURVE = 1.8f;
+    /**
+     * The least wind the sea answers to. The game's Calm is any wind too light to matter to play, not dead air: calm
+     * water carries a light breeze's ripples (a Light Gale is .2).
+     */
+    static final float CALM_BREEZE = .1f;
     /** Seconds a change of wind takes to reshape the sea: the old waves run on while the new ones build. */
     static final float TRANSITION_SECONDS = 8;
     private static final int BITS = Integer.numberOfTrailingZeros(SIZE);
@@ -182,7 +187,7 @@ final class GpuOcean implements Disposable {
         float x = lava ? .8f : wind.x, y = lava ? .6f : wind.y;
         float length = (float) Math.hypot(x, y);
         if (length < .01f) { x = .8f; y = .6f; } else { x /= length; y /= length; }
-        target.set(x, y, lava ? .35f : MathUtils.clamp(wind.z, 0, 1));
+        target.set(x, y, lava ? .35f : MathUtils.clamp(wind.z, CALM_BREEZE, 1));
         if (failed) {
             // The static ripple fallback still rolls its gusts downwind.
             drift.set((drift.x + x * delta) % LOOP_SECONDS, (drift.y + y * delta) % LOOP_SECONDS);

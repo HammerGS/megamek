@@ -70,10 +70,11 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
      * deck or beam), Y toward the neighbour; Z per part, as each joint places it. Each part is kept as its half on the
      * near side of the joint (Y at most 0), cut once here and closed by its section on the joint ({@link #section}):
      * each hex of a joint builds its own half.
-     * The soffit (the cap's bottom), the footing's lip (its top) and its half extents are the parts' own bounds.
+     * The soffit (the cap's bottom), the footing's lip (its top), its half extents and the shaft's are the parts' own
+     * bounds.
      */
     private record Pier(List<List<Vector3[]>> cap, List<List<Vector3[]>> shaft, List<List<Vector3[]>> footing,
-          float soffit, float lip, float footX, float footY) { }
+          float soffit, float lip, float footX, float footY, float shaftX, float shaftY) { }
 
     /** The bridge's pier kit ({@code bridges/bridge-pier.glb}) and the maglev's slim one ({@code bridges/maglev-pier.glb}). */
     private static final BoardKit<Pier> PIER = new BoardKit<>(() -> loadPier("bridge-pier")),
@@ -97,7 +98,8 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
             throw new IllegalArgumentException("A pier shaft must span Z 0 to 1: " + kit);
         }
         var foot = bounds.get(kit + "-footing");
-        return new Pier(cap, shaft, footing, bounds.get(kit + "-cap").min.z, foot.max.z, foot.max.x, foot.max.y);
+        return new Pier(cap, shaft, footing, bounds.get(kit + "-cap").min.z, foot.max.z, foot.max.x, foot.max.y,
+              length.max.x, length.max.y);
     }
 
     /** One part's near halves by LOD; records its LOD0 bounds. */
@@ -268,6 +270,20 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
             corners[i] = local(frame, CORNERS[i][0] * kit.footX(), CORNERS[i][1] * kit.footY());
         }
         return List.of(corners[0], corners[1], corners[2], new Vector3(corners[0]), new Vector3(corners[2]), corners[3]);
+    }
+
+    /**
+     * The outline of the shaft of the pier under the tile's joint {@code d} ({@link #pier}), world XY: what a water
+     * surface meets, since under a liquid the footing sinks out of sight.
+     */
+    static List<Vector3> pierShaft(BoardScene.Tile tile, int d, boolean maglev) {
+        var kit = (maglev ? MAGLEV_PIER : PIER).get();
+        var frame = joint(tile, d);
+        List<Vector3> corners = new ArrayList<>();
+        for (float[] corner : CORNERS) {
+            corners.add(local(frame, corner[0] * kit.shaftX(), corner[1] * kit.shaftY()));
+        }
+        return corners;
     }
 
     /** The drawn underside a pier's cap meets above a point of its joint (world XY), as a world height. */

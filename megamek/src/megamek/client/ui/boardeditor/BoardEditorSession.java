@@ -177,6 +177,11 @@ public final class BoardEditorSession {
          */
         EDGES, WAY_LAYER, WAY_TRACKS, CORRIDOR,
         /**
+         * Sets the side the inspected water hex's current leaves by (value "0" to "5", clockwise from north, or "auto"
+         * for none), stored in its water appearance ({@link HexAppearance#current}). One undo step.
+         */
+        CURRENT,
+        /**
          * Sets the inspected fortified hex's {@link HexAppearance.Fortification} (value "dug" or "sandbags"); pavement and
          * roads take sandbags only. One undo step.
          */
@@ -935,6 +940,7 @@ public final class BoardEditorSession {
                 case DESIGN_ROTATION -> edit(hex -> rotate(hex, command.target(), command.value(),
                       TilesetScenery.buildingConnected(hex, hex.getCoords(), board()::getHex)));
                 case EDGES -> edit(hex -> setEdges(hex, command.value()));
+                case CURRENT -> edit(hex -> setCurrent(hex, command.value()));
                 case FORTIFICATION -> edit(hex -> setFortification(hex, command.value()));
                 case TRAFFIC_CONTROL -> edit(hex -> setTrafficControl(hex, command.target(), command.value()));
                 case LANES -> edit(hex -> setLanes(hex, command.target(), command.value()));
@@ -3443,6 +3449,15 @@ public final class BoardEditorSession {
         Map<String, HexAppearance> styles = new LinkedHashMap<>(hex.getAppearance());
         HexAppearance look = HexAppearance.withSeparated(HexAppearance.of(edges), HexAppearance.separated(styles, "pavement"));
         if (look == null) { styles.remove("pavement"); } else { styles.put("pavement", look); }
+        hex.setAppearance(styles);
+    }
+
+    private static void setCurrent(Hex hex, String value) {
+        require(hex.containsTerrain(Terrains.WATER), Messages.getString("BoardEditor.addTerrainFirst"));
+        Map<String, HexAppearance> styles = new LinkedHashMap<>(hex.getAppearance());
+        HexAppearance look = HexAppearance.withCurrent(styles.get("water"),
+              value.equals("auto") ? -1 : Integer.parseInt(value));
+        if (look == null) { styles.remove("water"); } else { styles.put("water", look); }
         hex.setAppearance(styles);
     }
 

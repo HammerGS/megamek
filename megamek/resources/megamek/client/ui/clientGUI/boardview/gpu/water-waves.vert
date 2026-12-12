@@ -17,7 +17,7 @@ uniform vec3 u_waterWind;
 out vec3 v_waterRest;
 out float v_waterCrest;          // how tightly the swell gathers into a crest here: 0 flat, 1 about to fold
 out vec3 v_waterFetchEnergy;     // the fetch's part of the swell, chop and ripple shares
-out vec2 v_waterOpen;            // open water at all; the reach the residual swell needs
+out vec3 v_waterOpen;            // open water at all; the residual swell's reach; how far offshore
 out vec4 v_waterBroad;           // the broad noise (RGB) and the gusts (A)
 // SURFACE_NOISE
 uniform float u_rainScale;
@@ -30,8 +30,8 @@ void waterDisplace(inout vec4 pos) {
     vec4 fetch = waterFetch(pos.xy);
     vec3 fetchEnergy = waterFetchEnergy(fetch);
     v_waterFetchEnergy = fetchEnergy;
-    v_waterOpen = vec2(smoothstep(0.0, 4.0, dot(fetch, vec4(1.0))),
-          smoothstep(250.0, WATER_FETCH, max(max(fetch.x, fetch.y), max(fetch.z, fetch.w))));
+    v_waterOpen = vec3(smoothstep(0.0, 4.0, dot(fetch, vec4(1.0))),
+          smoothstep(250.0, WATER_FETCH, max(max(fetch.x, fetch.y), max(fetch.z, fetch.w))), waterOffshore(pos.xy));
     // The pool's broad noise and gusts (water-pool.glsl): their texels are 13 m and 60 m across.
     vec2 hexes = pos.xy * u_rainScale;
     v_waterBroad = vec4(textureLod(u_surfaceNoise, rainNoiseAt(hexes * 0.008 + 0.29), 0.0).rgb,

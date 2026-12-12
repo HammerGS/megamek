@@ -484,6 +484,11 @@ final class GpuWaterShader extends Attribute {
         return (byte) Math.round(Math.clamp(value, 0, 1) * 255);
     }
 
+    /** A current's speed in hex widths a second, as the water surface and its bed's material (GpuTerrain) read it. */
+    static float speed(BoardFlow.Current current) {
+        return (float) Math.hypot(current.u(), current.v() * BoardGeometry.height() / BoardGeometry.width());
+    }
+
     /**
      * Derived once per terrain update, before fields or meshes are built. Continue a river's small surface motion
      * into connected still water, then dissipate it; do not give the whole lake a current. The existing field kernel
@@ -497,7 +502,7 @@ final class GpuWaterShader extends Attribute {
             var tile = scene.tile(entry.getKey());
             if (tile == null || !tile.liquid().present() || tile.liquid().molten() || tile.frozen()) { continue; }
             var current = entry.getValue();
-            float speed = (float) Math.hypot(current.u(), current.v() * BoardGeometry.height() / BoardGeometry.width());
+            float speed = speed(current);
             if (speed == 0) { continue; }
             // A falling approach may be fast, but it must not paint several lake tiles with rapids agitation.
             float scale = Math.min(1, .1f / speed);
@@ -804,7 +809,7 @@ final class GpuWaterShader extends Attribute {
                 }
                 // Only actual liquid openings participate in a frozen tile; the remaining slab stays a bank.
                 if (!tile.frozen() || !surface.waterFaces.isEmpty()) {
-                    pool = new Pool(surface, currents.getOrDefault(coords, BoardFlow.Current.STILL));
+                    pool = new Pool(scene, surface, currents.getOrDefault(coords, BoardFlow.Current.STILL));
                 }
             }
             pools.put(coords, pool);
@@ -930,7 +935,7 @@ final class GpuWaterShader extends Attribute {
         final float minX, minY, maxX, maxY, centerX, centerY;
         final float currentX, currentY, agitation;
 
-        Pool(BoardSurface surface, BoardFlow.Current current) {
+        Pool(BoardScene scene, BoardSurface surface, BoardFlow.Current current) {
             this.surface = surface;
             List<Vector3> points = new ArrayList<>();
             List<Float> segments = new ArrayList<>();
@@ -962,6 +967,18 @@ final class GpuWaterShader extends Attribute {
             if (surface.tile.frozen()) {
                 // Existing cut-edge skirts intersect the opening's water level: reuse those real ice banks.
                 for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, surface, face); }
+            }
+            // A bridge pier standing in running water is a bank to it: the current parts round its shaft and leaves
+            // foam there, as round a rock. In still water it stays out of the field, whose waves die at every bank.
+            for (int d = 0; d < 6 && !current.equals(BoardFlow.Current.STILL); d++) {
+                if (!BoardBridgeFooting.pier(scene, surface.tile, d)) { continue; }
+                BoardScene.Tile next = scene.tile(surface.tile.coords().translated(d));
+                List<Vector3> shaft = BoardBridgeFooting.pierShaft(surface.tile, d,
+                      BoardBridge.guideway(surface.tile) || BoardBridge.guideway(next));
+                for (int i = 0; i < shaft.size(); i++) {
+                    Vector3 a = shaft.get(i), b = shaft.get((i + 1) % shaft.size());
+                    segments.addAll(List.of(a.x, a.y, b.x, b.y));
+                }
             }
             for (BoardSurface.Face face : surface.cliffWater) {
                 for (Vector3 p : List.of(face.a(), face.b(), face.c())) {

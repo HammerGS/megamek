@@ -835,6 +835,8 @@ void main() {
     if (v_color.a < .98 && u_gravity > 0.0) {
         float waterTag = v_color.a * 127.5;
         float palette = floor(waterTag / 31.0 + .001);
+        // Tinted as running water's, as every bed is (terrain-sculpt.frag): still water hides the rest by its surface.
+        waterCoast = 0.0;
         albedo *= waterBedTint(palette, (waterTag - 31.0 * palette) * .1);
     }
 #endif

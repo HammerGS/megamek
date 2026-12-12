@@ -2068,6 +2068,37 @@ class BoardEditorSessionTest {
     }
 
     /**
+     * A water hex's current: the Edit row stores the side it leaves by in one undo step and keeps the hex's parted
+     * sides; a hex without water refuses it; a saved .board2 keeps it; Auto stores none.
+     */
+    @Test void aWaterHexsCurrentIsSetInTheEditRowKeptWithItsPartedSidesAndSaved() throws Exception {
+        Coords here = new Coords(3, 3);
+        var board = megamek.common.board.Board.createEmptyBoard(8, 8);
+        for (Coords hex : List.of(here, here.translated(0))) { board.setHex(hex, new Hex(0, "water:1", "")); }
+        var session = new BoardEditorSession();
+        session.open(board, null);
+        send(session, Action.SELECT_AT, "5,5", "");
+        send(session, Action.CURRENT, "", "2");
+        assertEquals(Messages.getString("BoardEditor.addTerrainFirst"), session.snapshot().message());
+        send(session, Action.SELECT_AT, "3,3", "");
+        send(session, Action.EDGE, "water", "0");
+        send(session, Action.CURRENT, "", "2");
+        assertEquals(2, megamek.common.board.HexAppearance.current(session.board().getHex(here).getAppearance()));
+        assertEquals(1, separated(session, here, "water"), "The parted side stays");
+        send(session, Action.UNDO, "", "");
+        assertEquals(-1, megamek.common.board.HexAppearance.current(session.board().getHex(here).getAppearance()),
+              "One undo step");
+        send(session, Action.REDO, "", "");
+        Path file = directory.resolve("current.board2"); session.save(file);
+        var saved = BoardFile.read(file).getHex(here).getAppearance();
+        assertEquals(2, megamek.common.board.HexAppearance.current(saved));
+        assertEquals(1, megamek.common.board.HexAppearance.separated(saved, "water"));
+        send(session, Action.CURRENT, "", "auto");
+        assertEquals(-1, megamek.common.board.HexAppearance.current(session.board().getHex(here).getAppearance()));
+        assertEquals(1, separated(session, here, "water"), "Auto leaves the parted side");
+    }
+
+    /**
      * Pavement Edges: the Brush's Edges paints Fitted on every hex of a stroke and Auto clears it; the Edit panel's row
      * sets Hex in one undo step and is refused on a hex without pavement; a saved .board2 keeps Hex.
      */

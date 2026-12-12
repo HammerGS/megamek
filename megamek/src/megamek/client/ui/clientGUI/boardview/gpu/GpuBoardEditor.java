@@ -1814,6 +1814,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         } else if (appearance.hasChildren()) { detail.add(appearance).row(); }
         for (var field : definition.fields()) { if (!field.optional() || snapshot.property(field.terrain()) != null) { field(field); } }
         if (definition.id().equals("pavement")) { pavementEdges(); }
+        if (definition.id().equals("water") && snapshot.property("water") != null) { waterCurrent(); }
         if (definition.id().equals("scenario") && snapshot.property("fortified") != null) { fortification(); }
         if (definition.id().equals("building") && snapshot.property("building") != null) {
             if (snapshot.buildingProfileAvailable()) {
@@ -1957,6 +1958,24 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
               blueprint.variants("scorch").stream().map(variant -> new Option(variant.label(), variant.id())).toList(), choose);
         row.setName("editor-scorch-severity");
         return row;
+    }
+
+    /** The water hex's current ({@link megamek.common.board.HexAppearance#current}): Auto or the side it leaves by. */
+    private void waterCurrent() {
+        heading(UiKit.text("BoardEditor.waterCurrent"));
+        int current = megamek.common.board.HexAppearance.current(snapshot.appearance());
+        String[] sides = UiKit.text("BoardEditor.sides").split(",");
+        Table row = new Table(); row.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
+        for (int side = -1; side < 6; side++) {
+            String value = side < 0 ? "auto" : Integer.toString(side);
+            UiButton button = button(side < 0 ? UiKit.text("BoardEditor.edgesAuto") : sides[side],
+                  () -> send(Action.CURRENT, value));
+            button.setName("editor-water-current-" + value);
+            button.pressed(side == current);
+            ui.tip(button).getActor().setText(UiKit.text("BoardEditor.waterCurrent.tooltip"));
+            row.add(button);
+        }
+        detail.add(row).growX().row();
     }
 
     /** The pavement hex's Edges ({@link megamek.common.board.HexAppearance.Edges}): one row of Auto, Fitted and Hex. */

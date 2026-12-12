@@ -6,7 +6,7 @@ layout(location = 0) out vec4 fragColor;
 in vec3 v_waterRest;
 in float v_waterCrest;
 in vec3 v_waterFetchEnergy;
-in vec2 v_waterOpen;
+in vec3 v_waterOpen;
 in vec4 v_waterBroad;
 // water-uniforms
 // water-lighting-functions
