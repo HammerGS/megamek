@@ -45,8 +45,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, BoundingBox box, int opaqueDraws, VulkanMaterials.Water water, BoundingBox waterBox) { }
 
-    private record Group(VulkanModel model, FloatArray records) { }
-    private record Draw(int start, int count, int base, int first, int instances) { }
+    private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
+    private record Draw(int start, int count, int base, int first, int instances, int mask) { }
     private record Surface(VulkanModel.Material material, float scale, int index) { }
 
     private final BoardScene scene;
@@ -255,7 +255,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         box.inf();
         int first = instances.size / InstancePass.INSTANCE_FLOATS;
         place(instances, owner, identity);
-        draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1));
+        draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1, 0));
         firstIndex = indices.size;
         welded.clear();
     }
@@ -267,16 +267,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked) {
+    public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked, int mask) {
         if (!GpuTreeInstances.instanceable(transform)) {
             var mesh = new GeneratedMesh();
             for (var node : source.nodes) { mesh.placed(source, node, transform); }
-            add(at, mesh.data(source.id, source), identity, true);
+            add(at, mesh.data(source.id, source), identity, true, mask);
             return;
         }
         var group = placements.computeIfAbsent(source, data ->
-              new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new FloatArray()));
-        place(group.records(), at, transform);
+              new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new LinkedHashMap<>()));
+        place(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform);
     }
 
     private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water) {
@@ -300,13 +300,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         for (var group : placements.values()) {
             var model = group.model();
-            var records = group.records();
-            draws.add(new Draw(indices.size, model.indices().length, vertices.size / 16,
-                  instances.size / InstancePass.INSTANCE_FLOATS, records.size / InstancePass.INSTANCE_FLOATS));
-            vertices.addAll(model.pack(textures));
+            for (var run : group.runs().entrySet()) {
+                var records = run.getValue();
+                draws.add(new Draw(indices.size, model.indices().length, vertices.size / 16,
+                      instances.size / InstancePass.INSTANCE_FLOATS, records.size / InstancePass.INSTANCE_FLOATS, run.getKey()));
+                bounds.addAll(model.bounds());
+                instances.addAll(records);
+            }
+            model.appendTo(textures, vertices);
             indices.addAll(model.indices());
-            bounds.addAll(model.bounds());
-            instances.addAll(records);
         }
         placements.clear();
         // Opaque and refractive ranges share one staging allocation, arena, visibility pass and command stream.
@@ -319,7 +321,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int[] commands = new int[draws.size() * InstancePass.COMMAND_WORDS];
         for (int i = 0; i < draws.size(); i++) {
             var draw = draws.get(i);
-            InstancePass.writeJob(jobs, i, draw.first(), draw.first(), draw.instances());
+            InstancePass.writeJob(jobs, i, draw.first(), draw.first(), draw.instances(), draw.mask());
             InstancePass.writePart(parts, i, i, 1, i, draw.first());
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }

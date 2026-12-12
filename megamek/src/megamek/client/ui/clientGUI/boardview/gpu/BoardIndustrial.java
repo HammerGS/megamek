@@ -489,6 +489,12 @@ final class BoardIndustrial {
     static int level(int tree, int current, float pxHex) {
         return tree == 2 && pxHex < (current == 3 ? PIPES_OFF * 1.1f : PIPES_OFF) ? 3 : tree;
     }
+    /** Plant detail follows the projected width of a hex, with a fourth level for the machines alone. */
+    static int level(float pixelsPerUnit, int current) {
+        float width = BoardGeometry.width();
+        return level(TreeLod.prop(width, pixelsPerUnit, Math.min(current, KIT_FAR), false), current, width * pixelsPerUnit);
+    }
+
     private static final float LEVEL = BoardGeometry.MODEL_LEVEL_HEIGHT;
     /** The kit: every machine's base, course (a level) and top, and the pipes' parts, at each of its three levels (lod0 near, lod1 middle, lod2 far). */
     private static final String PIECES = "buildings/industrial/plant-pieces.glb";
@@ -998,6 +1004,10 @@ final class BoardIndustrial {
 
     /** Px a hex from which a near plant's pipework is the fine one (12 sides); under it the coarse one (6). */
     static final float NEAR_FINE = 300;
+
+    static boolean finePipes(float pxHex, boolean wasFine) {
+        return pxHex >= (wasFine ? NEAR_FINE * .9f : NEAR_FINE);
+    }
 
     /** As {@link #pipes(Layout, int)}; {@code fine} false: the near level's coarse pipework (the kit's far sections). */
     static Drawn pipes(Layout layout, int lod, boolean fine) {

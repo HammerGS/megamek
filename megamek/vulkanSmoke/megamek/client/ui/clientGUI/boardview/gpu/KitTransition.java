@@ -35,7 +35,7 @@ final class KitTransition {
         for (int p = 0; p < count; p++) { to[p] = sample(data, p); }
     }
 
-    void check(ByteBuffer pixels, float progress) {
+    int check(ByteBuffer pixels, float progress) {
         if (step > 4 || progress != step * .25f) {
             throw new IllegalArgumentException("Unexpected LOD progress " + progress + " at step " + step);
         }
@@ -64,5 +64,6 @@ final class KitTransition {
         }
         if (step == 2) { System.out.printf("LOD midpoint switched %d of %d distinct pixels%n", moved, distinct); }
         step++;
+        return distinct;
     }
 }

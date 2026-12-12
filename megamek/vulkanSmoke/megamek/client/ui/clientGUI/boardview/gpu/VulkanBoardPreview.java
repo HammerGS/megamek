@@ -104,6 +104,9 @@ public final class VulkanBoardPreview {
                     camera.fit(scene);
                     profile(gpu, board, target, commands, "top");
                     capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
+                    if (Boolean.getBoolean("checkLevels")) {
+                        sweep(board, target, commands, readback, scene, camera, path, name);
+                    }
                 }
             }
         }
@@ -208,12 +211,59 @@ public final class VulkanBoardPreview {
         return readback.mapped();
     }
 
+    /** Cross each industrial threshold both ways. Replay at the destination camera to isolate the dissolve. */
+    private static void sweep(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
+          VulkanBuffer readback, BoardScene scene, BoardCamera camera, Path path, String name) throws IOException {
+        camera.setTactical(false, scene);
+        camera.setIsometric(true);
+        var focus = scene.tiles().stream().filter(t -> t.features().stream().anyMatch(BoardIndustrial::supports))
+              .min(java.util.Comparator.comparingDouble(t -> Math.hypot(t.coords().getX() - scene.width() / 2.0,
+                    t.coords().getY() - scene.height() / 2.0))).orElseThrow();
+        camera.center(BoardGeometry.center(focus.coords(), focus.groundLevel()));
+        var transition = new KitTransition(WIDTH, HEIGHT);
+        int[] widths = { 320, 255, 95, 65, 30, 20, 19, 14 };
+        for (int index = 0; index < widths.length; index++) {
+            int from = widths[index], to = widths[index ^ 1];
+            System.out.printf("Board LOD %d to %d px per hex%n", from, to);
+            for (int replay = 0; replay < 2; replay++) {
+                camera.camera.zoom = BoardGeometry.width() / from;
+                camera.update();
+                render(board, target, commands, readback, 0);
+                camera.camera.zoom = BoardGeometry.width() / to;
+                camera.update();
+                if (replay == 0) {
+                    transition.endpoint(render(board, target, commands, readback, 1));
+                    var end = render(board, target, commands, readback, 1 + TreeLod.DISSOLVE);
+                    transition.endpoint(end);
+                    save(end, path.resolve(name + "-" + to + "px.png"));
+                } else {
+                    for (int i = 0; i <= 4; i++) {
+                        float progress = i * .25f;
+                        var pixels = render(board, target, commands, readback, 1 + TreeLod.DISSOLVE * progress);
+                        if (transition.check(pixels, progress) == 0) {
+                            throw new AssertionError("No ID or depth change from " + from + " to " + to + " px per hex");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void save(ByteBuffer pixels, Path path) throws IOException {
+        var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+        for (int p = 0; p < WIDTH * HEIGHT; p++) {
+            int i = p * 4;
+            image.setRGB(p % WIDTH, p / WIDTH, (pixels.get(i) & 255) << 16
+                  | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255));
+        }
+        if (!ImageIO.write(image, "png", path.toFile())) { throw new IOException("No PNG image writer"); }
+    }
+
     private static void capture(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, BoardScene scene, BoardCamera camera, Path path) throws IOException {
         var pixels = render(board, target, commands, readback, 0);
         int count = WIDTH * HEIGHT;
         var ids = new BitSet(scene.tiles().size() + 1);
-        var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
         int covered = 0;
         for (int p = 0; p < count; p++) {
             int id = pixels.getInt(4 * (count + p));
@@ -222,13 +272,9 @@ public final class VulkanBoardPreview {
                 throw new AssertionError("Invalid board ID/depth at pixel " + p + ": " + id + ", " + z);
             }
             if (id > 0) { ids.set(id); covered++; }
-            int i = p * 4;
-            image.setRGB(p % WIDTH, p / WIDTH, (pixels.get(i) & 255) << 16
-                  | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255));
         }
-        if (covered == 0 || !ImageIO.write(image, "png", path.toFile())) {
-            throw new AssertionError("No rendered board image");
-        }
+        if (covered == 0) { throw new AssertionError("No rendered board image"); }
+        save(pixels, path);
         var picks = verifyPicks(board, scene, camera, pixels);
         int animated = 0;
         if (picks.water() > 0) {

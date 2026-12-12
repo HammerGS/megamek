@@ -17,15 +17,17 @@ import megamek.common.board.TilesetScenery;
 final class VulkanProps {
     interface Sink {
         /** Models are shared and read-only. Consume the transform before returning. */
-        void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked);
+        void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
     }
 
     private record Tree(RigidGlb.Data model, float height) { }
+    private record PieceKey(int level, String name) { }
+    private record DoorKey(int level, GpuBuilding.Recipe recipe) { }
     private record KitKey(String asset, float scale) { }
 
     private final File root = new File(Configuration.dataDir(), "models/board");
     private final Map<String, Tree> trees = new HashMap<>();
-    private final Map<String, RigidGlb.Data> machines = new HashMap<>();
+    private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
     private final Map<KitKey, Building> buildings = new HashMap<>();
     private final Matrix4 world = new Matrix4(), module = new Matrix4();
     private final int lod;
@@ -46,10 +48,7 @@ final class VulkanProps {
                 if (feature.decoration() != null || feature.authoredPlacement()) { continue; }
                 if (BoardIndustrial.supports(feature)) {
                     place(owner, feature, surface, 1, false);
-                    var pipes = GpuAssets.pipework(new GpuAssets.PlantLevel(BoardIndustrial.layout(scene, tile), lod));
-                    if (pipes.mesh() != null) { sink.add(owner, pipes.mesh(), world, true); }
-                    pieces(owner, pipes.machines());
-                    pieces(owner, pipes.drawn());
+                    industrial(owner, BoardIndustrial.layout(scene, tile));
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
                     var key = new KitKey(feature.asset(), feature.footprintScale());
@@ -60,21 +59,38 @@ final class VulkanProps {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { continue; }
                     place(owner, feature, prepared.plantSupports().getOrDefault(owner, surface), tree.height(), false);
-                    sink.add(owner, tree.model(), world, false);
+                    sink.add(owner, tree.model(), world, false, 0);
                 }
             }
         }
     }
 
-    /** The hex owns its routed pipes. The kit's machines and fittings each need just one model at this level. */
-    private void pieces(Coords owner, BoardIndustrial.Drawn drawn) {
+    private void industrial(Coords owner, BoardIndustrial.Layout layout) {
+        // The near machines are unchanged when the round pipes gain sides. The far machines stay as the pipes leave.
+        pieces(owner, BoardIndustrial.machines(layout, 0), VulkanLod.NEAR | VulkanLod.FINE);
+        pieces(owner, BoardIndustrial.machines(layout, 1), VulkanLod.MIDDLE);
+        pieces(owner, BoardIndustrial.machines(layout, 2), VulkanLod.FAR | VulkanLod.MACHINES);
+        pipes(owner, BoardIndustrial.pipes(layout, 0, true), VulkanLod.FINE);
+        pipes(owner, BoardIndustrial.pipes(layout, 0, false), VulkanLod.NEAR);
+        pipes(owner, BoardIndustrial.pipes(layout, 1), VulkanLod.MIDDLE);
+        pipes(owner, BoardIndustrial.pipes(layout, 2), VulkanLod.FAR);
+    }
+
+    private void pipes(Coords owner, BoardIndustrial.Drawn drawn, int mask) {
+        // The Vulkan material packer welds the routed mesh once. Fittings share the kit's geometry across hexes.
+        if (!drawn.mesh.parts.isEmpty()) { sink.add(owner, drawn.mesh.data("plant-pipes", false), world, true, mask); }
+        pieces(owner, drawn, mask);
+    }
+
+    private void pieces(Coords owner, BoardIndustrial.Drawn drawn, int mask) {
         for (var piece : drawn.pieces) {
-            var model = machines.computeIfAbsent(piece.name(), name -> {
-                var mesh = new GeneratedMesh(drawn.lod);
-                GeneratedKit.piece(mesh, BoardIndustrial.kit(), drawn.lod, name, new Matrix4(), 0);
-                return mesh.data(name, false);
+            var key = new PieceKey(drawn.lod, piece.name());
+            var model = machines.computeIfAbsent(key, k -> {
+                var mesh = new GeneratedMesh(k.level());
+                GeneratedKit.piece(mesh, BoardIndustrial.kit(), k.level(), k.name(), new Matrix4(), 0);
+                return mesh.data(k.name(), false);
             });
-            sink.add(owner, model, module.set(world).mul(piece.frame()), true);
+            sink.add(owner, model, module.set(world).mul(piece.frame()), true, mask);
         }
     }
 
@@ -99,14 +115,12 @@ final class VulkanProps {
 
     private final class Building {
         private final ConnectedKit.Kit kit;
-        private final int level;
         private final boolean junctions;
-        private final Map<String, RigidGlb.Data> pieces = new HashMap<>();
-        private final Map<GpuBuilding.Recipe, RigidGlb.Data> doors = new HashMap<>();
+        private final Map<PieceKey, RigidGlb.Data> pieces = new HashMap<>();
+        private final Map<DoorKey, RigidGlb.Data> doors = new HashMap<>();
 
         Building(KitKey key) {
             kit = GpuBuilding.kit(key.asset(), key.scale());
-            level = Math.min(lod, kit.lods().size() - 1);
             junctions = GpuBuilding.hasJunctions(kit);
         }
 
@@ -115,21 +129,35 @@ final class VulkanProps {
             var recipe = GpuBuilding.recipe(kit, junctions, height, ConnectedKit.reach(scene, tile, height),
                   GpuBuilding.seed(tile, feature), tile.cover().interiors(), HexAppearance.steppedBuilding(tile.appearance()),
                   ConnectedKit.corners(scene, tile), KitDoors.cuts(scene, tile, feature));
+            int last = Math.min(2, kit.lods().size() - 1);
+            for (int first = 0; first <= last; ) {
+                int end = first;
+                while (end < last && kit.lods().get(end + 1) == kit.lods().get(first)) { end++; }
+                int mask = first == 0 ? VulkanLod.NEAR | VulkanLod.FINE : 0;
+                if (first <= 1 && (end >= 1 || end == last)) { mask |= VulkanLod.MIDDLE; }
+                if (end == last) { mask |= VulkanLod.FAR | VulkanLod.MACHINES; }
+                add(tile.coords(), recipe, first, mask);
+                first = end + 1;
+            }
+        }
+
+        private void add(Coords owner, GpuBuilding.Recipe recipe, int level, int mask) {
             if (!recipe.doors().isEmpty()) {
-                var model = doors.computeIfAbsent(recipe, r -> KitDoors.model(kit, level, GpuBuilding.placements(kit, r, level),
-                      r.doors(), kit.lods().getFirst().id + "-doored-lod" + level));
-                sink.add(tile.coords(), model, world, false);
+                var model = doors.computeIfAbsent(new DoorKey(level, recipe), k -> KitDoors.model(kit, level,
+                      GpuBuilding.placements(kit, recipe, level), recipe.doors(), kit.lods().getFirst().id + "-doored-lod" + level));
+                sink.add(owner, model, world, false, mask);
                 return;
             }
             for (var part : GpuBuilding.placements(kit, recipe, level)) {
-                var model = pieces.computeIfAbsent(part.node(), this::piece);
-                if (model != null) { sink.add(tile.coords(), model, module.set(world).mul(part.matrix()), false); }
+                var model = pieces.computeIfAbsent(new PieceKey(level, part.node()), this::piece);
+                if (model != null) { sink.add(owner, model, module.set(world).mul(part.matrix()), false, mask); }
             }
         }
 
         /** Borrow the selected node and its mesh buffers. The model loader applies the authored node frame. */
-        private RigidGlb.Data piece(String name) {
-            var source = kit.lods().get(level);
+        private RigidGlb.Data piece(PieceKey key) {
+            var source = kit.lods().get(key.level());
+            String name = key.name();
             var node = ConnectedKit.node(source, name);
             for (var part : node.parts) {
                 if (part.materialId.endsWith(GeneratedMesh.BUILDING_FLOOR)) { continue; }

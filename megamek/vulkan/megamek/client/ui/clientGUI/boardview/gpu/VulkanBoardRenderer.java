@@ -23,6 +23,7 @@ import org.megamek.render.vulkan.VulkanUploads;
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
+    private final VulkanLod lod = new VulkanLod();
     private final VulkanMeshPass mesh, water;
     private final int opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
@@ -84,7 +85,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private void shadow(VkCommandBuffer cmd, VulkanShadow target, VulkanMeshPass depth) {
-        batch.cull(cmd, camera.lightPlanes, 0);
+        lod.update(BoardCamera.pixelsPerUnit(board.camera), 0);
+        batch.cull(cmd, camera.lightPlanes, 0, lod.current(), 0, 0);
         VulkanInstancePass.beforeDraw(cmd);
         target.begin(cmd);
         depth.bind(cmd, target.size(), target.size(), camera.camera);
@@ -103,7 +105,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
-        batch.cull(cmd, camera.planes, 0);
+        lod.update(BoardCamera.pixelsPerUnit(board.camera), seconds);
+        batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         target.begin(cmd);

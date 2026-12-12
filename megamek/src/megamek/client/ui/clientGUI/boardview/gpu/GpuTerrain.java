@@ -1959,7 +1959,7 @@ final class GpuTerrain implements Disposable {
             if (count < 2 || standTree()) { return false; }
             float side = building != null || cachedPlant ? BoardGeometry.width()
                   : Math.max(Math.max(bounds.getWidth(), bounds.getHeight()), placed ? bounds.getDepth() : 0);
-            lod = cachedPlant ? BoardIndustrial.level(TreeLod.prop(side, pixelsPerUnit, Math.min(lod, 2), false), lod, side * pixelsPerUnit)
+            lod = cachedPlant ? BoardIndustrial.level(pixelsPerUnit, lod)
                   : Math.min(count - 1, TreeLod.prop(side, pixelsPerUnit, lod, small));
             Model next = building != null ? building.model(lod) : levels.get(lod);
             if (instance.model == next) { return false; }
@@ -11902,7 +11902,7 @@ final class GpuTerrain implements Disposable {
             return;
         }
         float pxHex = BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera);
-        boolean fine = pxHex >= (nearPipesFine ? BoardIndustrial.NEAR_FINE * .9f : BoardIndustrial.NEAR_FINE);
+        boolean fine = BoardIndustrial.finePipes(pxHex, nearPipesFine);
         if (fine != nearPipesFine) {
             nearPipesFine = fine;
             for (Chunk chunk : nearPipeChunks) { chunk.plantsChanged = true; }
