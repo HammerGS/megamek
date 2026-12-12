@@ -34,9 +34,13 @@ final class GpuEffectBatch implements Disposable {
     void begin() { offset = 0; }
 
     void billboard(Camera camera, Vector3 center, float radius, float kind, float alpha) {
+        billboard(camera, center, radius, kind, alpha, Color.WHITE_FLOAT_BITS);
+    }
+
+    void billboard(Camera camera, Vector3 center, float radius, float kind, float alpha, float tint) {
         quadWidth.set(camera.direction).crs(camera.up).nor().scl(radius);
         quadLength.set(camera.up).scl(radius);
-        quad(center, quadWidth, quadLength, -1, kind, alpha);
+        quad(center, quadWidth, quadLength, -1, kind, alpha, tint);
     }
 
     /** A camera-facing streak; an end-on view retains a small head instead of collapsing to zero area. */

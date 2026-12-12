@@ -329,7 +329,7 @@ class GpuBeamLightSmokeTest {
     }
 
     /** Level grass, with a two-deep lake round the shots' row where asked. */
-    private static BoardScene board(boolean lake) {
+    static BoardScene board(boolean lake) {
         var image = new BufferedImage(84, 72, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < 72; y++) {
             for (int x = 0; x < 84; x++) { image.setRGB(x, y, 0xff6f7a52); }

@@ -179,7 +179,7 @@ final class GpuMissileEffects implements Disposable {
     }
 
     private final List<Launch> launches = new ArrayList<>();
-    private final GpuEffectBatch exhaust = new GpuEffectBatch(SMOKE_BUDGET + MISSILES_PER_BATCH);
+    private final GpuEffectBatch exhaust = new GpuEffectBatch(SMOKE_BUDGET + MISSILES_PER_BATCH * ROCKET_PLUME_AGES.length);
     private final Puff[] smoke = new Puff[SMOKE_BUDGET];
     private final Vector3 point = new Vector3(), direction = new Vector3(), side = new Vector3(), up = new Vector3();
     private final Vector3 right = new Vector3(), width = new Vector3(), length = new Vector3();
@@ -256,9 +256,11 @@ final class GpuMissileEffects implements Disposable {
                     float age = time - birth, remaining = Math.max(0, 1 - age / SMOKE_LIFE_SECONDS);
                     Puff sample = smoke[smokeCount];
                     if (sample == null) { sample = new Puff(); smoke[smokeCount] = sample; }
-                    position(launch, missile, at, sample.center).add(0, 0, age * 3);
-                    sample.radius = .65f + age * 4;
-                    sample.alpha = .28f * remaining * remaining;
+                    float curl = launch.seed % 127 + missile * 2.4f + at * 19;
+                    position(launch, missile, at, sample.center).add(age * 4 * MathUtils.sin(curl),
+                          age * 4 * MathUtils.cos(curl), age * (5 + MathUtils.sin(curl * 2)));
+                    sample.radius = (1.35f + age * 8) * (1 + .18f * MathUtils.sin(curl));
+                    sample.alpha = .48f * remaining * remaining;
                     sample.depth = sample.center.dot(camera.direction);
                     smokeCount++;
                 }
@@ -285,9 +287,9 @@ final class GpuMissileEffects implements Disposable {
                 if (arrowIV) {
                     rocketMotor(camera, point, direction, launch.attack.seconds, missile);
                 } else {
-                    width.set(right).scl(.5f);
-                    length.set(direction).scl(2.5f);
-                    exhaust.quad(point, width, length, 0, 1, .8f);
+                    float pulse = MathUtils.sin(launch.attack.seconds * 91 + missile * 7);
+                    plume.set(point).mulAdd(direction, 14 + 2 * pulse);
+                    exhaust.ribbon(camera, point, plume, 2.2f, 1.25f, .85f);
                 }
                 flames++;
             }

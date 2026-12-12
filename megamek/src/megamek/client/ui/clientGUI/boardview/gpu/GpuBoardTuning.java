@@ -127,6 +127,7 @@ final class GpuBoardTuning {
     private BoardSwitches custom;
     private final CheckBox depthCues;
     private final CheckBox vignette;
+    private final CheckBox impactShake;
     /** The graphics card rows; null on computers without two cards to choose from. */
     private SelectBox<GpuGraphicsCard> graphicsCard;
     private Label cardInUse;
@@ -327,6 +328,17 @@ final class GpuBoardTuning {
             public void changed(ChangeEvent event, Actor actor) {
                 boolean enabled = vignette.isChecked();
                 SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardVignette(enabled));
+            }
+        });
+        impactShake = checkbox(skin, "Impact shake", "tuning-impact-shake");
+        impactShake.setChecked(saved.getBoardImpactShake());
+        impactShake.addListener(new TextTooltip("Briefly shake the board on impacts of " + (int) ImpactShake.MIN_DAMAGE
+              + " damage or more. Heavier hits give a stronger kick.", skin, "menu"));
+        impactShake.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                boolean enabled = impactShake.isChecked();
+                SwingUtilities.invokeLater(() -> saved.setBoardImpactShake(enabled));
             }
         });
         grass = checkbox(skin, "Grass blades", "tuning-grass");
@@ -1158,6 +1170,10 @@ final class GpuBoardTuning {
     /** The lens vignette over the composited view (atmosphere-composite.frag). */
     boolean vignette() {
         return vignette.isChecked();
+    }
+
+    boolean impactShake() {
+        return impactShake.isChecked();
     }
 
     /** The window's physical size, after a resize: the render resolution shows the scene size it gives. */

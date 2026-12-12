@@ -1,17 +1,22 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
+import megamek.common.NuclearDetonation;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
@@ -24,6 +29,103 @@ class GpuPlaybackCameraTest {
     @BeforeAll
     static void loadMathNatives() {
         GdxNativesLoader.load();
+    }
+
+    @Test
+    void onlyHeavyVisibleContactsShiftTheSceneAndNeverAccumulate() {
+        var board = new BoardCamera();
+        board.resize(1920, 1080);
+        var target = UnitPlaybackFixture.unit(2, 2);
+        var center = BoardGeometry.center(target.location().coords(), 0);
+        var effects = new GpuAttackEffects();
+        var camera = board.camera;
+        for (boolean perspective : List.of(false, true)) {
+            board.setIsometric(perspective);
+            board.setPerspective(perspective);
+            board.center(center);
+            board.update();
+            float[] original = camera.combined.val.clone();
+            float[] inverse = camera.invProjectionView.val.clone();
+            var eye = camera.position.cpy();
+            var contact = impact(target, true, 30);
+            for (var ignored : List.of(impact(target, false, 40), impact(target, true, 9),
+                  impact(UnitPlaybackFixture.unit(3, 300), true, 40))) {
+                effects.update(ignored, null, Map.of());
+                assertFalse(effects.shake(camera));
+            }
+            effects.update(contact, null, Map.of());
+            contact.seconds -= .001f;
+            assertFalse(effects.shake(camera));
+            contact.seconds = contact.contactSeconds;
+            var at = camera.project(center.cpy(), 0, 0, 1920, 1080);
+            assertTrue(effects.shake(camera));
+            float pixels = at.dst(camera.project(center.cpy(), 0, 0, 1920, 1080));
+            assertTrue(pixels > 1 && pixels <= 9);
+            var shifted = camera.combined.val.clone();
+            camera.update();
+            effects.update(List.of(contact, impact(target, true, 20)), null, Map.of());
+            assertTrue(effects.shake(camera));
+            assertArrayEquals(shifted, camera.combined.val);
+            camera.update();
+            assertArrayEquals(original, camera.combined.val);
+            assertArrayEquals(inverse, camera.invProjectionView.val);
+            assertEquals(eye, camera.position);
+            effects.update(contact, null, Map.of());
+            contact.seconds += ImpactShake.MAX_SECONDS;
+            assertFalse(effects.shake(camera));
+        }
+    }
+
+    @Test
+    void kickScalesThroughArtilleryAndScheduledBlastsAndWaitsForIgnition() {
+        var board = new BoardCamera();
+        board.resize(1920, 1080);
+        var camera = board.camera;
+        var target = UnitPlaybackFixture.unit(2, 2);
+        var center = BoardGeometry.center(target.location().coords(), 0);
+        board.center(center);
+        board.update();
+        var effects = new GpuAttackEffects();
+        float last = 0;
+        var at = camera.project(center.cpy(), 0, 0, 1920, 1080);
+        for (int damage : new int[] { 10, 20, 25, 100, 100000 }) {
+            if (damage <= 20) {
+                effects.update(impact(target, true, damage), null, Map.of());
+            } else {
+                effects.update(List.of(), null, Map.of());
+                effects.detonate(new NuclearDetonation(new UUID(7, damage), 0,
+                      target.location().coords(), 0, damage, 10, 0, 0));
+            }
+            assertTrue(effects.shake(camera));
+            float pixels = at.dst(camera.project(center.cpy(), 0, 0, 1920, 1080));
+            assertTrue(pixels > last && pixels <= 9);
+            camera.update();
+            last = pixels;
+            effects.advance(1);
+            effects.clearArtilleryBlasts();
+        }
+        var blasts = new GpuArtilleryBlast();
+        var shell = new ResolvedAttack.Shot("", Set.of(), true, false, 1, 0, true).withDamagePerHit(25);
+        blasts.detonate(center, shell.withDamagePerHit(0), null, 1);
+        assertEquals(ImpactShake.NONE, blasts.shake(camera));
+        blasts.detonate(center, shell, null, 2);
+        assertTrue(blasts.shake(camera).strength() > 0);
+        blasts.advance(1);
+        assertEquals(ImpactShake.NONE, blasts.shake(camera));
+        var fuel = new ResolvedAttack.Shot("", Set.of("M_FAE"), true, false, 1, 0, true).withDamagePerHit(25);
+        blasts.detonate(center, fuel, null, 3);
+        assertEquals(ImpactShake.NONE, blasts.shake(camera));
+        blasts.advance(GpuArtilleryBlast.FUEL_AIR_IGNITION_SECONDS);
+        assertTrue(blasts.shake(camera).strength() > 0);
+    }
+
+    private static UnitAttack impact(BoardScene.Unit target, boolean hit, int damage) {
+        var source = UnitPlaybackFixture.unit(1, 1);
+        var combat = UnitPlaybackFixture.attack(source, target, ResolvedAttack.Kind.SHOT, hit);
+        var result = combat.result().withImpacts(List.of(new ResolvedAttack.Impact("*", false, damage)));
+        var attack = new UnitAttack(new BoardScene.Combat(result, source, target, target.location()));
+        attack.seconds = attack.contactSeconds;
+        return attack;
     }
 
     @Test

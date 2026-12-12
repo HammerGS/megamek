@@ -1164,6 +1164,34 @@ class GpuBattleView extends ApplicationAdapter {
                   hovered, UnitScreenScale.hexPixels(boardCamera.camera.zoom, 1), Gdx.graphics.getDeltaTime(),
                   source.uiPreferences().overlays().statusBadges(), casualties.casualties());
         }
+        boolean shifted = !hidden && tuning.impactShake() && playback.clockRunning() && history.speed() != UnitMotion.Speed.INSTANT
+              && attackEffects.shake(boardCamera.camera);
+        try {
+            renderScene(frame, atmosphereSettings, units, outlined, wireframeView);
+        } finally {
+            // Overlays follow the same projection as their units. HUD and subsequent picking use the original.
+            if (shifted) { boardCamera.camera.update(); }
+        }
+        renderStage("annotations and UI");
+        renderAnnotations();
+        renderMarquee();
+        renderEntrance();
+        if (hidden) {
+            warmUp(detailChanged);
+            renderStage(null);
+            return;
+        }
+        try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) { ui.draw(); }
+        renderStage(null);
+        if (reloadingAssets) {
+            reloadingAssets = false;
+            tuning.assetReloadFinished(true);
+        }
+        frames++;
+    }
+
+    private void renderScene(BoardSource.Frame frame, BoardAtmosphere.Settings atmosphereSettings,
+          List<ModelInstance> units, List<ModelInstance> outlined, boolean wireframeView) {
         renderStage("cutaways and light");
         atmosphere.updateLight(boardCamera);
         terrain.setAtmosphere(atmosphere.lighting());
@@ -1294,22 +1322,6 @@ class GpuBattleView extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         tactical.renderLabels(boardCamera.camera);
         renderEditorObjectControls();
-        renderStage("annotations and UI");
-        renderAnnotations();
-        renderMarquee();
-        renderEntrance();
-        if (hidden) {
-            warmUp(detailChanged);
-            renderStage(null);
-            return;
-        }
-        try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) { ui.draw(); }
-        renderStage(null);
-        if (reloadingAssets) {
-            reloadingAssets = false;
-            tuning.assetReloadFinished(true);
-        }
-        frames++;
     }
 
     /**
@@ -2637,11 +2649,11 @@ class GpuBattleView extends ApplicationAdapter {
             var landing = attack.event.destination();
             boolean affected = blast ? landing.coords().equals(unit.location().coords()) : target != null && target.id() == unit.id();
             if (affected && blast) {
-                push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), damage(attack));
+                push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), attack.damage());
             } else if (affected) {
                 var attacker = attack.event.attacker();
                 push.mulAdd(away(at, UnitAttack.center(unitInstances.get(attacker.id() + ":" + attacker.part()),
-                      attacker.location(), new Vector3())), damage(attack));
+                      attacker.location(), new Vector3())), attack.damage());
             }
             if (affected && !attack.death() && !attack.defensive() && attack.event.result().hit()
                   && attack.seconds >= attack.contactSeconds
@@ -2663,14 +2675,6 @@ class GpuBattleView extends ApplicationAdapter {
         var recent = recentHit(unit);
         return new Hit(push.isZero(1e-6f) ? null : push, hoverClock,
               cause != null ? cause : recent == null ? null : recent.cause());
-    }
-
-    /** The damage an attack dealt, as its impacts report it, or its rounds' when it reports none (an area blast). */
-    private static float damage(UnitAttack attack) {
-        var result = attack.event.result();
-        float dealt = 0;
-        for (var impact : result.impacts()) { dealt += impact.weight(); }
-        return dealt > 0 || !result.hit() || result.shot() == null ? dealt : (float) result.shot().damagePerHit();
     }
 
     /** The hits that played against {@code unit} in the last {@link #HIT_MEMORY_SECONDS}, or null. */

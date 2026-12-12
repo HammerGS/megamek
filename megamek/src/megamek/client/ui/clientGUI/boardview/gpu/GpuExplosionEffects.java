@@ -85,7 +85,8 @@ final class GpuExplosionEffects implements Disposable {
             Volume volume = volumes[i];
             float glow = volume.fire * volume.alpha * (1 - volume.age);
             if (glow < .05f) { continue; }
-            into.add(new GpuLavaLighting.Source(-1, volume.center.cpy(), .8f * glow, FIRE, 2 * volume.radius));
+            // A shell has several overlapping lobes. Keep their combined spill below the white core.
+            into.add(new GpuLavaLighting.Source(-1, volume.center.cpy(), .15f * glow, FIRE, 2 * volume.radius));
         }
     }
     int size() { return count; }
