@@ -478,6 +478,12 @@ class GpuMovePlanTest {
             GpuMovePlan.Roll roll = shown.rolls().get(0);
             assertEquals(NORTH_1, roll.coords());
             assertTrue(roll.text().matches("PSR \\d+\\+"), roll.text());
+            // The plate's hover card breaks it down: the reason, the base skill first, and what it needs.
+            assertEquals(1, roll.checks().size());
+            GpuMovePlan.Check check = roll.checks().get(0);
+            assertFalse(check.reason().isEmpty());
+            assertFalse(check.modifiers().isEmpty());
+            assertTrue(check.needs().startsWith("Needs " + roll.text().substring(4) + " on 2d6"), check.needs());
             assertFalse(shown.warnings().isEmpty());
         }
     }

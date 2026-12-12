@@ -120,7 +120,8 @@ final class GpuBoardChip {
     }
 
     /**
-     * The turn arrows at the unit's sides: left and right, one hexside each. They stand at the unit's middle, a least
+     * The turn arrows at the unit's sides: left and right, one hexside each, quiet discs on the board that light on
+     * hover. They stand at the unit's middle, a least
      * reach from it so a small unit (zoomed out) doesn't crowd them, and never rise into the column above, at any zoom.
      * Their tips name the key and teach the drag that faces any hex.
      */
@@ -129,6 +130,8 @@ final class GpuBoardChip {
         private static final float SIDE = 6;
         private static final float MIN_REACH = 14;
         private static final float CLEARANCE = 6;
+        /** The arrows' quiet discs: the board, not the chip, is what they sit on. */
+        static final float SIZE = 22;
         /** A unit's middle, .55 up its screen rectangle, as the board labels'. */
         static final float MIDDLE = .55f;
 
@@ -146,10 +149,10 @@ final class GpuBoardChip {
         }
 
         private static UiButton arrow(UiKit ui, Group parent, String icon, String name, Runnable action) {
-            UiButton button = ui.button("hud-confirm-step", icon, null, null);
+            UiButton button = ui.button("hud-turn-rim", icon, null, null);
             button.setName(name);
             UiKit.onChange(button, action);
-            button.setSize(BUTTON, BUTTON);
+            button.setSize(SIZE, SIZE);
             button.setVisible(false);
             parent.addActor(button);
             return button;
@@ -171,8 +174,8 @@ final class GpuBoardChip {
             left.setDisabled(!enabled);
             right.setDisabled(!enabled);
             float reach = Math.max(width / 2, MIN_REACH) + SIDE;
-            float y = Math.min(middle.y - BUTTON / 2, lowest.getY() - CLEARANCE - BUTTON);
-            place(parent, left, middle.x - reach - BUTTON, y);
+            float y = Math.min(middle.y - SIZE / 2, lowest.getY() - CLEARANCE - SIZE);
+            place(parent, left, middle.x - reach - SIZE, y);
             place(parent, right, middle.x + reach, y);
             left.setVisible(true);
             right.setVisible(true);

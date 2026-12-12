@@ -4,7 +4,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
@@ -18,16 +20,19 @@ import megamek.client.ui.gdx.UiTheme;
 /**
  * Short text on small plates over the board's hexes: the Damage overlay's expected damage centred on each tinted hex,
  * so the board says how much rather than only where, and the names of the bot order marks beside their hexes, a fire
- * mission hex's after its number. A second set, over the units' labels, holds the rolls a planned route needs.
+ * mission hex's after its number. A second set, over the units' labels, holds the rolls a planned route needs; the
+ * pointer over one of those opens a card that breaks its rolls down.
  */
 final class GpuBoardTags implements GpuHud.Component {
     /**
      * A plate's text and where it lies in stage units (y up): centred on {@code at}, or {@code beside} it, its left
      * edge there; a {@code number} other than 0 goes before the text in a ring of the colour {@code rgb}. The text is
      * in {@code ink}. An {@code away} direction (a unit vector) instead sets the plate just clear of {@code at} that
-     * way, its nearest edge {@link #CLEAR} from it: beside a line through {@code at}.
+     * way, its nearest edge {@link #CLEAR} from it: beside a line through {@code at}. A route roll's plate carries its
+     * {@code roll}, which the hover card breaks down.
      */
-    record Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink, Vector2 away) {
+    record Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink, Vector2 away,
+          GpuMovePlan.Roll roll) {
         Tag(Vector2 at, String text, boolean beside) {
             this(at, text, beside, 0, 0);
         }
@@ -37,7 +42,7 @@ final class GpuBoardTags implements GpuHud.Component {
         }
 
         Tag(Vector2 at, String text, boolean beside, int number, int rgb, Color ink) {
-            this(at, text, beside, number, rgb, ink, null);
+            this(at, text, beside, number, rgb, ink, null, null);
         }
     }
 
@@ -46,17 +51,28 @@ final class GpuBoardTags implements GpuHud.Component {
 
     /** At most this many plates show; the board view leaves out hexes too small on the screen for one. */
     private static final int MOST = 400;
+    /** The hover card's gap to its plate and to the window's edges. */
+    private static final float CARD_GAP = 6;
+    private static final float EDGE = 8;
 
     private final UiKit ui;
     private final Group root = new Group();
     private final List<Plate> plates = new ArrayList<>();
     private List<Tag> tags = List.of();
+    /** The breakdown of the route roll under the pointer. */
+    private final Table card = new Table();
+    private GpuMovePlan.Roll carded;
 
     GpuBoardTags(GpuHudKit kit, String name) {
         ui = kit.ui;
         root.setName(name);
         root.setTransform(false);
         root.setTouchable(Touchable.disabled);
+        card.setName(name + "-card");
+        card.setBackground(ui.skin.getDrawable("tip"));
+        card.pad(7, 9, 8, 9);
+        card.setVisible(false);
+        root.addActor(card);
     }
 
     @Override
@@ -85,6 +101,66 @@ final class GpuBoardTags implements GpuHud.Component {
         for (int index = shown; index < plates.size(); index++) {
             plates.get(index).table.setVisible(false);
         }
+        showCard(hovered(shown));
+    }
+
+    /** The shown plate under the pointer that carries a route roll, or null. */
+    private Plate hovered(int shown) {
+        if (Gdx.input == null || root.getStage() == null) {
+            return null;
+        }
+        Vector2 pointer = root.stageToLocalCoordinates(root.getStage().screenToStageCoordinates(
+              new Vector2(Gdx.input.getX(), Gdx.input.getY())));
+        for (int index = shown - 1; index >= 0; index--) {
+            Plate plate = plates.get(index);
+            Table table = plate.table;
+            if (plate.roll != null && pointer.x >= table.getX() && pointer.x <= table.getX() + table.getWidth()
+                  && pointer.y >= table.getY() && pointer.y <= table.getY() + table.getHeight()) {
+                return plate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The hovered plate's card: the roll's kind, then each roll's reason, its base skill and modifiers, and what it
+     * needs. It stands over the plate, or under it near the window's top, kept inside the window.
+     */
+    private void showCard(Plate plate) {
+        card.setVisible(plate != null);
+        if (plate == null) {
+            return;
+        }
+        if (!plate.roll.equals(carded)) {
+            carded = plate.roll;
+            card.clearChildren();
+            card.add(ui.label(UiTheme.upper(carded.title()), "hud-name", 12, Color.WHITE)).colspan(2).left()
+                  .padBottom(2).row();
+            for (GpuMovePlan.Check check : carded.checks()) {
+                if (!check.reason().isEmpty()) {
+                    card.add(ui.label(check.reason(), "hud-medium", 11, UiTheme.AMBER)).colspan(2).left()
+                          .padTop(4).row();
+                }
+                for (String modifier : check.modifiers()) {
+                    String[] parts = modifier.split("\t", 2);
+                    card.add(ui.label(parts[0], "hud-small", 11, UiTheme.ACCENT)).left().expandX();
+                    card.add(ui.label(parts.length > 1 ? parts[1] : "", "hud-medium", 11, UiTheme.TEXT)).right()
+                          .padLeft(12).row();
+                }
+                card.add(ui.label(check.needs(), "hud-medium", 11, UiTheme.TEXT)).colspan(2).left().padTop(2)
+                      .row();
+            }
+            card.pack();
+        }
+        Table table = plate.table;
+        float x = table.getX() + table.getWidth() / 2 - card.getWidth() / 2;
+        float y = table.getY() + table.getHeight() + CARD_GAP;
+        if (y + card.getHeight() > root.getStage().getHeight() - EDGE) {
+            y = table.getY() - CARD_GAP - card.getHeight();
+        }
+        x = MathUtils.clamp(x, EDGE, Math.max(EDGE, root.getStage().getWidth() - card.getWidth() - EDGE));
+        card.setPosition(Math.round(x), Math.round(Math.max(EDGE, y)));
+        card.toFront();
     }
 
     private final class Plate {
@@ -97,6 +173,7 @@ final class GpuBoardTags implements GpuHud.Component {
         private int shownNumber;
         private int shownRgb;
         private Color shownInk;
+        private GpuMovePlan.Roll roll;
 
         Plate() {
             table.setBackground(ui.skin.getDrawable("tip"));
@@ -108,6 +185,7 @@ final class GpuBoardTags implements GpuHud.Component {
         }
 
         void show(Tag tag) {
+            roll = tag.roll() == null || tag.roll().checks().isEmpty() ? null : tag.roll();
             if (!tag.ink().equals(shownInk)) {
                 shownInk = tag.ink();
                 label.getStyle().fontColor = shownInk;

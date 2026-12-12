@@ -1,10 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.facing;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.signed;
 import static megamek.client.ui.gdx.UiKit.text;
 import static megamek.client.ui.gdx.UiTheme.rgba;
 
@@ -38,14 +36,14 @@ import megamek.common.units.Entity;
 
 /**
  * Board labels, the HUD's lowest layer with the nameplates: the fire preview's TN badges and flowing guides,
- * the selected weapon's TN badges, the traces of the queued attacks with the target cards' leaders, the destination
- * tip, the waypoint numbers and the playback pop-ups. The guides, traces and leaders are the prototype's #fx layer,
+ * the selected weapon's TN badges, the traces of the queued attacks with the target cards' leaders, the waypoint
+ * numbers and the playback pop-ups. The guides, traces and leaders are the prototype's #fx layer,
  * {@link #fx()}, which lies under every board label; the rest is {@link #actor()}. The badges of the hovered unit and
  * of the unit the card shows are drawn over the others. Units are placed by the frame's HudView and hexes by the board
  * camera; the component presents snapshots only and posts no command.
  */
 final class GpuBoardLabels implements GpuHud.Component {
-    /** overlay.js mid(): a unit's middle at .55 of its height; the tip at .9 of the unit's height over its hex. */
+    /** overlay.js mid(): a unit's middle at .55 of its height; the Move chip at .9 of the unit's height over its hex. */
     private static final float MIDDLE = .55f;
     static final float TIP_HEIGHT = .9f;
     /** The Tactical View anchors a unit's labels at its base ring's north point, half up its screen square. */
@@ -58,16 +56,6 @@ final class GpuBoardLabels implements GpuHud.Component {
      */
     private static final float BADGE_RISE = 4;
     private static final float BADGE_GAP = 6;
-    /**
-     * .tip3d's bottom stands over the board's Move chip (GpuMoveConfirm), which sits on the same anchor; 8 inside the
-     * window.
-     */
-    private static final float TIP_RISE = GpuMoveConfirm.HEADROOM;
-    /** Without room above the chip, the tip's near edge this far beside the anchor: clear of Move and Clear. */
-    private static final float TIP_SIDE = 84;
-    private static final float EDGE = 8;
-    /** overlay.js refreshHudRects: the HUD rectangles labels keep clear of are 6 units larger on every side. */
-    private static final float HUD_MARGIN = 6;
     /** .pinno: a 20-unit disc 22 units above its hex, 700 11 Roboto, shadow 0 2px 6px rgba(0, 0, 0, .5). */
     private static final float PIN_SIZE = 20;
     private static final float PIN_RISE = 22;
@@ -155,7 +143,6 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final Table root = new Table();
     /** The #fx layer: guides, traces and leaders. */
     private final Strokes strokes = new Strokes();
-    private final Table tip = new Table();
     /** The Tactical View's "REAR" chip two hexes behind the enemy whose arcs the ground layer shades. */
     private final Table rear = new Table();
     private final Group pins = new Group();
@@ -172,14 +159,13 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final Map<Integer, Badge> badgeActors = new HashMap<>();
     /** The anchors of the targets that get a card this frame, for the leaders. */
     private final Map<TargetKey, Vector2> cardHeads = new HashMap<>();
-    private List<String> tipLines = List.of();
     private Map<TargetKey, Rectangle> cards = Map.of();
     private GpuHud.Inputs inputs;
     private boolean frozen;
     private float popLife = POP_LIFE;
 
     /**
-     * {@code camera} places the labels that belong to hexes (the destination tip, the waypoint numbers, guides from
+     * {@code camera} places the labels that belong to hexes (the waypoint numbers, guides from
      * the destination); {@code contacts} owns the guide toggles (F3), and the open preview row is the enemy the card
      * shows (F9); the pop-ups come from the state's playback history. The TN badges stand on the {@code nameplates},
      * which update first.
@@ -201,16 +187,13 @@ final class GpuBoardLabels implements GpuHud.Component {
         strokes.setName("board-fx");
         // Labels never take a press: the board below gets it, as the prototype's label layer lets it through.
         root.setTouchable(Touchable.disabled);
-        tip.setName("route-tip");
         rear.setName("rear-chip");
         rear.setBackground(box(rgba(255, 196, 84, .92f), rgba(255, 214, 140, 1), 2, 7));
         rear.add(ui.label(UiTheme.upper(text("GpuBoard.hud.labels.rear")), "hud-medium", 11, Color.valueOf("2A2112")));
         rear.pack();
-        tip.setBackground(box(rgba(20, 28, 29, .94f), rgba(232, 241, 235, .6f), 9, 12));
         for (Group layer : List.of(pins, badges, pops)) {
             layer.setTransform(false);
         }
-        root.addActor(tip);
         root.addActor(rear);
         root.addActor(pins);
         root.addActor(badges);
@@ -243,7 +226,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         Set<Integer> badged = new LinkedHashSet<>();
         strokes.round = view.tactical();
         rear(scene, inputs.frame().status(), view);
-        plan(scene, inputs.frame().status(), panels.move(), view, inputs.panelBounds());
+        plan(scene, panels.move(), view);
         preview(scene, panels.preview(), panels.move(), view, badged);
         fire(panels.fire(), view, badged);
         if (inputs.preferences().overlays().unitLinks()) {
@@ -338,33 +321,12 @@ final class GpuBoardLabels implements GpuHud.Component {
         disc.dispose();
     }
 
-    // The movement plan: the destination tip and the waypoint numbers (A.7 G5, G8).
+    // The movement plan: the waypoint numbers (A.7 G8).
 
-    private void plan(BoardScene scene, GpuBattleStatus.Snapshot status, GpuMovePlan.Snapshot move,
-          GpuHud.HudView view, List<Rectangle> panels) {
-        // Only a plotted route of a unit the HUD plans (the hover route has no tip), on the board shown.
+    private void plan(BoardScene scene, GpuMovePlan.Snapshot move, GpuHud.HudView view) {
+        // Only a plotted route of a unit the HUD plans, on the board shown.
         boolean planned = scene != null && move.active() && move.planner() && move.destination() != null
               && !move.route().isEmpty() && move.route().getLast().boardId() == scene.boardId();
-        Vector2 anchor = planned ? lifted(plannedPoint(scene, move.route().getLast(), view),
-              move.entityId(), TIP_HEIGHT, view) : null;
-        GpuBattleStatus.UnitStatus unit = planned ? GpuHudState.unit(status, move.entityId()) : null;
-        if (anchor != null && unit != null && move.route().getLast().coords().equals(unit.position())
-              && unit.boardId() == scene.boardId()) {
-            // A route that ends on the unit's own hex (a turn in place): the Move chip stands on the unit's tag.
-            anchor.y = Math.max(anchor.y, nameplates.top(move.entityId(), anchor.y));
-        }
-        if (anchor != null && GpuMoveConfirm.steps(scene, move)) {
-            // The Move chip stands on the elevation stepper's row.
-            anchor.y += GpuMoveConfirm.STEPPER_ROOM;
-        }
-        tip.setVisible(anchor != null);
-        if (anchor != null) {
-            showTip(move);
-            // The Tactical View's tip also keeps clear of the units' bases.
-            List<Rectangle> obstacles = new ArrayList<>(panels);
-            if (view.tactical()) { obstacles.addAll(view.unitRects().values()); }
-            placeTip(anchor, obstacles);
-        }
         List<GpuMovePlan.Step> shown = planned ? move.pins() : List.of();
         while (pinActors.size() < shown.size()) {
             pinActors.add(new Pin(pinActors.size() + 1));
@@ -389,60 +351,6 @@ final class GpuBoardLabels implements GpuHud.Component {
         if (at != null) {
             rear.setPosition(Math.round(at.x - rear.getWidth() / 2), Math.round(at.y - rear.getHeight() / 2));
         }
-    }
-
-    private void showTip(GpuMovePlan.Snapshot move) {
-        List<String> lines = new ArrayList<>(List.of(
-              UiTheme.upper(text(move.auto() ? "GpuBoard.hud.tip.titleAuto" : "GpuBoard.hud.tip.title",
-                    move.typeLabel(), move.cost(), move.budget())),
-              text("GpuBoard.hud.tip.heat", signed(move.heat()), signed(move.tmm())),
-              text("GpuBoard.hud.tip.facing", facing(move.facing()), move.pins().size())));
-        if (!move.warnings().isEmpty()) {
-            lines.add(text("GpuBoard.hud.tip.pilotingRoll", String.join(", ", move.warnings())));
-        }
-        if (lines.equals(tipLines)) {
-            return;
-        }
-        tipLines = lines;
-        tip.clearChildren();
-        // .tip3d b: 700 13 Condensed white, 2 above the 11.5-unit ink2 lines.
-        tip.add(ui.label(lines.getFirst(), "hud-name", 13, Color.WHITE)).left().padBottom(2).row();
-        for (String line : lines.subList(1, lines.size())) {
-            tip.add(ui.label(line, "hud-small", 11.5f, UiTheme.ACCENT)).left().row();
-        }
-        tip.pack();
-    }
-
-    /**
-     * The tip squarely on top of the board's Move chip, centred over the anchor so card, chip and unit read as one
-     * column. Without room above (a destination near the window's top) it stands beside the chip at its height, right
-     * of it or left over a HUD panel. Slid sideways past a HUD panel it would cover; kept 8 units inside the window.
-     */
-    private void placeTip(Vector2 anchor, List<Rectangle> panels) {
-        float width = tip.getWidth();
-        float height = tip.getHeight();
-        float ceiling = root.getHeight() - EDGE - height;
-        boolean above = anchor.y + TIP_RISE <= ceiling;
-        float x = above ? anchor.x - width / 2 : anchor.x + TIP_SIDE;
-        float bottom = above ? anchor.y + TIP_RISE : Math.min(anchor.y, ceiling);
-        for (Rectangle panel : panels) {
-            Rectangle keepOut = new Rectangle(panel.x - HUD_MARGIN, panel.y - HUD_MARGIN,
-                  panel.width + 2 * HUD_MARGIN, panel.height + 2 * HUD_MARGIN);
-            if (!keepOut.overlaps(new Rectangle(x, bottom, width, height))) {
-                continue;
-            }
-            if (above) {
-                // To the panel's nearer side, the card still over the chip as far as the panel allows.
-                float left = keepOut.x - width;
-                float right = keepOut.x + keepOut.width;
-                x = Math.abs(left - x) <= Math.abs(right - x) ? left : right;
-            } else {
-                x = anchor.x - TIP_SIDE - width;
-                break;
-            }
-        }
-        x = MathUtils.clamp(x, EDGE, Math.max(EDGE, root.getWidth() - width - EDGE));
-        tip.setPosition(Math.round(x), Math.round(bottom));
     }
 
     // The movement fire preview: TN badges and guides (A.6 F9).
@@ -681,18 +589,6 @@ final class GpuBoardLabels implements GpuHud.Component {
         }
         return new Rectangle(ground.x - rect.width / 2, view.tactical() ? ground.y - rect.height / 2 : ground.y,
               rect.width, rect.height);
-    }
-
-    /**
-     * A point over a hex at {@code fraction} of the unit's screen height, as the prototype anchors the unit's pose
-     * there (the Tactical View at its base ring's north point, like a head); null off the board or behind the camera.
-     */
-    private Vector2 lifted(Vector2 ground, int unit, float fraction, GpuHud.HudView view) {
-        Rectangle rect = view.unitRects().get(unit);
-        if (ground == null) {
-            return null;
-        }
-        return ground.add(0, rect == null ? 0 : (view.tactical() ? RING_NORTH : fraction) * rect.height);
     }
 
     /** Movement labels follow the exact floor; the Tactical View keeps its flat board projection. */

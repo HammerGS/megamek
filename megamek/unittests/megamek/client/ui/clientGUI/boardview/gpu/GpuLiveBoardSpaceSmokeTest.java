@@ -269,15 +269,9 @@ class GpuLiveBoardSpaceSmokeTest {
         verifyPlate(live, view, "pip-" + ARCHER, ARCHER);
         assertEquals(.45f, live.actor("pip-" + ATLAS).getColor().a, .001f, "The moved Atlas's pip fades");
 
-        Actor tip = live.actor("route-tip");
-        assertTrue(GpuBoardTestUi.shown(tip), "The destination tip");
-        assertTrue(GpuBoardTestUi.texts(tip).getFirst().contains(move.cost() + " / " + move.budget()),
-              () -> "The tip names the route's cost: " + GpuBoardTestUi.texts(tip));
+        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("route-tip")),
+              "No destination card: the Move chip says it");
         Vector2 destination = live.hex(DESTINATION);
-        Vector2 corner = tip.localToStageCoordinates(new Vector2());
-        assertTrue(corner.x > destination.x || corner.x + tip.getWidth() < destination.x,
-              "The tip stands beside the destination");
-        assertTrue(corner.y > destination.y && corner.y < destination.y + 200, "The tip hangs above it");
         Actor pin = live.actor("pin-1");
         assertTrue(GpuBoardTestUi.shown(pin), "The waypoint's number");
         Vector2 waypoint = live.hex(WAYPOINT);
@@ -286,16 +280,21 @@ class GpuLiveBoardSpaceSmokeTest {
         assertEquals(waypoint.y + 22, pinCentre.y, 1.5f, "22 units above its hex");
         assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("pin-2")), "One waypoint, one number");
 
-        // The board's Move and Clear chip, centred over the destination's head as deployment's pair stands over a
-        // placed unit, with the tip above it.
-        Actor move3d = live.actor("move-confirm-done");
+        // The board's Move chip, centred over the destination's head as deployment's chip stands over a placed unit:
+        // it names the gait and its cost, then the TMM and heat the route ends with, over the gait's colour.
+        UiButton move3d = (UiButton) live.actor("move-confirm-done");
         assertTrue(GpuBoardTestUi.shown(move3d), "The destination's Move button");
+        assertEquals(UiTheme.upper("Move · " + move.typeLabel() + " " + move.cost() + "/" + move.budget()),
+              move3d.getText().toString());
+        assertTrue(GpuBoardTestUi.texts(move3d).contains(UiTheme.upper("TMM " + GpuHudKit.signed(move.tmm())
+              + " · Heat " + GpuHudKit.signed(move.heat()))), () -> "The chip's stats: " + GpuBoardTestUi.texts(move3d));
+        assertTrue(GpuBoardTestUi.shown(live.actor("move-confirm-gait")), "The gait's colour under Move");
         Actor chip = move3d.getParent();
         Vector2 chipCorner = chip.localToStageCoordinates(new Vector2());
         assertEquals(destination.x, chipCorner.x + chip.getWidth() / 2, 1.5f, "The chip is centred on the destination");
         assertTrue(chipCorner.y > destination.y, "The chip stands over the destination");
-        assertTrue(chipCorner.y + chip.getHeight() < corner.y, "The tip stands over the chip");
-        assertTrue(GpuBoardTestUi.shown(live.actor("move-confirm-clear")), "The chip's Clear");
+        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-clear")),
+              "Esc, a right-click or the dock clear a route: the chip has no Clear");
         assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-context")),
               "A standing unit's chip has no context command");
         verifyTurnArrows(live, destination, chipCorner.y, "3D");
@@ -369,11 +368,11 @@ class GpuLiveBoardSpaceSmokeTest {
     }
 
     /**
-     * The board's elevation stepper: none for the Mek; for a unit that changes elevation, Go down, its elevation and Go
-     * up in a row centred under the ghost and the turn arrows.
+     * The chip's elevation ends: none for the Mek; for a unit that changes elevation, Go down and Go up either side of
+     * Move, its elevation leading Move's second line, the chip still centred over the ghost and over the turn arrows.
      */
     private static void verifyElevationStepper(Live live, GpuMovePlan.Snapshot move) throws Exception {
-        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-height")),
+        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-height-up")),
               "A Mek's elevation stays in More");
         GpuBoardSource.Frame published = live.frame.get();
         BoardScene s = published.scene();
@@ -394,21 +393,28 @@ class GpuLiveBoardSpaceSmokeTest {
               new GpuHudData(panels.phase(), vtol, panels.fire(), panels.physical(), panels.record(),
                     panels.preview(), panels.chat(), panels.toasts(), panels.los(), panels.players())));
         try {
-            Actor stepper = live.actor("move-confirm-height");
-            assertTrue(GpuBoardTestUi.shown(stepper), "The VTOL's elevation stepper");
-            assertEquals("Elev 4", ((UiButton) live.actor("move-confirm-height-readout")).getText().toString());
-            assertFalse(((UiButton) live.actor("move-confirm-height-up")).isDisabled());
-            assertTrue(((UiButton) live.actor("move-confirm-height-down")).isDisabled());
+            UiButton up = (UiButton) live.actor("move-confirm-height-up");
+            UiButton down = (UiButton) live.actor("move-confirm-height-down");
+            assertTrue(GpuBoardTestUi.shown(up) && GpuBoardTestUi.shown(down), "The VTOL's elevation ends");
+            assertFalse(up.isDisabled());
+            assertTrue(down.isDisabled());
+            Actor done = live.actor("move-confirm-done");
+            assertTrue(GpuBoardTestUi.texts(done).stream().anyMatch(line -> line.startsWith("ELEV 4 · ")),
+                  () -> "The elevation leads Move's second line: " + GpuBoardTestUi.texts(done));
+            Actor chip = done.getParent();
+            assertSame(chip, up.getParent(), "Go up is one of the chip's ends");
+            Vector2 chipCorner = chip.localToStageCoordinates(new Vector2());
+            Vector2 lowerCorner = down.localToStageCoordinates(new Vector2());
+            Vector2 doneCorner = done.localToStageCoordinates(new Vector2());
+            Vector2 upperCorner = up.localToStageCoordinates(new Vector2());
+            assertTrue(lowerCorner.x < doneCorner.x && upperCorner.x > doneCorner.x + done.getWidth(),
+                  "Go down left of Move, Go up right of it");
+            Vector2 destination = live.hex(DESTINATION);
+            assertEquals(destination.x, chipCorner.x + chip.getWidth() / 2, 1.5f, "Centred over the ghost");
             Actor right = live.actor("move-confirm-turn-right");
             Vector2 arrow = right.localToStageCoordinates(new Vector2());
-            Vector2 corner = stepper.localToStageCoordinates(new Vector2());
-            Vector2 destination = live.hex(DESTINATION);
-            assertEquals(destination.x, corner.x + stepper.getWidth() / 2, 1.5f, "Centred over the ghost");
-            Actor chip = live.actor("move-confirm-done").getParent();
-            Vector2 chipCorner = chip.localToStageCoordinates(new Vector2());
-            assertTrue(chipCorner.y >= corner.y + stepper.getHeight(), "The Move chip on the stepper");
-            assertTrue(arrow.y + right.getHeight() <= corner.y, "The turn arrows under the stepper");
-            assertTrue(corner.y >= destination.y, "Over the ghost's feet");
+            assertTrue(arrow.y + right.getHeight() <= chipCorner.y, "The turn arrows under the chip");
+            assertTrue(chipCorner.y >= destination.y, "Over the ghost's feet");
             live.capture("i1b-movement-3d-elevation.png");
         } finally {
             live.show(published);

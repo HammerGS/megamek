@@ -141,9 +141,6 @@ class GpuBoardLabelsSmokeTest {
             labels.update(inputs);
         }
 
-        Table tip() {
-            return root.findActor("route-tip");
-        }
 
         Actor pin(int number) {
             return root.findActor("pin-" + number);
@@ -211,22 +208,17 @@ class GpuBoardLabelsSmokeTest {
                 labels.click(hud, "contacts-preview-" + TIMBER_WOLF);
                 view = draw(hud, board, overlay, labels, frame);
                 assertEquals(TIMBER_WOLF, labels.state.inspected, "The open row is the inspected enemy");
-                assertEquals(List.of("WALK " + DOT + " 2 / 3 MP " + DOT + " AUTO", "Heat +1 " + DOT + " TMM +0",
-                      "Facing N " + DOT + " 0 pinned waypoints"), texts(labels.tip()));
-                Vector2 destination = board.screen(ground(scene, walk.destination()));
-                assertEquals(Math.round(destination.x + 56), GpuHudTestStage.bounds(labels.tip()).x, 1,
-                      "The tip starts 56 right of the destination");
+                assertNull(labels.root.findActor("route-tip"), "The Move chip says what the route is: no card");
                 Map<Integer, List<String>> preview = new HashMap<>();
                 preview.put(TIMBER_WOLF, List.of("4+", "92%"));
                 preview.put(KING_CRAB, List.of("6+", "72%"));
                 preview.put(BATTLEMASTER, List.of("6+", "72%"));
                 preview.keySet().retainAll(view.unitHeads().keySet());
                 assertEquals(preview, labels.badges(view), "The preview's targets with a shot get a TN badge");
-                capture(hud, "labels-02", "02-movement-fire-preview.jpg", new Crop("tip", labels.tip(), 993, 444),
-                      new Crop("area", area(hud, 540, 250, 860, 640), 540, 250)).dispose();
+                capture(hud, "labels-02", "02-movement-fire-preview.jpg", new Crop("area", area(hud, 540, 250, 860, 640), 540, 250)).dispose();
                 labels.dispose();
 
-                // Shot 03: the Panther runs on past a waypoint; near the right column the tip slides left of it.
+                // Shot 03: the Panther runs on past a waypoint, its number over the pinned hex.
                 labels = new Labels(hud, board.camera);
                 GpuMovePlan.Snapshot run = pantherMove(scene);
                 run = facts(run, "run", 5, 6, 2, 1, run.pins());
@@ -237,17 +229,10 @@ class GpuBoardLabelsSmokeTest {
                 labels.state.update(moving, GpuUnitRecord.Snapshot.EMPTY, false);
                 frame(board, false, unit(scene, PANTHER).location().coords(), 118, 1147, 660);
                 draw(hud, board, overlay, labels, frame);
-                assertEquals(List.of("RUN " + DOT + " 5 / 6 MP " + DOT + " AUTO", "Heat +2 " + DOT + " TMM +1",
-                      "Facing NE " + DOT + " 1 pinned waypoint"), texts(labels.tip()));
-                destination = board.screen(ground(scene, run.destination()));
-                Rectangle tip = GpuHudTestStage.bounds(labels.tip());
-                assertTrue(tip.x + tip.width < destination.x + tip.width / 2, "Slid left of its centred place");
-                assertFalse(tip.overlaps(GpuHudTestStage.bounds(labels.panel)), "The slid tip leaves the column");
                 Vector2 pinHex = board.screen(ground(scene, run.pins().getFirst().coords()));
                 assertCentred(labels.pin(1), pinHex.x, pinHex.y + 22, "Waypoint 1 sits 22 above its hex");
                 assertNull(labels.pin(2));
-                capture(hud, "labels-03", "03-waypoint-route.jpg", new Crop("tip", labels.tip(), 1140, 460),
-                      new Crop("pin", labels.pin(1), 1217, 595), new Crop("area", area(hud, 860, 380, 660, 520), 860,
+                capture(hud, "labels-03", "03-waypoint-route.jpg", new Crop("pin", labels.pin(1), 1217, 595), new Crop("area", area(hud, 860, 380, 660, 520), 860,
                             380)).dispose();
                 labels.dispose();
 
@@ -260,7 +245,6 @@ class GpuBoardLabelsSmokeTest {
                       GpuReportLog.Snapshot.EMPTY);
                 frame(board, false, atlasHex, 118, 960, 675);
                 view = draw(hud, board, overlay, labels, frame);
-                assertFalse(labels.tip().isVisible(), "No tip outside the local movement turn");
                 preview = new HashMap<>(Map.of(TIMBER_WOLF, List.of("6+", "72%"), KING_CRAB, List.of("6+", "72%")));
                 preview.keySet().retainAll(view.unitHeads().keySet());
                 assertEquals(preview, labels.badges(view));
@@ -365,55 +349,6 @@ class GpuBoardLabelsSmokeTest {
     }
 
     @Test
-    void theTipFlipsBesideTheHudAndStaysInTheWindow() throws Exception {
-        BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
-            GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
-            Labels labels = new Labels(hud, board.camera);
-            try {
-                // An interior destination lets the camera reach each window edge without hitting its pan limit.
-                GpuMovePlan.Snapshot walk = facts(route(scene, List.of(new Coords(14, 9), new Coords(14, 8)),
-                      List.of()), "walk", 2, 3, 1, 0, List.of());
-                Coords destination = walk.destination();
-                assertFalse(scene.tile(destination).liquid().present(), "A dry destination: its surface is its level");
-                GpuBoardSource.Frame frame = frameOf(scene, GpuHudFixtures.status(), panels(walk,
-                      GpuFireOrders.Snapshot.EMPTY, GpuFirePreview.Snapshot.NONE), GpuReportLog.Snapshot.EMPTY);
-                // The Atlas stands 100 units tall on the screen, so the tip's anchor is 90 above the destination.
-                GpuHud.HudView view = new GpuHud.HudView(false, false, Map.of(ATLAS, new Rectangle(0, 0, 60, 100)),
-                      Map.of(), Map.of(), null, Entity.NONE, 118);
-
-                // Mid-window: centred over the anchor, its bottom over the board's Move chip on the same anchor.
-                Rectangle free = tip(hud, board, labels, frame, view, destination, 960, 540);
-                assertEquals(960, free.x + free.width / 2, 1);
-                assertEquals(540 + 90 + GpuMoveConfirm.HEADROOM, free.y, 1);
-                // A panel that the tip would cover, with the HUD rectangles' 6-unit margin: it slides to its side.
-                float right = free.x + free.width;
-                Rectangle panel = new Rectangle(right + 4, 200, 300, 600);
-                Rectangle slid = tip(hud, board, labels, frame, view, destination, 960, 540, panel);
-                assertEquals(panel.x - 6, slid.x + slid.width, 1, "Slid left of the panel's margin");
-                assertEquals(free.y, slid.y, "A slide keeps the height");
-                assertEquals(free, tip(hud, board, labels, frame, view, destination, 960, 540,
-                      new Rectangle(right + 8, 200, 300, 600)), "A panel beyond the margin keeps it centred");
-                assertEquals(free, tip(hud, board, labels, frame, view, destination, 960, 540,
-                      new Rectangle(free.x, free.y + free.height + 8, 300, 100)), "Nor does a panel above it");
-                // At the window's edges it stays 8 inside; without room above the chip it stands beside it, below
-                // the top.
-                Rectangle left = tip(hud, board, labels, frame, view, destination, 60, 540,
-                      new Rectangle(100, 0, 600, 1080));
-                assertEquals(8, left.x, 1, "The slid tip at the left edge");
-                Rectangle edge = tip(hud, board, labels, frame, view, destination, 1890, 540);
-                assertEquals(1920 - 8, edge.x + edge.width, 1, "The tip at the right edge");
-                Rectangle top = tip(hud, board, labels, frame, view, destination, 960, 20);
-                assertEquals(1080 - 8, top.y + top.height, 1, "The tip under the top edge");
-                assertEquals(960 + 84, top.x, 1, "Beside the chip without room above it");
-            } finally {
-                labels.dispose();
-                board.dispose();
-            }
-        });
-    }
-
-    @Test
     void waypointNumbersFollowThePinsAfterAnUndo() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
         GpuHudTestStage.run(hud -> {
@@ -434,12 +369,10 @@ class GpuBoardLabelsSmokeTest {
                 show(labels, hud, board, view, route(scene, List.of(first, second, third), List.of(first, second)));
                 assertPin(labels, board, scene, 1, first);
                 assertPin(labels, board, scene, 2, second);
-                assertEquals("Facing NE " + DOT + " 2 pinned waypoints", texts(labels.tip()).get(2));
                 // Undo takes the last pin back: its number goes with it, the first keeps its own.
                 show(labels, hud, board, view, route(scene, List.of(first, second, third), List.of(first)));
                 assertPin(labels, board, scene, 1, first);
                 assertFalse(labels.pin(2).isVisible(), "The undone pin's number is gone");
-                assertEquals("Facing NE " + DOT + " 1 pinned waypoint", texts(labels.tip()).get(2));
                 // A new pin elsewhere takes the free number at its own hex.
                 show(labels, hud, board, view, route(scene, List.of(first, second, elsewhere), List.of(first,
                       elsewhere)));
@@ -1046,20 +979,6 @@ class GpuBoardLabelsSmokeTest {
         labels.update(hud, frameOf(board.scene, GpuHudFixtures.status(), panels(plan, GpuFireOrders.Snapshot.EMPTY,
               GpuFirePreview.Snapshot.NONE), GpuReportLog.Snapshot.EMPTY), view);
         hud.draw();
-    }
-
-    /** The tip's bounds with the destination's hex centre at window pixel (x, y), keeping clear of {@code panels}. */
-    private static Rectangle tip(GpuHudTestStage hud, GpuBoardSpaceHarness board, Labels labels,
-          GpuBoardSource.Frame frame, GpuHud.HudView view, Coords destination, float x, float y,
-          Rectangle... panels) {
-        frame(board, false, destination, 118, x, y);
-        Vector2 projected = board.screen(ground(board.scene, destination));
-        assertEquals(x, projected.x, 1, "The camera puts the destination at the requested x");
-        assertEquals(Gdx.graphics.getBackBufferHeight() - y, projected.y, 1,
-              "The camera puts the destination at the requested y");
-        labels.update(hud, frame, view, panels);
-        assertTrue(labels.tip().isVisible());
-        return GpuHudTestStage.bounds(labels.tip());
     }
 
     /** Writes {name}.png and each crop beside the same place of the mock shot; returns the capture. */

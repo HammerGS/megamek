@@ -30,6 +30,7 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widget.MegaMekButton;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
+import megamek.common.TargetRollModifier;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.MoveStepType;
@@ -79,9 +80,24 @@ final class GpuMovePlan implements AutoCloseable {
 
     /**
      * The rolls the planned path needs in one hex, as its board plate reads them: "PSR 7+", an aerospace unit's
-     * "Control 9+, 10+" ({@link SharedUtility#getPathRolls}).
+     * "Control 9+, 10+" ({@link SharedUtility#getPathRolls}). Its {@code checks} break each roll down for the plate's
+     * hover card, in path order.
      */
-    record Roll(Coords coords, int boardId, String text) { }
+    record Roll(Coords coords, int boardId, String text, String title, List<Check> checks) {
+        Roll {
+            checks = List.copyOf(checks);
+        }
+    }
+
+    /**
+     * One roll's breakdown: why it is rolled, its modifiers as "description\tvalue" (the base skill first, unsigned)
+     * and what it needs on 2d6.
+     */
+    record Check(String reason, List<String> modifiers, String needs) {
+        Check {
+            modifiers = List.copyOf(modifiers);
+        }
+    }
 
     /**
      * What the dock's movement controls depend on for the unit. {@code vehicle}: it moves as a vehicle (a tank or VTOL,
@@ -1682,6 +1698,7 @@ final class GpuMovePlan implements AutoCloseable {
     private static List<Roll> rolls(MovePath path, Entity entity, List<SharedUtility.PathRoll> pathRolls) {
         record Place(Coords coords, int boardId) { }
         Map<Place, List<String>> targets = new LinkedHashMap<>();
+        Map<Place, List<Check>> checks = new LinkedHashMap<>();
         for (SharedUtility.PathRoll pathRoll : pathRolls) {
             int value = pathRoll.roll().getValue();
             if (value == TargetRoll.AUTOMATIC_SUCCESS) {
@@ -1693,15 +1710,41 @@ final class GpuMovePlan implements AutoCloseable {
                 continue;
             }
             int boardId = (step == null) ? entity.getBoardId() : step.getBoardId();
-            targets.computeIfAbsent(new Place(coords, boardId), place -> new ArrayList<>())
-                  .add(((value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL))
-                        ? Messages.getString("GpuBoard.hud.roll.fails") : value + "+");
+            boolean fails = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL);
+            Place place = new Place(coords, boardId);
+            targets.computeIfAbsent(place, key -> new ArrayList<>())
+                  .add(fails ? Messages.getString("GpuBoard.hud.roll.fails") : value + "+");
+            checks.computeIfAbsent(place, key -> new ArrayList<>()).add(check(pathRoll.roll(), fails));
         }
-        String key = entity.isAero() ? "GpuBoard.hud.roll.control" : "GpuBoard.hud.roll.psr";
+        boolean aero = entity.isAero();
+        String key = aero ? "GpuBoard.hud.roll.control" : "GpuBoard.hud.roll.psr";
+        String title = Messages.getString(aero ? "GpuBoard.hud.roll.cardControl" : "GpuBoard.hud.roll.cardPsr");
         List<Roll> rolls = new ArrayList<>(targets.size());
         targets.forEach((place, values) -> rolls.add(new Roll(place.coords(), place.boardId(),
-              Messages.getString(key, String.join(", ", values)))));
+              Messages.getString(key, String.join(", ", values)), title, checks.get(place))));
         return List.copyOf(rolls);
+    }
+
+    /** A roll's breakdown: its reason, the base skill and the modifiers that change it, and what it needs. */
+    private static Check check(TargetRoll roll, boolean fails) {
+        List<String> modifiers = new ArrayList<>();
+        boolean first = true;
+        for (TargetRollModifier modifier : roll.getModifiers()) {
+            if (first || (modifier.value() != 0 && modifier.value() < TargetRoll.AUTOMATIC_FAIL)) {
+                modifiers.add(modifier.getDesc() + "\t" + (first ? String.valueOf(modifier.value())
+                      : GpuHudKit.signed(modifier.value())));
+            }
+            first = false;
+        }
+        String reason = roll.getLastPlainDesc();
+        String needs = fails ? Messages.getString("GpuBoard.hud.roll.cardFails")
+              : Messages.getString("GpuBoard.hud.roll.cardNeeds", roll.getValue(),
+                    (int) Math.round(Compute.oddsAbove(roll.getValue())));
+        return new Check(reason == null || reason.isBlank() ? "" : capitalised(reason.strip()), modifiers, needs);
+    }
+
+    private static String capitalised(String text) {
+        return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     /**

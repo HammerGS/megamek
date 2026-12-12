@@ -407,6 +407,18 @@ public final class UiTheme implements Disposable {
         step.fontColor = MAIN;
         step.overFontColor = Color.WHITE;
         skin.add("hud-confirm-step", step);
+        // The turn arrows at a unit's sides (GpuBoardChip.TurnArrows): quiet glass discs that light mint on hover.
+        TextButton.TextButtonStyle rim = new TextButton.TextButtonStyle();
+        rim.font = skin.getFont("hud-mini");
+        rim.up = box("button-turn-rim", rgba(12, 16, 17, .55f), alpha(Color.WHITE, .16f), 1, 11, null, 0, 0, 22);
+        rim.over = box("button-turn-rim-over", MINT, MINT, 1, 11, null, 0, 0, 22);
+        rim.down = rim.over;
+        rim.disabled = box("button-turn-rim-disabled", rgba(12, 16, 17, .35f), null, 0, 11, null, 0, 0, 22);
+        rim.fontColor = alpha(Color.WHITE, .72f);
+        rim.overFontColor = FILL_INK;
+        rim.downFontColor = FILL_INK;
+        rim.disabledFontColor = DISABLED;
+        skin.add("hud-turn-rim", rim);
         // The placed unit's setup tag above the pair (GpuDeployConfirm): what differs from how it started, in amber.
         box("deploy-tag", rgba(12, 17, 19, .9f), alpha(AMBER, .6f), 1, 3, null, 2, 7, 20);
         // ImageTextButton lays out in a row, so a utility places an icon Image above this style's label.
