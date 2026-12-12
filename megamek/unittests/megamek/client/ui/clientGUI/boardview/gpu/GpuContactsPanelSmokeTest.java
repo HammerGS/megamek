@@ -362,6 +362,17 @@ class GpuContactsPanelSmokeTest {
             assertEquals(List.of("TIMBER WOLF", "Prime", "TO MOVE", "MW Kael", "3/4", "9 hex \u00B7 MP 5/8/0", "A",
                   "S", "4"), panel.texts("contacts-unit-" + TIMBER_WOLF));
             hud.capture("contacts-move-status").dispose();
+            // A moved enemy shows its target movement modifier, open and on the rail where its check would be.
+            List<UnitStatus> moved = change(MOCK.units(), unit -> unit.id() == TIMBER_WOLF ? walked(unit, 2) : unit);
+            show(hud, panel, status(GamePhase.MOVEMENT, true, ATLAS, 0, moved), GpuFirePreview.Snapshot.NONE);
+            assertTrue(panel.texts("contacts-unit-" + TIMBER_WOLF).contains("9 hex \u00B7 Walked 4 \u00B7 +2"),
+                  () -> panel.texts("contacts-unit-" + TIMBER_WOLF).toString());
+            panel.state.contactsPinned = false;
+            show(hud, panel, status(GamePhase.MOVEMENT, true, ATLAS, 0, moved), GpuFirePreview.Snapshot.NONE);
+            assertTrue(panel.contacts.folded());
+            assertTrue(panel.texts("contacts-unit-" + TIMBER_WOLF).contains("+2"),
+                  () -> panel.texts("contacts-unit-" + TIMBER_WOLF).toString());
+            panel.state.contactsPinned = true;
             click(hud, panel, "contacts-unit-" + BATTLEMASTER, Input.Buttons.LEFT);
             assertEquals(BATTLEMASTER, panel.state.inspected);
             show(hud, panel, MOCK, GpuFirePreview.Snapshot.NONE);
@@ -601,6 +612,17 @@ class GpuContactsPanelSmokeTest {
               unit.canActNow(), unit.pending(), unit.done(), unit.destroyed(), unit.damageLevel(),
               unit.destroyedLocations(), unit.heatEffects(), unit.position(), unit.boardId(), unit.icon(),
               unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(), unit.statusTiles());
+    }
+
+    /** The unit done for the movement phase after walking 4 hexes, its target movement modifier shown. */
+    private static UnitStatus walked(UnitStatus unit, int tmm) {
+        return new UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(), unit.chassis(), unit.model(),
+              unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(), unit.gunnery(), unit.piloting(),
+              unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(), unit.heatCapacity(), unit.walk(), unit.run(),
+              unit.jump(), "Walked", 4, 4, unit.facing(), tmm, false, false, true, unit.destroyed(),
+              unit.damageLevel(), unit.destroyedLocations(), unit.heatEffects(), unit.position(), unit.boardId(),
+              unit.icon(), unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(),
+              unit.statusTiles(), unit.label(), unit.marks(), -1, 0, true);
     }
 
     /** A copy at another hex, with or without a turn left in the phase and with other board-label words. */

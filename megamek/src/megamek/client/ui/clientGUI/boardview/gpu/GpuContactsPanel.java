@@ -708,6 +708,7 @@ final class GpuContactsPanel implements GpuHud.Component {
         private final Label code = ui.label("", "hud-name", 10.5f, UiTheme.TEXT);
         private final Label codeMarker = ui.label("", "hud-name", 10.5f, UiTheme.CORAL);
         private final Container<Actor> dot = new Container<>();
+        private final Label tmm = ui.label("", "hud-medium", 10, MOVED);
         private final Table railBars = new Table();
         private final GpuHudKit.MeterBar railArmor = kit.bar(40, 3);
         private final GpuHudKit.MeterBar railStructure = kit.bar(40, 3);
@@ -807,7 +808,11 @@ final class GpuContactsPanel implements GpuHud.Component {
                 code.setText(sensor ? away : GpuForcesPanel.code(unit));
                 code.setColor(sensor ? UiTheme.MUTED : UiTheme.TEXT);
                 codeMarker.setText(sensor ? "" : GpuForcesPanel.marker(unit));
-                dot.setActor(unit.destroyed() ? ui.icon("close", 11, UiTheme.CORAL)
+                // A moved enemy's check gives way to its target movement modifier, as the forces rail shows its own.
+                boolean showTmm = !sensor && !unit.destroyed() && acted && !unit.moved().isEmpty()
+                      && unit.tmmShown();
+                tmm.setText(showTmm ? String.format(Locale.ROOT, "%+d", unit.tmm()) : "");
+                dot.setActor(unit.destroyed() ? ui.icon("close", 11, UiTheme.CORAL) : showTmm ? tmm
                       : acted ? ui.icon("check", 11, UiTheme.MUTED) : verb() != null && toAct(unit) ? disc() : null);
                 if (sensor) {
                     railLower.setActor(null);
