@@ -18,13 +18,16 @@ public final class VulkanTarget implements AutoCloseable {
           | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     private static final int WRITES = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
+    private final VulkanDevice gpu;
     private final VkDevice device;
     private final int width, height;
     private final VulkanImage[] images = new VulkanImage[FORMATS.length];
     private long pass, framebuffer;
+    private Snapshot snapshot;
 
     public VulkanTarget(VulkanDevice gpu, int width, int height) {
         if (width <= 0 || height <= 0) { throw new IllegalArgumentException("Empty Vulkan target"); }
+        this.gpu = gpu;
         this.device = gpu.handle();
         this.width = width;
         this.height = height;
@@ -36,7 +39,7 @@ public final class VulkanTarget implements AutoCloseable {
                 images[i] = new VulkanImage(gpu, width, height, FORMATS[i], usage, aspect(i));
                 views.put(i, images[i].view());
             }
-            pass = createRenderPass();
+            pass = createRenderPass(false);
             var result = stack.mallocLong(1);
             var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(pass)
                   .pAttachments(views).width(width).height(height).layers(1);
@@ -55,14 +58,17 @@ public final class VulkanTarget implements AutoCloseable {
 
     private static int aspect(int i) { return i == DEPTH ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
 
-    private long createRenderPass() {
+    // Only load operations and initial layouts differ. Both passes use the same framebuffer and compatible pipelines.
+    private long createRenderPass(boolean load) {
         try (var stack = MemoryStack.stackPush()) {
             var attachments = VkAttachmentDescription.calloc(FORMATS.length, stack);
             for (int i = 0; i < FORMATS.length; i++) {
                 attachments.get(i).format(FORMATS[i]).samples(VK_SAMPLE_COUNT_1_BIT)
-                      .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR).storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+                      .loadOp(load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR)
+                      .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                       .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-                      .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED).finalLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                      .initialLayout(load ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
+                      .finalLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             }
             var colors = VkAttachmentReference.calloc(2, stack);
             colors.get(0).attachment(0).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -72,11 +78,12 @@ public final class VulkanTarget implements AutoCloseable {
             var subpass = VkSubpassDescription.calloc(1, stack).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
                   .colorAttachmentCount(colors.remaining()).pColorAttachments(colors).pDepthStencilAttachment(depth);
 
-            // Discard old contents only after previous draws and copies. The final layout transitions make
+            // Load or discard only after previous draws and copies. The final layout transitions make
             // stored attachment data available to the subsequent copies without per-image barriers.
             var deps = VkSubpassDependency.calloc(2, stack);
             deps.get(0).srcSubpass(VK_SUBPASS_EXTERNAL).dstSubpass(0)
-                  .srcStageMask(DRAW_STAGES | VK_PIPELINE_STAGE_TRANSFER_BIT).srcAccessMask(WRITES)
+                  .srcStageMask(DRAW_STAGES | VK_PIPELINE_STAGE_TRANSFER_BIT)
+                  .srcAccessMask(WRITES | VK_ACCESS_TRANSFER_READ_BIT)
                   .dstStageMask(DRAW_STAGES).dstAccessMask(WRITES | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
                         | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
             deps.get(1).srcSubpass(0).dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(DRAW_STAGES).srcAccessMask(WRITES)
@@ -89,14 +96,18 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    public void begin(VkCommandBuffer cmd) {
+    public void begin(VkCommandBuffer cmd) { begin(cmd, pass, true); }
+
+    private void begin(VkCommandBuffer cmd, long renderPass, boolean clear) {
         try (var stack = MemoryStack.stackPush()) {
-            var clear = VkClearValue.calloc(FORMATS.length, stack);
-            clear.get(0).color().float32(0, .035f).float32(1, .055f).float32(2, .075f).float32(3, 1f);
-            clear.get(1).color().uint32(0, 0);
-            clear.get(DEPTH).depthStencil().depth(1f);
-            var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(pass)
-                  .framebuffer(framebuffer).pClearValues(clear);
+            var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass).framebuffer(framebuffer);
+            if (clear) {
+                var values = VkClearValue.calloc(FORMATS.length, stack);
+                values.get(0).color().float32(0, .035f).float32(1, .055f).float32(2, .075f).float32(3, 1f);
+                values.get(1).color().uint32(0, 0);
+                values.get(DEPTH).depthStencil().depth(1f);
+                info.pClearValues(values);
+            }
             info.renderArea().extent().set(width, height);
             vkCmdBeginRenderPass(cmd, info, VK_SUBPASS_CONTENTS_INLINE);
         }
@@ -125,8 +136,118 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
+    /** Set 1 bindings 0 and 1 sample the opaque color and depth. Identical layouts work across target resizes. */
+    public long snapshotLayout() { return snapshot().layout; }
+
+    private Snapshot snapshot() {
+        if (snapshot == null) { snapshot = new Snapshot(); }
+        return snapshot;
+    }
+
+    /**
+     * After the opaque end(), freeze color and depth for refraction, then load all three attachments.
+     * Bind the returned set for this target and call end() before readback or presentation.
+     */
+    public long beginOverlay(VkCommandBuffer cmd) {
+        var saved = snapshot();
+        saved.copy(cmd);
+        begin(cmd, saved.overlay, false);
+        return saved.set;
+    }
+
+    /** Only targets drawing a refractive pass need copies. Their bindings stay immutable while frames overlap. */
+    private final class Snapshot implements AutoCloseable {
+        private static final int[] SOURCES = { 0, DEPTH };
+        private final VulkanImage[] copies = new VulkanImage[SOURCES.length];
+        private long overlay, layout, sampler, pool, set;
+
+        Snapshot() {
+            try (var stack = MemoryStack.stackPush()) {
+                overlay = createRenderPass(true);
+                var bindings = VkDescriptorSetLayoutBinding.calloc(copies.length, stack);
+                for (int i = 0; i < copies.length; i++) {
+                    int source = SOURCES[i];
+                    copies[i] = new VulkanImage(gpu, width, height, FORMATS[source],
+                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, aspect(source));
+                    bindings.get(i).binding(i).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                          .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+                }
+                var result = stack.mallocLong(1);
+                var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
+                      .minFilter(VK_FILTER_NEAREST).magFilter(VK_FILTER_NEAREST)
+                      .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                      .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+                check(vkCreateSampler(device, info, null, result), "Create snapshot sampler");
+                sampler = result.get(0);
+                check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+                      .pBindings(bindings), null, result), "Create snapshot layout");
+                layout = result.get(0);
+                var sizes = VkDescriptorPoolSize.calloc(1, stack).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                      .descriptorCount(copies.length);
+                check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
+                      .pPoolSizes(sizes), null, result), "Create snapshot pool");
+                pool = result.get(0);
+                check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+                      .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate snapshot descriptors");
+                set = result.get(0);
+                var writes = VkWriteDescriptorSet.calloc(copies.length, stack);
+                for (int i = 0; i < copies.length; i++) {
+                    var image = VkDescriptorImageInfo.calloc(1, stack).imageView(copies[i].view()).sampler(sampler)
+                          .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).pImageInfo(image)
+                          .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+                }
+                vkUpdateDescriptorSets(device, writes, null);
+            } catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        void copy(VkCommandBuffer cmd) {
+            try (var stack = MemoryStack.stackPush()) {
+                // Discard the prior snapshot only after all displaced samples from earlier frames have finished.
+                var barriers = VkImageMemoryBarrier.calloc(copies.length, stack);
+                for (int i = 0; i < copies.length; i++) {
+                    barriers.get(i).sType$Default().image(copies[i].handle())
+                          .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                          .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                          .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
+                          .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).subresourceRange()
+                          .aspectMask(aspect(SOURCES[i])).levelCount(1).layerCount(1);
+                }
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barriers);
+                var region = VkImageCopy.calloc(1, stack);
+                region.extent().set(width, height, 1);
+                for (int i = 0; i < copies.length; i++) {
+                    int source = SOURCES[i];
+                    region.srcSubresource().aspectMask(aspect(source)).layerCount(1);
+                    region.dstSubresource().aspectMask(aspect(source)).layerCount(1);
+                    vkCmdCopyImage(cmd, images[source].handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          copies[i].handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+                    barriers.get(i).oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                          .newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                          .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+                }
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                      0, null, null, barriers);
+            }
+        }
+
+        @Override
+        public void close() {
+            vkDestroyDescriptorPool(device, pool, null);
+            vkDestroyDescriptorSetLayout(device, layout, null);
+            vkDestroySampler(device, sampler, null);
+            vkDestroyRenderPass(device, overlay, null);
+            for (var copy : copies) { if (copy != null) { copy.close(); } }
+        }
+    }
+
     @Override
     public void close() {
+        if (snapshot != null) { snapshot.close(); snapshot = null; }
         vkDestroyFramebuffer(device, framebuffer, null);
         vkDestroyRenderPass(device, pass, null);
         framebuffer = pass = 0;

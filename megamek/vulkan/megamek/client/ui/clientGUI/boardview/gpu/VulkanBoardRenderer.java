@@ -5,6 +5,7 @@ import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
@@ -19,7 +20,9 @@ import org.megamek.render.vulkan.VulkanUploads;
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
-    private final VulkanMeshPass mesh;
+    private final VulkanMeshPass mesh, water;
+    private final int opaqueDraws, waterDraws;
+    private final long started = System.nanoTime();
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
 
@@ -27,19 +30,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
-          VulkanShadow shadow, VulkanMeshPass depth, boolean offsets) {
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass water, boolean offsets) {
         int bytes = Math.addExact(materials.uploadBytes(), revision.batch().uploadBytes(gpu));
         VulkanIndexedBatch batch = null;
         try (var uploads = new VulkanUploads(gpu, commands, bytes)) {
             var cmd = uploads.begin();
             var textures = revision.textures();
             var masks = revision.masks();
-            materials.terrain(revision.terrain());
+            materials.terrain(revision.terrain(), BoardGeometry.width(), BoardGeometry.level());
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
-                  masks == null ? null : masks.pixels());
+                  masks == null ? null : masks.pixels(), revision.water());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             uploads.finish();
-            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, bytes);
+            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, water, bytes);
             renderer.shadow(cmd, shadow, depth);
             commands.submit();
             return renderer;
@@ -50,10 +53,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, int bytes) {
+          VulkanMeshPass mesh, VulkanMeshPass water, int bytes) {
         uploadBytes = bytes;
         this.board = board;
         this.mesh = mesh;
+        this.water = water;
+        opaqueDraws = revision.opaqueDraws();
+        waterDraws = revision.batch().commands().length / InstancePass.COMMAND_WORDS - opaqueDraws;
         this.batch = batch;
         picking = revision.picking();
         var box = revision.box();
@@ -75,20 +81,31 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeDraw(cmd);
         target.begin(cmd);
         depth.bind(cmd, target.size(), target.size(), camera.camera);
-        batch.draw(cmd, depth);
+        batch.draw(cmd, depth, 0, opaqueDraws);
         target.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
     @Override
     public void accept(VkCommandBuffer cmd, VulkanTarget target) {
+        render(cmd, target, (System.nanoTime() - started) * 1e-9f);
+    }
+
+    void render(VkCommandBuffer cmd, VulkanTarget target, float seconds) {
         camera.update(board);
+        camera.camera[19] = seconds;
         batch.cull(cmd, camera.planes, 0);
         VulkanInstancePass.beforeDraw(cmd);
         target.begin(cmd);
         mesh.bind(cmd, target.width(), target.height(), camera.camera);
-        batch.draw(cmd, mesh);
+        batch.draw(cmd, mesh, 0, opaqueDraws);
         target.end(cmd);
+        if (waterDraws > 0) {
+            long snapshot = target.beginOverlay(cmd);
+            water.bind(cmd, target.width(), target.height(), camera.camera, snapshot);
+            batch.draw(cmd, water, opaqueDraws, waterDraws);
+            target.end(cmd);
+        }
         VulkanInstancePass.beforeRewrite(cmd);
     }
 }

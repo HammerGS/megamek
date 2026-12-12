@@ -23,10 +23,6 @@ uniform sampler2DArray u_finish;
 layout(binding=2)
 #endif
 uniform sampler2DArray u_normal;
-#ifdef VK_BOARD
-layout(binding=3)
-#endif
-uniform sampler2D u_shadow;
 #define specularAntialiasingFlag
 MODEL_LIGHTING
 #ifdef VK_BOARD
@@ -66,26 +62,6 @@ void ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
 
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
-
-// Four depth comparisons combined using the subtexel position, including on portability devices.
-float visibility(float NoL) {
-    vec3 q = lightPosition * 0.5 + 0.5;
-#ifdef VK_BOARD
-    q.y = 1.0 - q.y;
-#endif
-    if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) { return 1.0; }
-    float size = float(textureSize(u_shadow, 0).x);
-    float ref = q.z - (0.35 + (1.0 - NoL) * 1.3) / size;
-    vec2 p = q.xy * size - 0.5;
-    vec2 f = fract(p);
-    vec2 uv = (floor(p) + 0.5) / size;
-    vec4 depths = vec4(textureLod(u_shadow, uv, 0.0).r,
-                       textureLodOffset(u_shadow, uv, 0.0, ivec2(1, 0)).r,
-                       textureLodOffset(u_shadow, uv, 0.0, ivec2(0, 1)).r,
-                       textureLodOffset(u_shadow, uv, 0.0, ivec2(1, 1)).r);
-    vec4 lit = step(vec4(ref), depths);
-    return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
-}
 #endif
 // Alpha lies in a UNORM channel. Avoid driver-dependent filtering precision right at the coverage threshold.
 float coverageAt(vec2 uv, int layer, int level) {

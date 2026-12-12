@@ -38,7 +38,18 @@ public final class VulkanShaders {
         String lighting = shadow ? "" : read("color-space.glsl") + "\n" + read("light-model.glsl") + "\n"
               + read("model-frame.glsl");
         if (!shadow) {
-            lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
+            lighting += "\n" + read("visibility.glsl");
+            if (file.equals("water.frag")) {
+                lighting += """
+
+                      layout(std140, binding=5) uniform Terrain { vec4 u_terrain[64]; vec4 u_boardScale; };
+                      #define WATER_WIDTH u_boardScale.x
+                      #define WATER_LEVEL u_boardScale.y
+                      """ + read("environment-lighting.glsl") + "\n" + read("liquid-flow.glsl") + "\n"
+                      + read("water-column.glsl") + "\n" + read("water-current.glsl");
+            } else {
+                lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
+            }
             String dissolve = read("level-dissolve.glsl")
                   .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");
             if (vulkan) {
@@ -73,6 +84,7 @@ public final class VulkanShaders {
                     compile(compiler, options, output, name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));
                     compile(compiler, options, output, name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
                 }
+                compile(compiler, options, output, "water.frag", shaderc_fragment_shader, mesh("water.frag", true, false));
             } finally {
                 shaderc_compile_options_release(options);
             }

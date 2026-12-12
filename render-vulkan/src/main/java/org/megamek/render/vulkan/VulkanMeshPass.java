@@ -25,6 +25,12 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly) {
+        this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, 0);
+    }
+
+    /** Set 1, when present, belongs to the current target and is rebound after a resize. */
+    public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long snapshotLayout) {
         materials = textures.set();
         device = gpu.handle();
         limit = gpu.indirectLimit();
@@ -33,8 +39,9 @@ public final class VulkanMeshPass implements AutoCloseable {
             var result = stack.mallocLong(1);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
                   .size(CAMERA_BYTES);
+            var sets = snapshotLayout == 0 ? stack.longs(textures.layout()) : stack.longs(textures.layout(), snapshotLayout);
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                  .pSetLayouts(stack.longs(textures.layout())).pPushConstantRanges(range), null, result), "Create mesh layout");
+                  .pSetLayouts(sets).pPushConstantRanges(range), null, result), "Create mesh layout");
             layout = result.get(0);
 
             vert = VulkanDevice.shaderModule(device, vertex);
@@ -100,9 +107,14 @@ public final class VulkanMeshPass implements AutoCloseable {
     }
 
     public void bind(VkCommandBuffer cmd, int width, int height, float[] camera) {
+        bind(cmd, width, height, camera, 0);
+    }
+
+    public void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long snapshot) {
         try (var stack = MemoryStack.stackPush()) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(materials), null);
+            var sets = snapshot == 0 ? stack.longs(materials) : stack.longs(materials, snapshot);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
             var viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1);
             vkCmdSetViewport(cmd, 0, viewport);
             var scissor = VkRect2D.calloc(1, stack);
@@ -118,16 +130,16 @@ public final class VulkanMeshPass implements AutoCloseable {
      * Pass null for offsets when commands already carry firstInstance. Otherwise commands must carry zero and
      * each offset is the corresponding first instance in the compacted stream. No GPU counters cross to the CPU.
      */
-    public int draw(VkCommandBuffer cmd, long buffer, long vertices, long indices, long instances,
-          long commands, int count, int[] offsets) {
+    int draw(VkCommandBuffer cmd, long buffer, long vertices, long indices, long instances,
+          long commands, int first, int end, int[] offsets) {
         try (var stack = MemoryStack.stackPush()) {
             vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32);
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, buffer), stack.longs(vertices, instances));
             var binding = stack.longs(buffer);
             var offset = stack.mallocLong(1);
             int calls = 0;
-            for (int first = 0; first < count;) {
-                int draws = Math.min(limit, count - first);
+            while (first < end) {
+                int draws = Math.min(limit, end - first);
                 if (offsets != null) {
                     offset.put(0, instances + (long) offsets[first] * INSTANCE_SIZE);
                     vkCmdBindVertexBuffers(cmd, 1, binding, offset);

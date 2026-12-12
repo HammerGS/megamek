@@ -19,10 +19,11 @@ import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
+import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanUploads;
 
 /** One CPU revision of the board. Its graphics arrays can be released after staging. */
-final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink {
+final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, float floor) {
         BoardGeometry.Hit hit(Ray ray) {
             return BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
@@ -40,7 +41,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, BoundingBox box) { }
+          float[] terrain, BoundingBox box, int opaqueDraws, VulkanMaterials.Water water) { }
 
     private record Group(VulkanModel model, FloatArray records) { }
     private record Draw(int start, int count, int base, int first, int instances) { }
@@ -72,7 +73,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var props = new VulkanProps(detail, builder);
         var settings = TerrainSettings.capture();
         float floor = BoardGeometry.floor(scene);
-        var currents = BoardFlow.calculate(scene);
+        var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
+        var water = new VulkanWater();
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
@@ -84,11 +86,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 VulkanGround.emit(scene, prepared, builder);
                 props.collect(scene, prepared);
                 roads.collect(prepared);
+                water.collect(scene, prepared);
             }
         }
         var atlas = roads.pack(builder);
         builder.endHex();
-        return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas);
+        return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas, water);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -217,6 +220,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int i = 0; i < length; i++) { indices.add(base + Short.toUnsignedInt(order[i])); }
     }
 
+    @Override
+    public void water(Coords at, float[] data, int[] order) {
+        beginHex(at);
+        int base = vertices.size / 16;
+        for (int i = 0; i < data.length; i += 16) { box.ext(data[i], data[i + 1], data[i + 2]); }
+        vertices.addAll(data);
+        for (int index : order) { indices.add(base + index); }
+    }
+
     private void endHex() {
         if (indices.size == firstIndex) { return; }
         box.getCenter(center);
@@ -249,7 +261,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         place(group.records(), at, transform);
     }
 
-    private Revision finish(Picking picking, VulkanRoads.Atlas atlas) {
+    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water) {
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
         for (var group : placements.values()) {
@@ -279,6 +291,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             instances.addAll(records);
         }
         placements.clear();
+        // Opaque and refractive ranges share one staging allocation, arena, visibility pass and command stream.
+        int opaqueDraws = draws.size();
+        firstIndex = indices.size;
+        var liquid = water.pack(this);
+        endHex();
         int[] jobs = new int[draws.size() * InstancePass.JOB_WORDS];
         int[] parts = new int[draws.size() * InstancePass.PART_WORDS];
         int[] commands = new int[draws.size() * InstancePass.COMMAND_WORDS];
@@ -289,6 +306,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
         var batch = new Batch(vertices.toArray(), indices.toArray(), instances.toArray(), jobs, parts, bounds.toArray(), commands);
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent);
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, opaqueDraws, liquid);
     }
 }

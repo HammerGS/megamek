@@ -3,13 +3,15 @@ package org.megamek.render.vulkan;
 
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.util.Objects;
+
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanInstancePass.Slice;
 
 /**
  * Immutable indexed geometry, runs and placements, plus a command stream and its compacted instance output.
- * One batch uses one index type, graphics pipeline and material set. Upload once per revision. The owner
+ * Compatible draw ranges share the arena and a single cull. Upload once per revision. The owner
  * must retire the last draw before overwriting the visibility ranges or closing this batch.
  */
 public final class VulkanIndexedBatch implements AutoCloseable {
@@ -98,7 +100,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     }
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh) {
-        return mesh.draw(cmd, arena.handle(), 0, layout.indices, layout.visible, layout.commands, count, offsets);
+        return draw(cmd, mesh, 0, count);
+    }
+
+    public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length) {
+        Objects.checkFromIndexSize(first, length, count);
+        return mesh.draw(cmd, arena.handle(), 0, layout.indices, layout.visible, layout.commands, first, first + length, offsets);
     }
 
     @Override

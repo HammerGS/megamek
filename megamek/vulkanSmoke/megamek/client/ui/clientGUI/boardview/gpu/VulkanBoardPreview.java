@@ -74,15 +74,18 @@ public final class VulkanBoardPreview {
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var shadow = new VulkanShadow(gpu, 2048);
               var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, textures.layers(), shadow,
-                    masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers());
+                    masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
+                    revision.water());
               var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 1,
                     shader(shaders, "compact"), shader(shaders, "cull"));
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                     shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
                     shader(shaders, "shadow.vert"), shader(shaders, "shadow.frag"), true);
+              var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
+                    materials, shader(shaders, "mesh.vert"), shader(shaders, "water.frag"), false, target.snapshotLayout());
               var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                    depth, Boolean.getBoolean("explicitOffsets"))) {
+                    depth, water, Boolean.getBoolean("explicitOffsets"))) {
             System.out.printf("%s, %d upload bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
                   board.uploadBytes(), cache.loaded(), cache.save());
             if (present) {
@@ -127,15 +130,20 @@ public final class VulkanBoardPreview {
         }
     }
 
-    private static void capture(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
-          VulkanBuffer readback, BoardScene scene, BoardCamera camera, Path path) throws IOException {
+    private static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
+          VulkanBuffer readback, float seconds) {
         var cmd = commands.begin();
-        board.accept(cmd, target);
+        board.render(cmd, target, seconds);
         target.copyTo(cmd, readback.handle(), 0);
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();
         commands.await();
-        ByteBuffer pixels = readback.mapped();
+        return readback.mapped();
+    }
+
+    private static void capture(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
+          VulkanBuffer readback, BoardScene scene, BoardCamera camera, Path path) throws IOException {
+        var pixels = render(board, target, commands, readback, 0);
         int count = WIDTH * HEIGHT;
         var ids = new BitSet(scene.tiles().size() + 1);
         var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
@@ -154,27 +162,62 @@ public final class VulkanBoardPreview {
         if (covered == 0 || !ImageIO.write(image, "png", path.toFile())) {
             throw new AssertionError("No rendered board image");
         }
-        int picks = verifyGroundPicks(board, scene, camera, pixels);
-        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks%n",
-              path, ids.cardinality(), covered, picks);
+        var picks = verifyPicks(board, scene, camera, pixels);
+        int animated = 0;
+        if (picks.water() > 0) {
+            var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
+            var later = render(board, target, commands, readback, 1.25f);
+            animated = verifyWater(scene, first, later);
+            if (first.mismatch(render(board, target, commands, readback, 0)) != -1) {
+                throw new AssertionError("Replaying the same frame changed a pixel");
+            }
+        }
+        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d animated pixels%n",
+              path, ids.cardinality(), covered, picks.ground(), picks.water(), animated);
     }
 
-    private static int verifyGroundPicks(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera,
+    private static int verifyWater(BoardScene scene, ByteBuffer first, ByteBuffer later) {
+        int count = WIDTH * HEIGHT;
+        if (first.slice(4 * count, 8 * count).mismatch(later.slice(4 * count, 8 * count)) != -1) {
+            throw new AssertionError("Animating water changed IDs or depth");
+        }
+        var wet = new BitSet();
+        for (var tile : scene.tiles()) {
+            if (tile.liquid().present() && !tile.liquid().molten()) { wet.set(VulkanScene.id(scene, tile.coords())); }
+        }
+        int changed = 0;
+        for (int p = 0; p < count; p++) {
+            if (first.getInt(4 * p) == later.getInt(4 * p)) { continue; }
+            if (!wet.get(first.getInt(4 * (count + p)))) {
+                throw new AssertionError("Water animation changed dry pixel " + p);
+            }
+            changed++;
+        }
+        if (changed == 0) { throw new AssertionError("No water motion"); }
+        return changed;
+    }
+
+    private record Picks(int ground, int water) { }
+
+    private static Picks verifyPicks(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera,
           ByteBuffer pixels) {
         int count = WIDTH * HEIGHT;
         int stride = Math.ceilDiv(scene.tiles().size(), 192);
-        int open = 0, verified = 0;
-        for (int i = stride / 2; i < scene.tiles().size(); i += stride) {
+        int open = 0, verified = 0, water = 0, pools = 0;
+        for (int i = 0; i < scene.tiles().size(); i++) {
             var tile = scene.tiles().get(i);
-            if (tile.liquid().present() || tile.backdrop().present()) { continue; }
+            if (tile.backdrop().present() || tile.liquid().molten() || tile.frozen()) { continue; }
+            boolean wet = tile.liquid().present();
+            if (!wet && i % stride != stride / 2) { continue; }
             var center = BoardGeometry.center(tile.coords(), tile.groundLevel());
+            if (wet) { center.z = BoardGeometry.waterZ(tile); }
             var ndc = center.cpy().prj(camera.camera.combined);
             int x = (int) ((1 + ndc.x) * .5f * WIDTH);
             int y = (int) ((1 - ndc.y) * .5f * HEIGHT);
             if (x < 1 || y < 1 || x >= WIDTH - 1 || y >= HEIGHT - 1) { continue; }
-            if (tile.features().isEmpty()) { open++; }
+            if (!wet && tile.features().isEmpty()) { open++; }
             var hit = board.pick(x, y, WIDTH, HEIGHT);
-            if (hit == null || hit.face() == null) { continue; }
+            if (hit == null || wet != (hit.face() == null)) { continue; }
             // BoardGeometry reports squared distance from the near plane. Keep interior ground, away from
             // cliff and shore triangles which may extend into a neighbouring hex's picking footprint.
             var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
@@ -186,20 +229,28 @@ public final class VulkanBoardPreview {
             float depth = (1 + point.prj(camera.camera.combined).z) * .5f;
             // Allow rounding through the [-1, 1] to [0, 1] conversion. A wider interval can include
             // the neighbouring building's thin raised slab even when the ray hits the ground below it.
-            if (Math.abs(depth - pixels.getFloat(4 * (2 * count + p))) > 4 * Math.ulp(1f)) { continue; }
+            float z = pixels.getFloat(4 * (2 * count + p));
+            if (wet) {
+                pools++;
+                if (z > depth + 4 * Math.ulp(1f)) {
+                    throw new AssertionError("Missing water over " + hit.coords() + ": expected depth " + depth + ", got " + z);
+                }
+            }
+            if (Math.abs(depth - z) > 4 * Math.ulp(1f)) { continue; }
             int expected = VulkanScene.id(scene, hit.coords());
             int actual = pixels.getInt(4 * (count + p));
             if (actual != expected && !adjacentId(pixels, count + p, expected)) {
                 throw new AssertionError("Ground pick at (" + x + ", " + y + ") returned " + hit.coords()
                       + " (ID " + expected + "), rendered ID " + actual);
             }
-            verified++;
+            if (wet) { water++; } else { verified++; }
         }
         // A broken ray or projection must not silently discard every sample on a board with open ground.
         if (verified < Math.min(8, Math.ceilDiv(open, 16))) {
             throw new AssertionError("Only " + verified + " ground picks verified for " + open + " open samples");
         }
-        return verified;
+        if (pools >= 8 && water == 0) { throw new AssertionError("No water picks verified for " + pools + " pools"); }
+        return new Picks(verified, water);
     }
 
     private static boolean adjacentId(ByteBuffer pixels, int index, int expected) {
