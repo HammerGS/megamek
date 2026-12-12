@@ -723,23 +723,22 @@ class RigidGlbTest {
         }
     }
 
-    /**
-     * The level count a placed object's level choice reads from the JSON alone (b10-f1) is the decoder's: each counted
-     * level its own mesh, every further level the last one again.
-     */
+    /** The JSON count includes gaps. The decoder fills them and the remaining slots with the preceding mesh. */
     @Test
     void theJsonLevelCountIsTheDecodedLevels() {
         var root = megamek.common.Configuration.dataDir().toPath().resolve("models/board");
-        var expected = java.util.Map.of("scenery/roofs/ledge", 1, "scenery/maglev/cab", 2, "fungus/cliff-cups", 3,
-              "vegetation/tree-broad", 4, "mars/brain-lobes", 4);
+        var expected = java.util.Map.of(
+              "scenery/roofs/skylight", List.of(0, 0, 0, 0),
+              "scenery/maglev/cab", List.of(0, 1, 1, 1),
+              "scenery/roofs/ledge", List.of(0, 0, 2, 2),
+              "fungus/cliff-cups", List.of(0, 1, 2, 2),
+              "vegetation/tree-broad", List.of(0, 1, 2, 3),
+              "mars/brain-lobes", List.of(0, 1, 2, 3));
         for (var entry : expected.entrySet()) {
             var file = megamek.common.board.BoardModelBounds.file(root.toFile(), entry.getKey());
-            int levels = RigidGlb.levels(file);
-            assertEquals((int) entry.getValue(), levels, entry.getKey());
+            assertEquals(entry.getValue().getLast() + 1, RigidGlb.levels(file), entry.getKey());
             var data = RigidGlb.loadLods(new FileHandle(file), root);
-            for (int level = 0; level < data.size(); level++) {
-                assertEquals(Math.min(level, levels - 1), data.indexOf(data.get(level)), entry.getKey() + " level " + level);
-            }
+            assertEquals(entry.getValue(), data.stream().map(data::indexOf).toList(), entry.getKey());
         }
     }
 
