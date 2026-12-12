@@ -696,12 +696,14 @@ final class GpuMovePlan implements AutoCloseable {
 
     /**
      * Flies the hexes the velocity still owes straight ahead, up to the map's edge (TW: a fighter flies its whole
-     * velocity). One Undo takes the run back.
+     * velocity), or only up to the next turn point ({@link GpuFlight#flyOn}). One Undo takes the run back.
      */
     void flyOn() {
         flight(md -> {
             MovePath path = md.getPlannedMovement();
-            MovePath on = GpuFlight.flownOn(path);
+            Entity entity = path.getEntity();
+            GpuFlight flight = GpuFlight.of((IAero) entity, entity, path, source.currentView().game.getBoard(entity));
+            MovePath on = GpuFlight.flownOn(path, flight.flyOn().hexes());
             if (on != null) {
                 MovePath before = path.clone();
                 md.plotPath(on);

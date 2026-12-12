@@ -145,10 +145,12 @@ final class GpuMoveConfirm implements GpuHud.Component {
         Ghost ghost = ghost(inputs);
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         boolean flight = move.traits().flight() != null;
-        // A flight turns by MegaMek's Turn, which only some aerospace units have (not a spheroid in atmosphere); a
-        // ground unit turns where its facing matters (not infantry whose weapons all fire around it).
+        // A flight turns by MegaMek's Turn, which only some aerospace units have (not a spheroid in atmosphere), and
+        // only where its straight hexes allow one: until then its turn arrows hide. A ground unit turns where its
+        // facing matters (not infantry whose weapons all fire around it).
         BoardScene.Command turn = flight ? command(TURN) : null;
-        boolean turning = ghost != null && (flight ? turn != null : move.facingMatters());
+        boolean turning = ghost != null && (flight ? usable(turn) && (move.traits().flight().turnLeft().able()
+              || move.traits().flight().turnRight().able()) : move.facingMatters());
         chip.setVisible(ghost != null);
         if (!turning) {
             turns.hide();
@@ -235,10 +237,8 @@ final class GpuMoveConfirm implements GpuHud.Component {
             turns.show(text("GpuBoard.hud.move.turnLeftTip",
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_LEFT)),
                   text("GpuBoard.hud.move.turnRightTip",
-                        GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)),
-                  !flight || turn.enabled() && (move.traits().flight().turnLeft().able()
-                        || move.traits().flight().turnRight().able()), root.getParent(), ghost.middle(), ghost.width,
-                  GpuBoardChip.bottom(stepper, chip));
+                        GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)), true, root.getParent(),
+                  ghost.middle(), ghost.width, GpuBoardChip.bottom(stepper, chip));
         }
     }
 

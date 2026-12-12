@@ -727,8 +727,8 @@ class GpuMovePlanTest {
 
     /**
      * A flight owes its velocity's hexes straight ahead: they run to the map's edge, where it would fly off with the
-     * rest unused. Its turns wait for the hexes a ground map wants first; Fly on flies the owed hexes and one undo takes
-     * them back.
+     * rest unused. Its turns wait for the hexes a ground map wants first; Fly on flies up to where the first turn opens
+     * up, then on, and one undo takes each run back.
      */
     @Test
     void aFlightOwesItsHexesStraightAheadAndFliesThemOnInOneUndo() throws Exception {
@@ -758,13 +758,24 @@ class GpuMovePlanTest {
             assertTrue(flight.owed().stream().anyMatch(hex -> hex.mark() != GpuFlight.Mark.NONE),
                   "Turns open up along the way");
 
+            assertEquals(new GpuFlight.FlyOn(5, GpuFlight.Stop.TURN), flight.flyOn(),
+                  "Fly on stops where the first turn opens up");
+
             plan.flyOn();
+            GpuFlight turning = shown(moving).traits().flight();
+            assertEquals(new Coords(4, 4), shown(moving).route().getLast().coords());
+            assertTrue(turning.turnLeft().able(), "It may turn where Fly on stopped");
+            Coords before = new Coords(4, 4);
+            for (int i = 0; i < 4 && !shown(moving).traits().flight().owed().isEmpty(); i++) {
+                before = shown(moving).route().getLast().coords();
+                plan.flyOn();
+            }
             GpuFlight on = shown(moving).traits().flight();
             assertEquals(List.of(), on.owed());
             assertEquals(new Coords(4, 0), shown(moving).route().getLast().coords());
             assertEquals(flight.exit().unused(), on.exit().unused(), "The edge leaves the same hexes unused");
             plan.undo();
-            assertEquals(new Coords(4, 9), shown(moving).route().getLast().coords(), "One undo takes Fly on back");
+            assertEquals(before, shown(moving).route().getLast().coords(), "One undo takes Fly on back");
         }
     }
 

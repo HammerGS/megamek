@@ -134,6 +134,29 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
         return -1;
     }
 
+    /** Where Fly on stops: at the first hex it may turn, at a free turn, or after every owed hex. */
+    enum Stop { TURN, FREE_TURN, STRAIGHT }
+
+    /** What Fly on flies: the owed hexes it flies straight ahead and why it stops there. */
+    record FlyOn(int hexes, Stop stop) { }
+
+    /**
+     * Fly on: while the flight may not turn yet, up to the first owed hex where it may; while its turn costs thrust,
+     * up to a free turn ahead; otherwise every owed hex.
+     */
+    FlyOn flyOn() {
+        if (!turnLeft.able() && !turnRight.able()) {
+            for (int i = 0; i < owed.size(); i++) {
+                if (owed.get(i).mark() != Mark.NONE) {
+                    return new FlyOn(i + 1, Stop.TURN);
+                }
+            }
+        } else if (nextFree() > 0) {
+            return new FlyOn(nextFree(), Stop.FREE_TURN);
+        }
+        return new FlyOn(owed.size(), Stop.STRAIGHT);
+    }
+
     /** The flight of {@code aero} as {@code path} plans it. */
     static GpuFlight of(IAero aero, Entity entity, MovePath path, @Nullable Board board) {
         Game game = entity.getGame();
@@ -166,16 +189,18 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     }
 
     /**
-     * The path with the hexes it still owes flown straight ahead, as Fly on plots it: forward steps while velocity is
-     * left, up to the map's edge. Null without anything owed or when the path is already off the map.
+     * The path with up to {@code hexes} of the hexes it still owes flown straight ahead, as Fly on plots it: forward
+     * steps while velocity is left, up to the map's edge. Null without anything owed or when the path is already off
+     * the map.
      */
-    static @Nullable MovePath flownOn(MovePath path) {
-        if ((path.getFinalCoords() == null) || (path.getFinalVelocityLeft() <= 0)
+    static @Nullable MovePath flownOn(MovePath path, int hexes) {
+        if ((hexes <= 0) || (path.getFinalCoords() == null) || (path.getFinalVelocityLeft() <= 0)
               || (path.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) || path.nextForwardStepOffBoard()) {
             return null;
         }
         MovePath on = path.clone();
-        while ((on.getFinalVelocityLeft() > 0) && !on.nextForwardStepOffBoard()) {
+        while ((on.length() - path.length() < hexes) && (on.getFinalVelocityLeft() > 0)
+              && !on.nextForwardStepOffBoard()) {
             on.addStep(MoveStepType.FORWARDS);
             if (on.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
                 on.removeLastStep();

@@ -1739,8 +1739,9 @@ final class GpuBoardOverlay implements Disposable {
 
     /**
      * A flight's owed hexes: the hexes straight ahead its velocity still carries it, from the route's end (or the
-     * unit) at its level, as a dotted line. Each hex where a turn is possible gets a tick across the line, mint for a
-     * free turn and amber for one paid in thrust; where the line leaves the map an amber head points off it.
+     * unit) at its level. Hexes where it may not turn yet are a dotted line; where it may turn every hex, a thin solid
+     * line, amber for turns paid in thrust. A gate (stubs toward the left and right turns) marks the first hex it may
+     * turn and each free turn, mint; where the line leaves the map an amber head points off it.
      */
     private void owed(Sink sink, Sink markers, BoardScene.Unit moving, GpuFlight flight) {
         List<GpuMovePlan.Step> route = move.route();
@@ -1751,7 +1752,9 @@ final class GpuBoardOverlay implements Disposable {
             return;
         }
         List<BoardScene.Waypoint> points = new ArrayList<>(List.of(from));
-        List<GpuFlight.Mark> marks = new ArrayList<>(List.of(GpuFlight.Mark.NONE));
+        List<GpuFlight.Mark> marks = new ArrayList<>(List.of(flight.turnLeft().free() || flight.turnRight().free()
+              ? GpuFlight.Mark.FREE
+              : flight.turnLeft().able() || flight.turnRight().able() ? GpuFlight.Mark.THRUST : GpuFlight.Mark.NONE));
         for (GpuFlight.Owed hex : flight.owed()) {
             if (hex.boardId() != scene.boardId() || scene.tile(hex.coords()) == null) {
                 break;
@@ -1768,20 +1771,35 @@ final class GpuBoardOverlay implements Disposable {
         Color dot = alpha(Color.WHITE, .6f);
         float dotSize = tactical ? 1.5f * PIXEL : .035f;
         float gap = tactical ? 9 * PIXEL : .3f;
+        float line = tactical ? PIXEL : .018f;
+        boolean gated = marks.getFirst() != GpuFlight.Mark.NONE;
         for (int i = 1; i < at.size(); i++) {
             Vector3 a = at.get(i - 1);
             Vector3 b = at.get(i);
             float length = a.dst(b) / radius;
             boolean draped = tactical || onGround(points.get(i - 1)) && onGround(points.get(i));
-            for (float d = i == 1 ? .2f : 0; d < length; d += gap) {
-                disc(sink, above(a, b, d / length, draped), dotSize, 8, dot);
+            GpuFlight.Mark mark = marks.get(i);
+            float start = i == 1 ? .2f : 0;
+            if (mark == GpuFlight.Mark.NONE || marks.get(i - 1) == GpuFlight.Mark.NONE) {
+                for (float d = start; d < length; d += gap) {
+                    disc(sink, above(a, b, d / length, draped), dotSize, 8, dot);
+                }
+            } else {
+                Color color = alpha(mark == GpuFlight.Mark.FREE && marks.get(i - 1) == GpuFlight.Mark.FREE
+                      ? MINT : FLIGHT_AMBER, .8f);
+                Vector3 previous = above(a, b, start / length, draped);
+                for (float d = start + gap; ; d += gap) {
+                    Vector3 next = above(a, b, Math.min(d, length) / length, draped);
+                    segment(sink, previous, next, line, color);
+                    previous = next;
+                    if (d >= length) {
+                        break;
+                    }
+                }
             }
-            if (marks.get(i) != GpuFlight.Mark.NONE) {
-                Vector3 ahead = new Vector3(b.x - a.x, b.y - a.y, 0).nor().scl(radius);
-                Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
-                float half = tactical ? 7 * PIXEL : .22f;
-                segment(markers, point(b, ahead, 0, across, half), point(b, ahead, 0, across, -half),
-                      tactical ? 1.5f * PIXEL : .03f, marks.get(i) == GpuFlight.Mark.FREE ? MINT : FLIGHT_AMBER);
+            if (mark != GpuFlight.Mark.NONE && (!gated || mark == GpuFlight.Mark.FREE)) {
+                gated = true;
+                gate(markers, b, points.get(i).facing(), mark == GpuFlight.Mark.FREE ? MINT : FLIGHT_AMBER);
             }
         }
         GpuFlight.Exit exit = flight.exit();
@@ -1793,6 +1811,21 @@ final class GpuBoardOverlay implements Disposable {
             markers.triangle(point(center, ahead, 1.05f, across, 0), point(center, ahead, .6f, across, .26f),
                   point(center, ahead, .6f, across, -.26f), FLIGHT_AMBER);
         }
+    }
+
+    /**
+     * A turn gate at {@code center}: two short stubs from the hex toward the hexes a left and a right turn would face
+     * from {@code facing}, where a flight may turn.
+     */
+    private void gate(Sink sink, Vector3 center, float facing, Color color) {
+        float width = tactical ? 2 * PIXEL : .045f;
+        for (int side : new int[] { 1, -1 }) {
+            float angle = (facing + side) * 60 * MathUtils.degreesToRadians;
+            Vector3 toward = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
+            segment(sink, new Vector3(center).mulAdd(toward, .16f), new Vector3(center).mulAdd(toward, .62f), width,
+                  color);
+        }
+        disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
     }
 
     /**
