@@ -39,7 +39,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks, BoundingBox box) { }
+    record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
+          float[] terrain, BoundingBox box) { }
 
     private record Group(VulkanModel model, FloatArray records) { }
     private record Draw(int start, int count, int base, int first, int instances) { }
@@ -58,6 +59,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final Matrix4 identity = new Matrix4();
     private Coords owner;
     private int firstIndex;
+    private int terrainSlots;
+    private final float metres = BoardRelief.metres(1);
 
     private VulkanScene(BoardScene scene) { this.scene = scene; }
 
@@ -113,26 +116,80 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           Vector3 na, Vector3 nb, Vector3 nc) {
         beginHex(at);
         var layer = surfaces.computeIfAbsent(material, this::surface);
-        face.set(b).sub(a).crs(edge.set(c).sub(a));
-        if (face.isZero()) { return; }
-        face.nor();
-        // Vertical faces retain metre scale along elevation. Adjacent top faces share their planar UVs.
-        int axis = Math.abs(face.z) >= .5f ? 2 : Math.abs(face.x) >= Math.abs(face.y) ? 0 : 1;
+        int axis = projection(a, b, c);
+        if (axis < 0) { return; }
         point(a, na, layer, axis);
         point(b, nb, layer, axis);
         point(c, nc, layer, axis);
     }
 
+    private int projection(Vector3 a, Vector3 b, Vector3 c) {
+        face.set(b).sub(a).crs(edge.set(c).sub(a));
+        if (face.isZero()) { return -1; }
+        face.nor();
+        // Vertical faces retain metre scale along elevation. Adjacent top faces share their planar UVs.
+        return Math.abs(face.z) >= .5f ? 2 : Math.abs(face.x) >= Math.abs(face.y) ? 0 : 1;
+    }
+
+    @Override
+    public void blended(Coords at, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t) {
+        var a = t.a().vertex();
+        var b = t.b().vertex();
+        var c = t.c().vertex();
+        // GpuTerrain.shadeColor encodes cliffs above the foliage range, followed by pits and rocks.
+        boolean wall = a.color.b > .375f;
+        int base = palette.base();
+        if (base == palette.first() && base == palette.second() && base == palette.third()) {
+            triangle(at, VulkanGround.material(base, wall), a.position, b.position, c.position, a.normal, b.normal, c.normal);
+            return;
+        }
+        beginHex(at);
+        int axis = projection(a.position, b.position, c.position);
+        if (axis < 0) { return; }
+        int main = terrainSlot(base, wall), first = terrainSlot(palette.first(), wall);
+        int second = terrainSlot(palette.second(), wall), third = terrainSlot(palette.third(), wall);
+        blendPoint(t.a(), palette, axis, main, first, second, third);
+        blendPoint(t.b(), palette, axis, main, first, second, third);
+        blendPoint(t.c(), palette, axis, main, first, second, third);
+    }
+
+    private int terrainSlot(int family, boolean wall) {
+        int slot = surfaces.computeIfAbsent(VulkanGround.material(family, wall), this::surface).index();
+        terrainSlots = Math.max(terrainSlots, slot + 1);
+        return slot;
+    }
+
+    private void blendPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette, int axis,
+          int main, int first, int second, int third) {
+        var v = point.vertex();
+        var cover = point.cover();
+        position(v.position, v.normal, axis, 1 / metres);
+        vertices.add(cover.weight(palette.base()), GpuSurfaceBlend.Triangle.slot(cover, palette.first(), palette),
+              GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette),
+              GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette));
+        // Negative W selects the four-slot terrain path. Other surfaces retain ordinary texture array indices.
+        vertices.add(first, second, third, -1 - main);
+        weld(v.position);
+    }
+
     private void point(Vector3 p, Vector3 n, Surface layer, int axis) {
+        position(p, n, axis, layer.scale());
+        vertices.add(1, 1, 1, 1);
+        vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+        weld(p);
+    }
+
+    private void position(Vector3 p, Vector3 n, int axis, float scale) {
         if (n == null || n.isZero()) { n = face; }
         float u = axis == 0 ? p.y : p.x;
         float v = axis == 2 ? -p.y : -p.z;
-        int start = vertices.size;
         vertices.add(p.x, p.y, p.z);
         vertices.add(n.x, n.y, n.z);
-        vertices.add(u * layer.scale(), v * layer.scale());
-        vertices.add(1, 1, 1, 1);
-        vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+        vertices.add(u * scale, v * scale);
+    }
+
+    private void weld(Vector3 p) {
+        int start = vertices.size - 16;
         Integer index = welded.putIfAbsent(new GeneratedMesh.Weld(vertices.items, start, 16), start / 16);
         if (index != null) {
             vertices.truncate(start);
@@ -200,8 +257,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var textures = new VulkanTextures(materials);
         int[] layers = new int[surfaces.size()];
-        for (var surface : surfaces.values()) { layers[surface.index()] = textures.layer(surface.material()); }
-        for (int i = 15; i < vertices.size; i += 16) { vertices.items[i] = layers[(int) vertices.items[i]]; }
+        var terrain = new FloatArray(terrainSlots * 4);
+        for (var surface : surfaces.values()) {
+            int layer = textures.layer(surface.material());
+            layers[surface.index()] = layer;
+            if (surface.index() < terrainSlots) {
+                terrain.add(layer, surface.scale() * metres, surface.material().roughness(), surface.material().metallic());
+            }
+        }
+        for (int i = 15; i < vertices.size; i += 16) {
+            if (vertices.items[i] >= 0) { vertices.items[i] = layers[(int) vertices.items[i]]; }
+        }
         for (var group : placements.values()) {
             var model = group.model();
             var records = group.records();
@@ -223,6 +289,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
         var batch = new Batch(vertices.toArray(), indices.toArray(), instances.toArray(), jobs, parts, bounds.toArray(), commands);
-        return new Revision(picking, batch, textures, atlas, extent);
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent);
     }
 }

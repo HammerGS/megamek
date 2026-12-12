@@ -12,7 +12,9 @@ import org.lwjgl.vulkan.*;
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
     private static final int[] FORMATS = { VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8_UNORM };
+    private static final int TERRAIN_FLOATS = 64 * 4; // std140 vec4[64] at binding 5
     private final VkDevice device;
+    private final VulkanBuffer terrainParams;
     private final int size, levels, layers, texels;
     private final VulkanImage[] images = new VulkanImage[FORMATS.length];
     private final int maskWidth, maskHeight, maskLayers, maskBytes;
@@ -68,25 +70,30 @@ public final class VulkanMaterials implements AutoCloseable {
                 check(vkCreateSampler(device, clamped, null, result), "Create mask sampler");
                 maskSampler = result.get(0);
             }
-            int count = images.length + 2;
-            var bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
-            for (int i = 0; i < count; i++) {
+            terrainParams = new VulkanBuffer(gpu, TERRAIN_FLOATS * Float.BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+            terrain(new float[0]);
+            int imageCount = images.length + 2;
+            var bindings = VkDescriptorSetLayoutBinding.calloc(imageCount + 1, stack);
+            for (int i = 0; i < imageCount; i++) {
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                       .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             }
+            bindings.get(imageCount).binding(imageCount).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+                  .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create material layout");
             layout = result.get(0);
-            var sizes = VkDescriptorPoolSize.calloc(1, stack).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                  .descriptorCount(count);
+            var sizes = VkDescriptorPoolSize.calloc(2, stack);
+            sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(imageCount);
+            sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
             check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
                   .pPoolSizes(sizes), null, result), "Create material pool");
             pool = result.get(0);
             check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                   .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate materials");
             set = result.get(0);
-            var writes = VkWriteDescriptorSet.calloc(count, stack);
-            for (int i = 0; i < count; i++) {
+            var writes = VkWriteDescriptorSet.calloc(imageCount + 1, stack);
+            for (int i = 0; i < imageCount; i++) {
                 var image = VkDescriptorImageInfo.calloc(1, stack);
                 if (i < images.length) {
                     image.imageView(images[i].view()).sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -101,6 +108,9 @@ public final class VulkanMaterials implements AutoCloseable {
                 writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).pImageInfo(image)
                       .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
             }
+            writes.get(imageCount).sType$Default().dstSet(set).dstBinding(imageCount).descriptorCount(1)
+                  .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+                  .pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(terrainParams.handle()).range(terrainParams.size()));
             vkUpdateDescriptorSets(device, writes, null);
         } catch (RuntimeException | Error failure) {
             close();
@@ -110,6 +120,14 @@ public final class VulkanMaterials implements AutoCloseable {
 
     long layout() { return layout; }
     long set() { return set; }
+
+    /** Set the terrain table before the first submission. Unused entries and kits default to zero. */
+    public void terrain(float[] entries) {
+        if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
+        var target = terrainParams.mapped().asFloatBuffer();
+        target.put(entries);
+        while (target.hasRemaining()) { target.put(0); }
+    }
 
     private int maskOffset() { return VulkanUploads.alignedBytes(Math.multiplyExact(10, texels)); }
 
@@ -193,6 +211,7 @@ public final class VulkanMaterials implements AutoCloseable {
         vkDestroySampler(device, shadowSampler, null);
         vkDestroySampler(device, maskSampler, null);
         pool = layout = sampler = shadowSampler = maskSampler = set = 0;
+        if (terrainParams != null) { terrainParams.close(); }
         if (mask != null) { mask.close(); }
         for (var image : images) { if (image != null) { image.close(); } }
     }

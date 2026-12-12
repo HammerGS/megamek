@@ -19,8 +19,6 @@ struct TerrainMaterial {
     float relief; // how well its normals under the pixel agree, their mean's length: 1 for one (sunOnRelief)
 };
 
-float materialBlendWidth() { return .13 + min(.2, pixelMetres * .16); }
-
 // Natural wear follows the existing relief, modulated by continuous world fields instead of repeated stamps.
 // Channels are recesses, low grains, chipped edges and high grains. Loose/organic covers favour the height
 // channels; stone favours cavities and normal-map edges.
@@ -73,17 +71,6 @@ vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
         return vec3(0.0); // Active magma and cooling crust have their own surface treatment.
     }
     return crest * mix(wear.z, wear.w, grain.y) - recess * mix(wear.x, wear.y, grain.x);
-}
-
-// Competing covers retain their texture rather than becoming a muddy colour crossfade. All channels use the same
-// weights; filtering broadens the contact only when its detail becomes subpixel.
-vec4 materialWeights(vec4 coverage, vec4 height) {
-    vec4 present = step(vec4(.0001), coverage);
-    vec4 score = coverage + height * .38 * (4.0 * coverage * (1.0 - coverage)) - (1.0 - present) * 2.0;
-    float highest = max(max(score.x, score.y), max(score.z, score.w));
-    float width = materialBlendWidth();
-    vec4 weights = max(score - highest + width, vec4(0.0)) * present;
-    return weights / max(dot(weights, vec4(1.0)), .00001);
 }
 
 // Calculate derivatives before branching on material weights. Implicit mip derivatives inside those branches

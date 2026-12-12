@@ -29,26 +29,7 @@ final class VulkanGround {
         void triangle(Coords owner, String material, Vector3 a, Vector3 b, Vector3 c,
               Vector3 na, Vector3 nb, Vector3 nc);
 
-        /** Single-material draws take the strongest family at the centroid. The full weights stay available here. */
-        default void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t) {
-            int family = stronger(t, palette.base(), palette.first());
-            family = stronger(t, family, palette.second());
-            family = stronger(t, family, palette.third());
-            var a = t.a().vertex();
-            var b = t.b().vertex();
-            var c = t.c().vertex();
-            // GpuTerrain.shadeColor encodes cliffs above the foliage range, followed by pits and rocks.
-            boolean wall = a.color.b > .375f;
-            triangle(owner, material(family, wall), a.position, b.position, c.position, a.normal, b.normal, c.normal);
-        }
-    }
-
-    private static int stronger(GpuSurfaceBlend.Triangle t, int a, int b) {
-        if (a == b) { return a; }
-        var x = t.a().cover();
-        var y = t.b().cover();
-        var z = t.c().cover();
-        return x.weight(a) + y.weight(a) + z.weight(a) >= x.weight(b) + y.weight(b) + z.weight(b) ? a : b;
+        void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
     }
 
     static String material(int family, boolean wall) {

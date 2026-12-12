@@ -38,6 +38,7 @@ public final class VulkanShaders {
         String lighting = shadow ? "" : read("color-space.glsl") + "\n" + read("light-model.glsl") + "\n"
               + read("model-frame.glsl");
         if (!shadow) {
+            lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
             String dissolve = read("level-dissolve.glsl")
                   .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");
             if (vulkan) {

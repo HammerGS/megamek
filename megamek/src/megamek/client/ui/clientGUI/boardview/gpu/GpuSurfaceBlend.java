@@ -152,7 +152,7 @@ final class GpuSurfaceBlend extends Attribute {
         }
 
         /** Unused slots repeat the base family and carry nothing. */
-        private static float slot(BoardSurfaceBlend.Cover cover, int family, Palette palette) {
+        static float slot(BoardSurfaceBlend.Cover cover, int family, Palette palette) {
             return family == palette.base() ? 0 : cover.weight(family);
         }
     }
