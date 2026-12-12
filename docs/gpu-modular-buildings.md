@@ -174,19 +174,26 @@ halves' routing. A change or a removal reaches the plants' layouts no further th
 to three pipes. Roof plants keep their pipes inside the
 roof's outline; an interior roof plant lays only its halves, a hidden one none.
 
-Machines and fittings draw as instances of the kit's pieces. The kit has three levels: near, middle, and far, where a
-machine's courses become one shaft prism. Each plant's pipework is its own mesh. `BoardIndustrial.LODS` levels follow
-the plant's size on screen, and the farthest level draws no pipes. Near pipework has a budget of 8 MB for the board
-(`BoardIndustrial.NEAR_PIPEWORK_BYTES`), spent on the chunks nearest the view's focus first; a near plant outside it
-draws the middle level's strips. Near pipework is fine from 300 px a hex (`BoardIndustrial.NEAR_FINE`) and coarse
-below. `BoardIndustrial.model` (the near level) is the
+Machines and fittings draw as instances of three shared kit levels. The middle models use continuous walls with
+matching rims at the joints. They keep the cooling tower and chimney mouths open, the reactor's coolant risers and
+octagonal cap, and the works bay's three roof vents. Baked panels and bands carry the smaller details. At the far
+level, repeated courses form one shaft prism. The two farthest plant levels share this kit on the GPU.
+
+Each plant has its own pipework mesh. The four levels follow the hex width on screen with hysteresis. Below 80 px
+the runs become strips, below 24 px the strips straighten, and below 16 px the pipes disappear. Near pipework has
+an 8 MB board budget (`BoardIndustrial.NEAR_PIPEWORK_BYTES`), spent on the chunks nearest the focus first.
+Outside the budget the machines keep their level and only the pipes switch to strips. Near pipework is fine from
+300 px a hex (`BoardIndustrial.NEAR_FINE`) and coarse below. `BoardIndustrial.model` (the near level) is the
 plant's solid for physical picking: a worker makes it at a plant's first pick, which meets the machines' boxes until
 it lands. A plant's prop keeps its placement alone (`BoardIndustrial.placement`); the placement and the routing of its
 sides and pipes (`BoardIndustrial.routed`) are made on the terrain's preparation workers and memoised by the scene's
 tiles and the terrain settings' revision; a plant's runs are routed once a layout by whichever asks first (usually a
 pipework worker) and kept (a scar or a decal on a plant whose runs are not kept yet routes them on the render thread).
-The frames that first draw a commit's terrain wait for their chunks' pipework; later a
-chunk keeps the list it has until its new one is in, placed within 4 MB a frame (`GpuTerrain#install`). Its machines clear cosmetic
+The frames that first draw a commit's terrain wait for their chunks' pipework. Later a chunk keeps its list until
+the replacement is ready, installed within 4 MB a frame (`GpuTerrain#install`). In a live shaded view the two lists
+then dissolve over 0.25 s using complementary coverage in depth and colour. Further zooms take the latest requested
+level after that pair finishes. Shadows use the destination geometry. Wireframe and settled captures switch directly.
+The machines clear cosmetic
 obstacles (rim rocks, scatter); where a biome's plants grow on its hex (crops, reeds) its pipe runs too. A roof plant
 shares a side only where the side's middle stands on both roofs. The materials are the seven
 `structures/industrial/plant-*` atlases (pipes, process, reactor, shafts, smelter, tower, works), baked from the

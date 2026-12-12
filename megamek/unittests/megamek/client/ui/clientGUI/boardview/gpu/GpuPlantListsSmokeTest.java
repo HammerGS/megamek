@@ -37,6 +37,10 @@ class GpuPlantListsSmokeTest {
             }
         }
         BoardScene scene = BoardIndustrialTest.scene(sites, 3, 0);
+        var near = new GpuAssets.PlantLevel(BoardIndustrialTest.layout(scene, BoardIndustrialTest.CENTER), 0);
+        var limited = GpuAssets.pipework(near, false);
+        assertEquals(0, limited.machines().lod, "A pan beyond the pipework budget keeps the near machines");
+        assertEquals(1, limited.drawn().lod, "Only the pipework switches to strips");
         AtomicReference<Throwable> failure = new AtomicReference<>();
         var config = GpuBoardWindow.configuration(false);
         config.setWindowedMode(1280, 720);
@@ -60,16 +64,25 @@ class GpuPlantListsSmokeTest {
                     Map<?, ?> installs = (Map<?, ?>) GpuTestSupport.field(terrain, "installs");
                     long[] used = new long[7];
                     for (int cycle = 1; cycle <= 6; cycle++) {
-                        for (float px : new float[] { 500, 160, 50 }) {
+                        for (float px : new float[] { 500, 160, 50, 20, 12, 50 }) {
                             camera.camera.zoom = pxAtOne / px;
                             camera.center(BoardGeometry.center(at, 2));
-                            settle(terrain, frame, camera, scene, jobs, installs);
+                            int overlapping = settle(terrain, frame, camera, scene, jobs, installs);
+                            if (px <= 50) {
+                                assertTrue(overlapping >= 2, "A new level must overlap the old one at " + px + " px per hex");
+                            }
                         }
                         // A whole cycle, every job ended: the same state every run.
                         used[cycle] = used(terrain);
                         assertTrue(jobs.isEmpty() && installs.isEmpty(), "No plant job or install is left open");
                         assertTrue((Long) GpuTestSupport.field(terrain, "idleBytes") <= BoardIndustrial.NEAR_PIPEWORK_BYTES,
                               "The idle lists stay within their budget");
+                        for (String cache : List.of("detailCache", "farCache")) {
+                            Map<Integer, GpuTerrain.Chunk> held = GpuTestSupport.field(terrain, cache);
+                            for (GpuTerrain.Chunk chunk : held.values()) {
+                                assertNull(chunk.plantCache, "An inactive terrain version must not pin a plant list");
+                            }
+                        }
                     }
                     // Each zoom lists the plants at other levels and the lists left go idle within their budget: the first
                     // cycle makes every level's list, and every later cycle takes the pools to the same bytes.
@@ -120,22 +133,26 @@ class GpuPlantListsSmokeTest {
     }
 
     /**
-     * Frames at a fixed step until the view has settled: its terrain detail (GpuReviewFrame#settle), then no plant job
-     * or install open for a dissolve's worth of frames in a row; bounded by SETTLE_FRAMES and 60 s.
+     * Count the frames drawing both levels. A job can finish long after the zoom. Its dissolve must still run, and
+     * release its instances before the pool measurement.
      */
-    private static void settle(GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera, BoardScene scene,
+    private static int settle(GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera, BoardScene scene,
           Map<?, ?> jobs, Map<?, ?> installs) throws Exception {
         GpuReviewFrame.settle(terrain, null, scene, camera);
         long deadline = System.nanoTime() + 60_000_000_000L;
-        int quiet = 0;
+        int quiet = 0, overlapping = 0;
+        List<GpuTerrain.Chunk> chunks = GpuTestSupport.field(terrain, "chunks");
         for (int f = 0; f < SETTLE_FRAMES && quiet < 30; f++) {
             terrain.animate(1 / 60f, List.of());
             frame.render(terrain, camera, scene);
-            quiet = jobs.isEmpty() && installs.isEmpty() ? quiet + 1 : 0;
+            boolean changing = chunks.stream().anyMatch(chunk -> chunk.plantDissolve != null);
+            if (changing) { overlapping++; }
+            quiet = !changing && jobs.isEmpty() && installs.isEmpty() ? quiet + 1 : 0;
             if (!jobs.isEmpty()) { Thread.sleep(2); }
             assertTrue(System.nanoTime() < deadline, "The plants' jobs settle");
         }
         assertEquals(30, quiet, "The plants' jobs and installs end within " + SETTLE_FRAMES + " frames");
+        return overlapping;
     }
 
     /** The instance pools' taken bytes: instances, vertices and indices, read from their stores. */

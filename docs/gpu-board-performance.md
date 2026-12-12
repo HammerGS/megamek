@@ -1817,19 +1817,25 @@ chunk lists the plant (`GpuTerrain#takePlants`, `GpuAssets#industrialPipes`). A 
 pipework's geometry in the pools while it lives and frees it when it goes: a list no installed chunk draws stays idle
 for a zoom or pan back to its levels while the idle lists' pipework stays within 8 MB
 (`BoardIndustrial.NEAR_PIPEWORK_BYTES`); past that, and at a commit, the oldest go (`GpuTerrain#releaseRetiredPlants`,
-`#dropPlants`). A list's pipework goes into the pools within 4 MB a frame (`GpuTerrain#install`). Valencia City
-(722 plants), 200 zoom and pan cycles across the 80 and 300 px thresholds: the pools' taken bytes, read at 25 of
-the cycles, stay at 69.1-70.9 MB (70.3-70.9 MB from the tenth cycle on), their capacity at 91.4 MB. Valencia City: the kit
-21,225 triangles and 1.21 MB as held; a plant near 4,877 triangles (1,129 of them pipework), middle
-2,004, far 139; the board's pipework 57.18 MB near, 4.64 MB middle, 1.05 MB far, the instances
-0.68 MB near. The round machines' middle and upper courses are their near course (the same triangles: a
-lighter middle that keeps the rims is open). At load a plant's placement and routing are made on the terrain's
-preparation workers (`GpuTerrain#withKits`, memoised by the scene's tiles and the terrain settings' revision; a
-layout's runs routed once and kept) and the render thread's collect only looks the placement up: Valencia City, 727
-lookups 7.4 ms in all on the render thread, the routing 6.5 s of the workers' CPU. The frames that first draw a
-commit's terrain build their chunks' pipework meshes at once (a chunk's plants in parallel; the farthest level needs no
-routing): Valencia City's whole load takes 55.9 / 57.8 s against 56.4 / 55.6 s with the generated plants these
-replace (loads alternating, nothing else running).
+`#dropPlants`). A list's pipework goes into the pools within 4 MB a frame (`GpuTerrain#install`). The live view holds
+the previous list through the level dissolve. During that quarter second, a temporary instance list references both
+sets of geometry in the pools. Afterward its records return to the pool and the previous list can go idle.
+
+Valencia City has 722 plants in 45 chunks. With the revised shells the three shared models hold 16,122 triangles
+and 0.99 MB. The following counts include the pipework at each level, with every plant drawing the same level
+for measurement. In play the near pipework budget limits how many plants use the fine mesh at once.
+
+| Detail | Triangles per plant | Ground and vaulted | Rooftop | Most on one plant | Board pipework |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Near, fine pipes | 4,481 | 3,419 | 6,709 | 13,931 | 57.18 MB |
+| Middle | 603 | 453 | 916 | 1,678 | 4.64 MB |
+| Far | 107 | 98 | 125 | 202 | 1.05 MB |
+
+Preparation workers cache placement and routing by scene tiles and terrain settings. The route search computes
+clearances once per set of headings and discards infeasible lengths before making points. Middle and far strips
+read the cached paths directly. In a single-threaded run over Valencia City with fresh scenes, median layout
+and routing time fell from 6.73 to 3.29 seconds over three warm runs. That measurement excludes terrain loading
+and GPU uploads. The initial frames wait for the visible chunks' pipework, with each chunk's plants built in parallel.
 
 Placed objects (`.board2` objects, converted legacy scenery, the buffer stops a rail
 owns) draw the editor's way in every 3D view: game, lobby and map previews, the editor
@@ -1842,7 +1848,8 @@ whose material has no instanced shader draw one by one. Everything else that was
 stays packed: buildings' non-modular props, industrial structures other than generated
 plants, layout scenery rows, scatter, bridges and routes. The user decided this after a
 benchmark of the two strategies (b13-scope item 6; it replaces b9-decisions D9).
-Generated industrial plants (`BoardIndustrial`) are merged per chunk in world space and
+The earlier renderer, before the shared plant kit described above, merged industrial plants per chunk in world space.
+The following measurements cover that older implementation. Plants were
 drawn from `GpuIndirectInstances`' pools with the plain model programs
 (`GpuTerrain#plantCache`): their geometry is held once, not again in the chunk caches
 and the prop pages (Valencia, High: GPU memory -521 MB, private bytes -2.4 GB), and on

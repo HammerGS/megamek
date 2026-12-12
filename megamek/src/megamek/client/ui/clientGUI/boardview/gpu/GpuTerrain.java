@@ -2969,6 +2969,8 @@ final class GpuTerrain implements Disposable {
         Array<Renderable> shellParts = new Array<>();
         /** The list of its plants it draws, owned by the terrain (GpuTerrain#plantCaches). */
         PlantCache plantCache;
+        /** Only while this chunk is switching lists. Both caches own their geometry until the dissolve ends. */
+        PlantDissolve plantDissolve;
         /**
          * Its plants are no longer that list's (other levels, or the list is the version before's), and it waits for
          * theirs (GpuTerrain#takePlants).
@@ -4459,6 +4461,7 @@ final class GpuTerrain implements Disposable {
     private void commitRebuild() {
         scarSurfaceRevision++;
         plantCommitFrame = frames;
+        for (Chunk chunk : chunks) { finishPlantDissolve(chunk); }
         BoardScene scene = rebuild.request.scene();
         UpdatePlan plan = rebuild.plan;
         if (plan.all()) {
@@ -4706,6 +4709,11 @@ final class GpuTerrain implements Disposable {
     private void prepareKitLevels(List<Prop> props) {
         List<ModelInstance> levels = new ArrayList<>();
         for (Prop prop : props) {
+            // Plant props are empty placeholders. The kit itself has all the materials, including the pipework.
+            if (prop.cachedPlant) {
+                Model kit = assets.industrialKit(0);
+                if (kitLevelsPrepared.add(kit)) { levels.add(new ModelInstance(kit)); }
+            }
             for (int lod = 0; prop.building != null && prop.lodCount() > 1 && lod < prop.lodCount(); lod++) {
                 if (kitLevelsPrepared.add(prop.building.model(lod))) { levels.add(new ModelInstance(prop.building.model(lod))); }
             }
@@ -4812,11 +4820,17 @@ final class GpuTerrain implements Disposable {
         scarSurfaceRevision++;
         flagScene++;
         Chunk old = chunks.set(index, next);
-        // The version before's plants draw until its own list is made (takePlants), which drops the job it waited for
-        // when it wants another.
+        // Only the installed version owns the current pair and its job. A cached terrain version would otherwise
+        // pin an obsolete list across a commit and could resume a stale wait in the middle of a dissolve.
         next.plantCache = old.plantCache;
+        next.plantDissolve = old.plantDissolve;
         next.plantJob = old.plantJob;
+        next.plantsWaiting = old.plantsWaiting;
         next.plantsChanged = true;
+        old.plantCache = null;
+        old.plantDissolve = null;
+        old.plantJob = null;
+        old.plantsWaiting = false;
         canopyStale = true;
         groundCover.installed(old.bounds);
         groundCover.installed(next.bounds);
@@ -8593,6 +8607,9 @@ final class GpuTerrain implements Disposable {
         frames++;
         // The chunks that wait for their plants' list take this frame's share of uploads in turn (takePlants).
         for (Chunk chunk : chunks) {
+            if (chunk.plantDissolve != null && (!dissolveLevels || clock >= chunk.plantDissolve.until())) {
+                finishPlantDissolve(chunk);
+            }
             if (chunk.plantsWaiting) { takePlants(chunk); }
         }
         magmaClock += delta * (float) Math.sqrt(gravity / BoardAtmosphere.STANDARD_GRAVITY);
@@ -11354,6 +11371,26 @@ final class GpuTerrain implements Disposable {
      */
     record PlantCache(List<PlantPlace> key, Array<Renderable> parts, GpuIndirectInstances.Instances list, List<Mesh> own, long bytes) { }
 
+    private record PlantDissolve(PlantCache leaving, GpuIndirectInstances.Instances list, float until) { }
+
+    /** Start on delivery, however long the pipework took. Only the instance records are temporary. */
+    private PlantDissolve dissolvePlants(PlantCache leaving, PlantCache arriving) {
+        int count = leaving.parts().size + arriving.parts().size;
+        Array<Renderable> parts = new Array<>(count);
+        parts.addAll(leaving.parts());
+        parts.addAll(arriving.parts());
+        FloatArray starts = new FloatArray(count);
+        for (int i = 0; i < count; i++) { starts.add(i < leaving.parts().size ? -clock : clock); }
+        return new PlantDissolve(leaving, indirect.list(null, parts, 0, parts, null, starts), clock + TreeLod.DISSOLVE);
+    }
+
+    private void finishPlantDissolve(Chunk chunk) {
+        if (chunk.plantDissolve == null) { return; }
+        GpuIndirectInstances.release(chunk.plantDissolve.list());
+        retiredPlants.add(chunk.plantDissolve.leaving());
+        chunk.plantDissolve = null;
+    }
+
     /** A plant of a list: its level's model and transform, the same in a chunk's coarse, fine and rebuilt versions. */
     private record PlantPlace(Model model, String transform) { }
 
@@ -11377,8 +11414,14 @@ final class GpuTerrain implements Disposable {
      * took other levels. A chunk that waits for it draws the list it has, a new chunk none.
      */
     private void addPlants(GpuIndirectInstances.Pass pass, Chunk chunk) {
-        if (chunk.plantCache == null || chunk.plantsChanged) { takePlants(chunk); }
-        if (chunk.plantCache != null && chunk.plantCache.list() != null) { indirect.add(pass, chunk.plantCache.list()); }
+        if (chunk.plantCache == null && chunk.plants() == 0) { return; }
+        // A rapid zoom can request several more levels during a dissolve. Finish the pair, then take the latest.
+        if (chunk.plantDissolve == null && (chunk.plantCache == null || chunk.plantsChanged)) { takePlants(chunk); }
+        if (chunk.plantDissolve != null && pass != GpuIndirectInstances.Pass.SHADOW) {
+            indirect.add(pass, chunk.plantDissolve.list());
+        } else if (chunk.plantCache != null && chunk.plantCache.list() != null) {
+            indirect.add(pass, chunk.plantCache.list());
+        }
     }
 
     /**
@@ -11393,14 +11436,14 @@ final class GpuTerrain implements Disposable {
         chunk.plants();
         List<PlantPlace> key = new ArrayList<>(chunk.plantCount + 1);
         List<ModelInstance> instances = new ArrayList<>(chunk.plantCount);
-        List<GpuAssets.PlantLevel> plantLevels = new ArrayList<>(chunk.plantCount);
+        List<GpuAssets.PlantLevel> levels = new ArrayList<>(chunk.plantCount);
         List<Coords> plantCoords = new ArrayList<>(chunk.plantCount);
         int place = 0;
         for (Prop prop : chunk.cutaways) {
             if (!prop.cachedPlant) { continue; }
             key.add(new PlantPlace(prop.instance.model, chunk.plantPlaces.get(place++)));
             instances.add(prop.instance);
-            plantLevels.add(new GpuAssets.PlantLevel(prop.plantLayout, prop.level()));
+            levels.add(new GpuAssets.PlantLevel(prop.plantLayout, prop.level(), nearPipesFine));
             plantCoords.add(prop.coords);
         }
         // The frames that first draw a commit's terrain make their lists at once, as captures and previews do: the
@@ -11417,11 +11460,6 @@ final class GpuTerrain implements Disposable {
         PlantCache made = plantCaches.get(key);
         if (made != null && idlePlants.remove(key) != null) { idleBytes -= made.bytes(); }
         if (made == null) {
-            List<GpuAssets.PlantLevel> levels = new ArrayList<>();
-            for (GpuAssets.PlantLevel level : plantLevels) {
-                levels.add(level.lod() == 0 && !nearPipes ? new GpuAssets.PlantLevel(level.layout(), 1)
-                      : level.lod() == 0 ? new GpuAssets.PlantLevel(level.layout(), 0, nearPipesFine) : level);
-            }
             CompletableFuture<List<GpuAssets.Pipework>> job = plantJobs.get(key);
             if (job == null) {
                 // The workers route each plant from the installed board (BoardIndustrial#routed) under the installed
@@ -11430,10 +11468,12 @@ final class GpuTerrain implements Disposable {
                 BoardScene board = coverScene;
                 TerrainSettings scope = scope();
                 java.util.function.Supplier<List<GpuAssets.Pipework>> work = () -> java.util.stream.IntStream.range(0, levels.size())
-                      .parallel().mapToObj(i -> inScope(scope, () -> GpuAssets.pipework(new GpuAssets.PlantLevel(
-                            levels.get(i).lod() == BoardIndustrial.LODS - 1 ? levels.get(i).layout()
-                                  : routedOr(board, plantCoords.get(i), levels.get(i).layout()), levels.get(i).lod(), levels.get(i).fine()))))
-                      .toList();
+                      .parallel().mapToObj(i -> inScope(scope, () -> {
+                          GpuAssets.PlantLevel level = levels.get(i);
+                          if (level.lod() == BoardIndustrial.LODS - 1) { return GpuAssets.pipework(level); }
+                          var layout = routedOr(board, plantCoords.get(i), level.layout());
+                          return GpuAssets.pipework(new GpuAssets.PlantLevel(layout, level.lod(), level.fine()), nearPipes);
+                      })).toList();
                 job = atOnce ? completed(work) : CompletableFuture.supplyAsync(work);
                 plantJobs.put(key, job);
             }
@@ -11450,7 +11490,11 @@ final class GpuTerrain implements Disposable {
         }
         // The shadow map may have drawn the chunk without its plants: it redraws as for a refined chunk.
         if (chunk.plantsWaiting && chunk.plantCache == null) { shadowMap.refined(chunk.bounds); }
-        if (chunk.plantCache != null && chunk.plantCache != made) { retiredPlants.add(chunk.plantCache); }
+        if (chunk.plantCache != null && chunk.plantCache != made) {
+            if (!atOnce && clock > 0 && chunk.plantCache.list() != null && made.list() != null) {
+                chunk.plantDissolve = dissolvePlants(chunk.plantCache, made);
+            } else { retiredPlants.add(chunk.plantCache); }
+        }
         chunk.plantCache = made;
         chunk.plantsChanged = chunk.plantsWaiting = false;
     }
@@ -11512,7 +11556,10 @@ final class GpuTerrain implements Disposable {
     private void releaseRetiredPlants() {
         if (retiredPlants.isEmpty()) { return; }
         java.util.Set<PlantCache> live = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Chunk chunk : chunks) { if (chunk.plantCache != null) { live.add(chunk.plantCache); } }
+        for (Chunk chunk : chunks) {
+            if (chunk.plantCache != null) { live.add(chunk.plantCache); }
+            if (chunk.plantDissolve != null) { live.add(chunk.plantDissolve.leaving()); }
+        }
         for (PlantCache cache : retiredPlants) {
             if (live.contains(cache) || plantCaches.get(cache.key()) != cache || idlePlants.containsKey(cache.key())) { continue; }
             idlePlants.put(cache.key(), cache);
@@ -11528,21 +11575,10 @@ final class GpuTerrain implements Disposable {
         }
     }
 
-    /**
-     * A plant list goes: its instances and its own pipework's geometry leave the pools at once, and no chunk version kept
-     * aside (detailCache, farCache) names it any more (it takes its plants again when it is installed).
-     */
+    /** Drop a list's instances and its own pipework geometry. Kit pieces remain shared. */
     private void dropPlants(PlantCache cache) {
         GpuIndirectInstances.release(cache.list());
         indirect.free(cache.own());
-        for (Chunk kept : detailCache.values()) { forgetPlants(kept, cache); }
-        for (Chunk kept : farCache.values()) { forgetPlants(kept, cache); }
-    }
-
-    private static void forgetPlants(Chunk chunk, PlantCache cache) {
-        if (chunk.plantCache != cache) { return; }
-        chunk.plantCache = null;
-        chunk.plantsChanged = true;
     }
 
     /** The chunks whose near plants draw their near pipework (#nearPipes), and the next frame's (kept to reuse). */
@@ -11612,7 +11648,7 @@ final class GpuTerrain implements Disposable {
      */
     private static final class Install {
         int next;
-        final List<ModelInstance> drawn = new ArrayList<>();
+        final Array<Renderable> parts = new Array<>();
         final List<Model> made = new ArrayList<>();
         final List<Mesh> own = new ArrayList<>();
         long bytes;
@@ -11658,15 +11694,17 @@ final class GpuTerrain implements Disposable {
             install.made.add(plant);
             for (Mesh mesh : plant.meshes) { install.own.add(mesh); }
             ModelInstance drawn = new ModelInstance(plant, plants.get(install.next).transform);
-            install.drawn.add(drawn);
-            for (Renderable part : GpuTerrainDepth.snapshot(List.of(drawn))) { indirect.place(part); }
+            for (Renderable part : GpuTerrainDepth.snapshot(List.of(drawn))) {
+                indirect.place(part);
+                install.parts.add(part);
+            }
             install.bytes += size;
             installedBytes += size;
             // The near pipework's average size, for the budget (#nearPipes).
             if (work.drawn().lod == 0 && work.level() == 0) { nearPipeworkBytes = nearPipeworkBytes * .9 + size * .1; }
         }
         installs.remove(key);
-        Array<Renderable> parts = GpuTerrainDepth.snapshot(install.drawn);
+        Array<Renderable> parts = install.parts;
         Chunk.opaqueMaterials(parts);
         GpuIndirectInstances.Instances list = parts.isEmpty() ? null : indirect.list(null, parts, 0, parts, null, null);
         install.made.forEach(Model::dispose);
@@ -11702,8 +11740,7 @@ final class GpuTerrain implements Disposable {
         retiredPlants.clear();
         plantCaches.values().removeIf(cache -> {
             if (live.contains(cache)) { return false; }
-            GpuIndirectInstances.release(cache.list());
-            indirect.free(cache.own());
+            dropPlants(cache);
             return true;
         });
     }

@@ -904,7 +904,7 @@ final class BoardIndustrial {
     /** The kit's level a plant's level takes: near, middle, and far pieces for the far and farthest levels. */
     static int kitLevel(int lod) { return Math.min(lod, KIT_FAR); }
 
-    /** The kit's far level: plant-pieces.glb holds near, middle (the near pieces decimated on their own UVs) and far pieces. */
+    /** The kit's far level. The middle shells and far prisms share the close models' material atlases. */
     static final int KIT_FAR = 2;
     /** A machine's courses above its base before its light tall courses (<body>-tall) take over. */
     private static final int COURSES = 2;
@@ -992,7 +992,7 @@ final class BoardIndustrial {
     /**
      * The plant's pipework at level {@code lod}: its runs (routed from the layout, which is all a hex keeps), their
      * fittings that are kit pieces as instances, the rest in its own mesh: near round pipes with their flanges, stands,
-     * manifolds and valves; middle the main pipes as box strips; far those straightened (#farRun).
+     * manifolds and valves; middle the main pipes as box strips; far those straightened (#farRuns).
      */
     static Drawn pipes(Layout layout, int lod) { return pipes(layout, lod, true); }
 
@@ -1005,25 +1005,15 @@ final class BoardIndustrial {
         var pieces = kit.get();
         var mesh = new Drawn(lod == 0 && !fine ? KIT_FAR : kitLevel(lod));
         if (layout.vault() || layout.set() < 0 || lod == 3) { return mesh; }
-        boolean flat = lod > 0;
-        List<float[]> footprints = new ArrayList<>();
-        for (Placed p : placed(layout.family(), place(layout))) { footprints.addAll(boxes(p)); }
-        List<Run> runs = runs(layout);
-        // The far strips' widening: the middle level's main pipes' length over the far strips' (#farRun).
-        float widen = 1;
         if (lod == 2) {
-            float middle = 0, far = 0;
-            for (Run run : runs) {
-                middle += length(ends(run, pipes(run).getFirst().path()));
-                if (!run.climb()) {
-                    float straight = length(straight(ends(run, run.path()), footprints, layout.frame()));
-                    if (straight >= FAR_MIN) { far += straight; }
-                }
+            farRuns(mesh, pieces, layout);
+        } else if (lod == 1) {
+            for (Run run : cachedRuns(layout)) {
+                Member main = run.bundle().getFirst();
+                strip(mesh, pieces, mesh.lod, ends(run), main.radius(), main.clad(), false);
             }
-            widen = far > 0 ? Math.min(3, middle / far) : 1;
-        }
-        for (Run run : runs) {
-            if (lod == 2) { farRun(mesh, pieces, run, footprints, layout.frame(), widen); } else { draw(mesh, pieces, mesh.lod, run, flat); }
+        } else {
+            for (Run run : runs(layout)) { draw(mesh, pieces, mesh.lod, run); }
         }
         return mesh;
     }
@@ -1135,16 +1125,21 @@ final class BoardIndustrial {
      * hex (and a side's pair), so reloads agree.
      */
     static List<Run> runs(Layout layout) {
-        // Routed once a layout, whatever asks (its levels, a pick, a scar, a decal, a footprint): a copy of the kept runs.
+        List<Run> kept = cachedRuns(layout);
+        List<Run> copy = new ArrayList<>(kept.size());
+        for (Run run : kept) { copy.add(hex(run, 0)); }
+        return copy;
+    }
+
+    /** Shared across workers. The strips only read these paths. Callers that may change a vector use #runs. */
+    private static List<Run> cachedRuns(Layout layout) {
         List<Run> kept;
         synchronized (RUNS) { kept = RUNS.get(layout); }
         if (kept == null) {
             kept = route(layout);
             synchronized (RUNS) { RUNS.put(layout, kept); }
         }
-        List<Run> copy = new ArrayList<>(kept.size());
-        for (Run run : kept) { copy.add(hex(run, 0)); }
-        return copy;
+        return kept;
     }
 
     /** The last RUNS_KEPT layouts' runs (#runs), least recently asked first out; cleared with the kit (#reload). */
@@ -1395,8 +1390,7 @@ final class BoardIndustrial {
             // Its nozzle's flange and its riser keep off the hex centre (a unit's place).
             boolean clear = o.face().len() - 1 >= CENTRE_CLEAR && Math.hypot(up.x, up.y) - PIPE_R >= CENTRE_CLEAR;
             for (int side = 0; side < 6; side++) {
-                double angle = Math.toRadians(30 + 60 * side);
-                clear &= up.x * Math.cos(angle) + up.y * Math.sin(angle) <= top[side] - EDGE - PIPE_R;
+                clear &= up.x * Placing.SIDE_COS[side] + up.y * Placing.SIDE_SIN[side] <= top[side] - EDGE - PIPE_R;
             }
             for (Run run : runs) {
                 for (int i = 1; i < run.path().size() && clear; i++) {
@@ -1475,30 +1469,42 @@ final class BoardIndustrial {
             List<float[]> hops = clean(points, from.machine(), goalMachine, blocks, laid, top, width);
             if (hops != null) { best = points; bestHops = hops; bestCost = along + 8 * hops.size(); }
         }
-        float[][] dirs = compass();
         for (int k = 0; k <= 2; k++) {
-            int combos = (int) Math.pow(8, k);
+            int combos = 1 << (3 * k);
+            float[][] legs = new float[k + 2][];
+            legs[0] = out;
+            legs[k + 1] = in;
+            float[] minimum = new float[legs.length], extra = new float[legs.length], lengths = new float[legs.length];
             for (int c = 0; c < combos; c++) {
-                float[][] legs = new float[k + 2][];
-                legs[0] = out;
-                for (int j = 0, code = c; j < k; j++, code /= 8) { legs[j + 1] = dirs[code % 8]; }
-                legs[k + 1] = in;
+                for (int j = 0, code = c; j < k; j++, code /= 8) { legs[j + 1] = COMPASS[code % 8]; }
                 if (!turns(legs, goalMachine < 0)) { continue; }
+                // Bend clearances and turn costs are the same for all 121 length pairs on these headings.
+                float start = 0;
+                for (int j = 0; j < legs.length; j++) {
+                    float end = bend(legs, j + 1, width);
+                    minimum[j] = (j == 0 ? first : j == legs.length - 1 ? last : 0) + start + end + .3f;
+                    extra[j] = j > 0 && !compassTurn(legs[j - 1], legs[j]) ? 2 : 0;
+                    start = end;
+                }
                 for (int a = 0; a < (k == 0 ? 1 : 11); a++) {
+                    float firstLength = first + a * 1.5f;
+                    if (k > 0 && firstLength < minimum[0]) { continue; }
                     for (int b = 0; b < (k == 2 ? 11 : 1); b++) {
-                        float[] lengths = solve(legs, s, e, first + a * 1.5f, last + b * 1.5f, k);
-                        if (lengths == null) { continue; }
-                        float[][] points = new float[legs.length + 1][];
-                        points[0] = s;
+                        float lastLength = last + b * 1.5f;
+                        if (k == 2 && lastLength < minimum[3]) { continue; }
+                        if (!solve(legs, s, e, firstLength, lastLength, k, lengths)) { continue; }
                         float cost = 0;
                         boolean ok = true;
                         for (int j = 0; j < legs.length && ok; j++) {
-                            float min = (j == 0 ? first : j == legs.length - 1 ? last : 0) + bend(legs, j, width) + bend(legs, j + 1, width) + .3f;
-                            ok = lengths[j] >= min;
-                            points[j + 1] = new float[] { points[j][0] + legs[j][0] * lengths[j], points[j][1] + legs[j][1] * lengths[j] };
-                            cost += lengths[j] + (j > 0 ? 4 : 0) + (j > 0 && !compassTurn(legs[j - 1], legs[j]) ? 2 : 0);
+                            ok = lengths[j] >= minimum[j];
+                            cost += lengths[j] + (j > 0 ? 4 : 0) + extra[j];
                         }
                         if (!ok || cost >= bestCost) { continue; }
+                        float[][] points = new float[legs.length + 1][];
+                        points[0] = s;
+                        for (int j = 0; j < legs.length; j++) {
+                            points[j + 1] = new float[] { points[j][0] + legs[j][0] * lengths[j], points[j][1] + legs[j][1] * lengths[j] };
+                        }
                         List<float[]> hops = clean(points, from.machine(), goalMachine, blocks, laid, top, width);
                         if (hops == null || cost + 8 * hops.size() >= bestCost) { continue; }
                         best = points;
@@ -1536,10 +1542,9 @@ final class BoardIndustrial {
         return path;
     }
 
-    private static float[][] compass() {
-        float h = (float) Math.sqrt(.5);
-        return new float[][] { { 1, 0 }, { h, h }, { 0, 1 }, { -h, h }, { -1, 0 }, { -h, -h }, { 0, -1 }, { h, -h } };
-    }
+    private static final float DIAGONAL = (float) Math.sqrt(.5);
+    private static final float[][] COMPASS = { { 1, 0 }, { DIAGONAL, DIAGONAL }, { 0, 1 }, { -DIAGONAL, DIAGONAL },
+          { -1, 0 }, { -DIAGONAL, -DIAGONAL }, { 0, -1 }, { DIAGONAL, -DIAGONAL } };
 
     /** Whether each bend turns by more than nothing and at most 90 degrees, by 45 or 90 unless it is the last into a side. */
     private static boolean turns(float[][] legs, boolean side) {
@@ -1553,7 +1558,7 @@ final class BoardIndustrial {
 
     private static boolean compassTurn(float[] a, float[] b) {
         float dot = a[0] * b[0] + a[1] * b[1];
-        return Math.abs(dot) < 1e-3f || Math.abs(dot - (float) Math.sqrt(.5)) < 1e-3f;
+        return Math.abs(dot) < 1e-3f || Math.abs(dot - DIAGONAL) < 1e-3f;
     }
 
     /** What a bend at leg j's start (j > 0) takes from each leg beside it, for a bundle {@code width} wide: its mitre's reach. */
@@ -1565,11 +1570,10 @@ final class BoardIndustrial {
 
     /**
      * Leg lengths for directions {@code legs} from s to e: the first leg {@code a} long when k > 0, the last {@code b}
-     * when k == 2, the two others solved; null when they would run backwards.
+     * when k == 2, the two others solved into {@code lengths}; false when they would run backwards.
      */
-    private static float[] solve(float[][] legs, float[] s, float[] e, float a, float b, int k) {
+    private static boolean solve(float[][] legs, float[] s, float[] e, float a, float b, int k, float[] lengths) {
         float rx = e[0] - s[0], ry = e[1] - s[1];
-        float[] lengths = new float[legs.length];
         int p, q;
         if (k == 0) {
             p = 0; q = 1;
@@ -1580,10 +1584,10 @@ final class BoardIndustrial {
             rx -= legs[0][0] * a + legs[3][0] * b; ry -= legs[0][1] * a + legs[3][1] * b; p = 1; q = 2;
         }
         float det = legs[p][0] * legs[q][1] - legs[p][1] * legs[q][0];
-        if (Math.abs(det) < 1e-4f) { return null; }
+        if (Math.abs(det) < 1e-4f) { return false; }
         lengths[p] = (rx * legs[q][1] - ry * legs[q][0]) / det;
         lengths[q] = (legs[p][0] * ry - legs[p][1] * rx) / det;
-        return lengths[p] > 0 && lengths[q] > 0 ? lengths : null;
+        return lengths[p] > 0 && lengths[q] > 0;
     }
 
     /** How far a riser to the run height from a nozzle at height z runs level: none when it can stand straight (two mitres
@@ -1604,16 +1608,17 @@ final class BoardIndustrial {
           float[] top, float width) {
         List<float[]> hops = new ArrayList<>();
         int legs = points.length - 1;
+        // Check each point once. A shared run's last point is on the hex side.
+        int inside = goalMachine < 0 ? legs : points.length;
+        for (int i = 0; i < inside; i++) {
+            float[] p = points[i];
+            for (int side = 0; side < 6; side++) {
+                if (p[0] * Placing.SIDE_COS[side] + p[1] * Placing.SIDE_SIN[side] > top[side] - EDGE - width) { return null; }
+            }
+        }
         for (int j = 0; j < legs; j++) {
             float[] a = points[j], b = points[j + 1];
             float length = (float) Math.hypot(b[0] - a[0], b[1] - a[1]);
-            boolean toSide = goalMachine < 0 && j == legs - 1;
-            for (float[] p : toSide ? new float[][] { a } : new float[][] { a, b }) {
-                for (int side = 0; side < 6; side++) {
-                    double angle = Math.toRadians(30 + 60 * side);
-                    if (p[0] * Math.cos(angle) + p[1] * Math.sin(angle) > top[side] - EDGE - width) { return null; }
-                }
-            }
             float reach = CLEAR + width;
             for (float[] box : blocks) {
                 if (j == 0 && box[4] == fromMachine || j == legs - 1 && box[4] == goalMachine) { continue; }
@@ -1748,20 +1753,10 @@ final class BoardIndustrial {
      * nozzle's spigot and flange at either nozzle end; a flange on every pipe ending at a joint, its face on the joint
      * (its partner's touches it); a manifold header where its members start (and end), with blind flanges; a roof
      * nozzle's flange under a climb's end; stands under the level legs longer than a stand's spacing, as wide as the
-     * bundle; a valve or a flange pair on long legs. At the far level the
-     * smaller pipes of a bundle, its manifolds, valves and flange pairs drop out.
+     * bundle; a valve or a flange pair on long legs.
      */
-    private static void draw(Drawn mesh, List<ModelData> pieces, int lod, Run run, boolean flat) {
+    private static void draw(Drawn mesh, List<ModelData> pieces, int lod, Run run) {
         List<Pipe> pipes = pipes(run);
-        if (flat) {
-            // The far level as flat quads (#strip): the main pipe only, from its nozzles' walls, no flanges, stands or
-            // fittings; measured against round and ribbon forms at the switch.
-            List<Vector3> path = new ArrayList<>(pipes.getFirst().path());
-            if (!run.from().wall().epsilonEquals(run.from().face(), .001f)) { path.addFirst(run.from().wall().cpy()); }
-            if (run.to() != null && !run.to().wall().epsilonEquals(run.to().face(), .001f)) { path.add(run.to().wall().cpy()); }
-            strip(mesh, pieces, lod, path, pipes.getFirst().radius(), pipes.getFirst().clad(), false);
-            return;
-        }
         for (Pipe pipe : pipes) {
             List<Vector3> path = new ArrayList<>(pipe.path());
             if (pipe.joint()) {
@@ -2111,17 +2106,33 @@ final class BoardIndustrial {
      * the plan, are left out.
      * {@code footprints}: the machines' boxes in the plant's frame.
      */
-    private static void farRun(Drawn mesh, List<ModelData> pieces, Run run, List<float[]> footprints, int frame, float widen) {
-        if (run.climb()) { return; }
-        List<Vector3> path = straight(ends(run, run.path()), footprints, frame);
-        if (length(path) < FAR_MIN) { return; }
-        Member main = run.bundle().getFirst();
-        strip(mesh, pieces, 0, path, main.radius() * widen, main.clad(), true);
+    private static void farRuns(Drawn mesh, List<ModelData> pieces, Layout layout) {
+        List<Run> runs = cachedRuns(layout);
+        if (runs.isEmpty()) { return; }
+        List<float[]> footprints = new ArrayList<>();
+        for (Placed p : placed(layout.family(), place(layout))) { footprints.addAll(boxes(p)); }
+        // Keep each straightened path for drawing once we know the total length lost at this level.
+        List<Pipe> strips = new ArrayList<>(runs.size());
+        float middle = 0, far = 0;
+        for (Run run : runs) {
+            List<Vector3> path = ends(run);
+            middle += length(path);
+            if (run.climb()) { continue; }
+            path = straight(path, footprints, layout.frame());
+            float length = length(path);
+            if (length < FAR_MIN) { continue; }
+            far += length;
+            Member main = run.bundle().getFirst();
+            strips.add(new Pipe(path, main.radius(), main.clad(), false));
+        }
+        if (far == 0) { return; }
+        float widen = Math.min(3, middle / far);
+        for (Pipe pipe : strips) { strip(mesh, pieces, 0, pipe.path(), pipe.radius() * widen, pipe.clad(), true); }
     }
 
     /** A run's path with its nozzles' walls at its ends (where the far and middle strips start and end). */
-    private static List<Vector3> ends(Run run, List<Vector3> axis) {
-        List<Vector3> path = new ArrayList<>(axis);
+    private static List<Vector3> ends(Run run) {
+        List<Vector3> path = new ArrayList<>(run.path());
         if (!run.from().wall().epsilonEquals(run.from().face(), .001f)) { path.addFirst(run.from().wall().cpy()); }
         if (run.to() != null && !run.to().wall().epsilonEquals(run.to().face(), .001f)) { path.add(run.to().wall().cpy()); }
         return path;
@@ -2198,7 +2209,7 @@ final class BoardIndustrial {
             Vector3 aL = beside(a, in, d, h, 0), aR = beside(a, in, d, -h, 0), bL = beside(b, d, out, h, 0), bR = beside(b, d, out, -h, 0);
             Vector3 up = new Vector3(0, 0, 1), leftN = new Vector3(-d.y, d.x, 0);
             for (int s = 0; s < pieces2; s++) {
-                // A whole leg (#farRun) spans the pipe's whole strip: its mean colour at that size.
+                // A whole leg (#farRuns) spans the pipe's whole strip: its mean colour at that size.
                 float t0 = (float) s / pieces2, t1 = (float) (s + 1) / pieces2, v0 = top[11],
                       v1 = whole ? far[11] : top[11] + vPer * length / pieces2;
                 Vector3 l0 = new Vector3(aL).lerp(bL, t0), l1 = new Vector3(aL).lerp(bL, t1), r0 = new Vector3(aR).lerp(bR, t0), r1 = new Vector3(aR).lerp(bR, t1);

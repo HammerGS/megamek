@@ -1724,9 +1724,12 @@ final class GpuAssets implements Disposable {
      */
     private List<Model> industrialKit;
 
-    private Model industrialKit(int level) {
-        if (industrialKit == null) { industrialKit = BoardIndustrial.kit().stream().map(this::createModel).toList(); }
-        return industrialKit.get(Math.min(level, industrialKit.size() - 1));
+    Model industrialKit(int level) {
+        // The last two plant levels use the same machines. MeshLod repeats the last GLB root for the missing level.
+        if (industrialKit == null) {
+            industrialKit = BoardIndustrial.kit().stream().limit(BoardIndustrial.KIT_FAR + 1).map(this::createModel).toList();
+        }
+        return industrialKit.get(BoardIndustrial.kitLevel(level));
     }
 
     /** A plant's level: its layout (what its hex keeps) and level of detail. */
@@ -1806,9 +1809,15 @@ final class GpuAssets implements Disposable {
     record Pipework(BoardIndustrial.Drawn machines, BoardIndustrial.Drawn drawn, RigidGlb.Data mesh, int level) { }
 
     static Pipework pipework(PlantLevel level) {
-        var drawn = BoardIndustrial.pipes(level.layout(), level.lod(), level.fine());
+        return pipework(level, true);
+    }
+
+    /** The near pipework budget changes only the pipes. A pan must leave the machines at the camera's level. */
+    static Pipework pipework(PlantLevel level, boolean nearPipes) {
+        int pipeLevel = nearPipes ? level.lod() : Math.max(1, level.lod());
+        var drawn = BoardIndustrial.pipes(level.layout(), pipeLevel, level.fine());
         return new Pipework(BoardIndustrial.machines(level.layout(), level.lod()), drawn,
-              BoardIndustrial.welded(drawn.mesh, "plant-pipes"), level.lod());
+              BoardIndustrial.welded(drawn.mesh, "plant-pipes"), pipeLevel);
     }
 
     /**
