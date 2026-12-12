@@ -235,6 +235,19 @@ final class GpuBattleStatus {
             return walkOnZone != Board.START_NONE;
         }
 
+        /**
+         * This unit with the movement of {@code now}, the same unit captured later: how and how far it moved, where it
+         * stands and faces, its modifier and whether it has acted. Its damage, heat, words and current turn stay.
+         */
+        UnitStatus withMove(UnitStatus now) {
+            return new UnitStatus(id, side, sensorContact, name, chassis, model, tons, weightClass, formation, pilot,
+                  gunnery, piloting, armor, structure, heat, heatRgb, heatCapacity, walk, run, jump, now.moved,
+                  now.mpUsed, now.hexesMoved, now.facing, now.tmm, canActNow, now.pending, now.done, destroyed,
+                  damageLevel, destroyedLocations, heatEffects, now.position, now.boardId, icon, statusWords,
+                  weightClassIndex, declaredAttacks, ownerId, statusTiles, label, marks, now.twist, now.moveRgb,
+                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns);
+        }
+
         /** A unit without a twist, movement colour or shown modifier, as the HUD tests that do not draw bases build it. */
         UnitStatus(int id, Side side, boolean sensorContact, String name, String chassis, String model,
               double tons, String weightClass, String formation, String pilot, int gunnery, int piloting, double armor,

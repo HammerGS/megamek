@@ -807,6 +807,16 @@ final class UnitPlayback {
 
     boolean busy() { return active != null || !pending.isEmpty(); }
 
+    /** The units whose actions are under way or still queued: an action's acting unit. */
+    Set<Integer> unitsAhead() {
+        Set<Integer> ids = new HashSet<>();
+        if (active != null) { ids.add(active.entityId()); }
+        for (BoardScene.Animation event : pending) {
+            ids.add(event.entityId());
+        }
+        return ids;
+    }
+
     /** The final queued action lets Instant playback settle its camera once, after the whole queue is applied. */
     BoardScene.Animation lastAction() {
         var events = pending.descendingIterator();

@@ -856,8 +856,20 @@ final class GpuBoardSource implements BoardSource {
             frame.scene().units().stream().filter(unit -> unit.id() == entityId && !unit.sensorContact())
                   .findFirst().ifPresent(unit -> points.add(unit.location()));
         }
+        var finalForm = UnitLocation.Form.capture(entity);
+        var startForm = points.isEmpty() ? null : points.getFirst().form();
+        // A unit converts before it moves (MovementDisplay offers conversion only then), but the game changes its mode
+        // only once the move ends, so every step carries the form it started in: it converts where it stands, then
+        // moves in its new form, rather than arriving in its old form and changing there.
+        boolean convertsFirst = finalForm != null && startForm != null && finalForm.mode() != startForm.mode()
+              && path.stream().allMatch(location -> location.form() == null
+                    || location.form().mode() == startForm.mode());
+        if (convertsFirst) {
+            points.add(points.getFirst().withForm(finalForm));
+        }
         for (UnitLocation location : path) {
-            var observedForm = location.form() != null ? location.form() : points.isEmpty() ? null : points.getLast().form();
+            var observedForm = convertsFirst ? finalForm : location.form() != null ? location.form()
+                  : points.isEmpty() ? null : points.getLast().form();
             BoardScene.Waypoint point = unitWaypoint(entity, location.coords(), location.elevation(),
                   location.facing(), flightAltitude, observedForm).withProneCause(location.proneCause() != null ? location.proneCause()
                         : points.isEmpty() ? null : points.getLast().proneCause())
@@ -885,8 +897,8 @@ final class GpuBoardSource implements BoardSource {
             points.add(points.getLast().withProneCause(proneCause(entity)));
         }
         // Older paths carry no conversion observations. Show their known final conversion at arrival.
-        var finalForm = UnitLocation.Form.capture(entity);
-        if (!points.isEmpty() && finalForm != null && path.stream().allMatch(location -> location.form() == null)) {
+        if (!convertsFirst && !points.isEmpty() && finalForm != null
+              && path.stream().allMatch(location -> location.form() == null)) {
             var last = path.getLast();
             points.add(unitWaypoint(entity, last.coords(), last.elevation(), last.facing(), flightAltitude, finalForm)
                   .withProneCause(points.getLast().proneCause()).withFallSide(points.getLast().fallSide())
