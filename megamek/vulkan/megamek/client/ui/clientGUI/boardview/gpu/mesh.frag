@@ -6,6 +6,10 @@ layout(location=4) flat in vec4 surface;
 layout(binding=0)
 #endif
 uniform sampler2DArray u_albedo;
+#ifdef VK_BOARD
+layout(binding=4)
+#endif
+uniform sampler2DArray u_mask;
 #ifndef SHADOW_PASS
 layout(location=0) in vec3 world;
 layout(location=1) in vec3 direction;
@@ -68,7 +72,8 @@ void main() {
     vec2 texels = texCoord * vec2(textureSize(u_albedo, 0).xy);
     vec2 dx = dFdx(texels), dy = dFdy(texels);
     float lod = 0.5 * log2(max(1.0, max(dot(dx, dx), dot(dy, dy))));
-    vec4 base = textureLod(u_albedo, uv, lod) * tint;
+    bool coat = surface.z < 0.0;
+    vec4 base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
 #ifndef SHADOW_PASS
     vec3 V = normalize(u_eye - world);
     vec3 wx = dFdx(world), wy = dFdy(world);
@@ -84,7 +89,10 @@ void main() {
     N = shadingNormal(N * side, face, V);
     float variance = normalVariance(dFdx(N), dFdy(N));
 #endif
-    if (surface.z > 0.0) {
+    if (coat) {
+        if (any(lessThan(tint.zw, vec2(0.0))) || any(greaterThan(tint.zw, vec2(1.0)))) { discard; }
+        if (textureLod(u_mask, vec3(tint.xy, -1.0 - surface.z), 0.0).r < 0.5) { discard; }
+    } else if (surface.z > 0.0) {
         float alpha = base.a;
         if (abs(alpha - surface.z) < 0.01) {
             int last = int(log2(float(textureSize(u_albedo, 0).x)));

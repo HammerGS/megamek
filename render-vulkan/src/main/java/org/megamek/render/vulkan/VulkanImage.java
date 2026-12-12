@@ -16,9 +16,9 @@ final class VulkanImage implements AutoCloseable {
         this(gpu, width, height, format, usage, aspect, VK_IMAGE_VIEW_TYPE_2D, 1, 1);
     }
 
-    static VulkanImage materialArray(VulkanDevice gpu, int size, int levels, int layers, int format) {
+    static VulkanImage materialArray(VulkanDevice gpu, int width, int height, int levels, int layers, int format) {
         // A sampler2DArray needs an array view even when only one layer was uploaded.
-        return new VulkanImage(gpu, size, size, format, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        return new VulkanImage(gpu, width, height, format, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers);
     }
 

@@ -485,7 +485,7 @@ final class GpuTextureCompression {
     }
 
     /** Level 0 and box-filtered levels below it; {@code srgb}: RGB averaged in linear light. */
-    private static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
+    static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
         var levels = new ArrayList<byte[]>();
         levels.add(rgba);
         while (width > 1 || height > 1) {

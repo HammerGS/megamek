@@ -81,22 +81,24 @@ final class VulkanTextures {
     }
 
     /** Decode a board material with its declared channel packing, or an ordinary glTF image as authored. */
-    private static void pixels(ByteBuffer target, RigidGlb.Image image, int usage) {
+    private static GpuMaterialMaps.Layout pixels(ByteBuffer target, RigidGlb.Image image, int usage) {
         if (image == null) {
             for (int at = 0; at < target.capacity(); at += 4) { target.putInt(at, -1); }
-            return;
+            return null;
         }
+        GpuMaterialMaps.ModelMap map = null;
         Pixmap source;
         if (image.file() == null) {
             source = GpuColorTexture.decode(image.encoded());
         } else {
             var file = new File(image.file());
-            var map = GpuMaterialMaps.modelMap(file, usage, GpuMaterialMaps.boardTextures());
+            map = GpuMaterialMaps.modelMap(file, usage, GpuMaterialMaps.boardTextures());
             source = map == null ? GpuColorTexture.decode(new FileHandle(file)) : map.pixels().get();
         }
         try {
             boolean color = usage == ModelTexture.USAGE_DIFFUSE;
             target.put(0, GpuColorTexture.arrayPixels(source, SIZE, SIZE, color), 0, target.capacity());
+            return map == null ? null : map.layout();
         } finally {
             source.dispose();
         }
@@ -105,7 +107,15 @@ final class VulkanTextures {
     private void color(int slot, VulkanModel.Material m) {
         var image = new Pixmap(SIZE, SIZE, Pixmap.Format.RGBA8888);
         try {
-            pixels(image.getPixels(), m.albedo(), ModelTexture.USAGE_DIFFUSE);
+            var layout = pixels(image.getPixels(), m.albedo(), ModelTexture.USAGE_DIFFUSE);
+            if (layout == GpuMaterialMaps.Layout.COLOR_HEIGHT) {
+                // Terrain stores height in alpha. Average it separately from the linear-light RGB, as in GpuAssets.
+                byte[] rgba = new byte[SIZE * SIZE * 4];
+                image.getPixels().get(0, rgba);
+                var chain = GpuTextureCompression.boxLevels(rgba, SIZE, SIZE, true);
+                for (int i = 0; i < LEVELS; i++) { layer(albedo, i, slot).put(chain[i]); }
+                return;
+            }
             layer(albedo, 0, slot).put(image.getPixels().duplicate());
             var chain = GpuColorTexture.allLevels(image, m.paintMask()).levels();
             for (int i = 1; i < LEVELS; i++) { layer(albedo, i, slot).put(chain[i - 1]); }

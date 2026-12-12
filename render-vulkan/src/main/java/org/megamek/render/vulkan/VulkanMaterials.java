@@ -15,17 +15,36 @@ public final class VulkanMaterials implements AutoCloseable {
     private final VkDevice device;
     private final int size, levels, layers, texels;
     private final VulkanImage[] images = new VulkanImage[FORMATS.length];
-    private long layout, pool, set, sampler, shadowSampler;
+    private final int maskWidth, maskHeight, maskLayers, maskBytes;
+    private VulkanImage mask;
+    private long layout, pool, set, sampler, shadowSampler, maskSampler;
 
     /** Upload once before first draw. Each level contains all layers, starting with the largest level. */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow) {
+        this(gpu, size, levels, layers, shadow, 0, 0, 0);
+    }
+
+    /** Optional single-level R8 array. The shader samples inside each packed rectangle's border. */
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
+          int maskWidth, int maskHeight, int maskLayers) {
+        if ((maskWidth != 0 || maskHeight != 0 || maskLayers != 0)
+              && (maskWidth <= 0 || maskHeight <= 0 || maskLayers <= 0)) {
+            throw new IllegalArgumentException("Invalid mask array dimensions");
+        }
+        this.maskWidth = maskWidth;
+        this.maskHeight = maskHeight;
+        this.maskLayers = maskLayers;
+        maskBytes = Math.multiplyExact(Math.multiplyExact(maskWidth, maskHeight), maskLayers);
         this.size = size;
         this.levels = levels;
         this.layers = layers;
         device = gpu.handle();
         try (var stack = MemoryStack.stackPush()) {
             for (int i = 0; i < images.length; i++) {
-                images[i] = VulkanImage.materialArray(gpu, size, levels, layers, FORMATS[i]);
+                images[i] = VulkanImage.materialArray(gpu, size, size, levels, layers, FORMATS[i]);
+            }
+            if (maskBytes != 0) {
+                mask = VulkanImage.materialArray(gpu, maskWidth, maskHeight, 1, maskLayers, VK_FORMAT_R8_UNORM);
             }
             int countTexels = 0;
             for (int mip = 0; mip < levels; mip++) {
@@ -39,12 +58,17 @@ public final class VulkanMaterials implements AutoCloseable {
                   .mipmapMode(VK_SAMPLER_MIPMAP_MODE_LINEAR).maxLod(levels - 1);
             check(vkCreateSampler(device, info, null, result), "Create kit sampler");
             sampler = result.get(0);
-            var nearest = VkSamplerCreateInfo.calloc(stack).sType$Default()
+            var clamped = VkSamplerCreateInfo.calloc(stack).sType$Default()
                   .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
                   .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-            check(vkCreateSampler(device, nearest, null, result), "Create shadow sampler");
+            check(vkCreateSampler(device, clamped, null, result), "Create shadow sampler");
             shadowSampler = result.get(0);
-            int count = images.length + 1;
+            if (mask != null) {
+                clamped.minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR);
+                check(vkCreateSampler(device, clamped, null, result), "Create mask sampler");
+                maskSampler = result.get(0);
+            }
+            int count = images.length + 2;
             var bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
             for (int i = 0; i < count; i++) {
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
@@ -66,9 +90,13 @@ public final class VulkanMaterials implements AutoCloseable {
                 var image = VkDescriptorImageInfo.calloc(1, stack);
                 if (i < images.length) {
                     image.imageView(images[i].view()).sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                } else {
+                } else if (i == images.length) {
                     image.imageView(shadow.view()).sampler(shadowSampler)
                           .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+                } else {
+                    // Binding 4 stays valid for unmasked draws without another image or sampler.
+                    image.imageView(mask == null ? images[0].view() : mask.view())
+                          .sampler(mask == null ? sampler : maskSampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 }
                 writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).pImageInfo(image)
                       .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
@@ -83,11 +111,21 @@ public final class VulkanMaterials implements AutoCloseable {
     long layout() { return layout; }
     long set() { return set; }
 
+    private int maskOffset() { return VulkanUploads.alignedBytes(Math.multiplyExact(10, texels)); }
+
     /** Staging bytes for the complete array set, including padding for the next upload. */
-    public int uploadBytes() { return VulkanUploads.alignedBytes(Math.multiplyExact(10, texels)); }
+    public int uploadBytes() { return Math.addExact(maskOffset(), VulkanUploads.alignedBytes(maskBytes)); }
 
     /** Record once before sampling. The caller retains the material arrays through their last use. */
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal) {
+        upload(uploads, albedo, finish, normal, null);
+    }
+
+    /** Masks are tightly packed, one byte per texel, with all layers in order. */
+    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal, ByteBuffer masks) {
+        if ((masks == null ? 0 : masks.remaining()) != maskBytes) {
+            throw new IllegalArgumentException("Expected " + maskBytes + " mask bytes");
+        }
         try (var stack = MemoryStack.stackPush()) {
             var regions = VkBufferImageCopy.calloc(levels, stack);
             for (int mip = 0; mip < levels; mip++) {
@@ -106,14 +144,17 @@ public final class VulkanMaterials implements AutoCloseable {
             mapped.put(0, albedo, albedo.position(), albedo.remaining());
             mapped.put(texels * 4, finish, finish.position(), finish.remaining());
             mapped.put(texels * 8, normal, normal.position(), normal.remaining());
+            if (mask != null) { mapped.put(maskOffset(), masks, masks.position(), maskBytes); }
 
-            var transitions = VkImageMemoryBarrier.calloc(FORMATS.length, stack);
-            for (int i = 0; i < images.length; i++) {
-                transitions.get(i).sType$Default().image(images[i].handle())
+            var transitions = VkImageMemoryBarrier.calloc(images.length + (mask == null ? 0 : 1), stack);
+            for (int i = 0; i < transitions.capacity(); i++) {
+                boolean isMask = i == images.length;
+                transitions.get(i).sType$Default().image(isMask ? mask.handle() : images[i].handle())
                       .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                       .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                       .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).subresourceRange()
-                      .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(levels).layerCount(layers);
+                      .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(isMask ? 1 : levels)
+                      .layerCount(isMask ? maskLayers : layers);
             }
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   0, null, null, transitions);
@@ -128,7 +169,13 @@ public final class VulkanMaterials implements AutoCloseable {
                 vkCmdCopyBufferToImage(cmd, staging.buffer(), images[i].handle(),
                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
             }
-            for (int i = 0; i < images.length; i++) {
+            if (mask != null) {
+                regions.limit(1);
+                regions.get(0).bufferOffset(staging.offset() + maskOffset()).imageExtent().set(maskWidth, maskHeight, 1);
+                regions.get(0).imageSubresource().layerCount(maskLayers);
+                vkCmdCopyBufferToImage(cmd, staging.buffer(), mask.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
+            }
+            for (int i = 0; i < transitions.capacity(); i++) {
                 transitions.get(i).oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                       .newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL).srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
                       .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
@@ -144,7 +191,9 @@ public final class VulkanMaterials implements AutoCloseable {
         vkDestroyDescriptorSetLayout(device, layout, null);
         vkDestroySampler(device, sampler, null);
         vkDestroySampler(device, shadowSampler, null);
-        pool = layout = sampler = shadowSampler = set = 0;
+        vkDestroySampler(device, maskSampler, null);
+        pool = layout = sampler = shadowSampler = maskSampler = set = 0;
+        if (mask != null) { mask.close(); }
         for (var image : images) { if (image != null) { image.close(); } }
     }
 }
