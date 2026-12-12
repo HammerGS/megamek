@@ -7,16 +7,12 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.gdx.UiButton;
@@ -46,14 +42,8 @@ import megamek.common.board.Coords;
  */
 final class GpuMoveConfirm implements GpuHud.Component {
     private static final float LIFT = GpuBoardChip.LIFT;
-    private static final float BUTTON = GpuBoardChip.BUTTON;
-    private static final float GAP = GpuBoardChip.GAP;
-    /** Move's least width and the context's. */
-    private static final float CONFIRM = 96;
+    /** The context's least width. */
     private static final float CONTEXT = 72;
-    /** The gait line under Move: 2 units high, inset from the button's rounded corners. */
-    private static final float GAIT_HEIGHT = 2;
-    private static final float GAIT_INSET = 4;
     private static final float MIDDLE = GpuBoardChip.TurnArrows.MIDDLE;
     private static final String GO_UP = MoveCommand.MOVE_RAISE_ELEVATION.getCmd();
     private static final String GO_DOWN = MoveCommand.MOVE_LOWER_ELEVATION.getCmd();
@@ -66,31 +56,14 @@ final class GpuMoveConfirm implements GpuHud.Component {
     private final BoardCamera camera;
     private final GpuNameplates nameplates;
     private final Group root = new Group();
-    private final Table chip = new Table();
+    /** The board chip: Move (or Hold, Enter), the context, ✕ and, for a unit that changes elevation, its ends. */
+    private final GpuBoardChip.Chip chip;
     /** A walk-on unit's setup tag while it sets up its entry, above the chip: deployment's {@link GpuSetupTag}. */
     private final GpuSetupTag tag;
 
-    private final UiButton confirm;
-    private final Label confirmTip;
-    /** Move's second line: the elevation, TMM and heat the route ends with. */
-    private final Label stats;
-    private final Cell<Label> statsCell;
-    /** The route's gait colour under Move. */
-    private final Image gait;
-    private final UiButton clear;
-    private final Label clearTip;
-    private final Cell<UiButton> clearCell;
     /** The turn arrows beside the ghost, the board chip's, as deployment's. */
     private final GpuBoardChip.TurnArrows turns;
     private final UiButton context;
-    private final Cell<UiButton> contextCell;
-    /** Go down and Go up, the chip's ends for a unit that changes elevation. */
-    private final UiButton lower;
-    private final UiButton higher;
-    private final Label lowerTip;
-    private final Label higherTip;
-    private final Cell<UiButton> lowerCell;
-    private final Cell<UiButton> higherCell;
     /** The height choice the ends step while the unit sets up its entry, deployment's {@link GpuDeployHeight}. */
     private final GpuDeployHeight deployHeight;
     /** Where a flight's owed hexes leave the map, an amber tag: "FLIES OFF · 18 HEXES UNUSED". */
@@ -115,42 +88,14 @@ final class GpuMoveConfirm implements GpuHud.Component {
         root.setName("move-confirm");
         root.setTransform(false);
         root.setTouchable(Touchable.childrenOnly);
-        confirm = ui.button("hud-confirm", "check", text("GpuBoard.hud.move.confirm"), null);
-        confirm.setName("move-confirm-done");
-        confirmTip = ui.tip(confirm).getActor();
-        stats = ui.label("", "hud-sub", 10, Color.WHITE);
-        stats.setName("move-confirm-stats");
-        confirm.details.add(stats);
-        confirm.row();
-        statsCell = confirm.add(stats).colspan(2);
-        UiKit.onChange(confirm, this::confirm);
-        gait = new Image(ui.skin.get("white", Texture.class));
-        gait.setName("move-confirm-gait");
-        gait.setTouchable(Touchable.disabled);
+        chip = new GpuBoardChip.Chip(ui, "move-confirm", this::confirm,
+              step -> stepHeight(step < 0 ? GO_DOWN : GO_UP, step), () -> source.moves().clearOrWithdraw());
         context = ui.button("hud-confirm-step", null, "", null);
         context.setName("move-confirm-context");
         context.getLabel().setEllipsis(true);
         context.getCell(context.getLabel()).minWidth(0);
         UiKit.onChange(context, this::pressContext);
-        clear = ui.button("hud-confirm-clear", "close", null, null);
-        clear.setName("move-confirm-clear");
-        clearTip = ui.tip(clear).getActor();
-        UiKit.onChange(clear, () -> source.moves().clearOrWithdraw());
-        lower = ui.button("hud-confirm-step", "chevron-down", null, null);
-        lower.setName("move-confirm-height-down");
-        lowerTip = ui.tip(lower).getActor();
-        UiKit.onChange(lower, () -> stepHeight(GO_DOWN, -1));
-        higher = ui.button("hud-confirm-step", "chevron-up", null, null);
-        higher.setName("move-confirm-height-up");
-        higherTip = ui.tip(higher).getActor();
-        UiKit.onChange(higher, () -> stepHeight(GO_UP, 1));
-        lowerCell = chip.add(lower).width(BUTTON).minHeight(BUTTON).fillY().padRight(GAP);
-        chip.add(confirm).minWidth(CONFIRM).minHeight(BUTTON).fillY();
-        contextCell = chip.add(context).minWidth(CONTEXT).minHeight(BUTTON).fillY().padLeft(GAP);
-        clearCell = chip.add(clear).width(BUTTON).minHeight(BUTTON).fillY().padLeft(GAP);
-        higherCell = chip.add(higher).width(BUTTON).minHeight(BUTTON).fillY().padLeft(GAP);
-        chip.addActor(gait);
-        chip.setVisible(false);
+        chip.slot(context, CONTEXT);
         root.addActor(chip);
         tag = new GpuSetupTag(ui, "move-confirm-setup-tag", null);
         root.addActor(tag);
@@ -212,18 +157,17 @@ final class GpuMoveConfirm implements GpuHud.Component {
         boolean entered = ownEntry && entry.stage() == GpuBoardSource.EntryStage.ENTERED;
         boolean staying = move.route().isEmpty() && !move.traits().converting();
         mainId = staying ? holdId() : doneId();
-        confirm.setText(UiTheme.upper(entering ? text("GpuBoard.hud.move.entry.enter")
-              : staying ? text("GpuBoard.hud.move.hold")
-              : text("GpuBoard.hud.move.confirmPlan", move.typeLabel(), move.cost(), move.budget())));
-        confirmTip.setText(entering ? text("GpuBoard.hud.move.entry.enterTip",
-              GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
-              : staying ? text("GpuBoard.hud.move.holdTip") : text("GpuBoard.hud.move.confirmTip",
-              GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)));
         // A flight's Move waits while its velocity still owes hexes: the tip says how many.
         boolean waits = !entering && !usable(command(mainId));
-        confirm.setDisabled(waits);
+        chip.main(entering ? text("GpuBoard.hud.move.entry.enter")
+              : staying ? text("GpuBoard.hud.move.hold")
+              : text("GpuBoard.hud.move.confirmPlan", move.typeLabel(), move.cost(), move.budget()),
+              entering ? text("GpuBoard.hud.move.entry.enterTip",
+                    GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
+              : staying ? text("GpuBoard.hud.move.holdTip") : text("GpuBoard.hud.move.confirmTip",
+                    GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)), waits);
         if (waits && flight && move.traits().flight().togo() > 0) {
-            confirmTip.setText(text("GpuBoard.hud.move.flightOwes", move.traits().flight().togo()));
+            chip.mainTip(text("GpuBoard.hud.move.flightOwes", move.traits().flight().togo()));
         }
         // The second line: the elevation it ends at (a unit that changes it), then what the route buys.
         List<String> parts = new ArrayList<>();
@@ -235,44 +179,25 @@ final class GpuMoveConfirm implements GpuHud.Component {
         if (!staying) {
             parts.add(text("GpuBoard.hud.move.confirmStats", signed(move.tmm()), signed(move.heat())));
         }
-        String line = UiTheme.upper(String.join(" · ", parts));
-        stats.setText(line);
-        statsCell.setActor(line.isEmpty() ? null : stats);
+        chip.stats(String.join(" · ", parts));
         BoardScene.Command pick = GpuMoveContext.pick(inputs.frame().scene().commands());
         // Situation commands (Unload, Unjam, ...) are steps of the move; a walk-on unit takes none before it entered
         boolean pressing = !settingUp && GpuMoveContext.pressing(pick);
         contextId = pressing ? pick.id() : "";
-        context.setVisible(pressing);
         if (pressing) {
             context.setText(UiTheme.upper(GpuMoveContext.caption(pick)));
         }
-        // Without a context command its cell closes. Only a walked-on unit without a route has ✕: Esc, a right-click
-        // and the dock's Clear take a route back.
-        contextCell.setActor(pressing ? context : null).minWidth(pressing ? CONTEXT : 0)
-              .padLeft(pressing ? GAP : 0);
-        boolean clears = staying && move.walkedOn();
-        clear.setVisible(clears);
-        clearCell.setActor(clears ? clear : null).width(clears ? BUTTON : 0).padLeft(clears ? GAP : 0);
-        clearTip.setText(text(entering ? "GpuBoard.hud.move.entry.withdrawTip" : entered
+        chip.slot(pressing);
+        // Only a walked-on unit without a route has ✕: Esc, a right-click and the dock's Clear take a route back.
+        chip.clear(staying && move.walkedOn(), text(entering ? "GpuBoard.hud.move.entry.withdrawTip" : entered
               ? "GpuBoard.hud.move.entry.setupTip" : "GpuBoard.hud.dock.withdrawWalkOn"));
-        lower.setVisible(elevates);
-        higher.setVisible(elevates);
-        lowerCell.setActor(elevates ? lower : null).width(elevates ? BUTTON : 0).padRight(elevates ? GAP : 0);
-        higherCell.setActor(elevates ? higher : null).width(elevates ? BUTTON : 0).padLeft(elevates ? GAP : 0);
         if (placing != null) {
-            lowerTip.setText(text("GpuBoard.hud.move.entry.heightDown"));
-            higherTip.setText(text("GpuBoard.hud.move.entry.heightUp"));
-            lower.setDisabled(false);
-            higher.setDisabled(false);
-        } else if (elevates) {
-            lowerTip.setText(label(down));
-            higherTip.setText(label(up));
-            lower.setDisabled(!usable(down));
-            higher.setDisabled(!usable(up));
+            chip.ends(true, text("GpuBoard.hud.move.entry.heightDown"), text("GpuBoard.hud.move.entry.heightUp"),
+                  true, true);
+        } else {
+            chip.ends(elevates, label(down), label(up), usable(down), usable(up));
         }
-        chip.invalidate();
-        chip.pack();
-        showGait(move, staying || waits);
+        chip.pack(staying || waits ? null : gait(move));
         Vector2 head = ghost.head();
         // On the unit's own hex its tag stands on the same head: the controls stand on the tag.
         float bottom = ghost.home() ? Math.max(head.y, nameplates.top(move.entityId(), head.y)) : head.y;
@@ -284,7 +209,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
             tag.show(setup);
         }
         // The board chip's column, as deployment's: the chip on the head, the tag on top.
-        GpuBoardChip.stack(root.getParent(), head.x, bottom + LIFT, null, chip, tag);
+        GpuBoardChip.stack(root.getParent(), head.x, bottom + LIFT, chip, tag);
         if (turning) {
             turns.show(text("GpuBoard.hud.move.turnLeftTip",
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_LEFT)),
@@ -294,19 +219,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
         }
     }
 
-    /** The route's gait colour (its last step's band, in the player's movement colours) along Move's bottom. */
-    private void showGait(GpuMovePlan.Snapshot move, boolean hidden) {
-        GpuMovePlan.Band band = hidden || move.route().isEmpty() ? null : move.route().getLast().band();
-        Integer rgb = band == null || inputs.preferences() == null ? null
-              : inputs.preferences().movementColors().get(band);
-        gait.setVisible(rgb != null);
-        if (rgb == null) {
-            return;
-        }
-        gait.setColor(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
-        gait.setBounds(confirm.getX() + GAIT_INSET, confirm.getY() + 1, confirm.getWidth() - 2 * GAIT_INSET,
-              GAIT_HEIGHT);
-        gait.toFront();
+    /** The route's gait colour: its last step's band in the player's movement colours, or null. */
+    private Integer gait(GpuMovePlan.Snapshot move) {
+        GpuMovePlan.Band band = move.route().isEmpty() ? null : move.route().getLast().band();
+        return band == null || inputs.preferences() == null ? null : inputs.preferences().movementColors().get(band);
     }
 
     private static boolean usable(BoardScene.Command command) {
@@ -373,7 +289,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         }
         GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, move.entityId());
         boolean onBoard = unit != null && unit.position() != null && unit.boardId() == scene.boardId();
-        // A flight keeps its controls while MegaMek's Done waits for the hexes its velocity still owes: its height row
+        // A flight keeps its controls while MegaMek's Done waits for the hexes its velocity still owes: its height ends
         // and turns stay by the unit, and the chip's Move waits, disabled.
         boolean flight = move.traits().flight() != null;
         Coords coords;
