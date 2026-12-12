@@ -18,6 +18,8 @@ import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Open water from the same finished surfaces used by board picking. No graphics context is required. */
 final class VulkanWater {
+    static final int REFRACTION_PIXELS = 16;
+
     interface Sink {
         /** One hex's water, with local triangle indices. The sink owns both arrays. */
         void water(Coords owner, float[] vertices, int[] indices);

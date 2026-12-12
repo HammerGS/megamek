@@ -40,6 +40,7 @@ public final class VulkanShaders {
         if (!shadow) {
             lighting += "\n" + read("visibility.glsl");
             if (file.equals("water.frag")) {
+                lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += """
 
                       layout(std140, binding=5) uniform Terrain { vec4 u_terrain[64]; vec4 u_boardScale; };

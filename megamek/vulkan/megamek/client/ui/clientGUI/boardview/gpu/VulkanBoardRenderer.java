@@ -1,9 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.Rectangle;
 import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -22,6 +24,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanMeshPass mesh, water;
     private final int opaqueDraws, waterDraws;
+    private final BoundingBox waterBox;
+    private final Rectangle snapshot = new Rectangle();
     private final long started = System.nanoTime();
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
@@ -58,6 +62,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.board = board;
         this.mesh = mesh;
         this.water = water;
+        waterBox = revision.waterBox();
         opaqueDraws = revision.opaqueDraws();
         waterDraws = revision.batch().commands().length / InstancePass.COMMAND_WORDS - opaqueDraws;
         this.batch = batch;
@@ -68,6 +73,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     int uploadBytes() { return uploadBytes; }
+    int snapshotPixels() { return snapshot.width * snapshot.height; }
 
     @Override
     public void close() { batch.close(); }
@@ -101,10 +107,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         batch.draw(cmd, mesh, 0, opaqueDraws);
         target.end(cmd);
         if (waterDraws > 0) {
-            long snapshot = target.beginOverlay(cmd);
-            water.bind(cmd, target.width(), target.height(), camera.camera, snapshot);
-            batch.draw(cmd, water, opaqueDraws, waterDraws);
-            target.end(cmd);
+            camera.project(board, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
+            if (!snapshot.isEmpty()) {
+                long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
+                water.bind(cmd, target.width(), target.height(), camera.camera, set);
+                batch.draw(cmd, water, opaqueDraws, waterDraws);
+                target.end(cmd);
+            }
         }
         VulkanInstancePass.beforeRewrite(cmd);
     }

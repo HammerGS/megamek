@@ -41,7 +41,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, BoundingBox box, int opaqueDraws, VulkanMaterials.Water water) { }
+          float[] terrain, BoundingBox box, int opaqueDraws, VulkanMaterials.Water water, BoundingBox waterBox) { }
 
     private record Group(VulkanModel model, FloatArray records) { }
     private record Draw(int start, int count, int base, int first, int instances) { }
@@ -56,6 +56,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Draw> draws = new ArrayList<>();
     private final Map<GeneratedMesh.Weld, Integer> welded = new HashMap<>();
     private final BoundingBox extent = new BoundingBox().inf(), box = new BoundingBox().inf();
+    private final BoundingBox waterBox = new BoundingBox().inf();
     private final Vector3 center = new Vector3(), face = new Vector3(), edge = new Vector3();
     private final Matrix4 identity = new Matrix4();
     private Coords owner;
@@ -225,6 +226,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         int base = vertices.size / 16;
         for (int i = 0; i < data.length; i += 16) { box.ext(data[i], data[i + 1], data[i + 2]); }
+        waterBox.ext(box);
         vertices.addAll(data);
         for (int index : order) { indices.add(base + index); }
     }
@@ -306,6 +308,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
         var batch = new Batch(vertices.toArray(), indices.toArray(), instances.toArray(), jobs, parts, bounds.toArray(), commands);
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, opaqueDraws, liquid);
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, opaqueDraws, liquid, waterBox);
     }
 }

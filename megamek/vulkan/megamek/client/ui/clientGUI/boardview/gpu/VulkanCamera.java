@@ -1,8 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.Rectangle;
+
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import org.megamek.render.InstancePass;
 
@@ -12,6 +15,7 @@ final class VulkanCamera {
     final float[] camera = new float[32];
     final float[] planes = new float[InstancePass.PLANE_FLOATS], lightPlanes = new float[InstancePass.PLANE_FLOATS];
     private final OrthographicCamera sun = new OrthographicCamera();
+    private final Vector3 corner = new Vector3();
 
     /** Refresh just the view. The LOD clock at 19 and the light projection are independent of the camera. */
     void update(BoardCamera board) {
@@ -38,6 +42,37 @@ final class VulkanCamera {
             }
         }
         GpuIndirectInstances.sidePlanes(sun, lightPlanes);
+    }
+
+    /** Conservative framebuffer bounds, including the furthest displaced texture read and edge rounding. */
+    void project(BoardCamera board, BoundingBox box, int width, int height, int radius, Rectangle area) {
+        var view = board.camera;
+        float left = width, top = height, right = 0, bottom = 0;
+        for (int i = 0; i < 8; i++) {
+            corner.set((i & 1) == 0 ? box.min.x : box.max.x, (i & 2) == 0 ? box.min.y : box.max.y,
+                  (i & 4) == 0 ? box.min.z : box.max.z);
+            // A box crossing the perspective eye plane cannot be bounded by its projected corners.
+            if (corner.dot(view.direction) - view.position.dot(view.direction) <= view.near) {
+                area.setBounds(0, 0, width, height);
+                return;
+            }
+            corner.prj(view.combined);
+            float x = (corner.x + 1) * .5f * width;
+            float y = (1 - corner.y) * .5f * height;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+        }
+        if (right <= 0 || left >= width || bottom <= 0 || top >= height) {
+            area.setBounds(0, 0, 0, 0);
+            return;
+        }
+        int x = (int) Math.max(0, Math.floor(left) - radius - 1);
+        int y = (int) Math.max(0, Math.floor(top) - radius - 1);
+        int endX = (int) Math.min(width, Math.ceil(right) + radius + 1);
+        int endY = (int) Math.min(height, Math.ceil(bottom) + radius + 1);
+        area.setBounds(x, y, endX - x, endY - y);
     }
 
     /** Ray through the center of a framebuffer pixel, with (0, 0) at the top left. */

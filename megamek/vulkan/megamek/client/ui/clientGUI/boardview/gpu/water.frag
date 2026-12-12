@@ -25,7 +25,7 @@ ivec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     vec4 clip = u_view * vec4(world + ray * travel, 1.0);
     if (clip.w <= 0.0) return here;
     vec2 offset = (.5 + vec2(.5, -.5) * clip.xy / clip.w) * size - gl_FragCoord.xy;
-    vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / 256.0);
+    vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / (WATER_RADIUS * WATER_RADIUS));
     if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThanEqual(sampleAt, size))) return here;
     ivec2 pixel = ivec2(sampleAt);
     float z = texelFetch(u_depth, pixel, 0).r;

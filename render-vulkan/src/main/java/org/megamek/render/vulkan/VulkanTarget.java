@@ -96,9 +96,9 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    public void begin(VkCommandBuffer cmd) { begin(cmd, pass, true); }
+    public void begin(VkCommandBuffer cmd) { begin(cmd, pass, true, 0, 0, width, height); }
 
-    private void begin(VkCommandBuffer cmd, long renderPass, boolean clear) {
+    private void begin(VkCommandBuffer cmd, long renderPass, boolean clear, int x, int y, int w, int h) {
         try (var stack = MemoryStack.stackPush()) {
             var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass).framebuffer(framebuffer);
             if (clear) {
@@ -108,7 +108,8 @@ public final class VulkanTarget implements AutoCloseable {
                 values.get(DEPTH).depthStencil().depth(1f);
                 info.pClearValues(values);
             }
-            info.renderArea().extent().set(width, height);
+            info.renderArea().offset().set(x, y);
+            info.renderArea().extent().set(w, h);
             vkCmdBeginRenderPass(cmd, info, VK_SUBPASS_CONTENTS_INLINE);
         }
     }
@@ -148,10 +149,13 @@ public final class VulkanTarget implements AutoCloseable {
      * After the opaque end(), freeze color and depth for refraction, then load all three attachments.
      * Bind the returned set for this target and call end() before readback or presentation.
      */
-    public long beginOverlay(VkCommandBuffer cmd) {
+    public long beginOverlay(VkCommandBuffer cmd, int x, int y, int w, int h) {
+        if (w <= 0 || h <= 0 || x < 0 || y < 0 || x > width - w || y > height - h) {
+            throw new IllegalArgumentException("Overlay outside target");
+        }
         var saved = snapshot();
-        saved.copy(cmd);
-        begin(cmd, saved.overlay, false);
+        saved.copy(cmd, x, y, w, h);
+        begin(cmd, saved.overlay, false, x, y, w, h);
         return saved.set;
     }
 
@@ -204,7 +208,7 @@ public final class VulkanTarget implements AutoCloseable {
             }
         }
 
-        void copy(VkCommandBuffer cmd) {
+        void copy(VkCommandBuffer cmd, int x, int y, int w, int h) {
             try (var stack = MemoryStack.stackPush()) {
                 // Discard the prior snapshot only after all displaced samples from earlier frames have finished.
                 var barriers = VkImageMemoryBarrier.calloc(copies.length, stack);
@@ -219,7 +223,9 @@ public final class VulkanTarget implements AutoCloseable {
                 vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barriers);
                 var region = VkImageCopy.calloc(1, stack);
-                region.extent().set(width, height, 1);
+                region.srcOffset().set(x, y, 0);
+                region.dstOffset().set(x, y, 0);
+                region.extent().set(w, h, 1);
                 for (int i = 0; i < copies.length; i++) {
                     int source = SOURCES[i];
                     region.srcSubresource().aspectMask(aspect(source)).layerCount(1);

@@ -172,8 +172,9 @@ public final class VulkanBoardPreview {
                 throw new AssertionError("Replaying the same frame changed a pixel");
             }
         }
-        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d animated pixels%n",
-              path, ids.cardinality(), covered, picks.ground(), picks.water(), animated);
+        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, "
+                    + "%d animated pixels, %d refraction pixels%n",
+              path, ids.cardinality(), covered, picks.ground(), picks.water(), animated, board.snapshotPixels());
     }
 
     private static int verifyWater(BoardScene scene, ByteBuffer first, ByteBuffer later) {
