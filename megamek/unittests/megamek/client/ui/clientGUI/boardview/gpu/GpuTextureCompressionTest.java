@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -47,9 +49,10 @@ class GpuTextureCompressionTest {
     @Test
     void aCookedArrayIsReadWhileItsSourcesStand() throws IOException {
         Path source = Files.writeString(cache.resolve("source.txt"), "one");
+        byte[] original = Files.readAllBytes(source);
         var sources = new HashSet<GpuTextureCompression.Source>();
         var layer = GpuTextureCompression.recording(sources, () -> {
-            GpuTextureCompression.used(source.toFile());
+            GpuTextureCompression.used(source.toFile(), original);
             return new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, 2, 1, new ByteBuffer[] {
                   ByteBuffer.wrap(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }),
                   ByteBuffer.wrap(new byte[] { 9, 10, 11, 12 }) });
@@ -68,6 +71,32 @@ class GpuTextureCompressionTest {
         Files.writeString(source, "one");
         assertEquals(2, GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, 2, 1, 2, 2).length,
               "its contents restored, the file is read again");
+    }
+
+    @Test
+    void fileBackedModelSkipsDecodeUntilItsMaterialChanges() throws IOException {
+        var color = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        BoardMaterialFiles.plain(cache, "sample/model", color);
+        Path file = cache.resolve("sample/model_albedo.png");
+        Path definition = file.resolveSibling("model.tres");
+        var kind = GpuTextureCompression.Kind.COLOR;
+        var map = GpuMaterialMaps.modelMap(file.toFile(), ModelTexture.USAGE_DIFFUSE, cache.toFile());
+        var first = GpuTextureCompression.prepareModel(file.toString(), kind, map.pixels()).levels();
+        var hit = GpuTextureCompression.levels(file.toString(), kind, () -> fail("A cache hit decoded the image"));
+        assertEquals(List.of(first.data()), List.of(hit.data()));
+        assertEquals(GpuTextureCompression.BC1_SRGB, hit.format());
+
+        var time = Files.getLastModifiedTime(definition);
+        Files.writeString(definition, Files.readString(definition).replace("1.0)", "0.5)"));
+        Files.setLastModifiedTime(definition, time);
+        var changed = GpuMaterialMaps.modelMap(file.toFile(), ModelTexture.USAGE_DIFFUSE, cache.toFile());
+        var tinted = GpuTextureCompression.prepareModel(file.toString(), kind, changed.pixels()).levels();
+        assertEquals(GpuTextureCompression.BC3_SRGB, tinted.format(), "The material now has translucent albedo");
+
+        color.setRGB(0, 0, 0xffffff);
+        BoardMaterialFiles.write(file.getParent(), file.getFileName().toString(), color);
+        var repainted = GpuTextureCompression.prepareModel(file.toString(), kind, changed.pixels()).levels();
+        assertNotEquals(List.of(tinted.data()), List.of(repainted.data()));
     }
 
     @Test

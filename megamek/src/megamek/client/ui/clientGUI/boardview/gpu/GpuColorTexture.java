@@ -200,12 +200,22 @@ final class GpuColorTexture {
 
     /** File grayscale means opaque luminance; the caller owns the returned pixels. */
     static Pixmap decode(FileHandle file) {
-        GpuTextureCompression.used(file.file());
+        return decodedImage(decodeRaw(file));
+    }
+
+    /** The material packer consumes file channels directly, including single-channel luminance. */
+    static Pixmap decodeRaw(FileHandle file) {
         try {
-            return decode(file.readBytes());
+            byte[] encoded = file.readBytes();
+            GpuTextureCompression.used(file.file(), encoded);
+            return decodeRaw(encoded);
         } catch (com.badlogic.gdx.utils.GdxRuntimeException failure) {
             throw new com.badlogic.gdx.utils.GdxRuntimeException("Couldn't load file: " + file, failure);
         }
+    }
+
+    static Pixmap decode(byte[] encoded) {
+        return decodedImage(decodeRaw(encoded));
     }
 
     /**
@@ -215,11 +225,11 @@ final class GpuColorTexture {
      * 16 MiB layer) was refused it, an OutOfMemoryError with the heap half empty ("Retried waiting for GCLocker too
      * often", JDK 21's G1). From a direct buffer libGDX takes the address and holds nothing.
      */
-    static Pixmap decode(byte[] encoded) {
+    private static Pixmap decodeRaw(byte[] encoded) {
         ByteBuffer buffer = com.badlogic.gdx.utils.BufferUtils.newUnsafeByteBuffer(encoded.length);
         try {
             buffer.put(encoded).flip();
-            return decodedImage(new Pixmap(buffer, 0, encoded.length));
+            return new Pixmap(buffer, 0, encoded.length);
         } finally {
             com.badlogic.gdx.utils.BufferUtils.disposeUnsafeByteBuffer(buffer);
         }

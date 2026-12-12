@@ -157,7 +157,7 @@ class GpuBoardMaterialsTest {
               shader_parameter/texture_orm = ExtResource("4_5ap6k")
               shader_parameter/heightmap_scale = 0.509804
               """);
-        var ice = GodotMaterial.read(folder.resolve("ice-sheet.tres").toFile(), textures.toFile());
+        var ice = GpuMaterialMaps.read(folder.resolve("ice-sheet.tres").toFile(), textures.toFile());
         assertEquals(GodotMaterial.Kind.SHADER, ice.kind);
         assertEquals(folder.resolve("ice-sheet_albedo.png").toFile(), ice.albedo());
         File orm = folder.resolve("ice-sheet_orm.png").toFile();
@@ -181,6 +181,13 @@ class GpuBoardMaterialsTest {
         assertFalse(ice.declares("commented"));
         var error = assertThrows(IllegalArgumentException.class, () -> ice.extra("coverage"));
         assertTrue(error.getMessage().contains("shader_parameter/texture_coverage"), error.getMessage());
+
+        Path shader = folder.resolve("ice-sheet.gdshader");
+        var modified = Files.getLastModifiedTime(shader);
+        Files.writeString(shader, Files.readString(shader).replace("0.25", "0.75"));
+        Files.setLastModifiedTime(shader, modified);
+        assertEquals(.75f, GpuMaterialMaps.read(ice.file, textures.toFile()).roughness(),
+              "An edited shader changes the default even when its timestamp and length are unchanged");
 
         // An editor export replaces the ShaderMaterial with Material Maker's StandardMaterial3D: refuse it.
         Files.writeString(folder.resolve("ice-sheet.tres"), """
@@ -311,6 +318,25 @@ class GpuBoardMaterialsTest {
         BoardMaterialFiles.write(mud, "biome-mud_orm.png", BoardMaterialFiles.channels(normal, 3, 2, -2, -3));
         assertPixels(normal, GpuMaterialMaps.pack(new GpuAssets().definition("terrain/surfaces/biome-mud"),
               GpuMaterialMaps.Layout.NORMAL_ROUGHNESS), "mud's packed roughness");
+    }
+
+    @Test
+    void singleChannelFilesAreOpaqueLuminanceWhenPacked() throws Exception {
+        GdxNativesLoader.load();
+        var gray = new BufferedImage(3, 1, BufferedImage.TYPE_BYTE_GRAY);
+        gray.getRaster().setSamples(0, 0, 3, 1, 0, new int[] { 0, 91, 255 });
+        BoardMaterialFiles.plain(textures, "sample/gray", gray);
+        File file = textures.resolve("sample/gray_albedo.png").toFile();
+        assertArrayEquals(new byte[] { 0, 91, -1 }, GpuMaterialMaps.channel(file, GodotMaterial.GRAYSCALE).values());
+        assertArrayEquals(new byte[] { -1, -1, -1 }, GpuMaterialMaps.channel(file, GodotMaterial.ALPHA).values());
+        Pixmap color = GpuMaterialMaps.color("sample/gray");
+        try {
+            assertEquals(0x000000ff, color.getPixel(0, 0));
+            assertEquals(0x5b5b5bff, color.getPixel(1, 0));
+            assertEquals(0xffffffff, color.getPixel(2, 0));
+        } finally {
+            color.dispose();
+        }
     }
 
     @Test

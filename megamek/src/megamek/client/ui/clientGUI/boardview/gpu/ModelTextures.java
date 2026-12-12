@@ -45,7 +45,8 @@ final class ModelTextures {
      * An image as one glTF role reads it: its cache key, whether its RGB is sRGB, whether its alpha is a paint mask
      * ({@link GpuColorTexture#paintLevels}), its pixels and its sampler.
      */
-    private record Role(String key, boolean color, boolean paint, Supplier<Pixmap> pixels, RigidGlb.Image image, int usage) {
+    private record Role(String key, boolean color, boolean paint, Supplier<Pixmap> pixels, RigidGlb.Image image,
+          int usage, String source) {
         GpuColorTexture.Cutout levels() { return levels(pixels.get()); }
 
         GpuColorTexture.Cutout levels(Pixmap image) {
@@ -136,8 +137,8 @@ final class ModelTextures {
                 if (image == null || cache.containsKey(image.cacheKey())) { continue; }
                 var kind = image.compressed();
                 if (kind != null) {
-                    aheadCompressed.computeIfAbsent(image.cacheKey(),
-                          ignored -> GpuAssets.pooled(() -> GpuTextureCompression.prepare(image.pixels().get(), kind)));
+                    aheadCompressed.computeIfAbsent(image.cacheKey(), ignored -> GpuAssets.pooled(
+                          () -> GpuTextureCompression.prepareModel(image.source(), kind, image.pixels())));
                 } else if (image.color()) {
                     aheadColours.computeIfAbsent(image.key(), ignored -> GpuAssets.pooled(image::levels));
                 } else {
@@ -280,10 +281,11 @@ final class ModelTextures {
      */
     private static Texture compressed(Role read, CompletableFuture<GpuTextureCompression.Prepared> started) {
         var kind = read.compressed();
-        var prepared = started != null ? GpuAssets.joined(started) : GpuTextureCompression.prepare(read.pixels().get(), kind);
+        var prepared = started != null ? GpuAssets.joined(started)
+              : GpuTextureCompression.prepareModel(read.source(), kind, read.pixels());
         if (prepared.levels() != null) {
             return GpuTextureCompression.texture(prepared.levels(),
-                  () -> GpuTextureCompression.levels(read.pixels().get(), kind), read.color());
+                  () -> GpuTextureCompression.levels(read.source(), kind, read.pixels()), read.color());
         }
         // The first upload takes the decoded image; a context restore decodes it again.
         Pixmap[] first = { prepared.image() };
@@ -302,8 +304,10 @@ final class ModelTextures {
         Supplier<Pixmap> pixels = map != null ? map.pixels()
               : image.encoded() == null ? () -> GpuColorTexture.decode(new FileHandle(image.file()))
               : () -> GpuColorTexture.decode(image.encoded());
+        String source = image.encoded() != null ? null
+              : (map == null ? "file:" : map.layout() + ":") + new File(image.file()).getAbsolutePath();
         return new Role((paint ? "paint:" : color ? "color:" : "data:") + key + (map == null ? "" : map.suffix()), color, paint,
-              pixels, image, usage);
+              pixels, image, usage, source);
     }
 
     private static boolean color(int usage) {

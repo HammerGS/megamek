@@ -45,29 +45,47 @@ final class GodotMaterial {
     /** A Material Maker StandardMaterial3D, or the ShaderMaterial of the shader beside it. */
     enum Kind { STANDARD, SHADER }
 
+    /** The exact text parsed for this material, also used to validate cached textures. */
+    record Source(File file, String text) { }
+
     final File file;
+    private final Source resource, shader;
     final Kind kind;
     private final Map<String, String> properties;
     private final Map<String, File> resources;
     /** A ShaderMaterial's shader parameters in declaration order: name to declared default, or null for none. */
     private final Map<String, String> uniforms;
 
-    private GodotMaterial(File file, Kind kind, Map<String, String> properties, Map<String, File> resources,
-          Map<String, String> uniforms) {
-        this.file = file;
+    private GodotMaterial(Source resource, Kind kind, Map<String, String> properties, Map<String, File> resources,
+          Source shader) {
+        this.resource = resource;
+        this.shader = shader;
+        this.file = resource.file();
         this.kind = kind;
         this.properties = properties;
         this.resources = resources;
-        this.uniforms = uniforms;
+        this.uniforms = shader == null ? Map.of() : uniforms(shader.text());
     }
 
     /** {@code textures}: the folder {@code res://} paths resolve against. */
-    static GodotMaterial read(File file, File textures) {
+    static GodotMaterial read(File file, File textures) { return read(file, textures, null); }
+
+    /** Reuse the parsed definition only if its resource and shader still have the same contents. */
+    static GodotMaterial read(File file, File textures, GodotMaterial previous) {
         String text;
         try {
             text = Files.readString(file.toPath(), StandardCharsets.UTF_8);
         } catch (IOException error) {
             throw new UncheckedIOException("Cannot read board material " + file, error);
+        }
+        if (previous != null && previous.resource.text().equals(text)) {
+            if (previous.shader == null) {
+                if (!previous.adjacentShader().isFile()) { return previous; }
+            } else {
+                Source shader = readShader(previous.shader.file());
+                if (shader.equals(previous.shader)) { return previous; }
+                return new GodotMaterial(previous.resource, previous.kind, previous.properties, previous.resources, shader);
+            }
         }
         Map<String, String> properties = new HashMap<>();
         Map<String, File> resources = new HashMap<>();
@@ -115,9 +133,9 @@ final class GodotMaterial {
         }
         if (!header) { throw new IllegalArgumentException("Not a Godot text resource: " + file); }
         if (key != null) { throw new IllegalArgumentException("Unterminated value of " + key + " in " + file); }
-        var material = new GodotMaterial(file, kind, properties, resources, Map.of());
+        var material = new GodotMaterial(new Source(file, text), kind, properties, resources, null);
         if (kind == Kind.STANDARD) {
-            File shader = new File(file.getParentFile(), material.name() + ".gdshader");
+            File shader = material.adjacentShader();
             if (shader.isFile()) {
                 throw new IllegalArgumentException(file + " is a StandardMaterial3D, but " + shader.getName() + " beside it"
                       + " makes it a ShaderMaterial: export it with its project's Godot 4 ShaderMaterial target");
@@ -126,17 +144,21 @@ final class GodotMaterial {
         }
         File shader = material.texture("shader");
         if (shader == null) { throw new IllegalArgumentException("A ShaderMaterial needs its shader: " + file); }
-        return new GodotMaterial(file, kind, properties, resources, uniforms(shader));
+        return new GodotMaterial(material.resource, kind, properties, resources, readShader(shader));
     }
 
-    /** A shader's material parameters: name to declared default (null for none), in declaration order. */
-    private static Map<String, String> uniforms(File shader) {
-        String code;
+    private File adjacentShader() { return new File(file.getParentFile(), name() + ".gdshader"); }
+
+    private static Source readShader(File shader) {
         try {
-            code = Files.readString(shader.toPath(), StandardCharsets.UTF_8);
+            return new Source(shader, Files.readString(shader.toPath(), StandardCharsets.UTF_8));
         } catch (IOException error) {
             throw new IllegalArgumentException("Missing required board material shader: " + shader, error);
         }
+    }
+
+    /** A shader's material parameters: name to declared default (null for none), in declaration order. */
+    private static Map<String, String> uniforms(String code) {
         Map<String, String> result = new LinkedHashMap<>();
         Matcher match = UNIFORM.matcher(COMMENT.matcher(code).replaceAll(""));
         while (match.find()) { result.put(match.group(2), match.group(3) == null ? null : match.group(3).strip()); }
@@ -179,7 +201,7 @@ final class GodotMaterial {
     }
 
     /** The files this material was read from: its resource and, for a ShaderMaterial, its shader. */
-    List<File> files() { return kind == Kind.SHADER ? List.of(file, texture("shader")) : List.of(file); }
+    List<Source> sources() { return shader == null ? List.of(resource) : List.of(resource, shader); }
 
     /** The name of the resource without its folder or extension: Material Maker's export prefix. */
     String name() {

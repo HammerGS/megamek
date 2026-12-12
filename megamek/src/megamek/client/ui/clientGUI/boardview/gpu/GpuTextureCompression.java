@@ -6,21 +6,26 @@ import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.zip.CRC32;
+import java.util.zip.CRC32C;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -40,9 +45,9 @@ import org.lwjgl.system.MemoryUtil;
  * GL 4.2's BPTC, so macOS's 4.1 takes the same formats. An image is encoded once, its mip levels made as the uncompressed
  * texture's (GpuColorTexture's alpha-weighted colour levels; a box filter for data, as glGenerateMipmap's, each level's
  * normals then made unit as the programs normalise them), by LWJGL's stb_dxt, and kept as a KTX file in the texture cache
- * beside the program cache, keyed by its pixels, its format and the encoder: a later load reads the file instead of
- * encoding. Where the driver lacks a format, or {@code -Dmegamek.gpu.compressedTextures=false} is given, the texture is
- * RGBA8 as before.
+ * beside the program cache. File-backed models use the same source checks as material arrays to skip decoding.
+ * Embedded images are keyed by their pixels, format and encoder. Where the driver lacks a format, or
+ * {@code -Dmegamek.gpu.compressedTextures=false} is given, the texture is RGBA8 as before.
  * <p>
  * The board's material arrays (GpuAssets) are cooked into the same cache: each unit of layers as the upload takes it
  * (colour BC3 in sRGB where the card has it, data RGBA8 with its mips), keyed by the code that cooks
@@ -74,7 +79,16 @@ final class GpuTextureCompression {
     private static final byte[] IDENTIFIER = { (byte) 0xAB, 'K', 'T', 'X', ' ', '1', '1', (byte) 0xBB, '\r', '\n', 0x1A, '\n' };
 
     /** How a model image's role is stored: its colour (sRGB) with alpha as coverage or paint, a normal, finish data, height. */
-    enum Kind { COLOR, PAINT, NORMAL, DATA, HEIGHT }
+    enum Kind {
+        COLOR(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB), NORMAL(BC5, 0), DATA(BC1, BC3), HEIGHT(BC4, BC4);
+
+        final int opaqueFormat, alphaFormat;
+
+        Kind(int opaqueFormat, int alphaFormat) {
+            this.opaqueFormat = opaqueFormat;
+            this.alphaFormat = alphaFormat;
+        }
+    }
 
     /** An image's compressed mip levels, level 0 first. */
     record Levels(int format, int width, int height, ByteBuffer[] data) { }
@@ -125,32 +139,45 @@ final class GpuTextureCompression {
         LOGGER.info("Compressed textures: S3TC {}, its sRGB forms {}, RGTC core", s3tc, srgb);
     }
 
+    /** A file-backed model can reuse all its levels before allocating or decoding the source pixels. */
+    static Prepared prepareModel(String source, Kind kind, Supplier<Pixmap> pixels) {
+        String key = source == null ? null : cookKey(List.of("model", ENCODER, kind.name(), source));
+        if (key == null) { return prepare(pixels.get(), kind); }
+        Levels[] cached = read(key, kind, null);
+        if (cached != null) {
+            HITS.incrementAndGet();
+            return new Prepared(cached[0], null);
+        }
+        var sources = new LinkedHashSet<Source>();
+        Pixmap image = recording(sources, pixels);
+        return prepare(image, kind, sources.isEmpty() ? null : key, sources);
+    }
+
     /**
      * {@code image}'s levels in {@code kind}'s format, read from the cache or encoded and kept there; it takes the image.
      * A normal map whose alpha carries data or whose texels do not face out of the surface (a tree impostor's mean normals
      * and depth) comes back as it is, untaken.
      */
     static Prepared prepare(Pixmap image, Kind kind) {
+        return prepare(image, kind, null, List.of());
+    }
+
+    private static Prepared prepare(Pixmap image, Kind kind, String key, Collection<Source> sources) {
         byte[] rgba;
         try {
             rgba = rgba(image);
         } catch (RuntimeException | Error failure) { image.dispose(); throw failure; }
         int width = image.getWidth(), height = image.getHeight();
-        boolean opaque = opaque(rgba);
-        int format = switch (kind) {
-            case COLOR -> opaque ? BC1_SRGB : BC3_SRGB;
-            case PAINT -> BC3_SRGB;
-            case NORMAL -> opaque && facesOut(rgba) ? BC5 : 0;
-            case DATA -> opaque ? BC1 : BC3;
-            case HEIGHT -> BC4;
-        };
-        if (format == 0) { return new Prepared(null, image); }
-        String key = key(kind, format, width, height, rgba);
-        Levels[] cached = read(key, format, width, height, levelCount(width, height), 0);
-        if (cached != null) {
-            image.dispose();
-            HITS.incrementAndGet();
-            return new Prepared(cached[0], null);
+        int format = kind.opaqueFormat == kind.alphaFormat || opaque(rgba) ? kind.opaqueFormat : kind.alphaFormat;
+        if (format == 0 || (kind == Kind.NORMAL && !facesOut(rgba))) { return new Prepared(null, image); }
+        if (key == null) {
+            key = key(kind, format, width, height, rgba);
+            Levels[] cached = read(key, null, new Layout(format, width, height, levelCount(width, height), 0));
+            if (cached != null) {
+                image.dispose();
+                HITS.incrementAndGet();
+                return new Prepared(cached[0], null);
+            }
         }
         long start = System.nanoTime();
         byte[][] levels = switch (kind) {
@@ -165,13 +192,13 @@ final class GpuTextureCompression {
         ENCODING.addAndGet(System.nanoTime() - start);
         ENCODED.incrementAndGet();
         var result = new Levels(format, width, height, data);
-        write(key, new Levels[] { result }, false, List.of());
+        write(key, new Levels[] { result }, false, sources);
         return new Prepared(result, null);
     }
 
     /** {@link #prepare}'s levels of an image whose first preparation compressed it (a managed texture's reload). */
-    static Levels levels(Pixmap image, Kind kind) {
-        var prepared = prepare(image, kind);
+    static Levels levels(String source, Kind kind, Supplier<Pixmap> pixels) {
+        var prepared = prepareModel(source, kind, pixels);
         if (prepared.levels() == null) {
             prepared.image().dispose();
             throw new IllegalStateException("A compressed texture's image no longer compresses");
@@ -192,29 +219,39 @@ final class GpuTextureCompression {
 
     private static final AtomicLong COOKED_HITS = new AtomicLong(), COOKED = new AtomicLong();
 
-    /** A file a cooked result was made from, by the digest of its contents when read ("absent": none). */
+    /** Verify the source contents with one bounded buffer shared by the files of a cache entry. */
     record Source(File file, String digest) {
-        static Source of(File file) { return new Source(file, contents(file)); }
-
-        /** Whether the file holds what it held: read and digested again, so only its contents count. */
-        boolean unchanged() { return digest.equals(contents(file)); }
-    }
-
-    private static String contents(File file) {
-        try {
-            return digest(Files.readAllBytes(file.toPath()));
-        } catch (IOException | RuntimeException unreadable) {
-            return "absent";
+        boolean unchanged(byte[] buffer) {
+            var crc = new CRC32();
+            var castagnoli = new CRC32C();
+            try (var in = Files.newInputStream(file.toPath())) {
+                long length = 0;
+                for (int n; (n = in.read(buffer)) != -1;) {
+                    crc.update(buffer, 0, n);
+                    castagnoli.update(buffer, 0, n);
+                    length += n;
+                }
+                return digest.equals(fingerprint(crc, castagnoli, length));
+            } catch (IOException | RuntimeException unreadable) {
+                return false;
+            }
         }
     }
 
     /** The files {@link #used} notes while {@link #recording} work runs on this thread. */
     private static final ThreadLocal<Set<Source>> USED = new ThreadLocal<>();
 
-    /** Notes a file read on this thread, as it is now, for the {@link #recording} work running here. */
-    static void used(File file) {
+    /** Record the definition as parsed, even if the file changed before the texture was packed. */
+    static void used(GodotMaterial.Source source) {
+        if (USED.get() != null) { used(source.file(), source.text().getBytes(StandardCharsets.UTF_8)); }
+    }
+
+    /** Record the exact bytes being decoded, even if the file changes during preparation. */
+    static void used(File file, byte[] encoded) {
         var used = USED.get();
-        if (used != null) { used.add(Source.of(file.getAbsoluteFile())); }
+        if (used != null) {
+            used.add(new Source(file.getAbsoluteFile(), digest(encoded)));
+        }
     }
 
     /** {@code work}'s result; every file read meanwhile on this thread ({@link #used}) is added to {@code used}. */
@@ -248,11 +285,15 @@ final class GpuTextureCompression {
      * where a load would hash its hundred megabytes of maps through SHA-256 before the JIT compiled it.
      */
     static String digest(byte[] bytes) {
-        var crc = new java.util.zip.CRC32();
-        var castagnoli = new java.util.zip.CRC32C();
+        var crc = new CRC32();
+        var castagnoli = new CRC32C();
         crc.update(bytes);
         castagnoli.update(bytes);
-        return String.format("%08x%08x:%d", crc.getValue(), castagnoli.getValue(), bytes.length);
+        return fingerprint(crc, castagnoli, bytes.length);
+    }
+
+    private static String fingerprint(CRC32 crc, CRC32C castagnoli, long length) {
+        return String.format("%08x%08x:%d", crc.getValue(), castagnoli.getValue(), length);
     }
 
     /**
@@ -260,7 +301,7 @@ final class GpuTextureCompression {
      * that does not match, or one whose sources changed since.
      */
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count) {
-        var kept = read(key, format, width, height, levels, count);
+        var kept = read(key, null, new Layout(format, width, height, levels, count));
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
         return kept;
     }
@@ -541,10 +582,6 @@ final class GpuTextureCompression {
             Levels first = layers[0];
             int format = first.format(), count = first.data().length;
             byte[] keyValue = keyValue(sources);
-            int total = 64 + keyValue.length + 4 * count;
-            for (Levels layer : layers) {
-                for (ByteBuffer level : layer.data()) { total += level.remaining(); }
-            }
             int base = switch (format) {
                 case BC1, BC1_SRGB -> GL_RGB;
                 case BC4 -> GL_RED;
@@ -552,19 +589,31 @@ final class GpuTextureCompression {
                 default -> GL_RGBA;
             };
             boolean raw = raw(format);
-            ByteBuffer file = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN);
-            file.put(IDENTIFIER).putInt(0x04030201).putInt(raw ? GL_UNSIGNED_BYTE : 0).putInt(1)
+            ByteBuffer header = ByteBuffer.allocate(64 + keyValue.length).order(ByteOrder.LITTLE_ENDIAN);
+            header.put(IDENTIFIER).putInt(0x04030201).putInt(raw ? GL_UNSIGNED_BYTE : 0).putInt(1)
                   .putInt(raw ? GL_RGBA : 0).putInt(format).putInt(base).putInt(first.width()).putInt(first.height())
                   .putInt(0)
                   .putInt(array ? layers.length : 0).putInt(1).putInt(count).putInt(keyValue.length).put(keyValue);
+            // Gather the existing upload buffers without copying an entire mip chain onto the heap.
+            ByteBuffer[] parts = new ByteBuffer[1 + count * (1 + layers.length)];
+            int next = 0;
+            parts[next++] = header.flip();
             for (int level = 0; level < count; level++) {
                 int size = 0;
                 for (Levels layer : layers) { size += layer.data()[level].remaining(); }
-                file.putInt(size);
-                for (Levels layer : layers) { file.put(layer.data()[level].duplicate()); }
+                parts[next++] = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(size).flip();
+                for (Levels layer : layers) { parts[next++] = layer.data()[level].duplicate(); }
             }
             temporary = Files.createTempFile(directory, key + "-", ".tmp");
-            Files.write(temporary, file.array());
+            long total = 0;
+            try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+                for (int firstPart = 0; firstPart < parts.length;) {
+                    long written = channel.write(parts, firstPart, parts.length - firstPart);
+                    if (written == 0) { throw new IOException("Incomplete KTX write"); }
+                    total += written;
+                    while (firstPart < parts.length && !parts[firstPart].hasRemaining()) { firstPart++; }
+                }
+            }
             pruneFor(directory, total);
             Path target = directory.resolve(key + ".ktx");
             try {
@@ -616,14 +665,14 @@ final class GpuTextureCompression {
         }
     }
 
-    /**
-     * The kept file's layers ({@code count} array elements, or one texture where it is 0), or null: none, one that does
-     * not match (deleted), or one whose sources changed (left for the next write).
-     */
-    private static Levels[] read(String key, int format, int width, int height, int levels, int count) {
+    /** Expected KTX storage for arrays and already decoded images. A standalone texture has zero array elements. */
+    private record Layout(int format, int width, int height, int levels, int count) { }
+
+    /** Validate against a model's role before decoding, or an exact layout when known. A miss is rebuilt. */
+    private static Levels[] read(String key, Kind model, Layout expected) {
         Path file = directory().resolve(key + ".ktx");
         ByteBuffer in;
-        try (var channel = java.nio.channels.FileChannel.open(file)) {
+        try (var channel = FileChannel.open(file)) {
             long length = channel.size();
             if (length > Integer.MAX_VALUE) { return damaged(file); }
             in = ByteBuffer.allocateDirect((int) length);
@@ -635,21 +684,32 @@ final class GpuTextureCompression {
             return null;
         }
         try {
-            for (byte expected : IDENTIFIER) {
-                if (in.get() != expected) { return damaged(file); }
+            for (byte signature : IDENTIFIER) {
+                if (in.get() != signature) { return damaged(file); }
             }
-            boolean raw = raw(format);
+            boolean raw = expected != null && raw(expected.format());
             if (in.getInt() != 0x04030201 || in.getInt() != (raw ? GL_UNSIGNED_BYTE : 0) || in.getInt() != 1
-                  || in.getInt() != (raw ? GL_RGBA : 0) || in.getInt() != format) {
+                  || in.getInt() != (raw ? GL_RGBA : 0)) {
                 return damaged(file);
             }
-            in.getInt();
-            if (in.getInt() != width || in.getInt() != height || in.getInt() != 0 || in.getInt() != count
-                  || in.getInt() != 1 || in.getInt() != levels) {
+            int format = in.getInt();
+            in.getInt(); // glBaseInternalFormat
+            int width = in.getInt(), height = in.getInt();
+            if (in.getInt() != 0) { return damaged(file); }
+            int count = in.getInt();
+            if (in.getInt() != 1) { return damaged(file); }
+            int levels = in.getInt();
+            if (model != null) {
+                if (count != 0 || width <= 0 || height <= 0 || (long) width * height > Integer.MAX_VALUE / 4
+                      || levels != levelCount(width, height) || format == 0
+                      || (format != model.opaqueFormat && format != model.alphaFormat)) {
+                    return damaged(file);
+                }
+            } else if (!new Layout(format, width, height, levels, count).equals(expected)) {
                 return damaged(file);
             }
             int keyValues = in.getInt();
-            if (keyValues < 0) { return damaged(file); }
+            if (keyValues < 0 || (model != null && keyValues == 0)) { return damaged(file); }
             int end = in.position() + keyValues;
             if (!unchanged(in.slice(in.position(), keyValues).order(ByteOrder.LITTLE_ENDIAN))) { return null; }
             in.position(end);
@@ -680,21 +740,27 @@ final class GpuTextureCompression {
 
     /** Whether every source the key/value data lists holds what it held when the file was made. */
     private static boolean unchanged(ByteBuffer keyValues) {
+        if (!keyValues.hasRemaining()) { return true; }
+        byte[] buffer = new byte[64 * 1024];
+        boolean checked = false;
         while (keyValues.remaining() >= 4) {
             int size = keyValues.getInt();
+            if (size < 0 || size > keyValues.remaining()) { return false; }
             byte[] pair = new byte[size];
             keyValues.get(pair);
             keyValues.position(Math.min(keyValues.limit(), keyValues.position() + (4 - size % 4) % 4));
             String text = new String(pair, StandardCharsets.UTF_8);
             if (!text.startsWith(SOURCES + '\0')) { continue; }
-            for (String line : text.substring(SOURCES.length() + 1).split("\n")) {
+            if (!text.endsWith("\0")) { return false; }
+            for (String line : text.substring(SOURCES.length() + 1, text.length() - 1).split("\n")) {
                 String[] parts = line.split(" ", 2);
-                if (parts.length < 2) { continue; }
+                if (parts.length < 2) { return false; }
                 var source = new Source(new File(parts[1]), parts[0]);
-                if (!source.unchanged()) { return false; }
+                if (!source.unchanged(buffer)) { return false; }
+                checked = true;
             }
         }
-        return true;
+        return checked;
     }
 
     private static Levels[] damaged(Path file) {

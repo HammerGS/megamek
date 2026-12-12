@@ -171,10 +171,7 @@ final class GpuAssets implements Disposable {
         GodotMaterial material = definition(name);
         // Resolve and check the maps now, so a missing file fails before any upload.
         requireFiles(GpuMaterialMaps.maps(material, layout).stream().map(FileHandle::new).toList());
-        return () -> {
-            material.files().forEach(GpuTextureCompression::used);
-            return GpuMaterialMaps.pack(material, layout);
-        };
+        return () -> GpuMaterialMaps.pack(material, layout);
     }
 
     /** A packed layout's dimensions, from its main map's header. */
