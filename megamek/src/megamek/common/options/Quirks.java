@@ -252,6 +252,12 @@ public class Quirks extends AbstractOptions {
                         || (en.getEngine().getEngineType() == Engine.FUEL_CELL));
         }
 
+        // Campaign Operations pp. 232, 234: Oversized is available to heavy Meks and vehicles.
+        if (qName.equals(QUIRK_NEG_OVERSIZED)) {
+            return ((en instanceof Mek) || ((en instanceof Tank) && !(en instanceof GunEmplacement)))
+                  && (en.getWeight() >= 60) && !en.hasQuirk(QUIRK_POS_LOW_PROFILE);
+        }
+
         if (en instanceof Mek) {
             return switch (qName) {
                 case QUIRK_POS_BATTLE_FIST_LA -> en.hasSystem(Mek.ACTUATOR_HAND, Mek.LOC_LEFT_ARM);
@@ -260,7 +266,6 @@ public class Quirks extends AbstractOptions {
                       && !en.hasSystem(Mek.ACTUATOR_HAND, Mek.LOC_RIGHT_ARM);
                 case QUIRK_POS_BARREL_FIST_LA -> en.hasSystem(Mek.ACTUATOR_LOWER_ARM, Mek.LOC_LEFT_ARM)
                       && !en.hasSystem(Mek.ACTUATOR_HAND, Mek.LOC_LEFT_ARM);
-                case QUIRK_NEG_OVERSIZED -> en.getWeight() >= 60;
                 case QUIRK_POS_COMPACT -> en.getWeight() <= 55;
                 case QUIRK_POS_OVERHEAD_ARMS -> isOverheadArmsLegalFor(en);
                 // The 3-point (360 turret) Directional Torso Mount is available only to quads (BMM p.83).
@@ -303,14 +308,14 @@ public class Quirks extends AbstractOptions {
                       QUIRK_NEG_NON_STANDARD, QUIRK_NEG_OBSOLETE, QUIRK_NEG_POOR_PERFORMANCE,
                       QUIRK_NEG_POOR_SEALING, QUIRK_NEG_HARD_PILOT, QUIRK_NEG_POOR_TARG_S,
                       QUIRK_NEG_POOR_TARG_M, QUIRK_NEG_POOR_TARG_L,
-                      QUIRK_NEG_POOR_WORK, QUIRK_NEG_PROTOTYPE, QUIRK_NEG_SENSOR_GHOSTS,
+                      QUIRK_NEG_POOR_WORK, QUIRK_NEG_PROTOTYPE, QUIRK_NEG_RAMSHACKLE, QUIRK_NEG_SENSOR_GHOSTS,
                       QUIRK_POS_UBIQUITOUS_IS, QUIRK_POS_UBIQUITOUS_CLAN);
             };
         }
 
         if (en instanceof BattleArmor) {
             return quirk.isAnyOf(
-                  QUIRK_POS_EASY_MAINTAIN, QUIRK_POS_EASY_PILOT, QUIRK_POS_GOOD_REP_1,
+                  QUIRK_POS_EASY_MAINTAIN, QUIRK_POS_EASY_PILOT, QUIRK_POS_FAST_RELOAD, QUIRK_POS_GOOD_REP_1,
                   QUIRK_POS_GOOD_REP_2, QUIRK_POS_IMP_COM, QUIRK_POS_RUGGED_1,
                   QUIRK_POS_RUGGED_2, QUIRK_POS_UBIQUITOUS_IS, QUIRK_POS_UBIQUITOUS_CLAN,
                   QUIRK_NEG_BAD_REP_IS, QUIRK_NEG_BAD_REP_CLAN, QUIRK_NEG_DIFFICULT_MAINTAIN,
