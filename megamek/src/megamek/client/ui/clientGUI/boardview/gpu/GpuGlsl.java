@@ -388,6 +388,18 @@ final class GpuGlsl {
             return helperAllowed && linkHelper != null && linkHelper.usable() && linkHelper.serves(programCache) ? linkHelper : null;
         }
 
+        /** Load without falling through to the compiler if the entry disappears or the driver rejects it. */
+        private static Linked cached(GpuShaderManager.Sources source, String key) {
+            Linked linked = new Linked(source, true, key);
+            boolean loaded = false;
+            try {
+                loaded = linked.loadBinary();
+                return loaded ? linked : null;
+            } finally {
+                if (!loaded) { linked.dispose(); }
+            }
+        }
+
         /**
          * A program the helper links: never here, so that no frame waits for it. A binary that fails to load is gone from
          * the cache, so the next ask links it again, as after pruning. A program that doesn't compile fails here with the
@@ -397,12 +409,11 @@ final class GpuGlsl {
             String key = key(source);
             lastKey = key;
             if (programCache.has(key)) {
-                Linked linked = new Linked(source, true, key);
-                if (linked.loadBinary()) {
+                Linked linked = cached(source, key);
+                if (linked != null) {
                     askedElsewhere.remove(key);
                     return linked;
                 }
-                linked.dispose();
                 helper.rejected(key);
             }
             if (helper.refused(key)) {
@@ -455,9 +466,13 @@ final class GpuGlsl {
             if (helper != null && (optional || !helper.optionalOnly())) {
                 Linked linked = elsewhere(helper, source);
                 if (linked != null) { return linked; }
-            } else if (optional && (programCache == null || !programCache.has(key(source)))) {
-                // The helper ended: nothing optional links in this process.
-                throw new Uncached();
+            }
+            // Finish jobs already submitted. For new requests respect the fresh-link limit even on a rejected
+            // binary. If the helper ended, nothing optional may start in this process either.
+            if ((optional || !fresh) && !working.containsKey(source) && !pending.containsKey(source)) {
+                Linked linked = cached(source, start(source));
+                if (linked == null) { throw new Uncached(); }
+                return linked;
             }
             if (worker != null) {
                 Job job = working.computeIfAbsent(source, started -> submit(started, start(started)));
@@ -474,13 +489,12 @@ final class GpuGlsl {
 
         /**
          * A new link's cache key; one the cache has no entry for, or every one without a cache, is a fresh link,
-         * refused while fresh ones are off. An entry that proves damaged or rejected compiles uncounted, once: the
-         * cache deletes it.
+         * refused while fresh ones are off. A required entry that proves damaged or rejected compiles once.
          */
         private String start(GpuShaderManager.Sources source) {
             String key = key(source);
             if (key == null || !programCache.has(key)) {
-                if (!fresh) { throw new Uncached(); }
+                if (optional || !fresh) { throw new Uncached(); }
                 freshLinks++;
             }
             return key;
@@ -951,6 +965,9 @@ final class GpuGlsl {
     /** Whether the board's GPU is an integrated one; false before {@link #detect()}. */
     static boolean integrated() { return integrated; }
 
+    /** Only the separate menu/lobby process may spend time compiling optional discrete-GPU variants. */
+    static boolean warmingUp() { return warmup; }
+
     /**
      * Whether a GPU shares the system's memory, from its GL_VENDOR and GL_RENDERER (GL has no query for it): Intel's
      * but its discrete Arc A- and B-series (a model number after "Arc"), Apple's, and AMD's APU graphics ("Radeon
@@ -962,9 +979,11 @@ final class GpuGlsl {
         String r = renderer == null ? "" : renderer.toLowerCase(Locale.ROOT);
         if (v.contains("intel") || r.contains("intel")) { return !r.matches(".*\\barc(\\(tm\\))? [ab]\\d.*"); }
         if (v.startsWith("apple")) { return true; }
-        if (r.contains("custom gpu")) { return false; }
+        if (steamDeck(r)) { return false; }
         return r.matches(".*radeon(\\(tm\\))? (graphics|\\d{3}m\\b|vega \\d+ graphics).*");
     }
+
+    static boolean steamDeck(String renderer) { return renderer.toLowerCase(Locale.ROOT).contains("custom gpu"); }
 
     /** The GLSL version for an OpenGL context version: the same version, capped, never below {@link #MINIMUM}. */
     static int select(int major, int minor, int cap) {

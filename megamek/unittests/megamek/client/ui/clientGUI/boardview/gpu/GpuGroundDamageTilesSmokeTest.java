@@ -213,7 +213,10 @@ class GpuGroundDamageTilesSmokeTest {
               """, "#define GROUND_DAMAGE_FRAGMENT\n" + GpuGroundDamage.shaderSource() + """
               in vec2 v_world;
               out vec4 fragColor;
-              void main() { fragColor = groundDamageAt(v_world); }
+              void main() {
+                  vec2 p = vec2(v_world.x, -v_world.y);
+                  fragColor = groundDamageAt(v_world, mat2(dFdx(p), dFdy(p)));
+              }
               """);
         var target = new FrameBuffer(Pixmap.Format.RGBA8888, 256, 256, false);
         var mesh = new Mesh(true, 4, 6, VertexAttribute.Position());

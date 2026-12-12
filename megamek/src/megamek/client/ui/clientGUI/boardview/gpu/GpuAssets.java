@@ -109,6 +109,7 @@ final class GpuAssets implements Disposable {
     private MaterialArrays fullSizeMaps;
     private float[] roadRelief;
     private MaterialArrays roadArray;
+    private StartedArrays preparingRoads;
     private final Map<BoardLiquid.Textures, Animation<Texture>> liquids = new HashMap<>();
     private BoardScene.Pixels incline;
     private BoardScene.Pixels highIncline;
@@ -198,17 +199,17 @@ final class GpuAssets implements Disposable {
                 spreads.add(new Spread(layerOf(FULL_SIZE_PLAN, name, GpuMaterialMaps.Layout.NORMAL),
                       layerOf(FULL_SIZE_PLAN, name, GpuMaterialMaps.Layout.RELIEF), 1, (molten ? 24 : 12) * coverage(name)));
             }
-            fullSizeMaps = planned(FULL_SIZE_PLAN, spreads);
+            fullSizeMaps = arrays(startPlan(FULL_SIZE_PLAN, spreads));
         }
         return fullSizeMaps;
     }
 
-    /** A plan's pair of arrays, its maps in order. */
-    private MaterialArrays planned(List<MapLayer> plan, List<Spread> spreads) {
+    /** Start preparing a plan's layers on the pool. Only arrays() uploads them on the render thread. */
+    private StartedArrays startPlan(List<MapLayer> plan, List<Spread> spreads) {
         var colors = new ArrayList<Layer>();
         var data = new ArrayList<Layer>();
         for (var map : plan) { (map.color() ? colors : data).add(layer(map.material(), map.layout())); }
-        return arrays(startedArrays(colors, data, spreads, GpuTextureCompression.colorArrayFormat()));
+        return startedArrays(colors, data, spreads, GpuTextureCompression.colorArrayFormat());
     }
 
     /** {@code coverage} multiplies the ice sheet's repeat (GpuMaterialCatalog). */
@@ -665,7 +666,12 @@ final class GpuAssets implements Disposable {
      * sheet's, which ice on a road reads here and takes no other texture unit (terrain-ice.glsl). All maps are required.
      */
     MaterialArrays roadArray() {
-        if (roadArray == null) { roadArray = planned(ROAD_PLAN, List.of()); }
+        if (roadArray == null) {
+            // Edits, tunnel floors and mineral patches can be the first use on a board with no visible roads.
+            var layers = preparingRoads;
+            preparingRoads = null;
+            roadArray = arrays(layers == null ? startPlan(ROAD_PLAN, List.of()) : layers);
+        }
         return roadArray;
     }
 
@@ -1421,10 +1427,18 @@ final class GpuAssets implements Disposable {
         return result;
     }
 
-    /** A new board's report lists every model it draws as a marked box, whatever earlier boards reported. */
-    void newBoard() {
+    /** Reset the missing-model report and overlap visible roads' texture preparation with the first chunks. */
+    void newBoard(BoardScene scene) {
         reported.clear();
         unreported.clear();
+        if (roadArray != null) { return; }
+        // All boards share the same layer order. Reuse work in progress unless the new board has no roads.
+        if (scene.tiles().stream().anyMatch(BoardRoad::rendered)) {
+            if (preparingRoads == null) { preparingRoads = startPlan(ROAD_PLAN, List.of()); }
+        } else if (preparingRoads != null) {
+            preparingRoads.discard();
+            preparingRoads = null;
+        }
     }
 
     /**
@@ -2381,6 +2395,7 @@ final class GpuAssets implements Disposable {
         if (scatterPixels != null) { scatterPixels.thenAccept(Pixmap::dispose); scatterPixels = null; }
         if (fullSizeMaps != null) { fullSizeMaps.dispose(); fullSizeMaps = null; }
         roadRelief = null;
+        if (preparingRoads != null) { preparingRoads.discard(); preparingRoads = null; }
         if (roadArray != null) { roadArray.dispose(); roadArray = null; }
         liquids.clear();
         users.clear();

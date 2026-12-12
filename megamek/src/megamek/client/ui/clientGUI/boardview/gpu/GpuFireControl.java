@@ -57,7 +57,7 @@ final class GpuFireControl implements Disposable {
     private static final long TEXTURED_ATTRIBUTES = ATTRIBUTES | VertexAttributes.Usage.TextureCoordinates;
     /** Beam width as a fraction of its offset from the hex edge. */
     private static final float FRAME_RATIO = 0.6f;
-    private final ModelBatch batch = new ModelBatch(GpuShaderManager.provider("Fire control", GpuUnitShader::unlitProvider));
+    private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider());
     private final SpriteBatch labelBatch;
     private final GpuTextures<String> labelTextures = new GpuTextures<>(true);
     private final Map<String, BoardScene.Pixels> labelImages = new HashMap<>();

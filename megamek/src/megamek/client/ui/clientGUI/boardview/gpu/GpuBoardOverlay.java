@@ -143,7 +143,7 @@ final class GpuBoardOverlay implements Disposable {
     private static final float DAMAGE_TINT_MIN = .14f;
     private static final float DAMAGE_TINT_MAX = .58f;
 
-    private final ModelBatch batch = new ModelBatch(GpuShaderManager.provider("Route markers", GpuUnitShader::unlitProvider),
+    private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider(),
           (camera, renderables) -> { });
     private final ModelBatch ghostBatch = new ModelBatch(GpuShaderManager.provider("Movement ghosts", GpuUnitShader::linearDisplayProvider),
           (camera, renderables) -> { });

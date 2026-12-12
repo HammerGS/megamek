@@ -105,8 +105,8 @@ load from the cache in 0.3 s; a warm load of the board takes 6–10 s, and its 4
 programs take 5.5 MB (`GpuProgramCacheSmokeTest`).
 
 While the window shows a menu (start screen, lobby), `GpuShaderWarmup` runs a process of its
-own that builds boards' terrain as a loading stage does and links their generic and family
-programs, blends included, into the program cache; a game, the lobby's map preview or the
+own that builds boards' terrain as a loading stage does and links their generic programs and
+the family programs enabled for the GPU into the program cache. A game, the lobby's map preview or the
 editor then loads them as binaries. It prepares the boards likely next first (the last one
 shown, the lobby's map, a scenario's; the newest four are kept in `warmup-boards/` beside the
 cache), then one sample board per theme with every blueprint component, preset and look, for
@@ -119,7 +119,10 @@ first. A file beside the cache lists the steps done for a fingerprint of driver,
 language, settings, `megamek.gpu.*` properties, shader files, code and blueprint; with nothing
 changed no process starts. It keeps only programs linked off its render thread, where nothing
 draws, as the game's terrain links are without the parallel compiler; programs a board finds
-only by drawing (units, shadows, effects) still link in its loading stage. The window shows the
+only by drawing (units and shadows) still link in its loading stage. The board starts linking the
+common combat effects while its terrain builds. Fire, smoke and water splashes are prepared when
+the board needs them. Route markers, tactical pages and fire control share a single unlit shader
+provider per board. The last batch to close releases its programs. The window shows the
 editor's spinner, translucent in its bottom-right corner, while the warm-up, the link helper or
 a deferred link runs (the editor shows its own). `-Dmegamek.gpu.shaderWarmup=false` turns it
 off (the Gradle GPU test tasks do); `-Dmegamek.gpu.shaderWarmupSteps=` chooses sample boards.
@@ -293,12 +296,16 @@ states; once a terrain holds 64, a third configuration draws with the generic pr
 1080p on Iris Xe that is about 6.5 ms slower fitted and 16 ms at the middle distance (step 4's
 family-program timings). A shader-editor change recompiles
 the family programs with the other variants, on the render thread.
-A discrete GPU draws with the generic programs only. `GpuGlsl#integrated` tells the two apart from the vendor and
-renderer strings: Intel but its Arc A- and B-series, Apple, and AMD's APU graphics are integrated; NVIDIA and the rest
-are not. Only two cards were timed: on Iris Xe family programs shorten frames by 21-28 % at an equal warm load (on); on
-an RTX 4070 they saved 0.4-1.8 ms on 1.8-9.9 ms frames for about 10 s more warm load and 1.4-2.5 s hitches in play
-(off). AMD, Apple and Arc follow the rule without a timing. The Steam Deck ("AMD Custom GPU") is off, the user's
-choice. `-Dmegamek.gpu.familyPrograms=true|false` decides instead.
+On discrete GPUs, the menu warm-up prepares only single-family ground variants alongside the generic programs.
+At load time the board takes those variants from the binary cache. An absent, damaged or rejected entry leaves
+that material on its generic program. No optional source link starts in the game or its link helper. Blends stay
+generic and level tops stay in their original batches. This avoids the additional draws and the load-time cost
+of compiling the full set. The Steam Deck ("AMD Custom GPU") keeps generic programs only.
+
+`GpuGlsl#integrated` uses the vendor and renderer strings. Intel except discrete Arc A- and B-series, Apple and
+AMD's APU graphics use the integrated path. NVIDIA and the rest use the discrete path. The Iris Xe and RTX 4070
+are the cards measured here. `-Dmegamek.gpu.familyPrograms=true` forces the full set on any GPU.
+`-Dmegamek.gpu.familyPrograms=false` forces generic programs only.
 
 The depth pre-pass (`GpuTerrain.renderPrepass`) draws the trees' depth before the opaque colour pass: leaves and
 impostors with their own alpha test, after which `terrain-foliage.frag` returns under `depthPrepassFlag`, trunks

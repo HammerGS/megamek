@@ -189,7 +189,7 @@ final class GpuProgramCache {
             return true;
         }
         // A driver update that kept its version string, for instance.
-        LOGGER.info("GPU program binary {} rejected by the driver; compiling from source", key);
+        LOGGER.info("Discarding GPU program binary {} rejected by the driver", key);
         discard(key);
         return false;
     }
@@ -242,7 +242,7 @@ final class GpuProgramCache {
                 return new Binary(format, Arrays.copyOfRange(bytes, HEADER, bytes.length));
             }
         }
-        LOGGER.info("GPU program binary {} is damaged or of another format; compiling from source", key);
+        LOGGER.info("Discarding damaged or incompatible GPU program binary {}", key);
         discard(key);
         return null;
     }

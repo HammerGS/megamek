@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.lang.management.ManagementFactory;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
@@ -610,6 +612,45 @@ class GpuFamilyProgramsSmokeTest {
         return count;
     }
 
+    @Test
+    @Order(7)
+    void discreteGroundUsesCachedVariantsWithoutLinkingMissingOnes() throws Exception {
+        Board board = Board.createEmptyBoard(16, 17);
+        board.setHex(new Coords(3, 4), new Hex(2, "", ""));
+        board.setHex(new Coords(10, 10), new Hex(0, "", "dirt"));
+        var supported = new AtomicBoolean();
+        try (var fixture = GpuBoardFixture.create(board)) {
+            SwingUtilities.invokeAndWait(fixture.source::refresh);
+            BoardScene scene = fixture.source.takeFrame().scene();
+            var report = new StringBuilder();
+            run("cached-ground", report, () -> {
+                var cache = GpuProgramCache.open(directory.resolve("discrete-cache"));
+                if (cache == null || GpuGlsl.integrated() || GpuGlsl.steamDeck(GpuGlsl.renderer())) { return; }
+                supported.set(true);
+                GpuGlsl.programCache = cache;
+                System.setProperty(GpuFamilyPrograms.PROPERTY, "false");
+                Frame generic = load(scene, "generic", report);
+                int stored = cache.stored.get();
+                System.clearProperty(GpuFamilyPrograms.PROPERTY);
+                Frame miss = load(scene, "miss", report);
+                assertEquals(0, miss.ready());
+                assertEquals(stored, cache.stored.get(), "Cache misses must keep the generic programs");
+                compare("Missing optional program", generic, miss, report);
+
+                // Seed the cache through the existing full-family override, then restore the device default.
+                System.setProperty(GpuFamilyPrograms.PROPERTY, "true");
+                load(scene, "seed", report);
+                stored = cache.stored.get();
+                System.clearProperty(GpuFamilyPrograms.PROPERTY);
+                Frame hit = load(scene, "hit", report);
+                assertTrue(hit.ready() > 0);
+                assertEquals(stored, cache.stored.get());
+                compare("Cached specialization", generic, hit, report);
+            });
+        }
+        assumeTrue(supported.get(), "Requires the discrete GPU policy and program binaries");
+    }
+
     private interface Body { void run() throws Exception; }
 
     /** Runs the body on a window's GL thread, restoring the program cache and family property; reports to name.txt. */
@@ -626,7 +667,7 @@ class GpuFamilyProgramsSmokeTest {
                 int failures = GpuFamilyPrograms.failures();
                 try {
                     PIXEL_FAILURES.clear();
-                    // On by default on integrated GPUs only (GpuGlsl#integrated): every body builds them on any card.
+                    // Use the full set on every card unless the test selects a different policy.
                     System.setProperty(GpuFamilyPrograms.PROPERTY, "true");
                     body.run();
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());

@@ -29,6 +29,7 @@ final class GpuShaderManager {
     private final Map<ShaderProgram, Program> programs = new IdentityHashMap<>();
     /** The programs owners share ({@link #shared}), by key. */
     private final Map<String, Program> shared = new HashMap<>();
+    private GpuShaderProvider unlit;
     private final Map<String, String> baseline = new HashMap<>();
     private Map<String, String> drafts = Map.of();
     private Set<String> reads;
@@ -95,7 +96,10 @@ final class GpuShaderManager {
     }
 
     void add(Target target) { targets.add(target); }
-    void remove(Target target) { targets.remove(target); }
+    void remove(Target target) {
+        targets.remove(target);
+        if (target == unlit) { unlit = null; }
+    }
     long revision() { return revision; }
     boolean hasDrafts() { return !drafts.isEmpty(); }
 
@@ -181,6 +185,15 @@ final class GpuShaderManager {
                 program.dispose();
             }
         }
+    }
+
+    /** Overlay batches have independent sorters but share material variants and one live-edit target per board. */
+    static ShaderProvider unlitProvider() {
+        var session = current();
+        if (session == null) { return GpuUnitShader.unlitProvider(); }
+        if (session.unlit != null) { return session.unlit.retain(); }
+        session.unlit = new GpuShaderProvider(session, "Unlit overlays", GpuUnitShader::unlitProvider, false);
+        return session.unlit;
     }
 
     static ShaderProvider provider(String name, Supplier<ShaderProvider> factory) {

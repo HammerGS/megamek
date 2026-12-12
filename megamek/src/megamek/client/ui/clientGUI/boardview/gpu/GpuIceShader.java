@@ -86,10 +86,8 @@ final class GpuIceShader extends FloatAttribute {
         return result;
     }
 
-    static String fragment(String source) {
-        // Compose after shared lighting/cloud insertion. Only iced material variants compile the extra samplers.
-        return source.replace("void main()", "void iceBaseSurface()") + "\n"
-              + GpuShaderSource.read("terrain-ice.glsl");
+    static String fragment(String source, String ice) {
+        return GpuShaderSource.replaceOnce(source, "void main()", "void iceBaseSurface()", "ice") + "\n" + ice;
     }
 
     static void register(DefaultShader shader, GpuAssets assets) {

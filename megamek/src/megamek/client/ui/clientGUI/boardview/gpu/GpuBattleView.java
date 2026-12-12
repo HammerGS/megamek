@@ -313,6 +313,7 @@ class GpuBattleView extends ApplicationAdapter {
     private static final int CLOSE_FRAMES = 300;
     /** Without the parallel compiler, links what draws into framebuffer objects where nothing draws (GpuGlsl). */
     private GpuGlsl.Preparation offscreenLinks;
+    private boolean effectsReady;
     private int cameraSelection = -1;
     private boolean cameraFollowingPlayback;
     private int layoutWidth;
@@ -567,6 +568,7 @@ class GpuBattleView extends ApplicationAdapter {
         terrain.setEditable(source.isEditor());
         groundSurfaces.installed(terrain::tacticalSurface);
         offscreenLinks = new GpuGlsl.Preparation();
+        effectsReady = false;
         GpuGlsl.linkOffscreen(offscreenLinks);
         fireControl = new GpuFireControl(sprites());
         tactical = new GpuTactical(terrain::tacticalSurface, terrain::tacticalBridge, sprites(), shapes());
@@ -946,7 +948,12 @@ class GpuBattleView extends ApplicationAdapter {
         boolean detailChanged = !staging && terrain.refine(warmUp == WarmUp.CLOSE ? null : boardCamera.camera);
         settings.set(terrain.settings());
         tuning.terrainProgress(terrain.buildProgress());
-        if (!terrain.ready(scene)) {
+        // These offscreen programs don't depend on the board. Link them while workers build terrain, after the
+        // loading screen has appeared. Like the menu warm-up, resume at the first unfinished effect.
+        if (!effectsReady && warmUp == WarmUp.BOARD && !offscreenLinks.linking()) {
+            effectsReady = offscreenLinks.run(() -> prepareEffects(attackEffects, designators, null, null, jumpJets));
+        }
+        if (!terrain.ready(scene) || !effectsReady) {
             ScreenUtils.clear(.045f, .065f, .075f, 1, true);
             createLoadingStage();
             loadingPanel.update(terrain);
@@ -1322,14 +1329,11 @@ class GpuBattleView extends ApplicationAdapter {
     private void warmUp(boolean detailChanged) {
         switch (warmUp) {
             case BOARD -> {
-                // Effects draw into the scene's targets; hex masks over the finished frame. Combat's brief effects link
-                // now; hex fire and smoke, and splashes, where the board has them. Pilot flames link in these frames,
-                // with the flamers that carry them; star shells, ECM fields, the deployment tint and fire or smoke a
-                // board gains later, which last while they show, when they first appear.
+                // Fire, smoke and splashes depend on the board. Pilot flames link with the flamers that carry them.
+                // Star shells, ECM fields, deployment tint and any later fires link when they first appear.
                 GpuGlsl.offscreen(() -> {
-                    prepareEffects(attackEffects, designators,
-                          scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present()) ? terrainEffects : null,
-                          terrain.hasWater() ? waterImpacts : null, jumpJets);
+                    if (scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present())) { terrainEffects.prepare(); }
+                    if (terrain.hasWater()) { waterImpacts.prepare(); }
                     atmosphere.prepare();
                     terrain.prepareEffects();
                 });

@@ -64,8 +64,8 @@ import org.lwjgl.system.Platform;
  * settings, the board's system properties, shader files, code and blueprint. With every step done for the same
  * fingerprint nothing starts; a new fingerprint starts over.
  * <p>
- * Each board's family programs (GpuFamilyPrograms), the blends' above all, are prepared with its generic ones, all of
- * them: a game builds only a few each load, or links them during play. Not prepared: programs a board finds only by
+ * Each board's enabled family programs (GpuFamilyPrograms) are prepared with its generic ones. Discrete GPUs normally
+ * use only cached single-family programs. Not prepared: programs a board finds only by
  * drawing (units, shadows, the atmosphere's), which link in its loading stage as before. Without program binaries
  * (macOS may offer none) nothing is prepared.
  */
@@ -792,7 +792,7 @@ final class GpuShaderWarmup {
         String[] fields = chosen.split(",");
         var worker = new Worker(Path.of(args[0]), Integer.parseInt(args[3]), args[4], driver, display(fields),
               BoardGraphics.valueOf(fields[0]), answers);
-        // Every family program, blends first among the most drawn: a game builds a few a load, here no frame waits.
+        // Build every eligible variant here, where no frame waits.
         GpuFamilyPrograms.fresh = Integer.MAX_VALUE;
         GpuFamilyPrograms.capacity = 1 << 20;
         Lwjgl3ApplicationConfiguration.useGlfwAsync();

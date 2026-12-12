@@ -270,8 +270,7 @@ void main() {
     if (cliff && !panel && abs(kind * 255.0 - 138.0) < .5) groundBareLedge = 1.0;
 #endif
 #endif
-    // A scar patch's draw shades only where its image covers the receiver (scar-material.glsl).
-    if (!surfaceScarCovers()) { fragColor = vec4(0.0); return; }
+    readSurfaceScar();
     pixelMetres = max(max(length(worldDx), length(worldDy)), 1e-4);
     // Depth below this water hex's level, in metres, and height above its water, which lies u_waterLine lower.
     float depth = waterCovered ? (level * u_levelHeight - v_cloudPosition.z) / u_metre : -1.0;
@@ -282,9 +281,9 @@ void main() {
     // Ground's distance to the nearest drop or rise (BoardRelief.Shade: rim and foot, metres) and its gradient over the
     // ground, which keep the lunar craters clear of steps.
     float stepClear = min(surfaceUV.x, surfaceUV.y);
+    vec2 stepDelta = vec2(dFdx(stepClear), dFdy(stepClear));
     mat2 groundFrame = mat2(worldDx.x, worldDy.x, worldDx.y, worldDy.y);
-    vec2 stepGradient = abs(determinant(groundFrame)) > 1e-12
-          ? inverse(groundFrame) * vec2(dFdx(stepClear), dFdy(stepClear)) : vec2(0.0);
+    vec2 stepGradient = abs(determinant(groundFrame)) > 1e-12 ? inverse(groundFrame) * stepDelta : vec2(0.0);
     mat2 wallXGradient = mat2(vec2(worldDx.y * sign(projection.x), -worldDx.z),
           vec2(worldDy.y * sign(projection.x), -worldDy.z));
     mat2 wallYGradient = mat2(vec2(-worldDx.x * sign(projection.y), -worldDx.z),
@@ -717,7 +716,7 @@ void main() {
         pigment *= wearStrength;
         albedo *= authoredPigmentGain(vec3(1.0) + colorPigment * wearStrength);
         finish.roughness = mix(finish.roughness, .98, max(max(abs(pigment.r), abs(pigment.g)), abs(pigment.b)));
-        if (ground) groundDamage(world, face, grass, sand, exposed, albedo, normal, cavity, finish);
+        if (ground) groundDamage(p, groundGradient, face, grass, exposed, albedo, normal, cavity, finish);
     }
     // The close view shades its own pixel's normals by their mean direction, the reference every zoom averages: the
     // relief counts from there, over the octave in which the reads start to average close pixels. Finer, their
@@ -730,7 +729,7 @@ void main() {
     finish.scatter = 0.0;
     finish.emission = vec3(0.0);
 #endif
-    if (!ground && u_surfaceScar > .5) groundDamage(world, face, 0.0, sand, exposed, albedo, normal, cavity, finish);
+    if (!ground && u_surfaceScar > .5) groundDamage(p, groundGradient, face, 0.0, exposed, albedo, normal, cavity, finish);
     // Scorch replaces material before rain, grid and elevation grade. Severity zero takes no material samples.
     if (u_groundScorch.x > 0.0 && volcanic < 1.0) {
         vec2 scorch = groundScorches(v_cloudPosition.xy) * exposed * (1.0 - volcanic);
@@ -867,4 +866,8 @@ void main() {
         result *= light * light;
     }
     fragColor = vec4(result, 1.0);
+#ifndef iceFlag
+    // On ice the coat applies this mask after shading the frozen surface.
+    maskSurfaceScar(fragColor);
+#endif
 }

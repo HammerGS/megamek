@@ -223,13 +223,21 @@ final class GpuTerrain implements Disposable {
          * provider reads then, so an edit of it rebuilds the twins.
          */
         private final String depthFragment;
+        private final String ice = GpuShaderSource.read("terrain-ice.glsl");
+        private final DefaultShader.Config instancedPropShader;
 
         // A scar patch draws with its receiver's program (GpuSurfaceScars): every vertex stage forwards the patch's
         // page UV, and the sculpt and model fragment stages draw the patch.
         TerrainShaders(boolean depthOnly) {
+            this(depthOnly, GpuCloudShadow.fragment(GpuUnitShader.fragment()));
+        }
+
+        private TerrainShaders(boolean depthOnly, String modelFragment) {
             super(GpuSurfaceScars.vertex(invariantPosition(GpuCloudShadow.vertex(GpuUnitShader.linearVertex(
                         GpuShaderSource.read("model.vert"))))),
-                  GpuSurfaceScars.fragment(GpuCloudShadow.fragment(GpuUnitShader.fragment())));
+                  GpuSurfaceScars.fragment(modelFragment));
+            // Scar patches have their own non-instanced mesh layout (GpuSurfaceScars.layout).
+            instancedPropShader = new DefaultShader.Config(GpuTreeInstances.vertex(config.vertexShader), modelFragment);
             this.depthOnly = depthOnly;
             depthFragment = depthOnly ? GpuShaderSource.read("terrain-depth.frag") : null;
         }
@@ -248,8 +256,6 @@ final class GpuTerrain implements Disposable {
               litFragment("terrain-foliage.frag"));
         private final DefaultShader.Config instancedFoliageShader = new DefaultShader.Config(
               GpuTreeInstances.vertex(foliageShader.vertexShader), foliageShader.fragmentShader);
-        private final DefaultShader.Config instancedPropShader = new DefaultShader.Config(
-              GpuTreeInstances.vertex(config.vertexShader), config.fragmentShader);
         private final DefaultShader.Config vegetationShader = new DefaultShader.Config(GpuGroundCover.vertex(config.vertexShader),
               GpuCloudShadow.fragment(GpuShaderSource.terrainLighting(GpuShaderSource.read("terrain-vegetation.frag"))));
         private final DefaultShader.Config biomeVegetationShader = new DefaultShader.Config(
@@ -368,6 +374,9 @@ final class GpuTerrain implements Disposable {
                         && GpuEnvironmentLighting.of(renderable.environment) != null
                         && GpuEnvironmentLighting.of(renderable.environment).canopy ? "#define canopyFlag\n" : "");
             String fragment = chosen.fragmentShader;
+            if (GpuIceShader.mode(renderable.material) != 0) {
+                fragment = GpuIceShader.fragment(fragment, ice);
+            }
             if (renderable.material.has(GpuTilesetTerrain.Grading.TYPE)) {
                 fragment = GpuTilesetTerrain.fragment(fragment);
             }
@@ -1618,7 +1627,7 @@ final class GpuTerrain implements Disposable {
     static String litFragment(String file) {
         String source = GpuShaderSource.read(file);
         // Compose shared lighting first so cloud modulation reaches the actual lighting function, not just main.
-        return GpuIceShader.fragment(GpuCloudShadow.fragment(GpuShaderSource.terrainLighting(source)));
+        return GpuCloudShadow.fragment(GpuShaderSource.terrainLighting(source));
     }
 
     private static boolean linearDiffuse(Material material) {
@@ -3167,7 +3176,7 @@ final class GpuTerrain implements Disposable {
                 // board's report lists what it draws as marked boxes (GpuAssets#takeMissing); a graphics switch adds none.
                 if (!borrowedAssets) {
                     assets.prepareModels(featureModels(scene));
-                    if (target == null || !sameBoard(target, scene)) { assets.newBoard(); }
+                    if (target == null || !sameBoard(target, scene)) { assets.newBoard(scene); }
                 }
             }
             requested = new Request(meshGeneration, scene, settings, columns, tessellation);
@@ -3889,8 +3898,11 @@ final class GpuTerrain implements Disposable {
     }
 
     private boolean advanceBuild(Camera camera, long deadline) {
-        // A level the replaced-chunk cache holds installs before a finished build can evict it.
-        if (installCached(camera, deadline)) { return true; }
+        // One scan marks obsolete jobs and prioritizes both cache hits and new work. After any installations
+        // the next step recomputes the neighbour limits against the newly installed levels.
+        var started = new java.util.BitSet();
+        List<Wanted> wanted = wanted(camera, started);
+        if (installCached(wanted, deadline)) { return true; }
         if (!pending.isEmpty() && (detailJob == null || !detailJob.ready())) {
             int ready = 0;
             for (int i = 0; i < pending.size(); i++) {
@@ -3904,13 +3916,7 @@ final class GpuTerrain implements Disposable {
             DetailJob job = detailJob;
             detailJob = null;
             boolean valid = job.generation() == meshGeneration && !job.stale().get();
-            if (!job.rebuilding()) {
-                valid &= requested == null && job.source() == chunks.get(job.index())
-                      && (camera == null || job.settings().call(
-                            () -> TerrainField.ON ? targets(camera)[job.index()]
-                                  : TerrainLod.select(hexPixels(camera, job.source().bounds), job.source().lod,
-                                  job.settings().switches().get(BoardSwitch.DETAIL_SCALE))) == job.lod());
-            }
+            if (!job.rebuilding()) { valid &= requested == null && job.source() == chunks.get(job.index()); }
             if (valid) {
                 try (TerrainSettings.Scope ignored = TerrainSettings.use(job.settings())) {
                     if (job.build() == null) {
@@ -3954,11 +3960,12 @@ final class GpuTerrain implements Disposable {
         }
         if (detailJob != null) {
             if (rebuild != null && rebuild.plan != null && rebuild.request.generation() == meshGeneration) { queueChunks(camera); }
-            return refineChunks(camera);
-        }
-        if (!pending.isEmpty()) {
+        } else if (!pending.isEmpty()) {
             detailJob = pending.removeFirst();
-            return refineChunks(camera);
+        }
+        if (detailJob != null) {
+            refineChunks(wanted, started.cardinality());
+            return false;
         }
         if (rebuild != null && rebuild.request.generation() != meshGeneration) {
             if (!rebuild.preparation.isDone()) { return false; }
@@ -4009,7 +4016,8 @@ final class GpuTerrain implements Disposable {
                 return false;
             }
         }
-        return refineChunks(camera);
+        refineChunks(wanted, started.cardinality());
+        return false;
     }
 
     /** Frees what a job the terrain closes with holds: its chunk under construction. */
@@ -4033,33 +4041,33 @@ final class GpuTerrain implements Disposable {
      * The chunks in the frustum whose detail is not the one their projected size wants, none of them in flight. A camera
      * job whose level a zoom has passed turns stale and frees its chunk for the wanted level.
      */
-    private List<Wanted> wanted(Camera camera, Set<Integer> started) {
-        List<Wanted> wanted = new ArrayList<>();
+    private List<Wanted> wanted(Camera camera, java.util.BitSet started) {
         // Classic columns have one level of detail: the camera never refines them. Nor does it during a rebuild.
         if (camera == null || coverScene == null || installedColumns || requested != null || rebuild != null) {
-            return wanted;
+            return List.of();
         }
+        List<Wanted> wanted = new ArrayList<>();
         Vector3 centre = new Vector3();
         try (TerrainSettings.Scope ignored = TerrainSettings.use(installedSettings)) {
             List<DetailJob> inFlight = new ArrayList<>(pending);
             if (detailJob != null) { inFlight.add(detailJob); }
-            TerrainLod[] targets = targets(camera);
+            java.util.BitSet inView = inView(camera);
+            TerrainLod[] targets = targets(camera, inView);
             for (DetailJob job : inFlight) {
                 if (!job.rebuilding() && (TerrainField.ON ? targets[job.index()]
                       : TerrainLod.select(hexPixels(camera, job.source().bounds), job.source().lod,
                       switches.get(BoardSwitch.DETAIL_SCALE))) != job.lod()) {
                     job.stale().set(true);
                 }
-                if (!job.stale().get()) { started.add(job.index()); }
+                if (!job.stale().get()) { started.set(job.index()); }
             }
-            java.util.BitSet inView = inView(camera);
             for (int i = 0; i < chunks.size(); i++) {
                 Chunk chunk = chunks.get(i);
                 // The field's restriction may move a chunk out of view too (its neighbour's border is in view).
-                if (started.contains(i) || !TerrainField.ON && !inView.get(i)) { continue; }
-                float pixels = chunkPixels(camera, i);
+                if (started.get(i) || !TerrainField.ON && !inView.get(i)) { continue; }
                 TerrainLod lod = targets[i];
                 if (lod == chunk.lod) { continue; }
+                float pixels = chunkPixels(camera, i);
                 chunk.bounds.getCenter(centre);
                 float dx = centre.x - camera.position.x, dy = centre.y - camera.position.y;
                 wanted.add(new Wanted(i, lod, lod.ordinal() < chunk.lod.ordinal() ? pixels : -pixels, dx * dx + dy * dy));
@@ -4075,9 +4083,8 @@ final class GpuTerrain implements Disposable {
      * field, neighbours within one level of each other (TerrainLod#restrict) and each within one level of its
      * neighbours' installed levels (TerrainLod#reachable), so no two installed neighbours are ever two levels apart.
      */
-    private TerrainLod[] targets(Camera camera) {
+    private TerrainLod[] targets(Camera camera, java.util.BitSet inView) {
         TerrainLod[] installed = new TerrainLod[chunks.size()], targets = new TerrainLod[chunks.size()];
-        java.util.BitSet inView = inView(camera);
         for (int i = 0; i < chunks.size(); i++) {
             Chunk chunk = chunks.get(i);
             installed[i] = chunk.lod;
@@ -4160,9 +4167,9 @@ final class GpuTerrain implements Disposable {
      * at least, then more until {@code deadline} (System.nanoTime): a zoom out to the whole board wants every chunk's
      * far level, and one a frame took a large board several seconds.
      */
-    private boolean installCached(Camera camera, long deadline) {
+    private boolean installCached(List<Wanted> wanted, long deadline) {
         boolean installed = false;
-        for (Wanted want : wanted(camera, new HashSet<>())) {
+        for (Wanted want : wanted) {
             Map<Integer, Chunk> held = want.lod() == TerrainLod.FAR ? farCache : detailCache;
             Chunk cached = held.get(want.index());
             if (cached != null && cached.lod == want.lod()) {
@@ -4179,20 +4186,16 @@ final class GpuTerrain implements Disposable {
      * {@link #REFINE_JOBS} are in flight, after any cached level installs. Each goes straight to its level: medium
      * detail prepares in nearly the time full detail does, so a stop there only delayed the full ground and its grass.
      */
-    private boolean refineChunks(Camera camera) {
-        if (installCached(camera, System.nanoTime())) { return true; }
-        Set<Integer> started = new HashSet<>();
-        List<Wanted> wanted = wanted(camera, started);
+    private void refineChunks(List<Wanted> wanted, int started) {
+        scanDue = false;
+        if (wanted.isEmpty() || started >= REFINE_JOBS) { return; }
         try (TerrainSettings.Scope ignored = TerrainSettings.use(installedSettings)) {
-            for (int i = 0; i < wanted.size() && started.size() < REFINE_JOBS; i++) {
+            for (int i = 0; i < wanted.size() && started + i < REFINE_JOBS; i++) {
                 Wanted want = wanted.get(i);
                 startChunk(want.index(), chunks.get(want.index()), want.lod(), coverScene, installedSettings, floor,
                       currents, false, fieldBoard);
-                started.add(want.index());
             }
         }
-        scanDue = false;
-        return false;
     }
 
     /** The requested board's update plan, on a worker, against the installed state it changes. */
@@ -8330,7 +8333,7 @@ final class GpuTerrain implements Disposable {
     }
 
     private boolean dividesTops(Material material) {
-        return familyPrograms.enabled() && GpuFamilyPrograms.divides(material, Sculpt.TYPE);
+        return familyPrograms.splitTops() && GpuFamilyPrograms.divides(material, Sculpt.TYPE);
     }
 
     /** A vertex a level top may have, as sculptVertex writes it: ground kind, on a gentle slope. */

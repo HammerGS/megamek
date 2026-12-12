@@ -46,9 +46,8 @@ import megamek.logging.MMLogger;
 final class GpuFamilyPrograms {
     private static final MMLogger LOGGER = MMLogger.create(GpuFamilyPrograms.class);
     /**
-     * Family programs draw by default on integrated GPUs only ({@link GpuGlsl#integrated()}); on discrete ones their
-     * links cost more load time and play hitches than they save (docs/gpu-shaders.md).
-     * {@code -Dmegamek.gpu.familyPrograms=true|false} decides instead.
+     * Integrated GPUs use the full family set. Discrete GPUs take single-family programs already prepared in the
+     * menu, with the generic shader for misses. The explicit true/false override still forces all/none.
      */
     static final String PROPERTY = "megamek.gpu.familyPrograms";
     /**
@@ -157,6 +156,8 @@ final class GpuFamilyPrograms {
     }
 
     private final boolean enabled;
+    private final boolean singleFamily;
+    private final boolean cacheOnly;
     private final long sculptType;
     private final Function<Material, Object> variantOf;
     private final Map<Key, Variant> variants = new LinkedHashMap<>();
@@ -180,7 +181,11 @@ final class GpuFamilyPrograms {
      * Renderers that borrow another terrain's assets (previews, prints) pass {@code wanted} false: generic only.
      */
     GpuFamilyPrograms(boolean wanted, long sculptType, Function<Material, Object> variantOf) {
-        enabled = wanted && Boolean.parseBoolean(System.getProperty(PROPERTY, Boolean.toString(GpuGlsl.integrated())));
+        String override = System.getProperty(PROPERTY);
+        singleFamily = override == null && !GpuGlsl.integrated();
+        enabled = wanted && (singleFamily ? GpuGlsl.programCache != null && !GpuGlsl.steamDeck(GpuGlsl.renderer())
+              : override == null || Boolean.parseBoolean(override));
+        cacheOnly = singleFamily && !GpuGlsl.warmingUp();
         this.sculptType = sculptType;
         this.variantOf = variantOf;
     }
@@ -190,7 +195,7 @@ final class GpuFamilyPrograms {
      * it is marked now, so the chunk's first frame already uses it.
      */
     void request(Material material, int indices, VertexAttributes attributes) {
-        if (!enabled || indices <= 0) { return; }
+        if (!enabled || indices <= 0 || singleFamily && material.has(GpuSurfaceBlend.TYPE)) { return; }
         float[] families = families(material, sculptType);
         if (families == null) { return; }
         List<Float> boxed = new ArrayList<>(families.length);
@@ -240,7 +245,7 @@ final class GpuFamilyPrograms {
     boolean prepare(GpuGlsl.Preparation preparation, ShaderProvider provider, Environment environment) {
         if (!enabled || preparation == null) { return false; }
         links = preparation;
-        boolean elsewhere = preparation.background();
+        boolean elsewhere = !cacheOnly && preparation.background();
         if (background && !elsewhere) {
             // The helper ended: nothing links in this process beside the frames. Until the next load, these stay generic.
             forgetLinks();
@@ -317,7 +322,7 @@ final class GpuFamilyPrograms {
         int started = preparation.freshLinks();
         try {
             Runnable ask = () -> variant.sample.shader = provider.getShader(variant.sample);
-            if (!(background ? preparation.runOptional(ask) : preparation.run(ask, freshLinks < fresh))) {
+            if (!(background ? preparation.runOptional(ask) : preparation.run(ask, !cacheOnly && freshLinks < fresh))) {
                 variant.linkKey = preparation.lastKey();
                 return null;
             }
@@ -479,8 +484,8 @@ final class GpuFamilyPrograms {
         return copy;
     }
 
-    /** Whether this terrain builds family programs at all: previews and prints don't. */
-    boolean enabled() { return enabled; }
+    /** Keep the generic mesh batches intact for cache-only draws, including boards with no cached variants. */
+    boolean splitTops() { return enabled && !singleFamily; }
 
     /** Reuse proven from this material's owned uniform values, never family identity alone. */
     static int baseAliases(Material material) {

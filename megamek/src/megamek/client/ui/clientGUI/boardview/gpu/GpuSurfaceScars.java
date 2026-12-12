@@ -49,8 +49,6 @@ final class GpuSurfaceScars implements Disposable {
           "vec3 modelSurface(vec3 albedo, vec3 emission, vec3 normal, vec3 geometric, vec3 view) {";
     /** Where it applies the scar material: before the shading frame's repair. */
     private static final String SHADING_NORMAL = "normal = shadingNormal(normal, geometric, view);";
-    /** The shading frame's derivatives precede a patch's coverage test. */
-    private static final String FRAME_READY = "// surface-frame-ready";
     static final class Marking extends Attribute {
         static final long TYPE = GpuAttributeTypes.BOARD_SURFACE_SCAR;
         Marking() { super(TYPE); }
@@ -156,16 +154,12 @@ final class GpuSurfaceScars implements Disposable {
         String helpers = "#define GROUND_DAMAGE_FRAGMENT\n" + GpuGroundDamage.shaderSource()
               + GpuShaderSource.read("scar-material.glsl");
         source = GpuShaderSource.replaceOnce(source, MODEL_SURFACE, helpers + "\n" + MODEL_SURFACE, "scar model");
-        source = GpuShaderSource.replaceOnce(source, SHADING_NORMAL, "float scarCavity = 1.0;\n"
+        return GpuShaderSource.replaceOnce(source, SHADING_NORMAL, "float scarCavity = 1.0;\n"
               + "scarMaterial(surfaceScarMask, modelVertexNormal(geometric), albedo, 1.0, albedo, normal, scarCavity,"
               + " roughness);\n"
               // Churned soil and char keep none of the receiver's metal, scattering or glow.
               + "metallic *= 1.0 - surfaceScarMask.r; scatter *= 1.0 - surfaceScarMask.r; emission *= 1.0 - surfaceScarMask.r;\n"
               + SHADING_NORMAL, "scar model");
-        // The helpers exist in lit programs only (model-surface.glsl), the only ones a patch draws with.
-        return GpuShaderSource.replaceOnce(source, FRAME_READY, FRAME_READY
-              + "\n#ifdef lightingFlag\nif (!surfaceScarCovers()) { fragColor = vec4(0.0); return; }\n#endif\n",
-              "scar model");
     }
 
     /** The per-draw gate: 1 for a patch's draw, 0 for its receiver's own. */
@@ -231,6 +225,8 @@ final class GpuSurfaceScars implements Disposable {
                 for (int i = 0; i < mesh.indices.length; i += 3) {
                     var a = mesh.point(i); var b = mesh.point(i + 1); var c = mesh.point(i + 2);
                     var candidate = b.cpy().sub(a).crs(c.cpy().sub(a)).nor();
+                    // A collapsed triangle has no plane and would win every distance comparison with zero.
+                    if (candidate.isZero()) { continue; }
                     float distance = Math.abs(candidate.dot(impact.point().cpy().sub(a)));
                     if (distance < nearest && com.badlogic.gdx.math.Intersector.isPointInTriangle(impact.point(), a, b, c)) {
                         nearest = distance; normal = candidate;
