@@ -301,7 +301,30 @@ final class GpuTextureCompression {
      * that does not match, or one whose sources changed since.
      */
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count) {
-        var kept = read(key, null, new Layout(format, width, height, levels, count));
+        return readArray(key, format, width, height, levels, count, null);
+    }
+
+    /** One reader's bounded scratch storage. Cache misses without a file allocate no native memory. */
+    static final class ReadBuffer {
+        private final int capacity;
+        private ByteBuffer bytes;
+
+        ReadBuffer(int capacity) {
+            if (capacity <= 0) { throw new IllegalArgumentException("Empty texture read buffer"); }
+            this.capacity = capacity;
+        }
+
+        private ByteBuffer borrow(int size) {
+            if (size > capacity) { return null; }
+            if (bytes == null) { bytes = ByteBuffer.allocateDirect(capacity); }
+            return bytes.clear().limit(size);
+        }
+    }
+
+    /** With scratch, consume all returned levels before reading another file into it. */
+    static Levels[] readArray(String key, int format, int width, int height, int levels, int count,
+          ReadBuffer scratch) {
+        var kept = read(key, null, new Layout(format, width, height, levels, count), scratch);
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
         return kept;
     }
@@ -670,12 +693,17 @@ final class GpuTextureCompression {
 
     /** Validate against a model's role before decoding, or an exact layout when known. A miss is rebuilt. */
     private static Levels[] read(String key, Kind model, Layout expected) {
+        return read(key, model, expected, null);
+    }
+
+    private static Levels[] read(String key, Kind model, Layout expected, ReadBuffer scratch) {
         Path file = directory().resolve(key + ".ktx");
         ByteBuffer in;
         try (var channel = FileChannel.open(file)) {
             long length = channel.size();
             if (length > Integer.MAX_VALUE) { return damaged(file); }
-            in = ByteBuffer.allocateDirect((int) length);
+            in = scratch == null ? ByteBuffer.allocateDirect((int) length) : scratch.borrow((int) length);
+            if (in == null) { return null; }
             while (in.hasRemaining() && channel.read(in) >= 0) { }
             in.flip().order(ByteOrder.LITTLE_ENDIAN);
         } catch (NoSuchFileException absent) {

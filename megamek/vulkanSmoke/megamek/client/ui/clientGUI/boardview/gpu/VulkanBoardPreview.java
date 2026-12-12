@@ -46,6 +46,11 @@ public final class VulkanBoardPreview {
         long loaded = System.nanoTime();
         System.out.printf("Board %s, %dx%d, %d features, load %.1f ms%n", input.getFileName(), scene.width(),
               scene.height(), scene.tiles().stream().mapToInt(tile -> tile.features().size()).sum(), (loaded - start) / 1e6);
+        run(Path.of(args[0]), args[1], camera, prepare(scene, camera), input.getFileName().toString());
+    }
+
+    private static VulkanScene.Revision prepare(BoardScene scene, BoardCamera camera) {
+        long start = System.nanoTime();
         var revision = VulkanScene.prepare(scene, camera);
         var geometry = revision.batch();
         long prepared = System.nanoTime();
@@ -53,19 +58,17 @@ public final class VulkanBoardPreview {
               revision.picking().surfaces().size(), geometry.indices().length / 3,
               geometry.instances().length / InstancePass.INSTANCE_FLOATS,
               geometry.commands().length / InstancePass.COMMAND_WORDS, revision.textures().layers(),
-              revision.textures().cachedLayers(), (prepared - loaded) / 1e6);
+              revision.textures().cachedLayers(), (prepared - start) / 1e6);
         if (revision.picking().surfaces().size() != scene.tiles().size()) {
             throw new AssertionError("Incomplete board revision");
         }
-        run(Path.of(args[0]), args[1], camera, revision, input.getFileName().toString());
+        return revision;
     }
 
     private static void run(Path shaders, String filter, BoardCamera camera, VulkanScene.Revision revision, String name)
           throws IOException {
         boolean visible = Boolean.getBoolean("showWindow");
         boolean present = visible || Boolean.getBoolean("present");
-        var textures = revision.textures();
-        var masks = revision.masks();
         var scene = revision.picking().scene();
         try (var window = present ? new VulkanWindow(WIDTH, HEIGHT, visible) : null;
               var gpu = present ? window.openDevice(filter) : VulkanDevice.open(filter);
@@ -73,9 +76,7 @@ public final class VulkanBoardPreview {
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var shadow = new VulkanShadow(gpu, 2048);
-              var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, textures.layers(), shadow,
-                    masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-                    revision.water());
+              var materials = materials(gpu, shadow, revision);
               var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 1,
                     shader(shaders, "compact"), shader(shaders, "cull"));
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -86,6 +87,8 @@ public final class VulkanBoardPreview {
                     materials, shader(shaders, "mesh.vert"), shader(shaders, "water.frag"), false, target.snapshotLayout());
               var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
                     depth, water, Boolean.getBoolean("explicitOffsets"))) {
+            // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
+            revision = null;
             System.out.printf("%s, %d upload bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
                   board.uploadBytes(), cache.loaded(), cache.save());
             if (present) {
@@ -101,6 +104,13 @@ public final class VulkanBoardPreview {
                 }
             }
         }
+    }
+
+    private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision) {
+        var masks = revision.masks();
+        return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(), shadow,
+              masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
+              revision.water());
     }
 
     private static void present(VulkanWindow window, VulkanDevice gpu, VulkanTarget target, VulkanBoardRenderer board,

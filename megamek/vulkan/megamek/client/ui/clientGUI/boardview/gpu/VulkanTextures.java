@@ -74,11 +74,13 @@ final class VulkanTextures {
         int workers = Math.min(unique.size(), Math.min(4, GpuTerrain.DEFAULT_WORKERS));
         var next = new AtomicInteger();
         IntStream.range(0, workers).parallel().forEach(worker -> {
+            // At most three RGBA mip chains plus the KTX header, sizes and source fingerprints.
+            var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 3, 4) + 64 * 1024);
             ByteBuffer scratch = null;
             for (int slot; (slot = next.getAndIncrement()) < unique.size(); ) {
                 var m = unique.get(slot);
                 var key = cacheKey(m);
-                if (key != null && restore(key, slot, m.normal() != null)) {
+                if (key != null && restore(key, slot, m.normal() != null, input)) {
                     hits.incrementAndGet();
                     continue;
                 }
@@ -97,8 +99,9 @@ final class VulkanTextures {
         return GpuTextureCompression.cookKey(parts);
     }
 
-    private boolean restore(String key, int slot, boolean mapped) {
-        var kept = GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, SIZE, SIZE, LEVELS, mapped ? 3 : 2);
+    private boolean restore(String key, int slot, boolean mapped, GpuTextureCompression.ReadBuffer input) {
+        var kept = GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, SIZE, SIZE, LEVELS,
+              mapped ? 3 : 2, input);
         if (kept == null) { return false; }
         for (int level = 0; level < LEVELS; level++) {
             layer(albedo, level, slot).put(kept[0].data()[level]);

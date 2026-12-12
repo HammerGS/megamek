@@ -74,6 +74,36 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void reusedArrayReadsRespectFileBoundsAndLeaveIndependentReadsIntact() throws IOException {
+        int format = GpuTextureCompression.RGBA8;
+        var a = new GpuTextureCompression.Levels(format, 1, 1,
+              new ByteBuffer[] { ByteBuffer.wrap(new byte[] { 1, 2, 3, 4 }) });
+        var b = new GpuTextureCompression.Levels(format, 1, 1,
+              new ByteBuffer[] { ByteBuffer.wrap(new byte[] { 5, 6, 7, 8 }) });
+        String key = GpuTextureCompression.cookKey(List.of("worker reads"));
+        GpuTextureCompression.writeArray(key, new GpuTextureCompression.Levels[] { a, b }, Set.of());
+        var file = cache.resolve(key + ".ktx");
+        byte[] whole = Files.readAllBytes(file);
+        var small = new GpuTextureCompression.ReadBuffer(whole.length - 1);
+        assertNull(GpuTextureCompression.readArray(key, format, 1, 1, 1, 2, small), "Over budget is a miss");
+        var owned = GpuTextureCompression.readArray(key, format, 1, 1, 1, 2);
+        var scratch = new GpuTextureCompression.ReadBuffer(whole.length);
+        var borrowed = GpuTextureCompression.readArray(key, format, 1, 1, 1, 2, scratch);
+        assertEquals(a.data()[0], borrowed[0].data()[0]);
+
+        GpuTextureCompression.writeArray(key, new GpuTextureCompression.Levels[] { b }, Set.of());
+        var next = GpuTextureCompression.readArray(key, format, 1, 1, 1, 1, scratch);
+        assertEquals(b.data()[0], next[0].data()[0]);
+        assertEquals(b.data()[0], borrowed[0].data()[0], "The next read reused the same storage");
+        assertEquals(a.data()[0], owned[0].data()[0], "The ordinary reader owns its bytes");
+
+        Files.write(file, Arrays.copyOf(whole, whole.length - 1));
+        assertNull(GpuTextureCompression.readArray(key, format, 1, 1, 1, 2, scratch), "No stale tail on truncation");
+        Files.write(file, whole);
+        assertEquals(b.data()[0], GpuTextureCompression.readArray(key, format, 1, 1, 1, 2, scratch)[1].data()[0]);
+    }
+
+    @Test
     void fileBackedModelSkipsDecodeUntilItsMaterialChanges() throws IOException {
         var color = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
         BoardMaterialFiles.plain(cache, "sample/model", color);
