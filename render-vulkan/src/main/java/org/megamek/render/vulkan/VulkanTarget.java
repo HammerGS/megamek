@@ -20,15 +20,22 @@ public final class VulkanTarget implements AutoCloseable {
 
     private final VulkanDevice gpu;
     private final VkDevice device;
-    private final int width, height;
+    private int width, height;
     private final VulkanImage[] images = new VulkanImage[FORMATS.length];
     private long pass, framebuffer;
     private Snapshot snapshot;
 
     public VulkanTarget(VulkanDevice gpu, int width, int height) {
-        if (width <= 0 || height <= 0) { throw new IllegalArgumentException("Empty Vulkan target"); }
         this.gpu = gpu;
         this.device = gpu.handle();
+        resize(width, height);
+    }
+
+    /** The caller must retire submissions using the old images first. Pipelines keep the same render pass. */
+    public void resize(int width, int height) {
+        if (width <= 0 || height <= 0) { throw new IllegalArgumentException("Empty Vulkan target"); }
+        if (width == this.width && height == this.height) { return; }
+        if (framebuffer != 0) { releaseAttachments(); }
         this.width = width;
         this.height = height;
         try (var stack = MemoryStack.stackPush()) {
@@ -39,7 +46,7 @@ public final class VulkanTarget implements AutoCloseable {
                 images[i] = new VulkanImage(gpu, width, height, FORMATS[i], usage, aspect(i));
                 views.put(i, images[i].view());
             }
-            pass = createRenderPass(false);
+            if (pass == 0) { pass = createRenderPass(false); }
             var result = stack.mallocLong(1);
             var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(pass)
                   .pAttachments(views).width(width).height(height).layers(1);
@@ -256,12 +263,19 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    @Override
-    public void close() {
+    private void releaseAttachments() {
         if (snapshot != null) { snapshot.close(); snapshot = null; }
         vkDestroyFramebuffer(device, framebuffer, null);
+        framebuffer = 0;
+        for (int i = 0; i < images.length; i++) {
+            if (images[i] != null) { images[i].close(); images[i] = null; }
+        }
+    }
+
+    @Override
+    public void close() {
+        releaseAttachments();
         vkDestroyRenderPass(device, pass, null);
-        framebuffer = pass = 0;
-        for (var image : images) { if (image != null) { image.close(); } }
+        pass = 0;
     }
 }

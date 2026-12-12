@@ -116,24 +116,23 @@ public final class VulkanBoardPreview {
     private static void present(VulkanWindow window, VulkanDevice gpu, VulkanTarget target, VulkanBoardRenderer board,
           BoardCamera camera, BoardScene scene, boolean visible) {
         try (var chain = new VulkanSwapchain(gpu);
-              var targets = window.new Targets(gpu, target, chain);
               var input = new VulkanInput(window.handle(), scene, camera, (x, y) -> {
                   var hit = board.pick(x, y, window.width(), window.height());
                   window.title(hit == null ? "MegaMek" : "MegaMek - " + hit.coords().getBoardNum());
               })) {
             int shown = 0;
-            while (window.poll()) {
-                var current = targets.current();
-                if (current == null) { continue; }
-                input.update(current.width(), current.height());
+            while (window.poll(target, chain)) {
+                input.update(target.width(), target.height());
+                if (!visible && shown < 8) { camera.orbit(.5f, 0); }
+                if (!chain.present(target, board)) { continue; }
+                shown++;
                 if (!visible) {
                     if (shown == 4) { window.resize(1024, 768); }
-                    if (shown == 8) { camera.setTactical(true, scene); }
-                    if (shown < 8) { camera.orbit(.5f, 0); }
-                }
-                if (chain.present(current, board)) {
-                    shown++;
-                    if (!visible && shown == 12) { break; }
+                    if (shown == 8) {
+                        window.resize(WIDTH, HEIGHT);
+                        camera.setTactical(true, scene);
+                    }
+                    if (shown == 12) { break; }
                 }
             }
             System.out.println("Presented " + shown + " board frames");

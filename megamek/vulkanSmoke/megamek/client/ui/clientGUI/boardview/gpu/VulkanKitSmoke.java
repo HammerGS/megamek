@@ -52,7 +52,6 @@ public final class VulkanKitSmoke {
                     VulkanShaders.mesh("mesh.frag", false, false), VulkanShaders.mesh("mesh.vert", false, true),
                     VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size()) : null;
               var swapchain = present ? new VulkanSwapchain(gpu) : null;
-              var targets = present ? window.new Targets(gpu, target, swapchain) : null;
               var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             boolean offsets = Boolean.getBoolean("explicitOffsets");
@@ -96,7 +95,7 @@ public final class VulkanKitSmoke {
                         shadow.end(cmd);
                         VulkanInstancePass.beforeRewrite(cmd);
                         if (present) {
-                            if (!present(window, swapchain, commands, targets, mesh, batch, view, i)) { return; }
+                            if (!present(window, swapchain, commands, target, mesh, batch, view, i)) { return; }
                             continue;
                         }
                         timings.mark(cmd);
@@ -175,7 +174,7 @@ public final class VulkanKitSmoke {
     }
 
     private static boolean present(VulkanWindow window, VulkanSwapchain swapchain, VulkanCommands commands,
-          VulkanWindow.Targets targets, VulkanMeshPass mesh, VulkanIndexedBatch batch, KitView view, int index) {
+          VulkanTarget output, VulkanMeshPass mesh, VulkanIndexedBatch batch, KitView view, int index) {
         if (index == 3) { window.resize(800, 600); }
         if (index == 6) { window.resize(WIDTH, HEIGHT); }
         int shown = 0;
@@ -190,9 +189,8 @@ public final class VulkanKitSmoke {
         try {
             commands.submit(); // Static shadow, once per revision. Subsequent draws use the same queue.
             for (int i = 0; i < frames + 20 && shown < frames; i++) {
-                if (!window.poll()) { return false; }
-                var target = targets.current();
-                if (target != null && swapchain.present(target, render)) { shown++; }
+                if (!window.poll(output, swapchain)) { return false; }
+                if (swapchain.present(output, render)) { shown++; }
             }
             if (shown != frames) { throw new IllegalStateException("Swapchain did not recover on resize"); }
             System.out.printf("Presented %d frames at %d x %d%n", shown, window.width(), window.height());

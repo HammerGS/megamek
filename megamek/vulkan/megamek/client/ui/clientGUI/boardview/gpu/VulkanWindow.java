@@ -59,51 +59,18 @@ final class VulkanWindow implements AutoCloseable {
         return width() > 0 && height() > 0 && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE;
     }
 
-    /** Borrow the initial target and own at most one replacement. Close before the swapchain and device. */
-    final class Targets implements AutoCloseable {
-        private final VulkanDevice gpu;
-        private final VulkanTarget initial;
-        private final VulkanSwapchain swapchain;
-        private VulkanTarget replacement;
-
-        Targets(VulkanDevice gpu, VulkanTarget initial, VulkanSwapchain swapchain) {
-            this.gpu = gpu;
-            this.initial = initial;
-            this.swapchain = swapchain;
-        }
-
-        VulkanTarget current() {
-            if (!drawable()) { return null; }
-            if (replacement != null) {
-                if (replacement.width() == width() && replacement.height() == height()) { return replacement; }
-                retire();
-            }
-            if (initial.width() == width() && initial.height() == height()) { return initial; }
-            replacement = new VulkanTarget(gpu, width(), height());
-            return replacement;
-        }
-
-        private void retire() {
-            try {
-                swapchain.await();
-            } finally {
-                replacement.close();
-                replacement = null;
-            }
-        }
-
-        @Override
-        public void close() {
-            if (replacement != null) { retire(); }
-        }
-    }
-
-    /** Wait for a drawable framebuffer when minimized. A close event ends the wait. */
-    boolean poll() {
+    /** Wait through minimization. Retire old target images only on an actual framebuffer size change. */
+    boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
         glfwPollEvents();
         while (!glfwWindowShouldClose(window)) {
             glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
-            if (drawable()) { return true; }
+            if (drawable()) {
+                if (target.width() != width() || target.height() != height()) {
+                    swapchain.await();
+                    target.resize(width(), height());
+                }
+                return true;
+            }
             glfwWaitEvents();
         }
         return false;
