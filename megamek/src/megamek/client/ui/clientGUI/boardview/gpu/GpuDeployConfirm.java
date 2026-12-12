@@ -30,7 +30,7 @@ final class GpuDeployConfirm implements GpuHud.Component {
     private final GpuNameplates nameplates;
     private final GpuHudState state;
     private final Group root = new Group();
-    /** The board chip: lower, Deploy (its height on the second line), ✕, higher. */
+    /** The board chip: lower, Deploy (its height on the second line), higher, ✕. */
     private final GpuBoardChip.Chip chip;
     private final GpuDeployHeight deployHeight;
     private final GpuBoardSource source;

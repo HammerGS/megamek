@@ -38,13 +38,16 @@ final class GpuBoardChip {
     }
 
     /**
-     * The chip: lower, the main button (its text, a second line, and a colour line along its bottom), an optional
-     * slot for the caller's own button, ✕, higher. Lower, higher, ✕ and the slot close their cells while hidden.
+     * The chip: lower, the main button (its text, a second line, and a colour line along its bottom), higher, an
+     * optional slot for the caller's own button, then ✕ a step apart: the height pair brackets what it changes, and
+     * the button that undoes stands last. Lower, higher, ✕ and the slot close their cells while hidden.
      * It is named {@code name}-chip, its parts {@code name}-done, -stats, -gait, -height-down, -height-up and -clear.
      */
     static final class Chip extends Table {
         /** The main button's least width. */
         static final float CONFIRM = 96;
+        /** ✕ stands a double gap from the rest, apart from the controls it would undo. */
+        private static final float CLEAR_GAP = 2 * GAP;
         /** The colour line along the main button's bottom: 2 units high, inset from its rounded corners. */
         private static final float LINE_HEIGHT = 2;
         private static final float LINE_INSET = 4;
@@ -100,14 +103,14 @@ final class GpuBoardChip {
             UiKit.onChange(this.clear, clear);
             lowerCell = add(lower).width(BUTTON).minHeight(BUTTON).fillY().padRight(GAP);
             add(this.confirm).minWidth(CONFIRM).minHeight(BUTTON).fillY();
-            slotCell = add((Actor) null).minHeight(BUTTON).fillY();
-            clearCell = add(this.clear).width(BUTTON).minHeight(BUTTON).fillY().padLeft(GAP);
             higherCell = add(higher).width(BUTTON).minHeight(BUTTON).fillY().padLeft(GAP);
+            slotCell = add((Actor) null).minHeight(BUTTON).fillY();
+            clearCell = add(this.clear).width(BUTTON).minHeight(BUTTON).fillY().padLeft(CLEAR_GAP);
             addActor(line);
             setVisible(false);
         }
 
-        /** Puts {@code actor} after the main button, at least {@code minWidth} wide while {@link #slot(boolean)}. */
+        /** Puts {@code actor} after the main button and higher, at least {@code minWidth} wide while {@link #slot(boolean)}. */
         void slot(Actor actor, float minWidth) {
             slot = actor;
             slotWidth = minWidth;
@@ -159,7 +162,7 @@ final class GpuBoardChip {
         /** Shows ✕ with its tip, or closes it. */
         void clear(boolean shown, String tip) {
             clear.setVisible(shown);
-            clearCell.setActor(shown ? clear : null).width(shown ? BUTTON : 0).padLeft(shown ? GAP : 0);
+            clearCell.setActor(shown ? clear : null).width(shown ? BUTTON : 0).padLeft(shown ? CLEAR_GAP : 0);
             clearTip.setText(tip);
         }
 

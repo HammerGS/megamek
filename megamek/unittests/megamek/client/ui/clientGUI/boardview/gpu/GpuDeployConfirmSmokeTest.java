@@ -61,7 +61,8 @@ class GpuDeployConfirmSmokeTest {
             assertTrue(GpuBoardTestUi.shown(down) && GpuBoardTestUi.shown(up), "The ends step the height");
             Rectangle chip = GpuHudTestStage.bounds(deploy.getParent());
             assertTrue(GpuHudTestStage.bounds(down).x < GpuHudTestStage.bounds(deploy).x, "Lower leads the chip");
-            assertTrue(GpuHudTestStage.bounds(up).x > GpuHudTestStage.bounds(clear).x, "Higher ends it, after ✕");
+            assertTrue(GpuHudTestStage.bounds(up).x > GpuHudTestStage.bounds(deploy).x, "Higher follows Deploy");
+            assertTrue(GpuHudTestStage.bounds(clear).x > GpuHudTestStage.bounds(up).x, "✕ ends the chip");
             assertTrue(GpuBoardTestUi.shown(clear), "✕ takes the unit back off the board");
             assertNull(root.findActor("deploy-height"), "No separate height row");
             Actor left = root.findActor("deploy-confirm-turn-left");
