@@ -20,9 +20,9 @@ import megamek.common.game.VictoryRequest;
  */
 final class GpuPlayers {
     /**
-     * The board's hex pick (a bot order's targets, or the Move Order editor's waypoints) while it runs: its
-     * instructions, and its status once a hex is picked ("" before). The board's left clicks pick hexes; the Done key
-     * ends it as its Done does (a bot order goes out), Esc as its Cancel does.
+     * The board's hex pick (a bot order's targets) while it runs: its instructions, and its status once a hex is
+     * picked ("" before). The board's left clicks pick hexes; the Done key ends it as its Done does (a bot order goes
+     * out), Esc as its Cancel does.
      */
     record Pick(String instructions, String status) { }
 
@@ -200,7 +200,7 @@ final class GpuPlayers {
         return gui == null ? null : gui.getGamePause();
     }
 
-    /** EDT: the board's hex pick while it runs (a bot order's, or the Move Order editor's), else null. */
+    /** EDT: the board's hex pick while it runs (a bot order's), else null. */
     private BoardHexPick picker() {
         return source.currentView().getHexPick();
     }

@@ -113,14 +113,31 @@ class GpuPhaseHeaderSmokeTest {
                 shot.dispose();
                 // Shot 02: the local movement turn of the Atlas, first of ten activations.
                 render(hud, state, header, conditions, card, moving, CONDITIONS, "g1-movement").dispose();
-                assertEquals(List.of("MOVEMENT", upper("GpuBoard.hud.phase.yourTurn")),
+                // Under it the tally: each side's units to move, leaving out the sensor contact, and the next turn.
+                assertEquals(List.of("MOVEMENT", upper("GpuBoard.hud.phase.yourTurn"), "You", "\u00B7 5 to move",
+                            "Enemy", "\u00B7 4 to move", "Next:", turns.get(1).playerName()),
                       GpuBoardTestUi.texts(header.actor()), "Your turn, without the unit's name");
+                // A side whose units have all moved says so; the last turn of the phase names no next one.
+                List<GpuBattleStatus.UnitStatus> moved = moving.units().stream()
+                      .map(unit -> unit.side() == OWN && unit.id() != GpuHudFixtures.ATLAS ? done(unit) : unit)
+                      .toList();
+                render(hud, state, header, conditions, card, new GpuBattleStatus.Snapshot(moving.round(),
+                      GamePhase.MOVEMENT, true, moving.localPlayerId(), GpuHudFixtures.ATLAS, turns.subList(0, 1), 0,
+                      moved, List.of(), false), List.of(), "g1-movement-tally").dispose();
+                assertEquals(List.of("You", "\u00B7 1 to move", "Enemy", "\u00B7 4 to move"),
+                      tally(header.actor()));
+                moved = moved.stream().map(unit -> unit.side() == OWN ? done(unit) : unit).toList();
+                render(hud, state, header, conditions, card, new GpuBattleStatus.Snapshot(moving.round(),
+                      GamePhase.MOVEMENT, false, moving.localPlayerId(), Entity.NONE, turns, 1, moved, List.of(),
+                      false), List.of(), "g1-movement-all-moved").dispose();
+                assertEquals(List.of("You", "\u00B7 all moved", "Enemy", "\u00B7 4 to move", "Next:", "You"),
+                      tally(header.actor()));
                 // Shot 04: the opponent's turn names its player, not its unit; the first activation is done.
                 render(hud, state, header, conditions, card, status(GamePhase.MOVEMENT, false, Entity.NONE,
                       opponent, 1, List.of()), List.of(), "g1-opponent").dispose();
                 assertEquals(List.of("MOVEMENT",
                             UiTheme.upper(Messages.getString("GpuBoard.hud.phase.playerTurn", second.playerName()))),
-                      GpuBoardTestUi.texts(header.actor()));
+                      GpuBoardTestUi.texts(header.actor()).subList(0, 2));
                 // A turn without its player's name is the opponent's.
                 List<GpuBattleStatus.Slot> unnamed = new ArrayList<>(opponent);
                 unnamed.set(1, new GpuBattleStatus.Slot(second.playerId(), "", second.rgb(), ENEMY, TIMBER_WOLF));
@@ -173,7 +190,8 @@ class GpuPhaseHeaderSmokeTest {
      * E rule 6 over GpuHud's own layout of all its components, with the client's form of the initiative card (no
      * dice, a roll line per side): in the initiative report and in movement at 900 x 600, 1280 x 720 and 1920 x 1080,
      * each shown G1 panel lies in the window, overlaps no other shown panel and lets no child run out of it sideways;
-     * the initiative card shows in the initiative report only, and from 1280 x 720 it fits without scrolling.
+     * the initiative card shows in the initiative report only, with the header and conditions waiting for the board
+     * until it closes, and from 1280 x 720 it fits without scrolling.
      */
     @Test
     void theThreePanelsStayInTheWindowAndClearOfTheOtherPanelsInTheHudLayout() {
@@ -203,7 +221,7 @@ class GpuPhaseHeaderSmokeTest {
                         List<Rectangle> panels = hud.panelBounds();
                         for (String panel : G1_PANELS) {
                             Actor actor = hud.stage.getRoot().findActor(panel);
-                            assertEquals(status == initiative || !panel.equals("initiative-card"), shown(actor),
+                            assertEquals((status == initiative) == panel.equals("initiative-card"), shown(actor),
                                   panel + " in " + name);
                             if (shown(actor)) {
                                 Rectangle area = GpuHudTestStage.bounds(actor);
@@ -325,6 +343,24 @@ class GpuPhaseHeaderSmokeTest {
         return UiTheme.upper(Messages.getString(key));
     }
 
+    /** The unit done moving this phase, having walked. */
+    private static GpuBattleStatus.UnitStatus done(GpuBattleStatus.UnitStatus unit) {
+        return new GpuBattleStatus.UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(),
+              unit.chassis(), unit.model(), unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(),
+              unit.gunnery(), unit.piloting(), unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(),
+              unit.heatCapacity(), unit.walk(), unit.run(), unit.jump(), "Walked", 3, 3, unit.facing(), 1, false,
+              false, true, false, unit.damageLevel(), unit.destroyedLocations(), unit.heatEffects(), unit.position(),
+              unit.boardId(), unit.icon(), unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(),
+              unit.ownerId(), unit.statusTiles(), unit.label(), unit.marks(), -1, unit.moveRgb(), unit.tmmShown());
+    }
+
+    /** The texts of the header's movement tally, empty while it is not shown. */
+    private static List<String> tally(Actor header) {
+        Actor tally = ((Group) header).findActor("phase-tally");
+        return tally == null || tally.getParent() == null || tally.getParent().getParent() == null ? List.of()
+              : GpuBoardTestUi.texts(tally);
+    }
+
     /** The mock's two sides of shot 01 (2 + 1 = 3 against 5 + 5 = 10), with the given kept dice. */
     private static List<GpuBattleStatus.InitiativeSide> sides(List<Integer> own, List<Integer> enemy) {
         return List.of(new GpuBattleStatus.InitiativeSide("Player", PlayerColour.BLUE.getColour().getRGB(), OWN, 3,
@@ -365,9 +401,9 @@ class GpuPhaseHeaderSmokeTest {
               Map.of("conditionsVisible", conditions, "binds", List.of()));
     }
 
-    /** The panels of a frame whose phase display reports the given planetary condition lines. */
+    /** The panels of a frame whose phase display reports the given planetary condition lines, all of them unusual. */
     private static GpuHudData panels(List<String> lines) {
-        return new GpuHudData(new GpuBoardActions.PhaseInfo("", false, "", "", "", List.of(), lines),
+        return new GpuHudData(new GpuBoardActions.PhaseInfo("", false, "", "", "", List.of(), lines, lines),
               GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY,
               GpuUnitRecord.Snapshot.EMPTY, GpuFirePreview.Snapshot.NONE, GpuChat.Snapshot.EMPTY,
               GpuToasts.Snapshot.EMPTY, RulerModel.Snapshot.NONE, GpuPlayers.Snapshot.EMPTY);

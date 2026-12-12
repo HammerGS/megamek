@@ -12,7 +12,6 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.awt.BorderLayout;
 import java.awt.Window;
 import java.io.File;
 import java.util.Arrays;
@@ -37,14 +36,11 @@ import megamek.client.Client;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
 import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.ClientGUI;
-import megamek.client.ui.clientGUI.CommandBarPanel;
 import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.RulerDialog;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
-import megamek.client.ui.dialogs.BotCommands.BotCommandsDialog;
-import megamek.client.ui.dialogs.BotCommands.BotCommandsPanel;
 import megamek.client.ui.dialogs.PlayerListDialog;
 import megamek.client.ui.dialogs.RoundsInAirDialog;
 import megamek.client.ui.dialogs.forceDisplay.ForceDisplayDialog;
@@ -53,7 +49,6 @@ import megamek.client.ui.dialogs.miniReport.MiniReportDisplayPanel;
 import megamek.client.ui.dialogs.minimap.MinimapDialog;
 import megamek.client.ui.dialogs.unitDisplay.UnitDisplayDialog;
 import megamek.client.ui.dialogs.unitDisplay.UnitDisplayPanel;
-import megamek.common.Player;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -65,8 +60,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The Swing cut (I3) in a scripted battle over the real native window. Through every phase, with each auxiliary
  * window's preference switched on and the client's phase rules run, no Swing window of the client shows over the
- * battle window: the HUD stands for the minimap, the players, the rounds in the air, the force display, the bot
- * commands, the Unit Display and the report. A Ctrl measurement shows MegaMek's ruler, which line of sight stays.
+ * battle window: the HUD stands for the minimap, the players, the rounds in the air, the force display, the Unit
+ * Display and the report. A Ctrl measurement shows MegaMek's ruler, which line of sight stays.
  * A Swing dialog outside the allowlist is not raised. With the default
  * preferences the minimap keeps the player's choice through the report phases. Back on the Legacy 2D board every window
  * shows again as its preference says.
@@ -81,7 +76,7 @@ class GpuSwingCutSmokeTest {
     private static final List<String> WINDOWS = List.of(GUIPreferences.MINI_MAP_ENABLED,
           GUIPreferences.PLAYER_LIST_ENABLED, GUIPreferences.ROUNDS_IN_AIR_ENABLED,
           GUIPreferences.FORCE_DISPLAY_ENABLED, GUIPreferences.UNIT_DISPLAY_ENABLED,
-          GUIPreferences.MINI_REPORT_ENABLED, GUIPreferences.BOT_COMMANDS_ENABLED);
+          GUIPreferences.MINI_REPORT_ENABLED);
     /** The phase rules' auto-display choices, set to show their windows in every phase. */
     private static final List<String> SHOWN = List.of(GUIPreferences.MINI_MAP_AUTO_DISPLAY_REPORT_PHASE,
           GUIPreferences.MINI_MAP_AUTO_DISPLAY_NON_REPORT_PHASE,
@@ -92,16 +87,14 @@ class GpuSwingCutSmokeTest {
           GUIPreferences.UNIT_DISPLAY_AUTO_DISPLAY_REPORT_PHASE,
           GUIPreferences.UNIT_DISPLAY_AUTO_DISPLAY_NON_REPORT_PHASE,
           GUIPreferences.MINI_REPORT_AUTO_DISPLAY_REPORT_PHASE,
-          GUIPreferences.MINI_REPORT_AUTO_DISPLAY_NON_REPORT_PHASE,
-          GUIPreferences.BOT_COMMANDS_AUTO_DISPLAY_REPORT_PHASE,
-          GUIPreferences.BOT_COMMANDS_AUTO_DISPLAY_NON_REPORT_PHASE);
+          GUIPreferences.MINI_REPORT_AUTO_DISPLAY_NON_REPORT_PHASE);
 
     /** The client's windows, real Swing dialogs owned by its Swing frame. */
     private record Client2d(JFrame frame, CommonMenuBar menus, MinimapDialog minimap, PlayerListDialog players,
-          RoundsInAirDialog rounds, ForceDisplayDialog forces, BotCommandsDialog bots, UnitDisplayDialog unit,
-          MiniReportDisplayDialog report, RulerDialog ruler) {
+          RoundsInAirDialog rounds, ForceDisplayDialog forces, UnitDisplayDialog unit, MiniReportDisplayDialog report,
+          RulerDialog ruler) {
         List<Window> windows() {
-            return List.of(minimap, players, rounds, forces, bots, unit, report, ruler);
+            return List.of(minimap, players, rounds, forces, unit, report, ruler);
         }
     }
 
@@ -115,7 +108,7 @@ class GpuSwingCutSmokeTest {
     void aScriptedBattleShowsNoSwingWindowOverTheNativeWindowAndTheLegacy2DBoardGetsThemBack() throws Exception {
         GUIPreferences preferences = GUIPreferences.getInstance();
         Map<String, String> saved = new LinkedHashMap<>();
-        for (String key : Stream.of(WINDOWS, SHOWN, List.of(GUIPreferences.BOT_COMMANDS_LOCATION)).flatMap(List::stream).toList()) {
+        for (String key : Stream.of(WINDOWS, SHOWN).flatMap(List::stream).toList()) {
             saved.put(key, preferences.getString(key));
         }
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
@@ -124,7 +117,6 @@ class GpuSwingCutSmokeTest {
             Application previous = Gdx.app;
             try {
                 onSwing(() -> {
-                    preferences.setBotCommandsLocation(ClientGUI.BOT_COMMANDS_LOCATION_FLOATING);
                     preferences.addPreferenceChangeListener(gui);
                     GpuBoardWindow.open(gui, () -> fixture.panel);
                     return null;
@@ -203,7 +195,7 @@ class GpuSwingCutSmokeTest {
                 });
                 await(() -> onSwing(() -> client.frame().isVisible() && !GpuBoardWindow.isActiveFor(gui)));
                 for (Window window : List.of(client.minimap(), client.players(), client.rounds(), client.forces(),
-                      client.bots(), client.unit(), client.report())) {
+                      client.unit(), client.report())) {
                     assertTrue(onSwing(window::isShowing), window.getClass().getSimpleName() + " shows again");
                 }
             } finally {
@@ -257,7 +249,7 @@ class GpuSwingCutSmokeTest {
     private static ClientGUI client(GpuBoardFixture fixture) throws Exception {
         fixture.source.close();
         Set<String> real = Set.of("refreshAuxiliaryWindows", "setMapVisible", "setPlayerListVisible", "showPlayerList",
-              "setRoundsInAirVisible", "setForceDisplayVisible", "setBotCommandsLocation", "setUnitDisplayVisible",
+              "setRoundsInAirVisible", "setForceDisplayVisible", "setUnitDisplayVisible",
               "maybeShowUnitDisplay", "maybeShowForceDisplay", "preferenceChange", "closeRuler");
         ClientGUI gui = mock(ClientGUI.class, invocation -> real.contains(invocation.getMethod().getName())
               ? invocation.callRealMethod() : org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation));
@@ -277,9 +269,6 @@ class GpuSwingCutSmokeTest {
         doReturn(fixture.view).when(gui).getBoardState();
         doReturn(fixture.view).when(gui).getBoardState(any(BoardLocation.class));
         doReturn(fixture.view).when(gui).getBoardState(any(Entity.class));
-        Player bot = new Player(77, "Bot");
-        bot.setBot(true);
-        fixture.game.addPlayer(bot.getId(), bot);
         return gui;
     }
 
@@ -305,14 +294,6 @@ class GpuSwingCutSmokeTest {
         when(gui.getRoundsInAirDialog()).thenReturn(rounds);
         ForceDisplayDialog forces = new ForceDisplayDialog(frame, gui);
         when(gui.getForceDisplayDialog()).thenReturn(forces);
-        BotCommandsDialog bots = new BotCommandsDialog(frame, gui);
-        when(gui.getBotCommandsDialog()).thenReturn(bots);
-        CommandBarPanel bar = new CommandBarPanel(gui);
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(bar, BorderLayout.NORTH);
-        set(ClientGUI.class, gui, "botCommandsPanel", new BotCommandsPanel(gui.getClient(), null, null, gui));
-        set(ClientGUI.class, gui, "commandBarPanel", bar);
-        set(ClientGUI.class, gui, "panTop", top);
         when(gui.getUnitDisplayState()).thenReturn(new UnitDisplayState(gui));
         UnitDisplayPanel unitPanel = new UnitDisplayPanel(gui);
         UnitDisplayDialog unit = new UnitDisplayDialog(frame, gui);
@@ -327,7 +308,7 @@ class GpuSwingCutSmokeTest {
         RulerDialog ruler = new RulerDialog(frame, fixture.view, fixture.game);
         set(ClientGUI.class, gui, "rulers", new HashMap<>(Map.of(0, ruler)));
         frame.setVisible(true);
-        return new Client2d(frame, menus, minimap, players, rounds, forces, bots, unit, report, ruler);
+        return new Client2d(frame, menus, minimap, players, rounds, forces, unit, report, ruler);
     }
 
     /** ClientGUI's own placement over the native window; on the Legacy 2D board the request shows on the dialog. */

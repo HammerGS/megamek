@@ -48,6 +48,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
                 GUIPreferences::toggleTacticalStatusBadges),
           view("units", "links", ClientGUI.VIEW_TOGGLE_UNIT_LINKS),
           setting("units", "botOrders", Overlays::botOrders, GUIPreferences::toggleTacticalBotOrders),
+          setting("units", "moveStatus", Overlays::moveStatus, GUIPreferences::toggleTacticalMoveStatus),
           view("combat", "envelope", ClientGUI.VIEW_MOVE_ENV),
           setting("combat", "rearArcs", Overlays::rearArcs, GUIPreferences::toggleTacticalRearArcs),
           view("combat", "losShading", ClientGUI.VIEW_TOGGLE_FOV_DARKEN),

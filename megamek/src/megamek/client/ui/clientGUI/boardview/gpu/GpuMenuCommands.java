@@ -87,8 +87,7 @@ final class GpuMenuCommands {
     }
 
     static boolean swingOnly(JMenuItem item) {
-        return SWING_ONLY.contains(Objects.toString(item.getActionCommand(), ""))
-              || Boolean.TRUE.equals(item.getClientProperty(MapMenu.SWING_ONLY_PROPERTY));
+        return SWING_ONLY.contains(Objects.toString(item.getActionCommand(), ""));
     }
 
     /** A menu item's key, "{action command}:{text}"; a menu command's id is its menu path of keys joined by "/". */

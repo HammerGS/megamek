@@ -181,6 +181,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
     public static int NO_UNIT_SELECTED = -1;
 
     private boolean isUnJammingRAC;
+    private boolean rollsShownOnPath;
     private boolean isUsingChaff;
     private int mobileLinkActionEntity = Entity.NONE;
     private int originalFacing = -1;
@@ -1267,9 +1268,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                   .add(megamek.common.moves.MobileStructureLinkage.rotate(h, cmd.getFinalFacing())).toOffset().getBoardNum()).toList();
             String choice = labels.getFirst();
             if (labels.size() > 1) {
-                choice = (String) JOptionPane.showInputDialog(clientgui.getFrame(),
-                      Messages.getString("MovementDisplay.MobilePivot"), Messages.getString("MovementDisplay.MobilePivot"),
-                      JOptionPane.QUESTION_MESSAGE, null, labels.toArray(), choice);
+                choice = (String) clientgui.input(Messages.getString("MovementDisplay.MobilePivot"),
+                      Messages.getString("MovementDisplay.MobilePivot"), JOptionPane.QUESTION_MESSAGE, labels.toArray(),
+                      choice);
                 if (choice == null) {
                     return;
                 }
@@ -2350,6 +2351,25 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
+     * Removes the walk-on unit moving now, with the units it carries, from the game, as deployment's Remove does: no hex
+     * of its edge takes it, so it never joins. The server ends its turn. EDT only.
+     *
+     * @return {@code false} when the unit moving now is no unit still to walk on
+     */
+    public boolean removeWalkOn() {
+        Entity entity = currentEntity();
+        if ((entity == null) || entity.isDeployed() || !game.getPhase().isMovement()) {
+            return false;
+        }
+        List<Integer> ids = new ArrayList<>();
+        ids.add(entity.getId());
+        entity.getLoadedUnits().forEach(carried -> ids.add(carried.getId()));
+        endMyTurn();
+        clientgui.getClient().sendDeleteEntities(ids);
+        return true;
+    }
+
+    /**
      * Turns a walk-on unit that is only placed on its entry hex (no movement after it yet) to {@code facing}, free, as
      * Shift+click on the board turns it. EDT only.
      *
@@ -2592,6 +2612,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private boolean isChoosingEntryMode(@Nullable Entity entity) {
         return isSettingUpEntry(entity) && game.getBoards().values().stream().noneMatch(Board::isSpace);
+    }
+
+    /**
+     * Sets whether the board shows the planned path's piloting and control rolls on its hexes
+     * ({@link SharedUtility#getPathRolls}). While it does, Done asks about none of them; it still asks about the path's
+     * hazards that need no roll.
+     */
+    public void setRollsShownOnPath(boolean shown) {
+        rollsShownOnPath = shown;
     }
 
     /**
@@ -2867,8 +2896,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     private boolean checkNags() {
-        String check = SharedUtility.doPSRCheck(cmd);
-        String thrustCheck = SharedUtility.doThrustCheck(cmd, clientgui.getClient());
+        // The board shows the path's rolls on its hexes, so Done asks only about the hazards that need none.
+        String check = rollsShownOnPath ? SharedUtility.doHazardCheck(cmd) : SharedUtility.doPSRCheck(cmd);
+        String thrustCheck = rollsShownOnPath ? "" : SharedUtility.doThrustCheck(cmd, clientgui.getClient());
 
         Entity currentlySelectedEntity = currentEntity();
 
@@ -3212,9 +3242,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                   q <= Math.min(mobile.getMaximumMPQuarters(), mobile.getWaterSpeedQuarters() + 4); q++) {
                 speeds.add(q / 4.0);
             }
-            Double speed = (Double) JOptionPane.showInputDialog(clientgui.getFrame(),
-                  Messages.getString("MovementDisplay.MobileSpeed"), Messages.getString("MovementDisplay.MobileSpeedTitle"),
-                  JOptionPane.QUESTION_MESSAGE, null, speeds.toArray(),
+            Double speed = (Double) clientgui.input(Messages.getString("MovementDisplay.MobileSpeed"),
+                  Messages.getString("MovementDisplay.MobileSpeedTitle"), JOptionPane.QUESTION_MESSAGE, speeds.toArray(),
                   speeds.get(Math.clamp(cmd.getMpUsed() - Math.max(0, mobile.getWaterSpeedQuarters() - 4),
                         0, speeds.size() - 1)));
             if (speed == null) {
@@ -8421,9 +8450,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 List<Entity> choices = new ArrayList<>(linking ? megamek.common.moves.MobileStructureLinkage.candidates(mobile)
                       : megamek.common.moves.MobileStructureLinkage.partners(mobile));
                 if (!choices.isEmpty()) {
-                    String choice = (String) JOptionPane.showInputDialog(clientgui.getFrame(),
-                          Messages.getString("MovementDisplay.ModulePartner"), Messages.getString("MovementDisplay." + actionCmd),
-                          JOptionPane.QUESTION_MESSAGE, null, SharedUtility.getDisplayArray(choices), null);
+                    String choice = (String) clientgui.input(Messages.getString("MovementDisplay.ModulePartner"),
+                          Messages.getString("MovementDisplay." + actionCmd), JOptionPane.QUESTION_MESSAGE,
+                          SharedUtility.getDisplayArray(choices), null);
                     Entity other = (Entity) SharedUtility.getTargetPicked(choices, choice);
                     if (other != null) {
                         MovePath action = new MovePath(game, mobile);

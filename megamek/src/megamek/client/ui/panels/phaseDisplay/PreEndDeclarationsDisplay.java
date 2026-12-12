@@ -42,6 +42,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
@@ -425,13 +426,18 @@ public class PreEndDeclarationsDisplay extends AttackPhaseDisplay {
     }
 
     /**
-     * Asks a yes or no question in a window that comes to the front. The question opens at the start of the
+     * Asks a yes or no question in the battle window's own dialog when it draws this client's prompts, otherwise in a
+     * Swing window that comes to the front. The question opens at the start of the
      * player's turn, which can be while another of the game's windows has the focus - after a bot has declared, for
      * instance - and a playtest found it hidden behind until the player clicked the main window. The game window is
      * raised first, the dialog is raised again once it is showing, and both states are logged so a hidden prompt
      * can be told from one that never opened.
      */
     private boolean askInFront(String title, String body) {
+        Integer nativeAnswer = clientgui.askYesNo(body, title, null);
+        if (nativeAnswer != null) {
+            return nativeAnswer == JOptionPane.YES_OPTION;
+        }
         Window activeWindow = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
         LOGGER.info("[PreEnd] prompt opening; game window active={}, active window={}",
               clientgui.getFrame().isActive(), describe(activeWindow));

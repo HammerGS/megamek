@@ -56,10 +56,10 @@ import megamek.common.TagInfo;
 import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.actions.AttackAction;
 import megamek.common.actions.WeaponAttackAction;
-import megamek.common.board.AllowedDeploymentHelper;
 import megamek.common.board.Board;
 import megamek.common.board.BridgeConstruction;
 import megamek.common.board.Coords;
+import megamek.common.board.DeploymentReach;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.Flare;
 import megamek.common.event.GameAttackResolvedEvent;
@@ -856,8 +856,20 @@ final class GpuBoardSource implements BoardSource {
             frame.scene().units().stream().filter(unit -> unit.id() == entityId && !unit.sensorContact())
                   .findFirst().ifPresent(unit -> points.add(unit.location()));
         }
+        var finalForm = UnitLocation.Form.capture(entity);
+        var startForm = points.isEmpty() ? null : points.getFirst().form();
+        // A unit converts before it moves (MovementDisplay offers conversion only then), but the game changes its mode
+        // only once the move ends, so every step carries the form it started in: it converts where it stands, then
+        // moves in its new form, rather than arriving in its old form and changing there.
+        boolean convertsFirst = finalForm != null && startForm != null && finalForm.mode() != startForm.mode()
+              && path.stream().allMatch(location -> location.form() == null
+                    || location.form().mode() == startForm.mode());
+        if (convertsFirst) {
+            points.add(points.getFirst().withForm(finalForm));
+        }
         for (UnitLocation location : path) {
-            var observedForm = location.form() != null ? location.form() : points.isEmpty() ? null : points.getLast().form();
+            var observedForm = convertsFirst ? finalForm : location.form() != null ? location.form()
+                  : points.isEmpty() ? null : points.getLast().form();
             BoardScene.Waypoint point = unitWaypoint(entity, location.coords(), location.elevation(),
                   location.facing(), flightAltitude, observedForm).withProneCause(location.proneCause() != null ? location.proneCause()
                         : points.isEmpty() ? null : points.getLast().proneCause())
@@ -885,8 +897,8 @@ final class GpuBoardSource implements BoardSource {
             points.add(points.getLast().withProneCause(proneCause(entity)));
         }
         // Older paths carry no conversion observations. Show their known final conversion at arrival.
-        var finalForm = UnitLocation.Form.capture(entity);
-        if (!points.isEmpty() && finalForm != null && path.stream().allMatch(location -> location.form() == null)) {
+        if (!convertsFirst && !points.isEmpty() && finalForm != null
+              && path.stream().allMatch(location -> location.form() == null)) {
             var last = path.getLast();
             points.add(unitWaypoint(entity, last.coords(), last.elevation(), last.facing(), flightAltitude, finalForm)
                   .withProneCause(points.getLast().proneCause()).withFallSide(points.getLast().fallSide())
@@ -2203,15 +2215,7 @@ final class GpuBoardSource implements BoardSource {
      * tank, a building a hover cannot enter), as DeploymentHelper asks before it places it. Space maps keep any height.
      */
     private boolean deployableAt(Entity entity, Coords coords) {
-        if (board.isSpace()) {
-            return true;
-        }
-        var allowed = new AllowedDeploymentHelper(entity, coords, board, board.getHex(coords), view.game);
-        if (!allowed.findAllowedElevations().isEmpty()) {
-            return true;
-        }
-        var facings = allowed.findAllowedFacings(0);
-        return facings != null && facings.hasValidFacings();
+        return DeploymentReach.canDeployAt(view.game, board, entity, coords);
     }
 
     private Entity reportEntity(int id) {
@@ -2813,7 +2817,7 @@ final class GpuBoardSource implements BoardSource {
     public void click(Coords coords, boolean doubleClick, int modifiers) {
         SwingUtilities.invokeLater(() -> {
             if (acceptsInput()) {
-                clickNow(coords, doubleClick, modifiers);
+                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers));
                 refresh();
             }
         });
@@ -2851,10 +2855,15 @@ final class GpuBoardSource implements BoardSource {
 
     public void hover(Coords coords, int modifiers) {
         SwingUtilities.invokeLater(() -> {
-            if (acceptsInput() && coords != null && !isMeasurement(modifiers) && view.game.getPhase().isOnMap()) {
-                view.mouseAction(coords, BoardClientState.BOARD_HEX_DRAG, modifiers | InputEvent.BUTTON1_DOWN_MASK, 1);
-            }
+            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers)); }
         });
+    }
+
+    /** EDT: the board drag {@link #hover} posts, run now, as a HUD command runs it inside its own guard. */
+    void hoverNow(Coords coords, int modifiers) {
+        if (coords != null && !isMeasurement(modifiers) && view.game.getPhase().isOnMap()) {
+            view.mouseAction(coords, BoardClientState.BOARD_HEX_DRAG, modifiers | InputEvent.BUTTON1_DOWN_MASK, 1);
+        }
     }
 
     public UiPreferences uiPreferences() { return uiPreferences; }

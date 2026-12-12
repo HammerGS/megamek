@@ -678,6 +678,58 @@ class GpuBoardOverlaySmokeTest {
         });
     }
 
+    /**
+     * A flight's forecast: the hexes straight ahead are dotted while it may not turn; from the first hex it may turn
+     * the line is solid, and a gate marks that hex and each free turn.
+     */
+    @Test
+    void aFlightForecastIsDottedUntilATurnOpensAndGatesItsTurns() throws Exception {
+        BoardScene scene = GpuBoardSpaceHarness.scene();
+        GpuHudTestStage.run(hud -> {
+            GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene, hud.theme.skin);
+            GpuBoardOverlay overlay = new GpuBoardOverlay();
+            List<Pixmap> images = new ArrayList<>();
+            try {
+                GpuBattleStatus.Snapshot moving = GpuHudFixtures.status();
+                Coords atlas = unit(scene, ATLAS).location().coords();
+                List<GpuFlight.Mark> marks = List.of(GpuFlight.Mark.NONE, GpuFlight.Mark.NONE,
+                      GpuFlight.Mark.THRUST, GpuFlight.Mark.THRUST, GpuFlight.Mark.FREE, GpuFlight.Mark.THRUST);
+                List<GpuFlight.Owed> owed = new ArrayList<>();
+                Coords hex = atlas;
+                for (GpuFlight.Mark mark : marks) {
+                    hex = hex.translated(0);
+                    owed.add(new GpuFlight.Owed(hex, scene.boardId(), 0, mark));
+                }
+                GpuFlight flight = new GpuFlight(3, 3, 6, 0, 5, 8, 6, 16, 0,
+                      new GpuFlight.Turn(false, 0, null, "In 3"), new GpuFlight.Turn(false, 0, null, "In 3"), owed,
+                      null, List.of(), 40, 0);
+                GpuMovePlan.Snapshot base = move(ATLAS, List.of(), List.of(), List.of(), Map.of(), false);
+                GpuMovePlan.Snapshot flying = new GpuMovePlan.Snapshot(true, false, false, ATLAS, base.mode(), false,
+                      "", List.of(), List.of(), List.of(), null, -1, 0, 0, base.type(), "", true, 0, 0, true,
+                      List.of(), true, false, true, Map.of(), Set.of(), 0, false, false,
+                      new GpuMovePlan.Traits(false, false, false, 0, false, flight));
+                Coords gate = owed.get(2).coords();
+                for (boolean tactical : new boolean[] { false, true }) {
+                    frame(board, tactical, owed.get(2).coords(), tactical ? 60.8f : 118, 960, 600);
+                    board.units = false;
+                    Pixmap still = draw(hud, board, overlay, scene, moving, GpuHudData.EMPTY, null,
+                          "flight-none-" + tactical);
+                    Pixmap forecast = draw(hud, board, overlay, scene, moving,
+                          panels(flying, GpuFireOrders.Snapshot.EMPTY), null, "flight-forecast-" + tactical);
+                    images.addAll(List.of(still, forecast));
+                    assertTrue(peak(still, forecast, board.screen(lifted(scene, gate, .07f)), 4) > 40,
+                          "The gate where the first turn opens");
+                    assertTrue(peak(still, forecast, board.screen(lifted(scene, owed.get(4).coords(), .07f)), 4) > 40,
+                          "The free turn's gate");
+                }
+            } finally {
+                images.forEach(Pixmap::dispose);
+                overlay.dispose();
+                board.dispose();
+            }
+        });
+    }
+
     @Test
     void rebuildsOnlyOnChangeAndDisposalFreesEveryMesh() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();

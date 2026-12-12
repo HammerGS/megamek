@@ -15,6 +15,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,6 +42,9 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import megamek.client.event.BoardViewEvent;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
@@ -53,8 +57,10 @@ import megamek.common.ResolvedAttack;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.IAero;
 import megamek.common.units.Mek;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -122,6 +128,132 @@ class GpuLiveBoardSpaceSmokeTest {
         }
     }
 
+    /**
+     * A prone Mek's route stands first: the stand's roll shows on a plate beside the hex it stands in, over the units'
+     * labels, which sit on the hexes in the Tactical View.
+     */
+    @Test
+    void aPlannedRouteShowsItsPilotingRollOnTheBoard() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Coords start = onSwing(() -> {
+                moving.unit.setProne(true);
+                return moving.unit.getPosition();
+            });
+            plan(moving);
+            moving.board.source.moves().planTo(WAYPOINT, 0, true);
+            settle();
+            moving.board.source.moves().planTo(DESTINATION, 0, false);
+            settle();
+            awaitPreview(moving.board.source);
+            run(moving.board.source, live -> {
+                live.publish();
+                live.draw(20, .1f);
+                GpuMovePlan.Snapshot move = live.frame.get().panels().move();
+                assertEquals(List.of(start), move.rolls().stream().map(GpuMovePlan.Roll::coords).toList());
+                live.zoom(start, 120);
+                live.draw(5, .1f);
+                live.capture("i1b-movement-psr.png");
+                List<String> plates = GpuBoardTestUi.texts(live.actor("route-rolls"));
+                assertTrue(plates.stream().anyMatch(text -> text.startsWith("PSR")), () -> "Route rolls: " + plates);
+                // Over the units' labels, which sit on the hexes in the Tactical View.
+                Actor rolls = live.actor("route-rolls");
+                Actor labels = live.actor("nameplates");
+                assertSame(rolls.getParent().getParent(), labels.getParent().getParent(), "One layer");
+                assertTrue(rolls.getParent().getZIndex() > labels.getParent().getZIndex(), "The rolls over the labels");
+                // A hovered roll's card stands over the move chip and the hex's hover card.
+                Actor card = live.actor("route-rolls-card-layer");
+                Actor chip = live.actor("move-confirm");
+                Actor hexTip = live.actor("hex-tip");
+                assertTrue(card.getParent().getParent().getZIndex() > chip.getParent().getParent().getZIndex(),
+                      "The roll's card over the chip");
+                assertSame(card.getParent().getParent(), hexTip.getParent().getParent(), "One layer with the hex tip");
+                assertTrue(card.getParent().getZIndex() > hexTip.getParent().getZIndex(), "The card over the hex tip");
+                live.view.setTacticalView(true);
+                live.draw(5, .1f);
+                live.zoom(start, 120);
+                live.capture("i1b-movement-psr-tactical.png");
+                live.view.setTacticalView(false);
+            });
+        }
+    }
+
+    /**
+     * An airborne fighter flies 3 of the 48 hexes its velocity owes: the overlay dots the owed hexes straight ahead to
+     * the north edge, an amber tag there says it flies off with the rest unused, and its plate reads ALT and VEL.
+     */
+    @Test
+    void aFlightShowsItsOwedHexesItsPlateAndWhereItFliesOff() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            GpuBoardFixture board = moving.board;
+            int fighterId = 5;
+            onSwing(() -> {
+                board.entity.setDone(true);
+                Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk"))
+                      .getEntity();
+                ((IAero) fighter).setCurrentVelocity(3);
+                ((IAero) fighter).setNextVelocity(3);
+                fighter.setAltitude(5);
+                fighter.setId(fighterId);
+                fighter.setOwner(board.player);
+                fighter.setPosition(new Coords(4, 12));
+                fighter.setFacing(0);
+                fighter.setDeployed(true);
+                board.game.addEntity(fighter, false);
+                board.panel = moving.display;
+                moving.display.selectEntity(fighterId);
+                for (int type : new int[] { BoardViewEvent.BOARD_HEX_DRAGGED, BoardViewEvent.BOARD_HEX_CLICKED }) {
+                    moving.display.hexMoused(new BoardViewEvent(board.view, new Coords(4, 9), type, 0,
+                          MouseEvent.BUTTON1));
+                }
+                board.source.setVisibleArea(new Rectangle(0, 0, 16, 17));
+                board.source.refresh();
+                return null;
+            });
+            settle();
+            run(board.source, live -> {
+                live.publish();
+                live.draw(20, .1f);
+                GpuMovePlan.Snapshot move = live.frame.get().panels().move();
+                GpuFlight flight = move.traits().flight();
+                assertNotNull(flight, "The fighter's flight");
+                assertNotNull(flight.exit(), "Its owed hexes leave the map");
+                live.zoom(new Coords(4, 5), 70);
+                live.capture("i1b-movement-flight.png");
+                Actor tag = live.actor("move-confirm-fly-off");
+                assertTrue(GpuBoardTestUi.shown(tag), "The fly-off tag");
+                assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.tag", flight.exit().unused())),
+                      ((Label) tag).getText().toString());
+                Actor box = tag.getParent();
+                Vector2 corner = box.localToStageCoordinates(new Vector2());
+                Vector2 exit = live.hex(flight.exit().from());
+                assertEquals(exit.x, corner.x + box.getWidth() / 2, 1.5f, "The tag stands over the hex it leaves from");
+                String plate = String.join(" ", GpuBoardTestUi.texts(live.actor("nameplate-" + fighterId)));
+                assertTrue(plate.contains("ALT 5") && plate.contains("VEL 3"), () -> "The plate's flight: " + plate);
+
+                // The owed hexes are dotted on the board, from straight above.
+                live.camera().orbit(0, -BoardCamera.MAX_TILT);
+                live.zoom(new Coords(4, 5), 70);
+                live.show(live.overlayOnly(move));
+                Pixmap planned = live.board();
+                live.show(live.overlayOnly(GpuMovePlan.Snapshot.EMPTY));
+                Pixmap idle = live.board();
+                try {
+                    for (Coords owed : List.of(new Coords(4, 7), new Coords(4, 3))) {
+                        assertTrue(live.difference(planned, idle, owed) > 10, owed + ": an owed hex's dots");
+                    }
+                } finally {
+                    planned.dispose();
+                    idle.dispose();
+                }
+                live.publish();
+                live.view.setTacticalView(true);
+                live.draw(5, .1f);
+                live.zoom(new Coords(4, 5), 70);
+                live.capture("i1b-movement-flight-tactical.png");
+            });
+        }
+    }
+
     /** The 3D view: heads, plates, tip, pin, guides and badge; then the overlay alone on the board. */
     private static void verifyMovement3d(Live live, GpuMovePlan.Snapshot move, Entity planner) throws Exception {
         live.zoom(DESTINATION, 120);
@@ -145,15 +277,9 @@ class GpuLiveBoardSpaceSmokeTest {
         verifyPlate(live, view, "pip-" + ARCHER, ARCHER);
         assertEquals(.45f, live.actor("pip-" + ATLAS).getColor().a, .001f, "The moved Atlas's pip fades");
 
-        Actor tip = live.actor("route-tip");
-        assertTrue(GpuBoardTestUi.shown(tip), "The destination tip");
-        assertTrue(GpuBoardTestUi.texts(tip).getFirst().contains(move.cost() + " / " + move.budget()),
-              () -> "The tip names the route's cost: " + GpuBoardTestUi.texts(tip));
+        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("route-tip")),
+              "No destination card: the Move chip says it");
         Vector2 destination = live.hex(DESTINATION);
-        Vector2 corner = tip.localToStageCoordinates(new Vector2());
-        assertTrue(corner.x > destination.x || corner.x + tip.getWidth() < destination.x,
-              "The tip stands beside the destination");
-        assertTrue(corner.y > destination.y && corner.y < destination.y + 200, "The tip hangs above it");
         Actor pin = live.actor("pin-1");
         assertTrue(GpuBoardTestUi.shown(pin), "The waypoint's number");
         Vector2 waypoint = live.hex(WAYPOINT);
@@ -162,16 +288,21 @@ class GpuLiveBoardSpaceSmokeTest {
         assertEquals(waypoint.y + 22, pinCentre.y, 1.5f, "22 units above its hex");
         assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("pin-2")), "One waypoint, one number");
 
-        // The board's Move and Clear chip, centred over the destination's head as deployment's pair stands over a
-        // placed unit, with the tip above it.
-        Actor move3d = live.actor("move-confirm-done");
+        // The board's Move chip, centred over the destination's head as deployment's chip stands over a placed unit:
+        // it names the gait and its cost, then the TMM and heat the route ends with, over the gait's colour.
+        UiButton move3d = (UiButton) live.actor("move-confirm-done");
         assertTrue(GpuBoardTestUi.shown(move3d), "The destination's Move button");
+        assertEquals(UiTheme.upper("Move · " + move.typeLabel() + " " + move.cost() + "/" + move.budget()),
+              move3d.getText().toString());
+        assertTrue(GpuBoardTestUi.texts(move3d).contains(UiTheme.upper("TMM " + GpuHudKit.signed(move.tmm())
+              + " · Heat " + GpuHudKit.signed(move.heat()))), () -> "The chip's stats: " + GpuBoardTestUi.texts(move3d));
+        assertTrue(GpuBoardTestUi.shown(live.actor("move-confirm-gait")), "The gait's colour under Move");
         Actor chip = move3d.getParent();
         Vector2 chipCorner = chip.localToStageCoordinates(new Vector2());
         assertEquals(destination.x, chipCorner.x + chip.getWidth() / 2, 1.5f, "The chip is centred on the destination");
         assertTrue(chipCorner.y > destination.y, "The chip stands over the destination");
-        assertTrue(chipCorner.y + chip.getHeight() < corner.y, "The tip stands over the chip");
-        assertTrue(GpuBoardTestUi.shown(live.actor("move-confirm-clear")), "The chip's Clear");
+        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-clear")),
+              "Esc, a right-click or the dock clear a route: the chip has no Clear");
         assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-context")),
               "A standing unit's chip has no context command");
         verifyTurnArrows(live, destination, chipCorner.y, "3D");
@@ -245,11 +376,11 @@ class GpuLiveBoardSpaceSmokeTest {
     }
 
     /**
-     * The board's elevation stepper: none for the Mek; for a unit that changes elevation, Go down, its elevation and Go
-     * up in a row centred under the ghost and the turn arrows.
+     * The chip's elevation ends: none for the Mek; for a unit that changes elevation, Go down and Go up either side of
+     * Move, its elevation leading Move's second line, the chip still centred over the ghost and over the turn arrows.
      */
     private static void verifyElevationStepper(Live live, GpuMovePlan.Snapshot move) throws Exception {
-        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-height")),
+        assertFalse(GpuBoardTestUi.shown(live.hud.stage.getRoot().findActor("move-confirm-height-up")),
               "A Mek's elevation stays in More");
         GpuBoardSource.Frame published = live.frame.get();
         BoardScene s = published.scene();
@@ -270,21 +401,28 @@ class GpuLiveBoardSpaceSmokeTest {
               new GpuHudData(panels.phase(), vtol, panels.fire(), panels.physical(), panels.record(),
                     panels.preview(), panels.chat(), panels.toasts(), panels.los(), panels.players())));
         try {
-            Actor stepper = live.actor("move-confirm-height");
-            assertTrue(GpuBoardTestUi.shown(stepper), "The VTOL's elevation stepper");
-            assertEquals("Elev 4", ((UiButton) live.actor("move-confirm-height-readout")).getText().toString());
-            assertFalse(((UiButton) live.actor("move-confirm-height-up")).isDisabled());
-            assertTrue(((UiButton) live.actor("move-confirm-height-down")).isDisabled());
+            UiButton up = (UiButton) live.actor("move-confirm-height-up");
+            UiButton down = (UiButton) live.actor("move-confirm-height-down");
+            assertTrue(GpuBoardTestUi.shown(up) && GpuBoardTestUi.shown(down), "The VTOL's elevation ends");
+            assertFalse(up.isDisabled());
+            assertTrue(down.isDisabled());
+            Actor done = live.actor("move-confirm-done");
+            assertTrue(GpuBoardTestUi.texts(done).stream().anyMatch(line -> line.startsWith("ELEV 4 · ")),
+                  () -> "The elevation leads Move's second line: " + GpuBoardTestUi.texts(done));
+            Actor chip = done.getParent();
+            assertSame(chip, up.getParent(), "Go up is one of the chip's ends");
+            Vector2 chipCorner = chip.localToStageCoordinates(new Vector2());
+            Vector2 lowerCorner = down.localToStageCoordinates(new Vector2());
+            Vector2 doneCorner = done.localToStageCoordinates(new Vector2());
+            Vector2 upperCorner = up.localToStageCoordinates(new Vector2());
+            assertTrue(lowerCorner.x < doneCorner.x && upperCorner.x > doneCorner.x + done.getWidth(),
+                  "Go down left of Move, Go up right of it");
+            Vector2 destination = live.hex(DESTINATION);
+            assertEquals(destination.x, chipCorner.x + chip.getWidth() / 2, 1.5f, "Centred over the ghost");
             Actor right = live.actor("move-confirm-turn-right");
             Vector2 arrow = right.localToStageCoordinates(new Vector2());
-            Vector2 corner = stepper.localToStageCoordinates(new Vector2());
-            Vector2 destination = live.hex(DESTINATION);
-            assertEquals(destination.x, corner.x + stepper.getWidth() / 2, 1.5f, "Centred over the ghost");
-            Actor chip = live.actor("move-confirm-done").getParent();
-            Vector2 chipCorner = chip.localToStageCoordinates(new Vector2());
-            assertTrue(chipCorner.y >= corner.y + stepper.getHeight(), "The Move chip on the stepper");
-            assertTrue(arrow.y + right.getHeight() <= corner.y, "The turn arrows under the stepper");
-            assertTrue(corner.y >= destination.y, "Over the ghost's feet");
+            assertTrue(arrow.y + right.getHeight() <= chipCorner.y, "The turn arrows under the chip");
+            assertTrue(chipCorner.y >= destination.y, "Over the ghost's feet");
             live.capture("i1b-movement-3d-elevation.png");
         } finally {
             live.show(published);
@@ -374,7 +512,12 @@ class GpuLiveBoardSpaceSmokeTest {
         assertTrue(GpuBoardTestUi.shown(north), "The Tactical View's north mark");
         Vector2 corner = north.localToStageCoordinates(new Vector2());
         assertEquals(live.hud.stage.getWidth() / 2, corner.x + north.getWidth() / 2, 1, "Centred in the window");
-        assertEquals(GpuUtilityBar.NORTH_TOP, live.hud.stage.getHeight() - corner.y - north.getHeight(), 1);
+        // At NORTH_TOP, or lower under the phase header's chip slot when the header reaches past it (GpuHud's layout).
+        float northTop = live.hud.stage.getHeight() - corner.y - north.getHeight();
+        assertTrue(northTop >= GpuUtilityBar.NORTH_TOP - 1, "The north mark is at or below its top: " + northTop);
+        Actor header = live.actor("phase-header");
+        float headerBottom = live.hud.stage.getHeight() - header.localToStageCoordinates(new Vector2()).y;
+        assertTrue(northTop > headerBottom, "and clear of the phase header: " + northTop + " v " + headerBottom);
         GpuHud.HudView view = live.hudView();
         assertTrue(view.tactical());
         for (int id : List.of(SAGITTAIRE, ATLAS, ARCHER)) {

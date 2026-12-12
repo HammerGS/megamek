@@ -38,11 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import megamek.common.OffBoardDirection;
 import megamek.common.Player;
@@ -61,14 +59,11 @@ import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the lance Role panel shared by the Move Order editor and the lobby, the commands a role turns into, and the
- * defaults a new convoy starts with.
+ * Tests the commands a lance role turns into, how a lance takes its role, and the defaults a new convoy starts with.
  */
 class LanceRoleEditorTest {
 
     private static final int CONVOY_FORCE_ID = 7;
-    private static final List<LanceRoles.ConvoyChoice> ONE_CONVOY = List.of(
-          LanceRoles.ConvoyChoice.convoy(CONVOY_FORCE_ID, "Supply Lance", 4));
 
     private static Entity unit(int unitId, int startingPosition) {
         Entity unit = new BipedMek();
@@ -121,45 +116,6 @@ class LanceRoleEditorTest {
 
         assertEquals(LanceRole.defaultEscort(CONVOY_FORCE_ID), LanceRoles.roleOf(List.of(noRole, escort)));
         assertNull(LanceRoles.roleOf(List.of(noRole)));
-    }
-
-    @Test
-    void theRolePanelGivesBackTheRoleItWasShown() {
-        LanceRolePanel panel = new LanceRolePanel("Fire Lance", ONE_CONVOY, OffBoardDirection.NORTH);
-        assertNull(panel.getRole());
-        assertTrue(panel.isComplete());
-
-        LanceRole convoy = LanceRole.convoy(OffBoardDirection.WEST);
-        panel.setRole(convoy);
-        assertEquals(convoy, panel.getRole());
-        assertFalse(panel.isEscortChosen());
-
-        LanceRole escort = LanceRole.escort(CONVOY_FORCE_ID, EnumSet.of(LanceRole.Position.LEAD,
-                    LanceRole.Position.REAR), LanceRole.Distance.FAR, LanceRole.Movement.IN_STEP,
-              LanceRole.Contact.STAY, LanceRole.LeaveToFight.HUNT, LanceRole.WhenConvoyGone.BREAK_OFF);
-        panel.setRole(escort);
-        assertEquals(escort, panel.getRole());
-        assertTrue(panel.isEscortChosen());
-
-        // Bounding is hidden until the bot acts on it: an escort set to bound comes back in step
-        panel.setRole(LanceRole.escort(CONVOY_FORCE_ID, EnumSet.of(LanceRole.Position.LEAD, LanceRole.Position.REAR),
-              LanceRole.Distance.FAR, LanceRole.Movement.BOUNDING, LanceRole.Contact.STAY,
-              LanceRole.LeaveToFight.HUNT, LanceRole.WhenConvoyGone.BREAK_OFF));
-        assertEquals(escort, panel.getRole());
-
-        panel.setRole(null);
-        assertNull(panel.getRole());
-    }
-
-    @Test
-    void anEscortWithNoConvoyToGuardCannotBeSent() {
-        LanceRolePanel panel = new LanceRolePanel("Fire Lance", List.of(), OffBoardDirection.NORTH);
-
-        panel.setRole(LanceRole.defaultEscort(CONVOY_FORCE_ID));
-
-        assertTrue(panel.isEscortChosen());
-        assertFalse(panel.isComplete());
-        assertNull(panel.getRole());
     }
 
     @Test
@@ -331,26 +287,9 @@ class LanceRoleEditorTest {
     }
 
     @Test
-    void theRolePanelSaysWhenTheEscortedLanceBecomesAConvoy() {
-        LanceRoles.ConvoyChoice notYet = new LanceRoles.ConvoyChoice(5, "Fire Lance", 4, false,
-              OffBoardDirection.EAST);
-        LanceRolePanel panel = new LanceRolePanel("Striker Lance", List.of(notYet), OffBoardDirection.NORTH);
-
-        panel.setRole(LanceRole.defaultEscort(5));
-
-        assertEquals(Optional.of(notYet), panel.lanceToMakeConvoy());
-        panel.setRole(null);
-        assertTrue(panel.lanceToMakeConvoy().isEmpty());
-    }
-
-    @Test
     void aConvoySetToWaitIsSentAsSuch() {
         LanceRole waiting = LanceRole.convoy(OffBoardDirection.EAST, true);
-        LanceRolePanel panel = new LanceRolePanel("Supply Lance", List.of(), OffBoardDirection.NORTH);
 
-        panel.setRole(waiting);
-
-        assertEquals(waiting, panel.getRole());
         assertEquals("CONVOY:EAST:WAIT", waiting.toCommandText());
         assertEquals(waiting, LanceRole.parse("CONVOY:EAST:WAIT"));
         assertFalse(LanceRole.parse("CONVOY:EAST").isWaitingAtRouteEnd(), "a convoy leaves unless told to wait");

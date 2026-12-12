@@ -33,23 +33,18 @@
 
 package megamek.client.ui.clientGUI;
 
-import java.awt.BorderLayout;
 import java.awt.event.ActionEvent;
 import java.util.List;
 import javax.swing.JCheckBoxMenuItem;
-import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JPasswordField;
 import javax.swing.JPopupMenu;
 
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow;
-import megamek.client.ui.util.UIUtil;
 import megamek.common.Player;
 import megamek.common.game.VictoryRequest;
 import megamek.common.options.OptionsConstants;
@@ -81,11 +76,6 @@ public class GameCommandsMenu {
     private static final String COMMAND_ALLOW_GAME_MASTER = "/allowGM";
     private static final String COMMAND_DENY_GAME_MASTER = "/denyGM";
     private static final String COMMAND_CANCEL_GAME_MASTER = "/cancelGM";
-
-    /** Width of the password box in the Request Victory and Reset Game confirmations, in characters */
-    private static final int PASSWORD_FIELD_COLUMNS = 16;
-    /** Unscaled gap between the parts of those confirmations; scaled through {@link UIUtil#scaleForGUI(int)} */
-    private static final int PANEL_GAP = 8;
 
     private final ClientGUI clientGUI;
 
@@ -463,27 +453,11 @@ public class GameCommandsMenu {
         JMenuItem commandItem = new JMenuItem(Messages.getString("GameCommands." + messageKey + ".title"));
         commandItem.setToolTipText(Messages.getString("GameCommands." + messageKey + ".tooltip"));
         commandItem.addActionListener(event -> {
-            JPasswordField passwordField = new JPasswordField(
-                  PreferenceManager.getClientPreferences().getLastServerPass(), PASSWORD_FIELD_COLUMNS);
-            passwordField.setToolTipText(Messages.getString("GameCommands.password.tooltip"));
-            JPanel confirmPanel = new JPanel(new BorderLayout(0, UIUtil.scaleForGUI(PANEL_GAP)));
-            confirmPanel.add(new JLabel(toHtmlLines(
-                  Messages.getString("GameCommands." + messageKey + ".confirm.message"))), BorderLayout.NORTH);
-            JPanel passwordRow = new JPanel(new BorderLayout(UIUtil.scaleForGUI(PANEL_GAP), 0));
-            passwordRow.add(new JLabel(Messages.getString("GameCommands.password.label")), BorderLayout.WEST);
-            passwordRow.add(passwordField, BorderLayout.CENTER);
-            confirmPanel.add(passwordRow, BorderLayout.CENTER);
-            confirmPanel.add(new JLabel(toHtmlLines(Messages.getString("GameCommands.password.note"))),
-                  BorderLayout.SOUTH);
-
-            int answer = JOptionPane.showConfirmDialog(clientGUI.getFrame(), confirmPanel,
-                  Messages.getString("GameCommands." + messageKey + ".confirm.title"),
-                  JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-            if (answer != JOptionPane.OK_OPTION) {
+            String password = askPassword(messageKey);
+            if (password == null) {
                 LOGGER.debug("[GameCommands] {} canceled at the confirmation dialog", chatCommand);
                 return;
             }
-            String password = new String(passwordField.getPassword());
             LOGGER.debug("[GameCommands] {}: sending {} {}", messageKey, chatCommand,
                   password.isBlank() ? "without a password" : "with a password");
             getClient().sendChat(buildPasswordedCommand(chatCommand, password));
@@ -492,10 +466,24 @@ public class GameCommandsMenu {
     }
 
     /**
-     * @return the text as label HTML, with each line break of the resource text kept as a line break
+     * Asks the player, in the battle window's own dialog, to confirm a passworded command and for the server password.
+     *
+     * @return the password typed, possibly blank, or null when the player cancelled or no battle window shows
      */
-    private static String toHtmlLines(String text) {
-        return "<html>" + text.replace("\n", "<br>") + "</html>";
+    private @Nullable String askPassword(String messageKey) {
+        String title = Messages.getString("GameCommands." + messageKey + ".confirm.title");
+        String message = Messages.getString("GameCommands." + messageKey + ".confirm.message");
+        String lastPassword = PreferenceManager.getClientPreferences().getLastServerPass();
+        GpuBoardWindow.DialogAnswer answer = clientGUI.askForm(
+              message + "\n\n" + Messages.getString("GameCommands.password.note"), title,
+              List.of(new GpuBoardWindow.DialogField(Messages.getString("GameCommands.password.label"),
+                    GpuBoardWindow.FieldKind.PASSWORD, List.of(), 0, 0, lastPassword)),
+              List.of(Messages.getString("GameCommands." + messageKey + ".title"), Messages.getString("Cancel")), 1);
+        if (answer == null) {
+            LOGGER.warn("No battle window to ask the {} confirmation over", messageKey);
+            return null;
+        }
+        return answer.button() == 0 ? answer.values().getFirst() : null;
     }
 
     /**

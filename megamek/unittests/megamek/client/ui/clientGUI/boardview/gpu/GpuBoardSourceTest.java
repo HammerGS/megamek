@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -58,6 +59,7 @@ import megamek.common.units.BuildingEntity;
 import megamek.common.units.ConvInfantry;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.LandAirMek;
 import megamek.common.units.ProneCause;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -767,6 +769,42 @@ class GpuBoardSourceTest {
             GpuBoardSource.Frame frame = fixture.source.takeFrame();
             assertEquals(1, frame.movements().size(), "The turn plays");
             assertEquals(3, frame.movements().getFirst().path().getLast().facing(), .001f);
+        }
+    }
+
+    @Test
+    void aUnitThatConvertsBeforeItMovesChangesFormWhereItStandsThenMoves() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            File file = new File("testresources/megamek/common/units/Shadow Hawk LAM SHD-X2.mtf");
+            Entity lam = new MekFileParser(file).getEntity();
+            Entity before = new MekFileParser(file).getEntity();
+            lam.setId(7);
+            before.setId(7);
+            before.setPosition(new Coords(5, 5));
+            SwingUtilities.invokeAndWait(() -> {
+                lam.setOwner(fixture.player);
+                lam.setDeployed(true);
+                fixture.game.addEntity(lam, false);
+                lam.setPosition(new Coords(5, 6));
+                lam.setConversionMode(LandAirMek.CONV_MODE_FIGHTER);
+                fixture.source.refresh();
+            });
+            fixture.source.takeFrame();
+            // The game changes the mode only once the move ends: its step still carries the Mek form it started in.
+            Vector<UnitLocation> path = new Vector<>(List.of(new UnitLocation(7, new Coords(5, 6), 0, 0, 0, null,
+                  UnitLocation.Form.capture(before))));
+            SwingUtilities.invokeAndWait(() -> fixture.game.fireGameEvent(
+                  new GameEntityChangeEvent(fixture.game, lam, path, before)));
+            SwingUtilities.invokeAndWait(() -> { });
+            List<BoardScene.Animation> played = fixture.source.takeFrame().timeline().stream()
+                  .filter(event -> event.entityId() == 7).toList();
+            assertEquals(2, played.size(), played.toString());
+            BoardScene.Conversion conversion = assertInstanceOf(BoardScene.Conversion.class, played.getFirst());
+            assertEquals(new Coords(5, 5), conversion.after().location().coords(), "It converts where it stands");
+            BoardScene.Movement movement = assertInstanceOf(BoardScene.Movement.class, played.getLast());
+            // The game's end location carries no form: it keeps the leg's.
+            assertTrue(movement.path().stream().allMatch(point -> point.form() == null
+                  || point.form().mode() == LandAirMek.CONV_MODE_FIGHTER), "It moves in its new form");
         }
     }
 

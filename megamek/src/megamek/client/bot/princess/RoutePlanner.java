@@ -79,7 +79,7 @@ public final class RoutePlanner {
     }
 
     /**
-     * Plans a unit's way from a hex to a waypoint in a style, for the Move Order editor's Auto route and for a leg the
+     * Plans a unit's way from a hex to a waypoint in a style, for a route planned when it is ordered and for a leg the
      * bot plans in game.
      *
      * @param mover  the unit; its movement type decides where it can go

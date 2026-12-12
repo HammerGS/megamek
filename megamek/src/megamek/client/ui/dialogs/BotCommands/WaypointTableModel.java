@@ -78,7 +78,6 @@ class WaypointTableModel extends AbstractTableModel {
     static final WaypointFormation DEFAULT_FORMATION = new WaypointFormation(FormationShape.WEDGE,
           FormationOrder.DEFAULT_SPACING, FormationPace.WALK, ContactRule.TURN_AND_FIRE, true);
 
-    private static final int FACING_COUNT = 6;
     private static final String[] COLUMN_KEYS = {"number", "hex", "shape", "change", "spacing", "pace", "contact",
           "together", "facing", "then", "turns", "phase"};
 
@@ -185,29 +184,6 @@ class WaypointTableModel extends AbstractTableModel {
             return (shape == null) ? Messages.getString("BotCommandPanel.MoveOrder.noFormation")
                   : Messages.getString("BotCommandPanel.Formations.shape." + shape);
         }
-    }
-
-    /**
-     * @return every facing the column offers, Auto first
-     */
-    static List<FacingOption> facingOptions() {
-        List<FacingOption> options = new ArrayList<>();
-        for (int facing = UnitOrders.FACING_AUTO; facing < FACING_COUNT; facing++) {
-            options.add(new FacingOption(facing));
-        }
-        return options;
-    }
-
-    /**
-     * @return every shape the column offers, no formation first
-     */
-    static List<ShapeOption> shapeOptions() {
-        List<ShapeOption> options = new ArrayList<>();
-        options.add(new ShapeOption(null));
-        for (FormationShape shape : FormationShape.values()) {
-            options.add(new ShapeOption(shape));
-        }
-        return options;
     }
 
     /** One waypoint being edited. */

@@ -73,7 +73,15 @@ public class SharedUtility {
     }
 
     public static String doPSRCheck(MovePath md) {
-        return (String) doPSRCheck(md, true);
+        return (String) doPSRCheck(md, true, null, true);
+    }
+
+    /**
+     * The hazards of the path that {@link #doPSRCheck(MovePath)} reports without a roll of their own (ice, fire,
+     * magma, hazardous liquid), for a display that shows the path's rolls elsewhere ({@link #getPathRolls}).
+     */
+    public static String doHazardCheck(MovePath md) {
+        return (String) doPSRCheck(md, true, null, false);
     }
 
     @SuppressWarnings(value = "unchecked")
@@ -83,9 +91,44 @@ public class SharedUtility {
         // carried out in the full PSR Check. So, we call a method that skips most of
         // those.
         if (md.getEntity().isAirborne() && md.getEntity().isAero()) {
-            return (List<TargetRoll>) getAeroSpecificPSRList(md, false);
+            return (List<TargetRoll>) getAeroSpecificPSRList(md, false, null);
         } else {
-            return (List<TargetRoll>) doPSRCheck(md, false);
+            return (List<TargetRoll>) doPSRCheck(md, false, null, true);
+        }
+    }
+
+    /**
+     * A roll a path needs and the index of the path step it is made at; -1 is the unit's position before the path.
+     * Rolls for the whole path (running with damage, a jump's landing, an aerospace unit's velocity) are made at its
+     * last step.
+     */
+    public record PathRoll(int step, TargetRoll roll) { }
+
+    /**
+     * The rolls the path needs, each at its step: those of {@link #getPSRList} and the thrust checks of
+     * {@link #doThrustCheck}. The path itself is not changed.
+     */
+    @SuppressWarnings(value = "unchecked")
+    public static List<PathRoll> getPathRolls(MovePath md) {
+        MovePath path = md.clone();
+        List<Integer> steps = new ArrayList<>();
+        List<TargetRoll> rolls = new ArrayList<>((path.getEntity().isAirborne() && path.getEntity().isAero())
+              ? (List<TargetRoll>) getAeroSpecificPSRList(path, false, steps)
+              : (List<TargetRoll>) doPSRCheck(path, false, steps, true));
+        if (!path.getGame().useVectorMove()) {
+            thrustRolls(path, new StringBuffer(), rolls, steps);
+        }
+        List<PathRoll> result = new ArrayList<>(rolls.size());
+        for (int index = 0; index < rolls.size(); index++) {
+            result.add(new PathRoll(steps.get(index), rolls.get(index)));
+        }
+        return result;
+    }
+
+    /** Places the rolls {@code psrList} gained since the last call at {@code step}, when the steps are wanted. */
+    private static void placeRolls(@Nullable List<Integer> stepOf, List<TargetRoll> psrList, int step) {
+        while ((stepOf != null) && (stepOf.size() < psrList.size())) {
+            stepOf.add(step);
         }
     }
 
@@ -94,12 +137,16 @@ public class SharedUtility {
      *
      * @param md           The path to check
      * @param stringResult Whether to return the report as a string
+     * @param stepOf       When not null, gains the index of the step each roll is made at
      *
      * @return Collection of PSRs that will be required for this activity
      */
-    private static Object getAeroSpecificPSRList(MovePath md, boolean stringResult) {
+    private static Object getAeroSpecificPSRList(MovePath md, boolean stringResult,
+          @Nullable List<Integer> stepOf) {
         StringBuffer nagReport = new StringBuffer();
+        StringBuffer rollReport = nagReport;
         List<TargetRoll> psrList = new ArrayList<>();
+        int reached = -1;
 
         final Entity entity = md.getEntity();
         final Game game = entity.getGame();
@@ -126,10 +173,10 @@ public class SharedUtility {
             // check for more than one roll
             IAero a = (IAero) entity;
             rollTarget = a.checkRolls(step, overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             rollTarget = a.checkManeuver(step, overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // set most step parameters
 
@@ -140,33 +187,35 @@ public class SharedUtility {
             // check for vertical takeoff
             if (step.getType() == MoveStepType.VERTICAL_TAKE_OFF) {
                 rollTarget = ((IAero) entity).checkVerticalTakeOff();
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // check for landing
             if (step.getType() == MoveStepType.LAND) {
                 rollTarget = ((IAero) entity).getLandingControlRoll(step.getVelocity(), curPos, curFacing, false);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             if (step.getType() == MoveStepType.VERTICAL_LAND) {
                 rollTarget = ((IAero) entity).getLandingControlRoll(step.getVelocity(), curPos, curFacing, true);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // Check for Ejecting
             if (step.getType() == MoveStepType.EJECT
                   && (entity.isFighter())) {
                 rollTarget = TWGameManager.getEjectModifiers(game, entity, 0, false);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
+            reached = i.previousIndex();
+            placeRolls(stepOf, psrList, reached);
         }
 
         // check to see if thrust exceeded SI
         IAero a = (IAero) entity;
         int thrust = md.getMpUsed();
         rollTarget = a.checkThrustSITotal(thrust, overallMoveType);
-        checkNag(rollTarget, nagReport, psrList);
+        checkNag(rollTarget, rollReport, psrList);
 
         // Atmospheric checks
         if (!game.getBoard(md.getFinalBoardId()).isSpace() && !md.contains(MoveStepType.LAND)
@@ -174,20 +223,21 @@ public class SharedUtility {
             // check to see if velocity is 2x thrust
             rollTarget = a.checkVelocityDouble(md.getFinalVelocity(),
                   overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // check to see if descended more than two hexes
             rollTarget = a.checkDown(md.getFinalNDown(), overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // stalling out
             rollTarget = a.checkStall(md);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // check for hovering
             rollTarget = a.checkHover(md);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
         }
+        placeRolls(stepOf, psrList, reached);
 
         if (stringResult) {
             return nagReport.toString();
@@ -199,11 +249,17 @@ public class SharedUtility {
      * Checks to see if piloting skill rolls are needed for the currently selected movement. This code is basically a
      * simplified version of Server.processMovement(), except that it just reads information (no writing). Note that
      * MovePath.clipToPossible() is called though, which changes the md object.
+     *
+     * @param stepOf        When not null, gains the index of the step each roll is made at
+     * @param rollsInReport Whether the string report includes the rolls, or only the hazards that need none
      */
-    private static Object doPSRCheck(MovePath md, boolean stringResult) {
+    private static Object doPSRCheck(MovePath md, boolean stringResult, @Nullable List<Integer> stepOf,
+          boolean rollsInReport) {
 
         StringBuffer nagReport = new StringBuffer();
+        StringBuffer rollReport = rollsInReport ? nagReport : new StringBuffer();
         List<TargetRoll> psrList = new ArrayList<>();
+        int reached = -1;
 
         final Entity entity = md.getEntity();
         final Game game = entity.getGame();
@@ -246,15 +302,15 @@ public class SharedUtility {
                 // check for more than one roll
                 IAero a = (IAero) entity;
                 rollTarget = a.checkRolls(step, overallMoveType);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
 
                 rollTarget = a.checkManeuver(step, overallMoveType);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // check piloting skill for getting up
             rollTarget = entity.checkGetUp(step, overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // set most step parameters
             moveType = step.getMovementType(md.isEndStep(step));
@@ -273,19 +329,19 @@ public class SharedUtility {
             if ((step.getType() == MoveStepType.VERTICAL_TAKE_OFF)
                   && entity.isAero()) {
                 rollTarget = ((IAero) entity).checkVerticalTakeOff();
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // check for landing
             if ((step.getType() == MoveStepType.LAND)
                   && entity.isAero()) {
                 rollTarget = ((IAero) entity).getLandingControlRoll(step.getVelocity(), curPos, curFacing, false);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
             if ((step.getType() == MoveStepType.VERTICAL_LAND)
                   && entity.isAero()) {
                 rollTarget = ((IAero) entity).getLandingControlRoll(step.getVelocity(), curPos, curFacing, true);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // check for leap
@@ -304,7 +360,7 @@ public class SharedUtility {
                                 Messages.getString("TacOps.leaping.leg_damage")
                           )
                     );
-                    SharedUtility.checkNag(rollTarget, nagReport, psrList);
+                    SharedUtility.checkNag(rollTarget, rollReport, psrList);
                     rollTarget = entity.getBasePilotingRoll(moveType);
                     entity.addPilotingModifierForTerrain(rollTarget, curPos, step.getBoardId());
                     rollTarget.append(
@@ -313,7 +369,7 @@ public class SharedUtility {
                                 leapDistance,
                                 Messages.getString("TacOps.leaping.fall_damage"))
                     );
-                    SharedUtility.checkNag(rollTarget, nagReport, psrList);
+                    SharedUtility.checkNag(rollTarget, rollReport, psrList);
                 }
             }
 
@@ -321,18 +377,18 @@ public class SharedUtility {
             rollTarget = entity.checkSkid(moveType, prevHex, overallMoveType,
                   prevStep, step, prevFacing, curFacing, lastPos, curPos,
                   isInfantry, distance - 1);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // check if we've moved into rubble
             boolean isLastStep = md.getLastStep().equals(step);
             rollTarget = entity.checkRubbleMove(step, overallMoveType, curHex,
                   lastPos, curPos, isLastStep, isPavementStep);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // check if we are moving recklessly
             rollTarget = entity.checkRecklessMove(step, overallMoveType,
                   curHex, lastPos, curPos, prevHex);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // check for crossing ice
             if (curHex.containsTerrain(Terrains.ICE)
@@ -349,7 +405,7 @@ public class SharedUtility {
             // check if we've moved into water
             rollTarget = entity.checkWaterMove(step, overallMoveType, curHex,
                   lastPos, curPos, isPavementStep);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // check for non-heat tracking entering a fire
             boolean underwater = curHex.containsTerrain(Terrains.WATER)
@@ -410,7 +466,7 @@ public class SharedUtility {
                 rollTarget = entity.checkSideSlip(moveType, prevHex,
                       overallMoveType, prevStep, prevFacing, curFacing,
                       lastPos, curPos, distance, md.hasActiveMASC());
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // check if we've moved into swamp; skip Liquid Magma bog-down check if not
@@ -418,7 +474,7 @@ public class SharedUtility {
             if (level != 2 || jumpedIntoMagma) {
                 rollTarget = entity.checkBogDown(step, overallMoveType, curHex,
                       lastPos, curPos, lastElevation, isPavementStep);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // Check if used more MPs than Mek/Vehicle would have w/o gravity
@@ -436,7 +492,7 @@ public class SharedUtility {
                         }
                         if (step.getMpUsed() > limit) {
                             rollTarget = entity.checkMovedTooFast(step, overallMoveType);
-                            checkNag(rollTarget, nagReport, psrList);
+                            checkNag(rollTarget, rollReport, psrList);
                         }
                     } else if (moveType == EntityMovementType.MOVE_JUMP) {
                         int origWalkMP = entity.getWalkMP(MPCalculationSetting.NO_GRAVITY);
@@ -445,7 +501,7 @@ public class SharedUtility {
                               MPCalculationSetting.NO_GRAVITY) : entity.getJumpMP(MPCalculationSetting.NO_GRAVITY);
                         if (step.getMpUsed() > availableJumpMP) {
                             rollTarget = entity.checkMovedTooFast(step, overallMoveType);
-                            checkNag(rollTarget, nagReport, psrList);
+                            checkNag(rollTarget, rollReport, psrList);
                         } else if ((game.getPlanetaryConditions().getGravity() > 1)
                               && ((origWalkMP - gravWalkMP) > 0)) {
                             rollTarget = entity.getBasePilotingRoll(md.getLastStepMovementType());
@@ -459,12 +515,12 @@ public class SharedUtility {
                             }
                             rollTarget.append(new PilotingRollData(entity
                                   .getId(), 0, "jumped in high gravity"));
-                            SharedUtility.checkNag(rollTarget, nagReport,
+                            SharedUtility.checkNag(rollTarget, rollReport,
                                   psrList);
                         }
                         if (step.getMpUsed() > entity.getSprintMP(MPCalculationSetting.NO_GRAVITY)) {
                             rollTarget = entity.checkMovedTooFast(step, overallMoveType);
-                            checkNag(rollTarget, nagReport, psrList);
+                            checkNag(rollTarget, rollReport, psrList);
                         }
                     }
                 }
@@ -495,7 +551,7 @@ public class SharedUtility {
             if (vehicleAffectedByCliff && isDownCliff && !isPavementStep) {
                 rollTarget = entity.getBasePilotingRoll(moveType);
                 rollTarget.append(new PilotingRollData(entity.getId(), 0, "moving down a sheer cliff"));
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // Meks moving down a cliff
@@ -504,14 +560,14 @@ public class SharedUtility {
             if (mekAffectedByCliff && !quadveeVehMode && isDownCliff && !isPavementStep) {
                 rollTarget = entity.getBasePilotingRoll(moveType);
                 rollTarget.append(new PilotingRollData(entity.getId(), -stepHeight - 1, "moving down a sheer cliff"));
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // Meks moving up a cliff
             if (mekAffectedByCliff && !quadveeVehMode && isUpCliff && !isPavementStep) {
                 rollTarget = entity.getBasePilotingRoll(moveType);
                 rollTarget.append(new PilotingRollData(entity.getId(), stepHeight, "moving up a sheer cliff"));
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // Handle non-protomek moving into a building.
@@ -528,13 +584,13 @@ public class SharedUtility {
                       && buildingEntity.getBuildingRuntimeState().openPassage(buildingEntity, entity,
                             lastPos, curPos, step.getElevation()))) {
                     rollTarget = entity.rollMovementInBuilding(bldg, distance, reason, overallMoveType);
-                    SharedUtility.checkNag(rollTarget, nagReport, psrList);
+                    SharedUtility.checkNag(rollTarget, rollReport, psrList);
                 }
             }
 
             if (step.getType() == MoveStepType.GO_PRONE) {
                 rollTarget = entity.checkDislodgeSwarmers(step, overallMoveType);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             Hex lastHex = board.getHex(lastPos);
@@ -554,14 +610,14 @@ public class SharedUtility {
                   ? prevHex
                     .terrainLevel(Terrains.BRIDGE_ELEV)
                   : 0))))) {
-                nagReport.append(Messages.getString("MovementDisplay.BackWardsElevationChange"));
-                SharedUtility.checkNag(entity.getBasePilotingRoll(overallMoveType), nagReport, psrList);
+                rollReport.append(Messages.getString("MovementDisplay.BackWardsElevationChange"));
+                SharedUtility.checkNag(entity.getBasePilotingRoll(overallMoveType), rollReport, psrList);
             }
 
             // Check for Ejecting
             if ((step.getType() == MoveStepType.EJECT) && (entity instanceof Mek)) {
                 rollTarget = TWGameManager.getEjectModifiers(game, entity, 0, false);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             if (step.getType() == MoveStepType.UNLOAD) {
@@ -578,21 +634,21 @@ public class SharedUtility {
                     if (md.getFinalElevation() > 0) {
                         rollTarget.addModifier(md.getFinalElevation(), "elevation");
                     }
-                    checkNag(rollTarget, nagReport, psrList);
+                    checkNag(rollTarget, rollReport, psrList);
                 }
             }
 
             if (step.isTurning()) {
                 rollTarget = entity.checkTurnModeFailure(overallMoveType,
                       prevStep == null ? 0 : prevStep.getNStraight(), md.getMpUsed(), curPos);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             if (step.getType() == MoveStepType.BOOTLEGGER) {
                 rollTarget = entity.getBasePilotingRoll(overallMoveType);
                 entity.addPilotingModifierForTerrain(rollTarget);
                 rollTarget.addModifier(0, "bootlegger maneuver");
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
 
             // update lastPos, prevStep, prevFacing & prevHex
@@ -605,42 +661,44 @@ public class SharedUtility {
             lastElevation = step.getElevation();
 
             firstStep = false;
+            reached = i.previousIndex();
+            placeRolls(stepOf, psrList, reached);
         }
 
         // running with destroyed hip or gyro needs a check
         for (PilotingRollData runningRoll : entity.checkRunningWithDamage(overallMoveType, md.getHexesMoved())) {
-            checkNag(runningRoll, nagReport, psrList);
+            checkNag(runningRoll, rollReport, psrList);
         }
 
         // if we sprinted with MASC or a supercharger, then we need a PSR
         rollTarget = entity.checkSprintingWithMASCXorSupercharger(overallMoveType, md.getMpUsed());
-        checkNag(rollTarget, nagReport, psrList);
+        checkNag(rollTarget, rollReport, psrList);
 
         rollTarget = entity.checkSprintingWithMASCAndSupercharger(overallMoveType, md.getMpUsed());
-        checkNag(rollTarget, nagReport, psrList);
+        checkNag(rollTarget, rollReport, psrList);
 
         rollTarget = entity.checkUsingOverdrive(overallMoveType);
-        checkNag(rollTarget, nagReport, psrList);
+        checkNag(rollTarget, rollReport, psrList);
 
         rollTarget = entity.checkGunningIt(overallMoveType);
-        checkNag(rollTarget, nagReport, psrList);
+        checkNag(rollTarget, rollReport, psrList);
 
         // but the danger isn't over yet! landing from a jump can be risky!
         if ((overallMoveType == EntityMovementType.MOVE_JUMP) && !entity.isMakingDfa()) {
             // check for damaged critical slots
             for (PilotingRollData landingRoll : entity.checkLandingWithDamage(overallMoveType)) {
-                checkNag(landingRoll, nagReport, psrList);
+                checkNag(landingRoll, rollReport, psrList);
             }
             // check for landing with prototype JJs
             rollTarget = entity.checkLandingWithPrototypeJJ(overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
             // jumped into water?
             Hex hex = game.getBoard(curBoardId).getHex(curPos);
             // check for jumping into heavy woods
             if (game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_PSR_JUMP_HEAVY_WOODS)) {
                 rollTarget = entity.checkLandingInHeavyWoods(overallMoveType,
                       hex);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
             int waterLevel = hex.terrainLevel(Terrains.WATER);
             if (hex.containsTerrain(Terrains.ICE) && (waterLevel > 0)) {
@@ -650,7 +708,7 @@ public class SharedUtility {
             } else if (prevStep != null && !(prevStep.climbMode() && hex.containsTerrain(Terrains.BRIDGE))) {
                 if (!entity.getMovementMode().isHoverOrWiGE()) {
                     rollTarget = entity.checkWaterMove(waterLevel, overallMoveType);
-                    checkNag(rollTarget, nagReport, psrList);
+                    checkNag(rollTarget, rollReport, psrList);
                 }
 
             }
@@ -679,28 +737,29 @@ public class SharedUtility {
             IAero a = (IAero) entity;
             int thrust = md.getMpUsed();
             rollTarget = a.checkThrustSITotal(thrust, overallMoveType);
-            checkNag(rollTarget, nagReport, psrList);
+            checkNag(rollTarget, rollReport, psrList);
 
             // Atmospheric checks
             if (!game.getBoard(curBoardId).isSpace() && !md.contains(MoveStepType.LAND)
                   && !md.contains(MoveStepType.VERTICAL_LAND)) {
                 // check to see if velocity is 2x thrust
                 rollTarget = a.checkVelocityDouble(md.getFinalVelocity(), overallMoveType);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
 
                 // check to see if descended more than two hexes
                 rollTarget = a.checkDown(md.getFinalNDown(), overallMoveType);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
 
                 // stalling out
                 rollTarget = a.checkStall(md);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
 
                 // check for hovering
                 rollTarget = a.checkHover(md);
-                checkNag(rollTarget, nagReport, psrList);
+                checkNag(rollTarget, rollReport, psrList);
             }
         }
+        placeRolls(stepOf, psrList, reached);
 
         return stringResult ? nagReport.toString() : psrList;
     }
@@ -722,15 +781,22 @@ public class SharedUtility {
      */
     public static String doThrustCheck(MovePath md, Client client) {
         StringBuffer nagReport = new StringBuffer();
-        List<TargetRoll> psrList = new ArrayList<>();
-
-        if (client.getGame().useVectorMove()) {
-            return nagReport.toString();
+        if (!client.getGame().useVectorMove()) {
+            thrustRolls(md, nagReport, new ArrayList<>(), null);
         }
+        return nagReport.toString();
+    }
 
+    /**
+     * The thrust checks of {@link #doThrustCheck}, made in each hex an aerospace unit flies through. With
+     * {@code stepOf}, the roll against pilot damage joins {@code psrList} too, and each roll's step joins
+     * {@code stepOf}.
+     */
+    private static void thrustRolls(MovePath md, StringBuffer nagReport, List<TargetRoll> psrList,
+          @Nullable List<Integer> stepOf) {
         final Entity entity = md.getEntity();
         if (!entity.isAero()) {
-            return nagReport.toString();
+            return;
         }
 
         IAero a = (IAero) entity;
@@ -762,17 +828,18 @@ public class SharedUtility {
 
                 if (thrustUsed > (2 * health)) {
                     int targetRoll = 2 + (thrustUsed - (2 * health)) + (2 * hits);
+                    String reason = "Thrust exceeded twice pilot's health in single hex";
                     nagReport.append(Messages.getString("MovementDisplay.addNag",
-                          Integer.toString(targetRoll),
-                          "Thrust exceeded twice pilot's health in single hex"));
+                          Integer.toString(targetRoll), reason));
+                    if (stepOf != null) {
+                        psrList.add(new PilotingRollData(entity.getId(), targetRoll, reason));
+                    }
                 }
+                placeRolls(stepOf, psrList, j - 1);
 
                 thrustUsed = 0;
             }
         }
-
-        return nagReport.toString();
-
     }
 
     public static MovePath moveAero(MovePath movePath, Client client) {

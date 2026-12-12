@@ -25,6 +25,8 @@ import static org.mockito.Mockito.when;
 
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -62,6 +64,8 @@ import megamek.client.ui.dialogs.phaseDisplay.MinesweeperActivationDialog;
 import megamek.client.ui.dialogs.phaseDisplay.NovaNetworkDialog;
 import megamek.client.ui.dialogs.phaseDisplay.VariableRangeTargetingDialog;
 import megamek.client.ui.enums.DialogResult;
+import megamek.client.ui.panels.phaseDisplay.ActionPhaseDisplay;
+import megamek.client.ui.panels.phaseDisplay.PreEndDeclarationsDisplay;
 import megamek.common.InfantryActionDeclaration;
 import megamek.common.Player;
 import megamek.common.board.Coords;
@@ -297,6 +301,33 @@ class GpuPreEndDialogsTest {
     }
 
     // ---------------------------------------------------------------- native
+
+    @Test
+    void theBuildingPromptAtTheStartOfTheTurnIsAskedNatively() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "Builds a phase display");
+        try (Declaring declaring = Declaring.create()) {
+            declaring.present();
+            // Built without its constructor, which binds keys through the running MegaMek GUI.
+            PreEndDeclarationsDisplay display = mock(PreEndDeclarationsDisplay.class);
+            Field clientgui = ActionPhaseDisplay.class.getDeclaredField("clientgui");
+            clientgui.setAccessible(true);
+            clientgui.set(display, declaring.gui);
+            Method askInFront = PreEndDeclarationsDisplay.class.getDeclaredMethod("askInFront", String.class,
+                  String.class);
+            askInFront.setAccessible(true);
+            Asked<Object> yes = ask(declaring.fixture.source,
+                  () -> askInFront.invoke(display, "Building under attack", "Respond?"), 0, false);
+            assertEquals(DialogKind.MESSAGE, yes.request().kind());
+            assertEquals("Building under attack", yes.request().title());
+            assertEquals("Respond?", yes.request().message());
+            assertEquals(true, yes.result());
+            assertEquals(false, ask(declaring.fixture.source,
+                  () -> askInFront.invoke(display, "Building under attack", "Respond?"), 1, false).result());
+            assertEquals(false, ask(declaring.fixture.source,
+                  () -> askInFront.invoke(display, "Building under attack", "Respond?"), -1, false).result(),
+                  "Esc declines, as closing the Swing prompt does");
+        }
+    }
 
     @Test
     void abandonmentAnsweredNativelyAnnouncesWhatSwingAnnounces() throws Exception {

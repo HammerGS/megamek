@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,7 +30,7 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widget.MegaMekButton;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
-import megamek.common.board.Board;
+import megamek.common.TargetRollModifier;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.MoveStepType;
@@ -78,13 +79,34 @@ final class GpuMovePlan implements AutoCloseable {
     record Step(Coords coords, int boardId, float level, int facing, Band band, boolean airborne) { }
 
     /**
+     * The rolls the planned path needs in one hex, as its board plate reads them: "PSR 7+", an aerospace unit's
+     * "Control 9+, 10+" ({@link SharedUtility#getPathRolls}). Its {@code checks} break each roll down for the plate's
+     * hover card, in path order.
+     */
+    record Roll(Coords coords, int boardId, String text, String title, List<Check> checks) {
+        Roll {
+            checks = List.copyOf(checks);
+        }
+    }
+
+    /**
+     * One roll's breakdown: why it is rolled, its modifiers as "description\tvalue" (the base skill first, unsigned)
+     * and what it needs on 2d6.
+     */
+    record Check(String reason, List<String> modifiers, String needs) {
+        Check {
+            modifiers = List.copyOf(modifiers);
+        }
+    }
+
+    /**
      * What the dock's movement controls depend on for the unit. {@code vehicle}: it moves as a vehicle (a tank or VTOL,
      * a QuadVee in vehicle mode), whose gaits TW calls cruising and flanking. {@code jumps}: it has jump MP at all, its
      * own or a mechanical booster's, even while destroyed jets take them away now. {@code elevates}: it flies or dives
      * (VTOL, WiGE, submarine movement), so it changes elevation as part of its move; {@code elevation} is the plan's
      * final elevation. {@code entering}: a walk-on unit not on the board yet, in a planner gear; MegaMek's click on an
      * entry hex places it, and the planner takes over from there. {@code flight}: an airborne aerospace unit's
-     * velocity and thrust ({@link Flight}), null for every other unit; it elevates, and {@code elevation} is the
+     * velocity and thrust ({@link GpuFlight}), null for every other unit; it elevates, and {@code elevation} is the
      * plan's final altitude. Its {@code entering} needs no planner gear: MegaMek plots its whole move. {@code runs}:
      * it has a faster gait than its walk (infantry and battle armor move at one speed, unless TacOps fast infantry
      * movement gives them a run). {@code dives}: it moves under water (a submarine, SCUBA infantry or UMU battle
@@ -92,12 +114,22 @@ final class GpuMovePlan implements AutoCloseable {
      * UMU or SCUBA unit's UMU MP and on the ground a glider ProtoMek's or WiGE vehicle's 1 MP, which also leaves it
      * no run; -1 when the unit's walk MP stands. {@code forms}: the modes a unit that converts
      * (a LAM, a QuadVee, a Mek with tracks) chooses between before it moves ({@link Form}), empty for every other unit.
-     * {@code altitude}: its {@code elevation} is a flight's altitude.
+     * {@code altitude}: its {@code elevation} is a flight's altitude. {@code stand}: a Mek down at the start of its
+     * move and its stand in the plan ({@link GpuStandUp}), null for every other unit. {@code held}: why the gaits it
+     * has are out this turn ({@link Held}).
      */
     record Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-          @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
+          @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
+          @Nullable GpuStandUp stand, Held held) {
        /** A Mek with jump jets: the gaits Walk, Run and Jump. */
        static final Traits MEK = new Traits(false, true, false, 0, false);
+
+       /** A unit standing at the start of its move, nothing holding its gaits. */
+       Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
+             @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
+           this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null,
+                 Held.NONE);
+       }
 
        /** A ground unit's traits, without flight, that runs and doesn't dive. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering) {
@@ -105,13 +137,13 @@ final class GpuMovePlan implements AutoCloseable {
        }
 
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight) {
+             @Nullable GpuFlight flight) {
            this(vehicle, jumps, elevates, elevation, entering, flight, true, false, -1);
        }
 
        /** A unit that doesn't convert. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight, boolean runs, boolean dives, int walk) {
+             @Nullable GpuFlight flight, boolean runs, boolean dives, int walk) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, List.of());
        }
 
@@ -121,18 +153,18 @@ final class GpuMovePlan implements AutoCloseable {
 
        /** A unit whose elevation is an altitude only while it flies. */
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
-             @Nullable Flight flight, boolean runs, boolean dives, int walk, List<Form> forms) {
+             @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, flight != null);
        }
 
        /**
         * @param convertible whether MegaMek's Convert command is enabled now (the unit may still change its mode)
         */
-       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable Flight flight) {
+       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable GpuFlight flight) {
            return of(entity, path, entering, flight, false);
        }
 
-       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable Flight flight,
+       static Traits of(Entity entity, MovePath path, boolean entering, @Nullable GpuFlight flight,
              boolean convertible) {
            List<Form> forms = Form.of(entity, path, convertible && !entering);
            if (flight != null) {
@@ -161,7 +193,7 @@ final class GpuMovePlan implements AutoCloseable {
            boolean vehicle = forms.isEmpty() ? vehicle(entity)
                  : entity instanceof QuadVee && movement.isTrackedOrWheeled();
            return new Traits(vehicle, jumps, elevates, path.getFinalElevation(), entering, null, runs && !grounded,
-                 dives, walk, forms);
+                 dives, walk, forms).withHeld(Held.of(entity));
        }
 
         static boolean vehicle(Entity entity) {
@@ -182,6 +214,43 @@ final class GpuMovePlan implements AutoCloseable {
         /** Whether the plan converts the unit to another mode, which is a move to confirm even without a route. */
         boolean converting() {
             return forms.stream().anyMatch(form -> form.planned() && !form.start());
+        }
+
+        /** These traits with the unit's stand. */
+        Traits withStand(@Nullable GpuStandUp stand) {
+            return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
+                  altitude, stand, held);
+        }
+
+        /** These traits with what holds the unit's gaits. */
+        Traits withHeld(Held held) {
+            return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
+                  altitude, stand, held);
+        }
+    }
+
+    /**
+     * Why a gait the unit has is out this turn, which the dock writes on it in place of its MP: {@code move} for every
+     * gait (an immobile or stuck unit), {@code jump} for Jump alone (MegaMek's reasons a unit with jump MP can't
+     * jump: down, damaged jets, a LAM out of Mek mode). Null while the gait is free.
+     */
+    record Held(@Nullable String move, @Nullable String jump) {
+        static final Held NONE = new Held(null, null);
+
+        static Held of(Entity entity) {
+            String move = entity.isImmobile() ? "immobile" : entity.isStuck() ? "stuck" : null;
+            String jump = entity.isProne() ? "down"
+                  : entity instanceof LandAirMek lam && lam.getConversionMode() != LandAirMek.CONV_MODE_MEK
+                  ? "mekOnly"
+                  : entity.isStuck() && !entity.canUnstickByJumping() ? "stuck"
+                  : entity.isImmobileForJump() ? "immobile"
+                  : entity.getJumpMP() <= 0 && !(entity instanceof Mek mek && mek.getMechanicalJumpBoosterMP() > 0)
+                  ? "jets" : null;
+            return new Held(why(move), why(jump));
+        }
+
+        private static @Nullable String why(@Nullable String key) {
+            return key == null ? null : Messages.getString("GpuBoard.hud.dock.held." + key);
         }
     }
 
@@ -259,21 +328,6 @@ final class GpuMovePlan implements AutoCloseable {
         }
     }
 
-    /**
-     * An airborne aerospace unit's flight in the plan (TW aerospace movement): {@code start} is its velocity before
-     * the move and {@code velocity} the path's final one, of which {@code left} is still to be flown (on a ground map
-     * a velocity point is 16 hexes); {@code thrust} is the thrust the path spends of {@code safe} (the safe thrust)
-     * and {@code max} (the maximum, overthrust beyond the safe). {@code togo} is the hexes the velocity still carries
-     * it, as MegaMek's flight path indicator counts them.
-     */
-    record Flight(int start, int velocity, int left, int thrust, int safe, int max, int togo) {
-        static Flight of(IAero aero, Entity entity, MovePath path, boolean ground) {
-            int hexes = path.getFinalVelocity() * (ground ? 16 : 1) - path.getHexesMoved();
-            return new Flight(aero.getCurrentVelocity(), path.getFinalVelocity(), path.getFinalVelocityLeft(),
-                  path.getMpUsed(), entity.getWalkMP(), entity.getRunMP(), Math.max(0, hexes));
-        }
-    }
-
     /** Whether the plan draws its route on the board: the planner's and a flight's, which MegaMek plots. */
     static boolean drawsRoute(Snapshot move) {
         return move.active() && (move.planner() || move.traits().flight() != null);
@@ -299,15 +353,28 @@ final class GpuMovePlan implements AutoCloseable {
      * drop (a step of the path, a walk-on unit's placement and a jump's start included; a gear other than walking; a
      * hex pick); always false in the planner, whose route the HUD clears itself. {@code walkedOn}: the path places a
      * walk-on unit on its entry hex (MegaMek's DEPLOY step), which {@link #withdrawWalkOn} takes back.
-     * {@code traits} are what the dock's controls depend on for the unit ({@link Traits}).
+     * {@code traits} are what the dock's controls depend on for the unit ({@link Traits}). {@code rolls} are the
+     * piloting and control rolls the planned path needs, by hex, which the board shows beside the route.
      */
     record Snapshot(boolean active, boolean planner, boolean external, int entityId, Mode mode, boolean explicit,
           String gearLabel, List<Step> route, List<Step> hover, List<Step> pins, Coords destination, int facing,
           int cost, int budget, EntityMovementType type, String typeLabel, boolean auto, int heat, int tmm,
           boolean legal, List<String> warnings, boolean canUndo, boolean canPin, boolean facingMatters,
           Map<Coords, Band> envelope, Set<Integer> mounts, int holdingRemaining, boolean cancellable,
-          boolean walkedOn, Traits traits) {
+          boolean walkedOn, Traits traits, List<Roll> rolls) {
         static final Snapshot EMPTY = idle(0);
+
+        /** A plan whose path needs no roll. */
+        Snapshot(boolean active, boolean planner, boolean external, int entityId, Mode mode, boolean explicit,
+              String gearLabel, List<Step> route, List<Step> hover, List<Step> pins, Coords destination, int facing,
+              int cost, int budget, EntityMovementType type, String typeLabel, boolean auto, int heat, int tmm,
+              boolean legal, List<String> warnings, boolean canUndo, boolean canPin, boolean facingMatters,
+              Map<Coords, Band> envelope, Set<Integer> mounts, int holdingRemaining, boolean cancellable,
+              boolean walkedOn, Traits traits) {
+            this(active, planner, external, entityId, mode, explicit, gearLabel, route, hover, pins, destination,
+                  facing, cost, budget, type, typeLabel, auto, heat, tmm, legal, warnings, canUndo, canPin,
+                  facingMatters, envelope, mounts, holdingRemaining, cancellable, walkedOn, traits, List.of());
+        }
 
         /** A plan that places no walk-on unit. */
         Snapshot(boolean active, boolean planner, boolean external, int entityId, Mode mode, boolean explicit,
@@ -346,6 +413,7 @@ final class GpuMovePlan implements AutoCloseable {
             warnings = List.copyOf(warnings);
             envelope = Map.copyOf(envelope);
             mounts = Set.copyOf(mounts);
+            rolls = List.copyOf(rolls);
         }
 
         /**
@@ -373,17 +441,29 @@ final class GpuMovePlan implements AutoCloseable {
     /** A wanted hover route: the hovered hex and floor for one plan and mode. */
     private record HoverKey(Coords hex, Integer elevation, PathKey plan, Mode mode) { }
 
+    /**
+     * What a Mek's stand depends on: its path, whether it is down, its MP, careful flag and whether MegaMek offers Get
+     * Up.
+     */
+    private record StandKey(int entityId, PathKey plan, boolean prone, boolean hullDown, int walk, int run,
+          boolean careful, boolean available) { }
+
+    /** What a flight depends on: its path and the unit's velocity, thrust, fuel and structure. */
+    private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si) { }
+
     /** One undo step: the plan before a command. EDT only; never published. */
     private record Entry(MovePath path, List<Integer> pins, Mode landMode, int gear, boolean external) { }
 
     /** The facts of one path of the plan's unit. */
     private record Facts(List<Step> route, Coords destination, int facing, int cost, int budget,
-          EntityMovementType type, int heat, int tmm, boolean legal, List<String> warnings) { }
+          EntityMovementType type, int heat, int tmm, boolean legal, List<String> warnings, List<Roll> rolls) { }
 
     private final GpuBoardSource source;
     // The plan of entityId, EDT only. Pins retain MovePath prefixes, including each step's direction;
     // landMode filters the walk/run gear (G10).
     private MovementDisplay display;
+    // The display told that the board shows the path's rolls, so its Done asks about none.
+    private MovementDisplay rollsShownBy;
     private int entityId = Entity.NONE;
     private Mode landMode = Mode.AUTO;
     private List<Integer> pins = List.of();
@@ -394,6 +474,15 @@ final class GpuMovePlan implements AutoCloseable {
     // Derived values, each with its change key; the path searches run in one coalesced job (E rule 9).
     private PathKey factsKey;
     private Facts facts;
+    private StandKey standKey;
+    private GpuStandUp stand;
+    private FlightKey flightKey;
+    private GpuFlight cachedFlight;
+    // Fly on's path before and after: Undo takes the whole run back while the path is still that one. flownTurns: the
+    // run is a drag-turn's from a hex ahead, which keeps the run while the drag swings its turn.
+    private MovePath flownFrom;
+    private PathKey flownTo;
+    private boolean flownTurns;
     private EnvelopeKey envelopeKey;
     private MovementDisplay.Envelope envelope = MovementDisplay.Envelope.NONE;
     private MovementDisplay.Envelope bandsSource;
@@ -441,6 +530,13 @@ final class GpuMovePlan implements AutoCloseable {
             entityId = entity.getId();
         }
         display = md;
+        if (md != rollsShownBy) {
+            if (rollsShownBy != null) {
+                rollsShownBy.setRollsShownOnPath(false);
+            }
+            md.setRollsShownOnPath(true);
+            rollsShownBy = md;
+        }
         PathKey key = key(md);
         follow(md, key);
         MovePath path = md.getPlannedMovement();
@@ -454,11 +550,14 @@ final class GpuMovePlan implements AutoCloseable {
         List<Step> hovered = (planner && shown.route().isEmpty()) ? hover(md, key, hover, elevation, reach) : List.of();
         boolean explicit = planner && (mode != Mode.AUTO);
         boolean aloft = md.isSettingUpEntry() && entity.isAero();
-        Flight flight = aloft ? null : flight(entity, path);
+        GpuFlight flight = aloft ? null : flight(entity, path, key);
         // An aerospace unit setting up its entry does so as a ground unit does; its altitude is the placement height
         // the HUD's height stepper chooses (MovementDisplay.entryHeights), as deployment's.
         Traits traits = Traits.of(entity, path, !planner && (flight != null || aloft
               ? !entity.isDeployed() && !md.isSelectingHex() : entering(md, entity)), flight, md.isConvertEnabled());
+        if (flight == null && !aloft) {
+            traits = traits.withStand(stand(md, key, entity));
+        }
         Snapshot next = new Snapshot(true, planner, planner && external, entityId, mode, explicit,
               label(mode, traits.vehicle()), shown.route(), hovered, planner ? pinned(path) : List.of(),
               shown.destination(), shown.facing(), shown.cost(), shown.budget(), shown.type(),
@@ -467,7 +566,7 @@ final class GpuMovePlan implements AutoCloseable {
               planner ? canUndo(md, path) : (flight != null) && (path.length() > base(path)),
               planner && pinnable(md, path), facingMatters(entity), reach, planner ? mounts(md, entity) : Set.of(),
               held, !planner && (path.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
-                    || md.isSelectingHex()), placesWalkOn(path), traits);
+              || md.isSelectingHex()), placesWalkOn(path), traits, shown.rolls());
         if (!next.equals(published)) {
             published = next;
         }
@@ -531,6 +630,15 @@ final class GpuMovePlan implements AutoCloseable {
      * drag that swings back spends nothing on the swing, and a facing it cannot reach keeps the path as it was.
      */
     void faceToward(Coords hex, int boardId) {
+        faceToward(null, hex, boardId);
+    }
+
+    /**
+     * {@link #faceToward(Coords, int)} from the hex {@code from}: a flight's hex its velocity still owes straight ahead
+     * flies the route on to it first, then turns there (TW: a turn where the flight allows one), and one Undo takes the
+     * run and its turn back as Fly on's. A turn MegaMek refuses (an illegal path) keeps the path as it was.
+     */
+    void faceToward(@Nullable Coords from, Coords hex, int boardId) {
         command(md -> {
             MovePath path = md.getPlannedMovement();
             if (hex != null && boardId == path.getFinalBoardId() && !hex.equals(path.getFinalCoords())) {
@@ -538,29 +646,78 @@ final class GpuMovePlan implements AutoCloseable {
             }
         });
         steer(md -> {
-            MovePath path = md.getPlannedMovement();
+            MovePath path = md.getPlannedMovement().clone();
             Coords end = path.getFinalCoords();
-            if ((hex == null) || (end == null) || (boardId != path.getFinalBoardId()) || hex.equals(end)) {
+            if ((hex == null) || (end == null) || (boardId != path.getFinalBoardId())) {
+                return;
+            }
+            boolean continuing = flownTurns && (flownFrom != null) && key(md).equals(flownTo);
+            boolean flew = false;
+            if ((from != null) && !from.equals(end)) {
+                MovePath ahead = flies(path.getEntity()) ? flownTo(path, from) : null;
+                if (ahead == null) {
+                    return;
+                }
+                md.plotPath(ahead);
+                end = from;
+                flew = true;
+            }
+            if (hex.equals(end)) {
+                if (flew) {
+                    md.plotPath(path);
+                }
                 return;
             }
             int wanted = end.direction(hex);
-            if (wanted == path.getFinalFacing()) {
+            MovePath turning = md.getPlannedMovement();
+            if (flew && (wanted == turning.getFinalFacing())) {
+                // Dragged straight on: no turn, so nothing to fly there for.
+                md.plotPath(path);
                 return;
             }
-            MovePath bare = path.clone();
-            while ((bare.length() > base(bare)) && TURN_STEPS.contains(bare.getLastStep().getType())) {
-                bare.removeLastStep();
+            if (wanted != turning.getFinalFacing()) {
+                MovePath bare = turning.clone();
+                while ((bare.length() > base(bare)) && TURN_STEPS.contains(bare.getLastStep().getType())) {
+                    bare.removeLastStep();
+                }
+                if (bare.length() != turning.length()) {
+                    md.plotPath(bare);
+                }
+                if (md.getPlannedMovement().getFinalFacing() != wanted) {
+                    md.faceToward(end.translated(wanted), boardId);
+                }
             }
-            if (bare.length() != path.length()) {
-                md.plotPath(bare);
-            }
-            if (md.getPlannedMovement().getFinalFacing() != wanted) {
-                md.faceToward(end.translated(wanted), boardId);
-            }
-            if (md.getPlannedMovement().getFinalFacing() != wanted) {
+            MovePath turned = md.getPlannedMovement();
+            if ((turned.getFinalFacing() != wanted)
+                  || ((turned.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)
+                  && (path.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL))) {
                 md.plotPath(path);
+                return;
+            }
+            if (flew) {
+                flownFrom = path;
+                flownTurns = true;
+            }
+            if (flew || continuing) {
+                flownTo = key(md);
             }
         });
+    }
+
+    /** The flight's path flown straight on to {@code hex} on the hexes its velocity owes; null if it never gets there. */
+    private static @Nullable MovePath flownTo(MovePath path, Coords hex) {
+        if (path.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+            return null;
+        }
+        MovePath ahead = path.clone();
+        while (!hex.equals(ahead.getFinalCoords()) && (ahead.getFinalVelocityLeft() > 0)
+              && !ahead.nextForwardStepOffBoard()) {
+            ahead.addStep(MoveStepType.FORWARDS);
+            if (ahead.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+                return null;
+            }
+        }
+        return hex.equals(ahead.getFinalCoords()) ? ahead : null;
     }
 
     /** G10: an explicit mode, or automatic movement when it is the mode already. */
@@ -568,13 +725,37 @@ final class GpuMovePlan implements AutoCloseable {
         command(md -> switchMode(md, mode));
     }
 
-    /** G11: undoes the last plan command; in flight, MegaMek's last step (its Backspace). */
+    /** G11: undoes the last plan command; in flight, MegaMek's last step (its Backspace), or a whole Fly on. */
     void undo() {
         command(this::undoStep);
         flight(md -> {
             MovePath path = md.getPlannedMovement();
-            if (path.length() > base(path)) {
+            if ((flownFrom != null) && key(md).equals(flownTo)) {
+                md.plotPath(flownFrom);
+            } else if (path.length() > base(path)) {
                 md.undoStep();
+            }
+            flownFrom = null;
+            flownTo = null;
+        });
+    }
+
+    /**
+     * Flies the hexes the velocity still owes straight ahead, up to the map's edge (TW: a fighter flies its whole
+     * velocity), or only up to the next turn point ({@link GpuFlight#flyOn}). One Undo takes the run back.
+     */
+    void flyOn() {
+        flight(md -> {
+            MovePath path = md.getPlannedMovement();
+            Entity entity = path.getEntity();
+            GpuFlight flight = GpuFlight.of((IAero) entity, entity, path, source.currentView().game.getBoard(entity));
+            MovePath on = GpuFlight.flownOn(path, flight.flyOn().hexes());
+            if (on != null) {
+                MovePath before = path.clone();
+                md.plotPath(on);
+                flownFrom = before;
+                flownTo = key(md);
+                flownTurns = false;
             }
         });
     }
@@ -582,6 +763,93 @@ final class GpuMovePlan implements AutoCloseable {
     /** Esc and "Clear route": back to the mode's start. */
     void clearRoute() {
         command(this::clear);
+    }
+
+    /**
+     * EDT: runs MegaMek's board drag or click, its board tool outside the planner. A flight's that leaves its path
+     * illegal, as a hex behind it that MegaMek's pathfinder reaches only by turning on the spot, keeps the route as it
+     * was, as the planner refuses a hex its unit cannot reach.
+     */
+    void boardTool(Runnable action) {
+        MovementDisplay md = display;
+        Entity entity = md == null ? null : acting(md);
+        MovePath before = (entity != null) && (entity.getId() == entityId) && flies(entity)
+              && (md.getGear() == MovementDisplay.GEAR_LAND) && !md.isSelectingHex() && !md.isSettingUpEntry()
+              && (md.getPlannedMovement() != null) ? md.getPlannedMovement().clone() : null;
+        action.run();
+        MovePath after = before == null ? null : md.getPlannedMovement();
+        if ((after != null) && (after.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)
+              && (before.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL)) {
+            md.plotPath(before);
+            toast(md, "GpuBoard.hud.flight.unreachable");
+        }
+    }
+
+    /**
+     * A Mek down: stands it up in the plan, normally or carefully as {@link #standCarefully} chose, after any turns it
+     * plotted; with the stand planned, takes the stand and the route after it back. MegaMek's Get Up clears the route
+     * and asks about a careful stand in a dialog; the plan keeps the route and the dock asks inline.
+     */
+    void toggleStand() {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            GpuStandUp stand = GpuStandUp.of(path.getEntity(), path, available(md, MoveCommand.MOVE_GET_UP));
+            if (stand == null) {
+                return;
+            }
+            Entry before = entry(md);
+            int at = GpuStandUp.index(path);
+            if (at >= 0) {
+                md.truncateTo(Math.max(base(path), at));
+                keepPins(md.getPlannedMovement().length());
+            } else if (stand.able()) {
+                md.plotPath(path.clone().addStep(stand.careful() ? MoveStepType.CAREFUL_STAND : MoveStepType.GET_UP));
+            } else {
+                toast(md, "GpuBoard.hud.stand.cannot", stand.why());
+                return;
+            }
+            record(md, before);
+        });
+    }
+
+    /**
+     * TO:AR careful stand, where the game allows it: the Mek stands carefully (all its walk MP, -2 to the roll) or
+     * normally. A planned stand changes in place and the route after it stays as far as the MP left reach.
+     */
+    void standCarefully(boolean careful) {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            Entity entity = path.getEntity();
+            GpuStandUp stand = GpuStandUp.of(entity, path, available(md, MoveCommand.MOVE_GET_UP));
+            if ((stand == null) || (stand.carefulRoll() == null) || (stand.careful() == careful)) {
+                return;
+            }
+            Entry before = entry(md);
+            entity.setCarefulStand(careful);
+            int at = GpuStandUp.index(path);
+            if (at >= 0) {
+                MovePath rebuilt = path.clone();
+                while (rebuilt.length() > at) {
+                    rebuilt.removeLastStep();
+                }
+                rebuilt.addStep(careful ? MoveStepType.CAREFUL_STAND : MoveStepType.GET_UP);
+                for (int i = at + 1; i < path.length(); i++) {
+                    rebuilt.addStep(path.getStep(i).getType());
+                }
+                rebuilt.clipToPossible();
+                if (rebuilt.length() < path.length()) {
+                    toast(md, "GpuBoard.hud.stand.cut");
+                }
+                md.plotPath(rebuilt);
+                keepPins(rebuilt.length());
+            }
+            record(md, before);
+        });
+    }
+
+    /** Drops the pins past a path cut to {@code length} steps. */
+    private void keepPins(int length) {
+        pins = pins.stream().filter(pin -> pin <= length).toList();
     }
 
     /**
@@ -602,6 +870,17 @@ final class GpuMovePlan implements AutoCloseable {
     /** Esc on a walk-on unit's bare placement: the unit leaves its entry hex to be placed again. */
     void withdrawWalkOn() {
         command(this::withdraw);
+    }
+
+    /** The dock's Remove for a walk-on unit no edge hex takes: it leaves the game and its turn ends. */
+    void removeWalkOn() {
+        source.command(() -> {
+            MovementDisplay md = display;
+            Entity entity = acting(md);
+            if ((entity != null) && (entity.getId() == entityId)) {
+                md.removeWalkOn();
+            }
+        });
     }
 
     /** The dock's ✕: the route back to the mode's start, else a walk-on unit's placement; in flight, the same. */
@@ -664,6 +943,10 @@ final class GpuMovePlan implements AutoCloseable {
     public void close() {
         closed = true;
         holding = false;
+        if (rollsShownBy != null) {
+            rollsShownBy.setRollsShownOnPath(false);
+            rollsShownBy = null;
+        }
         discard();
     }
 
@@ -977,6 +1260,12 @@ final class GpuMovePlan implements AutoCloseable {
             return;
         }
         if (!steps(entry.path()).equals(steps(md.getPlannedMovement()))) {
+            // The entity's careful flag follows the restored stand, as later steps compile with it (MoveStep).
+            int stand = GpuStandUp.index(entry.path());
+            if (stand >= 0) {
+                entry.path().getEntity().setCarefulStand(
+                      entry.path().getStep(stand).getType() == MoveStepType.CAREFUL_STAND);
+            }
             md.plotPath(entry.path());
         }
         pins = entry.pins();
@@ -1075,6 +1364,8 @@ final class GpuMovePlan implements AutoCloseable {
         hoverWanted = null;
         hoverKey = null;
         hoverRoute = List.of();
+        flownFrom = null;
+        flownTo = null;
     }
 
     /**
@@ -1115,12 +1406,18 @@ final class GpuMovePlan implements AutoCloseable {
      * The flight of an airborne aerospace unit that moves by TW's velocity and thrust (MegaMek's CMD_AERO buttons),
      * null for every other unit, a landed one and vector movement (advanced, its own buttons). MegaMek plots its path.
      */
-    private @Nullable Flight flight(Entity entity, @Nullable MovePath path) {
+    private @Nullable GpuFlight flight(Entity entity, @Nullable MovePath path, PathKey key) {
         if ((path == null) || !flies(entity)) {
             return null;
         }
-        Board board = source.currentView().game.getBoard(entity);
-        return Flight.of((IAero) entity, entity, path, (board == null) || board.isGround());
+        IAero aero = (IAero) entity;
+        FlightKey wanted = new FlightKey(entity.getId(), key, aero.getCurrentVelocity(), entity.getWalkMP(),
+              entity.getRunMP(), aero.getCurrentFuel(), aero.getSI());
+        if (!wanted.equals(flightKey)) {
+            cachedFlight = GpuFlight.of(aero, entity, path, source.currentView().game.getBoard(entity));
+            flightKey = wanted;
+        }
+        return cachedFlight;
     }
 
     private boolean flies(Entity entity) {
@@ -1323,6 +1620,17 @@ final class GpuMovePlan implements AutoCloseable {
               .toList();
     }
 
+    /** The Mek's stand ({@link GpuStandUp}), computed again only when its path, flag or Get Up changed. */
+    private @Nullable GpuStandUp stand(MovementDisplay md, PathKey key, Entity entity) {
+        StandKey wanted = new StandKey(entity.getId(), key, entity.isProne(), entity.isHullDown(),
+              entity.getWalkMP(), entity.getRunMP(), entity.isCarefulStand(), available(md, MoveCommand.MOVE_GET_UP));
+        if (!wanted.equals(standKey)) {
+            stand = GpuStandUp.of(entity, md.getPlannedMovement(), wanted.available());
+            standKey = wanted;
+        }
+        return stand;
+    }
+
     /** The facts of the path, computed again only when it changed. */
     private Facts facts(PathKey key, MovePath path, Entity entity) {
         if (!key.equals(factsKey)) {
@@ -1332,9 +1640,11 @@ final class GpuMovePlan implements AutoCloseable {
             int budget = (type == EntityMovementType.MOVE_WALK)
                   ? GpuBoardSource.walkMP(entity, path.getFinalCoords(), path.getFinalBoardId())
                   : GpuBoardSource.movementMP(entity, type);
+            List<SharedUtility.PathRoll> pathRolls = moved ? SharedUtility.getPathRolls(path) : List.of();
             facts = new Facts(route, moved ? path.getFinalCoords() : null, path.getFinalFacing(), path.getMpUsed(),
                   budget, type, MovePathSummary.heat(path),
-                  MovePathSummary.tmm(path).getValue(), path.isMoveLegal(), moved ? warnings(path) : List.of());
+                  MovePathSummary.tmm(path).getValue(), path.isMoveLegal(), warnings(pathRolls),
+                  rolls(path, entity, pathRolls));
             factsKey = key;
         }
         return facts;
@@ -1387,9 +1697,65 @@ final class GpuMovePlan implements AutoCloseable {
         };
     }
 
-    /** The reasons of the piloting rolls the path needs (SharedUtility.getPSRList), as the server reports them. */
-    private static List<String> warnings(MovePath path) {
-        return SharedUtility.getPSRList(path.clone()).stream().map(TargetRoll::getLastPlainDesc).distinct().toList();
+    /** The reasons of the piloting rolls the path needs, as the server reports them. */
+    private static List<String> warnings(List<SharedUtility.PathRoll> rolls) {
+        return rolls.stream().map(roll -> roll.roll().getLastPlainDesc()).distinct().toList();
+    }
+
+    /**
+     * The path's rolls by hex, in path order: each hex's targets after "PSR" or, for an aerospace unit, "Control". A
+     * roll that can't fail shows none; one that can't succeed reads "fails".
+     */
+    private static List<Roll> rolls(MovePath path, Entity entity, List<SharedUtility.PathRoll> pathRolls) {
+        record Place(Coords coords, int boardId) { }
+        Map<Place, List<String>> targets = new LinkedHashMap<>();
+        Map<Place, List<Check>> checks = new LinkedHashMap<>();
+        for (SharedUtility.PathRoll pathRoll : pathRolls) {
+            int value = pathRoll.roll().getValue();
+            if (value == TargetRoll.AUTOMATIC_SUCCESS) {
+                continue;
+            }
+            MoveStep step = (pathRoll.step() < 0) ? null : path.getStep(pathRoll.step());
+            Coords coords = (step == null) ? entity.getPosition() : step.getPosition();
+            if (coords == null) {
+                continue;
+            }
+            int boardId = (step == null) ? entity.getBoardId() : step.getBoardId();
+            boolean fails = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL);
+            Place place = new Place(coords, boardId);
+            targets.computeIfAbsent(place, key -> new ArrayList<>())
+                  .add(fails ? Messages.getString("GpuBoard.hud.roll.fails") : value + "+");
+            checks.computeIfAbsent(place, key -> new ArrayList<>()).add(check(pathRoll.roll(), fails));
+        }
+        boolean aero = entity.isAero();
+        String key = aero ? "GpuBoard.hud.roll.control" : "GpuBoard.hud.roll.psr";
+        String title = Messages.getString(aero ? "GpuBoard.hud.roll.cardControl" : "GpuBoard.hud.roll.cardPsr");
+        List<Roll> rolls = new ArrayList<>(targets.size());
+        targets.forEach((place, values) -> rolls.add(new Roll(place.coords(), place.boardId(),
+              Messages.getString(key, String.join(", ", values)), title, checks.get(place))));
+        return List.copyOf(rolls);
+    }
+
+    /** A roll's breakdown: its reason, the base skill and the modifiers that change it, and what it needs. */
+    private static Check check(TargetRoll roll, boolean fails) {
+        List<String> modifiers = new ArrayList<>();
+        boolean first = true;
+        for (TargetRollModifier modifier : roll.getModifiers()) {
+            if (first || (modifier.value() != 0 && modifier.value() < TargetRoll.AUTOMATIC_FAIL)) {
+                modifiers.add(modifier.getDesc() + "\t" + (first ? String.valueOf(modifier.value())
+                      : GpuHudKit.signed(modifier.value())));
+            }
+            first = false;
+        }
+        String reason = roll.getLastPlainDesc();
+        String needs = fails ? Messages.getString("GpuBoard.hud.roll.cardFails")
+              : Messages.getString("GpuBoard.hud.roll.cardNeeds", roll.getValue(),
+                    (int) Math.round(Compute.oddsAbove(roll.getValue())));
+        return new Check(reason == null || reason.isBlank() ? "" : capitalised(reason.strip()), modifiers, needs);
+    }
+
+    private static String capitalised(String text) {
+        return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     /**

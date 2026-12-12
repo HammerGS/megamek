@@ -72,6 +72,8 @@ final class GpuBoardOverlay implements Disposable {
     // overlay.js:10-12, the selection palette of both views; movement uses the client's colours.
     private static final Color MINT = new Color(.45f, .92f, .80f, 1);
     private static final Color CORAL = new Color(1, .44f, .40f, 1);
+    /** A flight's thrust turns and its way off the map: the HUD's amber. */
+    private static final Color FLIGHT_AMBER = new Color(1, .72f, .30f, 1);
     private static final Color BLIP = new Color(1, .66f, .34f, 1);
     private static final Color WRECK = new Color(.3f, .3f, .3f, 1);
     /** overlay.js:66: the displayed weapon's mount arc, a wedge from .8 to 2.2 hex radii in 28 steps. */
@@ -826,6 +828,9 @@ final class GpuBoardOverlay implements Disposable {
         Attribute cutOut = alphaTest == null ? null : material.get(TextureAttribute.Diffuse);
         Attribute cullFace = material.get(IntAttribute.CullFace);
         Attribute linearColors = material.get(GpuLinearColors.TYPE);
+        // A meeple's solid token is drawn without depth, so it keeps only its faces toward the camera, as the token
+        // shows them; otherwise its underside, drawn last, lies over its cap and the token reads upside down.
+        boolean token = MeepleVisual.solid(material);
         material.clear();
         if (linearColors != null) { material.set(linearColors); }
         material.set(ColorAttribute.createDiffuse(GpuLinearColors.authored(material, colour)),
@@ -834,7 +839,9 @@ final class GpuBoardOverlay implements Disposable {
         if (cutOut != null) {
             material.set(alphaTest, cutOut);
         }
-        if (cullFace != null) {
+        if (token) {
+            material.set(IntAttribute.createCullFace(GL20.GL_BACK));
+        } else if (cullFace != null) {
             material.set(cullFace);
         }
     }
@@ -850,6 +857,9 @@ final class GpuBoardOverlay implements Disposable {
         if (GpuMovePlan.drawsRoute(move) && moving != null) {
             sink.material(material(true));
             route(sink, markers, moving);
+            if (move.traits().flight() != null) {
+                owed(sink, markers, moving, move.traits().flight());
+            }
             sink.material(material(tactical));
         }
         if (fire.active()) {
@@ -1004,6 +1014,35 @@ final class GpuBoardOverlay implements Disposable {
      */
     List<HexTag> botTags() {
         return botTags;
+    }
+
+    /** The rolls the drawn route needs, by hex on the shown board ({@link GpuMovePlan.Snapshot#rolls}). */
+    List<GpuMovePlan.Roll> routeRolls() {
+        if (scene == null || move == null || !GpuMovePlan.drawsRoute(move) || move.rolls().isEmpty()) {
+            return List.of();
+        }
+        return move.rolls().stream()
+              .filter(roll -> roll.boardId() == scene.boardId() && scene.tile(roll.coords()) != null)
+              .toList();
+    }
+
+    /**
+     * The hexes the drawn route's line runs through on the shown board, from the moving unit's own: the hexes the roll
+     * plates stand beside. Empty without a drawn route.
+     */
+    List<Coords> routeLine() {
+        if (scene == null || move == null || !GpuMovePlan.drawsRoute(move) || move.route().isEmpty()) {
+            return List.of();
+        }
+        List<Coords> line = new ArrayList<>();
+        scene.units().stream().filter(unit -> unit.id() == move.entityId()).findFirst()
+              .ifPresent(unit -> line.add(unit.location().coords()));
+        for (GpuMovePlan.Step step : move.route()) {
+            if (step.boardId() == scene.boardId() && (line.isEmpty() || !line.getLast().equals(step.coords()))) {
+                line.add(step.coords());
+            }
+        }
+        return line;
     }
 
     /** A fire mission hex the chevrons come down on: its ground, the bot's colour and the mark's strength. */
@@ -1730,6 +1769,97 @@ final class GpuBoardOverlay implements Disposable {
                 disc(markers, markerCenter(point, .1f), .16f, 20, alpha(Color.WHITE, .9f));
             }
         }
+    }
+
+    /**
+     * A flight's owed hexes: the hexes straight ahead its velocity still carries it, from the route's end (or the
+     * unit) at its level. Hexes where it may not turn yet are a dotted line; where it may turn every hex, a thin solid
+     * line, amber for turns paid in thrust. A gate (stubs toward the left and right turns) marks the first hex it may
+     * turn and each free turn, mint; where the line leaves the map an amber head points off it.
+     */
+    private void owed(Sink sink, Sink markers, BoardScene.Unit moving, GpuFlight flight) {
+        List<GpuMovePlan.Step> route = move.route();
+        BoardScene.Waypoint from = route.isEmpty() || route.getLast().boardId() != scene.boardId()
+              ? moving.location()
+              : new BoardScene.Waypoint(route.getLast().coords(), route.getLast().level(), route.getLast().facing());
+        if (scene.tile(from.coords()) == null) {
+            return;
+        }
+        List<BoardScene.Waypoint> points = new ArrayList<>(List.of(from));
+        List<GpuFlight.Mark> marks = new ArrayList<>(List.of(flight.turnLeft().free() || flight.turnRight().free()
+              ? GpuFlight.Mark.FREE
+              : flight.turnLeft().able() || flight.turnRight().able() ? GpuFlight.Mark.THRUST : GpuFlight.Mark.NONE));
+        for (GpuFlight.Owed hex : flight.owed()) {
+            if (hex.boardId() != scene.boardId() || scene.tile(hex.coords()) == null) {
+                break;
+            }
+            points.add(new BoardScene.Waypoint(hex.coords(), from.elevation(), hex.facing()));
+            marks.add(hex.mark());
+        }
+        List<Vector3> at = new ArrayList<>();
+        for (BoardScene.Waypoint point : points) {
+            Vector3 center = BoardGeometry.center(point.coords(), point.elevation());
+            at.add(tactical || onGround(point) ? on(scene.tile(point.coords()), center, .07f)
+                  : center.add(0, 0, .07f * radius));
+        }
+        Color dot = alpha(Color.WHITE, .6f);
+        float dotSize = tactical ? 1.5f * PIXEL : .035f;
+        float gap = tactical ? 9 * PIXEL : .3f;
+        float line = tactical ? PIXEL : .018f;
+        boolean gated = marks.getFirst() != GpuFlight.Mark.NONE;
+        for (int i = 1; i < at.size(); i++) {
+            Vector3 a = at.get(i - 1);
+            Vector3 b = at.get(i);
+            float length = a.dst(b) / radius;
+            boolean draped = tactical || onGround(points.get(i - 1)) && onGround(points.get(i));
+            GpuFlight.Mark mark = marks.get(i);
+            float start = i == 1 ? .2f : 0;
+            if (mark == GpuFlight.Mark.NONE || marks.get(i - 1) == GpuFlight.Mark.NONE) {
+                for (float d = start; d < length; d += gap) {
+                    disc(sink, above(a, b, d / length, draped), dotSize, 8, dot);
+                }
+            } else {
+                Color color = alpha(mark == GpuFlight.Mark.FREE && marks.get(i - 1) == GpuFlight.Mark.FREE
+                      ? MINT : FLIGHT_AMBER, .8f);
+                Vector3 previous = above(a, b, start / length, draped);
+                for (float d = start + gap; ; d += gap) {
+                    Vector3 next = above(a, b, Math.min(d, length) / length, draped);
+                    segment(sink, previous, next, line, color);
+                    previous = next;
+                    if (d >= length) {
+                        break;
+                    }
+                }
+            }
+            if (mark != GpuFlight.Mark.NONE && (!gated || mark == GpuFlight.Mark.FREE)) {
+                gated = true;
+                gate(markers, b, points.get(i).facing(), mark == GpuFlight.Mark.FREE ? MINT : FLIGHT_AMBER);
+            }
+        }
+        GpuFlight.Exit exit = flight.exit();
+        if (exit != null && exit.from().equals(points.getLast().coords())) {
+            Vector3 center = at.getLast();
+            float angle = points.getLast().facing() * 60 * MathUtils.degreesToRadians;
+            Vector3 ahead = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
+            Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
+            markers.triangle(point(center, ahead, 1.05f, across, 0), point(center, ahead, .6f, across, .26f),
+                  point(center, ahead, .6f, across, -.26f), FLIGHT_AMBER);
+        }
+    }
+
+    /**
+     * A turn gate at {@code center}: two short stubs from the hex toward the hexes a left and a right turn would face
+     * from {@code facing}, where a flight may turn.
+     */
+    private void gate(Sink sink, Vector3 center, float facing, Color color) {
+        float width = tactical ? 2 * PIXEL : .045f;
+        for (int side : new int[] { 1, -1 }) {
+            float angle = (facing + side) * 60 * MathUtils.degreesToRadians;
+            Vector3 toward = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
+            segment(sink, new Vector3(center).mulAdd(toward, .16f), new Vector3(center).mulAdd(toward, .62f), width,
+                  color);
+        }
+        disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
     }
 
     /**

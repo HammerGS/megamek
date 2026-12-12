@@ -103,8 +103,11 @@ final class BoardTacticalMarks {
             }
             marks(graphics, view, marks.stream()
                   .filter(mark -> !isArea(mark) && !(mark instanceof TacticalMark.RouteDot)).toList());
-            if (!planner) { marks(graphics, view, view.getPathSteps()); }
-            marks(graphics, view, view.getFlightPath());
+            // The plan draws a flight's owed hexes in place of MegaMek's flight path indicator.
+            if (!planner) {
+                marks(graphics, view, view.getPathSteps());
+                marks(graphics, view, view.getFlightPath());
+            }
             BoardTactical captured = graphics.snapshot();
             // Compare on Swing after drawing everything, keeping unchanged snapshots cheap on the GL thread.
             if (!captured.equals(previous)) { previous = captured; }
@@ -368,7 +371,11 @@ final class BoardTacticalMarks {
         graphics.draw(band);
     }
 
-    /** The flown hexes' centres as one wide band, ending on the edge into the last hex. */
+    /**
+     * The hexes an airborne unit flew over, which ground units fire at: a soft ribbon in its owner's colour through
+     * their centres, ending on the edge into the last hex, with a chevron in each hex pointing the way it flew. The
+     * selected unit's ribbon is stronger.
+     */
     private static void flyOver(BoardTacticalGraphics graphics, BoardClientState view, TacticalMark.FlyOver flyOver) {
         Entity entity = flyOver.entity();
         List<Coords> passed = entity.getPassedThrough();
@@ -380,13 +387,32 @@ final class BoardTacticalMarks {
         }
         Point2D last = point(passed.getLast()), before = point(passed.get(passed.size() - 2));
         route.lineTo((last.getX() + before.getX()) / 2, (last.getY() + before.getY()) / 2);
-        Shape band = new BasicStroke(2 * TacticalStyle.FLY_OVER_LINE_WIDTH, BasicStroke.CAP_BUTT,
-              BasicStroke.JOIN_BEVEL).createStrokedShape(route);
-        graphics.setColor(flyOver.color());
-        graphics.fill(band);
-        graphics.setColor(entity.equals(view.getSelectedEntity()) ? Color.BLUE : Color.BLACK);
-        graphics.setStroke(new BasicStroke(1));
-        graphics.draw(band);
+        Color owner = flyOver.color();
+        boolean selected = entity.equals(view.getSelectedEntity());
+        graphics.setColor(withAlpha(owner, selected ? 180 : 120));
+        graphics.setStroke(new BasicStroke(W / 9, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
+        graphics.draw(route);
+        graphics.setColor(withAlpha(owner.brighter(), selected ? 250 : 205));
+        graphics.setStroke(new BasicStroke(Math.max(1.5f, W / 40), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        double arm = W / 9, spread = Math.toRadians(40);
+        for (int i = 1; i < passed.size(); i++) {
+            Point2D from = point(passed.get(i - 1)), to = point(passed.get(i));
+            double angle = Math.atan2(to.getY() - from.getY(), to.getX() - from.getX());
+            // The last hex's chevron sits on its edge, where the ribbon ends.
+            Point2D tip = i == passed.size() - 1
+                  ? new Point2D.Double((from.getX() + to.getX()) / 2 + arm / 2 * Math.cos(angle),
+                  (from.getY() + to.getY()) / 2 + arm / 2 * Math.sin(angle))
+                  : new Point2D.Double(to.getX() + arm / 2 * Math.cos(angle), to.getY() + arm / 2 * Math.sin(angle));
+            Path2D chevron = new Path2D.Double();
+            chevron.moveTo(tip.getX() - arm * Math.cos(angle - spread), tip.getY() - arm * Math.sin(angle - spread));
+            chevron.lineTo(tip.getX(), tip.getY());
+            chevron.lineTo(tip.getX() - arm * Math.cos(angle + spread), tip.getY() - arm * Math.sin(angle + spread));
+            graphics.draw(chevron);
+        }
+    }
+
+    private static Color withAlpha(Color color, int alpha) {
+        return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha);
     }
 
     /** From each artillery display's aimed hex to where its round came down: a dashed line with an open head. */

@@ -62,7 +62,7 @@ class UnitCamouflageTest {
         assertEquals(20, after.state().appearance().camo().scale());
         source.retain();
         source.begin();
-        assertNull(source.resolve(null), "Sensor contacts have no model selection to resolve");
+        assertNull(source.resolve((BoardScene.UnitModel) null), "Sensor contacts have no model selection to resolve");
         source.retain();
         assertNotSame(pixels, source.resolve(selection(mek)).state().appearance().camo().image());
         source.clear();

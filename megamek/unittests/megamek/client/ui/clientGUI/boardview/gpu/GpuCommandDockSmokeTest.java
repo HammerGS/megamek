@@ -49,6 +49,7 @@ import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.common.OffBoardDirection;
 import megamek.common.ResolvedAttack;
@@ -298,27 +299,74 @@ class GpuCommandDockSmokeTest {
             clickAndShow(hud, dock, skipHidden, "dock-secondary");
             assertEquals(List.of(DONE), ran);
 
-            // A unit down stands first: the context slot, a tool as narrow as the turns, shows Stand up's glyph and
-            // caption and runs MegaMek's Get Up; the gaits keep their places, Jump disabled. Standing, the slot offers
-            // the stance (Prone) in its place and Get Up waits among More's unavailable commands.
+            // A Mek down plans its stand (GpuStandUp): the context slot, a tool as narrow as the turns, shows Stand up
+            // with its MP and roll, the span says how to stand and go, the note above Confirm what standing costs, and
+            // a click puts the stand in the plan instead of running MegaMek's Get Up. The gaits keep their places,
+            // Jump disabled; Get Up is not among More's commands.
             ran.clear();
-            Shot down = withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true);
+            GpuStandUp.Roll normal = new GpuStandUp.Roll(2, 7, List.of("Base\t5", "Prone\t+2"));
+            GpuStandUp.Roll careful = new GpuStandUp.Roll(3, 5, List.of("Base\t5", "Careful stand\t-2"));
+            Shot down = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true),
+                  new GpuStandUp(false, false, false, normal, null, true, null));
             show(hud, dock, down);
             hud.capture("g6-stand-up").dispose();
             Rectangle slot = GpuHudTestStage.bounds(button(dock, "dock-context"));
             assertEquals("Stand up", button(dock, "dock-context").details.getFirst().getText().toString());
+            assertEquals("2 MP \u00B7 7+", label(dock, "dock-context-cost"));
+            assertEquals("Prone \u00B7 click a hex to stand and go there", label(dock, "dock-span"));
+            assertEquals("Standing costs 2 MP and a 7+ piloting roll (58%). Hold position stays prone.",
+                  label(dock, "dock-stand-note"));
+            assertNull(dock.find("dock-stand-careful"), "no careful choice without TacOps careful standing");
             assertTrue(slot.width < GpuHudTestStage.bounds(button(dock, "dock-mode-walk")).width,
                   "the context slot is narrower than a gait");
             assertTrue(button(dock, "dock-mode-jump").isDisabled());
-            assertNotNull(dock.find("dock-mode-walk"));
+            assertFalse(button(dock, "dock-mode-walk").isDisabled());
             assertTrue(dock.dock().more() == null || Stream.concat(dock.dock().more().items().stream(),
                   dock.dock().more().commands().stream()).noneMatch(command -> command.id().equals(GET_UP)));
             clickAndShow(hud, dock, down, "dock-context");
-            assertEquals(List.of(GET_UP), ran);
+            verify(moves).toggleStand();
+            assertEquals(List.of(), ran);
+
+            // TacOps careful standing: the head offers Normal or Careful with their odds; the span steps aside.
+            Shot choosing = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true),
+                  new GpuStandUp(false, false, false, normal, careful, true, null));
+            show(hud, dock, choosing);
+            hud.capture("g6-stand-careful").dispose();
+            assertEquals("NORMAL 7+ \u00B7 58%", button(dock, "dock-stand-normal").getText().toString());
+            assertEquals("CAREFUL 5+ \u00B7 83%", button(dock, "dock-stand-careful").getText().toString());
+            assertTrue(button(dock, "dock-stand-normal").isChecked());
+            assertEquals("", label(dock, "dock-span"));
+            clickAndShow(hud, dock, choosing, "dock-stand-careful");
+            verify(moves).standCarefully(true);
+
+            // Planned, the slot is pressed and reads Standing; the note warns of the fall, and that a failed normal
+            // stand leaves the turn to try again.
+            Shot planned = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
+                  new GpuStandUp(false, true, false, normal, null, true, null));
+            show(hud, dock, planned);
+            assertEquals("Standing", button(dock, "dock-context").details.getFirst().getText().toString());
+            assertTrue(button(dock, "dock-context").isChecked());
+            assertTrue(label(dock, "dock-stand-note").startsWith("Stands first, 7+. If it fails, "));
+            assertTrue(label(dock, "dock-stand-note").endsWith("then may try again with the MP it has left."));
+
+            // A Mek that can't stand: the slot is disabled and says so, the note says why, the gaits are disabled and
+            // Hold position leads.
+            Shot stuck = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
+                  new GpuStandUp(false, false, false, normal, null, true, "it is stuck"));
+            show(hud, dock, stuck);
+            hud.capture("g6-stand-blocked").dispose();
+            assertTrue(button(dock, "dock-context").isDisabled());
+            assertEquals("can't", label(dock, "dock-context-cost"));
+            assertTrue(label(dock, "dock-stand-note").startsWith("Can't stand: it is stuck. "));
+            assertTrue(button(dock, "dock-mode-walk").isDisabled());
+            assertEquals("Prone", label(dock, "dock-span"));
             Shot standing = withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false);
             show(hud, dock, standing);
             assertEquals("Prone", button(dock, "dock-context").details.getFirst().getText().toString());
-            assertEquals(slot, GpuHudTestStage.bounds(button(dock, "dock-context")), "the slot does not move");
+            // The slot keeps its place in the row; the stand's note above Confirm made the dock taller.
+            Rectangle stance = GpuHudTestStage.bounds(button(dock, "dock-context"));
+            assertEquals(slot.x, stance.x, "the slot does not move");
+            assertEquals(slot.width, stance.width, "the slot keeps its width");
             // Get Up and Hull Down unavailable: More holds only the turns.
             assertEquals(TURNS, usable(dock));
 
@@ -494,7 +542,7 @@ class GpuCommandDockSmokeTest {
             verify(fire, times(2)).stopResolve();
             // H33: the own focus unit's draft, read-only on another player's firing turn, in the foot.
             show(hud, dock, opponent(GamePhase.FIRING, GpuMovePlan.Snapshot.EMPTY, draft(2)));
-            assertEquals(List.of("OPPONENT TURN \u00B7 PRINCESS", "Timber Wolf", "Atlas \u00B7 2 weapon attacks"),
+            assertEquals(List.of("PRINCESS TURN", "Timber Wolf", "Atlas \u00B7 2 weapon attacks"),
                   List.of(label(dock, "dock-title"), label(dock, "dock-span"), label(dock, "dock-foot-bold")));
             assertNull(dock.find("dock-stop"));
 
@@ -813,6 +861,27 @@ class GpuCommandDockSmokeTest {
             Dock dock = dock(hud, plan);
             show(hud, dock, plan);
             assertEquals("", label(dock, "dock-span"));
+            // Only the Atlas can move now: no other unit is next.
+            assertNull(dock.find("dock-next-up"));
+            // With the Marauder and the Panther free to move too, the head names the one the next-unit key selects:
+            // the next by id, wrapping round after the last, with the key that selects it.
+            List<GpuBattleStatus.UnitStatus> free = plan.status().units().stream()
+                  .map(unit -> unit.id() == MARAUDER || unit.id() == PANTHER ? movable(unit) : unit).toList();
+            GpuBattleStatus.Snapshot freeStatus = new GpuBattleStatus.Snapshot(plan.status().round(),
+                  plan.status().phase(), true, plan.status().localPlayerId(), ATLAS, plan.status().turns(), 0, free,
+                  List.of(), false);
+            GpuBoardSource.UiPreferences tab = GpuHudFixtures.with(plan.preferences(), Map.of("binds",
+                  plan.preferences().binds().stream().map(bind -> bind.command() == KeyCommandBind.NEXT_UNIT
+                        ? new GpuBoardSource.Bind(bind.command(), bind.keyCode(), bind.modifiers(), "Tab") : bind)
+                        .toList()));
+            show(hud, dock, new Shot(freeStatus, plan.panels(), plan.commands(), plan.reports(), plan.playback(),
+                  tab));
+            assertEquals(List.of("Marauder", "TAB"), List.of(label(dock, "dock-next-name"),
+                  ((Label) ((Table) dock.find("dock-next-up")).getChildren().get(2)).getText().toString()));
+            hud.capture("g6-movement-next-up").dispose();
+            assertEquals(GpuHudFixtures.ATLAS, GpuCommandDock.nextToMove(freeStatus, PANTHER).id());
+            show(hud, dock, plan);
+            assertNull(dock.find("dock-next-up"));
             UiButton backwards = button(dock, "dock-mode-back");
             assertFalse(backwards.isChecked());
             click(hud, backwards);
@@ -892,6 +961,26 @@ class GpuCommandDockSmokeTest {
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-tank").dispose();
 
+            // An immobile tank keeps its gaits in place, disabled, each saying why instead of its MP; a Mek whose jump
+            // MP are gone keeps Jump, disabled with its reason, and walks as before.
+            Shot immobile = withPlan(movement(atlasRoute(), ATLAS), traits(atlasRoute(),
+                  tankTraits.withHeld(new GpuMovePlan.Held("immobile", null))), tankCommands);
+            show(hud, dock, immobile);
+            hud.capture("g6-movement-immobile").dispose();
+            for (String gait : List.of("dock-mode-walk", "dock-mode-run", "dock-mode-back")) {
+                assertTrue(button(dock, gait).isDisabled(), gait);
+                assertEquals("immobile", button(dock, gait).details.getFirst().getText().toString(), gait);
+            }
+            Shot jetless = withPlan(movement(atlasRoute(), ATLAS), traits(atlasRoute(),
+                  GpuMovePlan.Traits.MEK.withHeld(new GpuMovePlan.Held(null, "no jump MP"))), tankCommands);
+            dock = dock(hud, jetless);
+            show(hud, dock, jetless);
+            assertTrue(button(dock, "dock-mode-jump").isDisabled());
+            assertEquals("no jump MP", button(dock, "dock-mode-jump").details.getFirst().getText().toString());
+            assertFalse(button(dock, "dock-mode-walk").isDisabled());
+            assertTrue(button(dock, "dock-mode-walk").details.getFirst().getText().toString().endsWith(" MP"));
+            dock = dock(hud, tank);
+
             // The tank walking on, before MegaMek's click on its entry hex: the plan's layout, its gaits and turns
             // disabled until it enters, and the prompt in the span.
             GpuMovePlan.Snapshot waiting = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
@@ -938,60 +1027,115 @@ class GpuCommandDockSmokeTest {
     void aerospaceFliesByVelocityThrustTurnsAndAltitude() {
         GpuHudTestStage.run(hud -> {
             hud.size(1920, 1080);
-            // An airborne fighter (TW aerospace movement): MegaMek plots its path, the dock sets its velocity, turns
-            // and altitude; Accelerate, Decelerate, Turn and the altitude steps are not in More.
+            // An airborne fighter on a ground map (TW aerospace movement): MegaMek plots its path, the dock sets its
+            // velocity, its priced turns and altitude; Accelerate, Decelerate, Turn and the altitude steps are not in
+            // More. It owes 40 hexes: the main button says so; its turn costs thrust, so Fly on flies the 2 hexes to
+            // the free turn ahead.
             List<BoardScene.Command> aeroCommands = List.of(command("moveNext", "Next Unit", true),
                   command("moveTurn", "Turn", true), command("MoveAccelerate", "Accelerate", true),
                   command("MoveDecelerate", "Decelerate", false), command("MoveAccNext", "Accelerate next", true),
                   command("moveRaiseElevation", "Go Up", true), command("moveLowerElevation", "Go Down", true),
-                  command("MoveEvadeAero", "Evade", true), command(DONE, "Move", true),
-                  command(GpuBoardActions.CLEAR_ID, "Clear", true));
-            GpuMovePlan.Traits flying = new GpuMovePlan.Traits(false, false, true, 5, false,
-                  new GpuMovePlan.Flight(3, 4, 4, 1, 5, 8, 40));
-            GpuMovePlan.Snapshot flight = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
-                  GpuMovePlan.Mode.OTHER, false, "", List.of(), List.of(), List.of(), null, 2, 1, 5,
-                  EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), true, false, true, Map.of(),
-                  Set.of(), 0, true, false, flying);
-            Shot aero = withPlan(movement(atlasRoute(), ATLAS), flight, aeroCommands);
+                  command("MoveEvadeAero", "Evade", true), command("MoveOff", "Fly Off", true),
+                  command(DONE, "Move", true), command(GpuBoardActions.CLEAR_ID, "Clear", true));
+            List<GpuFlight.Owed> owed = List.of(new GpuFlight.Owed(new Coords(4, 3), 0, 0, GpuFlight.Mark.NONE),
+                  new GpuFlight.Owed(new Coords(4, 2), 0, 0, GpuFlight.Mark.FREE),
+                  new GpuFlight.Owed(new Coords(4, 1), 0, 0, GpuFlight.Mark.THRUST));
+            GpuFlight flying = new GpuFlight(3, 4, 4, 1, 5, 8, 40, 16, 24, new GpuFlight.Turn(true, 1, null, null),
+                  new GpuFlight.Turn(false, 0, "Fly 2 more hexes straight before turning again.", "In 2 hexes"),
+                  owed, null, List.of(), 40, 2);
+            Shot aero = flight(flying, aeroCommands);
             Dock dock = dock(hud, aero);
             show(hud, dock, aero);
             assertNull(dock.find("dock-mode-walk"), "a flight has no gaits");
             assertEquals("3\u21924", label(dock, "dock-velocity-value"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.hexes", 64), label(dock, "dock-velocity-hexes"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.scale", 16), label(dock, "dock-span"));
             assertFalse(button(dock, "dock-accelerate").isDisabled());
             assertTrue(button(dock, "dock-decelerate").isDisabled());
-            assertTrue(turnUsable(dock), "MegaMek's Turn, in More");
+            assertFalse(button(dock, "dock-turn-left").isDisabled());
+            assertEquals("1 THRUST", button(dock, "dock-turn-left").details.getFirst().getText().toString());
+            assertTrue(button(dock, "dock-turn-right").isDisabled());
+            assertEquals("IN 2 HEXES", button(dock, "dock-turn-right").details.getFirst().getText().toString());
+            assertFalse(turnUsable(dock), "the turns are in the row, not in More");
             assertEquals("5", label(dock, "dock-elevation-value"));
-            assertFalse(button(dock, "dock-undo").isDisabled());
-            assertFalse(button(dock, "dock-main").isDisabled());
-            assertEquals(Messages.getString("GpuBoard.hud.dock.flightCost", 1, 5), label(dock, "dock-foot-bold"));
-            assertEquals(Messages.getString("GpuBoard.hud.dock.flightToGo", 40), label(dock, "dock-span"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.thrust", 1, 5), label(dock, "dock-thrust"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.flown", 24, 64), label(dock, "dock-flown"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.toGo", 40), label(dock, "dock-flown-togo"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteTurnCost", 1) + " "
+                  + Messages.getString("GpuBoard.hud.flight.noteNextFree", 2), label(dock, "dock-stand-note"));
+            assertTrue(button(dock, "dock-main").isDisabled(), "a fighter flies its whole velocity first");
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyMore", 40)),
+                  button(dock, "dock-main").getText().toString());
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.flyToFreeTurn", 2) + " \u2191"),
+                  button(dock, "dock-secondary").getText().toString());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.foot", "N") + " · "
+                  + Messages.getString("GpuBoard.hud.flight.fuelBurns", 40, 2), label(dock, "dock-foot"));
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-flight").dispose();
             for (int[] size : new int[][] { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 } }) {
                 hud.size(size[0], size[1]);
                 show(hud, dock, aero);
-                for (String name : List.of("dock-accelerate", "dock-decelerate")) {
+                for (String name : List.of("dock-accelerate", "dock-decelerate", "dock-turn-left", "dock-turn-right")) {
                     Label caption = button(dock, name).getLabel();
                     assertTrue(caption.getPrefWidth() <= caption.getWidth() + .5f,
                           name + " fits its caption at " + size[0] + "x" + size[1] + ": " + caption.getPrefWidth()
                                 + " in " + caption.getWidth() + ", dock " + dock.root().getWidth());
                 }
+                hud.capture("g6-movement-flight-" + size[0]).dispose();
             }
             hud.size(1920, 1080);
             show(hud, dock, aero);
             click(hud, button(dock, "dock-accelerate"));
             assertEquals(List.of("MoveAccelerate"), ran);
             ran.clear();
+            click(hud, button(dock, "dock-turn-left"));
+            verify(moves).turn(-1);
+            click(hud, button(dock, "dock-secondary"));
+            verify(moves).flyOn();
             click(hud, button(dock, "dock-main"));
-            assertEquals(List.of(DONE), ran);
-            ran.clear();
+            assertEquals(List.of(), ran, "nothing to confirm while hexes are owed");
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
-            assertEquals(List.of("MORE MOVEMENT", "TURN LEFT", "TURN RIGHT", "ACCELERATE NEXT", "EVADE"),
-                  texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "EVADE", "FLY OFF"), texts(dock.drawer()));
+            click(hud, button(dock, "dock-more"));
+
+            // At the north edge with velocity left: the main button flies off.
+            GpuFlight edge = new GpuFlight(3, 3, 1, 0, 5, 8, 10, 16, 38, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+                  List.of(), new GpuFlight.Exit(GpuFlight.Edge.NORTH, new Coords(4, 0), 10), List.of(), -1, -1);
+            Shot atEdge = flight(edge, aeroCommands);
+            show(hud, dock, atEdge);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteAtEdge",
+                  Messages.getString("GpuBoard.hud.flight.edge.north"), 10), label(dock, "dock-stand-note"));
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertEquals("FLY OFF", button(dock, "dock-main").getText().toString());
+            hud.capture("g6-movement-flight-edge").dispose();
+            click(hud, button(dock, "dock-main"));
+            assertEquals(List.of("MoveOff"), ran);
+            ran.clear();
+
+            // Velocity 0 stalls: the note warns in coral, and the move can be confirmed.
+            GpuFlight stall = new GpuFlight(1, 0, 0, 1, 5, 8, 0, 16, 0, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+                  List.of(), null, List.of(new GpuFlight.Roll(GpuFlight.Risk.STALL, 8)), -1, -1);
+            Shot stalling = flight(stall, aeroCommands);
+            show(hud, dock, stalling);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteStall"), label(dock, "dock-stand-note"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.flownNone"), label(dock, "dock-flown"));
+            assertFalse(button(dock, "dock-main").isDisabled());
+            hud.capture("g6-movement-flight-stall").dispose();
+            click(hud, button(dock, "dock-main"));
+            assertEquals(List.of(DONE), ran);
         });
     }
 
+    /** The fighter of the flight test, plotting {@code flight}. */
+    private Shot flight(GpuFlight flight, List<BoardScene.Command> commands) {
+        GpuMovePlan.Traits flying = new GpuMovePlan.Traits(false, false, true, 5, false, flight);
+        GpuMovePlan.Snapshot plan = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
+              GpuMovePlan.Mode.OTHER, false, "", List.of(), List.of(), List.of(), null, 0, 1, 5,
+              EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), true, false, true, Map.of(),
+              Set.of(), 0, true, false, flying);
+        return withPlan(movement(atlasRoute(), ATLAS), plan, commands);
+    }
     /** The plan with {@code traits}: the unit's kind, gaits and elevation. */
     private static GpuMovePlan.Snapshot traits(GpuMovePlan.Snapshot p, GpuMovePlan.Traits traits) {
         return new GpuMovePlan.Snapshot(p.active(), p.planner(), p.external(), p.entityId(), p.mode(), p.explicit(),
@@ -1736,6 +1880,12 @@ class GpuCommandDockSmokeTest {
               command.unitAction()) : command).toList());
     }
 
+    /** The shot whose plan is the Atlas down, without a route, with {@code stand}. */
+    private Shot withStand(Shot shot, GpuStandUp stand) {
+        return withPlan(shot, traits(explicit(GpuMovePlan.Mode.AUTO, ""), GpuMovePlan.Traits.MEK.withStand(stand)),
+              shot.commands());
+    }
+
     /**
      * The shot with MegaMek's Get Up, available while the unit, or its plan's end, is down; the Atlas's board label
      * then says it is prone.
@@ -1952,6 +2102,18 @@ class GpuCommandDockSmokeTest {
         Label label = dock.find(name);
         assertNotNull(label, name);
         return label.getText().toString();
+    }
+
+    /** The unit free to move in the local player's turn. */
+    private static GpuBattleStatus.UnitStatus movable(GpuBattleStatus.UnitStatus unit) {
+        return new GpuBattleStatus.UnitStatus(unit.id(), unit.side(), unit.sensorContact(), unit.name(),
+              unit.chassis(), unit.model(), unit.tons(), unit.weightClass(), unit.formation(), unit.pilot(),
+              unit.gunnery(), unit.piloting(), unit.armor(), unit.structure(), unit.heat(), unit.heatRgb(),
+              unit.heatCapacity(), unit.walk(), unit.run(), unit.jump(), unit.moved(), unit.mpUsed(),
+              unit.hexesMoved(), unit.facing(), unit.tmm(), true, true, false, false, unit.damageLevel(),
+              unit.destroyedLocations(), unit.heatEffects(), unit.position(), unit.boardId(), unit.icon(),
+              unit.statusWords(), unit.weightClassIndex(), unit.declaredAttacks(), unit.ownerId(), unit.statusTiles(),
+              unit.label(), unit.marks(), unit.twist(), unit.moveRgb(), unit.tmmShown());
     }
 
     private static UiButton button(Dock dock, String name) {

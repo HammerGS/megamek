@@ -1,14 +1,19 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Container;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.Widget;
@@ -50,6 +55,12 @@ final class GpuPhaseHeader implements GpuHud.Component {
     private final Label who;
     private final Container<Label> nameLine;
     private final Container<Label> whoLine;
+    /** The movement phase's tally under the who line: each side's units to move, then whose turn comes next. */
+    private final Table tally = new Table();
+    private final Container<Table> tallyLine;
+    private final Cell<Container<Table>> tallyCell;
+    private List<Count> shownCounts = List.of();
+    private GpuBattleStatus.Slot shownNext;
     private final Order order = new Order();
     private final float nameScale;
     private boolean narrow;
@@ -72,10 +83,15 @@ final class GpuPhaseHeader implements GpuHud.Component {
         // Each line sits on its own subtitle plate, hugging the text, so it reads over snow as over night.
         nameLine = plate(name, 24, 2, 12);
         whoLine = plate(who, 14, 2, 10);
+        tally.setName("phase-tally");
+        tallyLine = new Container<>(tally);
+        tallyLine.setBackground(ui.skin.getDrawable("subtitle"));
+        tallyLine.height(14).pad(2, 10, 2, 10);
         root.add(nameLine).minWidth(0).row();
         // The order keeps its row while it has no turns, so the lines never move.
         root.add(order).growX().height(BLOCK_HEIGHT).padTop(7).padBottom(7).row();
-        root.add(whoLine).minWidth(0);
+        root.add(whoLine).minWidth(0).row();
+        tallyCell = root.add((Container<Table>) null).minWidth(0).padTop(3);
     }
 
     /** A line's plate: the label at {@code height}, padded, on the rounded subtitle backing. */
@@ -128,6 +144,57 @@ final class GpuPhaseHeader implements GpuHud.Component {
         // Under double blind the server reports no turn order, and the header shows none.
         order.show(status.turnOrderHidden() ? List.of() : status.turns(), status.turnIndex(), phase != shownPhase);
         shownPhase = phase;
+        List<Count> counts = phase.isMovement() ? counts(status) : List.of();
+        GpuBattleStatus.Slot next = counts.isEmpty() || status.turnOrderHidden()
+              || status.turnIndex() + 1 >= status.turns().size() ? null : status.turns().get(status.turnIndex() + 1);
+        if (!counts.equals(shownCounts) || !Objects.equals(next, shownNext)) {
+            shownCounts = counts;
+            shownNext = next;
+            fillTally(counts, next);
+        }
+        tallyCell.setActor(counts.isEmpty() ? null : tallyLine);
+    }
+
+    /** A side and how many of its units still move this phase. */
+    record Count(GpuBattleStatus.Side side, int toMove) { }
+
+    /**
+     * Each side's units in the movement phase, own first: of the units it can see that are neither destroyed nor
+     * sensor contacts, those still to move; a side without such units is left out.
+     */
+    static List<Count> counts(GpuBattleStatus.Snapshot status) {
+        List<Count> counts = new ArrayList<>();
+        for (GpuBattleStatus.Side side : GpuBattleStatus.Side.values()) {
+            List<GpuBattleStatus.UnitStatus> units = status.units().stream()
+                  .filter(unit -> unit.side() == side && !unit.destroyed() && !unit.sensorContact()).toList();
+            if (!units.isEmpty()) {
+                counts.add(new Count(side, (int) units.stream().filter(GpuBattleStatus.UnitStatus::pending).count()));
+            }
+        }
+        return counts;
+    }
+
+    /** Rebuilds the tally: a square in each side's colour before "You · 2 to move", then "Next: Princess". */
+    private void fillTally(List<Count> counts, GpuBattleStatus.Slot next) {
+        tally.clearChildren();
+        for (Count count : counts) {
+            tally.add(new Image(ui.skin.newDrawable("white", sideColor(count.side())))).size(6)
+                  .padLeft(tally.getCells().isEmpty() ? 0 : 12).padRight(4);
+            tally.add(label("hud-medium", 11, UiTheme.TEXT)).getActor()
+                  .setText(Messages.getString("GpuBoard.hud.phase.tally."
+                        + count.side().name().toLowerCase(Locale.ROOT)));
+            tally.add(label("hud-body", 11, UiTheme.MUTED)).padLeft(4).getActor().setText(count.toMove() == 0
+                  ? Messages.getString("GpuBoard.hud.phase.tally.allMoved")
+                  : Messages.getString("GpuBoard.hud.phase.tally.toMove", count.toMove()));
+        }
+        if (next != null) {
+            tally.add(label("hud-body", 11, UiTheme.MUTED)).padLeft(12).getActor()
+                  .setText(Messages.getString("GpuBoard.hud.phase.tally.next"));
+            tally.add(label("hud-medium", 11, turnColor(next))).padLeft(4).getActor()
+                  .setText(next.side() == GpuBattleStatus.Side.OWN ? Messages.getString("GpuBoard.hud.phase.tally.own")
+                        : next.playerName().isEmpty() ? Messages.getString("GpuBoard.hud.phase.tally.opponent")
+                        : next.playerName());
+        }
     }
 
     /** The mock's phase names (B2); MegaMek's own name for every other phase. */

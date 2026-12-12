@@ -30,6 +30,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
+import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.TimeUtils;
@@ -66,7 +67,11 @@ final class GpuContactsPanel implements GpuHud.Component {
     private static final long UNFOLD_DELAY = 250;
     private static final long FOLD_DELAY = 400;
     private static final Color MOVED = Color.valueOf("BFEEE2");
-    private static final Color HOT = Color.valueOf("FF8A5B");
+    static final Color HOT = Color.valueOf("FF8A5B");
+    /** The header's gaps before its count and "● 2", and before "to move"; the pin's 28 and its gap. */
+    private static final float COUNT_GAP = 8;
+    private static final float VERB_GAP = 4;
+    private static final float PIN_SPAN = 30;
     private static final Color SEPARATOR_LINE = new Color(43 / 255f, 56 / 255f, 71 / 255f, .45f);
     private static final Color HOVER = new Color(1, 1, 1, .07f);
     private static final Color INSPECTED = new Color(UiTheme.CORAL.r, UiTheme.CORAL.g, UiTheme.CORAL.b, .1f);
@@ -99,11 +104,34 @@ final class GpuContactsPanel implements GpuHud.Component {
     private final IntConsumer select;
     private final Table root;
     /** The open panel's header (title, count, the preview's toggles, pin) and the rail's (the count). */
-    private final Table openHead = new Table();
+    private final Table openHead = new Table() {
+        @Override
+        public void layout() {
+            if (fitHead(getWidth())) {
+                invalidate();
+            }
+            super.layout();
+        }
+
+        /** The title, the preview's toggles and the pin: the count and "● 2 to move" give way (fitHead). */
+        @Override
+        public float getMinWidth() {
+            return getPadLeft() + getPadRight() + title.getPrefWidth() + PIN_SPAN + togglesSpan();
+        }
+    };
     private final Table railHead = new Table();
     private final Cell<Table> headCell;
+    private final Label title;
     private final Label count;
+    private final Cell<Label> countCell;
     private final Label railCount;
+    /** "● 2 to move" beside the header's count, while enemies still act this phase. */
+    private final Table pendingCount = new Table();
+    private final Cell<Table> pendingCell;
+    private final Image pendingDisc;
+    private final Label pendingNumber;
+    private final Label pendingVerb;
+    private final Cell<Label> verbCell;
     private final Table toggles = new Table();
     private final Cell<Table> togglesCell;
     private final UiButton pin;
@@ -178,11 +206,21 @@ final class GpuContactsPanel implements GpuHud.Component {
 
         openHead.setName("contacts-header");
         openHead.pad(0, 12, 0, 6);
-        openHead.add(ui.label(UiTheme.upper(text("GpuBoard.hud.common.contacts")), "hud-title", 14, UiTheme.TEXT))
-              .padRight(8);
+        title = ui.label(UiTheme.upper(text("GpuBoard.hud.common.contacts")), "hud-title", 14, UiTheme.TEXT);
+        openHead.add(title);
         count = ui.label("", "hud-medium", 12, UiTheme.MUTED);
         count.setName(UiKit.HEADER_COUNT);
-        openHead.add(count).growX().left();
+        countCell = openHead.add(count).padLeft(COUNT_GAP);
+        // "● 2 to move": the enemies still to act this phase, while any is (fitHead drops its parts as it narrows).
+        pendingCount.setName("contacts-pending");
+        pendingDisc = disc();
+        pendingNumber = ui.label("", "hud-medium", 12, UiTheme.MUTED);
+        pendingVerb = ui.label("", "hud-medium", 12, UiTheme.MUTED);
+        pendingCount.add(pendingDisc).minWidth(Value.prefWidth).padRight(5);
+        pendingCount.add(pendingNumber);
+        verbCell = pendingCount.add(pendingVerb).padLeft(VERB_GAP);
+        pendingCell = openHead.add((Table) null).padLeft(COUNT_GAP);
+        openHead.add().growX();
         togglesCell = openHead.add((Table) null).padLeft(6);
         openHead.add(pin).size(28).padLeft(2);
         // The rail's header sits at the window's edge, over the rows' sprites.
@@ -313,6 +351,14 @@ final class GpuContactsPanel implements GpuHud.Component {
         boolean rail = shown.folded();
         count.setText(String.valueOf(enemies.size()));
         railCount.setText(String.valueOf(enemies.size()));
+        String verb = verb();
+        long pending = verb == null ? 0 : enemies.stream().filter(this::toAct).count();
+        pendingNumber.setText(String.valueOf(pending));
+        pendingVerb.setText(verb == null ? "" : text(verb));
+        Table pendingActor = pending > 0 ? pendingCount : null;
+        if (pendingCell.getActor() != pendingActor) {
+            pendingCell.setActor(pendingActor);
+        }
         togglesCell.setActor(previewing ? toggles : null);
         Table head = rail ? railHead : openHead;
         if (headCell.getActor() != head) {
@@ -447,6 +493,14 @@ final class GpuContactsPanel implements GpuHud.Component {
                 tn.add(ui.label(text("GpuBoard.hud.common.targetNumber", shown(out.best())), "hud-heading", 20,
                       Color.WHITE)).right().height(20).row();
                 tn.add(ui.label(percent(out.odds()), "hud-medium", 11, UiTheme.MINT)).right().padTop(3);
+            } else if (!unit.destroyed() && unit.tmmShown()
+                  && (!unit.moved().isEmpty() || UnitRow.held(unit, shown.status().phase()))) {
+                // Out of reach from here, a moved or held enemy shows what its movement adds to any roll against it,
+                // so the player can judge whether a hex that reaches it is worth the move.
+                tn.add(ui.label(signed(unit.tmm()), "hud-heading", 16, MOVED)).right().height(16).row();
+                tn.add(ui.label(text("GpuBoard.hud.contacts.tmm"), "hud-caption", 10, UiTheme.MUTED)).right()
+                      .padTop(3);
+                ui.tip(tn).getActor().setText(text("GpuBoard.hud.contacts.tmmTip"));
             } else {
                 tn.add(ui.label("\u2014", "hud-medium", 11, UiTheme.MINT)).right();
             }
@@ -556,6 +610,56 @@ final class GpuContactsPanel implements GpuHud.Component {
               ? -1 : from.position().distance(unit.position());
     }
 
+    /** The phase's verb for the enemies still to act ("to move"), or null outside a phase in which they act in turn. */
+    private String verb() {
+        GamePhase phase = shown.status().phase();
+        return phase.isDeployment() ? null : GpuForcesPanel.verb(phase);
+    }
+
+    /** Whether the enemy still acts this phase, as far as the local player sees it. */
+    private boolean toAct(UnitStatus unit) {
+        return unit.pending() && !unit.destroyed() && !unit.sensorContact()
+              && !UnitRow.acted(unit, shown.status().phase());
+    }
+
+    /**
+     * Fits the open header to {@code width}: as it narrows it drops "to move" first, then the "● 2", then the enemy
+     * count, so the title, the preview's toggles and the pin keep their room. True when a part was shown or dropped.
+     */
+    private boolean fitHead(float width) {
+        float room = width - openHead.getMinWidth();
+        boolean pending = pendingCell.hasActor();
+        float total = COUNT_GAP + count.getPrefWidth();
+        float number = COUNT_GAP + pendingDisc.getPrefWidth() + 5 + pendingNumber.getPrefWidth();
+        float word = VERB_GAP + pendingVerb.getPrefWidth();
+        boolean changed = fit(countCell, room >= total, COUNT_GAP);
+        changed |= fit(pendingCell, pending && room >= total + number, COUNT_GAP);
+        return fit(verbCell, pending && room >= total + number + word, VERB_GAP) | changed;
+    }
+
+    private float togglesSpan() {
+        return togglesCell.hasActor() ? toggles.getPrefWidth() + togglesCell.getPadLeft() : 0;
+    }
+
+    /** Shows or drops a header part's cell; true when that changed. */
+    private static boolean fit(Cell<?> cell, boolean shown, float gap) {
+        Actor actor = cell.getActor();
+        if (actor == null || actor.isVisible() == shown) {
+            return false;
+        }
+        actor.setVisible(shown);
+        cell.width(shown ? Value.prefWidth : Value.zero).padLeft(shown ? gap : 0);
+        cell.getTable().invalidate();
+        return true;
+    }
+
+    /** The amber disc of an enemy still to act. */
+    private Image disc() {
+        Image disc = new Image(ui.skin.getDrawable("unit-disc-6"));
+        disc.setColor(UiTheme.AMBER);
+        return disc;
+    }
+
     /**
      * The second line's right part: what keeps the enemy from acting (shut down, prone), else its movement this round
      * with its target modifier, else that it acts now, else its movement points.
@@ -573,6 +677,11 @@ final class GpuContactsPanel implements GpuHud.Component {
                   : moved, Tone.OK);
         }
         GamePhase phase = shown.status().phase();
+        if (UnitRow.held(unit, phase)) {
+            String held = text("GpuBoard.hud.forces.held");
+            return new Line(unit.tmmShown() ? held + SEPARATOR + String.format(Locale.ROOT, "%+d", unit.tmm())
+                  : held, Tone.OK);
+        }
         Line status = UnitRow.contactLine(unit, shown.status());
         if (phase.isMovement() && status.tone() == Tone.OK) {
             return status;
@@ -587,7 +696,7 @@ final class GpuContactsPanel implements GpuHud.Component {
      * during the fire preview, the best roll, next to the sprite where the open row has it. A sensor contact shows as
      * a "?" with its distance. A click inspects the enemy, a right click opens its menu.
      */
-    private final class ContactRow extends Table {
+    final class ContactRow extends Table {
         private final ClickListener pointer;
         private final Cell<Table> face;
         // Open form.
@@ -599,26 +708,27 @@ final class GpuContactsPanel implements GpuHud.Component {
         private final Container<Actor> tag = new Container<>();
         private final Label pilot = ui.label("", "hud-small", 11.5f, UiTheme.MUTED);
         private final Label skills = ui.label("", "hud-medium", 11.5f, UiTheme.TEXT);
-        private final Label detail = ui.label("", "hud-medium", 11.5f, UiTheme.TEXT);
+        final Label detail = ui.label("", "hud-medium", 11.5f, UiTheme.TEXT);
         private final Table bars = new Table();
         private final GpuHudKit.MeterBar armor = kit.bar(66, 5);
         private final GpuHudKit.MeterBar structure = kit.bar(46, 5);
         private final Label structureCaption = ui.label("S", "hud-caption", 10, UiTheme.MUTED);
         private final Label heat = ui.label("", "hud-medium", 11.5f, UiTheme.AMBER);
-        private final UiKit.Icon flame = ui.icon("flame", 12, UiTheme.AMBER);
+        final UiKit.Icon flame = ui.icon("flame", 12, UiTheme.AMBER);
         // Rail form.
         private final Table rail = new Table();
         private final GpuHudKit.UnitSprite railSprite = kit.sprite(36, 28);
         private final Label code = ui.label("", "hud-name", 10.5f, UiTheme.TEXT);
         private final Label codeMarker = ui.label("", "hud-name", 10.5f, UiTheme.CORAL);
         private final Container<Actor> dot = new Container<>();
+        private final Label tmm = ui.label("", "hud-medium", 10, MOVED);
         private final Table railBars = new Table();
         private final GpuHudKit.MeterBar railArmor = kit.bar(40, 3);
         private final GpuHudKit.MeterBar railStructure = kit.bar(40, 3);
         private final Cell<GpuHudKit.MeterBar> railStructureCell;
         private final Label roll = ui.label("", "hud-medium", 11, Color.WHITE);
         private final Cell<Actor> railLower;
-        private boolean highlight;
+        boolean highlight;
 
         private ContactRow(int id) {
             setName("contacts-unit-" + id);
@@ -629,7 +739,16 @@ final class GpuContactsPanel implements GpuHud.Component {
             model.setEllipsis(true);
             pilot.setEllipsis(true);
             detail.setEllipsis(true);
-            Table line1 = new Table();
+            Table line1 = new Table() {
+                @Override
+                public void layout() {
+                    if (tag.getActor() instanceof GpuHudKit.Badge badge && badge.fit(getWidth() - name.getPrefWidth()
+                          - 4 - marker.getPrefWidth() - 6 - model.getPrefWidth() - 6)) {
+                        invalidate();
+                    }
+                    super.layout();
+                }
+            };
             line1.add(name).minWidth(0);
             line1.add(marker).padLeft(4);
             line1.add(model).growX().minWidth(0).padLeft(6).left();
@@ -702,8 +821,13 @@ final class GpuContactsPanel implements GpuHud.Component {
                 code.setText(sensor ? away : GpuForcesPanel.code(unit));
                 code.setColor(sensor ? UiTheme.MUTED : UiTheme.TEXT);
                 codeMarker.setText(sensor ? "" : GpuForcesPanel.marker(unit));
-                dot.setActor(unit.destroyed() ? ui.icon("close", 11, UiTheme.CORAL)
-                      : acted ? ui.icon("check", 11, UiTheme.MUTED) : null);
+                // A moved or held enemy's check gives way to its target movement modifier, as the forces rail shows
+                // its own.
+                boolean showTmm = !sensor && !unit.destroyed() && acted && unit.tmmShown()
+                      && (!unit.moved().isEmpty() || UnitRow.held(unit, shown.status().phase()));
+                tmm.setText(showTmm ? String.format(Locale.ROOT, "%+d", unit.tmm()) : "");
+                dot.setActor(unit.destroyed() ? ui.icon("close", 11, UiTheme.CORAL) : showTmm ? tmm
+                      : acted ? ui.icon("check", 11, UiTheme.MUTED) : verb() != null && toAct(unit) ? disc() : null);
                 if (sensor) {
                     railLower.setActor(null);
                 } else if (contact != null) {
@@ -726,14 +850,22 @@ final class GpuContactsPanel implements GpuHud.Component {
                 name.setText(UiTheme.upper(sensor ? text(SENSOR_CONTACT) : unit.chassis()));
                 marker.setText(sensor ? "" : GpuForcesPanel.marker(unit));
                 model.setText(sensor ? "" : unit.model());
+                // A phase in which units act in turn badges each enemy To move or Moved; its distance then leads the
+                // second line.
+                String verb = sensor || unit.destroyed() ? null : verb();
+                Actor badge = verb == null ? null : acted
+                      ? kit.badge(ui.icon("check", 12, UiTheme.MUTED), text(verb.replace(".verb", ".done")),
+                      UiTheme.MUTED)
+                      : toAct(unit) ? kit.badge(disc(), text(verb), UiTheme.AMBER) : null;
                 tag.setActor(unit.destroyed() ? ui.label(UiTheme.upper(text("GpuBoard.hud.state.destroyed")),
-                      "hud-mini", 10, UiTheme.CORAL) : acted ? ui.icon("check", 14, UiTheme.MUTED)
+                      "hud-mini", 10, UiTheme.CORAL) : badge != null ? badge
+                      : acted ? ui.icon("check", 14, UiTheme.MUTED)
                       : away.isEmpty() ? null : ui.label(away, "hud-medium", 11, UiTheme.MUTED));
                 boolean known = !sensor && !unit.pilot().isBlank();
                 pilot.setText(sensor ? text("GpuBoard.hud.status.sensorReturn") : known ? unit.pilot() : "");
                 skills.setText(known ? unit.gunnery() + "/" + unit.piloting() : "");
                 Line line = sensor ? new Line("", Tone.NORMAL) : motion(unit);
-                detail.setText(line.text());
+                detail.setText(badge != null && !away.isEmpty() ? away + SEPARATOR + line.text() : line.text());
                 detail.setColor(line.tone() == Tone.OK ? MOVED : line.tone() == Tone.NORMAL ? UiTheme.TEXT
                       : line.tone().color);
                 bars.setVisible(!sensor);

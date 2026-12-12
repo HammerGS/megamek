@@ -631,6 +631,24 @@ class GpuChatToastModalSmokeTest {
                 click(hud.hud.stage, button(modal, "OK"));
                 answered(hud.source, 51, new DialogAnswer(0, List.of(), null, false, List.of("30", "North", "SE",
                       "true")));
+
+                // A PASSWORD field shows bullets and answers the text typed, as the Reset Game confirmation asks.
+                DialogRequest reset = new DialogRequest(52, DialogKind.FORM, "Reset Game",
+                      "End the current game for everyone and return the server to the lobby?\n\nThe game is not saved"
+                            + " first.", false, List.of("Reset Game", "Cancel"), 0, 1, List.of(), List.of(), "", false,
+                      null, null, null, List.of(new DialogField("Server Password:", FieldKind.PASSWORD, List.of(), 0,
+                      0, "atlas")));
+                hud.show(frame, reset);
+                hud.show(frame, reset);
+                hud.type("-7d");
+                TextField password = all(modal, TextField.class).getFirst();
+                assertTrue(password.isPasswordMode(), "the password shows as bullets");
+                String typed = password.getText();
+                assertTrue(typed.endsWith("-7d"), typed);
+                UiTestStage.assertTexts(modal);
+                UiTestStage.capture("modal-password", harness.width(), harness.height()).dispose();
+                click(hud.hud.stage, button(modal, "RESET GAME"));
+                answered(hud.source, 52, new DialogAnswer(0, List.of(), null, false, List.of(typed)));
             }
         });
     }

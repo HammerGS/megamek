@@ -196,6 +196,7 @@ final class GpuHud implements GpuBoardHud {
     private final GpuArrivalCues arrivalCues;
     private final GpuIncomingCues incomingCues;
     private final GpuBoardTags boardTags;
+    private final GpuBoardTags routeRolls;
     /** The layer of Help, Menu, Players and the tuning panel: a focus in it is that dialog's Esc step. */
     private final Group dialogs;
     private final UiModal centeredDialogs;
@@ -342,7 +343,8 @@ final class GpuHud implements GpuBoardHud {
         GpuHexTip hexTip = new GpuHexTip(kit, state, contextMenu);
         arrivalCues = new GpuArrivalCues(kit, source, state);
         incomingCues = new GpuIncomingCues(kit, source, state);
-        boardTags = new GpuBoardTags(kit);
+        boardTags = new GpuBoardTags(kit, "board-tags");
+        routeRolls = new GpuBoardTags(kit, "route-rolls");
         GpuAimDialog aim = new GpuAimDialog(kit, source, state, paperdolls);
         List<Component> parts = new ArrayList<>(List.of(nameplates, deployConfirm, moveConfirm, boardLabels,
               targetCards, losPanel,
@@ -351,7 +353,7 @@ final class GpuHud implements GpuBoardHud {
               hint,
               minimap, overlays,
               contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, waypoint, hexTip, aim,
-              toasts, modal, arrivalCues, incomingCues, boardTags));
+              toasts, modal, arrivalCues, incomingCues, boardTags, routeRolls));
 
         // The Tactical View's north mark first: the prototype draws it on the board, under the labels (G4). Then the
         // prototype's #fx strokes (guides, traces, leaders) under every board label, the nameplates included (G8b).
@@ -363,11 +365,15 @@ final class GpuHud implements GpuBoardHud {
               // The edges' incoming marks lie on the board, under every unit's label and the move and deploy controls.
               slot(labels, incomingCues.boardActor()),
               slot(labels, nameplates.actor()), slot(labels, boardLabels.actor()), slot(labels, targetCards.actor()), slot(labels, losPanel.actor()),
+              // A planned route's rolls over the units' labels, which crowd its hexes in the Tactical View.
+              slot(labels, routeRolls.actor()),
               slot(labels, deployConfirm.actor()), slot(labels, moveConfirm.actor()),
               slot(popover, hexTip.actor()), slot(popover, incomingCues.actor()), slot(popover, arrivalCues.actor()),
               slot(popover, unitCard.overlay()),
               slot(popover, otherUnitCard.overlay()),
               slot(popover, recordSheet.overlay()),
+              // A hovered roll's breakdown is what the pointer asks for: over the chips and every hover card.
+              slot(popover, routeRolls.card()),
               slot(popover, waypoint.actor()),
               slot(popover, contextMenu.actor()), slot(popover, dock.confirmation().actor())));
         // Text over the board: it counts as a panel for the labels' placement, but presses pass through it.
@@ -642,6 +648,11 @@ final class GpuHud implements GpuBoardHud {
         boardTags.tags(tags);
     }
 
+    /** The plates of the rolls the planned route needs, before this frame's update. */
+    void routeRolls(List<GpuBoardTags.Tag> tags) {
+        routeRolls.tags(tags);
+    }
+
     private void restoreDeployOverlay(GpuBoardSource.Frame frame) {
         for (int index = 0; index < DEPLOY_OVERLAY_ITEMS.size(); index++) {
             setViewToggle(frame.globalCommands(), DEPLOY_OVERLAY_ITEMS.get(index), deployOverlayRestore[index]);
@@ -665,6 +676,15 @@ final class GpuHud implements GpuBoardHud {
      * stays a click.
      */
     boolean facesFrom(Coords coords) {
+        return facesFrom(coords, false);
+    }
+
+    /**
+     * {@link #facesFrom(Coords)}; a flight turns on the end of its route only while a turn is possible there, and on a
+     * hex ahead its velocity still owes where it may turn, which the drag flies it on to first. {@code turning}: a drag
+     * that already turned the flight there keeps swinging, as the turn it took may be the only one the hex allows.
+     */
+    boolean facesFrom(Coords coords, boolean turning) {
         if (inputs == null || coords == null || inputs.dialog() != null || inputs.frame().scene() == null) {
             return false;
         }
@@ -675,9 +695,20 @@ final class GpuHud implements GpuBoardHud {
         int actorId = status.actorId();
         if (status.phase().isMovement()) {
             GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
+            BoardScene scene = inputs.frame().scene();
             if (!plan.active() || !plan.facingMatters()
-                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(inputs.frame().scene()))) {
+                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene))) {
                 return false;
+            }
+            GpuFlight flight = plan.traits().flight();
+            if (flight != null) {
+                if (flight.owed().stream().anyMatch(owed -> owed.mark() != GpuFlight.Mark.NONE
+                      && owed.boardId() == scene.boardId() && coords.equals(owed.coords()))) {
+                    return true;
+                }
+                if (!turning && !flight.turnLeft().able() && !flight.turnRight().able()) {
+                    return false;
+                }
             }
             if (plan.destination() != null) {
                 return coords.equals(plan.destination());
@@ -712,13 +743,18 @@ final class GpuHud implements GpuBoardHud {
      * turns the route's end (G9, at the MP the turn costs), and a walk-on unit's bare entry without spending MP.
      */
     void faceToward(Coords coords) {
+        faceToward(null, coords);
+    }
+
+    /** {@link #faceToward(Coords)} in a drag from {@code from}: a flight's hex ahead flies it there and turns there. */
+    void faceToward(Coords from, Coords coords) {
         if (coords == null) {
             return;
         }
         if (inputs != null && inputs.frame().status().phase().isMovement()) {
             BoardScene scene = inputs.frame().scene();
             if (scene != null) {
-                source.moves().faceToward(coords, scene.boardId());
+                source.moves().faceToward(from, coords, scene.boardId());
             }
             return;
         }

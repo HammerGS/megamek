@@ -3,132 +3,213 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.function.IntConsumer;
 
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Cell;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiTheme;
 
 /**
  * The board chip that deployment ({@link GpuDeployConfirm}) and movement ({@link GpuMoveConfirm}) stand on the unit
- * they act on, so both read and stack the same way. From the unit up: the unit's height row ({@link HeightRow}: lower,
- * the height, higher), the chip's buttons, then the unit's setup tag ({@link GpuSetupTag}). The height sits on the unit
- * because it says where the unit stands; the buttons and the tag they send stay together above it. The column keeps
- * inside the window as one piece, so its order never changes. A unit whose facing matters gets turn arrows at its sides
- * ({@link TurnArrows}), below the column.
+ * they act on, so both read and act the same way. The chip ({@link Chip}) is one row: its main button says what it
+ * sends (Deploy, Move · Run 4/5, Hold) and, on a second line, what the unit ends with (its height, TMM, heat); a unit
+ * with a choice of heights gets lower and higher as the chip's ends, and a unit that can be taken back a ✕. Above the
+ * chip stands the unit's setup tag ({@link GpuSetupTag}); the column keeps inside the window as one piece. A unit
+ * whose facing matters gets quiet turn arrows at its sides ({@link TurnArrows}), below the chip.
  */
 final class GpuBoardChip {
     /** The column's distance above the unit, and from the window's edges. */
     static final float LIFT = 4;
     static final float MARGIN = 8;
-    /** The buttons' height (and the square buttons' width), and the gap between buttons and rows. */
+    /** The buttons' least height (and the square buttons' width), and the gap between buttons and rows. */
     static final float BUTTON = 28;
     static final float GAP = 4;
-    /** The height read-out's least width, and so the least width of a row: lower, the height, higher. */
-    static final float READOUT = 64;
-    static final float MIN_WIDTH = READOUT + 2 * (BUTTON + GAP);
-    /** The room the height row takes under the buttons. */
-    static final float HEIGHT_ROOM = BUTTON + GAP;
 
     private GpuBoardChip() {
     }
 
-    /** Steps a height: {@code step} up or down, {@code wrap} for a click on the read-out, which cycles. */
-    @FunctionalInterface
-    interface Stepper {
-        void step(int step, boolean wrap);
-    }
+    /**
+     * The chip: lower, the main button (its text, a second line, and a colour line along its bottom), higher, an
+     * optional slot for the caller's own button, then ✕ a step apart: the height pair brackets what it changes, and
+     * the button that undoes stands last. Lower, higher, ✕ and the slot close their cells while hidden.
+     * It is named {@code name}-chip, its parts {@code name}-done, -stats, -gait, -height-down, -height-up and -clear.
+     */
+    static final class Chip extends Table {
+        /** The main button's least width. */
+        static final float CONFIRM = 96;
+        /** ✕ stands a double gap from the rest, apart from the controls it would undo. */
+        private static final float CLEAR_GAP = 2 * GAP;
+        /** The colour line along the main button's bottom: 2 units high, inset from its rounded corners. */
+        private static final float LINE_HEIGHT = 2;
+        private static final float LINE_INSET = 4;
 
-    /** The unit's height row: lower, the height (a step button, so it reads as one control with its arrows), higher. */
-    static final class HeightRow extends Table {
+        private final UiButton confirm;
+        private final Label confirmTip;
+        private final Label stats;
+        private final Cell<Label> statsCell;
+        private final Image line;
         private final UiButton lower;
-        private final UiButton readout;
         private final UiButton higher;
+        private final UiButton clear;
         private final Label lowerTip;
-        private final Label readoutTip;
         private final Label higherTip;
-        private final Cell<UiButton> readoutCell;
+        private final Label clearTip;
+        private final Cell<UiButton> lowerCell;
+        private final Cell<UiButton> higherCell;
+        private final Cell<UiButton> clearCell;
+        private final Cell<Actor> slotCell;
+        private Actor slot;
+        private float slotWidth;
 
-        /** A row named {@code name}, its buttons {@code name}-down, {@code name}-readout and {@code name}-up. */
-        HeightRow(UiKit ui, String name, Stepper stepper) {
-            setName(name);
+        /**
+         * A chip named {@code name}: its main button runs {@code confirm}, its ends {@code step} (-1 lower, 1 higher)
+         * and its ✕ {@code clear}.
+         */
+        Chip(UiKit ui, String name, Runnable confirm, IntConsumer step, Runnable clear) {
+            setName(name + "-chip");
+            this.confirm = ui.button("hud-confirm", "check", "", null);
+            this.confirm.setName(name + "-done");
+            confirmTip = ui.tip(this.confirm).getActor();
+            stats = ui.label("", "hud-sub", 10, Color.WHITE);
+            stats.setName(name + "-stats");
+            this.confirm.details.add(stats);
+            this.confirm.row();
+            statsCell = this.confirm.add(stats).colspan(2);
+            UiKit.onChange(this.confirm, confirm);
+            line = new Image(ui.skin.get("white", Texture.class));
+            line.setName(name + "-gait");
+            line.setTouchable(Touchable.disabled);
+            line.setVisible(false);
             lower = ui.button("hud-confirm-step", "chevron-down", null, null);
-            lower.setName(name + "-down");
+            lower.setName(name + "-height-down");
             lowerTip = ui.tip(lower).getActor();
-            UiKit.onChange(lower, () -> stepper.step(-1, false));
-            readout = ui.button("hud-confirm-step", null, "", null);
-            readout.setName(name + "-readout");
-            readoutTip = ui.tip(readout).getActor();
-            UiKit.onChange(readout, () -> stepper.step(1, true));
+            UiKit.onChange(lower, () -> step.accept(-1));
             higher = ui.button("hud-confirm-step", "chevron-up", null, null);
-            higher.setName(name + "-up");
+            higher.setName(name + "-height-up");
             higherTip = ui.tip(higher).getActor();
-            UiKit.onChange(higher, () -> stepper.step(1, false));
-            add(lower).size(BUTTON);
-            readoutCell = add(readout).minWidth(READOUT).height(BUTTON).padLeft(GAP);
-            add(higher).size(BUTTON).padLeft(GAP);
+            UiKit.onChange(higher, () -> step.accept(1));
+            this.clear = ui.button("hud-confirm-clear", "close", null, null);
+            this.clear.setName(name + "-clear");
+            clearTip = ui.tip(this.clear).getActor();
+            UiKit.onChange(this.clear, clear);
+            lowerCell = add(lower).width(BUTTON).minHeight(BUTTON).fillY().padRight(GAP);
+            add(this.confirm).minWidth(CONFIRM).minHeight(BUTTON).fillY();
+            higherCell = add(higher).width(BUTTON).minHeight(BUTTON).fillY().padLeft(GAP);
+            slotCell = add((Actor) null).minHeight(BUTTON).fillY();
+            clearCell = add(this.clear).width(BUTTON).minHeight(BUTTON).fillY().padLeft(CLEAR_GAP);
+            addActor(line);
             setVisible(false);
         }
 
-        /** Shows {@code height} with its tips, the arrows enabled as given, the row as wide as {@code width}. */
-        void show(String height, String lowerText, String readoutText, String higherText, boolean canLower,
-              boolean canRaise, float width) {
-            readout.setText(height);
-            lowerTip.setText(lowerText);
-            readoutTip.setText(readoutText);
-            higherTip.setText(higherText);
-            lower.setDisabled(!canLower);
-            higher.setDisabled(!canRaise);
-            float row = Math.max(MIN_WIDTH, width);
-            readoutCell.width(row - 2 * (BUTTON + GAP));
+        /** Puts {@code actor} after the main button and higher, at least {@code minWidth} wide while {@link #slot(boolean)}. */
+        void slot(Actor actor, float minWidth) {
+            slot = actor;
+            slotWidth = minWidth;
+            slot(false);
+        }
+
+        /** Shows the slot's actor or closes its cell. */
+        void slot(boolean shown) {
+            if (slot != null) {
+                slot.setVisible(shown);
+            }
+            boolean open = shown && slot != null;
+            slotCell.setActor(open ? slot : null).minWidth(open ? slotWidth : 0).padLeft(open ? GAP : 0);
+        }
+
+        /** The main button's text (upper-cased) and tip, disabled while it waits. */
+        void main(String text, String tip, boolean disabled) {
+            confirm.setText(UiTheme.upper(text));
+            confirmTip.setText(tip);
+            confirm.setDisabled(disabled);
+        }
+
+        /** Replaces the main button's tip. */
+        void mainTip(String tip) {
+            confirmTip.setText(tip);
+        }
+
+        /** The main button's second line, upper-cased; an empty line closes it. */
+        void stats(String text) {
+            String shown = UiTheme.upper(text);
+            stats.setText(shown);
+            statsCell.setActor(shown.isEmpty() ? null : stats);
+        }
+
+        /** Shows lower and higher as the chip's ends with their tips, enabled as given, or closes them. */
+        void ends(boolean shown, String lowerText, String higherText, boolean canLower, boolean canRaise) {
+            lower.setVisible(shown);
+            higher.setVisible(shown);
+            lowerCell.setActor(shown ? lower : null).width(shown ? BUTTON : 0).padRight(shown ? GAP : 0);
+            higherCell.setActor(shown ? higher : null).width(shown ? BUTTON : 0).padLeft(shown ? GAP : 0);
+            if (shown) {
+                lowerTip.setText(lowerText);
+                higherTip.setText(higherText);
+                lower.setDisabled(!canLower);
+                higher.setDisabled(!canRaise);
+            }
+        }
+
+        /** Shows ✕ with its tip, or closes it. */
+        void clear(boolean shown, String tip) {
+            clear.setVisible(shown);
+            clearCell.setActor(shown ? clear : null).width(shown ? BUTTON : 0).padLeft(shown ? CLEAR_GAP : 0);
+            clearTip.setText(tip);
+        }
+
+        /** Lays the chip out at its size, the colour line along the main button in {@code rgb}, or none when null. */
+        void pack(Integer rgb) {
             invalidate();
-            setSize(row, getPrefHeight());
-            setVisible(true);
+            pack();
+            line.setVisible(rgb != null);
+            if (rgb == null) {
+                return;
+            }
+            line.setColor(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
+            line.setBounds(confirm.getX() + LINE_INSET, confirm.getY() + 1, confirm.getWidth() - 2 * LINE_INSET,
+                  LINE_HEIGHT);
+            line.toFront();
         }
     }
 
     /**
-     * Stacks the column centred on {@code x}, from {@code base} up (y up, in {@code parent}'s coordinates): the height
-     * row when shown, the {@code buttons}, then the setup tag when shown (laid out by its collapsed height, so it opens
-     * over what is above it and nothing moves). The column moves as one to keep inside the window.
+     * Stacks the column centred on {@code x}, from {@code base} up (y up, in {@code parent}'s coordinates): the
+     * {@code chip}, then the setup tag when shown (laid out by its collapsed height, so it opens over what is above it
+     * and nothing moves). The column moves as one to keep inside the window.
      */
-    static void stack(Actor parent, float x, float base, Actor heights, Actor buttons, GpuSetupTag tag) {
-        boolean tall = heights != null && heights.isVisible();
+    static void stack(Actor parent, float x, float base, Actor chip, GpuSetupTag tag) {
         boolean tagged = tag != null && tag.isVisible();
-        float total = (tall ? heights.getHeight() + GAP : 0) + buttons.getHeight()
-              + (tagged ? GAP + tag.collapsedHeight() : 0);
+        float total = chip.getHeight() + (tagged ? GAP + tag.collapsedHeight() : 0);
         float ceiling = parent == null ? Float.MAX_VALUE : parent.getHeight() - MARGIN;
         float y = MathUtils.clamp(base, MARGIN, Math.max(MARGIN, ceiling - total));
-        if (tall) {
-            centre(parent, heights, x, y);
-            y += heights.getHeight() + GAP;
-        }
-        centre(parent, buttons, x, y);
-        y += buttons.getHeight() + GAP;
+        centre(parent, chip, x, y);
+        y += chip.getHeight() + GAP;
         if (tagged) {
             centre(parent, tag, x, y);
         }
     }
 
-    /** The column's bottom: the height row when shown, else the buttons. */
-    static Actor bottom(Actor heights, Actor buttons) {
-        return heights != null && heights.isVisible() ? heights : buttons;
-    }
-
     /**
-     * The turn arrows at the unit's sides: left and right, one hexside each. They stand at the unit's middle, a least
-     * reach from it so a small unit (zoomed out) doesn't crowd them, and never rise into the column above, at any zoom.
-     * Their tips name the key and teach the drag that faces any hex.
+     * The turn arrows at the unit's sides: left and right, one hexside each, quiet discs on the board that light on
+     * hover. They stand at the unit's middle, a least reach from it so a small unit (zoomed out) doesn't crowd them,
+     * and never rise into the chip above, at any zoom. Their tips name the key and teach the drag that faces any hex.
      */
     static final class TurnArrows {
         /** The arrows' distance from the unit's sides, their least reach from its middle and their gap to the column. */
         private static final float SIDE = 6;
         private static final float MIN_REACH = 14;
         private static final float CLEARANCE = 6;
+        /** The arrows' quiet discs: the board, not the chip, is what they sit on. */
+        static final float SIZE = 22;
         /** A unit's middle, .55 up its screen rectangle, as the board labels'. */
         static final float MIDDLE = .55f;
 
@@ -146,10 +227,10 @@ final class GpuBoardChip {
         }
 
         private static UiButton arrow(UiKit ui, Group parent, String icon, String name, Runnable action) {
-            UiButton button = ui.button("hud-confirm-step", icon, null, null);
+            UiButton button = ui.button("hud-turn-rim", icon, null, null);
             button.setName(name);
             UiKit.onChange(button, action);
-            button.setSize(BUTTON, BUTTON);
+            button.setSize(SIZE, SIZE);
             button.setVisible(false);
             parent.addActor(button);
             return button;
@@ -171,8 +252,8 @@ final class GpuBoardChip {
             left.setDisabled(!enabled);
             right.setDisabled(!enabled);
             float reach = Math.max(width / 2, MIN_REACH) + SIDE;
-            float y = Math.min(middle.y - BUTTON / 2, lowest.getY() - CLEARANCE - BUTTON);
-            place(parent, left, middle.x - reach - BUTTON, y);
+            float y = Math.min(middle.y - SIZE / 2, lowest.getY() - CLEARANCE - SIZE);
+            place(parent, left, middle.x - reach - SIZE, y);
             place(parent, right, middle.x + reach, y);
             left.setVisible(true);
             right.setVisible(true);
