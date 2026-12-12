@@ -106,14 +106,16 @@ public final class VulkanBoardPreview {
                 try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                     var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
                     Files.createDirectories(path);
-                    profile(gpu, board, target, commands, "iso");
+                    profile(gpu, board, target, commands, "iso", null);
                     capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
                     camera.setTactical(true, scene);
                     camera.fit(scene);
-                    profile(gpu, board, target, commands, "top");
+                    profile(gpu, board, target, commands, "top", null);
                     capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
                     if (Boolean.getBoolean("checkLevels")) {
                         sweep(board, target, commands, readback, scene, camera, path, name);
+                        camera.setIsometric(true);
+                        profile(gpu, board, target, commands, "orbit", camera);
                     }
                 }
             }
@@ -155,12 +157,13 @@ public final class VulkanBoardPreview {
 
     /** Two command slots, like presentation. Sample on slot reuse, with no readback or present in the interval. */
     private static void profile(VulkanDevice gpu, VulkanBoardRenderer board, VulkanTarget target,
-          VulkanCommands first, String view) {
+          VulkanCommands first, String view, BoardCamera motion) {
         int count = Integer.getInteger("profileFrames", 0);
         if (count <= 0) { return; }
         long[] cpu = new long[count], total = new long[count];
         long[] cull = new long[count], opaque = new long[count], water = new long[count];
-        int samples = 0, calls = 0;
+        int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
+        boolean refracts = false;
         try (var second = new VulkanCommands(gpu);
               var even = new VulkanTimings(gpu, first, 3);
               var odd = new VulkanTimings(gpu, second, 3)) {
@@ -179,19 +182,33 @@ public final class VulkanBoardPreview {
                     }
                 }
                 if (frame >= count) { continue; }
+                if (motion != null) {
+                    // One orbit from close-up to far and back. Sweep every structure level in simulated 60 Hz time.
+                    double phase = Math.max(0, frame) / (double) Math.max(1, count - 1);
+                    double width = 12 * Math.pow(330.0 / 12, .5 + .5 * Math.cos(phase * 2 * Math.PI));
+                    motion.camera.zoom = (float) (BoardGeometry.width() / width);
+                    motion.orbit((float) (45 + phase * 360) - motion.azimuth(), 0);
+                    motion.update();
+                }
                 long start = System.nanoTime();
-                calls = board.render(commands.begin(), target, (frame + 30) / 60f, timer);
+                int calls = board.render(commands.begin(), target, (frame + 30) / 60f, timer);
                 commands.submit();
-                if (frame >= 0) { cpu[frame] = System.nanoTime() - start; }
+                if (frame >= 0) {
+                    cpu[frame] = System.nanoTime() - start;
+                    fewest = Math.min(fewest, calls);
+                    most = Math.max(most, calls);
+                    refracts |= board.snapshotPixels() != 0;
+                }
             }
         }
-        System.out.printf("Profile %s %dx%d, %d/%d GPU samples, %d indirect calls, offscreen, fixed camera%n",
-              view, target.width(), target.height(), samples, count, calls);
+        String calls = fewest == most ? Integer.toString(most) : fewest + "-" + most;
+        System.out.printf("Profile %s %dx%d, %d/%d GPU samples, %s indirect calls, offscreen, %s camera%n",
+              view, target.width(), target.height(), samples, count, calls, motion == null ? "fixed" : "moving");
         report("CPU record and submit", cpu, count);
         if (samples == 0) { return; }
         report("GPU cull", cull, samples);
         report("GPU opaque", opaque, samples);
-        if (board.snapshotPixels() != 0) { report("GPU water and copies", water, samples); }
+        if (refracts) { report("GPU water and copies", water, samples); }
         report("GPU frame", total, samples);
     }
 
