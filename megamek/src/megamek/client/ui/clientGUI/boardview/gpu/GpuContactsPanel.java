@@ -493,6 +493,13 @@ final class GpuContactsPanel implements GpuHud.Component {
                 tn.add(ui.label(text("GpuBoard.hud.common.targetNumber", shown(out.best())), "hud-heading", 20,
                       Color.WHITE)).right().height(20).row();
                 tn.add(ui.label(percent(out.odds()), "hud-medium", 11, UiTheme.MINT)).right().padTop(3);
+            } else if (!unit.destroyed() && !unit.moved().isEmpty() && unit.tmmShown()) {
+                // Out of reach from here, a moved enemy shows what its movement adds to any roll against it, so the
+                // player can judge whether a hex that reaches it is worth the move.
+                tn.add(ui.label(signed(unit.tmm()), "hud-heading", 16, MOVED)).right().height(16).row();
+                tn.add(ui.label(text("GpuBoard.hud.contacts.tmm"), "hud-caption", 10, UiTheme.MUTED)).right()
+                      .padTop(3);
+                ui.tip(tn).getActor().setText(text("GpuBoard.hud.contacts.tmmTip"));
             } else {
                 tn.add(ui.label("\u2014", "hud-medium", 11, UiTheme.MINT)).right();
             }

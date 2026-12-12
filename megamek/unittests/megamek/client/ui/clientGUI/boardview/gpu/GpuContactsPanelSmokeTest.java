@@ -164,6 +164,14 @@ class GpuContactsPanelSmokeTest {
             assertEquals(List.of("LCT-1M", "LOCUST", "No available shot \u00B7 7 hexes", "\u2014"),
                   panel.texts("contacts-preview-" + LOCUST));
             assertEquals(.7f, panel.<Actor>find("contacts-preview-" + LOCUST).getColor().a, 1e-4);
+            // A moved enemy out of reach shows its target movement modifier instead.
+            List<UnitStatus> movedLocust = change(MOCK.units(), unit -> unit.id() == LOCUST ? walked(unit, 2) : unit);
+            panel.update(hud, status(GamePhase.MOVEMENT, true, 4, 0, movedLocust), shot03());
+            panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
+            assertEquals(List.of("LCT-1M", "LOCUST", "No available shot \u00B7 7 hexes", "+2", "TMM"),
+                  panel.texts("contacts-preview-" + LOCUST));
+            panel.update(hud, status(GamePhase.MOVEMENT, true, 4, 0, MOCK.units()), shot03());
+            panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
             assertEquals(List.of("?", "Unidentified", "SENSOR CONTACT", "Sensor return \u00B7 13 hexes", "\u2014"),
                   panel.texts("contacts-preview-" + CONTACT));
             shoot(hud, panel, "contacts-03-waypoint", "03-waypoint-route.jpg");
