@@ -1023,7 +1023,7 @@ final class BoardIndustrial {
                 strip(mesh, pieces, mesh.lod, ends(run), main.radius(), main.clad(), false);
             }
         } else {
-            for (Run run : runs(layout)) { draw(mesh, pieces, mesh.lod, run); }
+            for (Run run : cachedRuns(layout)) { draw(mesh, pieces, mesh.lod, run); }
         }
         return mesh;
     }
@@ -1141,7 +1141,7 @@ final class BoardIndustrial {
         return copy;
     }
 
-    /** Shared across workers. The strips only read these paths. Callers that may change a vector use #runs. */
+    /** Shared read-only across workers at every level. Callers that may change a vector use #runs. */
     private static List<Run> cachedRuns(Layout layout) {
         List<Run> kept;
         synchronized (RUNS) { kept = RUNS.get(layout); }
@@ -1778,11 +1778,14 @@ final class BoardIndustrial {
     private static void draw(Drawn mesh, List<ModelData> pieces, int lod, Run run) {
         List<Pipe> pipes = pipes(run);
         for (Pipe pipe : pipes) {
-            List<Vector3> path = new ArrayList<>(pipe.path());
+            List<Vector3> path = pipe.path();
             if (pipe.joint()) {
                 Vector3 end = path.getLast(), along = new Vector3(end).sub(path.get(path.size() - 2)).nor();
-                ring(mesh, pieces, lod, new Vector3(end).mulAdd(along, -FLANGE_T), along, pipe.radius(), pipe.radius() + JOINT_RIM, FLANGE_T);
-                path.set(path.size() - 1, new Vector3(end).mulAdd(along, -FLANGE_T));
+                Vector3 joint = new Vector3(end).mulAdd(along, -FLANGE_T);
+                ring(mesh, pieces, lod, joint, along, pipe.radius(), pipe.radius() + JOINT_RIM, FLANGE_T);
+                // Only a joint shortens its leg. Keep the shared path and its points intact.
+                path = new ArrayList<>(path);
+                path.set(path.size() - 1, joint);
             }
             if (pipe.radius() == PIPE_R) { legs(mesh, pieces, lod, path, pipe.clad()); } else { tube(mesh, pieces, lod, path, pipe.radius(), pipe.clad()); }
         }
@@ -1798,13 +1801,13 @@ final class BoardIndustrial {
             Vector3 end = path.getLast();
             flange(mesh, pieces, lod, new Vector3(end.x, end.y, end.z - FLANGE_T), new Vector3(0, 0, 1));
         }
-        // The bundle's lateral reach (left of the run, signed) for its stands and manifolds.
-        float lo = -PIPE_R, hi = PIPE_R;
-        for (Member member : run.bundle()) {
-            lo = Math.min(lo, member.offset() * run.sign() - member.radius());
-            hi = Math.max(hi, member.offset() * run.sign() + member.radius());
-        }
         if (lod == 0 && run.bundle().size() > 1) {
+            // The manifold spans the bundle's lateral reach (left of the run, signed).
+            float lo = -PIPE_R, hi = PIPE_R;
+            for (Member member : run.bundle()) {
+                lo = Math.min(lo, member.offset() * run.sign() - member.radius());
+                hi = Math.max(hi, member.offset() * run.sign() + member.radius());
+            }
             int first = -1, last = -1;
             for (int i = 0; i < path.size(); i++) { if (Math.abs(path.get(i).z - RUN_Z) < .01f) { if (first < 0) { first = i; } last = i; } }
             Vector3 d0 = plan(path, first, 1);
@@ -1819,10 +1822,13 @@ final class BoardIndustrial {
             boolean level = Math.abs(a.z - b.z) < .01f;
             float length = a.dst(b);
             if (!level || length < 1e-3f || run.climb()) { continue; }
-            float heading = (float) Math.atan2(b.y - a.y, b.x - a.x);
-            Vector3 d = new Vector3(b).sub(a).nor(), left = new Vector3(-d.y, d.x, 0);
             if (a.z - RUN_Z > .01f) { continue; }      // a hop's raised span rests on its risers
+            float fitting = lod == 0 ? fitting(run, i) : -1;
+            if (length <= STAND_SPACING && fitting < 0) { continue; }
+            Vector3 d = new Vector3(b).sub(a).nor();
             if (length > STAND_SPACING) {
+                float heading = (float) Math.atan2(b.y - a.y, b.x - a.x);
+                Vector3 left = new Vector3(-d.y, d.x, 0);
                 int count = (int) (length / STAND_SPACING);
                 for (int j = 1; j <= count; j++) {
                     for (int m = 0; m < run.bundle().size(); m++) {
@@ -1832,8 +1838,7 @@ final class BoardIndustrial {
                     }
                 }
             }
-            float fitting = fitting(run, i);
-            if (lod == 0 && fitting >= 0) {         // a valve or a flange pair on the main pipe
+            if (fitting >= 0) {         // a valve or a flange pair on the main pipe
                 Vector3 at = new Vector3(a).mulAdd(d, fitting);
                 if ((mix(run.seed() * 7 + i) >>> 4 & 1) == 0) { valve(mesh, pieces, lod, at, d); }
                 else {
