@@ -82,7 +82,10 @@ final class LobbyMapSetupView {
     static final String KEY = "mapsetup";
 
     /** What the view asks of the window, besides the form's actions. */
-    enum Action { LOAD, SAVE, BOARD_EDITOR, RANDOM_MAP, CONDITIONS, HELP, PREVIEW_3D }
+    enum Action { LOAD, SAVE, BOARD_EDITOR, RANDOM_MAP, CONDITIONS, HELP }
+
+    /** The browser's view mode and visible offsets when the full map preview replaces the lobby. */
+    record BrowserPosition(boolean thumbnails, float listY, float drawerY) { }
 
     /** The window's side of the view. */
     interface Host {
@@ -100,6 +103,8 @@ final class LobbyMapSetupView {
 
         /** Loads an EDT-owned map source and delivers it on the GPU thread; the view closes it. Null on failure. */
         void inspect(String board, Consumer<BoardSource> ready);
+
+        void preview(BrowserPosition position);
 
         void run(Action action);
     }
@@ -148,6 +153,14 @@ final class LobbyMapSetupView {
                 arrangeList();
             }
             super.layout();
+            // Both panes now know their scroll limits, before the first request for visible thumbnails.
+            if (restorePosition != null && shown != null && !listedReading) {
+                drawerScroll.setScrollY(restorePosition.drawerY());
+                drawerScroll.updateVisualScroll();
+                listScroll.setScrollY(restorePosition.listY());
+                listScroll.updateVisualScroll();
+                restorePosition = null;
+            }
         }
 
         @Override
@@ -201,6 +214,7 @@ final class LobbyMapSetupView {
     private @Nullable Picture shown;
     private boolean syncing;
     private boolean thumbnails = true;
+    private @Nullable BrowserPosition restorePosition;
     private int gridColumns = 2;
     private Value drawerWidth;
 
@@ -428,8 +442,11 @@ final class LobbyMapSetupView {
         files.add(load).padRight(space("xs"));
         files.add(save).padRight(space("xs"));
         files.add(boardEditor);
-        preview3D = footButton("button-secondary", "cube", "Lobby.map.preview",
-              "map-preview-3d", Action.PREVIEW_3D);
+        preview3D = kit.button("button-secondary" + UiTheme.COMPACT, "cube",
+              Messages.getString("Lobby.map.preview"), null);
+        preview3D.setName("map-preview-3d");
+        UiKit.onChange(preview3D, () -> host.preview(new BrowserPosition(thumbnails, listScroll.getVisualScrollY(),
+              drawerScroll.getVisualScrollY())));
         generate = kit.button("button-primary" + UiTheme.COMPACT, "die",
               Messages.getString("Lobby.map.regenerate"), null);
         generate.setName("map-generate");
@@ -496,6 +513,12 @@ final class LobbyMapSetupView {
     }
 
     // ---- Showing the setup ----
+
+    /** Called before the first picture so the entries are built in the same mode as before preview. */
+    void restoreBrowser(BrowserPosition position) {
+        thumbnails = position.thumbnails();
+        restorePosition = position;
+    }
 
     /** Shows the setup anew; the themes are those any slot can take. */
     void show(Picture picture, List<Theme> themes) {
@@ -1196,6 +1219,7 @@ final class LobbyMapSetupView {
         host.previews(List.of());
         requestedBoards = null;
         shown = null;
+        restorePosition = null;
         slots.clear();
         picks.clear();
         listed = List.of();

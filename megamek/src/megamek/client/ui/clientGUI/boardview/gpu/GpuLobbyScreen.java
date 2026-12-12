@@ -1153,7 +1153,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     }
 
     /** GPU thread: opens the map setup in the forces' place; its setup follows from the window. */
-    void openMapSetup() {
+    void openMapSetup(@Nullable LobbyMapSetupView.BrowserPosition position) {
         if (stage == null) {
             return;
         }
@@ -1163,6 +1163,9 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         closeMenus();
         if (!LobbyMapSetupView.KEY.equals(centre.showing())) {
             mapSetupView.closed();
+            if (position != null) {
+                mapSetupView.restoreBrowser(position);
+            }
             centre.show(LobbyMapSetupView.KEY, Messages.getString("Lobby.map.title"), mapSetupView.body());
         }
     }

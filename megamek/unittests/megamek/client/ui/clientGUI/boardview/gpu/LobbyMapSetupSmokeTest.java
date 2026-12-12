@@ -187,7 +187,7 @@ class LobbyMapSetupSmokeTest {
                 UiButton preview = body.findActor("map-preview-3d");
                 assertEquals("PREVIEW", preview.getText().toString());
                 click(ui, preview);
-                assertTrue(calls.contains("run PREVIEW_3D"));
+                assertNotNull(fixture.previewPosition);
 
                 fixture.act(form -> form.assign(1, LAKE));
                 ui.draw();
@@ -759,13 +759,63 @@ class LobbyMapSetupSmokeTest {
     }
 
     @Test
+    void fullMapPreviewReturnsToTheSameVisibleBoardsInBothBrowserViews() {
+        UiTestStage.run(ui -> {
+            Fixture fixture = new Fixture(ui);
+            try {
+                server.setBoardsAvailableVector(scrollBoards());
+                fixture.form.reload();
+                fixture.show();
+                ui.draw();
+                for (int mode = 0; mode < 2; mode++) {
+                    if (mode == 1) {
+                        click(ui, fixture.body.findActor("map-board-view"));
+                        fixture.act(form -> form.search("Scroll"));
+                        ui.draw();
+                    }
+                    ScrollPane list = fixture.body.findActor("map-board-list");
+                    list.setScrollPercentY(.63f);
+                    list.updateVisualScroll();
+                    ui.draw();
+                    float offset = list.getVisualScrollY();
+                    assertTrue(offset > 0);
+                    List<String> visible = fixture.previewRequests.getLast();
+
+                    click(ui, fixture.body.findActor("map-preview-3d"));
+                    assertNotNull(fixture.previewPosition);
+                    fixture.view.dispose();
+                    fixture.body.remove();
+                    fixture = new Fixture(ui, fixture);
+
+                    ScrollPane restored = fixture.body.findActor("map-board-list");
+                    assertEquals(offset, restored.getVisualScrollY(), .1f);
+                    assertEquals(visible, fixture.previewRequests.getFirst());
+                    restored.setScrollY(0);
+                    restored.updateVisualScroll();
+                    fixture.act(form -> form.search("Scroll board"));
+                    ui.draw();
+                    assertEquals(0, restored.getVisualScrollY(), "later refreshes respect subsequent scrolling");
+                }
+            } finally {
+                fixture.view.dispose();
+                fixture.body.remove();
+            }
+        });
+    }
+
+    private static List<String> scrollBoards() {
+        List<String> boards = new ArrayList<>();
+        for (int index = 0; index < 100; index++) {
+            boards.add(String.format("16x17/Scroll board %03d.board2", index));
+        }
+        return boards;
+    }
+
+    @Test
     void scrollingToTheEndRequestsOnlyTheVisibleThumbnailsInBothViews() {
         UiTestStage.run(ui -> {
             Fixture fixture = new Fixture(ui);
-            List<String> boards = new ArrayList<>();
-            for (int index = 0; index < 100; index++) {
-                boards.add(String.format("16x17/Scroll board %03d.board2", index));
-            }
+            List<String> boards = scrollBoards();
             server.setBoardsAvailableVector(boards);
             fixture.form.reload();
             fixture.show();
@@ -805,12 +855,24 @@ class LobbyMapSetupSmokeTest {
         final Table body;
         final List<Consumer<BoardSource>> inspections = new ArrayList<>();
         final List<List<String>> previewRequests = new ArrayList<>();
+        LobbyMapSetupView.BrowserPosition previewPosition;
 
         Fixture(UiTestStage ui) {
-            server();
-            form = new MapSetupForm(() -> server, () -> Set.of(new BoardDimensions(16, 17)), new Commands(),
-                  board -> "", () -> List.of("", "snow"));
+            this(ui, null);
+        }
+
+        Fixture(UiTestStage ui, Fixture previous) {
+            if (previous == null) {
+                server();
+                form = new MapSetupForm(() -> server, () -> Set.of(new BoardDimensions(16, 17)), new Commands(),
+                      board -> "", () -> List.of("", "snow"));
+            } else {
+                form = previous.form;
+            }
             view = new LobbyMapSetupView(ui.kit, this);
+            if (previous != null) {
+                view.restoreBrowser(previous.previewPosition);
+            }
             body = view.body();
             ui.window.addActor(body);
             body.setBounds(20, 20, 1500, 1000);
@@ -851,6 +913,11 @@ class LobbyMapSetupSmokeTest {
         public void inspect(String board, Consumer<BoardSource> ready) {
             calls.add("inspect " + board);
             inspections.add(ready);
+        }
+
+        @Override
+        public void preview(LobbyMapSetupView.BrowserPosition position) {
+            previewPosition = position;
         }
 
         @Override
