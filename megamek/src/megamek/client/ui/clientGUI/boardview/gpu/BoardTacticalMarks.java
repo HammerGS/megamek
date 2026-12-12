@@ -389,10 +389,10 @@ final class BoardTacticalMarks {
         route.lineTo((last.getX() + before.getX()) / 2, (last.getY() + before.getY()) / 2);
         Color owner = flyOver.color();
         boolean selected = entity.equals(view.getSelectedEntity());
-        graphics.setColor(withAlpha(owner, selected ? 150 : 90));
+        graphics.setColor(withAlpha(owner, selected ? 180 : 120));
         graphics.setStroke(new BasicStroke(W / 9, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
         graphics.draw(route);
-        graphics.setColor(withAlpha(owner.brighter(), selected ? 235 : 170));
+        graphics.setColor(withAlpha(owner.brighter(), selected ? 250 : 205));
         graphics.setStroke(new BasicStroke(Math.max(1.5f, W / 40), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         double arm = W / 9, spread = Math.toRadians(40);
         for (int i = 1; i < passed.size(); i++) {
