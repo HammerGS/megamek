@@ -59,8 +59,9 @@ final class GpuBoardTags implements GpuHud.Component {
     private final Group root = new Group();
     private final List<Plate> plates = new ArrayList<>();
     private List<Tag> tags = List.of();
-    /** The breakdown of the route roll under the pointer. */
+    /** The breakdown of the route roll under the pointer, on its own layer over the board's other popovers. */
     private final Table card = new Table();
+    private final Group cardLayer = new Group();
     private GpuMovePlan.Roll carded;
 
     GpuBoardTags(GpuHudKit kit, String name) {
@@ -72,12 +73,20 @@ final class GpuBoardTags implements GpuHud.Component {
         card.setBackground(ui.skin.getDrawable("tip"));
         card.pad(7, 9, 8, 9);
         card.setVisible(false);
-        root.addActor(card);
+        cardLayer.setName(name + "-card-layer");
+        cardLayer.setTransform(false);
+        cardLayer.setTouchable(Touchable.disabled);
+        cardLayer.addActor(card);
     }
 
     @Override
     public Actor actor() {
         return root;
+    }
+
+    /** The hovered roll's card, for a window-sized slot above the chips and the hex's hover card. */
+    Actor card() {
+        return cardLayer;
     }
 
     /** This frame's tags, from the board view. */
@@ -160,7 +169,6 @@ final class GpuBoardTags implements GpuHud.Component {
         }
         x = MathUtils.clamp(x, EDGE, Math.max(EDGE, root.getStage().getWidth() - card.getWidth() - EDGE));
         card.setPosition(Math.round(x), Math.round(Math.max(EDGE, y)));
-        card.toFront();
     }
 
     private final class Plate {

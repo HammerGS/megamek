@@ -372,6 +372,8 @@ final class GpuHud implements GpuBoardHud {
               slot(popover, unitCard.overlay()),
               slot(popover, otherUnitCard.overlay()),
               slot(popover, recordSheet.overlay()),
+              // A hovered roll's breakdown is what the pointer asks for: over the chips and every hover card.
+              slot(popover, routeRolls.card()),
               slot(popover, waypoint.actor()),
               slot(popover, contextMenu.actor()), slot(popover, dock.confirmation().actor())));
         // Text over the board: it counts as a panel for the labels' placement, but presses pass through it.

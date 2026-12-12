@@ -160,6 +160,14 @@ class GpuLiveBoardSpaceSmokeTest {
                 Actor labels = live.actor("nameplates");
                 assertSame(rolls.getParent().getParent(), labels.getParent().getParent(), "One layer");
                 assertTrue(rolls.getParent().getZIndex() > labels.getParent().getZIndex(), "The rolls over the labels");
+                // A hovered roll's card stands over the move chip and the hex's hover card.
+                Actor card = live.actor("route-rolls-card-layer");
+                Actor chip = live.actor("move-confirm");
+                Actor hexTip = live.actor("hex-tip");
+                assertTrue(card.getParent().getParent().getZIndex() > chip.getParent().getParent().getZIndex(),
+                      "The roll's card over the chip");
+                assertSame(card.getParent().getParent(), hexTip.getParent().getParent(), "One layer with the hex tip");
+                assertTrue(card.getParent().getZIndex() > hexTip.getParent().getZIndex(), "The card over the hex tip");
                 live.view.setTacticalView(true);
                 live.draw(5, .1f);
                 live.zoom(start, 120);

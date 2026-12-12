@@ -19,6 +19,13 @@ final class UnitMotion {
     static final double RUN_SECONDS_PER_HEX = WALK_SECONDS_PER_HEX / 1.5;
     static final double SPRINT_SECONDS_PER_HEX = WALK_SECONDS_PER_HEX / 2;
     static final double JUMP_SECONDS_PER_HEX = .175;
+    /**
+     * An airborne fighter's pace: far quicker than any ground unit's, and its whole flight within
+     * {@link #FLIGHT_MAX_SECONDS}, however many hexes its velocity carries it.
+     */
+    static final double FLIGHT_SECONDS_PER_HEX = .035;
+    static final double FLIGHT_MAX_SECONDS = 1.6;
+    private static final double FLIGHT_TURN_SECONDS_PER_FACING = .06;
     private static final double JUMP_DURATION_SCALE = 1.1;
     static final double MIN_UNIT_SPEED = .65;
     static final double MAX_UNIT_SPEED = 2.5;
@@ -498,6 +505,9 @@ final class UnitMotion {
             return new Playback(path, end, arc, type, false, sequence,
                   List.of(), List.of(), List.copyOf(postures), stagger, settle);
         }
+        // A fighter in flight is already at speed: it neither sets off from nothing nor brakes to a stop.
+        double flightPace = flightPace(path);
+        boolean ramps = type != EntityMovementType.MOVE_NONE && flightPace == 0;
         double time = transport ? BOARD_SECONDS : 0;
         List<GearPause> gear = new ArrayList<>();
         List<Travel> travel = new ArrayList<>();
@@ -508,47 +518,49 @@ final class UnitMotion {
             boolean standing = changesPosture(from, to) && (to.proneCause() == null || to.proneCause() == ProneCause.NONE)
                   && !Boolean.TRUE.equals(to.hullDown());
             if (standing) {
-                if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
+                if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 time = addPosture(postures, from, to, time);
                 blockStart = travel.size();
             }
             boolean changes = changesGear(path.get(i - 1), path.get(i));
             boolean takeoff = path.get(i - 1).aeroState() == BoardScene.AeroState.LANDED;
             if (changes && takeoff) {
-                if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
+                if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 gear.add(new GearPause(i - 1, true, time, time + LANDING_GEAR_SECONDS));
                 time += LANDING_GEAR_SECONDS;
                 blockStart = travel.size();
             }
             double[] distances = travelDistances(path, i - 1);
-            double seconds = travelSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], type, movementMP);
+            double seconds = flightPace > 0
+                  ? flightSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], flightPace)
+                  : travelSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], type, movementMP);
             boolean turningInPlace = seconds > 0 && travelDistance(path.get(i - 1), path.get(i)) == 0;
             if (turningInPlace) {
-                if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
+                if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 blockStart = travel.size();
             }
             double end = time + seconds;
             travel.add(new Travel(time, end, null, distances));
             time = end;
             if (turningInPlace) {
-                if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
+                if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 blockStart = travel.size();
             }
             if (changes && !takeoff) {
-                if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
+                if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 gear.add(new GearPause(i, false, time, time + LANDING_GEAR_SECONDS));
                 time += LANDING_GEAR_SECONDS;
                 blockStart = travel.size();
             }
             if (!standing && changesPosture(from, to)) {
-                if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
+                if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 double postureStart = type == EntityMovementType.MOVE_NONE
                       ? Math.max(travel.getLast().start(), time - POSTURE_SECONDS) : time;
                 time = Math.max(time, addPosture(postures, from, to, postureStart));
                 blockStart = travel.size();
             }
         }
-        if (type != EntityMovementType.MOVE_NONE) { time += rampTravel(travel, blockStart, path, speedGainPerHex, through ? 1 : 0); }
+        if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex, through ? 1 : 0); }
         return new Playback(path, time + (transport ? UNLOAD_SECONDS : 0), null, type, transport, sequence,
               List.copyOf(travel), List.copyOf(gear), List.copyOf(postures), stagger, settle);
     }
@@ -664,6 +676,23 @@ final class UnitMotion {
         // Moving turns are timed by their speed cap. Only a standalone pivot needs a stationary interval; a fall turns
         // the unit as it goes down, not before.
         return distance > 0 ? distance * pace : falls(from, to) ? 0 : turn;
+    }
+
+    /** An airborne flight's seconds per hex, or 0 when the path is not one: it takes off or lands on the way. */
+    private static double flightPace(List<BoardScene.Waypoint> path) {
+        if (path.size() < 2 || path.stream().anyMatch(point -> point.aeroState() != BoardScene.AeroState.AIRBORNE)) {
+            return 0;
+        }
+        double distance = 0;
+        for (int i = 1; i < path.size(); i++) {
+            distance += travelDistance(path.get(i - 1), path.get(i));
+        }
+        return distance == 0 ? FLIGHT_SECONDS_PER_HEX : Math.min(FLIGHT_SECONDS_PER_HEX, FLIGHT_MAX_SECONDS / distance);
+    }
+
+    private static double flightSeconds(BoardScene.Waypoint from, BoardScene.Waypoint to, double distance, double pace) {
+        return distance > 0 ? distance * pace
+              : Math.abs(UpperBodyTurn.shortestTurn((to.facing() - from.facing()) * 60)) / 60 * FLIGHT_TURN_SECONDS_PER_FACING;
     }
 
     private static JumpArc jumpArc(List<BoardScene.Waypoint> points, int jumpMP, double gravity) {
