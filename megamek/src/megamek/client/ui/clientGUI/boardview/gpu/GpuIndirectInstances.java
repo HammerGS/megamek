@@ -342,7 +342,7 @@ final class GpuIndirectInstances implements Disposable {
             if (count <= 0) { return; }
             if (autoBind) { bind(shader); }
             Drawn drawn = passes[pass.ordinal()];
-            if (full) {
+            if (drawn.multiDraw) {
                 draw(drawn, offset, count, mirrored);
             } else {
                 drawAlone(drawn, pool, pass, offset, count, mirrored, plain);
@@ -578,6 +578,8 @@ final class GpuIndirectInstances implements Disposable {
         float minRadius;
         /** Whether it was built for the culling pass (its jobs and parts uploaded, its instances left to it). */
         boolean builtCulled;
+        /** Whether this pass draws indirect commands and can use GPU-written instance counts. */
+        boolean multiDraw;
         /** The keys this pass hides ({@link #hide}) and their revision; the revision its jobs were built for. */
         BitSet hidden = new BitSet();
         int hiddenRevision, builtRevision;
@@ -703,6 +705,9 @@ final class GpuIndirectInstances implements Disposable {
     private final int compact, compactJobs, cull, cullPlanes, cullFirstPart, cullParts, cullMinRadius;
     /** The compute passes and multi-draws ({@link #fullContext}); false: the 4.1 way. */
     private final boolean full;
+    // Iris Xe (Windows 32.0.101.7092) drops different instances from GL_LINE draws with a base instance.
+    // Use the 4.1 path's explicit offsets for both wireframe passes so they share the same instance ranges.
+    private final boolean separateWireframe = GL11C.glGetString(GL11C.GL_VENDOR).startsWith("Intel");
 
     private GpuIndirectInstances(int compact, int cull) {
         Arrays.setAll(passes, pass -> new Drawn());
@@ -1222,8 +1227,14 @@ final class GpuIndirectInstances implements Disposable {
 
     /** Starts a pass's frame: the snapshots it draws follow ({@link #add}). */
     void begin(Pass pass) {
-        passes[pass.ordinal()].lists.clear();
-        passes[pass.ordinal()].shown.clear();
+        begin(pass, false);
+    }
+
+    void begin(Pass pass, boolean wireframe) {
+        Drawn drawn = passes[pass.ordinal()];
+        drawn.multiDraw = full && !(wireframe && separateWireframe);
+        drawn.lists.clear();
+        drawn.shown.clear();
     }
 
     /** A snapshot this pass draws, all of it but what it hides by key, in the owners' order. */
@@ -1255,7 +1266,8 @@ final class GpuIndirectInstances implements Disposable {
     Array<Renderable> renderables(Pass pass, Camera camera) {
         bindRecords();
         Drawn drawn = passes[pass.ordinal()];
-        boolean culled = CULLING && full && camera != null;
+        // drawAlone reads the CPU counts. GPU culling shortens only the indirect commands and their instance runs.
+        boolean culled = CULLING && drawn.multiDraw && camera != null;
         if (!drawn.lists.equals(drawn.drawn) || !drawn.shown.equals(drawn.drawnShown)
               || drawn.keyed && drawn.builtRevision != drawn.hiddenRevision || culled != drawn.builtCulled) {
             build(drawn, pass, culled);

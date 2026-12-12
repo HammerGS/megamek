@@ -1091,7 +1091,9 @@ final class BoardRelief {
             pinned = anyPinned;
             boolean natural = BoardGeometry.tuning().stepsBetweenTops();
             for (Site site : around) {
-                if (site != null) { natural &= site.sculpted() && !site.fixedRoad() && !site.ultraSublevel(); }
+                if (site != null) {
+                    natural &= site.sculpted() && !(site.fixedRoad() && !pavedFoot(site, around)) && !site.ultraSublevel();
+                }
             }
             // At a dry board edge the slope and the cut face share one corner profile, kept on the board's outline
             // (boardBandOffset); beside a road the cut stays on the lattice, where the road leaving the board ends.
@@ -1383,12 +1385,13 @@ final class BoardRelief {
         float pin = (span[2] == 1 ? smooth((z - bottom) / (.2f * level)) : 1)
               * (span[2] == 2 ? smooth((top - z) / (.2f * level)) : 1);
         // Water, concrete and pit caps keep their outlines at their own level, as along the edges (see Edge).
-        boolean footPinned = false, rimPinned = false;
+        boolean footPinned = false, rimPinned = false, paved = false;
         float drop = 0;
         for (Site site : corner.around) {
             boolean fixed = site.fixedOutline();
             footPinned |= fixed && site.level() == from;
             rimPinned |= fixed && site.level() == to;
+            paved |= site.level() == from && !site.liquid() && site.family() == CONCRETE;
             for (Site other : corner.around) {
                 if (site.level() == to && other.level() == from) { drop = Math.max(drop, drop(site, other)); }
             }
@@ -1418,6 +1421,10 @@ final class BoardRelief {
             float moved = (band[0] + fillet[0]) * direction[0] + (band[1] + fillet[1]) * direction[1];
             d = Math.max(d, -NECK_END * BoardGeometry.width() / 2 - moved);
         }
+        // Earth never stands out over the paving at its foot. A bank's corner that no band sets back (a paved road changes
+        // level there, lower natural ground lies beside the paving, or the bank carries a road down) stands on the
+        // paving's corner or back from it; a cliff keeps its rock.
+        if (paved && !corner.banded && drop <= 2.5f * level) { d = Math.min(d, 0); }
         // The bank must support the free end of a fall. Keep its rounded rock masses, but do not excavate the
         // shared shoulder from underneath the mouth; the adjoining faces retain their own recesses.
         if (corner.waterfall) { d = Math.max(0, d); }
@@ -2983,8 +2990,8 @@ final class BoardRelief {
     /**
      * Room a step takes on each side of its edge, in world units: none unless hex transitions or padding are on, and
      * only between sculpted grounds, water among them. Buildings and roads keep their outline
-     * on the hex edge, natural ground carrying a road down onto a concrete one sloping down onto it there (a cliff beside
-     * stands at the paving's edge); water keeps its own where
+     * on the hex edge, natural ground up to two levels above a concrete road, or carrying a road down onto it, sloping
+     * down to its edge (a roadless cliff, or water, stands at the paving's edge); water keeps its own where
      * {@link #band} says. Pits have no ground to carry a talus apron. A bank a built deck lands on stands on its edge,
      * flush with the deck's abutment set into it (#abutted, #held).
      * Dry cliffs need less transition width than gentle slopes, leaving more of their plateau and ridge connections.
@@ -2993,7 +3000,8 @@ final class BoardRelief {
         float width = BoardGeometry.tuning().stepsBetweenTops() && upper != null && lower != null
               && upper.level() != lower.level() && upper.sculpted() && lower.sculpted()
               && !(upper.liquid() && lower.liquid())
-              && !upper.fixedRoad() && !(lower.fixedRoad() && (upper.family() == CONCRETE || !upper.road()))
+              && !upper.fixedRoad() && !(lower.fixedRoad() && (upper.family() == CONCRETE
+              || !upper.road() && (upper.liquid() || wall(upper, lower))))
               && !upper.ultraSublevel() && !lower.ultraSublevel()
               && !(upper.family() == CONCRETE && wall(upper, lower))
               && !wetCliff(upper, lower) && !canal(upper, lower) && !abutted(upper, lower)
@@ -3003,6 +3011,22 @@ final class BoardRelief {
             width *= lerp(1, .6f, prominence(drop(upper, lower)));
         }
         return width;
+    }
+
+    /**
+     * Whether a paved road lies at a corner as the paving at the foot of its steps only: every hex there is dry paving at
+     * the road's level or roadless natural ground whose step down to it has room, all on its own side ({@link #band}).
+     * The corner then keeps its place at the paving's level and moves with those steps above it, as beside any paving.
+     */
+    private static boolean pavedFoot(Site road, Site[] around) {
+        for (Site site : around) {
+            if (site == null || site.liquid() || site.level() < road.level()
+                  || (site.level() == road.level() ? site.family() != CONCRETE
+                  : site.family() == CONCRETE || site.road() || room(site, road) <= 0)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

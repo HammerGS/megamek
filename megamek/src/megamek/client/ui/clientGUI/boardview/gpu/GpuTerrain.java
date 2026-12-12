@@ -1108,7 +1108,7 @@ final class GpuTerrain implements Disposable {
     private final GpuTerrainShadows shadowMap = new GpuTerrainShadows(new GpuTerrainShadows.Casters() {
         @Override
         public void terrain(Camera light, List<ModelInstance> units) {
-            renderDepth(light, units, depthBatch, true, true);
+            renderDepth(light, units, depthBatch, true, false);
             if (TerrainField.ON) {
                 // The field's chunks drawn: the shape each now casts (fieldWeights compares the view's with it).
                 for (Chunk chunk : chunks) {
@@ -12202,7 +12202,7 @@ final class GpuTerrain implements Disposable {
     /** The camera's depth of the opaque world and of {@code units}. */
     void renderDepth(Camera camera, List<ModelInstance> units, ModelBatch pass) {
         updateDetail(camera);
-        renderDepth(camera, units, pass, false, true);
+        renderDepth(camera, units, pass, false, false);
     }
 
     /**
@@ -12213,11 +12213,11 @@ final class GpuTerrain implements Disposable {
     void renderWireframe(Camera camera, ModelBatch pass) {
         updateDetail(camera);
         packLevels();
-        renderDepth(camera, List.of(), pass, false, false);
+        renderDepth(camera, List.of(), pass, false, true);
     }
 
     private void renderDepth(Camera camera, List<ModelInstance> units, ModelBatch pass, boolean shadows,
-          boolean includeScatter) {
+          boolean wireframe) {
         pass.begin(camera);
         try {
             GpuIndirectInstances.Pass indirectPass = shadows ? GpuIndirectInstances.Pass.SHADOW
@@ -12225,8 +12225,8 @@ final class GpuTerrain implements Disposable {
             GpuIndirectInstances.Pass treePass = shadows ? GpuIndirectInstances.Pass.TREE_SHADOW
                   : GpuIndirectInstances.Pass.TREE_DEPTH;
             syncHidden();
-            indirect.begin(indirectPass);
-            indirect.begin(treePass);
+            indirect.begin(indirectPass, wireframe);
+            indirect.begin(treePass, wireframe);
             // A tree's shadow goes as the tree does: by its size on screen, one tree at a time, not by the map's texel.
             // Under the size it draws at (TreeLod's last threshold) it casts none: the ground takes its crown's colour.
             indirect.minimum(treePass, shadows && shadowPixelsPerUnit > 0
@@ -12244,9 +12244,9 @@ final class GpuTerrain implements Disposable {
                 boolean visible = camera.frustum.boundsInFrustum(chunk.bounds);
                 // In a shadow map its texel decides scatter, not the view's pixels: the near map's texel follows the
                 // zoom, and the outer map is kept across views.
-                boolean scatterVisible = includeScatter && !scatterHidden && visible
+                boolean scatterVisible = !wireframe && !scatterHidden && visible
                       && (chunk.scatterVisible || shadows) && (!shadows || chunk.scatterDiameter * texels >= 2);
-                boolean standVisible = includeScatter && !scatterHidden && visible && (chunk.standVisible || shadows)
+                boolean standVisible = !wireframe && !scatterHidden && visible && (chunk.standVisible || shadows)
                       && (!shadows || chunk.standDiameter * texels >= 2);
                 int onScreen = shadowPixelsPerUnit > 0 ? TreeLod.level(chunk.treeDiameter * shadowPixelsPerUnit, 0) : 0;
                 addStands(chunk, treePass, shadows
@@ -12272,12 +12272,12 @@ final class GpuTerrain implements Disposable {
                         indirect.add(indirectPass, shadows ? indirectShadows(chunk) : indirectShared(chunk));
                         addPlants(indirectPass, chunk);
                     }
-                    if (!includeScatter) { translucentGeometry(chunk, pass, false); }
+                    if (wireframe) { translucentGeometry(chunk, pass, false); }
                 }
             }
             renderIndirect(treePass, pass, null);
             renderIndirect(indirectPass, pass, null);
-            if (!shadows && includeScatter && !destruction.isEmpty()) {
+            if (!shadows && !wireframe && !destruction.isEmpty()) {
                 pass.render(destruction.nodeFalls());
                 renderFalls(GpuIndirectInstances.Pass.FALL_DEPTH, pass, null);
             }

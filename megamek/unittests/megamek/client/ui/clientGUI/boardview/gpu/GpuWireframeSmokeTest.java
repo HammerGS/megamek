@@ -77,7 +77,7 @@ class GpuWireframeSmokeTest {
                         verify(view, fixture);
                         verifyGlare(view);
                         verifySprite();
-                        verifyScatter();
+                        verifyTerrain();
                     } catch (Throwable error) { failure.set(error); }
                     finally { view.dispose(); Gdx.app.exit(); }
                 }
@@ -213,14 +213,17 @@ class GpuWireframeSmokeTest {
     }
 
     private static float glareStrength(GpuBattleView view) throws Exception {
-        var shader = (ShaderProgram) field(field(view, "atmosphere"), "compositeShader");
+        GpuAtmosphere atmosphere = field(view, "atmosphere");
+        // The plain composite omits glare. The unused full program still holds the previous frame's uniforms.
+        if (atmosphere.plainFrame) { return 0; }
+        var shader = (ShaderProgram) field(atmosphere, "compositeShader");
         var value = BufferUtils.newFloatBuffer(4);
         Gdx.gl.glGetUniformfv(shader.getHandle(), shader.getUniformLocation("u_sunGlare"), value);
         return value.get(2);
     }
 
-    /** Baked field cover and instanced fungi must look exactly like the same wireframe board without scatter. */
-    private static void verifyScatter() throws Exception {
+    /** Check the board's edges without animated units, effects or HUD elements. */
+    private static void verifyTerrain() throws Exception {
         // These offline terrains link behind no view frame: the shown view's per-frame link budget never resets.
         GpuGlsl.presenting(false);
         var terrain = new GpuTerrain();
@@ -237,11 +240,11 @@ class GpuWireframeSmokeTest {
                 // The bare board: without the fungi's features, and without the grass a meadow grows by itself.
                 plain.setScatterHidden(true);
                 plain.update(scatterScene(family, false));
-                Pixmap shaded = scatterFrame(terrain, camera, null, output);
-                Pixmap bare = scatterFrame(plain, camera, null, output);
-                Pixmap expected = scatterFrame(plain, camera, wireframe, output);
-                Pixmap actual = scatterFrame(terrain, camera, wireframe, output);
-                Pixmap restored = scatterFrame(terrain, camera, null, output);
+                Pixmap shaded = terrainFrame(terrain, camera, null, output);
+                Pixmap bare = terrainFrame(plain, camera, null, output);
+                Pixmap expected = terrainFrame(plain, camera, wireframe, output);
+                Pixmap actual = terrainFrame(terrain, camera, wireframe, output);
+                Pixmap restored = terrainFrame(terrain, camera, null, output);
                 try {
                     assertFalse(shaded.getPixels().equals(bare.getPixels()), family + " must have visible scatter in normal rendering");
                     assertEquals(expected.getPixels(), actual.getPixels(), family + " scatter must affect neither wireframe fill nor lines");
@@ -251,6 +254,21 @@ class GpuWireframeSmokeTest {
                 }
             }
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError(), "Scatter wireframe and shaded rendering");
+
+            // On Iris Xe, entire runs of modular roofs and walls disappeared between stationary frames.
+            terrain.update(BoardScenes.installedScene("GrassLands/16x17 Grasslands River CommCenter.board"));
+            camera.camera.zoom = .42f;
+            camera.center(BoardGeometry.center(new Coords(4, 8), 1));
+            Pixmap first = terrainFrame(terrain, camera, wireframe, output);
+            try {
+                for (int i = 0; i < 8; i++) {
+                    Pixmap next = terrainFrame(terrain, camera, wireframe, output);
+                    try {
+                        assertEquals(first.getPixels(), next.getPixels(), "Stationary building edges must stay visible");
+                    } finally { next.dispose(); }
+                }
+            } finally { first.dispose(); }
+            assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError(), "Building wireframe");
         } finally {
             wireframe.dispose(); plain.dispose(); terrain.dispose();
         }
@@ -272,7 +290,7 @@ class GpuWireframeSmokeTest {
         return new BoardScene(0, 4, 4, tiles, List.of(), List.of(), -1, "", List.of());
     }
 
-    private static Pixmap scatterFrame(GpuTerrain terrain, BoardCamera camera, GpuWireframe wireframe, GpuSceneTestOutput output) {
+    private static Pixmap terrainFrame(GpuTerrain terrain, BoardCamera camera, GpuWireframe wireframe, GpuSceneTestOutput output) {
         terrain.settings().run(() -> {
             if (wireframe == null) { terrain.renderShadows(camera.camera, List.of()); }
             output.scene().begin();
