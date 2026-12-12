@@ -18,8 +18,8 @@ MODEL_LIGHTING
 
 // Project the refracted ray to the bed. Bound the screen-space search at grazing angles.
 // A bridge or bank in front of the local water plane must never be drawn into the pool.
-ivec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
-    ivec2 here = ivec2(gl_FragCoord.xy);
+vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
+    vec2 here = gl_FragCoord.xy;
     vec2 size = vec2(textureSize(u_depth, 0));
     float travel = min(levels, 1.0) * WATER_LEVEL / max(.35, -ray.z);
     vec4 clip = u_view * vec4(world + ray * travel, 1.0);
@@ -27,15 +27,16 @@ ivec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     vec2 offset = (.5 + vec2(.5, -.5) * clip.xy / clip.w) * size - gl_FragCoord.xy;
     vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / (WATER_RADIUS * WATER_RADIUS));
     if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThanEqual(sampleAt, size))) return here;
-    ivec2 pixel = ivec2(sampleAt);
-    float z = texelFetch(u_depth, pixel, 0).r;
-    float plane = gl_FragCoord.z + max(0.0, dot(planeSlope, vec2(pixel - here)));
-    return z > plane && z < 1.0 ? pixel : here;
+    // A bilinear color sample can see four different objects. Reject the whole footprint if any
+    // contributor is sky or could be above the water plane. Include the plane slope across one texel.
+    vec4 z = textureGather(u_depth, sampleAt / size);
+    float plane = gl_FragCoord.z + max(0.0, dot(planeSlope, sampleAt - here)) + abs(planeSlope.x) + abs(planeSlope.y);
+    return all(greaterThan(z, vec4(plane))) && all(lessThan(z, vec4(1.0))) ? sampleAt : here;
 }
 
 // mesh.frag stores display-encoded Reinhard colour in RGBA8. Undo both transforms before absorption.
-vec3 incident(ivec2 pixel) {
-    vec3 mapped = toLinear(texelFetch(u_scene, pixel, 0).rgb);
+vec3 incident(vec2 pixel) {
+    vec3 mapped = toLinear(textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb);
     return mapped / max(1.0 - mapped, vec3(.01));
 }
 
@@ -52,7 +53,9 @@ void main() {
     float variance = normalVariance(dFdx(N), dFdy(N));
     vec2 planeSlope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
     vec2 dx = dFdx(p), dy = dFdy(p);
-    vec2 sheet = vec2(texCoord.x, tint.x * tint.z * (120.0 * WATER_LEVEL / WATER_WIDTH));
+    float height = tint.z * (120.0 * WATER_LEVEL / WATER_WIDTH);
+    float drop = fall ? clamp(tint.x, 0.0, 1.0) : 0.0;
+    vec2 sheet = vec2(texCoord.x, drop * height);
     vec2 sheetDx = dFdx(sheet), sheetDy = dFdy(sheet);
 
     if (cut && !gl_FrontFacing) discard;
@@ -73,26 +76,42 @@ void main() {
         // A board-edge section shows the column below its surface, without surface glints.
         vec3 kept = waterTransmission(palette, tint.y);
         float alpha = 1.0 - (1.0 - WATER_MAX_OPACITY) * max(max(kept.r, kept.g), kept.b);
-        color = mix(incident(ivec2(gl_FragCoord.xy)), waterScatter(palette) * light * kept, alpha);
+        color = mix(incident(gl_FragCoord.xy), waterScatter(palette) * light * kept, alpha);
     } else {
         if (dot(N, face) < 0.0) N = -N;
         float edge = 1.0;
         float foam;
         float rough;
+        float froth = 1.0;
         if (fall) {
             // Crest speed 1.5 m/s. Flight time stretches the ribbons towards the foot of the fall.
-            float speed = sqrt(2.25 + 19.62 * sheet.y);
+            float fallen = sheet.y;
+            float speed = sqrt(2.25 + 2.0 * WATER_GRAVITY * fallen);
             sheet.y = 2.0 * sheet.y / (speed + 1.5) - u_levelClock;
             sheetDx.y /= speed;
             sheetDy.y /= speed;
-            vec2 ribbon = vec2(1.0, .07), strand = vec2(3.0, .22);
-            float a = textureGrad(u_detail, vec3(sheet * ribbon, 0.0), sheetDx * ribbon, sheetDy * ribbon).b;
-            float b = textureGrad(u_detail, vec3(sheet * strand + .71, 0.0), sheetDx * strand, sheetDy * strand).b;
-            float drop = clamp(tint.x, 0.0, 1.0);
-            edge = smoothstep(.05, .9, tint.y + (b - .5) * .5);
-            foam = max(smoothstep(.85, 1.0, drop), smoothstep(.85, 1.07, mix(a, b, .4) + .8 * drop));
-            rough = mix(.16, .45, drop);
-            depth = .18 + .15 * a;
+            // Sample broad streams in world space. The sheet's repeating UVs carry only the fine strands,
+            // which filter away as the camera pulls back. Both move with the water's time of flight.
+            // Project along both horizontal axes so scrolling the clock never pulls a stream sideways.
+            vec3 uv = vec3(p * 1.48, sheet.y * .16);
+            vec3 ux = vec3(dx * 1.48, sheetDx.y * .16), uy = vec3(dy * 1.48, sheetDy.y * .16);
+            float weight = N.y * N.y / max(.01, dot(N.xy, N.xy));
+            vec3 streams = mix(textureGrad(u_detail, vec3(uv.yz, 0.0), ux.yz, uy.yz).rgb,
+                  textureGrad(u_detail, vec3(uv.xz, 0.0), ux.xz, uy.xz).rgb, weight);
+            vec2 strands = vec2(1.0, .14);
+            float narrow = textureGrad(u_detail, vec3(sheet * strands + streams.xy * .16, 0.0),
+                  sheetDx * strands, sheetDy * strands).b;
+            vec2 tumble = vec2(.47, 1.65);
+            float billow = textureGrad(u_detail, vec3(sheet * tumble + streams.xy * .24, 0.0),
+                  sheetDx * tumble, sheetDy * tumble).b;
+            float bubbles = mix(mix(streams.b, narrow, .35), billow, smoothstep(.42, .98, drop));
+            float air = max(.9 * pow(drop, 1.3), 1.0 - exp(-fallen * .14));
+            float threshold = mix(.74, .17, air);
+            edge = smoothstep(.05, .9, tint.y + (billow - .5) * .5);
+            foam = max(smoothstep(.8, 1.0, drop) * .82, smoothstep(threshold, threshold + .39, bubbles));
+            froth = mix(.51, 1.6, bubbles);
+            rough = mix(.16, .45, air);
+            depth = mix(depth, .18 + .15 * streams.b, smoothstep(.0, .08, drop));
         } else {
             edge = smoothstep(0.0, .02, shore);
             running *= smoothstep(0.0, .04, depth);
@@ -111,7 +130,11 @@ void main() {
             vec2 slope = swell.xy * (.22 * (1.0 - running)) + fine.xy * (.05 + .24 * running + .4 * tint.z);
             N = normalize(N - vec3(slope * turn * edge, 0.0));
             light += sun * (.55 * (max(dot(N, L), 0.0) - max(L.z, 0.0)));
-            foam = tint.z * smoothstep(.06, .45, depth) * smoothstep(-.06, .33, fine.b + swell.b * .4);
+            float grain = fine.b + swell.b * .4;
+            float churn = 1.0 - smoothstep(.35, 2.4, tint.x + grain * .45);
+            float rapids = tint.z * smoothstep(.02, .38, grain);
+            foam = max(rapids, smoothstep(.27, .98, churn + grain * .65)) * smoothstep(.06, .45, depth);
+            froth += churn * (grain * .75 + .28);
             vec2 footprint = (abs(dx) + abs(dy)) * 256.0;
             rough = clamp(.16 + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
         }
@@ -126,12 +149,12 @@ void main() {
             float knee = .225 * max(L.z, 0.0);
             if (glint > knee) glint = knee + knee * (glint - knee) / glint;
         }
-        ivec2 pixel = fall ? ivec2(gl_FragCoord.xy) : refractedPixel(refract(-V, N, .7502), depth * edge, planeSlope);
+        vec2 pixel = fall ? gl_FragCoord.xy : refractedPixel(refract(-V, N, .7502), depth * edge, planeSlope);
         vec3 bed = incident(pixel);
         vec3 scatter = mix(waterShallows(palette), waterScatter(palette), smoothstep(.1, 1.6, depth));
         vec3 column = mix(scatter * light, bed, waterTransmission(palette, depth));
         vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0);
-        color = mix(bed, mix(water, toLinear(vec3(.94, .97, 1.0)) * light, foam), edge);
+        color = mix(bed, mix(water, toLinear(vec3(.94, .97, 1.0)) * light * froth, foam), edge);
     }
     levelDissolve();
     outColor = vec4(toDisplay(color / (1.0 + color)), 1.0);

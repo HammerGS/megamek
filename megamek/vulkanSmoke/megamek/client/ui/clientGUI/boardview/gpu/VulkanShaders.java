@@ -40,6 +40,7 @@ public final class VulkanShaders {
         if (!shadow) {
             lighting += "\n" + read("visibility.glsl");
             if (file.equals("water.frag")) {
+                lighting += "\n#define WATER_GRAVITY " + BoardAtmosphere.STANDARD_GRAVITY + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += """
 

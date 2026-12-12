@@ -163,7 +163,7 @@ public final class VulkanTarget implements AutoCloseable {
     private final class Snapshot implements AutoCloseable {
         private static final int[] SOURCES = { 0, DEPTH };
         private final VulkanImage[] copies = new VulkanImage[SOURCES.length];
-        private long overlay, layout, sampler, pool, set;
+        private long overlay, layout, depthSampler, colorSampler, pool, set;
 
         Snapshot() {
             try (var stack = MemoryStack.stackPush()) {
@@ -181,8 +181,11 @@ public final class VulkanTarget implements AutoCloseable {
                       .minFilter(VK_FILTER_NEAREST).magFilter(VK_FILTER_NEAREST)
                       .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
                       .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-                check(vkCreateSampler(device, info, null, result), "Create snapshot sampler");
-                sampler = result.get(0);
+                check(vkCreateSampler(device, info, null, result), "Create snapshot depth sampler");
+                depthSampler = result.get(0);
+                info.minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR);
+                check(vkCreateSampler(device, info, null, result), "Create snapshot color sampler");
+                colorSampler = result.get(0);
                 check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                       .pBindings(bindings), null, result), "Create snapshot layout");
                 layout = result.get(0);
@@ -196,7 +199,8 @@ public final class VulkanTarget implements AutoCloseable {
                 set = result.get(0);
                 var writes = VkWriteDescriptorSet.calloc(copies.length, stack);
                 for (int i = 0; i < copies.length; i++) {
-                    var image = VkDescriptorImageInfo.calloc(1, stack).imageView(copies[i].view()).sampler(sampler)
+                    var image = VkDescriptorImageInfo.calloc(1, stack).imageView(copies[i].view())
+                          .sampler(SOURCES[i] == DEPTH ? depthSampler : colorSampler)
                           .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                     writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).pImageInfo(image)
                           .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
@@ -245,7 +249,8 @@ public final class VulkanTarget implements AutoCloseable {
         public void close() {
             vkDestroyDescriptorPool(device, pool, null);
             vkDestroyDescriptorSetLayout(device, layout, null);
-            vkDestroySampler(device, sampler, null);
+            vkDestroySampler(device, colorSampler, null);
+            vkDestroySampler(device, depthSampler, null);
             vkDestroyRenderPass(device, overlay, null);
             for (var copy : copies) { if (copy != null) { copy.close(); } }
         }

@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
+import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -37,7 +38,7 @@ final class VulkanWater {
     private float[] vertices;
     private int next, palette;
     private float top;
-
+    private List<GpuWaterShader.Impact> impacts;
     private GpuWaterShader.Field.Prepared field;
 
     void collect(BoardScene scene, GpuTerrain.Prepared prepared) {
@@ -48,6 +49,7 @@ final class VulkanWater {
         fields.add(new GpuWaterShader.Field.Prepared(field.width(), field.height(), field.spacing(),
               field.firstX(), field.firstY(), field.pixels(), null));
         // The water field can borrow adjacent pools. Only topography owns this chunk's hexes.
+        boolean hasFalls = prepared.surfaces().values().stream().anyMatch(s -> !s.waterfalls.isEmpty());
         var owners = new ArrayList<>(prepared.topography().keySet());
         owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
         for (var owner : owners) {
@@ -55,6 +57,7 @@ final class VulkanWater {
             if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten()) { continue; }
             var surface = prepared.surfaces().get(owner);
             if (surface == null || (surface.water.isEmpty() && surface.waterFaces.isEmpty())) { continue; }
+            impacts = hasFalls ? GpuWaterShader.impacts(scene, tile, prepared.surfaces()::get) : List.of();
             emit(tile, surface, prepared.topography().get(owner));
         }
         field = null;
@@ -148,8 +151,18 @@ final class VulkanWater {
         vertices[i + 5] = normal.z;
         if (mode == CUT) {
             vertices[i + 9] = Math.clamp((top - p.z) / BoardGeometry.level(), 0, GpuWaterShader.DEPTH_RANGE);
+        } else {
+            // Project the shared landing segments onto the existing wave lattice. A distance in radii lets
+            // the moving foam cross a hex boundary without a per-fragment search through all the falls.
+            float gap = GpuWaterShader.BOIL_REACH;
+            for (var hit : impacts) {
+                var a = hit.from();
+                var b = hit.to();
+                gap = Math.min(gap, Intersector.distanceSegmentPoint(a.x, a.y, b.x, b.y, p.x, p.y) / hit.radius());
+            }
+            vertices[i + 8] = gap;
+            vertices[i + 10] = field.pools().agitation(p);
         }
-        vertices[i + 10] = mode == CUT ? 0 : field.pools().agitation(p);
         vertices[i + 11] = palette;
         vertices[i + 12] = mode;
         return next++;
