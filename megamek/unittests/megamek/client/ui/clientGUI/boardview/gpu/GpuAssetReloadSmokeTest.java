@@ -452,7 +452,7 @@ class GpuAssetReloadSmokeTest {
         var authored = assets.finishArrays(surfaces(layers), layers.size());
         Path textures = data.resolve("models/board/textures");
         var catalog = GpuMaterialCatalog.read(textures.resolve("materials.json").toFile());
-        assertEquals(34, layers.size(), "Current main terrain roles; scatter-stone and sand-verge are separate");
+        assertEquals(47, layers.size(), "Current main terrain roles; scatter-stone and sand-verge are separate");
         assertTrue(layers.contains("tundra-ground-variant"), "The current array includes the second terrestrial tundra material");
         for (int index = 0; index < layers.size(); index++) {
             String name = layers.get(index), material = "terrain/surfaces/" + name;
@@ -513,7 +513,7 @@ class GpuAssetReloadSmokeTest {
                   "The restored spill source comes from the same authored linear RGB image");
         } finally { heat.dispose(); }
         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError(), "Actual native batch after Reload");
-        System.out.println("Native batch Reload: 34 current color/data array layers; 36 catalogued repeats and "
+        System.out.println("Native batch Reload: 47 current color/data array layers; 49 catalogued repeats and "
               + "4 square vegetation images verified; every layer sends its authored finish.");
     }
 

@@ -13,13 +13,18 @@
 #define IF_MEDIUM(condition)
 #endif
 
-// A soil bank's earth and gravel (temperate-bank, dirt-debris): colour layer / repeat in metres. Still water's shore is
-// a beach (GpuTerrain's Ground.beach): its earth is the beach's sand (beach-ground), marked by a negative repeat.
+// A soil bank's earth and gravel (temperate-bank, dirt-debris): colour layer / repeat in metres.
 uniform vec4 u_bankMaterials;
+// Fine sand layer index, repeat and rain response.
+uniform vec3 u_beachMaterial;
 #define BANK_MATERIALS
-// The gravel's share of a soil bank's bed: all of it, but on a beach, whose sand runs on under the water as a shelf
-// (terrain-sculpt.frag sets it before the material's roles are evaluated).
-float beachGravel = 1.0;
+// BEACH_SHORE
+float beachFoot = 0.0;
+
+vec3 sandPigment(vec3 color) {
+    float mineral = dot(color, vec3(.2126, .7152, .0722));
+    return mix(color, mineral * toLinear(vec3(.86, .92, .98)), greySand());
+}
 uniform vec3 u_flatRock; // the shared cliff's colour layer, then the rock tops' colour layer and repeat in metres
 float sunkenCover = 0.0; // 1 while the legacy volcanic ordinary evaluator shades a family's floor
 
@@ -198,10 +203,7 @@ vec4 sampleMaterial(float colorMap, float tile, float amount, MaterialProjection
     vec4 pigment = sampleMaterialMap(u_terrainLayers, colorMap * .5, tile, p, variation, fungus, singleScale);
     vec3 color = pigment.rgb;
     if (groundMap) color = groundToneFor(familyId, color, world, variation, fine, region, contact.x, contact.y);
-    if (abs(familyId - 2.0) < .5) {
-        float mineral = dot(color, vec3(.2126, .7152, .0722));
-        color = mix(color, mineral * toLinear(vec3(.86, .92, .98)), greySand());
-    }
+    if (abs(familyId - 2.0) < .5) color = sandPigment(color);
     return vec4(color, pigment.a);
 }
 
@@ -1165,6 +1167,8 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
             cover = max(cover, max(lip, turf) * twoLevels * (1.0 - exposure));
             sod = rootMat(belowRim, lipDepth, fray) * twoLevels * (1.0 - exposure) * (1.0 - smoothstep(.85, .97, up));
         }
+        // The strip between a beach and a steep meadow bank exposes the bank's own soil below the turf.
+        cover *= 1.0 - beachFoot;
         deposit *= mix(.25, 1.0, rock);
     }
     // Organic weathering opens a meadow's level cover onto its soil and thins fungal crust.
@@ -1221,14 +1225,12 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
         roles = mix(roles, vec4(1.0 - bankRock, 0.0, 0.0, bankRock), smoothstep(0.0, .03, sediment));
         bankBlend = clamp((sediment - .03) / .97, 0.0, 1.0);
         if (bankBlend > 0.0) {
-            layers.w = u_bankMaterials.x; tiles.w = abs(u_bankMaterials.y);
+            layers.w = u_bankMaterials.x; tiles.w = u_bankMaterials.y;
             layers.y = u_bankMaterials.z; tiles.y = u_bankMaterials.w;
             // Grass gives way to soil earlier; gravel still starts beside the water. Keep only two roles on earth banks.
             // Rock cliffs retain their existing strongest-two-role treatment.
             roles = mix(roles, vec4(0.0, 1.0 - bedRock, 0.0, bedRock), clamp(bankBlend / coverEnd, 0.0, 1.0));
-            // On a beach the sand runs on below the waterline; the gravel takes over on its shelf (beachGravel).
-            roles = mix(roles, vec4(0.0, 0.0, 1.0 - bedRock, bedRock),
-                  clamp((bankBlend - .9) / .1, 0.0, 1.0) * beachGravel);
+            roles = mix(roles, vec4(0.0, 0.0, 1.0 - bedRock, bedRock), clamp((bankBlend - .9) / .1, 0.0, 1.0));
         }
     } else {
         roles = mix(roles, vec4(0.0, 0.0, 1.0 - bedRock, bedRock), sediment);
@@ -1367,10 +1369,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
                   * mix(vec3(1.0), vec3(.84, .85, .88), low);
             result.color *= mix(vec3(1.0), authoredPigmentGain(weathering), roleShare.w);
         }
-        if (isFamily(familyId, 2.0)) {
-            float mineral = dot(result.color, vec3(.2126, .7152, .0722));
-            result.color = mix(result.color, mineral * toLinear(vec3(.86, .92, .98)), greySand());
-        }
+        if (isFamily(familyId, 2.0)) result.color = sandPigment(result.color);
         if (roleShare.x > 0.0) {
             bvec4 tone = bvec4(isFamily(familyId, 2.0), isFamily(familyId, DESERT_FAMILY),
                   isFamily(familyId, MARS_FAMILY), isFamily(familyId, 0.0));
@@ -1449,7 +1448,7 @@ TerrainMaterial blendCliff(MaterialProjection p, vec3 world, vec3 face, float ab
     weights[first] = 1.0;
     if (share < .02) return a;
 #ifdef oneCoverFlag
-    TerrainMaterial b = riverBank && soilBankFamily(coverFamilies[second]) ? coverLayer(a, p, u_bankMaterials.x, abs(u_bankMaterials.y), true)
+    TerrainMaterial b = riverBank && soilBankFamily(coverFamilies[second]) ? coverLayer(a, p, u_bankMaterials.x, u_bankMaterials.y, true)
           : coverRoles(a, p, coverLayersAt(second), coverTilesAt(second));
 #else
     TerrainMaterial b = cliffMaterial(p, world, face, aboveFoot, belowRim, rock, hardness, broad, fine, region,

@@ -329,6 +329,17 @@ final class GpuTreeInstances {
             return settles;
         }
 
+        /** Whether the last detail selection still draws any mesh, including one dissolving to nothing. */
+        boolean visible() {
+            for (var entry : levels.entrySet()) {
+                int drawn = TreeLod.pixels(entry.getKey()).length;
+                for (int level = 0; level < drawn; level++) {
+                    if (entry.getValue()[level].size > 0) { return true; }
+                }
+            }
+            return false;
+        }
+
         /** A species' trees at each detail level at the last scale. */
         FloatArray[] levels(String species) {
             FloatArray[] result = levels.get(species);
@@ -350,11 +361,15 @@ final class GpuTreeInstances {
             if (previous == null) { dissolves.remove(species); }
             Dissolve dissolve = dissolves.get(species);
             if (own.length < sizes.size) { own = new int[sizes.size]; }
+            boolean unchanged = previous != null && dissolve == null;
             for (int i = 0, was = 0; i < sizes.size; i++) {
                 while (previous != null && was < TreeLod.LEVELS - 1 && i >= previous[was + 1]) { was++; }
                 own[i] = forced >= 0 ? forced : holds(dissolve, i) ? was
                       : TreeLod.level(TreeLod.pixels(species), sizes.get(i) * pixelsPerUnit, was);
+                unchanged &= own[i] == was;
             }
+            // Most zoom steps cross no threshold for this species. Reuse its runs without allocating a new split.
+            if (unchanged) { return levels.get(species); }
             // A larger tree never takes a coarser level than a smaller one: the others give way to the trees that hold.
             for (int i = 0, floor = 0; dissolve != null && i < sizes.size; i++) {
                 if (holds(dissolve, i)) { floor = own[i]; } else { own[i] = Math.max(own[i], floor); }

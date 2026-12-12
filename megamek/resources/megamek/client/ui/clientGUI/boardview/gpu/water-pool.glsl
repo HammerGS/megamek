@@ -18,9 +18,12 @@ void waterHabitat(out vec4 habitat, out vec4 mixture) {
 vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 tint, vec3 authored,
       inout WaterLighting illumination, vec3 sheet, float sheetRoughness, out vec3 sheetGlint) {
     bool procedural = u_waterMaterial.y > 0.5;
-    vec2 rest = v_cloudPosition.xy;
 #ifdef waterSurfaceFlag
-    rest = v_waterRest.xy;
+    vec2 rest = v_waterRest.xy;
+    float offshore = v_waterOpen.z;
+#else
+    vec2 rest = v_cloudPosition.xy;
+    float offshore = waterOffshore(rest);
 #endif
     vec2 position = rest * u_rainScale;
     float effects = u_waterEffects;
@@ -37,7 +40,6 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float depth = field.g * WATER_DEPTH_RANGE;
     float wetShore = falling ? 0.0 : clamp(dot(habitat.yzw, vec3(3.0)), 0.0, 1.0)
           * (1.0 - smoothstep(.12, .65, depth)) * mix(.45, 1.0, mixture.x);
-    vec2 current = waterSurfaceCurrent(field) * effects;
     float agitation = (falling ? v_color.a : v_color.r) * effects;
     // What units stir (GpuWaterWake), one read: their churn is the water's own agitation, their foam its own
     // whitecaps below, so a unit's foam frays, laces and fades as all foam does.
@@ -98,7 +100,9 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Foam grain and, in rapids, fine chop. A current advects them in two phases, each restarting only while
     // its weight is zero, however weak the current, so no restart ever shows; in still water both phases read
     // the same texels and nothing pulses. Samples stay outside non-uniform branches: mip selection stays defined.
-    float flowing = waterFlowShare(current);
+    vec2 current = waterSurfaceCurrent(field);
+    float flowing = waterColumn(current, offshore) * effects;
+    current *= effects;
     float level = smoothstep(.975, .995, surfaceNormal.z);
     // The current already includes gradual shallow drag. Fade its detail out at the actual waterline without
     // selecting a separate surface style for depth-zero hexes.
@@ -181,16 +185,11 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
 #ifdef waterSurfaceFlag
     vec3 energy = waterFieldEnergy(field) * v_waterFetchEnergy;
     float openWater = v_waterOpen.x;
-    waterOpen = v_waterOpen.z;
 #else
     vec4 fetchMetres = waterFetch(rest);
     vec3 energy = waterWaveEnergy(rest, field, fetchMetres);
     float openWater = smoothstep(0.0, 4.0, dot(fetchMetres, vec4(1.0)));
-    waterOpen = waterOffshore(rest);
 #endif
-    // Running water is fresh and clear, still water is its coast's, and far from land it is the open sea
-    // (water-optics.glsl): the current's tail into a lake grades the one into the other over a few hexes.
-    waterCoast = 1.0 - flowing;
     vec3 scatter = waterScatter(mixture), froth = waterFroth(mixture, tint);
     // Open water keeps this floor. Running water is too narrow for the wind to raise a sea on: a strong wind raises
     // only short steep chop there, the ripple band, carried along with its current below. A descent keeps its own

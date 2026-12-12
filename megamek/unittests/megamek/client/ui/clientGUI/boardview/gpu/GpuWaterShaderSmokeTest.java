@@ -65,12 +65,13 @@ class GpuWaterShaderSmokeTest {
         var terrain = new GpuTerrain(true, true);
         var frame = new GpuReviewFrame(BoardAtmosphere.DEFAULTS);
         String source = GpuShaderSource.readDisk("water-pool.glsl");
-        String point = "float flowing = waterFlowShare(current);";
+        String point = "float flowing = waterColumn(current, offshore) * effects;";
         assertEquals(1, source.split(java.util.regex.Pattern.quote(point), -1).length - 1);
         // Report the real decoded current and branch selector before optics, preserving the provider and field.
         String probe = source.replace(point, point + "\n    return vec4(current, flowing, 1.0);");
         // The normal board configuration enforces a 900 x 600 minimum window. Own this probe's pixel size.
         try (var output = new GpuSceneTestOutput(128, 128)) {
+            checkWaterSections(terrain, frame, output);
             assertTrue(manager.apply(Map.of("water-pool.glsl", probe)).success());
             var camera = new BoardCamera();
             camera.resize(128, 128);
@@ -162,6 +163,43 @@ class GpuWaterShaderSmokeTest {
             try { assertTrue(manager.apply(Map.of()).success()); }
             finally { frame.dispose(); terrain.dispose(); }
         }
+    }
+
+    /** Look straight at the south edge, just below the surface. The same cut changes tone with its surroundings. */
+    private static void checkWaterSections(GpuTerrain terrain, GpuReviewFrame frame, GpuSceneTestOutput output)
+          throws Exception {
+        BoardScene sea = scene(false, 0);
+        var tiles = new ArrayList<>(sea.tiles());
+        Coords island = new Coords(6, 9);
+        tiles.set(tiles.indexOf(sea.tile(island)), BoardScenes.newTile(island, 0, -1, false, 0,
+              BoardScene.Surface.ROCK, List.of(), List.of()));
+        BoardScene coast = sea.withTiles(tiles);
+        var camera = new BoardCamera();
+        camera.resize(128, 128);
+        camera.tilt(60);
+        Coords edge = new Coords(4, 9);
+        terrain.setWaterEffects(false);
+        for (BoardScene scene : List.of(sea, coast, scene(true, 0))) {
+            terrain.boardChanged();
+            camera.camera.zoom = BoardGeometry.width() / 128;
+            camera.center(BoardGeometry.center(edge, 0).add(0, -BoardGeometry.height() * .5f,
+                  BoardGeometry.waterZ(scene.tile(edge)) - BoardGeometry.level() * .3f));
+            frame.prepare(terrain, camera, scene);
+            terrain.update(scene);
+            GpuReviewFrame.settle(terrain, null, scene, camera);
+            output.begin(0, 0, 0, 0);
+            terrain.renderTransparent(camera.camera);
+            float[] pixels = output.linearPixels();
+            int i = (64 * 128 + 64) * 4;
+            assertTrue(pixels[i + 3] > .5f, "The cut covers the sample");
+            float green = pixels[i + 1], blue = pixels[i + 2];
+            if (scene == coast) {
+                assertTrue(green > blue, "The island makes the cut coastal green");
+            } else {
+                assertTrue(blue > green, "Open sea and river cuts stay blue with motion off");
+            }
+        }
+        terrain.setWaterEffects(true);
     }
 
     @Test

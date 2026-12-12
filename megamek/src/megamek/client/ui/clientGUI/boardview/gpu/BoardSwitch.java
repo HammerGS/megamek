@@ -63,8 +63,6 @@ enum BoardSwitch {
                 + "bank rim draws at all."),
     CROP_SHARE("Field plants", 0, 1, .05f, .75f, 1, 1, Applies.LIVE, null,
           "The share of a field's plants drawn, each one wider by as much."),
-    HALF_RATE_WAVES("Waves at half rate", 0, 1, 1, 1, 1, 0, Applies.LIVE, null,
-          "Waves advance every other frame, and not at all while no water shows; they follow the clock."),
     // The compact ground's rule kinds with a cost worth a choice (GroundFamilies.Rule names each one's switch).
     GROUND_SECOND_LAYER("Second ground layer", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
           "Where two ground materials meet (turf and soil, rock and scree, dust on stone, a river bank's soil and "

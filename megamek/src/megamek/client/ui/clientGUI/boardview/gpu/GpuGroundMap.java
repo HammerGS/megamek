@@ -356,6 +356,8 @@ final class GpuGroundMap implements Disposable {
         // Only a height field's program has these (fieldVertex).
         int fieldCover = TerrainField.ON ? uniform(ground, "u_fieldCover") : -1;
         int field = TerrainField.ON ? uniform(ground, "u_field") : -1;
+        // A beach's shoreline (GpuTerrain's beach mark): no meadow on its sand.
+        int beachCount = uniform(ground, "u_beachShoreCount"), beachShore = uniform(ground, "u_beachShore[0]");
         try {
             for (Renderable part : draws.ground) {
                 if (TerrainField.ON) {
@@ -366,6 +368,11 @@ final class GpuGroundMap implements Disposable {
                 for (int kind = 0; kind < families.length; kind++) {
                     float[] slots = slots(part.material, kind == 0 ? GRASS : kind == 1 ? EARTH : SNOW);
                     ground.setUniformf(families[kind], slots[0], slots[1], slots[2], slots[3]);
+                }
+                float[] shore = GpuTerrain.beachShore(part.material);
+                ground.setUniformf(beachCount, shore == null ? 0 : shore.length / 4);
+                if (shore != null) {
+                    ground.setUniform4fv(beachShore, shore, 0, shore.length);
                 }
                 draw(ground, world, part);
             }

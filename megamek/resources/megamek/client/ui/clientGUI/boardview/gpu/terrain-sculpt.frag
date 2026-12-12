@@ -357,10 +357,18 @@ void main() {
     // Dry cover is gone just before the waterline; the endpoints still match the adjoining ground and bed.
     float sediment = riverBank ? bankProgress : nearWaterSediment;
 #ifdef BANK_MATERIALS
-    // A beach (still water: the bank's earth repeat is negative) keeps its sand under the water as a shelf. The bed's
-    // gravel, the same under every hex, takes over between .25 and .6 levels of water, its edge broken like the bank's.
-    beachGravel = riverBank && u_bankMaterials.y < 0.0 ? smoothstep(.25, .6, max(0.0, -above) * u_metre / u_levelHeight
-          + (broad * .35 + fine * .65 - .5) * .15) : 1.0;
+    vec2 beach = vec2(0.0);
+    if (u_beachShoreCount > 0.0 && natural && (ground || (cliff && !panel && !abyss)) && (!shore || riverBank)) {
+        // The same deposit on both sides of a river mouth. Below water, taper it into the bed with depth.
+        float shelf = shore ? 1.0 - smoothstep(.25, .6, max(0.0, -above) * u_metre / u_levelHeight
+              + (broad * .35 + fine * .65 - .5) * .15) : 1.0;
+        if (shelf > 0.0) {
+            float elevation = v_cloudPosition.z / u_levelHeight;
+            beach = beachCover(world.xy, shore ? max(level, elevation) : elevation) * shelf;
+            beachFoot = smoothstep(0.0, .60, beach.y) * (1.0 - smoothstep(.90, 1.0, face.z));
+            beach *= sandOnSlope(face.z);
+        }
+    }
 #endif
     // Levels of water over a submerged bed; none elsewhere.
     float submerged = 0.0;
@@ -573,6 +581,45 @@ void main() {
               finish, volcanic, materialCoverage);
     }
 #endif
+    float beachSand = 0.0;
+#ifdef BANK_MATERIALS
+    // Lay sand over the finished cover once. Swapping the bank's two strongest roles halfway through the fade
+    // changes texture coordinates, and can cut a sharp point into an otherwise smooth margin.
+    if (beach.y > 0.0) {
+        beachSand = mix(beach.x, beach.y, max(sand, sediment));
+#ifdef terrainBlendFlag
+        beachSand *= dot(materialCoverage, vec4(soilBankFamily(coverFamilies.x), soilBankFamily(coverFamilies.y),
+              soilBankFamily(coverFamilies.z), soilBankFamily(coverFamilies.w)));
+#else
+        if (!soilBankFamily(sculptFamily)) beachSand = 0.0;
+#endif
+        if (beachSand > 0.0) {
+            // The baked grain needs just one colour/height and one normal/AO read, with the sand's mean finish.
+            float layer = u_beachMaterial.x, tile = u_beachMaterial.y;
+            // Vary the shell flecks continuously across repeats, using the existing metre-scale fields.
+            vec2 uv = (rockProjection.top + vec2(broad, fine) * vec2(2.0, .65)) / tile;
+            mat2 gradient = rockProjection.topGradient / tile;
+            vec4 grain = materialTexel(u_terrainLayers, layer, uv, gradient);
+            vec4 mapped = materialTexel(u_terrainData, layer, uv, gradient);
+            // Pebble crowns break through first. Keep both ends of the fade exact.
+            beachSand = clamp(beachSand + (grain.a - materialHeight) * 1.5 * beachSand * (1.0 - beachSand), 0.0, 1.0);
+            vec3 tone = groundToneFor(2.0, sandPigment(grain.rgb), world, broad, fine, region, 0.0, 0.0);
+            albedo = mix(albedo, tone, beachSand);
+            if (u_normalMaps > .5) {
+                normal = normalize(mix(normal, upNormal(mapped.rgb * 2.0 - 1.0, face), beachSand));
+                relief = mix(relief, 1.0 - normalSpread(mapped), beachSand);
+            }
+            cavity = mix(cavity, mix(.55, 1.0, mapped.a), beachSand);
+            materialHeight = mix(materialHeight, grain.a, beachSand);
+            finish = mixFinish(finish, meanFinish(int(layer)), beachSand);
+            grass *= 1.0 - beachSand;
+            sand = mix(sand, 1.0, beachSand);
+            bounce = mix(bounce, groundBounceFor(2.0), beachSand);
+            response = mix(response, u_beachMaterial.z, beachSand);
+            rainCover = mix(rainCover, 1.0, beachSand);
+        }
+    }
+#endif
     if (ground && !shore && family(4.0)) {
         // BoardRelief.groundOcclusion, per pixel.
         occlusion = 1.0 - .3 * exp(-surfaceUV.y / 1.6);
@@ -615,7 +662,7 @@ void main() {
     }
     if (waterCovered) {
         // Damp sediment stops short of the patchy dry bank, following the same already-sampled fields.
-        float dampMargin = shore && natural ? bankMargin * .65 : .12;
+        float dampMargin = shore && natural ? bankMargin * mix(.65, .83 + .16 * fine, beachSand) : .12;
         shoreAbsorption = .65 * (1.0 - smoothstep(0.0, dampMargin, above))
               * (1.0 - smoothstep(0.0, .20, biomeDamp));
     }
@@ -632,19 +679,7 @@ void main() {
         // its bed itself, by its surface, pixel by pixel.
         waterCoast = 0.0;
         // A river's bed is washed gravel, paler than the soil of its banks: the gain stands in for the washing.
-        float washed = 2.6;
-#ifdef BANK_MATERIALS
-        // A beach's sand is pale by itself: on its shelf the gain follows the gravel's share of the bed.
-        if (beachGravel < 1.0) {
-            float sandy = mix(1.0, washed, beachGravel);
-#ifdef terrainBlendFlag
-            washed = mix(washed, sandy, dot(materialCoverage, vec4(soilBankFamily(coverFamilies.x),
-                  soilBankFamily(coverFamilies.y), soilBankFamily(coverFamilies.z), soilBankFamily(coverFamilies.w))));
-#else
-            if (soilBankFamily(sculptFamily)) washed = sandy;
-#endif
-        }
-#endif
+        float washed = mix(2.6, 1.0, beachSand);
         vec3 bedTint = mix(waterBedTint(mixture, submerged) * mix(1.0, washed, smoothstep(0.0, .1, submerged)),
               toLinear(vec3(.92, .88, .73)), clamp(biomeDamp * 2.0, 0.0, 1.0));
         transmission = mix(vec3(1.0), bedTint, smoothstep(0.0, .12, -above));
@@ -678,7 +713,7 @@ void main() {
 #else
         if (family(5.0)) colorPigment = vec3(0.0);
 #endif
-        float wearStrength = exposed * (1.0 - biomePool) * (1.0 - biomeDamp * .65) * weathered;
+        float wearStrength = exposed * (1.0 - biomePool) * (1.0 - biomeDamp * .65) * weathered * (1.0 - beachSand);
         pigment *= wearStrength;
         albedo *= authoredPigmentGain(vec3(1.0) + colorPigment * wearStrength);
         finish.roughness = mix(finish.roughness, .98, max(max(abs(pigment.r), abs(pigment.g)), abs(pigment.b)));

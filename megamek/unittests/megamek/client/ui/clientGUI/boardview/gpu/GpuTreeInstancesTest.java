@@ -93,6 +93,24 @@ class GpuTreeInstancesTest {
     }
 
     @Test
+    void lastBushRemainsVisibleThroughItsDissolveAndReturnsAtItsOwnThreshold() {
+        var stand = new GpuTreeInstances.Stand();
+        String bush = "scatter/bush";
+        stand.add(bush, new Matrix4(), 1);
+        stand.detail(3, 1, DURATION);
+        assertTrue(stand.visible());
+        assertEquals(1 + DURATION, stand.detail(2, 1, DURATION));
+        assertTrue(stand.visible(), "The outgoing far mesh still has pixels to draw");
+        stand.detail(2, 1 + DURATION, DURATION);
+        assertFalse(stand.visible());
+        stand.detail(2.6f, 2, DURATION);
+        assertFalse(stand.visible(), "Wheel jitter inside the hysteresis band keeps the bush hidden");
+        stand.detail(2.8f, 3, DURATION);
+        assertTrue(stand.visible());
+        assertEquals(GpuTreeInstances.STRIDE, stand.levels(bush)[2].size);
+    }
+
+    @Test
     void aDissolvingTreeHoldsItsLevelUntilItsDissolveEnds() {
         var stand = stand(100, 1, DURATION);
         stand.detail(60, 1, DURATION);

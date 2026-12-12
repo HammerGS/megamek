@@ -50,7 +50,7 @@ class BoardSwitchesTest {
               .with(BoardSwitch.TERRAIN_ANISOTROPY, 4);
         assertEquals(set, BoardSwitches.parse(set.format()));
         assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.AMBIENT_OCCLUSION, true),
-              BoardSwitches.parse("high;AMBIENT_OCCLUSION=1;NO_SUCH_SWITCH=3;HALF_RATE_WAVES=x"));
+              BoardSwitches.parse("high;AMBIENT_OCCLUSION=1;NO_SUCH_SWITCH=3;HALF_RATE_WAVES=1;DETAIL_SCALE=x"));
         assertEquals(BoardSwitches.of(BoardSwitches.Preset.MEDIUM), BoardSwitches.parse(""), "nothing named is Medium");
         assertEquals(4, BoardSwitches.parse("DETAIL_SCALE=9").get(BoardSwitch.DETAIL_SCALE), "kept within the range");
     }

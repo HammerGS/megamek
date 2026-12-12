@@ -12,6 +12,15 @@ struct WaterLighting {
 // Capture full position derivatives before coverage rejection: a fall's height also moves its reflected cloud ray.
 vec3 waterPositionDx = vec3(0.0), waterPositionDy = vec3(0.0);
 
+// The surface and its exposed cross-section share one column. Its colour follows the physical current even
+// when the view turns off motion. The surface uses the same flow share for its ripple animation.
+float waterColumn(vec2 current, float offshore) {
+    float flowing = waterFlowShare(current);
+    waterCoast = 1.0 - flowing;
+    waterOpen = offshore;
+    return flowing;
+}
+
 // Orthographic rays all share a view direction, so a whole level lake can hit the sun's mirror angle at once.
 // Limit that highlight to this share of sunlight on white level ground, keeping water readable at default exposure.
 // This is a presentation choice, not a physical limit on water reflectance; perspective keeps the physical lobe.

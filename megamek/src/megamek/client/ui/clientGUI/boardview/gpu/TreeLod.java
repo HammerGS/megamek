@@ -23,9 +23,9 @@ final class TreeLod {
     static final float[] SMALL_PROPS = { 80, 24, 8 };
     /**
      * A scatter plant's levels by its own diameter (scatter_lods.py keeps each far level's coverage at its threshold):
-     * below the last it draws nothing, into which it dissolves as a tree does into its impostor.
+     * fade out just before the whole-board terrain (TerrainLod.FAR) drops the field entirely.
      */
-    static final float[] SCATTER = { 20, 8, 2 };
+    static final float[] SCATTER = { 20, 8, 2.5f };
     /**
      * The longest side, in world units, that counts against {@link #PROPS}: five hexes. A giant's parts are small against a
      * hex, not against its whole side, so without this the 1,100-unit HPG would keep all its triangles down to 6 pixels a hex.

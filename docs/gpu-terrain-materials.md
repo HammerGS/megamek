@@ -441,10 +441,12 @@ relief beneath it, and the rest of a roadside slope keeps its native relief. See
 Trees, rocks, vegetation and units must sample the installed finished surface.
 Dressing such as a tree pit can be drawn/picked with the ground without raising the
 support height. Field stones, shrubs and tree-pit kerbs seat against TOP faces, so other
-dressing cannot raise them. Small field stones use eight triangles and
-[small shrubs](../../mm-data/data/models/board/README.md#rock-and-scatter-meshes) use open branches and folded leaves;
-both appear only at full detail. Keep support roles distinct when adding a
-decorative layer.
+dressing cannot raise them. Eight-triangle field stones stay on full and medium terrain.
+The baked scatter batch uses its largest individual piece for screen and shadow culling.
+[Small shrubs](../../mm-data/data/models/board/README.md#rock-and-scatter-meshes) use the same
+three meshes as captured bushes. Each switches by its own projected diameter at 20 and 8 pixels
+and fades out around 2.5 pixels, with 10% hysteresis. When the ground changes detail beneath
+unchanged placements, the stand keeps its current meshes and any dissolves in progress.
 
 Cosmetic scatter clears the selected authored footprints of buildings, tanks and solid
 props on its own and adjacent hexes, including the scatter's full radius. Projected

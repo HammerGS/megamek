@@ -79,6 +79,22 @@ class BoardFlowTest {
     }
 
     @Test
+    void aCoastClippedToOneRowStaysStillWhileANarrowInletFeedsTheSameBasin() {
+        Map<Coords, Integer> water = new HashMap<>();
+        for (int x = 5; x < 12; x++) {
+            for (int y = 5; y < 12; y++) { water.put(new Coords(x, y), 0); }
+        }
+        for (int x = 1; x < 5; x++) { water.put(new Coords(x, 11), 0); }
+        for (int y = 0; y < 5; y++) { water.put(new Coords(8, y), 0); }
+
+        var currents = BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of()));
+        assertDownstream(currents.get(new Coords(8, 1)), new Coords(8, 1), new Coords(8, 2));
+        for (int x = 1; x < 12; x++) {
+            assertFalse(currents.containsKey(new Coords(x, 11)), "The southern edge opens to the sea at " + x);
+        }
+    }
+
+    @Test
     void aLevelEdgeRiverFeedsTheWiderLakeButElevationTakesPriority() {
         Map<Coords, Integer> water = new HashMap<>();
         Coords center = new Coords(6, 8);
@@ -89,6 +105,10 @@ class BoardFlowTest {
             }
         }
         for (int y = 0; y < 6; y++) { water.put(new Coords(6, y), 0); }
+        // A bay on the lake's far side, two hexes long: no part of the river that enters at the edge.
+        Coords bay = new Coords(6, 12);
+        water.put(new Coords(6, 11), 0);
+        water.put(bay, 0);
         for (BoardLiquid liquid : List.of(BoardLiquid.WATER, new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0))) {
             Map<Coords, BoardLiquid> types = new HashMap<>();
             water.keySet().forEach(coords -> types.put(coords, liquid));
@@ -97,6 +117,7 @@ class BoardFlowTest {
                 assertDownstream(towardLake.get(new Coords(6, y)), new Coords(6, y), new Coords(6, y + 1));
             }
             assertFalse(towardLake.containsKey(center), "An incoming river must not translate the whole lake");
+            assertFalse(towardLake.containsKey(bay), "Only the river runs: the lake's bay stays still");
             water.put(new Coords(6, 0), -2);
             var downhill = BoardFlow.calculate(scene(13, 14, water, types, Set.of()));
             for (int y = 1; y < 5; y++) {

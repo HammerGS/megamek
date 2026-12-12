@@ -319,6 +319,10 @@ final class BoardRelief {
     /** The field's shrubs, for the scatter stand (#field). */
     List<Plant> shrubs() { return shrubs; }
 
+    /** Largest single field stone, for screen and shadow culling. */
+    private float stoneDiameter;
+    float stoneDiameter() { return stoneDiameter; }
+
     /** The ground's height at a point; NaN where there is none. */
     interface Ground { float height(float x, float y); }
     /** This hex's rim samples per edge, including the closing corner; cliffs reuse them as their top row. */
@@ -3050,18 +3054,19 @@ final class BoardRelief {
 
     /**
      * How far a step's face at height z stands out from its edge into the lower hex (negative: back in the upper one):
-     * its room at the foot, following {@link #transition} up to its room back at the rim. A slope down to water runs
-     * on under it to the bed: land a level above water a level deep takes a two-level slope, which meets the water on
-     * the edge. Where a wall of three levels or more stands above water, or water three levels above land, the water
-     * keeps its outline on the edge, so the land takes a step half as wide, all on its own side; so does land above
-     * paving. Water up to two levels above land keeps its outline too, and the land takes an ordinary slope's whole width,
-     * receding from the roads on it as any slope does.
+     * its room at the foot, following {@link #transition} up to its room back at the rim. Above positive-depth water and
+     * paving, the land takes a step half as wide, all on its own side. Water up to two levels above land keeps its
+     * outline too, and the land takes an ordinary slope's whole width, receding from the roads on it as any slope does.
      */
     private static float band(Site upper, Site lower, float z, float x, float y) {
         float room = room(upper, lower);
         if (room <= 0) { return 0; }
         boolean wall = wall(upper, lower);
-        float bottom = (lower.level() - (wall ? 0 : lower.depth())) * BoardGeometry.level();
+        // A raised bank meets a level shore before the bed descends. Round the exposed slope into that shore:
+        // spanning the whole drop to the bed puts the steepest part where the shared foot normal points up.
+        boolean exposedBank = !lower.molten() && lower.depth() > 0 && z >= lower.level() * BoardGeometry.level();
+        boolean fixedFoot = lower.liquid() ? wall || exposedBank : kept(lower);
+        float bottom = (lower.level() - (fixedFoot ? 0 : lower.depth())) * BoardGeometry.level();
         float top = upper.level() * BoardGeometry.level();
         if (upper.family() == CONCRETE) {
             return room * (1 - 2 * Math.clamp((z - bottom) / (top - bottom), 0, 1));
@@ -3078,7 +3083,7 @@ final class BoardRelief {
             float bench = .2f + .35f * shoulder;
             t = 1 - 2 * (height + bench * (float) Math.sin(4 * Math.PI * height) / (4 * (float) Math.PI));
         }
-        return wall && lower.liquid() || !lower.liquid() && kept(lower) ? room / 2 * (t - 1)
+        return fixedFoot ? room / 2 * (t - 1)
               : upper.liquid() ? (wall ? room / 2 : room) * (t + 1) : room * t;
     }
 
@@ -4563,6 +4568,11 @@ final class BoardRelief {
         }
     }
 
+    static boolean fieldAllowed(BoardScene.Tile tile) {
+        return BoardScatter.allowed(tile) && tile.surface() != BoardScene.Surface.FUNGUS
+              && tile.biome() == BoardScene.Biome.NONE && tile.features().isEmpty();
+    }
+
     /**
      * Sparse field cover: loose stones and low shrubs on open ground, from the hex's own seed and outside the unit
      * anchor. Hexes with features of their own (woods, buildings, rubble) keep only those, and biomes their own cover:
@@ -4573,9 +4583,7 @@ final class BoardRelief {
         // Cosmetic stones are built at full and medium detail: below medium a stone is under a pixel. The shrubs are
         // the scatter stand's at every detail, which they leave by their size on screen (TreeLod#SCATTER). Neither
         // contributes gameplay cover.
-        if (!sculpted || !BoardScatter.allowed(tile)
-              || tile.surface() == BoardScene.Surface.FUNGUS || tile.biome() != BoardScene.Biome.NONE
-              || !tile.features().isEmpty()) { return; }
+        if (!sculpted || !fieldAllowed(tile)) { return; }
         Vector3 anchor = new Vector3(BoardGeometry.centerX(tile.coords()), BoardGeometry.centerY(tile.coords()), 0);
         Random random = new Random(tile.coords().getX() * 73_856_093L ^ tile.coords().getY() * 19_349_663L ^ 0x5f1e1dL);
         float m = metres(1);
@@ -4599,15 +4607,17 @@ final class BoardRelief {
             // nothing hangs over a receding rim.
             float keep = shrub ? BoardScatter.BUSH_RADIUS * scale : size * .8f;
             // Clear of the unit anchor too, as the rock kit keeps it.
-            if (margin(x, y, -1) < keep || topClearance(x, y, keep) < keep
+            if (margin(x, y, -1) < keep
                   || Math.hypot(x - anchor.x, y - anchor.y) - keep < BoardGeometry.width() * .2f) { continue; }
-            // Airy bushes keep their authored proportions; stones remain half buried in the drawn top.
+            // Consume the remaining random values before testing the sampled rim. Rejecting a placement
+            // at a coarser level must not move every subsequent stone and shrub.
             float variation = random.nextFloat();
+            float widthVariation = .7f + .3f * random.nextFloat();
+            if (!shrub && !detail.dressing || topClearance(x, y, keep) < keep) { continue; }
+            // Airy bushes keep their authored proportions; stones remain half buried in the drawn top.
             float height = shrub ? scale * rock.height() : size * .8f * (.35f + .5f * variation);
             Vector3 base = new Vector3(x, y, topHeight(destination, x, y) - (shrub ? .02f * scale : height * .35f));
-            float widthVariation = .7f + .3f * random.nextFloat();
-            // A stone below medium detail takes its draws all the same: every detail walks the same shrubs.
-            if (!Float.isFinite(base.z) || !shrub && detail != TerrainLod.FULL && detail != TerrainLod.MEDIUM) { continue; }
+            if (!Float.isFinite(base.z)) { continue; }
             place(destination, rock, base, turn, scale, shrub ? scale : scale * widthVariation,
                   height / rock.height(), shrub ? Kind.PLANT : Kind.ROCK, -1, true,
                   shrub ? BoardScatter.bushAsset(tile.surface(), variant) : null);
@@ -4866,7 +4876,8 @@ final class BoardRelief {
         Site adjoining = landEdge < 0 ? null : neighbor(self, landEdge);
         boolean pitBoundary = adjoining != null && adjoining.ultraSublevel();
         float radius = 0;
-        if (pitBoundary || !nearbyWays.isEmpty() || !tunnels.isEmpty() || !bridgeApproaches.isEmpty() || !obstacles.isEmpty()) {
+        if (cosmetic && plant == null || pitBoundary || !nearbyWays.isEmpty() || !tunnels.isEmpty()
+              || !bridgeApproaches.isEmpty() || !obstacles.isEmpty()) {
             for (var polygon : rock.polygons()) {
                 for (var p : polygon.points()) { radius = Math.max(radius, (float) Math.hypot(p.x * sx, p.y * sy)); }
             }
@@ -4948,6 +4959,7 @@ final class BoardRelief {
                   .rotate(new Quaternion(Vector3.Z, (float) Math.toDegrees(turn))).scale(sx, sy, sz)));
             return;
         }
+        if (cosmetic) { stoneDiameter = Math.max(stoneDiameter, (float) Math.hypot(2 * radius, height)); }
         for (BoardShape.Polygon polygon : rock.polygons()) {
             // Preserve authored tissue identity once per polygon; wood and unknown roles stay opaque.
             Kind tissue = kind == Kind.PLANT && BoardScatter.leaf(polygon.material()) ? Kind.LEAF : kind;

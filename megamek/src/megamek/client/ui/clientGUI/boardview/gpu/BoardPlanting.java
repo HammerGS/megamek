@@ -123,6 +123,9 @@ final class BoardPlanting {
 
     boolean cleared(Coords at) { return removed.contains(at); }
 
+    /** Only open ground from the original snapshot can carry field stones and shrubs. */
+    boolean retainsField(Coords at) { return !cleared(at) && BoardRelief.fieldAllowed(scene.tile(at)); }
+
     /** The poses of a hex's placed models, which the render thread adds to. */
     Map<BoardScene.Feature, Optional<Matrix4>> poses(Coords at) {
         return poses.computeIfAbsent(at, key -> new ConcurrentHashMap<>());

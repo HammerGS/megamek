@@ -158,6 +158,7 @@ class GpuGameTerrainSmokeTest {
                               "Scorching removes every decorative stone without rebuilding ground");
                         assertEquals(0, scatterPlants(terrain, tile.coords()), "Scorching removes every shrub of the stand");
                         assertEquals(unburnedGround, ground(terrain));
+                        checkScatterZoom(terrain, scene, camera, tile.coords());
                         checkedField = true;
                         break;
                     }
@@ -195,6 +196,35 @@ class GpuGameTerrainSmokeTest {
             }
         }, config);
         if (failure.get() != null) { throw new AssertionError("Gameplay terrain updates", failure.get()); }
+    }
+
+    /** The live game's field survives refinement in both directions, including a return to a cached chunk. */
+    private static void checkScatterZoom(GpuTerrain terrain, BoardScene scene, BoardCamera camera, Coords burned) throws Exception {
+        List<GpuTerrain.Chunk> chunks = GpuTestSupport.field(terrain, "chunks");
+        var first = chunks.getFirst();
+        var plants = first.scatterStand.trees;
+        assertFalse(plants.isEmpty());
+        var stones = first.tileMeshes.keySet().stream().filter(at -> first.tileMeshes.get(at).scatterDiameter > 0)
+              .filter(at -> !at.equals(burned)).findFirst().orElseThrow();
+        int indices = scatterIndices(terrain, stones);
+        assertTrue(indices > 0);
+        assertTrue(first.scatterDiameter < BoardGeometry.width() / 10, "Stone culling measures one stone, not a whole hex");
+        float scale = terrain.switches().get(BoardSwitch.DETAIL_SCALE);
+        float full = TerrainLod.tuning().fullPixels() / TerrainLod.detailPixels(1, scale);
+        camera.camera.zoom = 1;
+        camera.center(BoardGeometry.center(new Coords(3, 3), 0));
+        float width = BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera.camera);
+        for (var lod : List.of(TerrainLod.MEDIUM, TerrainLod.FULL)) {
+            camera.camera.zoom = width / (lod == TerrainLod.MEDIUM ? .75f * full : 1.25f * full);
+            camera.update();
+            GpuReviewFrame.settle(terrain, null, scene, camera);
+            terrain.render(camera.camera);
+            assertEquals(lod, chunks.getFirst().lod);
+            assertEquals(plants, chunks.getFirst().scatterStand.trees, "Every shrub keeps its position");
+            assertEquals(indices, scatterIndices(terrain, stones));
+            assertEquals(0, scatterIndices(terrain, burned));
+            assertEquals(0, scatterPlants(terrain, burned));
+        }
     }
 
     private static List<ModelInstance> ground(GpuTerrain terrain) throws Exception {

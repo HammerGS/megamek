@@ -109,6 +109,7 @@ final class GpuShaderSource {
             case "SHOCKS" -> "terrain-shocks.glsl";
             case "ENVIRONMENT_LIGHTING" -> "environment-lighting.glsl";
             case "TERRAIN_PATTERNS" -> "terrain-patterns.glsl";
+            case "BEACH_SHORE" -> "terrain-beach.glsl";
             case "CLOUD_SHADOW" -> "cloud-shadow.glsl";
             case "SCATTERING_PHASE" -> "scattering-phase.glsl";
             case "GROUND_LAYER" -> "ground-layer.glsl";
@@ -241,12 +242,12 @@ final class GpuShaderSource {
         }
         functions += ground;
         if (source.contains("// water-lighting-functions")) {
-            functions += read("water-lighting.glsl");
+            functions += read("water-wave.glsl") + read("water-lighting.glsl");
         }
         if (source.contains("// water-pool-functions")) {
             functions += read("liquid-flow.glsl");
             functions += read("water-interactions.glsl");
-            functions += read("water-wave.glsl") + read("water-pool.glsl");
+            functions += read("water-pool.glsl");
         }
         return source.replace("void main() {", "// terrain-lighting-functions\n" + functions + "\nvoid main() {");
     }

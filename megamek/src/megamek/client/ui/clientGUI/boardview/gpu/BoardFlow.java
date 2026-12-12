@@ -97,10 +97,17 @@ final class BoardFlow {
                 continue;
             }
             // With no height evidence, a narrow river entering at the map edge feeds a wider lake/ocean, and the open
-            // lake body keeps its local waves, not a drift.
-            if (pending.isEmpty() && boundary.stream().anyMatch(tile -> neighbors.get(tile.coords()).size() <= 2)) {
+            // lake body keeps its local waves, not a drift. Only that river runs: the lake's other margins, a sea's
+            // bays, stay still.
+            Set<Coords> arms = pending.isEmpty() ? arms(mouths, neighbors, lakes) : Set.of();
+            if (!arms.isEmpty()) {
                 for (BoardScene.Tile tile : plateau) {
-                    if (lakes.contains(tile.coords())) { distance.put(tile.coords(), 0); pending.add(tile); }
+                    if (lakes.contains(tile.coords())) {
+                        distance.put(tile.coords(), 0);
+                        pending.add(tile);
+                    } else if (!arms.contains(tile.coords())) {
+                        distance.put(tile.coords(), 0);
+                    }
                 }
             }
             // A level river with nothing else to go by runs towards the mouth its author chose, or else the one on the
@@ -182,6 +189,32 @@ final class BoardFlow {
                 }
             }
         }
+    }
+
+    /**
+     * A narrow mouth can feed a lake. Check the entire opening first, since even a long stretch of coastline can
+     * have only two neighbours per hex where the map cuts it off.
+     */
+    private static Set<Coords> arms(List<List<BoardScene.Tile>> mouths, Map<Coords, List<BoardScene.Tile>> neighbors,
+          Set<Coords> lakes) {
+        Set<Coords> arms = new HashSet<>();
+        ArrayDeque<BoardScene.Tile> pending = new ArrayDeque<>();
+        for (List<BoardScene.Tile> mouth : mouths) {
+            if (mouth.size() >= 5) { continue; }
+            for (BoardScene.Tile tile : mouth) {
+                if (neighbors.get(tile.coords()).size() <= 2 && !lakes.contains(tile.coords()) && arms.add(tile.coords())) {
+                    pending.add(tile);
+                }
+            }
+        }
+        while (!pending.isEmpty()) {
+            BoardScene.Tile tile = pending.removeFirst();
+            for (BoardScene.Tile neighbor : neighbors.get(tile.coords())) {
+                if (neighbor.elevation() == tile.elevation() && !lakes.contains(neighbor.coords())
+                      && arms.add(neighbor.coords())) { pending.add(neighbor); }
+            }
+        }
+        return arms;
     }
 
     /** The plateau's mouths: its hexes at the board's edge, side by side. */

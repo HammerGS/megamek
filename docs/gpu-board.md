@@ -391,8 +391,9 @@ The HUD's Wireframe utility (beside Tactical view; also on the tuning panel's Ca
 draws terrain, buildings and trees as green lines,
 and units with a separate thermal shader. All cosmetic scatter, including baked field stones and shrubs and
 instanced ground/cliff fungi, is omitted from both wireframe lines and its depth fill.
-The terrain's packed meshes and instanced scatter models share the same chunk scatter visibility in color,
-depth and shadow passes; the wireframe excludes that layer.
+Color and depth use the same scatter selection. Baked pieces are culled by chunk, while each
+instanced bush dissolves between meshes by its own size on screen. The shadow map also
+skips scatter too small for its texels.
 The two views exclude each other: turning the wireframe on leaves the Tactical
 View, and entering the Tactical View turns the wireframe off. The unit pass borrows the same posed models,
 visible parts, sprite alpha cutouts and scene depth as the shaded view. Sensor contacts

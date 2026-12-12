@@ -150,6 +150,21 @@ class GpuWaterWavesTest {
     }
 
     @Test
+    void offshoreDistanceFollowsTheNearestIslandAndIgnoresTheMapCut() {
+        int width = 41, height = 9;
+        boolean[] dry = new boolean[width * height];
+        byte[] sea = GpuWaterExposure.offshore(dry, width, height, 20, 15);
+        assertEquals(255, Byte.toUnsignedInt(sea[0]), "Open sea extends through the corner");
+        dry[4 * width + 3] = true;
+        dry[4 * width + 38] = true;
+        byte[] islands = GpuWaterExposure.offshore(dry, width, height, 20, 15);
+        float metres = GpuWaterExposure.OFFSHORE_METRES / 255;
+        assertEquals(60, Byte.toUnsignedInt(islands[4 * width * 4]) * metres, 1);
+        assertEquals(25, Byte.toUnsignedInt(islands[(3 * width + 37) * 4]) * metres, 1);
+        assertEquals(340, Byte.toUnsignedInt(islands[(4 * width + 21) * 4]) * metres, 1);
+    }
+
+    @Test
     void aRiverLeavingTheBoardStaysNarrowBeyondIt() {
         int width = 9, height = 12, land = Integer.MIN_VALUE;
         int[] levels = new int[width * height];

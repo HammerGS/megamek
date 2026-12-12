@@ -28,7 +28,7 @@ shaders behind the loading stage. High's shaders are unchanged: `mediumQualityFl
 
 Today's values: High has every shading switch of before on except high shadows, tessellation and AO (the former
 options' defaults); Medium and Low have cheaper shading and the relief pre-pass on, detail scale 3, terrain filtering
-x2, half-rate waves; Medium draws 60% of the meadow's blades, Low none and 75% of a field's plants, each survivor wider
+x2. Medium draws 60% of the meadow's blades, Low none and 75% of a field's plants, each survivor wider
 by the root of that (the Grass blades option keeps its choice, disabled). Medium, against High:
 
 - **Switches off:** high shadows, specular anti-aliasing, parallax, tessellation and AO.
@@ -43,8 +43,8 @@ by the root of that (the Grass blades option keeps its choice, disabled). Medium
   two-level arithmetic skipped where it is exactly zero (`IF_MEDIUM`); wetlands with two noise octaves and no warp.
 - **Geometry and animation:** `TerrainLod` takes each level at 3x the hex size; relief depth twins only below 96 px a
   hex (`TreeLod.PREPASS_RELIEF`), needed because AO's pre-pass is gone and hidden relief would be shaded; 60% of the
-  meadow's blades, survivors by the root of that wider; waves every other frame, none while no water is in view;
-  terrain anisotropy x2.
+  meadow's blades, survivors by the root of that wider, and terrain anisotropy x2. Across presets, waves advance each
+  frame while a chunk containing water is in view.
 - **Plants on coarse chunks:** at 3x the hex size a chunk asks for medium detail at about 79 px, while grass shows from 120 and
   takes a rebuild of 1-2 s per chunk to arrive. Coarse chunks therefore carry grass, rims, crops and medium's reeds
   (`BoardPlants`, `BoardVegetation.carriesGrass`), with no grass on a level that draws none. A first zoom shows no bare ground
