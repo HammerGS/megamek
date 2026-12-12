@@ -426,8 +426,25 @@ final class BoardRoadBank {
     }
 
     /** Moves every vertex of the faces in place by the field, without splitting any face or changing the list. */
-    void move(List<BoardSurface.Face> faces) {
+    void move(List<BoardSurface.Face> faces, Vector3[] rim) {
         Set<Vector3> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        // The shore can reach inland into a road bank. Its grid cuts along the unsplit bed must stay on
+        // the straight edge between the moved endpoints, even where the bank curves between them.
+        if (rim != null && !cut.isEmpty()) {
+            float tolerance = .001f * scale;
+            Vector3 delta = new Vector3(), sample = new Vector3();
+            for (int i = 0; i < rim.length; i++) {
+                Vector3 a = rim[i], b = rim[(i + 1) % rim.length];
+                float length2 = delta.set(b).sub(a).len2();
+                if (length2 == 0) { continue; }
+                for (Vector3 p : cut) {
+                    float t = sample.set(p).sub(a).dot(delta) / length2;
+                    if (t > 0 && t < 1 && sample.set(a).mulAdd(delta, t).dst2(p) <= tolerance * tolerance && seen.add(p)) {
+                        p.z = lerp(height(a.x, a.y, a.z), height(b.x, b.y, b.z), t);
+                    }
+                }
+            }
+        }
         for (var face : faces) {
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                 if (seen.add(p)) { p.z = height(p.x, p.y, p.z); }

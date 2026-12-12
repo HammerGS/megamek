@@ -153,6 +153,40 @@ class BoardRoadTest {
     }
 
     @Test
+    void riverCoastRoadWearsOutOnLandBeforeTheBeach() {
+        var scene = BoardScenes.scene("unofficial/SimonLandmine/River+Coast/16x17 River+Coast-river+coast-2.board");
+        var at = new Coords(5, 7);
+        var tile = scene.tile(at);
+        var road = BoardRoad.of(scene, tile);
+        var grade = BoardRoadGrade.of(scene, tile, true);
+        var out = gate(at, at.direction(new Coords(6, 8)));
+        var across = new Vector3(-out.y, out.x, 0).nor();
+        for (float side : new float[] { -1, 0, 1 }) {
+            var beach = out.cpy().scl(.75f).mulAdd(across, side * tile.road().halfWidth);
+            assertTrue(road.distance(beach.x, beach.y) > BoardRoad.SHOULDER);
+            var world = BoardGeometry.center(at, 0).mulAdd(beach, BoardGeometry.hexScale());
+            assertFalse(grade.contains(world.x, world.y), "No shelf of level road bed over the bank");
+        }
+        var patches = GpuRoads.patches(scene, tile, GpuRoads.painted(scene, tile, road), road);
+        var asphalt = patches.stream().filter(p -> p.texture().equals("roads/asphalt"))
+              .map(p -> GpuRoads.mask(road, p)).toList();
+        for (float t = -.1f; t < .06f; t += .005f) {
+            var p = out.cpy().scl(t);
+            assertTrue(asphalt.stream().anyMatch(mask -> BoardScenes.maskAlpha(mask, p.x, p.y) > .95f),
+                  "No gap between the worn approach and the apron");
+        }
+        var gravel = out.cpy().scl(.4f);
+        assertTrue(asphalt.stream().allMatch(mask -> BoardScenes.maskAlpha(mask, gravel.x, gravel.y) == 0));
+        assertTrue(patches.stream().anyMatch(p -> p.texture().equals("roads/gravel") && p.shape().contains(gravel.x, gravel.y)
+              && GpuRoads.coverage(road, p, gravel.x, gravel.y) > 0));
+        var divider = patches.stream().filter(p -> p.texture().equals("concrete-ground")).findFirst().orElseThrow();
+        var apron = road.endZone(BoardBridgeFooting.apronLength());
+        apron.intersect(divider.shape());
+        assertTrue(apron.isEmpty(), "Lane paint stops before the worn end");
+        BoardRoadSlopeTest.assertClosed(scene, at, TerrainLod.FULL);
+    }
+
+    @Test
     void unsealedEndsExposeTheGround() {
         for (var kind : List.of(BoardRoad.Kind.DIRT, BoardRoad.Kind.GRAVEL)) {
             var scene = BoardScenes.scene(c -> BoardScenes.tile(c, kind, 1, 0, BoardScene.Surface.GRASS));

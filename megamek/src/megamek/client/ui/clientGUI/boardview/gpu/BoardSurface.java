@@ -3534,7 +3534,7 @@ final class BoardSurface {
             List<Face> split = new ArrayList<>(bank.split(faces));
             faces.clear();
             faces.addAll(split);
-            bank.move(faces);
+            bank.move(faces, bedOutline);
         } else if (natural()) {
             // A copy: with no bank to shape, conform hands back the list itself.
             List<Face> eased = new ArrayList<>(bank.conform(faces, Float.NEGATIVE_INFINITY));

@@ -519,7 +519,7 @@ final class GpuRoads {
     static List<Patch> deckPatches(BoardScene.Tile tile, BoardBridge.Deck deck, BoardRoad road,
           BoardBridgeFooting footing, TerrainLod lod) {
         var patches = deckPatches(tile, deck, road, lod);
-        return footing.bareExits() == 0 ? patches : bare(patches, road, paved(deck.kind()));
+        return footing.bareExits() == 0 ? patches : bare(patches, road, paved(deck.kind()), false);
     }
 
     /**
@@ -574,7 +574,8 @@ final class GpuRoads {
                   -BoardGeometry.centerX(tile.coords()) / scale, -BoardGeometry.centerY(tile.coords()) / scale));
             patches.add(new Patch(base, "concrete-ground", Color.WHITE, 1, CAST_LIFT, null));
         }
-        var result = painted == road ? patches : bare(patches, painted, paved(tile.road()));
+        boolean shore = painted == road && paved(tile.road()) && BoardRoad.shoreEnd(scene, tile) && !slabs(tile, false);
+        var result = painted == road && !shore ? patches : bare(patches, painted, paved(tile.road()), shore);
         if (tile.roadCuts() == 0) { return result; }
         result = result.stream().map(p -> p.fade() != null && p.fade().landing() && p.fade().join() == null
               ? new Patch(p.shape(), p.texture(), p.tint(), p.repeat(), p.lift(), p.fade().withCuts(tile.roadCuts())) : p).toList();
@@ -655,7 +656,7 @@ final class GpuRoads {
     }
 
     /** Paint ending on bare ground: a grounded material apron, the road's own paint fading out over it. */
-    private static List<Patch> bare(List<Patch> patches, BoardRoad road, boolean paved) {
+    private static List<Patch> bare(List<Patch> patches, BoardRoad road, boolean paved, boolean shore) {
         float apron = BoardBridgeFooting.apronLength();
         float setback = setback(paved);
         Area landing = road.endZone(apron);
@@ -672,17 +673,22 @@ final class GpuRoads {
         for (var patch : patches) {
             Area head = new Area(patch.shape());
             if (patch.texture().equals("concrete-ground")) {
-                head.subtract(road.endZone(apron
+                head.subtract(shore ? landing : road.endZone(apron
                       + BoardBridgeFooting.terminalLength() + BoardRelief.metres(.3f) / BoardGeometry.hexScale()));
                 result.add(new Patch(head, patch.texture(), patch.tint(), patch.repeat(), patch.lift(), patch.fade()));
                 continue;
             }
             Area tail = new Area(patch.shape());
             tail.intersect(landing);
-            head.subtract(tail);
-            result.add(new Patch(head, patch.texture(), patch.tint(), patch.repeat(), patch.lift(), patch.fade()));
-            if (tail.isEmpty()) { continue; }
             var fade = patch.fade();
+            // Keep tyre wear continuous across the start of the beach apron. Two separately antialiased
+            // masks meeting there would leave a straight hairline of grass across the asphalt.
+            if (shore && asphalt(patch) && fade != null && fade.wheels()) {
+                float overlap = (apron - setback) / 2;
+                fade = Fade.landing(0, -FEATHER, overlap, true, null, apron - overlap);
+            } else { head.subtract(tail); }
+            result.add(new Patch(head, patch.texture(), patch.tint(), patch.repeat(), patch.lift(), fade));
+            if (tail.isEmpty()) { continue; }
             // The apron lies on the bank's ground: a dirt track opens there as on any ground.
             result.add(new Patch(tail, patch.texture(), patch.tint(), patch.repeat(), patch.lift(),
                   Fade.landing(0, paved ? -FEATHER : -LOOSE_FEATHER, apron - setback,

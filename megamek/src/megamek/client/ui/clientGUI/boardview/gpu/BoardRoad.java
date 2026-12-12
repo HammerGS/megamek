@@ -315,7 +315,7 @@ final class BoardRoad {
                   ? neighbor.road() : Kind.NONE;
         }, bends(tile.coords(), nodes), true,
               climbingTurn(exits, BoardRoadGrade.ramps(scene, tile)), single, singleLane(tile), closed,
-              turningPlace(tile))
+              turningPlace(tile) ? Form.TURNING_PLACE : shoreEnd(scene, tile) ? Form.SHORE_END : Form.NORMAL)
               .flow(inbound(scene, tile, single)).circulate(nodes);
         if (tile.railExits() != 0) { road = road.solidHub(); }
         if (road.circle != null && road.circle.lanes == 2) {
@@ -336,6 +336,16 @@ final class BoardRoad {
     }
 
     static boolean paved(Kind kind) { return kind == Kind.PAVED || kind == Kind.ALLEY; }
+
+    /** A closed end facing water needs dry ground beyond its shoulder. A shared rail keeps its authored length. */
+    static boolean shoreEnd(BoardScene scene, BoardScene.Tile tile) {
+        if (tile.railExits() != 0 || Integer.bitCount(tile.roadExits()) != 1 || tile.liquid().present()
+              || tile.surface() == BoardScene.Surface.CONCRETE) { return false; }
+        var next = scene.neighbor(tile, closedSide(tile.roadExits()));
+        return next != null && next.liquid().present() && !next.liquid().molten();
+    }
+
+    private static int closedSide(int exit) { return (Integer.numberOfTrailingZeros(exit) + 3) % 6; }
 
     /**
      * Whether a hex's road is a loose road's turning place: dirt or gravel with five or more exits. Nobody drives a
@@ -923,7 +933,7 @@ final class BoardRoad {
         }
         BoardRoad hub = layout(coords, exits, Kind.PAVED,
               direction -> joins.stream().filter(join -> join.direction() == direction).map(Join::kind)
-                    .findFirst().orElse(Kind.PAVED), direction -> null, false, false, single, narrow, closed, false);
+                    .findFirst().orElse(Kind.PAVED), direction -> null, false, false, single, narrow, closed, Form.NORMAL);
         hub.inbound = inbound;
         hub.solidApproaches = solidApproaches;
         hub.apronExits = apronExits;
@@ -1052,8 +1062,12 @@ final class BoardRoad {
         // A single lane and a ramp's arm are cleared as wide as they are drawn (BoardFeatures#singleArms).
         int single = BoardFeatures.singleArms(hex, coords, board, exits);
         long closed = single == 0 || SingleLane.single(hex) ? 0 : SingleLane.closedTurns(hex, coords, board);
+        Hex opposite = Integer.bitCount(exits) == 1 ? board.apply(coords.translated(closedSide(exits))) : null;
+        boolean shore = opposite != null && !HexTile.liquid(hex) && !HexTile.concrete(hex)
+              && HexTile.liquid(opposite) && !BoardLiquid.capture(opposite).molten();
         return layout(coords, exits, Kind.PAVED, direction -> Kind.PAVED, bends(coords, nodes), true,
-              climbingTurn(exits, ramps), single, SingleLane.single(hex), closed, false).circulate(nodes);
+              climbingTurn(exits, ramps), single, SingleLane.single(hex), closed, shore ? Form.SHORE_END : Form.NORMAL)
+              .circulate(nodes);
     }
 
     /** A return turn that climbs runs straight in to the hex centre and out again, keeping both ramps long. */
@@ -1153,7 +1167,7 @@ final class BoardRoad {
     /** {@code radial} runs every exit straight to the centre, as a junction's arms do. */
     private static BoardRoad layout(Coords coords, int exits, Kind kind, IntFunction<Kind> neighbors,
           IntFunction<Vector2> bends, boolean circulation, boolean radial) {
-        return layout(coords, exits, kind, neighbors, bends, circulation, radial, 0, false, 0, false);
+        return layout(coords, exits, kind, neighbors, bends, circulation, radial, 0, false, 0, Form.NORMAL);
     }
 
     /** As {@link #layout(Coords, int, Kind, IntFunction)} with the {@link #single} arms of a road with lanes. */
@@ -1164,8 +1178,10 @@ final class BoardRoad {
     /** As {@link #layout(Coords, int, Kind, IntFunction, int, boolean)}, reserving none of the {@code closed} turns. */
     static BoardRoad layout(Coords coords, int exits, Kind kind, IntFunction<Kind> neighbors, int single, boolean narrow,
           long closed) {
-        return layout(coords, exits, kind, neighbors, direction -> null, true, false, single, narrow, closed, false);
+        return layout(coords, exits, kind, neighbors, direction -> null, true, false, single, narrow, closed, Form.NORMAL);
     }
+
+    private enum Form { NORMAL, TURNING_PLACE, SHORE_END }
 
     /**
      * {@code single} arms are a single lane wide ({@link #SINGLE_HALF}) at their border, where both hexes agree on it; a
@@ -1175,7 +1191,8 @@ final class BoardRoad {
      */
     private static BoardRoad layout(Coords coords, int exits, Kind kind, IntFunction<Kind> neighbors,
           IntFunction<Vector2> bends, boolean circulation, boolean radial, int single, boolean narrow, long closed,
-          boolean turning) {
+          Form form) {
+        boolean turning = form == Form.TURNING_PLACE;
         single &= exits & 63;
         float hub = narrow ? SINGLE_HALF : kind.halfWidth;
         List<Point> ends = new ArrayList<>();
@@ -1302,9 +1319,9 @@ final class BoardRoad {
                 float lane = (single & 1 << sides.get(e)) != 0 ? SINGLE_HALF : hub;
                 List<Point> path = new ArrayList<>();
                 if (ends.size() == 1) {
-                    // A dead end occupies most of its tile, but never invents an exit into the opposite hex.
+                    // Leave room for the beach and sloping bank beyond the level road bed, including its corners.
                     float[] stop = RailRoute.roadEnd(sides.getFirst());
-                    Point tip = new Point(stop[0], stop[1], hub);
+                    Point tip = form == Form.SHORE_END ? scale(end, -.55f, hub) : new Point(stop[0], stop[1], hub);
                     line(path, tip, new Point(0, 0, hub));
                     float length = (float) Math.hypot(end.x, end.y);
                     terminals.add(new End(tip, -end.x / length, -end.y / length));
