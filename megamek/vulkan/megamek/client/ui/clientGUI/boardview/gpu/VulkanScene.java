@@ -23,6 +23,7 @@ import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanUploads;
+import org.megamek.render.vulkan.VulkanWireframe;
 
 /** One CPU revision of the board. Its graphics arrays can be released after staging. */
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
@@ -32,18 +33,20 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    record Batch(float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds, int[] commands) {
+    record Batch(float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds,
+          int[] commands, VulkanWireframe wire) {
         int uploadBytes(VulkanDevice gpu) {
-            return VulkanIndexedBatch.uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands);
+            return VulkanIndexedBatch.uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
         }
 
         VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass pass, VulkanUploads uploads, boolean offsets) {
-            return new VulkanIndexedBatch(gpu, pass, uploads, vertices, indices, instances, jobs, parts, bounds, commands, offsets);
+            return new VulkanIndexedBatch(gpu, pass, uploads, vertices, indices, instances, jobs, parts, bounds, commands,
+                  offsets, wire);
         }
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, BoundingBox box, int meshDraws, int opaqueDraws,
+          float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
           VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
@@ -110,9 +113,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
             if (previous != null) { emit.accept(previous.join()); }
         }
+        // Keep coats in their own draw range, even if the first road shares the last ground hex.
+        builder.endHex();
+        int firstRoad = builder.draws.size();
         var atlas = roads.pack(builder);
         builder.endHex();
-        return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas, water);
+        return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas, water, firstRoad);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -319,14 +325,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     previous = model;
                 }
                 int first = instances.size / InstancePass.INSTANCE_FLOATS;
-                int count = trees.reserve(name, level, instances);
+                int count = trees.reserve(name, level, instances, impostors);
                 draws.add(new Draw(start, model.indices().length, base, first, count, 0));
                 bounds.addAll(model.bounds());
             }
         }
     }
 
-    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water) {
+    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad) {
+        int afterRoad = draws.size();
         shared.clear();
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
@@ -392,8 +399,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writePart(parts, i, i, 1, i, draw.first());
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
-        var batch = new Batch(vertices.shrink(), indices.shrink(), instances.shrink(), jobs, parts, bounds.shrink(), commands);
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, meshDraws, opaqueDraws,
-              liquid, waterBox, trees);
+        int[] order = indices.shrink();
+        var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
+        var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
+              meshDraws, opaqueDraws, liquid, waterBox, trees);
     }
 }

@@ -25,7 +25,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
-    private final VulkanMeshPass mesh, impostors, water;
+    private final VulkanMeshPass mesh, impostors, water, edges;
+    private final int firstRoad, afterRoad;
+    private boolean eid;
     private final int meshDraws, opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
@@ -37,7 +39,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water, boolean offsets) {
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
+          VulkanMeshPass edges, boolean offsets) {
         int bytes = Math.addExact(materials.uploadBytes(), revision.batch().uploadBytes(gpu));
         VulkanIndexedBatch batch = null;
         try (var uploads = new VulkanUploads(gpu, commands, bytes)) {
@@ -49,7 +52,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             uploads.finish();
-            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, bytes);
+            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, bytes);
             renderer.shadow(cmd, shadow, depth);
             commands.submit();
             return renderer;
@@ -60,10 +63,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, int bytes) {
+          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges, int bytes) {
         uploadBytes = bytes;
         this.board = board;
         this.mesh = mesh;
+        this.edges = edges;
+        firstRoad = revision.firstRoad();
+        afterRoad = revision.afterRoad();
         this.impostors = impostors;
         meshDraws = revision.meshDraws();
         this.water = water;
@@ -78,6 +84,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
     }
 
+    void eid(boolean enabled) {
+        if (enabled) {
+            if (edges == null) { throw new IllegalStateException("Wireframe pipeline unavailable"); }
+            board.setTactical(false, picking.scene());
+        }
+        eid = enabled;
+    }
+
+    boolean eid() { return eid; }
     int uploadBytes() { return uploadBytes; }
     int snapshotPixels() { return snapshot.width * snapshot.height; }
     boolean drawsImpostors() { return impostors != null && trees.active(meshDraws); }
@@ -91,7 +106,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private void shadow(VkCommandBuffer cmd, VulkanShadow target, VulkanMeshPass depth) {
         var shadowLod = new VulkanLod();
-        shadowLod.update(target.size() / camera.lightSpan(), 0);
+        shadowLod.update(target.size() / camera.lightSpan(), 0, false);
         batch.cull(cmd, camera.lightPlanes, 0, shadowLod.current(), 0, 0);
         VulkanInstancePass.beforeDraw(cmd);
         target.begin(cmd);
@@ -112,21 +127,20 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
         float pixels = BoardCamera.pixelsPerUnit(board.camera);
-        lod.update(pixels, seconds);
-        trees.update(cmd, batch, pixels, seconds);
-        batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
+        lod.update(pixels, seconds, !eid);
+        trees.update(cmd, batch, pixels, seconds, !eid);
+        if (eid) {
+            batch.cullWireframe(cmd, camera.planes, lod.current());
+        } else {
+            batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
+        }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
-        target.begin(cmd);
-        mesh.bind(cmd, target.width(), target.height(), camera.camera);
-        int calls = batch.draw(cmd, mesh, 0, meshDraws);
-        if (drawsImpostors()) {
-            impostors.bind(cmd, target.width(), target.height(), camera.camera);
-            calls += batch.draw(cmd, impostors, meshDraws, opaqueDraws - meshDraws);
-        }
+        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
-        if (waterDraws > 0) {
+        snapshot.setBounds(0, 0, 0, 0);
+        if (!eid && waterDraws > 0) {
             camera.project(board, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
             if (!snapshot.isEmpty()) {
                 long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
@@ -138,5 +152,27 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;
+    }
+
+    private int shaded(VkCommandBuffer cmd, VulkanTarget target) {
+        target.begin(cmd);
+        mesh.bind(cmd, target.width(), target.height(), camera.camera);
+        int calls = batch.draw(cmd, mesh, 0, meshDraws);
+        if (drawsImpostors()) {
+            impostors.bind(cmd, target.width(), target.height(), camera.camera);
+            calls += batch.draw(cmd, impostors, meshDraws, opaqueDraws - meshDraws);
+        }
+        return calls;
+    }
+
+    /** A single depth-tested fill computes both the green line and its dark interior on the closest surface. */
+    private int wireframe(VkCommandBuffer cmd, VulkanTarget target) {
+        target.begin(cmd, .01f, .03f, .02f);
+        int width = target.width(), height = target.height();
+        if (firstRoad == afterRoad) {
+            return batch.wireframe(cmd, edges, width, height, camera.camera, 0, opaqueDraws);
+        }
+        return batch.wireframe(cmd, edges, width, height, camera.camera, 0, firstRoad)
+              + batch.wireframe(cmd, edges, width, height, camera.camera, afterRoad, opaqueDraws);
     }
 }

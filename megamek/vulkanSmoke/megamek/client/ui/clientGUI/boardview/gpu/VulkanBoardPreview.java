@@ -74,6 +74,7 @@ public final class VulkanBoardPreview {
     private static void run(Path shaders, String filter, BoardCamera camera, VulkanScene.Revision revision, String name)
           throws IOException {
         boolean visible = Boolean.getBoolean("showWindow");
+        boolean eid = Boolean.getBoolean("eid");
         boolean present = visible || Boolean.getBoolean("present");
         var scene = revision.picking().scene();
         try (var window = present ? new VulkanWindow(WIDTH, HEIGHT, visible) : null;
@@ -83,7 +84,7 @@ public final class VulkanBoardPreview {
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var shadow = new VulkanShadow(gpu, 2048);
               var materials = materials(gpu, shadow, revision);
-              var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 1,
+              var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 2 + revision.batch().wire().pages(),
                     shader(shaders, "compact"), shader(shaders, "cull"));
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                     shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
@@ -94,13 +95,16 @@ public final class VulkanBoardPreview {
                           shader(shaders, "impostor.vert"), shader(shaders, "impostor.frag"), false);
               var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
                     materials, shader(shaders, "mesh.vert"), shader(shaders, "water.frag"), false, target.snapshotLayout());
+              var edges = !visible && !eid ? null : VulkanMeshPass.wireframe(gpu, cache.handle(), target.renderPass(),
+                    materials, shader(shaders, "eid.vert"), shader(shaders, "eid.frag"), visibility.vertexLayout());
               var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                    depth, impostors, water, Boolean.getBoolean("explicitOffsets"))) {
+                    depth, impostors, water, edges, Boolean.getBoolean("explicitOffsets"))) {
             // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
             revision = null;
             System.out.printf("%s, %d upload bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
                   board.uploadBytes(), cache.loaded(), cache.save());
             if (present) {
+                board.eid(eid);
                 present(window, gpu, target, board, camera, scene, visible);
             } else {
                 try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
@@ -108,6 +112,9 @@ public final class VulkanBoardPreview {
                     Files.createDirectories(path);
                     profile(gpu, board, target, commands, "iso", null);
                     capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+                    if (eid) {
+                        VulkanEidCheck.verify(board, target, commands, readback, scene, camera, path, name);
+                    }
                     camera.setTactical(true, scene);
                     camera.fit(scene);
                     profile(gpu, board, target, commands, "top", null);
@@ -116,6 +123,11 @@ public final class VulkanBoardPreview {
                         sweep(board, target, commands, readback, scene, camera, path, name);
                         camera.setIsometric(true);
                         profile(gpu, board, target, commands, "orbit", camera);
+                    }
+                    if (eid && Integer.getInteger("profileFrames", 0) > 0) {
+                        board.eid(true);
+                        camera.reset(scene);
+                        profile(gpu, board, target, commands, "eid-orbit", camera);
                     }
                 }
             }
@@ -138,7 +150,7 @@ public final class VulkanBoardPreview {
               })) {
             int shown = 0;
             while (window.poll(target, chain)) {
-                input.update(target.width(), target.height());
+                input.update(target.width(), target.height(), board);
                 if (!visible && shown < 8) { camera.orbit(.5f, 0); }
                 if (!chain.present(target, board)) { continue; }
                 shown++;
@@ -146,6 +158,7 @@ public final class VulkanBoardPreview {
                     if (shown == 4) { window.resize(1024, 768); }
                     if (shown == 8) {
                         window.resize(WIDTH, HEIGHT);
+                        board.eid(false);
                         camera.setTactical(true, scene);
                     }
                     if (shown == 12) { break; }
@@ -225,7 +238,7 @@ public final class VulkanBoardPreview {
               times[count - 1] / 1e6, over33, over50);
     }
 
-    private static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
+    static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, float seconds) {
         var cmd = commands.begin();
         board.render(cmd, target, seconds, null);
@@ -284,7 +297,7 @@ public final class VulkanBoardPreview {
         if (!industrial && !drewImpostors) { throw new AssertionError("Tree sweep skipped every impostor draw"); }
     }
 
-    private static void save(ByteBuffer pixels, Path path) throws IOException {
+    static void save(ByteBuffer pixels, Path path) throws IOException {
         var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
         for (int p = 0; p < WIDTH * HEIGHT; p++) {
             int i = p * 4;
@@ -346,9 +359,9 @@ public final class VulkanBoardPreview {
         return changed;
     }
 
-    private record Picks(int ground, int water) { }
+    record Picks(int ground, int water) { }
 
-    private static Picks verifyPicks(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera,
+    static Picks verifyPicks(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera,
           ByteBuffer pixels) {
         int count = WIDTH * HEIGHT;
         int stride = Math.ceilDiv(scene.tiles().size(), 192);
@@ -357,7 +370,7 @@ public final class VulkanBoardPreview {
             var tile = scene.tiles().get(i);
             if (tile.backdrop().present() || tile.liquid().molten() || tile.frozen()) { continue; }
             boolean wet = tile.liquid().present();
-            if (!wet && i % stride != stride / 2) { continue; }
+            if (wet ? board.eid() : i % stride != stride / 2) { continue; }
             var center = BoardGeometry.center(tile.coords(), tile.groundLevel());
             if (wet) { center.z = BoardGeometry.waterZ(tile); }
             var ndc = center.cpy().prj(camera.camera.combined);

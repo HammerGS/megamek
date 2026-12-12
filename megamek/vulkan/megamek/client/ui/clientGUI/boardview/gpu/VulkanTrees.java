@@ -15,14 +15,16 @@ final class VulkanTrees {
     private static final class Slot {
         final String species;
         final int level, first, capacity;
+        final boolean impostor;
         FloatArray uploaded;
 
-        Slot(String species, int level, int first, int capacity, FloatArray uploaded) {
+        Slot(String species, int level, int first, int capacity, FloatArray uploaded, boolean impostor) {
             this.species = species;
             this.level = level;
             this.first = first;
             this.capacity = capacity;
             this.uploaded = uploaded;
+            this.impostor = impostor;
         }
     }
 
@@ -39,11 +41,11 @@ final class VulkanTrees {
     }
 
     /** The static whole-board shadow uses the far mesh, even for a camera initially showing only impostors. */
-    int reserve(String name, int level, FloatArray instances) {
+    int reserve(String name, int level, FloatArray instances, boolean impostor) {
         var all = stand.trees.get(name);
         var caster = level == TreeLod.IMPOSTOR - 1 ? all : null;
         int start = instances.size;
-        slots.add(new Slot(name, level, start / INSTANCE_FLOATS, all.size / INSTANCE_FLOATS, caster));
+        slots.add(new Slot(name, level, start / INSTANCE_FLOATS, all.size / INSTANCE_FLOATS, caster, impostor));
         instances.setSize(start + all.size);
         if (caster == null) { return 0; }
         System.arraycopy(caster.items, 0, instances.items, start, caster.size);
@@ -51,15 +53,15 @@ final class VulkanTrees {
     }
 
     /** Only changed levels need a transfer. The GPU advances the dissolve from the original signed start time. */
-    void update(VkCommandBuffer cmd, VulkanIndexedBatch batch, float pixelsPerUnit, float now) {
+    void update(VkCommandBuffer cmd, VulkanIndexedBatch batch, float pixelsPerUnit, float now, boolean dissolve) {
         if (slots.isEmpty()) { return; }
         boolean rewind = now < clock || (now == 0 && pixelsPerUnit != scale);
         clock = now;
-        if (!rewind && pixelsPerUnit == scale && (settles == 0 || now < settles)) { return; }
+        if (!rewind && pixelsPerUnit == scale && (settles == 0 || (dissolve && now < settles))) { return; }
         if (rewind) { stand.resetLevels(); }
         scale = pixelsPerUnit;
         int before = stand.runs;
-        settles = stand.detail(scale, now, rewind || now <= 0 ? 0 : TreeLod.DISSOLVE);
+        settles = stand.detail(scale, now, rewind || !dissolve || now <= 0 ? 0 : TreeLod.DISSOLVE);
         if (stand.runs == before) { return; }
 
         boolean updating = false;
@@ -73,6 +75,10 @@ final class VulkanTrees {
             if (!updating) {
                 batch.beginUpdates(cmd);
                 updating = true;
+            }
+            // EID shares one shader across the entire stand. Flag the camera-facing quads in the placement copy.
+            if (slot.impostor) {
+                for (int at = 14; at < run.size; at += INSTANCE_FLOATS) { run.items[at] = 1; }
             }
             batch.updateRun(cmd, firstDraw + i, slot.first, slot.capacity, run.items, run.size);
         }

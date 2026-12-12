@@ -125,7 +125,7 @@ final class VulkanInput implements AutoCloseable {
     }
 
     /** After polling, apply input in framebuffer pixels. Picks use a top-left origin, zoom uses bottom-left. */
-    void update(int framebufferWidth, int framebufferHeight) {
+    void update(int framebufferWidth, int framebufferHeight, VulkanBoardRenderer board) {
         glfwGetWindowSize(window, width, height);
         if (framebufferWidth <= 0 || framebufferHeight <= 0 || width[0] <= 0 || height[0] <= 0) { return; }
         float sx = (float) framebufferWidth / width[0], sy = (float) framebufferHeight / height[0];
@@ -145,7 +145,11 @@ final class VulkanInput implements AutoCloseable {
                 case GLFW_KEY_HOME -> camera.reset(scene);
                 case GLFW_KEY_END -> camera.fit(scene);
                 case GLFW_KEY_Z -> camera.toggleOverview(scene);
-                case GLFW_KEY_T -> camera.setTactical(!camera.tactical(), scene);
+                case GLFW_KEY_T -> {
+                    board.eid(false);
+                    camera.setTactical(!camera.tactical(), scene);
+                }
+                case GLFW_KEY_F -> board.eid(!board.eid());
                 case GLFW_KEY_I -> {
                     camera.setTactical(false, scene);
                     camera.setIsometric(true);

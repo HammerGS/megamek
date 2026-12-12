@@ -10,14 +10,14 @@ final class VulkanLod {
     private float began, clock;
 
     /** Finish a pair before accepting the latest zoom. A fresh view or a replay rewind has no outgoing frame. */
-    void update(float pixelsPerUnit, float now) {
+    void update(float pixelsPerUnit, float now, boolean dissolve) {
         boolean instant = current == 0 || now <= 0 || now < clock;
         clock = now;
-        if (!instant && previous != 0 && now < began + TreeLod.DISSOLVE) { return; }
+        if (dissolve && !instant && previous != 0 && now < began + TreeLod.DISSOLVE) { return; }
         level = BoardIndustrial.level(pixelsPerUnit, instant ? 0 : level);
         fine = BoardIndustrial.finePipes(BoardGeometry.width() * pixelsPerUnit, !instant && fine);
         int next = fine ? FINE : 1 << level;
-        previous = instant || current == next ? 0 : current;
+        previous = instant || !dissolve || current == next ? 0 : current;
         began = previous == 0 ? 0 : now;
         current = next;
     }

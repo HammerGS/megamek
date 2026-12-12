@@ -151,7 +151,7 @@ public final class VulkanKitSmoke {
               Arrays.copyOf(view.direct, (fixed + capacity) * INSTANCE_FLOATS),
               new int[] { 0, 0, fixed, 0, fixed, fixed, 2, 0 },
               new int[] { 0, 1, 0, 0, 1, 1, 0, fixed }, bounds,
-              new int[] { indices, fixed, 0, 0, 0, indices, 2, 0, 0, fixed });
+              new int[] { indices, fixed, 0, 0, 0, indices, 2, 0, 0, fixed }, null);
         // Give each side of the 64 KiB boundary a visible, distinct ID. Zero-scale padding is culled.
         float[] records = new float[capacity * INSTANCE_FLOATS];
         int last = records.length - INSTANCE_FLOATS;
