@@ -48,7 +48,7 @@ tasks.register('bakeVulkanShaders', JavaExec) {
 
 // The map source starts a real Game, whose milestone loader reads mmconf relative to the working directory.
 tasks.register('stageVulkanBoardConfig', Copy) {
-    from 'mmconf'
+    from 'mmconf/milestoneReleases.yml'
     into layout.buildDirectory.dir('vulkan/mmconf')
 }
 
