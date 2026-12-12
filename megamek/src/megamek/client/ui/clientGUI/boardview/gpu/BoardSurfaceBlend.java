@@ -157,6 +157,9 @@ public final class BoardSurfaceBlend {
         if (top.sand() == 0 || tile.surface() == BoardScene.Surface.SAND || tile.liquid().present()) { return top; }
         float exposed = BoardRelief.smooth((BoardGeometry.groundZ(tile) - z) / BoardRelief.metres(1.2f));
         if (exposed <= 0) { return top; }
+        if (exposed == 1 && top.interpolation() == 0 && top.sand() + top.weight(tile.surface()) == 1) {
+            return solid(tile.surface());
+        }
         float[] weights = new float[FAMILIES];
         for (int family = 0; family < FAMILIES; family++) { weights[family] = top.weight(family); }
         float mineral = top.sand() * exposed;
@@ -420,7 +423,7 @@ public final class BoardSurfaceBlend {
                 if (contact(at, tile)) {
                     touching.add(tile);
                     if (water) {
-                        Cover cover = cover(tile);
+                        Cover cover = cover(tile, at.elevation() * BoardGeometry.level());
                         for (int family = 0; family < FAMILIES; family++) { banks[family] += cover.weight(family); }
                     }
                 }
@@ -520,7 +523,9 @@ public final class BoardSurfaceBlend {
                     weight *= 1 - BoardRelief.smooth((dz - .35f) / .65f);
                 }
                 if (weight < .0001f) { continue; }
-                Cover cover = water ? cover(tile) : cover(tile, z);
+                // A raised dune exposes its substrate at the foot. Match the column there instead of
+                // projecting its cap onto the bank. A level beach keeps its sand across the recessed bed.
+                Cover cover = cover(tile, water ? Math.max(z, at.elevation() * level) : z);
                 float above = water ? 0 : (z - BoardGeometry.groundZ(tile)) / metre;
                 if (above > 0) {
                     lower[receivers] = cover;
@@ -529,6 +534,15 @@ public final class BoardSurfaceBlend {
                     continue;
                 }
                 for (int material = 0; material < FAMILIES; material++) { weights[material] += weight * cover.weight(material); }
+                // Sand washed off the cap gathers in low pockets of a shallow bank. The dry toe keeps
+                // its exact substrate, and the common bed below still takes over towards the channel.
+                if (water && at.waterDepth() == 0 && tile.groundCover().sand() > cover.sand()) {
+                    float wet = BoardRelief.smooth((at.elevation() * level - z) / (.55f * BoardGeometry.hexScale()));
+                    float drift = BoardRelief.smooth((patch - .16f) / .46f);
+                    float grains = weight * (tile.groundCover().sand() - cover.sand()) * wet * drift;
+                    weights[BoardScene.Surface.SAND.ordinal()] += grains;
+                    weights[tile.surface().ordinal()] -= grains;
+                }
                 interpolation += weight * cover.interpolation();
                 total += weight;
             }

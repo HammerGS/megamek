@@ -47,6 +47,7 @@ uniform float u_levelHeight;
 uniform vec3 u_wind;        // direction in xy, strength in z
 uniform float u_waterEffects;
 uniform float u_waterLine;  // world units the water surface lies below its hex's level
+in vec4 v_beachBank;
 uniform float u_gravity;    // scenario acceleration; without it there is no water (GpuTerrain.waterVisible)
 #ifdef terrainBlendFlag
 in vec4 v_coverWeights;
@@ -584,13 +585,23 @@ void main() {
 #ifdef BANK_MATERIALS
     // Lay sand over the finished cover once. Swapping the bank's two strongest roles halfway through the fade
     // changes texture coordinates, and can cut a sharp point into an otherwise smooth margin.
-    if (beach.y > 0.0) {
-        beachSand = mix(beach.x, beach.y, max(sand, sediment));
+    // Dry SAND follows the coast for the first bank, then merges into the inland wind ripples.
+    // A river's own gravel and a beach's wet margin keep their original cover.
+    float drySand = ground ? sand * (1.0 - sediment) * smoothstep(.7, .94, face.z) : 0.0;
+    vec3 bank = vec3(0.0, 0.0, 25.0);
+    if (u_beachShoreCount > 0.0 && drySand > 0.0 && beach.y < 1.0) {
+        bank = sandBank(world.xy, v_cloudPosition.z / u_levelHeight);
+    }
+    drySand *= 1.0 - smoothstep(14.0, 24.0, bank.z);
+    if (beach.y > 0.0 || drySand > 0.0) {
+        beachSand = max(drySand, mix(beach.x, beach.y, max(sand, sediment)));
 #ifdef terrainBlendFlag
-        beachSand *= dot(materialCoverage, vec4(soilBankFamily(coverFamilies.x), soilBankFamily(coverFamilies.y),
+        float desert = dot(materialCoverage, 1.0 - step(vec4(.5), abs(coverFamilies - DESERT_FAMILY)));
+        beachSand *= desert + dot(materialCoverage, vec4(soilBankFamily(coverFamilies.x), soilBankFamily(coverFamilies.y),
               soilBankFamily(coverFamilies.z), soilBankFamily(coverFamilies.w)));
 #else
-        if (!soilBankFamily(sculptFamily)) beachSand = 0.0;
+        float desert = family(DESERT_FAMILY) ? 1.0 : 0.0;
+        if (!soilBankFamily(sculptFamily) && desert == 0.0) beachSand = 0.0;
 #endif
         if (beachSand > 0.0) {
             // The baked grain needs just one colour/height and one normal/AO read, with the sand's mean finish.
@@ -603,6 +614,20 @@ void main() {
             // Pebble crowns break through first. Keep both ends of the fade exact.
             beachSand = clamp(beachSand + (grain.a - materialHeight) * 1.5 * beachSand * (1.0 - beachSand), 0.0, 1.0);
             vec3 tone = groundToneFor(2.0, sandPigment(grain.rgb), world, broad, fine, region, 0.0, 0.0);
+            // Local ochre fines warm the strand continuously across mixed desert and grass banks.
+            tone *= mix(vec3(1.0), vec3(1.04, .88, .74), desert);
+            // Distance is the cross-shore coordinate. Vary the spacing and relief with the existing
+            // terrain fields. The fine baked grain stays in world space, even around tight bends.
+            if (drySand > 0.0) {
+                float phase = 2.8 * bank.z + 7.0 * broad + 1.5 * fine + 3.0 * region;
+                float strength = dot(bank.xy, bank.xy) * (1.0 - smoothstep(11.0, 18.0, bank.z))
+                      * (1.0 - smoothstep(.26, .8, pixelMetres)) * (.5 + broad) * drySand;
+                float crest = sin(phase);
+                // A short, steeper lee face and a little more dark grit in the hollows.
+                mapped.xy -= bank.xy * vec2(1.0, -1.0) * (.13 * strength * cos(phase) * (.9 + crest * .62));
+                float trough = smoothstep(.22, 1.0, -crest + (.5 - grain.a) * 1.5);
+                tone *= 1.0 + strength * (.065 - .24 * trough);
+            }
             albedo = mix(albedo, tone, beachSand);
             if (u_normalMaps > .5) {
                 normal = normalize(mix(normal, upNormal(mapped.rgb * 2.0 - 1.0, face), beachSand));
@@ -776,6 +801,36 @@ void main() {
     float rainRetention = mix(1.0, .15, saturated);
     float rainFilm = wet * max(0.0, response);
     float film = max(rainFilm * rainRetention, biomePool);
+    // The moving wash is a thin reflective film on the actual bank triangles. Its edge follows
+    // their height, so it runs farther up a shallow beach and stops at the foot of a steep rise.
+    if (riverBank && watered && beachSand > 0.0 && above > -.5 && above < bankMargin
+          && v_beachBank.z > .001 && v_beachBank.w > -1.2 && v_beachBank.w < 3.0 && u_waterEffects > 0.0) {
+        vec2 pos = v_cloudPosition.xy * u_rainScale;
+        vec2 seaward = v_beachBank.xy / max(length(v_beachBank.xy), .45);
+        float inland = v_beachBank.w;
+        vec2 timing = coastTiming(pos + seaward * (inland / 30.0));
+        float surge = coastSurge(timing.x);
+        float arriving = max(dot(u_waterWind.xy, -seaward), 0.0);
+        float reach = (.86 + .84 * timing.y + .61 * arriving * u_waterWind.z) * (.81 + .36 * fine);
+        float advance = surge * reach;
+        vec3 froth = coastFoam(pos + seaward * (advance / 30.0), pixelMetres);
+        float front = advance - inland + .31 * (froth.x - .5) + .09 * (froth.y - .5);
+        float sandWash = beachSand * smoothstep(-.5, -.12, above) * (1.0 - smoothstep(.45, .98, above / bankMargin))
+              * v_beachBank.z * smoothstep(-1.2, -.25, inland) * u_waterEffects;
+        float width = .14 + .42 * pixelMetres;
+        float sheet = smoothstep(-width, width, front) * sandWash;
+        float trace = 1.0 - smoothstep(.0, width * 2.3, abs(front));
+        float bubbles = trace * smoothstep(.05, .45, surge) * smoothstep(.45, .92, froth.y + froth.z * .49
+              + (froth.x - .5) * .55) * smoothstep(.1, .84, timing.y + .22 * arriving);
+        shoreAbsorption = max(shoreAbsorption, sandWash * (1.0 - smoothstep(reach * .3, reach * 1.2, inland))
+              * (.56 + .24 * coastSurge(timing.x - .85)));
+        // A thin sheet follows the whole bank. Keep its highlight off the individual bed facets.
+        film = max(film, sheet * .43);
+        vec3 washNormal = vec3(seaward * (.046 + .045 * (froth.x - .5)), 1.0);
+        normal = normalize(mix(normal, washNormal, sheet * .78));
+        albedo *= mix(vec3(1.0), vec3(.63, .84, .92), sheet);
+        albedo = mix(albedo, vec3(.71, .84, .83), bubbles * sandWash * .66);
+    }
     if (ground && wet * u_rainDetail > 0.0 && face.z > .97) {
         vec2 position = v_cloudPosition.xy * u_rainScale;
         float rainPool = rainPuddle(position, wet, max(0.0, response))
@@ -783,7 +838,7 @@ void main() {
         // Ripples only where a puddle shows them; elsewhere the weight is zero and the normal stays exactly.
         vec3 rippled = rainPool > 0.0 ? normalize(vec3(rainRipples(position), 1.0)) : normal;
         normal = normalize(mix(normal, rippled, rainPool * rainRetention));
-        film = max(mix(rainFilm, 1.0, rainPool) * rainRetention, biomePool);
+        film = max(mix(rainFilm, 1.0, rainPool) * rainRetention, film);
     }
     // Biome peat/mud already contains its wet pigment. Rain only darkens the remaining unsaturated share;
     // the existing film/pool response above still receives the full rain amount.

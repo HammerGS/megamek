@@ -106,14 +106,15 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float level = smoothstep(.975, .995, surfaceNormal.z);
     // The current already includes gradual shallow drag. Fade its detail out at the actual waterline without
     // selecting a separate surface style for depth-zero hexes.
-    float running = flowing * level * smoothstep(0.0, 0.04, depth) * (1.0 - wetShore);
+    float running = flowing * smoothstep(0.0, 0.04, depth) * (1.0 - wetShore);
+    float descent = running * smoothstep(.025, .28, length(surfaceNormal.xy));
     LiquidFlow flow = liquidFlow(u_rainTime, FLOW_CYCLE, broad.g);
     float phase = flow.phase.x;
     float weightA = flow.weight.x, weightB = flow.weight.y;
     // Uncorrelated patterns blend with preserved variance, so flowing water never calms mid-cycle.
     float preserve = mix(1.0, liquidFlowVariance(flow), flowing);
     vec2 advectedA = liquidFlowUv(position, current, flow, 0, vec2(0.0), 0.0);
-    vec2 advectedB = liquidFlowUv(position, current, flow, 1, vec2(0.0), 0.0) + 0.37 * flowing;
+    vec2 advectedB = liquidFlowUv(position, current, flow, 1, vec2(0.0), 0.0);
     // Fixed in the world: the simulated cascades carry the wind's direction, and a detail map turning with the wind
     // would sweep across the whole board whenever it changed.
     mat2 crossing = CROSSING;
@@ -126,26 +127,52 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Rapids churn in larger patches than ordinary current ripples, carried by the current alone. Still, agitated
     // water (a lake's pouring lip) keeps a slow churn in the same restarting phases, whose patterns never overlap.
     // Keep one clock and blend by agitation: multiplying time by local agitation would shear the texture at joins.
+    // Refresh a whole phase together. Scaling the new source offset by the local current stretches
+    // a tile through the narrow strip where bottom drag slows the water, leaving parallel lines.
     vec2 stir = current + vec2(0.06, -0.06) * (1.0 - flowing);
-    vec2 stirA = liquidFlowUv(position, stir, flow, 0, vec2(0.0), 0.0);
-    vec2 stirB = liquidFlowUv(position, stir, flow, 1, vec2(0.0), 0.0) + 0.37;
+    vec2 stirA = liquidFlowUv(position, stir, flow, 0, vec2(.271, .173), 1.0);
+    vec2 stirB = liquidFlowUv(position, stir, flow, 1, vec2(.271, .173), 1.0) + .37;
     vec2 rapidA = crossing * stirA * 1.8, rapidB = crossing * stirB * 1.8;
     // Capture the complete advected footprint before the spatial skip, including current and phase variation.
     vec2 rapidDxA = dFdx(rapidA), rapidDyA = dFdy(rapidA);
     vec2 rapidDxB = dFdx(rapidB), rapidDyB = dFdy(rapidB);
     vec4 rapidDetail = vec4(0.0);
+    vec2 capillary = vec2(0.0);
     float pixel = fwidth(shore);
     // Running water carries foam downstream (drift) and air under it (milk, which lightens the water below).
-    float drift = 0.0, milk = 0.0, standing = .5;
+    float drift = 0.0, milk = 0.0, rapids = 0.0;
+    vec2 bedUV = crossing * position * .72;
+    vec2 bedDx = dFdx(bedUV), bedDy = dFdy(bedUV);
     if (agitation > 0.0 || running > 0.0) {
         vec4 first = textureGrad(u_surfaceNoise, vec3(rapidA, WATER_DETAIL), rapidDxA, rapidDyA) - 0.5;
         vec4 second = textureGrad(u_surfaceNoise, vec3(rapidB, WATER_DETAIL), rapidDxB, rapidDyB) - 0.5;
         rapidDetail = (first * weightA + second * weightB) * liquidFlowVariance(flow);
-        // White water stands where the bed breaks the current, fixed in the world and a few metres across, while
-        // its grain streams through.
+        // Capillary ripples catch the light between foam trails. Filter both phases with their own
+        // footprints so the reflections settle into a broad sheen in the distance.
+        // The two crossing wave trains have different wavelengths. Bending their crests around
+        // larger waves breaks up regular reflection stripes on straight stretches of river.
+        vec4 fineA = textureGrad(u_surfaceNoise, vec3(rapidA * 11.3 + first.bg * .48, WATER_DETAIL),
+              rapidDxA * 11.3, rapidDyA * 11.3) - .5;
+        vec4 fineB = textureGrad(u_surfaceNoise, vec3(crossing * (rapidB * 14.7 + second.bg * .48), WATER_DETAIL),
+              crossing * rapidDxB * 14.7, crossing * rapidDyB * 14.7) - .5;
+        // Isotropic turbulence scatters the long, wind-aligned highlights on the ripple map.
+        capillary = (mix(fineA.gb, fineA.rg, .22) * weightA
+              + mix(fineB.bg, fineB.rg, .22) * crossing * weightB) * liquidFlowVariance(flow);
         if (agitation > 0.0) {
-            standing = textureGrad(u_surfaceNoise, vec3(crossing * position * .5 + .23, WATER_DETAIL),
-                  rapidDxA * .28, rapidDyA * .28).b;
+            // Standing riffles stay over the bed. The foam they shed travels through the riffles in two
+            // phases. Break each phase into strands before fading it, so a reset never switches a patch on.
+            vec4 bed = textureGrad(u_surfaceNoise, vec3(bedUV + .23, WATER_DETAIL), bedDx, bedDy) - .5;
+            // A constriction curls the current into narrow tongues. The bank controls their
+            // spacing, the bed holds their heads still, and moving ripples tear the tails into lace.
+            float lane = shore + bed.b * .066 + rapidDetail.b * .035 + small.b * .016;
+            float ribbon = 1.0 - smoothstep(.004, .041 + pixel, abs(lane - (.062 + .052 * agitation)));
+            float breaking = agitation * (.85 + bed.b * .97 + broad.b * .26 + .62 * ribbon);
+            vec2 streak = vec2(first.b, second.b) * .56 + small.b * .32 + .48 * breaking;
+            vec2 lace = vec2(fineA.a, fineB.a) * .23 + vec2(fineA.b, fineB.b) * .5;
+            vec2 cover = smoothstep(vec2(.30), vec2(.59), streak + lace);
+            rapids = dot(cover, flow.weight) * smoothstep(0.0, .61, breaking);
+            milk = smoothstep(.03, .92, breaking) * (.53 + .47 * rapids);
+            rapidDetail.rg += bed.rg * (.42 * descent);
         }
         if (running > 0.0 && shore < .22) {
             // Foam has a cause. Where the current comes out of open water onto a bank, a bar or a rock (the bank is
@@ -174,8 +201,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
             vec2 dash = smoothstep(vec2(.66 - .3 * fed), vec2(.80 - .3 * fed), patchy);
             drift = dot(max(max(core, around * net * .9), dash * (line * .8)), vec2(weightA, weightB))
                   * smoothstep(0.0, .3, running);
-            milk = dot(smoothstep(vec2(driftEdge - .42), vec2(driftEdge + .04), patchy), vec2(weightA, weightB))
-                  * running;
+            milk = max(milk, dot(smoothstep(vec2(driftEdge - .42), vec2(driftEdge + .04), patchy),
+                  vec2(weightA, weightB)) * running);
         }
     }
     rapidDetail.rg = rapidDetail.rg * crossing;
@@ -251,94 +278,77 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Ordinary rivers carry the same fine facets as lakes, not a separate layer of enormous reflective faces.
     // Their speed and strength ease into still water and over shallow shelves; coarse churn requires agitation.
     // A current raises its own waves: riffles a few metres long that travel with it and take the light.
-    slope += (small.rg * (0.004 + 0.046 * u_waterWind.z + 0.154 * running) * detail
-          + rapidDetail.rg * (0.4 * agitation + 0.352 * running)) * effects;
-    broadSlope += rapidDetail.rg * (0.77 * running * effects);
+    float channel = running * smoothstep(.0, .055, shore);
+    slope += (small.rg * (0.004 + 0.046 * u_waterWind.z + .24 * running + .20 * descent) * detail
+          + rapidDetail.rg * (.4 * agitation + .24 * running + .16 * descent)
+          + capillary * (channel * (.54 + rapidDetail.b * .80) + 1.12 * descent + .55 * agitation)) * effects;
+    broadSlope += rapidDetail.rg * (.61 * running * effects);
     vec3 ripples = effects > 0.0 ? rainRippleField(position) * effects : vec3(0.0);
     slope += ripples.xy;
 
-    // Surf: the swell feels the bottom near a bank and rolls in as bands whose crests march shoreward, broken up
-    // along the bank. The bank's direction comes from the field itself, so the surf turns with every bay.
-    vec2 seaward = vec2(0.0);
-    float fetch = 0.0;
-    // Encoded bank distance cannot exceed SHORE_RANGE. Beyond this bound even the most open sample gives zero
-    // fetch, as does a full current. The field has one level, so explicit LOD keeps this spatial branch defined.
-    if (flowing < 1.0 && SHORE_RANGE - shore > 0.12) {
-        vec2 fieldUV = rest * u_waterFieldMap.xy + u_waterFieldMap.zw;
-        seaward = vec2(textureLod(u_waterField, fieldUV + vec2(u_waterFieldMap.x * 3.0, 0.0), 0.0).r,
-              textureLod(u_waterField, fieldUV + vec2(0.0, u_waterFieldMap.y * 3.0), 0.0).r) - field.r;
-        seaward /= max(length(seaward), 1e-5);
-        // Surf needs open water to build over; a narrow channel or current's bank stays without it.
-        float beyond = (textureLod(u_waterField,
-              fieldUV + seaward * u_waterFieldMap.xy * (0.35 / u_rainScale), 0.0).r * 2.0 - 1.0) * SHORE_RANGE;
-        fetch = smoothstep(0.12, 0.25, beyond - shore) * (1.0 - flowing);
-    }
-    float nearBank = (1.0 - smoothstep(0.05, 0.28, shore)) * smoothstep(0.0, 0.01, shore) * fetch;
-    float march = shore * 65.0 + u_rainTime * 1.6 + broad.r * 11.0 + gust * 5.0;
-    // Residual ocean swell still washes towards shore in calm air: a small, roughly eight-second wave. Available
-    // open water limits it in lakes and channels. Its phase stays on the shared clock as wind changes; mixing
-    // two fixed wave trains avoids the jumps and spatial shearing caused by multiplying time by local strength.
+    float breaker = 0.0, retreat = 0.0;
 #ifdef waterSurfaceFlag
-    float swellWash = .08 * v_waterOpen.y;
-#else
-    float openReach = max(max(fetchMetres.x, fetchMetres.y), max(fetchMetres.z, fetchMetres.w));
-    float swellWash = .08 * smoothstep(250.0, WATER_FETCH, openReach);
+    // The long sea supplies energy offshore. Shorter crests turn and slow in the shallows,
+    // breaking in groups over the shelf. The inter-crest trough carries the return flow.
+    if (v_waterBank.z > .001 && shore < .28 && effects > 0.0) {
+        vec2 seaward = v_waterBank.xy / max(length(v_waterBank.xy), .45);
+        float dist = max(0.0, shore * HEX_METRES);
+        vec2 timing = coastTiming(position - seaward * min(shore, .12));
+        float arriving = max(dot(u_waterWind.xy, -seaward), 0.0);
+        float exposure = v_waterBank.z * level * (1.0 - wetShore) * (1.0 - flowing);
+        float shallows = (1.0 - smoothstep(2.0, 8.2, dist)) * exposure;
+        float strength = (.23 + .17 * v_waterOpen.y + .60 * u_waterWind.z * mix(.15, 1.0, arriving))
+              * (.56 + .64 * timing.y);
+        // The local derivative of this phase is the inverse crest speed, in radians per metre.
+        float march = timing.x + dist * (1.24 - .050 * dist);
+        float age = coastAge(march);
+        float advance = clamp(age, -.85, 2.8) * .8 / (1.24 - .10 * dist);
+        vec3 frothing = coastFoam(position + seaward * (advance / HEX_METRES), pixel * HEX_METRES);
+        float rough = frothing.x - .5;
+        float front = age + .56 * rough + .19 * (frothing.y - .5);
+        float spill = smoothstep(.32, .87, timing.y + .23 * arriving + .74 * rough);
+        // Sharp plunging lip, then torn sheets of aerated water and finally scattered bubbles.
+        float lip = smoothstep(-.24, .01, front) * (1.0 - smoothstep(.05, .45, front));
+        float tail = smoothstep(.0, .3, front) * (1.0 - smoothstep(.32, 2.35, front));
+        float bubbles = smoothstep(.47, .87, frothing.y + frothing.z * .48 + rough * .64 - .16 * front);
+        float zone = 1.0 - smoothstep(1.3, 3.2 + 1.8 * timing.y, dist);
+        breaker = exposure * zone * spill * (.48 + .59 * strength)
+              * (lip * (.53 + .45 * frothing.y) + tail * bubbles);
+        float crest = cos(march);
+        vec2 wave = -seaward * (strength * sin(march) * (.22 + .14 * crest));
+        float shoal = smoothstep(0.0, .5, dist) * shallows;
+        slope = slope * (1.0 - .61 * shallows) + wave * shoal;
+        broadSlope = broadSlope * (1.0 - .61 * shallows) + wave * shoal;
+        retreat = shallows * (.45 - coastSurge(timing.x)) * .022;
+    }
 #endif
-    float swellMarch = shore * 22.0 + u_rainTime * .75 + broad.r * 3.0;
-    // Wind waves wash most strongly onto exposed shores. The gentle residual wash does not paint a foam rim;
-    // breaking crests, rapids, falls and unit contacts supply their own foam below.
-    vec2 waveDirection = u_waterWind.xy / max(length(u_waterWind.xy), .001);
-    float arriving = mix(.15, 1.0, max(dot(waveDirection, -seaward), 0.0));
-    float surfEnergy = u_waterWind.z * fetch * arriving;
-    float wash = cos(swellMarch) * swellWash * fetch + cos(march) * surfEnergy;
-    slope += seaward * (wash * 0.2 * nearBank * effects * (1.0 - wetShore * .9));
 
     WaterImpact landing = waterFallImpacts(position, shore, noise, phase, vec2(weightA, weightB), effects, slope);
     float boil = landing.boil, bubbles = landing.bubbles, impact = landing.foam;
-    vec3 normal = normalize(surfaceNormal + vec3(-slope, 0.0));
+    // Over a rapid, standing crests turn back into the current before spilling forward.
+    vec3 normal = normalize(mix(surfaceNormal, vec3(0.0, 0.0, 1.0), .62 * descent * milk)
+          + vec3(-slope, 0.0));
     vec3 broadNormal = normalize(surfaceNormal + vec3(-broadSlope, 0.0));
 
-    // Banks: a crisp line where the water touches, never thinner than a pixel so it holds still from afar; the
-    // surf washing up and back over a band that pulses with each wave, and the foam it leaves trailing in drifts.
+    // The foam follows the advancing face. Between waves the wet sand stays darker than the foam.
     float grainy = noise + 0.5;
-    // Both are weighted by the arriving surf below: where none arrives (calm air, running water, open water away from
-    // a bank) neither is computed.
-    float contact = 0.0, surf = 0.0;
-    if (surfEnergy > 0.0) {
-        contact = smoothstep(0.0, 0.003 + pixel, shore)
-              * (1.0 - smoothstep(0.006 + pixel, 0.016 + 2.0 * pixel, shore + noise * 0.012));
-        // Foam covers the water densely at the bank and breaks into drifts further out; the band pulses with each
-        // wave, varies along the bank and swells again where a roller breaks. Beside running water it holds steady
-        // and only its grain drifts downstream: no wind-drifted pattern may travel along a river's bank.
-        float bankGust = mix(gust, 0.5, flowing);
-        float surge = mix(0.5 + 0.5 * sin(u_rainTime * 1.1 + broad.r * 13.0 + gust * 6.0), 0.5, flowing);
-        float width = mix(0.045, 0.11, bankGust) * (0.6 + 0.4 * surge) * (0.7 + 0.6 * broad.b)
-              * mix(0.45, 1.0, fetch);
-        float coverage = exp(-shore / width) + 0.4 * smoothstep(0.55, 0.95, sin(march)) * nearBank * surfEnergy;
-        surf = smoothstep(1.0 - coverage, 1.2 - coverage, grainy) * smoothstep(0.0, 0.003, shore);
-    }
     // Whitecaps where the simulated crests fold over; the simulation drags their foam out into downwind streaks.
     // Dense where the crest folds, fraying into lace as the foam thins. Seen from afar the lace averages out, so the
     // threshold widens and thin foam fades instead of hardening into solid patches.
-    float lace = texture(u_surfaceNoise, vec3(crossing * position * 2.3 + 0.53, WATER_DETAIL)).b;
+    float lace = texture(u_surfaceNoise, vec3(crossing * position * 2.3 + .53, WATER_DETAIL)).b;
     // A unit's foam is lace that never closes (capped below the solid core); its waterline is drawn nearly solid.
     whitecaps = max(whitecaps, max(min(max(max(wake.r * coarse, cutFoam) - 0.08, 0.0) * 1.4, 0.95),
           (cut ? smoothstep(0.03, 0.3, cutLine) : smoothstep(0.15, 0.5, wake.a)) * 1.3));
     float laceEdge = mix(.8, .12, u_rainDetail);
     float whitecap = smoothstep(1.0 - .65 * whitecaps, 1.0 - .65 * whitecaps + laceEdge, mix(grainy, lace, .6))
           * smoothstep(0.0, .35, whitecaps) * mix(.55, 1.0, u_rainDetail);
-    // Strong rapids increase motion and the number of broken foam patches, while leaving water between them.
-    // The fine grain frays their edges; the caustic network must not turn the entire reach into a white web.
-    float threshold = 0.70 - 0.16 * agitation + 0.16 * (0.5 - broad.b) + 1.0 * (0.5 - standing);
-    float rapids = smoothstep(threshold, threshold + 0.18, rapidDetail.b * 0.8 + small.b * 0.2 + 0.5)
-          * smoothstep(0.05, 0.3, agitation);
-    float foam = clamp(max(max(max(contact * .6, surf * .9) * surfEnergy, whitecap),
-          max(max(rapids, drift), impact)) * churn, 0.0, 1.0);
+    float foam = clamp(max(whitecap, max(max(rapids, drift), impact)) * churn, 0.0, 1.0);
     // A thin wash over sand is mostly clear, with only a trace of foam. Use the actual water column so the
     // effect fades around emerging bars and rocks instead of painting the old hex-shaped shoreline white.
     float foamWater = falling ? 1.0 : mix(0.035, 1.0, smoothstep(0.06, 0.45, depth))
           * smoothstep(0.0, 0.006, shore);
     foam *= foamWater * (1.0 - wetShore * .94);
+    foam = max(foam, min(1.0, breaker * churn * smoothstep(0.0, .012 + pixel, shore)));
 
     vec3 kept = waterTransmission(mixture, depth);
     // One optical normal owns the Fresnel budget, direct glint and environment reflection.
@@ -351,7 +361,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float calm = clamp(0.16 + 0.04 * u_waterWind.z, 0.16, 0.45);
     float footprint = clamp(calm + 0.06 * log2(1.0 + max(texels.x, texels.y)), 0.16, 0.45);
     float roughness = max(footprint, antialiasedRoughness(calm, surfaceVariance));
-    roughness = mix(roughness, .45, falling ? 0.0 : min(length(surfaceNormal.xy) * 20.0, 1.0));
+    // Unresolved ripples spread the reflection of the sun, especially across level reaches.
+    roughness = max(roughness, falling ? 0.0 : .22 * max(running, smoothstep(.0, .25, length(surfaceNormal.xy))));
     // Fires, lava, fungi and weapon fire light the water and glint on the same facets.
     vec3 localGlint = waterLocalLighting(illumination, normal, view, roughness, falling, sheet, sheetRoughness,
           sheetGlint);
@@ -422,11 +433,12 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     body *= 1.0 + clamp(ripples.z, -1.0, 1.0) * 0.35;
     // Churning water carries air: paler and more opaque long before it breaks into foam; spray thrown up by a
     // fall lights the water around it.
-    float aerated = max(agitation * mix(0.10, 0.35, rapids), boil * boil * 0.5) * churn * foamWater;
+    float aerated = max(agitation * mix(0.10, 0.35, rapids) + channel * (.023 + .13 * milk),
+          boil * boil * 0.5) * churn * foamWater;
     body = mix(body, froth * mix(facets, illumination.whiteLight, 0.5) * 0.85, aerated);
     bodyAlpha = mix(bodyAlpha, 0.85, aerated);
     // The column thins to nothing at the bank, so water meets its shore without a drawn edge.
-    float edge = smoothstep(0.0, 0.02, shore);
+    float edge = smoothstep(retreat, .02 + retreat, shore);
     color = (body * (1.0 - fresnel) + reflection + glint * (1.0 - foam)) * edge;
     alpha = (bodyAlpha * (1.0 - fresnel) + fresnel) * edge;
     // Foam is never flat white: thicker and thinner froth, and bubbles churning below a fall, whose freshly

@@ -110,6 +110,7 @@ final class GpuShaderSource {
             case "ENVIRONMENT_LIGHTING" -> "environment-lighting.glsl";
             case "TERRAIN_PATTERNS" -> "terrain-patterns.glsl";
             case "BEACH_SHORE" -> "terrain-beach.glsl";
+            case "COAST_FIELD" -> "coast-field.glsl";
             case "CLOUD_SHADOW" -> "cloud-shadow.glsl";
             case "SCATTERING_PHASE" -> "scattering-phase.glsl";
             case "GROUND_LAYER" -> "ground-layer.glsl";

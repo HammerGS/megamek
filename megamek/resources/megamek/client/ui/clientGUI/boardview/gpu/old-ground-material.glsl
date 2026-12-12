@@ -1460,6 +1460,12 @@ TerrainMaterial blendCliff(MaterialProjection p, vec3 world, vec3 face, float ab
     // and crest meet in the same faded contact; an authored mixture mixes in proportion.
     float t = smoothstep(.4, .6, share + (b.height - a.height) * .45 + (patches - .5) * .3);
     t = mix(t, share, coverGradient(raw / max(dot(raw, vec4(1.0)), .00001)));
+    // Continue the top's wind-scoured openings around the rim, using the same world-space field as blendCovers.
+    bool sandFirst = isFamily(coverFamilies[first], 2.0);
+    if ((sandFirst || isFamily(coverFamilies[second], 2.0))
+          && isFamily(coverFamilies[sandFirst ? second : first], sculptFamily)) {
+        t = mix(t, sandFirst ? 1.0 : 0.0, sandExposure(world.xy) * (1.0 - sediment));
+    }
     weights[first] = 1.0 - t;
     weights[second] += t;
     a.color = mix(a.color, b.color, t);

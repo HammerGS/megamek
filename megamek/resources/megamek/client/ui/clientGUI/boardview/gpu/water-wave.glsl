@@ -18,7 +18,7 @@ vec4 waterFetch(vec2 world) {
 // How far offshore: 0 along a coast, 1 where the sea is the open sea, by the distance from the nearest land.
 float waterOffshore(vec2 world) {
     vec2 uv = world * u_waterExposureMap.xy + u_waterExposureMap.zw + vec2(0.0, .5);
-    return smoothstep(60.0, 360.0, textureLod(u_waterExposure, uv, 0.0).r * WATER_OFFSHORE);
+    return smoothstep(60.0, 180.0, textureLod(u_waterExposure, uv, 0.0).r * WATER_OFFSHORE);
 }
 
 // Field.prepare stores still current as byte128. Keep filtering affine around that exact zero.

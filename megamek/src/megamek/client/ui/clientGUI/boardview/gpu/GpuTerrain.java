@@ -912,6 +912,23 @@ final class GpuTerrain implements Disposable {
                     }
                 });
                 // Both wet and dry ground use the same edges at a river mouth.
+                result.register("u_beachField", new BaseShader.LocalSetter() {
+                    @Override
+                    public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
+                        Ground ground = attributes.get(Ground.class, Ground.TYPE);
+                        var field = ground == null ? null : ground.field;
+                        target.set(id, field == null ? rainNoise : field.texture);
+                    }
+                });
+                result.register("u_beachMap", new BaseShader.LocalSetter() {
+                    @Override
+                    public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
+                        Ground ground = attributes.get(Ground.class, Ground.TYPE);
+                        var field = ground == null ? null : ground.field;
+                        if (field == null) { target.set(id, 0f, 0f, 0f, 0f); }
+                        else { target.set(id, field.scaleX, field.scaleY, field.offsetX, field.offsetY); }
+                    }
+                });
                 result.register("u_beachShoreCount", new BaseShader.LocalSetter() {
                     @Override
                     public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
@@ -2070,6 +2087,7 @@ final class GpuTerrain implements Disposable {
         static final long TYPE = GpuAttributeTypes.BOARD_GROUND;
         final boolean cliffs;
         final float[] beach;
+        final GpuWaterShader.Field field;
 
         Ground(float response) {
             this(response, false);
@@ -2080,19 +2098,25 @@ final class GpuTerrain implements Disposable {
         }
 
         Ground(float response, boolean cliffs, float[] beach) {
+            this(response, cliffs, beach, null);
+        }
+
+        Ground(float response, boolean cliffs, float[] beach, GpuWaterShader.Field field) {
             super(TYPE, response);
             this.cliffs = cliffs;
             this.beach = beach;
+            this.field = field;
         }
 
         @Override
         public Ground copy() {
-            return new Ground(value, cliffs, beach);
+            return new Ground(value, cliffs, beach, field);
         }
 
         @Override
         public int hashCode() {
-            return 31 * (31 * super.hashCode() + (cliffs ? 1 : 0)) + (beach == null ? 0 : 1 + Arrays.hashCode(beach));
+            int hash = 31 * (31 * super.hashCode() + (cliffs ? 1 : 0)) + Arrays.hashCode(beach);
+            return 31 * hash + System.identityHashCode(field);
         }
 
         @Override
@@ -2100,6 +2124,9 @@ final class GpuTerrain implements Disposable {
             int order = super.compareTo(other);
             if (order != 0 || other.type != type) { return order; }
             Ground ground = (Ground) other;
+            if (field != ground.field) {
+                return Integer.compare(System.identityHashCode(field), System.identityHashCode(ground.field));
+            }
             return cliffs != ground.cliffs ? Boolean.compare(cliffs, ground.cliffs) : Arrays.compare(beach, ground.beach);
         }
     }
@@ -5456,12 +5483,17 @@ final class GpuTerrain implements Disposable {
         if (build.beachShore == null) {
             build.beachShore = beachShore(scene, prepared.currents(), build.x, build.y, CHUNK_SIZE);
         }
-        // The deposit reaches less than half a hex. A river beside the beach samples the same edge as the sea.
-        boolean nearBeach = build.beachShore.length > 0 && beachHex(scene, tile, prepared.currents());
-        for (int direction = 0; direction < 6 && !nearBeach && build.beachShore.length > 0; direction++) {
-            nearBeach = beachHex(scene, scene.neighbor(tile, direction), prepared.currents());
+        // The wet deposit reaches less than half a hex. Dry sand can carry ridges across the rest
+        // of the bank, including a neighbouring tile's share of a blended SAND cover.
+        float[] beach = null;
+        if (build.beachShore.length > 0) {
+            boolean nearBeach = tile.groundCover().sand() > 0 || beachHex(scene, tile, prepared.currents());
+            for (int direction = 0; direction < 6 && !nearBeach; direction++) {
+                BoardScene.Tile next = scene.neighbor(tile, direction);
+                nearBeach = next != null && (next.groundCover().sand() > 0 || beachHex(scene, next, prepared.currents()));
+            }
+            if (nearBeach) { beach = build.beachShore; }
         }
-        float[] beach = nearBeach ? build.beachShore : null;
         if (beach != null && beach.length > BEACH_SHORE * 4) {
             // An intricate coast can overflow the shared list. One hex and its six neighbours always fit.
             beach = beachShore(scene, prepared.currents(), tile.coords().getX(), tile.coords().getY(), 1);
@@ -6824,11 +6856,15 @@ final class GpuTerrain implements Disposable {
                 finishProps(); return chunk;
             }
             // ModelInstance copied its materials: a cliff chunk marks its own relief before anything keeps them.
-            for (ModelInstance instance : cliffs ? chunk.ground.opaque : List.<ModelInstance>of()) {
+            for (ModelInstance instance : chunk.ground.opaque) {
                 for (Material material : instance.materials) {
-                    if (cliffRelief(material)) {
-                        Ground ground = material.get(Ground.class, Ground.TYPE);
-                        material.set(new Ground(ground.value, true, ground.beach));
+                    Ground ground = material.get(Ground.class, Ground.TYPE);
+                    if (ground == null) { continue; }
+                    boolean relief = cliffs && cliffRelief(material);
+                    // Borrow the finished chunk's field, including when a tile's meshes were reused.
+                    var field = ground.beach == null || !proceduralWater ? null : chunk.ground.waterField;
+                    if (relief || field != ground.field) {
+                        material.set(new Ground(ground.value, relief || ground.cliffs, ground.beach, field));
                     }
                 }
             }
@@ -8234,36 +8270,36 @@ final class GpuTerrain implements Disposable {
 
     /**
      * The beach shoreline for a chunk or single hex ({@link Ground#beach}):
-     * every edge between a beach hex in the chunk or its first ring (the deposit reaches less than half a hex) and
-     * natural land at the water's level or one above. A raised neighbour supplies a slope foot, never a raised beach.
-     * Each edge stores midpoint XY in metres, water level and the sign of its slope in plan view.
+     * Collect from the land side so a dry sand tile sees the far shore of its immediate neighbours
+     * across a chunk boundary. A single hex and its first ring have at most 42 candidate edges.
+     * Store midpoint XY in metres, water level and the sign of the edge slope. A slope code offset by
+     * four only guides existing sand on a river or pond. It cannot deposit beach sand over the gravel.
      */
     private float[] beachShore(BoardScene scene, Map<Coords, BoardFlow.Current> currents, int firstX, int firstY,
           int size) {
-        if (openWater(scene, currents).isEmpty()) { return new float[0]; }
-        Set<Coords> waters = new java.util.LinkedHashSet<>();
+        Set<Coords> banks = new java.util.LinkedHashSet<>();
         for (int x = firstX; x < Math.min(scene.width(), firstX + size); x++) {
             for (int y = firstY; y < Math.min(scene.height(), firstY + size); y++) {
-                for (Coords near : new Coords(x, y).allAtDistanceOrLess(1)) {
-                    if (beachHex(scene, scene.tile(near), currents)) { waters.add(near); }
-                }
+                banks.addAll(new Coords(x, y).allAtDistanceOrLess(1));
             }
         }
         float metre = BoardRelief.metres(1);
         FloatArray edges = new FloatArray();
-        for (Coords hex : waters) {
-            BoardScene.Tile water = scene.tile(hex);
+        for (Coords hex : banks) {
+            BoardScene.Tile land = scene.tile(hex);
+            if (!BoardSurfaceBlend.natural(land)
+                  || (land.surface() != BoardScene.Surface.GRASS && land.surface() != BoardScene.Surface.DIRT
+                  && land.surface() != BoardScene.Surface.TROPICAL && land.surface() != BoardScene.Surface.DESERT
+                  && land.groundCover().sand() == 0)) { continue; }
             for (int edge = 0; edge < 6; edge++) {
-                BoardScene.Tile land = scene.neighbor(water, BoardGeometry.edgeDirection(edge));
-                if (!BoardSurfaceBlend.natural(land) || land.elevation() < water.elevation()
-                      || land.elevation() > water.elevation() + 1 || (land.surface() != BoardScene.Surface.GRASS
-                      && land.surface() != BoardScene.Surface.DIRT && land.surface() != BoardScene.Surface.TROPICAL
-                      && land.groundCover().sand() == 0)) {
-                    continue;
-                }
+                BoardScene.Tile water = scene.neighbor(land, BoardGeometry.edgeDirection(edge));
+                if (water == null || !clearWater(water) || land.elevation() < water.elevation()
+                      || land.elevation() > water.elevation() + 1) { continue; }
+                boolean beach = beachHex(scene, water, currents);
+                if (!beach && (land.groundCover().sand() == 0 || land.elevation() != water.elevation())) { continue; }
                 Vector3 a = BoardGeometry.corner(hex, 0, edge), b = BoardGeometry.corner(hex, 0, edge + 1);
                 edges.add((a.x + b.x) / (2 * metre), (a.y + b.y) / (2 * metre), water.elevation(),
-                      Math.signum((b.x - a.x) * (b.y - a.y)));
+                      Math.signum((b.x - a.x) * (b.y - a.y)) + (beach ? 0 : 4));
             }
         }
         return edges.toArray();
@@ -8389,10 +8425,7 @@ final class GpuTerrain implements Disposable {
         }
         boolean submergedCliff = shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
         boolean wet = !Float.isNaN(shore) && (shade.kind() == BoardRelief.Kind.GROUND || submergedCliff);
-        // A raised stream cannot drown the bank outside its channel. Below the hex's own waterline, however, the
-        // bank is submerged too, including where a beach meets the foot of a cliff.
-        float water = wet ? surface.waterHeight(p.x, p.y) : 0;
-        if (wet && !submergedCliff) { water = Math.min(water, Math.max(p.z, BoardGeometry.waterZ(surface.tile))); }
+        float water = !wet ? 0 : submergedCliff ? surface.waterHeight(p.x, p.y) : surface.bankWaterHeight(p);
         Color data = wet ? waterColor(shade.occlusion(), water, shoreTint(shore, (shade.tint() - .3f) / .1f))
               : shadeColor(shade.kind(), shade.occlusion(), shade.level(), shade.tint(), shade.projection());
         // Ordinary ground stores rim/foot distances; the shore shader reads foot/rim, as drowned walls do.

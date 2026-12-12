@@ -19,6 +19,8 @@ out float v_waterCrest;          // how tightly the swell gathers into a crest h
 out vec3 v_waterFetchEnergy;     // the fetch's part of the swell, chop and ripple shares
 out vec3 v_waterOpen;            // open water at all; the residual swell's reach; how far offshore
 out vec4 v_waterBroad;           // the broad noise (RGB) and the gusts (A)
+out vec4 v_waterBank;
+// COAST_FIELD
 // SURFACE_NOISE
 uniform float u_rainScale;
 uniform vec2 u_waterDrift;
@@ -36,14 +38,18 @@ void waterDisplace(inout vec4 pos) {
     vec2 hexes = pos.xy * u_rainScale;
     v_waterBroad = vec4(textureLod(u_surfaceNoise, rainNoiseAt(hexes * 0.008 + 0.29), 0.0).rgb,
           textureLod(u_surfaceNoise, rainNoiseAt(hexes * 0.035 - u_waterDrift * 0.006), 0.0).r);
-    if (u_waterOceanScale.x <= 0.0 || u_waterEffects <= 0.0 || u_waterMaterial.y < 0.5) return;
+    v_waterBank = vec4(0.0);
+    if (u_waterEffects <= 0.0 || u_waterMaterial.y < 0.5) return;
+    vec2 uv = pos.xy * u_waterFieldMap.xy + u_waterFieldMap.zw;
+    vec4 field = textureLod(u_waterField, uv, 0.0);
+    v_waterBank = coastBank(u_waterField, uv, u_waterFieldMap.xy * u_metre, field);
+    if (u_waterOceanScale.x <= 0.0) return;
 #ifdef colorFlag
     // Colour G is a board-edge section's depth below the surface: only its top, like the surface itself, is at zero.
     float attached = 1.0 - step(1e-4, a_color.g);
 #else
     float attached = 1.0;
 #endif
-    vec4 field = textureLod(u_waterField, pos.xy * u_waterFieldMap.xy + u_waterFieldMap.zw, 0.0);
     float share = (waterFieldEnergy(field) * fetchEnergy).x * u_waterEffects * attached;
     // On-screen pixels per hex width. Nothing here depends on the chunk, its LOD or the program: every mesh that
     // shares a vertex moves it identically, so neither LOD seams nor the depth prepass can open a crack.

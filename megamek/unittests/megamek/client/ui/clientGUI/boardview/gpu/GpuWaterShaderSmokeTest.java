@@ -174,12 +174,19 @@ class GpuWaterShaderSmokeTest {
         tiles.set(tiles.indexOf(sea.tile(island)), BoardScenes.newTile(island, 0, -1, false, 0,
               BoardScene.Surface.ROCK, List.of(), List.of()));
         BoardScene coast = sea.withTiles(tiles);
+        // An island eight rows north is roughly 210 m from the cut, beyond the coastal colour transition.
+        var distantTiles = new ArrayList<>(sea.tiles());
+        Coords distant = new Coords(4, 1);
+        distantTiles.set(distantTiles.indexOf(sea.tile(distant)), BoardScenes.newTile(distant, 0, -1, false, 0,
+              BoardScene.Surface.ROCK, List.of(), List.of()));
+        BoardScene offshore = sea.withTiles(distantTiles);
         var camera = new BoardCamera();
         camera.resize(128, 128);
         camera.tilt(60);
         Coords edge = new Coords(4, 9);
         terrain.setWaterEffects(false);
-        for (BoardScene scene : List.of(sea, coast, scene(true, 0))) {
+        float oceanBlue = 0;
+        for (BoardScene scene : List.of(sea, offshore, coast, scene(true, 0))) {
             terrain.boardChanged();
             camera.camera.zoom = BoardGeometry.width() / 128;
             camera.center(BoardGeometry.center(edge, 0).add(0, -BoardGeometry.height() * .5f,
@@ -193,6 +200,10 @@ class GpuWaterShaderSmokeTest {
             int i = (64 * 128 + 64) * 4;
             assertTrue(pixels[i + 3] > .5f, "The cut covers the sample");
             float green = pixels[i + 1], blue = pixels[i + 2];
+            if (scene == sea) { oceanBlue = blue; }
+            if (scene == offshore) {
+                assertEquals(oceanBlue, blue, .001f, "A distant island leaves the full ocean tint at the cut");
+            }
             if (scene == coast) {
                 assertTrue(green > blue, "The island makes the cut coastal green");
             } else {

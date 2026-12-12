@@ -138,11 +138,24 @@ tint and caustics calculations, whose contribution is zero above the waterline.
 
 Still, open clear water deposits fine sand along low natural shores. The
 `beach-ground` material uses the grain and warm colour of `sand-ground`.
-On mapped SAND, the wind ripples fade gradually into that finer grain toward
-the water. Running water and small ponds keep their ordinary banks. Where
+On a DESERT shore the sand picks up a warmer ochre tint in proportion to
+the desert cover. The hardpan remains visible inland. The same rules for
+currents and lake size keep river and pond banks free of beach sand.
+On mapped SAND near the water, low ridges curve roughly parallel to the bank.
+The shader blends offsets to nearby shore segments before shaping the relief.
+This leaves the grain fixed in world space as the direction changes around
+a bend. Ridges die away at the wet edge and give way to the wind ripples
+inland. Their contrast fades with pixel size. A same-level river or pond can
+guide existing SAND without depositing a beach over its gravel. Where
 a river meets a beach, both banks and the shallow bed use distance from the
 same shoreline, with the tallest pebbles showing through the sand first.
 The sandy shelf gives way to gravel 0.25 to 0.6 levels below the waterline.
+
+At the foot of a raised dune, `BoardSurfaceBlend` samples the layer exposed
+at the bank's elevation. The same layer supplies the shallow bed. In depth-zero
+water the low parts of the margin collect some loose sand, using the bank's
+existing variation. Grass patches exposed through the dune continue over
+the rim. Level SAND still extends into the shallows.
 
 `GpuTerrain.beachShore` supplies the water level of each shore edge.
 `terrain-beach.glsl` uses the rendered height and slope to taper sand at the
@@ -213,21 +226,34 @@ first: water with a higher inlet or a lower outlet follows its fall.
 Lake bodies
 keep their local waves rather than translating as a whole. Water and lava use
 this same routing and the same continuous current-field sampler.
-Graded streams keep a rounded descent along their flow; flattening it to a straight
-interpolation removes the flowing bulge. Across the channel the water lies about
-level. Mouth/corner heights remain fixed, and bank, bed and surface share the same
-descent correction. A bank eases away from each corner's shared height over the
-same share of its length (`PLATEAU`) that the surface eases inward from its rim.
-Easing over only a third of it beside a descent's mouth tilted the water sideways
-by up to about 60 degrees, and sky reflections traced pale lines along its sides.
+For drops of one or two levels, `BoardSurface` projects each sample along the
+line between the two pool centres. The bed and surface follow the same eased
+profile through the mouth. Its exact shared heights take precedence at bends and
+forks. A natural bank at either pool's height or between them also meets halfway
+down. `BoardRelief` uses the same longitudinal profile for the hillside and eases
+it back to the dry plateau over twelve metres. The shoulder widens with the drop.
+Each grade fades out along the shared edge to preserve the inland corner where
+three surfaces meet. Where the dry outline admits
+a centre fan, the mesh samples the slope in rings along the fan's spokes. This
+keeps each edge shared and avoids thin folds in the turf. The open banks meet
+the same waterline, with occasional rock clusters rooted in the sloping bed.
+Built banks, sheer cliffs, falls and molten channels retain separate rim geometry.
 
-Rapids/torrents increase current speed where a direction exists and add local
-churn and broken foam through the shaders. Their white water stands in place: a
-mask fixed in the world (the detail map's foam noise, a few metres across, one
-read on agitated pixels) lowers and raises the foam threshold, so foam gathers in
-clumps with clear water between while its grain streams through. A completely level reach without an
-inferred outlet can churn without a net downstream direction; the rapids flag
-alone does not specify a flow bearing.
+The terrain shader needs a local water height even at dry vertices outside
+the channel. On a descent the nearest segment of the waterline supplies that
+height. The wet margin fades inland and the encoded water height on exposed
+ground never exceeds the ground itself. The submerged bed and rock projections
+still use the full column.
+
+Speed increases with the height lost. Whitewater builds below the lip and decays
+into the receiving pool. A fixed noise sample on agitated pixels anchors the
+breaking crests to the bed. The distance to the bank shapes the strands of foam
+that trail through constrictions. Each phase forms its own foam before the
+phases crossfade. Two finer samples from the same mipmapped texture, one per
+phase on flowing or agitated pixels, break up the foam and scatter the highlights.
+The moving phases pick up fresh texture at zero weight as the cycle repeats.
+A level reach marked as rapids can
+still churn without a net downstream direction when there is no inferred outlet.
 
 `GpuWaterfall` shapes a sheet between the upper crest and its landing. Receiving
 pools use nearby landing segments to place foam and agitation, including a fall
@@ -290,7 +316,7 @@ The surface and the cut at the board edge use the same current and distance from
 land at the undisplaced position. Turning off water effects leaves these inputs
 intact. `waterColumn` sets `waterCoast` to one minus the flow share, so a river's tail
 into a lake blends over a few hexes. `waterOpen` rises smoothly from 0 within 60 m
-of land to 1 at 360 m (`waterOffshore`, `water-wave.glsl`). That
+of land through 0.5 at 120 m to 1 at 180 m (`waterOffshore`, `water-wave.glsl`). That
 distance is the lower half of `GpuWaterExposure`'s texture, two chamfer sweeps over
 its lattice when water coverage changes, read on the surface's vertices; it follows
 the coastline, where the four directional fetches would draw a box. The coastal
@@ -398,14 +424,18 @@ wind bearing. Waves fade
 before elevation transitions, retaining the existing rounded stream descent. This
 is a rendering approximation, not a hydraulic solver or a change to movement rules.
 
-Near an open coast a small normal wave follows the shore-distance field inward,
-even with zero local wind. Its fixed eight-second clock blends with the faster
-wind wash without changing phase when wind strength changes. Existing directional
-fetch limits this residual wash in small lakes and channels; it is not an explicit
-ocean classification or a refraction solver. Calm wash adds no permanent foam rim.
-Wind-driven surf is strongest on shores facing the incoming waves. Fine surface
-detail oscillates over a bounded distance instead of steadily translating a still
-lake along an arbitrary bearing.
+Near land the water and bank vertices use `coast-field.glsl` to estimate the
+shore normal from the signed bank distance. An offshore probe limits surf in narrow inlets.
+The wind raises stronger breakers on exposed shores. Their spacing contracts
+towards land, so the crests slow as they approach. Wave sets arrive at different
+times along a beach. Two scales of the existing water noise travel with
+each breaking crest, leaving patches of foam that thin behind it.
+
+The surface and the sandy bank share the phase in `water-optics.glsl`.
+On the beach a shallow, reflective wash follows the same shore field, with
+the actual bank height limiting run-up. A darker wet margin lingers after the
+retreat. This uses the existing opaque ground and transparent water passes.
+The water level used for picking, movement and support stays fixed.
 
 A current raises its own surface (`water-pool.glsl`, by the current's share
 `running`): riffles a few metres long that travel with it and take the light (the
@@ -417,7 +447,7 @@ of such a bank the foam noise gathers into a lace drawn from the detail map's
 network, its strands thicker towards a patch's core, and the water under it
 lightens towards its shallows' colour (the body's shallow-to-deep blend eases back
 by up to 35 %). Beside every bank the shear draws a little foam into thin broken
-lines that follow the bank. The open channel carries none. A bridge pier standing
+lines that follow the bank. The open channel carries no bank foam. A bridge pier standing
 in running water is a bank in the field (`GpuWaterShader.Pool`, the shaft's outline
 from `BoardBridgeFooting.pierShaft`), so the current foams round it as round a
 rock; in still water piers stay out of the field, whose waves die at every bank.

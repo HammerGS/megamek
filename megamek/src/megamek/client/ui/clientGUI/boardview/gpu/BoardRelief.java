@@ -299,6 +299,8 @@ final class BoardRelief {
     private final Map<Coords, List<BoardTunnel>> portals = new HashMap<>();
     private final Map<Coords, List<BoardBridge.Approach>> bridgeApproaches = new HashMap<>();
     private final Map<Long, Corner> corners = new HashMap<>();
+    /** Natural ground corners shared by the two halves of a descending stream. */
+    private List<Corner> streamBanks;
     private final Edge[] edges = new Edge[6];
     private final Map<Vector3, Shade> shades = new IdentityHashMap<>();
     /** The height field's moved rows, where its rocks stand (#fieldGround); null where today's edges hold them. */
@@ -1011,6 +1013,8 @@ final class BoardRelief {
         final boolean waterfall;
         /** A bank above a gentle liquid step keeps its mouth fixed through this height; NaN elsewhere. */
         final float gradedContact;
+        /** Shared grade beside a descending stream, null at an ordinary corner. */
+        final BoardSurface.StreamSlope stream;
         /**
          * Fillet displacements (a sixth of the fillet length) toward the hex on the other side of the outline: the
          * lone high hex of a convex corner or the lone low hex of a concave one ({@code odd}); on a three-level corner
@@ -1069,6 +1073,19 @@ final class BoardRelief {
             waterfall = fallingWater && naturalBank && !anyPinned;
             gradedContact = slopingWater && bankTop > waterTop && !anyPinned
                   ? waterTop * BoardGeometry.level() : Float.NaN;
+            // A short descent has a single bank across the mouth. The third hex can be at either pool's
+            // level or between them. Keep built banks, falls, high cliffs and molten channels on their own rims.
+            BoardSurface.StreamSlope slope = null;
+            if (slopingWater && naturalBank && !anyPinned && bankTop <= waterTop) {
+                Site land = !around[0].liquid() ? around[0] : !around[1].liquid() ? around[1] : around[2];
+                Site a = around[0] == land ? around[1] : around[0];
+                Site b = around[2] == land ? around[1] : around[2];
+                if (!a.molten() && !b.molten() && !a.road() && !b.road() && !wetCliff(land, a)
+                      && !wetCliff(land, b) && bankTop >= Math.min(a.level(), b.level())) {
+                    slope = BoardSurface.StreamSlope.between(scene.tile(a.coords()), scene.tile(b.coords()));
+                }
+            }
+            stream = slope;
             // Joined curtains keep their shared crest. Free ends can round into dry rock between contact levels.
             anyPinned |= waterStep && !waterfall && !Float.isFinite(gradedContact);
             pinned = anyPinned;
@@ -1328,6 +1345,10 @@ final class BoardRelief {
         Site[] around = { site, neighbor(site, k - 1), neighbor(site, k) };
         Arrays.sort(around, BoardRelief::compareSites);
         Corner result = new Corner(ix, iy, around);
+        if (result.stream != null && !self.liquid() && Arrays.asList(around).contains(self)) {
+            if (streamBanks == null) { streamBanks = new ArrayList<>(2); }
+            streamBanks.add(result);
+        }
         corners.put(key, result);
         return result;
     }
@@ -1603,6 +1624,28 @@ final class BoardRelief {
         /** The step's height for its landforms; see {@link #drop(Site, Site)}. */
         final float drop;
 
+        /** A natural step along one side of a short river descent. */
+        boolean streamSide() {
+            return profiled && room > 0 && upper.liquid() != lower.liquid() && (a.stream != null || b.stream != null);
+        }
+
+        Corner streamEnd(float t) {
+            return b.stream == null || a.stream != null && t < .5f ? a : b;
+        }
+
+        float streamDistance(float t) {
+            return streamEnd(t) == a ? t : 1 - t;
+        }
+
+        float streamWeight(float t) {
+            return 1 - smooth((streamDistance(t) - .26f) / .66f);
+        }
+
+        Vector3 streamNormal(float t, Vector3 p) {
+            if (a.stream == null || b.stream == null) { return streamEnd(t).stream.normal(p.x, p.y); }
+            return a.stream.normal(p.x, p.y).lerp(b.stream.normal(p.x, p.y), smooth(t)).nor();
+        }
+
         Edge(Corner first, Corner second, Site one, Site other) {
             levelJoin = joined(one, other);
             boolean shore = one != null && other != null && one.liquid() != other.liquid();
@@ -1801,6 +1844,16 @@ final class BoardRelief {
             return edgePoint(edge, 0, z).lerp(edgePoint(edge, 1, z), t);
         }
         Vector3 point = naturalPoint(edge, t, z);
+        if (edge.streamSide() && t > 0 && t < 1) {
+            // Give the shoulder room to descend into the bank. A fixed width leaves a sharp spine
+            // on a two-level drop. Keep the wetted boundary fixed and meet the next junction exactly.
+            float rise = (z - edge.bottom()) / (edge.top() - edge.bottom());
+            float width = Math.min(metres(7), .55f * edge.drop);
+            float run = (edge.upper.liquid() ? 1 - rise : -rise) * width * smooth(edge.streamDistance(t) / .62f);
+            float weight = edge.streamWeight(t);
+            point.x = lerp(point.x, lerp(edge.a.x + edge.a.move()[0], edge.b.x + edge.b.move()[0], t) + edge.nx * run, weight);
+            point.y = lerp(point.y, lerp(edge.a.y + edge.a.move()[1], edge.b.y + edge.b.move()[1], t) + edge.ny * run, weight);
+        }
         float[] push = roadPush(edge, t);
         if (push[0] == 0 && push[1] == 0) { return cutForBridges(edge, t, point); }
         // Where the step rises from the road, each height of the band below the road's headroom recedes only as far as
@@ -2665,7 +2718,12 @@ final class BoardRelief {
         float fb = frameB != null ? share(ub, frameB[2]) : (1 - ub) * (1 - ub) * (1 - ub);
         float rx = scratchA[0] * fa + scratchB[0] * fb, ry = scratchA[1] * fa + scratchB[1] * fb;
         float blend = .3f * edge.length;
-        float wa = 1 - smooth(along / blend), wb = 1 - smooth((edge.length - along) / blend), rest = 1 - wa - wb;
+        // Taper the hillside's width along with its height. A full-width toe beside the pinched end
+        // can turn the dry bank back on itself, stretching grass across a nearly vertical triangle.
+        boolean taperA = edge.a.stream != null, taperB = edge.b.stream != null;
+        float wa = 1 - smooth(along / (taperA && !taperB ? .7f * edge.length : blend));
+        float wb = 1 - smooth((edge.length - along) / (taperB && !taperA ? .7f * edge.length : blend));
+        float rest = 1 - wa - wb;
         boolean spans = edge.profiled && z >= edge.bottom() - EPSILON && z <= edge.top() + EPSILON;
         // The transition band offsets the outline as a polygon: along the edge's normal by its own band, turning into
         // each corner's band near that corner, and along the edge by a shift running evenly from one corner's to the
@@ -3369,12 +3427,47 @@ final class BoardRelief {
 
     // ---- Top surface -----------------------------------------------------------------------------------------
 
-    /** Tops stay at the board level; fine surface relief belongs to the material, not the mesh. */
+    /** Ease the two banks, the dry ground and the wall between them to one height beside a sloping mouth. */
+    private static float streamGrade(Corner corner, float x, float y, float z) {
+        if (corner.stream == null) { return z; }
+        float dx = x - corner.x - corner.move()[0], dy = y - corner.y - corner.move()[1];
+        float reach = metres(12);
+        float radius2 = dx * dx + dy * dy;
+        if (radius2 >= reach * reach) { return z; }
+        float t = smooth((float) Math.sqrt(radius2) / reach);
+        return lerp(corner.stream.rim() + corner.stream.offset(x, y) * (1 - t), z, t);
+    }
+
+    boolean sharedStreamBank(int k) {
+        return corner(self, k).stream != null;
+    }
+
+    private static void gradeBank(Edge edge, float t, Vector3 point) {
+        // A receding cliff can put the other end of this edge inside the grade's radius. Fade out
+        // along the edge too. At a fork both grades contribute through the middle of the edge.
+        if (edge.a.stream != null && t < 1) {
+            point.z = lerp(point.z, streamGrade(edge.a, point.x, point.y, point.z), smooth(2 * (1 - t)));
+        }
+        if (edge.b.stream != null && t > 0) {
+            point.z = lerp(point.z, streamGrade(edge.b, point.x, point.y, point.z), smooth(2 * t));
+        }
+    }
+
+    /** Beyond the bank the dry top stays at the board level. */
     float groundHeight(float x, float y) {
-        return tile.elevation() * BoardGeometry.level();
+        float z = tile.elevation() * BoardGeometry.level();
+        if (streamBanks != null) {
+            for (Corner corner : streamBanks) { z = streamGrade(corner, x, y, z); }
+        }
+        return z;
     }
 
     Vector3 groundNormal(Vector3 point) {
+        if (streamBanks != null) {
+            float x = point.x, y = point.y, d = metres(.1f);
+            return new Vector3(groundHeight(x - d, y) - groundHeight(x + d, y),
+                  groundHeight(x, y - d) - groundHeight(x, y + d), 2 * d).nor();
+        }
         return new Vector3(0, 0, 1);
     }
 
@@ -3480,10 +3573,16 @@ final class BoardRelief {
         }
         center.z = groundHeight(center.x, center.y);
         shades.put(center, groundShade(center));
-        // Every top is planar: an ordinary hex needs six triangles at every detail level.
+        // An ordinary level hex needs six triangles at every detail level.
         // Keep the real cliff/coast outline; deep notches and narrow necks need the fallback below.
         boolean fan = canFan(center, boundary);
-        boolean rounded = false;
+        if (fan && streamBanks != null) {
+            streamTop(destination, center, boundary);
+            rocks(destination, center);
+            pits(destination);
+            return;
+        }
+        boolean rounded = streamBanks != null;
         for (Vector3 point : boundary) {
             if (shades.get(point).normal().dst2(Vector3.Z) > .0001f) {
                 rounded = true;
@@ -3551,6 +3650,30 @@ final class BoardRelief {
         pits(destination);
     }
 
+    /** Sample the curved bank along the fan's spokes. Splitting diagonals according to their 3D length
+     * instead can put samples at different heights above almost the same point on a steep bank. */
+    private void streamTop(List<BoardSurface.Face> destination, Vector3 center, List<Vector3> boundary) {
+        int rows = Math.max(2, Math.round(12 / TOP_SPLIT[detail.ordinal()]));
+        Vector3[] rim = boundary.toArray(Vector3[]::new);
+        for (int row = 1; row < rows; row++) {
+            Vector3[] inner = new Vector3[rim.length];
+            for (int i = 0; i < rim.length; i++) {
+                Vector3 p = new Vector3(boundary.get(i)).lerp(center, (float) row / rows);
+                p.z = groundHeight(p.x, p.y);
+                shades.put(p, groundShade(p));
+                inner[i] = p;
+            }
+            for (int i = 0; i < rim.length; i++) {
+                int next = (i + 1) % rim.length;
+                addQuad(destination, rim[i], rim[next], inner[next], inner[i], BoardSurface.Finish.TOP, -1);
+            }
+            rim = inner;
+        }
+        for (int i = 0; i < rim.length; i++) {
+            addTriangle(destination, center, rim[i], rim[(i + 1) % rim.length], BoardSurface.Finish.TOP);
+        }
+    }
+
     /** Build the canonical boundary once, whether the shoreline or the top needs it first. */
     private List<Vector3> topOutline() {
         if (outline != null) { return outline; }
@@ -3563,8 +3686,12 @@ final class BoardRelief {
             int count = topSamples(e);
             outlineStarts[e] = outline.size();
             for (int i = 0; i < count; i++) {
-                Vector3 p = edgePoint(edge, canonical(e, i, count), base);
-                if (i == 0 ? corner(self, e).seamless() : seamless) { p.z = groundHeight(p.x, p.y); }
+                float t = canonical(e, i, count);
+                Vector3 p = edgePoint(edge, t, base);
+                if (streamBanks == null && (i == 0 ? corner(self, e).seamless() : seamless)) {
+                    p.z = groundHeight(p.x, p.y);
+                }
+                gradeBank(edge, t, p);
                 // No wall stands in the open water past a separated side's strip of land.
                 if (separatedWater(e) || i == 0 && separatedWater((e + 5) % 6)) {
                     float water = BoardGeometry.waterZ(tile);
@@ -3646,6 +3773,7 @@ final class BoardRelief {
         float spacing = metres(TOP_SPLIT[detail.ordinal()]);
         if (a.dst2(b) > spacing * spacing) {
             Vector3 p = new Vector3(a).lerp(b, .5f);
+            if (streamBanks != null) { p.z = groundHeight(p.x, p.y); }
             Shade sample = groundShade(p), sa = shades.get(a), sb = shades.get(b);
             boolean curved = new Vector3(sa.normal()).lerp(sb.normal(), .5f).dst2(sample.normal()) > .0001f
                   || Math.abs((sa.rim() + sb.rim()) * .5f - sample.rim()) > .5f
@@ -3849,13 +3977,12 @@ final class BoardRelief {
                 room = Math.min(room, .4f * (float) Math.hypot(w.x - p.x - t * dx, w.y - p.y - t * dy));
             }
             float f = Math.min(.5f, (canal ? LINING_LIP * BoardGeometry.hexScale() : room) / Math.max(gap, 1e-4f));
-            float top = separatedWater(e) ? b.z : base;
             // Grade the existing rows across the available bank instead of leaving a flat shelf and a tiny drop
             // at the water. This also gives the material room to lose dry cover before reaching the waterline. A canal's
             // shoulder stays level out to its lining, just above the water.
             lip.add(lip(boundary, waterline[(index + waterline.length - 1) % waterline.length], w,
                   waterline[(index + 1) % waterline.length], (b.x - w.x) * f, (b.y - w.y) * f,
-                  tile.liquid().molten() || canal ? base : top - (top - w.z) * (1 - f)));
+                  tile.liquid().molten() || canal ? base : lerp(w.z, b.z, f)));
             lipParameters.add(first + k / (float) perEdge);
             inner.add(w);
             innerParameters.add(first + k / (float) perEdge);
@@ -3900,6 +4027,8 @@ final class BoardRelief {
         float base = self.level() * BoardGeometry.level(), margin = .02f;
         float water = waterline[(before ? (edge + 1) % 6 : edge) * (waterline.length / 6)].z;
         Corner a = corner(self, edge), b = corner(self, edge + 1);
+        Corner end = before ? b : a;
+        if (end.stream != null) { base = end.stream.rim(); }
         float length = (float) Math.hypot(b.x + b.move()[0] - a.x - a.move()[0], b.y + b.move()[1] - a.y - a.move()[1]);
         float ramp = Math.max(1e-4f, (before ? 1 - t : t) * length);
         if (!gradedBankMouth(edge)) {
@@ -4385,6 +4514,9 @@ final class BoardRelief {
             boolean submergedFoot = wetCliff(e);
             // Cast faces keep clean rims and feet at every height.
             if (!edge.profiled || !rim && edge.lower != self || edge.upper.family() == CONCRETE) { continue; }
+            // A continuous stream has no cliff here to shed or support a standing block.
+            boolean stream = edge.a.stream != null || edge.b.stream != null;
+            if (stream && edge.upper.liquid() && edge.lower.liquid()) { continue; }
             // No rock on a height field's fall crest: it would stand in the flow and poke through the sheet.
             if (rim && fieldGround != null && FieldWater.fallsInto(tile,
                   scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e))), BoardGeometry.edgeDirection(e))) {
@@ -4413,6 +4545,7 @@ final class BoardRelief {
                 // Rocks come in small groups: most follow the previous one closely.
                 t = random.nextFloat() < .55f ? t + (random.nextFloat() - .3f) * .16f : random.nextFloat();
                 t = .1f + .8f * (t - (float) Math.floor(t));
+                if (stream && edge.streamWeight(t) > .2f) { continue; }
                 // Most fallen pieces gather below an actual cleft. Keep some scattered farther along the apron,
                 // with the same finite candidate count and clearance rules as before.
                 if (Float.isFinite(outlet) && i % 3 != 0) {
@@ -4472,6 +4605,11 @@ final class BoardRelief {
                     base.z = topHeight(destination, base.x, base.y) - height * (.3f + .15f * random.nextFloat());
                     if (!Float.isFinite(base.z)) { continue; }
                 }
+                if (stream) {
+                    float ground = BoardSurface.sampleHeight(destination, base.x, base.y, Float.NaN);
+                    if (!Float.isFinite(ground)) { continue; }
+                    base.z = ground - .4f * height;
+                }
                 // Clear of the unit anchor, below the picking headroom, inside this hex but for the cliff itself, and
                 // on its bank, except for the submerged rubble beside a sheer cliff.
                 if (Math.hypot(base.x - anchor.x, base.y - anchor.y) - length < BoardGeometry.width() * .2f
@@ -4525,6 +4663,9 @@ final class BoardRelief {
             Edge edge = edge(e);
             Random random = new Random(edge.a.key * 1_000_003L + edge.b.key * 31 + 41);
             int n = (e + 1) % 6;
+            if ((mouths & 1 << e) == 0 && (sharedStreamBank(e) || sharedStreamBank(n))) {
+                streamRocks(destination, anchor, e, family, random);
+            }
             float ax = cornerX(self.ix() + CORNER_DX[e]), ay = cornerY(self.iy() + CORNER_DY[e]);
             float bx = cornerX(self.ix() + CORNER_DX[n]), by = cornerY(self.iy() + CORNER_DY[n]);
             float length = (float) Math.hypot(bx - ax, by - ay), ox = (by - ay) / length, oy = -(bx - ax) / length;
@@ -4565,6 +4706,34 @@ final class BoardRelief {
                 place(destination, rock, base, (float) Math.atan2(by - ay, bx - ax) + (random.nextFloat() - .5f),
                       size * (1 + .5f * random.nextFloat()), width, height / rock.height(), Kind.ROCK, e, false);
             }
+        }
+    }
+
+    /** Low shelves jutting into the current, seated on the actual bank rather than the level hex rim. */
+    private void streamRocks(List<BoardSurface.Face> destination, Vector3 anchor, int edge, BoardScene.Surface family,
+          Random random) {
+        if (random.nextFloat() < .27f) { return; }
+        int count = waterline.length / 6;
+        float centre = .23f + random.nextFloat() * .22f;
+        if (!sharedStreamBank(edge)) { centre = 1 - centre; }
+        float scale = metres(3.3f + random.nextFloat() * 2.9f);
+        int pieces = 4 + random.nextInt(3);
+        for (int i = 0; i < pieces; i++) {
+            float size = i == 0 ? scale : scale * (.20f + .53f * random.nextFloat());
+            float shift = i == 0 ? 0 : (i % 2 == 0 ? 1 : -1) * (.03f + random.nextFloat() * .105f);
+            float station = count * Math.clamp(centre + shift, .02f, .98f);
+            int index = edge * count + (int) station;
+            Vector3 a = waterline[index], b = waterline[(index + 1) % waterline.length];
+            Vector3 base = new Vector3(a).lerp(b, station - (int) station);
+            float turn = (float) Math.atan2(b.y - a.y, b.x - a.x);
+            float inset = size * (random.nextFloat() * .64f - .43f);
+            float height = size * (.36f + .18f * random.nextFloat());
+            base.add((float) Math.sin(turn) * inset, -(float) Math.cos(turn) * inset, -height * .76f);
+            if (margin(base.x, base.y, edge) < size * .36f
+                  || Math.hypot(base.x - anchor.x, base.y - anchor.y) - size < BoardGeometry.width() * .2f) { continue; }
+            BoardShape rock = BoardRocks.rock(family, random.nextInt(64), detail);
+            place(destination, rock, base, turn + random.nextFloat() - .5f, size, size * 1.08f,
+                  height / rock.height(), Kind.ROCK, edge, false);
         }
     }
 
@@ -5044,7 +5213,11 @@ final class BoardRelief {
             float[] rows = rows(edge.bottom(), edge.top());
             float next = rows[rows.length - 2];
             below = new Vector3[count + 1];
-            for (int i = 0; i <= count; i++) { below[i] = edgePoint(edge, canonical(e, i, count), next); }
+            for (int i = 0; i <= count; i++) {
+                float t = canonical(e, i, count);
+                below[i] = edgePoint(edge, t, next);
+                gradeBank(edge, t, below[i]);
+            }
         }
         for (int i = 0; i < count; i++) {
             Vector3 p = points[i];
@@ -5082,6 +5255,12 @@ final class BoardRelief {
             // At the foot of a step with room this ground and the step's lowest row take one occlusion, from the step.
             float occlusion = foot != null && foot.footRoom > 0 ? footOcclusion(foot, p)
                   : groundOcclusion(seam[1]);
+            if (edge.a.stream != null || edge.b.stream != null) {
+                float t = canonical(e, i, count);
+                float stream = edge.streamWeight(t);
+                normal.lerp(edge.streamNormal(t, p), stream).nor();
+                occlusion = lerp(occlusion, .96f, stream);
+            }
             shades.putIfAbsent(p, new Shade(normal, Kind.GROUND, occlusion, self.level(), seam[0], seam[1],
                   cliffTint(p.x, p.y, seam)));
         }
@@ -5408,6 +5587,9 @@ final class BoardRelief {
                             && rims[e].length == columns.length ? new Vector3(rims[e][i])
                             : edgePoint(edge, parameter, rows[r]);
                 if (side == null && !contour.isEmpty()) { point.z = bottom; }
+                if (contour.isEmpty() && (r != last || rims[e] == null || edge.upper != self)) {
+                    gradeBank(edge, parameter, point);
+                }
                 grid[r][i] = point;
             }
             for (int r = 1; coarse && r < last; r++) {
@@ -5507,7 +5689,7 @@ final class BoardRelief {
         int columns = grid[0].length - 1, last = grid.length - 1;
         float m = metres(1);
         boolean slopingBank = edge.room > 0 && edge.lower != null
-              && edge.upper.family() != CONCRETE && !wall(edge.upper, edge.lower);
+              && edge.upper.family() != CONCRETE && (!wall(edge.upper, edge.lower) || edge.streamSide());
         boolean wetBank = slopingBank && edge.lower.liquid();
         // Bank or rock: this step's own height, blending into the average of every step through each corner, so a
         // cliff that grows from two to three levels turns from earth to rock gradually and both walls agree there.
@@ -5550,9 +5732,19 @@ final class BoardRelief {
                 if (edge.footRoom > 0) {
                     occlusion = lerp(footOcclusion(edge, grid[0][i]), occlusion, smooth((rows[r] - bottom) / (1.5f * m)));
                 }
-                Shade shade = new Shade(normal, wallKind(edge.lower), occlusion, rock[i], (p.z - bottom) / m, (top - p.z) / m,
-                      bed(p, edge.upper.family()));
                 float t = corner(self, e) == edge.a ? parameters[i] : 1 - parameters[i];
+                float stream = edge.streamSide() ? edge.streamWeight(t) : 0;
+                if (stream > 0) {
+                    // The rim already includes the grade. Reapplying it leaves a hard line along the turf.
+                    if (r != last || rim == null) {
+                        normal = new Vector3(normal).lerp(edge.streamNormal(t, p), stream).nor();
+                    }
+                    occlusion = lerp(occlusion, .96f, stream);
+                }
+                Shade shade = new Shade(normal, wallKind(edge.lower), occlusion, rock[i],
+                      lerp((p.z - bottom) / m, (p.z - grid[0][i].z) / m, stream),
+                      lerp((top - p.z) / m, (grid[last][i].z - p.z) / m, stream),
+                      bed(p, edge.upper.family()));
                 shade = cornerShade(edge.a, p, 1 - smooth(t / .3f), shade);
                 shade = cornerShade(edge.b, p, 1 - smooth((1 - t) / .3f), shade);
                 shades.put(p, shade);
