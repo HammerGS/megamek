@@ -3,9 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardSmoke.shader;
 import static org.lwjgl.vulkan.VK11.*;
+import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.function.BiConsumer;
 
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -113,6 +115,9 @@ public final class VulkanKitSmoke {
                         var reference = gl == null ? null : gl.compare(view, textures);
                         try {
                             KitPixels.verify(label, WIDTH, HEIGHT, readback.mapped(), reference, view.objects, output);
+                            if (i == 6) {
+                                verifyUpdates(gpu, compute, commands, target, mesh, readback, view, frames[i].bounds(), offsets);
+                            }
                             if (sweep) {
                                 sweep(commands, target, mesh, readback, batch, view, old, previous, transition,
                                       gl, textures, label, output);
@@ -133,6 +138,57 @@ public final class VulkanKitSmoke {
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();
         commands.await();
+    }
+
+    /** Split the last two trees into a separate draw. The reference image already contains every tree ID. */
+    private static void verifyUpdates(VulkanDevice gpu, VulkanInstancePass compute, VulkanCommands commands,
+          VulkanTarget target, VulkanMeshPass mesh, VulkanBuffer readback, KitView view, float[] bounds, boolean offsets) {
+        var pixels = readback.mapped().asIntBuffer();
+        int[] ids = new int[WIDTH * HEIGHT];
+        pixels.get(ids.length, ids);
+        int fixed = view.objects - 2, capacity = 1025, indices = view.indices.length;
+        var data = new VulkanScene.Batch(view.vertices, view.indices,
+              Arrays.copyOf(view.direct, (fixed + capacity) * INSTANCE_FLOATS),
+              new int[] { 0, 0, fixed, 0, fixed, fixed, 2, 0 },
+              new int[] { 0, 1, 0, 0, 1, 1, 0, fixed }, bounds,
+              new int[] { indices, fixed, 0, 0, 0, indices, 2, 0, 0, fixed });
+        // Give each side of the 64 KiB boundary a visible, distinct ID. Zero-scale padding is culled.
+        float[] records = new float[capacity * INSTANCE_FLOATS];
+        int last = records.length - INSTANCE_FLOATS;
+        System.arraycopy(view.direct, fixed * INSTANCE_FLOATS, records, 0, INSTANCE_FLOATS);
+        System.arraycopy(view.direct, (fixed + 1) * INSTANCE_FLOATS, records, last, INSTANCE_FLOATS);
+        records[13] += view.objects;
+        records[last + 13] += view.objects;
+        try (var uploads = new VulkanUploads(gpu, commands, data.uploadBytes(gpu))) {
+            var upload = uploads.begin();
+            try (var batch = data.upload(gpu, compute, uploads, offsets)) {
+                uploads.finish();
+                for (int count : new int[] { 0, capacity, 2 }) {
+                    if (count == 2) {
+                        System.arraycopy(view.direct, fixed * INSTANCE_FLOATS, records, 0, 2 * INSTANCE_FLOATS);
+                    }
+                    var cmd = count == 0 ? upload : commands.begin();
+                    batch.beginUpdates(cmd);
+                    batch.updateRun(cmd, 1, fixed, capacity, records, count * INSTANCE_FLOATS);
+                    batch.endUpdates(cmd);
+                    VulkanInstancePass.beforeRewrite(cmd);
+                    draw(cmd, target, mesh, batch, view, null);
+                    read(cmd, target, readback, commands);
+                    for (int p = 0; p < ids.length; p++) {
+                        int actual = pixels.get(ids.length + p);
+                        int expected = ids[p];
+                        if (expected > fixed && count == capacity) { expected += view.objects; }
+                        // Clearing may uncover the background or another tree behind the removed pair.
+                        boolean cleared = count == 0 && expected > fixed;
+                        if (cleared ? actual < 0 || actual > fixed : actual != expected) {
+                            throw new AssertionError("Run length " + count + " at pixel " + p
+                                  + ", original ID " + ids[p] + ", got " + actual);
+                        }
+                    }
+                }
+            }
+        }
+        System.out.println("Vulkan tree IDs matched after clear, 1025-instance replacement and restore");
     }
 
     private static void sweep(VulkanCommands commands, VulkanTarget target, VulkanMeshPass mesh, VulkanBuffer readback,

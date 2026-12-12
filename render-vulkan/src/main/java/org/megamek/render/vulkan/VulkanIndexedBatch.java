@@ -3,14 +3,20 @@ package org.megamek.render.vulkan;
 
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.util.BitSet;
 import java.util.Objects;
 
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.VkBufferMemoryBarrier;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanInstancePass.Slice;
 
 /**
- * Immutable indexed geometry, runs and placements, plus a command stream and its compacted instance output.
+ * Immutable indexed geometry, fixed-capacity runs and placements, plus a command stream and its compacted output.
  * Compatible draw ranges share the arena and a single cull. Upload once per revision. The owner
  * must retire the last draw before overwriting the visibility ranges or closing this batch.
  */
@@ -20,7 +26,10 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private long descriptor;
     private final Layout layout;
     private final int count;
-    private final int[] offsets;
+    private final int[] firstInstances, offsets;
+    private final BitSet writable = new BitSet();
+    private ByteBuffer scratch;
+    private FloatBuffer placements;
 
     private record Layout(int indices, int source, int runs, int groups, int spheres, int commands, int visible, int size) { }
 
@@ -54,7 +63,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               || vertices.length % 16 != 0 || instances.length % InstancePass.INSTANCE_FLOATS != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
-        offsets = explicitOffsets || !gpu.indirectFirstInstance() ? new int[count] : null;
+        firstInstances = new int[count + 1];
+        firstInstances[count] = instances.length / InstancePass.INSTANCE_FLOATS;
+        offsets = explicitOffsets || !gpu.indirectFirstInstance() ? firstInstances : null;
         layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands);
         var staging = uploads.reserve(layout.visible);
         arena = new VulkanBuffer(gpu, layout.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
@@ -71,11 +82,19 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             words.put(layout.groups / 4, parts);
             floats.put(layout.spheres / 4, bounds);
             words.put(layout.commands / 4, commands);
-            for (int i = 0; i < count; i++) {
-                int first = parts[InstancePass.PART_WORDS * i + 3];
-                if (offsets != null) { offsets[i] = first; }
+            // Only disjoint, draw-ordered runs can be updated in place. Other layouts remain drawable.
+            boolean ordered = jobs.length == count * InstancePass.JOB_WORDS;
+            for (int i = count - 1; i >= 0; i--) {
+                int part = i * InstancePass.PART_WORDS, job = i * InstancePass.JOB_WORDS;
+                int first = parts[part + 3];
+                firstInstances[i] = first;
+                ordered = ordered && parts[part] == i && parts[part + 1] == 1 && first >= 0
+                      && jobs[job] == first && jobs[job + 1] == first && jobs[job + 2] >= 0
+                      && jobs[job + 2] <= firstInstances[i + 1] - first;
+                if (ordered && jobs[job + 3] == 0) { writable.set(i); }
                 words.put(layout.commands / 4 + i * InstancePass.COMMAND_WORDS + 4, offsets == null ? first : 0);
             }
+            if (!ordered) { writable.clear(); }
             descriptor = visibility.bindings(slice(layout.source, instances.length), slice(layout.visible, instances.length),
                   slice(layout.runs, jobs.length), slice(layout.commands, commands.length), slice(layout.groups, parts.length),
                   slice(layout.spheres, bounds.length));
@@ -94,9 +113,64 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return new Slice(arena.handle(), offset, (long) words * Integer.BYTES);
     }
 
+    /** Before the first changed run, order writes after initial uploads and any previous cull reads. */
+    public void beginUpdates(VkCommandBuffer cmd) {
+        if (scratch == null) {
+            // vkCmdUpdateBuffer copies its input while recording, up to 64 KiB per command.
+            scratch = MemoryUtil.memAlloc(Math.min(65536, layout.runs - layout.source));
+            placements = scratch.asFloatBuffer();
+        }
+        updateBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+              VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+              VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+
+    /** Replace one unmasked run once per update pass. Capacity counts instances, floats counts used array elements. */
+    public void updateRun(VkCommandBuffer cmd, int draw, int firstInstance, int capacity, float[] records, int floats) {
+        Objects.checkIndex(draw, count);
+        Objects.checkFromIndexSize(firstInstance, capacity, firstInstances[draw + 1]);
+        Objects.checkFromIndexSize(0, floats, records.length);
+        int instances = floats / InstancePass.INSTANCE_FLOATS;
+        if (!writable.get(draw) || firstInstance != firstInstances[draw]
+              || floats % InstancePass.INSTANCE_FLOATS != 0 || instances > capacity) {
+            throw new IllegalArgumentException("Invalid instance update for draw " + draw);
+        }
+        long start = layout.source + (long) firstInstance * InstancePass.INSTANCE_FLOATS * Float.BYTES;
+        for (int at = 0; at < floats; ) {
+            int n = Math.min(floats - at, placements.capacity());
+            placements.clear().put(records, at, n).flip();
+            vkCmdUpdateBuffer(cmd, arena.handle(), start + (long) at * Float.BYTES, placements);
+            at += n;
+        }
+        // The fixed source, destination and mask remain intact, including when clearing a run.
+        long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;
+        vkCmdUpdateBuffer(cmd, arena.handle(), countOffset, scratch.clear().putInt(instances).flip());
+    }
+
+    /** Publish the updated input stream before the next cull. */
+    public void endUpdates(VkCommandBuffer cmd) {
+        updateBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    }
+
+    private void updateBarrier(VkCommandBuffer cmd, int from, int sourceAccess, int to, int destinationAccess) {
+        try (var stack = MemoryStack.stackPush()) {
+            var barrier = VkBufferMemoryBarrier.calloc(1, stack).sType$Default()
+                  .srcAccessMask(sourceAccess).dstAccessMask(destinationAccess)
+                  .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                  .buffer(arena.handle()).offset(layout.source).size(layout.groups - layout.source);
+            vkCmdPipelineBarrier(cmd, from, to, 0, null, barrier, null);
+        }
+    }
+
     /** Record all independent culls, then one VulkanInstancePass.beforeDraw outside the render pass. */
     public void cull(VkCommandBuffer cmd, float[] planes, float radius) {
-        visibility.cull(cmd, descriptor, planes, radius, 0, count);
+        cull(cmd, planes, radius, 0, 0, 0);
+    }
+
+    /** Use a zero previous mask when settled. During a dissolve, began uses the same clock as the mesh pass. */
+    public void cull(VkCommandBuffer cmd, float[] planes, float radius, int currentMask, int previousMask, float began) {
+        visibility.cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began);
     }
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh) {
@@ -113,6 +187,11 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (descriptor != 0) {
             visibility.release(descriptor);
             descriptor = 0;
+        }
+        if (scratch != null) {
+            MemoryUtil.memFree(scratch);
+            scratch = null;
+            placements = null;
         }
         arena.close();
     }

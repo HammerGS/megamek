@@ -114,12 +114,19 @@ public final class VulkanInstancePass implements AutoCloseable {
 
     /** One command buffer slice per group. firstPart indexes the common parts table. */
     public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count) {
+        cull(cmd, set, planes, minRadius, firstPart, count, 0, 0, 0);
+    }
+
+    /** Select the union of two levels, stamping only runs exclusive to one side of an active transition. */
+    public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int currentMask, int previousMask, float began) {
         if (count == 0) { return; }
         try (var stack = MemoryStack.stackPush()) {
             var parameters = stack.malloc(InstancePass.CULL_BYTES);
             parameters.asFloatBuffer().put(planes, 0, InstancePass.PLANE_FLOATS);
             parameters.position(InstancePass.PLANE_FLOATS * Float.BYTES)
-                  .putFloat(minRadius).putInt(firstPart).putInt(count).flip();
+                  .putFloat(minRadius).putInt(firstPart).putInt(count)
+                  .putInt(currentMask).putInt(previousMask).putFloat(began).flip();
             dispatch(cmd, set, cull, parameters, count);
         }
     }

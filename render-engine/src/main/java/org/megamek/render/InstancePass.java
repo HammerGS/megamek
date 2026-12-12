@@ -3,7 +3,7 @@ package org.megamek.render;
 
 /**
  * Shared instance layout and compute stages. Instance records are four vec4s (placement, rotation and scale,
- * slot colors, motion record). Jobs are ivec4(source, destination, length, reserved), parts are
+ * slot colors, motion record). Jobs are ivec4(source, destination, length, level mask), parts are
  * ivec4(firstJob, jobs, sphereIndex, firstInstance). Commands are five words in indexed indirect order.
  * Offsets count records. Only the instance count in each command changes during culling.
  */
@@ -14,7 +14,7 @@ public final class InstancePass {
     public static final int COMMAND_WORDS = 5;
     public static final int SOURCE = 0, TARGET = 1, JOBS = 2, COMMANDS = 3, PARTS = 5, BOUNDS = 6;
     public static final int PLANE_FLOATS = 16;
-    public static final int CULL_BYTES = PLANE_FLOATS * Float.BYTES + Float.BYTES + 2 * Integer.BYTES;
+    public static final int CULL_BYTES = PLANE_FLOATS * Float.BYTES + 2 * Float.BYTES + 4 * Integer.BYTES;
     private static final int MAX_GROUPS = 65535;
     private static final float SWAY_ROOM = 1.5f;
 
@@ -24,11 +24,16 @@ public final class InstancePass {
 
     /** One contiguous run in the compacted instance stream. Indices and counts are in records. */
     public static void writeJob(int[] jobs, int job, int source, int destination, int count) {
+        writeJob(jobs, job, source, destination, count, 0);
+    }
+
+    /** Vulkan selects runs by level mask. Zero keeps a run at every level without applying a dissolve. */
+    public static void writeJob(int[] jobs, int job, int source, int destination, int count, int mask) {
         int at = job * JOB_WORDS;
         jobs[at] = source;
         jobs[at + 1] = destination;
         jobs[at + 2] = count;
-        jobs[at + 3] = 0;
+        jobs[at + 3] = mask;
     }
 
     /** Culling inputs for the indexed command at the same position in the pass. */
@@ -65,8 +70,13 @@ public final class InstancePass {
 
     /** Pass the same point transform as the consuming vertex shader, including any authoring overrides. */
     public static String cull(Target target, String placement) {
-        return source(target, CULL, "vec4 u_planes[4];\nfloat u_minRadius;\nint u_firstPart, u_parts;")
-              .replace("INSTANCE_PLACE", placement);
+        String parameters = "vec4 u_planes[4];\nfloat u_minRadius;\nint u_firstPart, u_parts;";
+        String code = CULL;
+        if (target == Target.VULKAN) {
+            parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;";
+            code = "#define INSTANCE_LEVEL_MASKS\n" + code;
+        }
+        return source(target, code, parameters).replace("INSTANCE_PLACE", placement);
     }
 
     private static String source(Target target, String code, String parameters) {
@@ -122,6 +132,14 @@ public final class InstancePass {
               barrier();
               for (int job = part.x; job < part.x + part.y; job++) {
                   ivec4 run = jobs[job];
+          #ifdef INSTANCE_LEVEL_MASKS
+                  // All lanes read the same run and masks, so a skipped run bypasses every scan barrier.
+                  bool current = (run.w & u_currentMask) != 0;
+                  bool previous = (run.w & u_previousMask) != 0;
+                  if (run.w != 0 && !current && !previous) { continue; }
+                  bool changing = u_previousMask != 0 && current != previous;
+                  float stamp = current ? u_began : -u_began;
+          #endif
                   for (int start = 0; start < run.z; start += 64) {
                       int i = start + int(local);
                       int at = (run.x + i) * VEC4S;
@@ -146,7 +164,13 @@ public final class InstancePass {
                       }
                       if (shown) {
                           int to = (part.w + int(total + kept[local]) - 1) * VEC4S;
-                          for (int k = 0; k < VEC4S; k++) { target[to + k] = source[at + k]; }
+                          target[to] = source[at];
+                          vec4 turn = source[at + 1];
+          #ifdef INSTANCE_LEVEL_MASKS
+                          if (changing) { turn.w = stamp; }
+          #endif
+                          target[to + 1] = turn;
+                          for (int k = 2; k < VEC4S; k++) { target[to + k] = source[at + k]; }
                       }
                       barrier();
                       if (local + 1u == activeCount) { total += kept[local]; }
