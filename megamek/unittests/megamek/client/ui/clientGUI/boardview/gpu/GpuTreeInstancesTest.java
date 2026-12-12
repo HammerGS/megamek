@@ -122,6 +122,18 @@ class GpuTreeInstancesTest {
         assertPackedTree(stand.levels("tree")[0], 1, 17, 0);
     }
 
+    @Test
+    void replayStartsWithFreshLevelsEvenInsideTheHysteresisBand() {
+        var stand = new GpuTreeInstances.Stand();
+        stand.add("tree", new Matrix4(), 1);
+        stand.detail(100, 1, DURATION);
+        stand.detail(64, 2, DURATION);
+        stand.resetLevels();
+        stand.detail(80, 0, 0);
+        assertArrayEquals(new float[] { 0 }, dissolves(stand, 0));
+        assertEquals(0, stand.levels("tree")[1].size);
+    }
+
     private static void assertPackedTree(FloatArray run, int index, float owner, float began) {
         assertEquals(owner, run.get(index * 16 + 13));
         assertEquals(began, run.get(index * 16 + 7));

@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.board.BoardModelBounds;
 import megamek.common.board.Coords;
@@ -19,9 +21,10 @@ final class VulkanProps {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
         void unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
+        void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, float diameter);
     }
 
-    private record Tree(RigidGlb.Data model, float height) { }
+    private record Tree(VulkanModel[] levels, BoundingBox bounds) { }
     private record PieceKey(int level, String name) { }
     private record DoorKey(int level, GpuBuilding.Recipe recipe) { }
     private record KitKey(String asset, float scale) { }
@@ -31,13 +34,11 @@ final class VulkanProps {
     private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
     private final Map<KitKey, Building> buildings = new HashMap<>();
     private final Matrix4 world = new Matrix4(), module = new Matrix4();
-    private final int lod;
+    private final BoundingBox placed = new BoundingBox();
+    private final Vector3 dimensions = new Vector3();
     private final Sink sink;
 
-    VulkanProps(int lod, Sink sink) {
-        this.lod = lod;
-        this.sink = sink;
-    }
+    VulkanProps(Sink sink) { this.sink = sink; }
 
     void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
         for (Coords owner : owners) {
@@ -59,8 +60,10 @@ final class VulkanProps {
                     // Rigid colonies need the shared root and collision solver before they can join a stand.
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { continue; }
-                    place(owner, feature, prepared.plantSupports().getOrDefault(owner, surface), tree.height(), false);
-                    sink.add(owner, tree.model(), world, false, 0);
+                    var support = prepared.plantSupports().getOrDefault(owner, surface);
+                    place(owner, feature, support, tree.bounds().getDepth(), false);
+                    float diameter = placed.set(tree.bounds()).mul(world).getDimensions(dimensions).len();
+                    sink.tree(owner, feature.asset(), tree.levels(), world, diameter);
                 }
             }
         }
@@ -99,8 +102,14 @@ final class VulkanProps {
         var bounds = BoardModelBounds.bounds(asset);
         if (bounds == null) { return null; }
         var levels = RigidGlb.loadLods(RigidGlb.source(root, asset), root.toPath());
-        // A stand's size is set by the near model, independent of the level it now draws.
-        return new Tree((RigidGlb.Data) levels.get(lod), bounds[5] - bounds[2]);
+        var models = new VulkanModel[TreeLod.IMPOSTOR];
+        for (int i = 0; i < models.length; i++) {
+            models[i] = i > 0 && levels.get(i) == levels.get(i - 1) ? models[i - 1]
+                  : VulkanModel.from((RigidGlb.Data) levels.get(i));
+        }
+        // Keep the same bounds at every level, including when a tree spans two levels.
+        return new Tree(models, new BoundingBox(new Vector3(bounds[0], bounds[1], bounds[2]),
+              new Vector3(bounds[3], bounds[4], bounds[5])));
     }
 
     private void place(Coords owner, BoardScene.Feature feature, BoardSurface surface, float height, boolean assembled) {

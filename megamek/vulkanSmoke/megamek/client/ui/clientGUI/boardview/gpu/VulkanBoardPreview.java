@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.concurrent.FutureTask;
+import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
@@ -55,9 +57,11 @@ public final class VulkanBoardPreview {
         var revision = VulkanScene.prepare(scene, camera);
         var geometry = revision.batch();
         long prepared = System.nanoTime();
+        int placements = 0;
+        for (int i = 2; i < geometry.jobs().length; i += InstancePass.JOB_WORDS) { placements += geometry.jobs()[i]; }
         System.out.printf("Prepared %d surfaces, %d triangles, %d placements, %d commands, %d materials (%d cached) in %.1f ms%n",
               revision.picking().surfaces().size(), geometry.indices().length / 3,
-              geometry.instances().length / InstancePass.INSTANCE_FLOATS,
+              placements,
               geometry.commands().length / InstancePass.COMMAND_WORDS, revision.textures().layers(),
               revision.textures().cachedLayers(), (prepared - start) / 1e6);
         if (revision.picking().surfaces().size() != scene.tiles().size()) {
@@ -211,17 +215,21 @@ public final class VulkanBoardPreview {
         return readback.mapped();
     }
 
-    /** Cross each industrial threshold both ways. Replay at the destination camera to isolate the dissolve. */
+    /** Cross structure or tree thresholds both ways. Replay at the destination camera to isolate the dissolve. */
     private static void sweep(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, BoardScene scene, BoardCamera camera, Path path, String name) throws IOException {
         camera.setTactical(false, scene);
         camera.setIsometric(true);
-        var focus = scene.tiles().stream().filter(t -> t.features().stream().anyMatch(BoardIndustrial::supports))
-              .min(java.util.Comparator.comparingDouble(t -> Math.hypot(t.coords().getX() - scene.width() / 2.0,
+        Predicate<BoardScene.Tile> plant = t -> t.features().stream().anyMatch(BoardIndustrial::supports);
+        Predicate<BoardScene.Tile> trees = t -> t.features().stream().anyMatch(f -> f.kind() == BoardScene.FeatureKind.TREE
+              && !BoardFeatures.rigid(f.asset()) && !f.authoredPlacement() && f.decoration() == null);
+        boolean industrial = scene.tiles().stream().anyMatch(plant);
+        var focus = scene.tiles().stream().filter(industrial ? plant : trees)
+              .min(Comparator.comparingDouble(t -> Math.hypot(t.coords().getX() - scene.width() / 2.0,
                     t.coords().getY() - scene.height() / 2.0))).orElseThrow();
         camera.center(BoardGeometry.center(focus.coords(), focus.groundLevel()));
         var transition = new KitTransition(WIDTH, HEIGHT);
-        int[] widths = { 320, 255, 95, 65, 30, 20, 19, 14 };
+        int[] widths = industrial ? new int[] { 320, 255, 95, 65, 30, 20, 19, 14 } : new int[] { 160, 95, 96, 55 };
         for (int index = 0; index < widths.length; index++) {
             int from = widths[index], to = widths[index ^ 1];
             System.out.printf("Board LOD %d to %d px per hex%n", from, to);

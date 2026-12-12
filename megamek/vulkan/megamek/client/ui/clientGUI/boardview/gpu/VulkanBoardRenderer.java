@@ -24,6 +24,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
+    private final VulkanTrees trees;
     private final VulkanMeshPass mesh, water;
     private final int opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
@@ -69,6 +70,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         waterDraws = revision.batch().commands().length / InstancePass.COMMAND_WORDS - opaqueDraws;
         this.batch = batch;
         picking = revision.picking();
+        trees = revision.trees();
         var box = revision.box();
         var sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
         camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
@@ -105,7 +107,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
-        lod.update(BoardCamera.pixelsPerUnit(board.camera), seconds);
+        float pixels = BoardCamera.pixelsPerUnit(board.camera);
+        lod.update(pixels, seconds);
+        trees.update(cmd, batch, pixels, seconds);
         batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }

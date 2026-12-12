@@ -317,11 +317,16 @@ final class GpuTreeInstances {
         void clear() {
             trees.clear();
             diameters.clear();
+            resetLevels();
+            contents++;
+            runs++;
+        }
+
+        /** A replay rewind starts a new view without the previous zoom's hysteresis or dissolve times. */
+        void resetLevels() {
             starts.clear();
             levels.clear();
             dissolves.clear();
-            contents++;
-            runs++;
         }
 
         /**
