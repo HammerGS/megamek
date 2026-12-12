@@ -175,8 +175,8 @@ final class GeneratedMesh {
             if (!boardName(nodePart.materialId).equals(board)) {
                 throw new IllegalArgumentException("Piece material " + nodePart.materialId + " is not named after its board material " + board);
             }
-            var target = parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray());
             short[] indices = meshParts.get(nodePart.meshPartId).indices;
+            var target = parts.computeIfAbsent(nodePart.materialId, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE));
             for (int i = 0; i < indices.length; i++) {
                 int at = Short.toUnsignedInt(indices[mirror && i % 3 > 0 ? i - i % 3 + 3 - i % 3 : i]) * RigidGlb.STRIDE;
                 point.set(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(placement);
@@ -257,23 +257,25 @@ final class GeneratedMesh {
         var result = new GeneratedMesh();
         parts.forEach((material, part) -> {
             int stride = RigidGlb.STRIDE;
-            triangles:
-            for (int start = 0; start < part.size; start += 3 * RigidGlb.STRIDE) {
+            // Copy each run of whole triangles in one operation. Only a cut or a gap breaks the run.
+            int first = 0;
+            for (int start = 0; start < part.size; start += 3 * stride) {
                 float ax = part.items[start], ay = part.items[start + 1];
                 float bx = part.items[start + stride], by = part.items[start + stride + 1];
                 float cx = part.items[start + 2 * stride], cy = part.items[start + 2 * stride + 1];
-                if (Math.max(ax, Math.max(bx, cx)) < minX || Math.min(ax, Math.min(bx, cx)) > maxX
-                      || Math.max(ay, Math.max(by, cy)) < minY || Math.min(ay, Math.min(by, cy)) > maxY) { continue; }
-                boolean inside = true;
-                for (Keep keep : keeps) {
+                boolean outside = Math.max(ax, Math.max(bx, cx)) < minX || Math.min(ax, Math.min(bx, cx)) > maxX
+                      || Math.max(ay, Math.max(by, cy)) < minY || Math.min(ay, Math.min(by, cy)) > maxY;
+                boolean inside = !outside;
+                for (int i = 0; !outside && i < keeps.size(); i++) {
+                    Keep keep = keeps.get(i);
                     double a = keep.at(ax, ay), b = keep.at(bx, by), c = keep.at(cx, cy);
-                    if (a < 0 && b < 0 && c < 0) { continue triangles; }
+                    outside = a < 0 && b < 0 && c < 0;
                     inside &= a >= 0 && b >= 0 && c >= 0;
                 }
-                if (inside) {
-                    result.parts.computeIfAbsent(material, ignored -> new FloatArray()).addAll(part.items, start, 3 * stride);
-                    continue;
-                }
+                if (inside) { continue; }
+                result.append(material, part, first, start);
+                first = start + 3 * stride;
+                if (outside) { continue; }
                 List<float[]> polygon = new ArrayList<>(3);
                 for (int k = 0; k < 3; k++) {
                     float[] vertex = new float[RigidGlb.STRIDE];
@@ -286,8 +288,15 @@ final class GeneratedMesh {
                 }
                 result.polygon(material, polygon);
             }
+            result.append(material, part, first, part.size);
         });
         return result;
+    }
+
+    private void append(String material, FloatArray part, int first, int end) {
+        if (end > first) {
+            parts.computeIfAbsent(material, ignored -> new FloatArray(end - first)).addAll(part.items, first, end - first);
+        }
     }
 
     /** {@code polygon} (convex, counter-clockwise) where n.p <= offset, or >= offset with {@code beyond}. */
@@ -524,25 +533,26 @@ final class GeneratedMesh {
      * already there with every bit the same ({@code welded}), or the record added.
      */
     static int weld(float[] items, int offset, int stride, FloatArray vertices, Map<Weld, Integer> welded) {
-        return welded.computeIfAbsent(key(items, offset, stride), ignored -> {
+        return welded.computeIfAbsent(new Weld(items, offset, stride), ignored -> {
             vertices.addAll(items, offset, stride);
             return vertices.size / stride - 1;
         });
     }
 
-    /** A vertex's attributes, bit for bit: two vertices weld when every bit matches. */
-    record Weld(int[] bits) {
+    /** A vertex in the source geometry, which stays unchanged for the lifetime of the weld table. */
+    record Weld(float[] items, int offset, int stride) {
         @Override
-        public boolean equals(Object other) { return other instanceof Weld weld && Arrays.equals(bits, weld.bits); }
+        public boolean equals(Object other) {
+            return other instanceof Weld weld && stride == weld.stride
+                  && Arrays.equals(items, offset, offset + stride, weld.items, weld.offset, weld.offset + stride);
+        }
 
         @Override
-        public int hashCode() { return Arrays.hashCode(bits); }
-    }
-
-    private static Weld key(float[] items, int offset, int stride) {
-        int[] bits = new int[stride];
-        for (int k = 0; k < bits.length; k++) { bits[k] = Float.floatToIntBits(items[offset + k]); }
-        return new Weld(bits);
+        public int hashCode() {
+            int hash = 1;
+            for (int i = offset; i < offset + stride; i++) { hash = 31 * hash + Float.floatToIntBits(items[i]); }
+            return hash;
+        }
     }
 
     private static VertexAttribute[] attributes() {

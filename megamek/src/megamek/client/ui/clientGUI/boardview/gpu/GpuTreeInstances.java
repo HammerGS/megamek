@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -27,6 +28,7 @@ import com.badlogic.gdx.graphics.g3d.shaders.DepthShader;
 import com.badlogic.gdx.graphics.g3d.utils.DepthShaderProvider;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.ShortArray;
 
 /**
@@ -445,8 +447,9 @@ final class GpuTreeInstances {
      * A part's indexed range compacted into {@code packed} and {@code indices} (both replaced), its vertices numbered as
      * its indices first reach them: what GpuIndirectInstances places in its pools.
      */
-    static void compact(MeshPart part, FloatArray packed, ShortArray indices) {
-        GpuPropBatch.copyVertices(part.mesh, part.offset, part.size, packed, indices);
+    static void compact(MeshPart part, FloatArray packed, ShortArray indices, IntArray remap) {
+        long span = GpuPropBatch.copyIndices(part.mesh, part.offset, part.size, indices);
+        int first = (int) (span >>> 32), count = (int) span - first + 1;
         int stride = part.mesh.getVertexSize() / Float.BYTES;
         // Fragment meshes are already packed in first-use order by KitFragments. Preserve that output directly:
         // copying and renumbering it again made the first frame of a mass collapse pay for every fragment twice.
@@ -456,19 +459,31 @@ final class GpuTreeInstances {
             if (vertex > next) { next = -1; break; }
             if (vertex == next) { next++; }
         }
-        if (next == packed.size / stride) { return; }
-        FloatArray vertices = new FloatArray(packed);
-        int[] remap = new int[vertices.size / stride];
-        Arrays.fill(remap, -1);
-        packed.clear();
+        if (next == count) {
+            part.mesh.getVertices(first * stride, count * stride, packed.setSize(count * stride), 0);
+            return;
+        }
+        // Read each referenced vertex straight into its final slot. GPU-only meshes need one contiguous readback.
+        FloatBuffer source;
+        if (part.mesh instanceof GpuUploadedMesh uploaded) {
+            source = uploaded.readVertices(first * stride, count * stride);
+            first = 0;
+        } else {
+            source = part.mesh.getVerticesBuffer(false);
+        }
+        int[] slots = remap.setSize(count);
+        Arrays.fill(slots, 0, count, -1);
+        float[] target = packed.setSize(Math.min(count, indices.size) * stride);
+        int written = 0;
         for (int i = 0; i < indices.size; i++) {
             int original = Short.toUnsignedInt(indices.items[i]);
-            if (remap[original] < 0) {
-                remap[original] = packed.size / stride;
-                packed.addAll(vertices.items, original * stride, stride);
+            if (slots[original] < 0) {
+                source.get((first + original) * stride, target, written * stride, stride);
+                slots[original] = written++;
             }
-            indices.items[i] = (short) remap[original];
+            indices.items[i] = (short) slots[original];
         }
+        packed.size = written * stride;
     }
 
     private final BiFunction<String, Integer, Model> models;

@@ -606,6 +606,10 @@ final class GpuIndirectInstances implements Disposable {
     /** Whether the list being written holds pieces: its new parts count among {@link #piecesPlaced}. */
     private boolean placingPieces;
     private boolean disposed;
+    // Geometry uploads consume these arrays before the next range is placed. One set per render thread's pool.
+    private final FloatArray partVertices = new FloatArray();
+    private final ShortArray partIndices = new ShortArray();
+    private final IntArray vertexRemap = new IntArray();
     private FloatBuffer floats = BufferUtils.newFloatBuffer(1024);
     private ShortBuffer shorts = BufferUtils.newShortBuffer(1024);
     private IntBuffer ints = BufferUtils.newIntBuffer(1024);
@@ -1103,9 +1107,9 @@ final class GpuIndirectInstances implements Disposable {
         if (part.mesh instanceof Prepared && packed == null) {
             throw new IllegalStateException("Prepared geometry is placed before its mesh is disposed");
         }
-        FloatArray vertices = new FloatArray();
-        ShortArray indices = new ShortArray();
-        if (packed == null) { GpuTreeInstances.compact(part, vertices, indices); }
+        FloatArray vertices = partVertices;
+        ShortArray indices = partIndices;
+        if (packed == null) { GpuTreeInstances.compact(part, vertices, indices, vertexRemap); }
         VertexAttributes layout = part.mesh.getVertexAttributes();
         int values = packed == null ? vertices.size : packed.vertices().remaining();
         int count = values / (layout.vertexSize / Float.BYTES), vertex = -1;

@@ -195,7 +195,7 @@ class GpuModularBuildingSmokeTest {
         GpuAssets assets = new GpuAssets();
         try {
             assertNotNull(assets.building(hangar, 5, new int[6], 4, true), "Hangars use their current modular kit");
-            assertNotNull(assets.model(GpuBuildingTest.ASSET), "The default building kit loads");
+            assertNotNull(assets.building(GpuBuildingTest.ASSET, 5, new int[6], 4, true), "The default building kit loads");
         } finally { assets.dispose(); }
         var terrain = new GpuTerrain();
         var settings = new BoardAtmosphere.Settings(13, 0, 0, BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT,

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -86,17 +87,25 @@ final class GpuUploadedMesh extends Mesh {
     @Override
     public float[] getVertices(int srcOffset, int count, float[] vertices, int destOffset) {
         // As Mesh#getVertices: count -1 reads to the end, or as far as the array holds.
-        int max = getNumVertices() * getVertexSize() / Float.BYTES;
-        if (count == -1) { count = Math.min(max - srcOffset, vertices.length - destOffset); }
-        if (srcOffset < 0 || count <= 0 || srcOffset + count > max || destOffset < 0 || destOffset >= vertices.length) {
+        if (count == -1) {
+            int max = getNumVertices() * getVertexSize() / Float.BYTES;
+            count = Math.min(max - srcOffset, vertices.length - destOffset);
+        }
+        if (count <= 0 || destOffset < 0 || destOffset >= vertices.length) {
             throw new IndexOutOfBoundsException();
         }
         if (vertices.length - destOffset < count) {
             throw new IllegalArgumentException("not enough room in vertices array, has " + vertices.length
                   + " floats, needs " + count);
         }
-        ((Vertices) this.vertices).read(srcOffset, count, vertices, destOffset);
+        readVertices(srcOffset, count).get(vertices, destOffset, count);
         return vertices;
+    }
+
+    /** Borrowed on the render thread until the next upload or readback. Offsets and lengths are in floats. */
+    FloatBuffer readVertices(int from, int count) {
+        Objects.checkFromIndexSize(from, count, getNumVertices() * getVertexSize() / Float.BYTES);
+        return ((Vertices) vertices).read(from, count);
     }
 
     /** Keeps {@code part}'s exact box, from the vertices and indices it is uploaded from. */
@@ -175,7 +184,7 @@ final class GpuUploadedMesh extends Mesh {
             }
         }
         float[] span = new float[(last - first + 1) * stride];
-        ((Vertices) this.vertices).read(first * stride, span.length, span, 0);
+        readVertices(first * stride, span.length).get(span);
         Vector3 point = new Vector3();
         for (int i = 0; i < count; i++) {
             int k = ((order == null ? offset + i : Short.toUnsignedInt(order[i])) - first) * stride + at;
@@ -230,13 +239,12 @@ final class GpuUploadedMesh extends Mesh {
             return staging;
         }
 
-        /** {@code count} floats from float {@code from} of the buffer into {@code out} from {@code at}. */
-        void read(int from, int count, float[] out, int at) {
+        FloatBuffer read(int from, int count) {
             requireOwner();
             FloatBuffer scratch = staging(count);
             Gdx.gl20.glBindBuffer(GL20.GL_ARRAY_BUFFER, bufferHandle);
             GL15C.glGetBufferSubData(GL20.GL_ARRAY_BUFFER, base + (long) from * Float.BYTES, scratch);
-            scratch.get(out, at, count);
+            return scratch;
         }
 
         private void requireOwner() {

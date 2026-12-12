@@ -26,6 +26,7 @@ import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.ShortArray;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,7 @@ class KitFragmentsTest {
     private Application application;
     private GL20 gl, gl20;
     private final List<Mesh> meshes = new ArrayList<>();
+    private final IntArray remap = new IntArray();
 
     @BeforeAll
     static void loadMathNatives() { GdxNativesLoader.load(); }
@@ -64,7 +66,7 @@ class KitFragmentsTest {
     private Mesh compacted(MeshPart part) {
         var packed = new FloatArray();
         var indices = new ShortArray();
-        GpuTreeInstances.compact(part, packed, indices);
+        GpuTreeInstances.compact(part, packed, indices, remap);
         var mesh = new Mesh(Mesh.VertexDataType.VertexArray, true, packed.size / (part.mesh.getVertexSize() / Float.BYTES),
               indices.size, part.mesh.getVertexAttributes());
         meshes.add(mesh);

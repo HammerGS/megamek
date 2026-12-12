@@ -37,14 +37,18 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.utils.DefaultShaderProvider;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
+import com.badlogic.gdx.utils.ShortArray;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -343,8 +347,10 @@ class GpuPropBatchSmokeTest {
                 points[i * 7 + 6] = Color.WHITE.toFloatBits();
             }
             mesh.setVertices(points);
-            mesh.setIndices(new short[] { 0, 1, 2, (short) 40001, (short) 40002, (short) 40003,
-                  (short) 65533, (short) 65534, (short) 65535, (short) 40003, (short) 40002, (short) 40001 });
+            short[] order = { 0, 1, 2, (short) 40001, (short) 40002, (short) 40003,
+                  (short) 65533, (short) 65534, (short) 65535, (short) 40003, (short) 40002, (short) 40001 };
+            mesh.setIndices(order);
+            checkInstanceRanges(mesh, points, order);
             for (int[] range : new int[][] { { 3, 6 }, { 9, 3 }, { 0, 3 } }) {
                 Renderable part = new Renderable();
                 part.material = new Material(ColorAttribute.createDiffuse(Color.WHITE));
@@ -360,6 +366,37 @@ class GpuPropBatchSmokeTest {
         } finally {
             GpuPropBatch.disposeMeshes(copied);
             mesh.dispose();
+        }
+    }
+
+    /** Reuse the upload arrays across sparse, reversed and consecutive ranges, including a GPU-only source. */
+    private static void checkInstanceRanges(Mesh mesh, float[] points, short[] order) {
+        var packed = new FloatArray();
+        var indices = new ShortArray();
+        var remap = new IntArray();
+        int stride = mesh.getVertexSize() / Float.BYTES;
+        var uploaded = new GpuUploadedMesh(mesh.getVertexAttributes(), mesh.getNumVertices(), order.length);
+        try {
+            uploaded.setVertices(points);
+            uploaded.setIndices(order);
+            for (Mesh source : List.of(mesh, uploaded)) {
+                for (int offset : new int[] { 3, 9, 0 }) {
+                    int count = offset == 3 ? 9 : 3;
+                    var part = new MeshPart("range", source, offset, count, GL20.GL_TRIANGLES);
+                    GpuTreeInstances.compact(part, packed, indices, remap);
+                    assertEquals(count, indices.size);
+                    assertEquals((offset == 3 ? 6 : 3) * stride, packed.size);
+                    for (int i = 0; i < count; i++) {
+                        int original = Short.toUnsignedInt(order[offset + i]) * stride;
+                        int copy = Short.toUnsignedInt(indices.items[i]) * stride;
+                        for (int k = 0; k < stride; k++) {
+                            assertEquals(points[original + k], packed.items[copy + k]);
+                        }
+                    }
+                }
+            }
+        } finally {
+            uploaded.dispose();
         }
     }
 
