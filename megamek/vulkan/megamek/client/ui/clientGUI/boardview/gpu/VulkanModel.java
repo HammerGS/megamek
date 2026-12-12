@@ -89,9 +89,17 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
                     }
                     int first = packed.size / RigidGlb.STRIDE;
                     var welded = byMaterial.computeIfAbsent(material.id(), key -> new HashMap<>());
-                    for (short index : part.indices) {
-                        int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
-                        indices.add(GeneratedMesh.weld(mesh.vertices, at, RigidGlb.STRIDE, packed, welded));
+                    int startIndex = indices.size;
+                    for (int i = 0; i < part.indices.length; i += 3) {
+                        int face = indices.size;
+                        for (int k = i; k < i + 3; k++) {
+                            int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
+                            indices.add(GeneratedMesh.weld(mesh.vertices, at, RigidGlb.STRIDE, packed, welded));
+                        }
+                        // Leaf cards often repeat their two triangles backwards. Both passes already draw both sides.
+                        if (material.alphaCutoff() > 0 && (reversed(startIndex, face, 6) || reversed(startIndex, face, 3))) {
+                            indices.truncate(face);
+                        }
                     }
                     int end = packed.size / RigidGlb.STRIDE;
                     if (first != end) { ranges.add(new Range(first, end, material)); }
@@ -102,6 +110,14 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
                 packed.items[i + 1] += offset.y;
                 packed.items[i + 2] += offset.z;
             }
+        }
+
+        /** Compare complete welded vertices within this part. Any change of UVs, normals or colours keeps both faces. */
+        private boolean reversed(int start, int face, int distance) {
+            int other = face - distance;
+            int[] order = indices.items;
+            return other >= start && order[face] == order[other]
+                  && order[face + 1] == order[other + 2] && order[face + 2] == order[other + 1];
         }
 
         VulkanModel build() {
