@@ -19,38 +19,21 @@ layout(location=7) flat out float v_levelDissolve;
 layout(location=8) flat out vec4 v_impostorTree;
 
 INSTANCE_PLACE
-// IMPOSTOR_FRAMES
+// IMPOSTOR_POSITION
 
 void main() {
-    // The camera's first two rows span the image before Vulkan's Y flip. Undo the tree's turn and scale
-    // to select the same view as the frames baked by prepare_tree_lods.py.
-    mat3 rows = transpose(mat3(u_view));
-    vec3 toward = normalize(cross(rows[0], rows[1]));
-    vec3 unturned = vec3(dot(turn.xy, toward.xy), turn.x * toward.y - turn.y * toward.x, toward.z);
-    vec3 scale = placeScale(place, turn);
-    vec3 view = normalize(unturned / scale);
-    float radius = abs(position.x);
-    if (dot(view.xy, view.xy) < 1e-12) {
-        // At zenith azimuth is undefined. The quad's stored UVs cover column zero of the top view.
-        vec2 corner = (vec2(uv.x, 1.0 - uv.y) * vec2(IMPOSTOR_AZIMUTHS, IMPOSTOR_ROWS) * 2.0 - 1.0) * radius;
-        v_impostorPoint = vec3(-corner.y, corner.x, 0.0);
-        v_impostorFrame = vec3(0.0, IMPOSTOR_ROWS - 1.0, radius);
-    } else {
-        vec3 right = normalize(vec3(-view.y, view.x, 0.0));
-        v_impostorPoint = right * position.x + cross(view, right) * position.y;
-        v_impostorFrame = vec3(impostorPlace(view), radius);
-    }
+    // The stored UVs cover column zero of the top view.
+    vec2 topCorner = (vec2(uv.x, 1.0 - uv.y) * vec2(IMPOSTOR_AZIMUTHS, IMPOSTOR_ROWS) * 2.0 - 1.0) * abs(position.x);
+    vec3 front;
+    world = impostorPosition(position, topCorner, v_impostorPoint, v_impostorFrame, front);
     v_impostorTree = vec4(turn.xy, place.w, turn.z);
     v_levelDissolve = turn.w;
-    direction = placeTurn(turn, normal / scale);
+    direction = placeTurn(turn, normal / placeScale(place, turn));
     tint = color;
     surface = material;
     objectID = uint(recordData.y);
 
     // Rasterize at the front of the scaled sphere. A texel writes its own depth behind this plane.
-    vec3 center = placePoint(place, turn, vec3(0.0, 0.0, position.z));
-    world = center + placeTurn(turn, v_impostorPoint * scale);
-    vec3 front = center + toward * radius * length(unturned * scale);
     vec4 clip = u_view * vec4(world, 1.0);
     vec4 bound = u_view * vec4(front, 1.0);
     float depth = bound.w > 0.0 ? max(0.0, 0.5 * (bound.z / bound.w + 1.0)) : 0.0;

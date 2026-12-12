@@ -34,11 +34,13 @@ public final class VulkanShaders {
         boolean impostor = file.equals("impostor.frag");
         String source = read(impostor ? "mesh.frag" : file);
         if (file.endsWith(".vert")) {
-            if (file.equals("impostor.vert")) {
-                source = source.replace("// IMPOSTOR_FRAMES", read("impostor-frames.glsl"));
+            if (file.equals("impostor.vert") || file.equals("eid.vert")) {
+                source = source.replace("// IMPOSTOR_POSITION",
+                      read("impostor-frames.glsl") + "\n" + read("impostor-position.glsl"));
             }
             return prefix + source.replace("INSTANCE_PLACE", placement());
         }
+        if (file.equals("eid.frag")) { return prefix + source; }
         String lighting = shadow ? "" : read("color-space.glsl") + "\n" + read("light-model.glsl") + "\n"
               + read("model-frame.glsl");
         if (!shadow) {
@@ -100,6 +102,8 @@ public final class VulkanShaders {
                 compile(compiler, options, output, "impostor.vert", shaderc_vertex_shader, mesh("impostor.vert", true, false));
                 compile(compiler, options, output, "impostor.frag", shaderc_fragment_shader, mesh("impostor.frag", true, false));
                 compile(compiler, options, output, "water.frag", shaderc_fragment_shader, mesh("water.frag", true, false));
+                compile(compiler, options, output, "eid.vert", shaderc_vertex_shader, mesh("eid.vert", true, false));
+                compile(compiler, options, output, "eid.frag", shaderc_fragment_shader, mesh("eid.frag", true, false));
             } finally {
                 shaderc_compile_options_release(options);
             }
