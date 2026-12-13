@@ -317,7 +317,7 @@ final class VulkanProps {
                 model.id = name;
                 model.inheritMaterials(source);
                 model.materials.addAll(source.materials);
-                model.meshes.addAll(source.meshes);
+                model.borrowMeshes(source);
                 model.nodes.add(node);
                 return model;
             }

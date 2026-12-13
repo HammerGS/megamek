@@ -115,7 +115,14 @@ final class GeneratedMesh {
         Matrix3 normals = new Matrix3().set(frame).inv().transpose();
         boolean mirror = frame.det3x3() < 0;
         if (node.parts != null) {
+            var index = source instanceof RigidGlb.Data data ? data.indexedParts() : null;
             for (var nodePart : node.parts) {
+                if (index != null) {
+                    for (var part : index.getOrDefault(nodePart.meshPartId, List.of())) {
+                        transform(nodePart.materialId, part.vertices(), part.indices(), frame, normals, mirror, null);
+                    }
+                    continue;
+                }
                 for (int meshIndex = 0; meshIndex < source.meshes.size; meshIndex++) {
                     var mesh = source.meshes.get(meshIndex);
                     for (var part : mesh.parts) {

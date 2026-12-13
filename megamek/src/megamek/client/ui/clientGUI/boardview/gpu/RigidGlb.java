@@ -154,6 +154,9 @@ final class RigidGlb {
         }
     }
 
+    /** Original mesh order and buffers, including parts sharing an ID across meshes. */
+    record MeshPart(int order, float[] vertices, short[] indices) { }
+
     static final class Data extends ModelData {
         final Map<String, Image> images = new HashMap<>();
         final Map<String, Float> alphaTests = new HashMap<>();
@@ -188,6 +191,37 @@ final class RigidGlb {
         /** Each vertex's colour slot (0 none, n the n-th of {@link #colourSlots}), in the geometry's vertex order. */
         byte[] slots = new byte[0];
         List<ColourSlot> colourSlots = List.of();
+
+        // Connected kits are immutable after loading. Share their validation index with node views.
+        private volatile Map<String, List<MeshPart>> meshParts;
+
+        Map<String, List<MeshPart>> indexedParts() { return meshParts; }
+
+        Map<String, List<MeshPart>> meshParts() {
+            var index = meshParts;
+            return index == null ? indexMeshes() : index;
+        }
+
+        private synchronized Map<String, List<MeshPart>> indexMeshes() {
+            if (meshParts == null) {
+                Map<String, List<MeshPart>> index = new HashMap<>();
+                int order = 0;
+                for (int i = 0; i < meshes.size; i++) {
+                    var mesh = meshes.get(i);
+                    for (var part : mesh.parts) {
+                        index.computeIfAbsent(part.id, ignored -> new ArrayList<>(1))
+                              .add(new MeshPart(order++, mesh.vertices, part.indices));
+                    }
+                }
+                meshParts = java.util.Collections.unmodifiableMap(index);
+            }
+            return meshParts;
+        }
+
+        void borrowMeshes(Data source) {
+            meshes.addAll(source.meshes);
+            meshParts = source.meshParts();
+        }
 
         // Piece GLBs are immutable after loading. A kit reload publishes a new Data for each level.
         private volatile Map<String, ModelMeshPart> pieceParts;
