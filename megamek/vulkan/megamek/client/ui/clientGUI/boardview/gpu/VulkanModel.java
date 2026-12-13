@@ -155,7 +155,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         for (var range : ranges) {
             var material = range.material();
             float repeat = material.boardUV();
-            int layer = textures.layer(material);
+            float layer = textures.coordinate(material);
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;

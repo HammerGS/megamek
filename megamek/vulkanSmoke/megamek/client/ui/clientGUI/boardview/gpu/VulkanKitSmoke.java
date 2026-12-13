@@ -45,7 +45,8 @@ public final class VulkanKitSmoke {
               var timings = present ? null : new VulkanTimings(gpu, commands, 4);
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var shadow = new VulkanShadow(gpu, 2048);
-              var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, textures.layers(), shadow);
+              var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS,
+                    textures.layers(), textures.metalLayers(), shadow);
               var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 2,
                     shader("compact"), shader("cull"));
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -87,7 +88,7 @@ public final class VulkanKitSmoke {
                     try (var batch = view.upload(gpu, compute, uploads, offsets);
                           var old = sweep ? previous.upload(gpu, compute, uploads, offsets) : null) {
                         if (i == 0) {
-                            materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal());
+                            materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal());
                         }
                         uploads.finish();
                         if (timings != null) { timings.mark(cmd); }

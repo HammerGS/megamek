@@ -40,7 +40,17 @@ MODEL_LIGHTING
 #ifdef VK_BOARD
 layout(binding=2)
 #endif
-uniform sampler2DArray u_normal;
+uniform sampler2DArray u_metal;
+
+// VulkanTextures keeps the array layer in the integer part. Its exact fraction selects zero, one, or
+// the compact metal map. The fraction is below 0.5, so all filtered array reads use the original layer.
+vec3 materialAt(vec3 uv, float lod, out vec2 normal) {
+    vec4 data = textureLod(u_finish, uv, lod);
+    normal = data.ba;
+    float metal = fract(uv.z) * 4096.0;
+    if (metal >= 2.0) { metal = textureLod(u_metal, vec3(uv.xy, metal - 2.0), lod).r; }
+    return vec3(data.rg, metal);
+}
 // SOIL_SURFACE
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
@@ -72,8 +82,9 @@ vec4 ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
         if (slots[i] == int(u_coverParams.w)) { turf += vec4(pigment, weights[i]); }
 #endif
         color.rgb += pigment;
-        xy += weights[i] * textureLod(u_normal, uv, levels[i]).rg;
-        orm += weights[i] * textureLod(u_finish, uv, levels[i]).rgb * vec3(1.0, entry.zw);
+        vec2 normal;
+        orm += weights[i] * materialAt(uv, levels[i], normal) * vec3(1.0, entry.zw);
+        xy += weights[i] * normal;
     }
     return turf;
 }
@@ -146,7 +157,7 @@ void main() {
         turf = ground(footprint, base, orm, xy);
     } else {
         base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
-        xy = textureLod(u_normal, uv, lod).rg;
+        orm = materialAt(uv, lod, xy) * vec3(1.0, surface.xy);
     }
     vec3 V = towardEye(world);
     vec3 wx = dFdx(world), wy = dFdy(world);
@@ -163,7 +174,6 @@ void main() {
     N *= side;
     float film = 0.0;
 #ifdef SOIL_PASS
-    if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
     // Resolve the original terrain family even when other layers blend into it.
     int layer = mixed ? int(u_terrain[int(-1.0 - surface.w)].x) : int(surface.w);
     int flags = layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
@@ -198,9 +208,6 @@ void main() {
     }
 #ifndef SHADOW_PASS
     levelDissolve();
-#ifndef SOIL_PASS
-    if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
-#endif
 #endif
 #endif
 #ifndef SHADOW_PASS

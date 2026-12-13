@@ -118,8 +118,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
           VulkanMaterials.Artwork artwork, boolean dynamic) {
         var masks = revision.masks();
-        return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(), shadow,
-              masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
+        return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(),
+              revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
+              masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
               revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover());
     }
 

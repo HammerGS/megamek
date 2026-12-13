@@ -642,10 +642,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.begin("meshes", 1);
         var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.needsSoil()
               ? cover(textures, switches, soil, mantle, atmosphere.effects()) : null;
-        int[] layers = new int[surfaces.size()];
+        float[] layers = new float[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
         for (var surface : surfaces.values()) {
-            int layer = textures.layer(surface.material());
+            float layer = textures.coordinate(surface.material());
             layers[surface.index()] = layer;
             if (surface.index() < terrainSlots) {
                 float repeats = surface.scale() * metres;

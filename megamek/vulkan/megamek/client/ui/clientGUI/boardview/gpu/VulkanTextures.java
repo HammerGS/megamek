@@ -4,6 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -21,7 +23,8 @@ import org.megamek.render.vulkan.VulkanMaterials;
 
 /**
  * Shared CPU input for the reference and Vulkan draws. Each mip contains every layer in the same order and
- * rows retain the authored UV orientation. Color and finish are RGBA8, tangent normals are linear RG8 (X, Y).
+ * rows retain the authored UV orientation. Finish packs occlusion, roughness and tangent XY in RGBA8.
+ * Black and white metal maps need no extra read. Remaining R8 layers form a separate dense array.
  * Impostors store colour and linear normal/depth in a separate pair of native-resolution arrays.
  */
 final class VulkanTextures {
@@ -31,6 +34,9 @@ final class VulkanTextures {
     private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final Planes standard, trees;
+    private final float[] coordinates;
+    private final int metalLayers;
+    private final ByteBuffer metal;
 
     static VulkanTextures pack(VulkanModel... frames) {
         var materials = new ArrayList<VulkanModel.Material>();
@@ -43,7 +49,13 @@ final class VulkanTextures {
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
     ByteBuffer finish() { return standard.finish.duplicate(); }
-    ByteBuffer normal() { return standard.normal.duplicate(); }
+    int metalLayers() { return metalLayers; }
+    ByteBuffer metal() { return metal == null ? null : metal.duplicate(); }
+
+    float coordinate(VulkanModel.Material material) {
+        int slot = layer(material);
+        return material.metallic() == 0 || impostor(material.id()) ? slot : coordinates[slot];
+    }
 
     VulkanMaterials.Atlas atlas() {
         return trees == null ? null : new VulkanMaterials.Atlas(trees.width, trees.height, trees.levels,
@@ -62,20 +74,19 @@ final class VulkanTextures {
 
     private static final class Planes {
         final int width, height, levels, layers;
-        final ByteBuffer color, finish, normal;
+        final ByteBuffer color, finish;
 
-        Planes(int width, int height, int layers, boolean tangents) {
+        Planes(int width, int height, int layers) {
             this.width = width;
             this.height = height;
             this.layers = layers;
             levels = GpuTextureCompression.levelCount(width, height);
             color = ByteBuffer.allocateDirect(offset(width, height, levels, layers, 4));
             finish = ByteBuffer.allocateDirect(color.capacity());
-            normal = tangents ? ByteBuffer.allocateDirect(color.capacity() / 2) : null;
         }
 
         ByteBuffer layer(ByteBuffer plane, int level, int slot) {
-            int channels = plane == normal ? 2 : 4;
+            int channels = 4;
             int bytes = Math.max(1, width >> level) * Math.max(1, height >> level) * channels;
             return plane.slice(offset(width, height, level, layers, channels) + slot * bytes, bytes);
         }
@@ -97,16 +108,20 @@ final class VulkanTextures {
     VulkanTextures(Collection<VulkanModel.Material> materials, TerrainLoadProgress progress, BooleanSupplier cancelled) {
         var unique = new ArrayList<VulkanModel.Material>();
         var atlases = new ArrayList<VulkanModel.Material>();
+        var metallic = new BitSet();
         for (var m : materials) {
-            slots.computeIfAbsent(new Maps(m), ignored -> {
+            int slot = slots.computeIfAbsent(new Maps(m), ignored -> {
                 var list = impostor(m.id()) ? atlases : unique;
                 list.add(m);
                 return list.size() - 1;
             });
+            if (!impostor(m.id()) && m.metallic() != 0) { metallic.set(slot); }
         }
         if (slots.isEmpty()) { throw new IllegalArgumentException("No kit materials"); }
-        standard = new Planes(SIZE, SIZE, unique.size(), true);
-        trees = atlases.isEmpty() ? null : new Planes(384, 192, atlases.size(), false);
+        standard = new Planes(SIZE, SIZE, unique.size());
+        trees = atlases.isEmpty() ? null : new Planes(384, 192, atlases.size());
+        coordinates = new float[layers()];
+        byte[][] metals = new byte[layers()][];
         unique.addAll(atlases);
         // Limit simultaneous decodes of full-size source maps. Workers write disjoint absolute layer slices.
         int workers = Math.min(unique.size(), Math.min(4, GpuTerrain.DEFAULT_WORKERS));
@@ -122,18 +137,46 @@ final class VulkanTextures {
                 var target = i < layers() ? standard : trees;
                 int slot = i < layers() ? i : i - layers();
                 var key = cacheKey(m, target);
-                if (key != null && restore(key, target, slot, m.normal() != null, input)) {
+                boolean tangent = target == standard && m.normal() != null;
+                var kept = key == null ? null : GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8,
+                      target.width, target.height, target.levels, tangent ? 3 : 2, input);
+                ByteBuffer[] directions;
+                if (kept != null) {
                     hits.incrementAndGet();
-                    continue;
+                    for (int level = 0; level < target.levels; level++) {
+                        target.layer(target.color, level, slot).put(kept[0].data()[level]);
+                        target.layer(target.finish, level, slot).put(kept[1].data()[level]);
+                    }
+                    directions = tangent ? kept[2].data() : null;
+                } else {
+                    if (scratch == null && target == standard) { scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4); }
+                    directions = prepare(key, target, slot, m, scratch);
                 }
-                if (scratch == null && target == standard) { scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4); }
-                prepare(key, target, slot, m, scratch);
+                // Repack only after writing the original KTX, and before the worker reuses its read buffer.
+                if (target == standard) {
+                    metals[slot] = packFinish(slot, directions, metallic.get(slot));
+                }
             }
         });
+        int count = 0;
+        for (int slot = 0; slot < layers(); slot++) {
+            if (metals[slot] != null) { coordinates[slot] = coordinate(slot, 2 + count++); }
+        }
+        metalLayers = count;
+        metal = count == 0 ? null : ByteBuffer.allocateDirect(offset(LEVELS, count, 1));
+        if (metal != null) {
+            for (int level = 0; level < LEVELS; level++) {
+                int start = offset(level, 1, 1), size = SIZE >> level;
+                for (var data : metals) {
+                    if (data != null) { metal.put(data, start, size * size); }
+                }
+            }
+            metal.flip();
+        }
     }
 
-    private static String cacheKey(VulkanModel.Material m, Planes target) {
-        String format = target.normal == null ? "Vulkan atlas " + target.width + "x" + target.height
+    private String cacheKey(VulkanModel.Material m, Planes target) {
+        String format = target == trees ? "Vulkan atlas " + target.width + "x" + target.height
               : "Vulkan material " + SIZE;
         var parts = new ArrayList<>(List.of(format, new Maps(m).toString()));
         for (var image : new RigidGlb.Image[] { m.albedo(), m.normal(), m.finish(), m.occlusion() }) {
@@ -143,21 +186,8 @@ final class VulkanTextures {
         return GpuTextureCompression.cookKey(parts);
     }
 
-    private boolean restore(String key, Planes target, int slot, boolean mapped, GpuTextureCompression.ReadBuffer input) {
-        boolean tangent = target == standard && mapped;
-        var kept = GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8, target.width, target.height,
-              target.levels, tangent ? 3 : 2, input);
-        if (kept == null) { return false; }
-        for (int level = 0; level < target.levels; level++) {
-            target.layer(target.color, level, slot).put(kept[0].data()[level]);
-            target.layer(target.finish, level, slot).put(kept[1].data()[level]);
-        }
-        if (target == standard) { normals(slot, tangent ? kept[2].data() : null); }
-        return true;
-    }
-
     /** Keep all maps in one source-checked KTX. Normal mip levels are already RGBA before packing XY for Vulkan. */
-    private void prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch) {
+    private ByteBuffer[] prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch) {
         var files = new LinkedHashSet<GpuTextureCompression.Source>();
         var directions = GpuTextureCompression.recording(files, () -> {
             if (target == trees) {
@@ -167,8 +197,7 @@ final class VulkanTextures {
             color(slot, m);
             return finish(slot, m, scratch);
         });
-        if (target == standard) { normals(slot, directions); }
-        if (key == null) { return; }
+        if (key == null) { return directions; }
         var maps = new GpuTextureCompression.Levels[directions == null ? 2 : 3];
         for (int i = 0; i < maps.length; i++) {
             ByteBuffer[] levels = directions;
@@ -180,6 +209,7 @@ final class VulkanTextures {
             maps[i] = new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, target.width, target.height, levels);
         }
         GpuTextureCompression.writeArray(key, maps, files);
+        return directions;
     }
 
     private static Pixmap decode(RigidGlb.Image image) {
@@ -280,15 +310,33 @@ final class VulkanTextures {
         return directions;
     }
 
-    private void normals(int slot, ByteBuffer[] directions) {
+    // A flat array coordinate can carry the metal selector below the rounding threshold of 0.5. These
+    // 11 integer and 12 fractional bits are exact in a float. The mesh stride and terrain slots stay unchanged.
+    private static float coordinate(int layer, int selector) {
+        if (layer >= 2048 || selector >= 2048) { throw new IllegalArgumentException("Too many texture layers"); }
+        return layer + selector / 4096f;
+    }
+
+    /** Preserve every authored texel, including the last mip. All-zero and all-white chains need no R8 layer. */
+    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean metallic) {
+        byte first = metallic ? standard.layer(standard.finish, 0, slot).get(2) : 0;
+        byte[] channel = null;
+        int pixels = 0;
         for (int level = 0; level < LEVELS; level++) {
-            var xy = standard.layer(standard.normal, level, slot);
-            if (directions == null) {
-                while (xy.hasRemaining()) { xy.putShort((short) 0x8080); }
-            } else {
-                var source = directions[level];
-                for (int at = 0; at < source.capacity(); at += 4) { xy.put(source.get(at)).put(source.get(at + 1)); }
+            var packed = standard.layer(standard.finish, level, slot);
+            var normal = directions == null ? null : directions[level];
+            for (int at = 0; at < packed.capacity(); at += 4, pixels++) {
+                byte value = metallic ? packed.get(at + 2) : 0;
+                if (channel == null && (value != first || first != 0 && first != -1)) {
+                    channel = new byte[offset(LEVELS, 1, 1)];
+                    if (first != 0) { Arrays.fill(channel, 0, pixels, first); }
+                }
+                if (channel != null) { channel[pixels] = value; }
+                packed.put(at + 2, normal == null ? (byte) 128 : normal.get(at));
+                packed.put(at + 3, normal == null ? (byte) 128 : normal.get(at + 1));
             }
         }
+        if (channel == null) { coordinates[slot] = coordinate(slot, first == 0 ? 0 : 1); }
+        return channel;
     }
 }

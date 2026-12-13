@@ -62,26 +62,16 @@ public final class VulkanMaterials implements AutoCloseable {
         }
     }
 
-    /** Upload once before first draw. Each level contains all layers, starting with the largest level. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow) {
-        this(gpu, size, levels, layers, shadow, 0, 0, 0, null, null, null);
-    }
-
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
-          int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork) {
-        this(gpu, size, levels, layers, shadow, maskWidth, maskHeight, maskLayers, water, atlas, artwork, false);
+    /** Upload once before first draw. The optional third array contains one byte per texel. */
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow) {
+        this(gpu, size, levels, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null);
     }
 
     /** Reserve the artwork binding on an empty scene that may receive its first sprites later. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
-          int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork, boolean reserveArtwork) {
-        this(gpu, size, levels, layers, shadow, maskWidth, maskHeight, maskLayers, water, atlas, artwork,
-              reserveArtwork, null);
-    }
-
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow,
           int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
           boolean reserveArtwork, Cover cover) {
+        if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         device = gpu.handle();
         acceptsArtwork = artwork != null || reserveArtwork;
         int last = cover != null ? HEXES : acceptsArtwork ? ARTWORK
@@ -89,7 +79,7 @@ public final class VulkanMaterials implements AutoCloseable {
         planes = new Plane[last + 1];
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
         planes[1] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_UNORM);
-        planes[2] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8_UNORM);
+        if (metalLayers > 0) { planes[2] = new Plane(size, size, levels, metalLayers, VK_FORMAT_R8_UNORM); }
         if (maskWidth != 0 || maskHeight != 0 || maskLayers != 0) {
             planes[MASK] = new Plane(maskWidth, maskHeight, 1, maskLayers, VK_FORMAT_R8_UNORM);
         }
@@ -168,7 +158,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(shadow.view()).sampler(shadowSampler)
                           .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
                 } else {
-                    // Unused masks or water bindings can alias the albedo array without a dummy allocation.
+                    // Unused material, mask or water bindings can alias the albedo array without a dummy allocation.
                     int slot = images[i] == null ? 0 : i;
                     write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(images[slot].view())
                           .sampler(slot == MASK || slot == FIELD ? maskSampler : sampler)
@@ -204,19 +194,15 @@ public final class VulkanMaterials implements AutoCloseable {
     /** Staging bytes for the complete array set, including padding for the next upload. */
     public int uploadBytes() { return uploadBytes; }
 
-    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal) {
-        upload(uploads, albedo, finish, normal, null, null, null, null);
+    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal) {
+        upload(uploads, albedo, finish, metal, null, null, null, null, null);
     }
 
     /** Record once before sampling. Each mip holds all layers, tightly packed. */
-    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal,
-          ByteBuffer masks, Water water, Atlas atlas, Artwork artwork) {
-        upload(uploads, albedo, finish, normal, masks, water, atlas, artwork, null);
-    }
-
-    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal,
+    public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
           ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
-        if ((cover == null) != (planes.length <= HEXES)
+        if ((metal == null) != (planes[2] == null)
+              || (cover == null) != (planes.length <= HEXES)
               || (water == null) != (planes.length <= DETAIL || planes[DETAIL] == null)
               || (water == null || water.field == null) != (planes.length <= FIELD || planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
@@ -227,7 +213,7 @@ public final class VulkanMaterials implements AutoCloseable {
         uploadPlanes(uploads, 0, planes.length, i -> switch (i) {
             case 0 -> albedo;
             case 1 -> finish;
-            case 2 -> normal;
+            case 2 -> metal;
             case MASK -> masks;
             case FIELD -> water.field;
             case DETAIL -> water.detail;

@@ -18,8 +18,9 @@ float wornSoil(vec3 worldMetres, vec3 fields, float weight, vec3 face, inout vec
         color = mix(color, ground.rgb * weight, share);
         float amount = share * weight;
         base.a = mix(base.a, ground.a, amount);
-        orm = mix(orm, textureLod(u_finish, uv, lod).rgb * vec3(1.0, entry.zw), amount);
-        vec2 xy = textureLod(u_normal, uv, lod).rg * 2.0 - 1.0;
+        vec2 xy;
+        orm = mix(orm, materialAt(uv, lod, xy) * vec3(1.0, entry.zw), amount);
+        xy = xy * 2.0 - 1.0;
         vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
         N = normalize(mix(N, normalize(soilNormal), amount));
     }
@@ -69,7 +70,9 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
     float wideLod = max(0.0, lod - log2(2.37));
     float height = mix(textureLod(u_albedo, uv, lod).a, textureLod(u_albedo, wide, wideLod).a, broad);
     // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
-    vec2 xy = textureLod(u_normal, uv, lod).rg * 2.0 - 1.0;
+    vec2 xy;
+    vec3 finish = materialAt(uv, lod, xy);
+    xy = xy * 2.0 - 1.0;
     float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
     vec3 soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
     if (fringe.x > 0.0) {
@@ -77,7 +80,8 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
               cover.x, fringe.x, broad, grain, base.a, height);
         if (field.amount > 0.0) {
             base.rgb = mix(base.rgb, field.color, field.amount);
-            vec3 finish = mix(textureLod(u_finish, uv, lod).rgb, textureLod(u_finish, wide, wideLod).rgb, broad);
+            vec2 unused;
+            finish = mix(finish, materialAt(wide, wideLod, unused), broad);
             orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
             N = normalize(mix(N, soilNormal, field.amount));
         }

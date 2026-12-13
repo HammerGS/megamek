@@ -56,9 +56,9 @@ final class GlKitReference implements AutoCloseable {
             glUniform1i(glGetUniformLocation(program, "u_albedo"), 0);
             glUniform1i(glGetUniformLocation(program, "u_finish"), 1);
             glUniform1i(glGetUniformLocation(program, "u_shadow"), 2);
-            glUniform1i(glGetUniformLocation(program, "u_normal"), 3);
-            // Each layer of the last 1x1 normal mip holds exactly two bytes.
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+            glUniform1i(glGetUniformLocation(program, "u_metal"), 3);
+            // Each layer of the last 1x1 metal mip holds one byte.
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             glGenTextures(textureNames);
             createShadowTarget();
             createTarget();
@@ -183,11 +183,11 @@ final class GlKitReference implements AutoCloseable {
         glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, VulkanTextures.LEVELS - 1);
-        int channels = format == GL_RG8 ? 2 : 4;
+        int channels = format == GL_R8 ? 1 : 4;
         for (int level = 0; level < VulkanTextures.LEVELS; level++) {
             int size = VulkanTextures.SIZE >> level;
             var mip = data.slice(VulkanTextures.offset(level, layers, channels), size * size * layers * channels);
-            glTexImage3D(target, level, format, size, size, layers, 0, channels == 2 ? GL_RG : GL_RGBA,
+            glTexImage3D(target, level, format, size, size, layers, 0, channels == 1 ? GL_RED : GL_RGBA,
                   GL_UNSIGNED_BYTE, mip);
         }
     }
@@ -273,7 +273,12 @@ final class GlKitReference implements AutoCloseable {
         if (loaded != textures) {
             upload(0, GL_SRGB8_ALPHA8, textures.layers(), textures.albedo());
             upload(1, GL_RGBA8, textures.layers(), textures.finish());
-            upload(3, GL_RG8, textures.layers(), textures.normal());
+            glActiveTexture(GL_TEXTURE3);
+            if (textures.metalLayers() == 0) {
+                glBindTexture(GL_TEXTURE_2D_ARRAY, textureNames[0]);
+            } else {
+                upload(3, GL_R8, textures.metalLayers(), textures.metal());
+            }
             check("Upload kit textures");
             loaded = textures;
         }
