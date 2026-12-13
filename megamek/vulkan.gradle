@@ -10,27 +10,30 @@ sourceSets {
     }
     vulkanCompiler {
         java.srcDirs = ['vulkanCompiler']
+        // The compiler reads GLSL resources and inlines game constants. Unrelated client bytecode must
+        // not invalidate its JavaExec classpath or cause every shader to be baked again.
+        resources.srcDirs = ['resources', 'vulkan']
+        resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
         compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
-        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output
     }
     vulkanSmoke {
         java.srcDirs = ['vulkanSmoke']
         resources.srcDirs = ['vulkanSmoke']
         compileClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output
-        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output.classesDirs
     }
 }
 configurations {
     vulkanImplementation.extendsFrom implementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
-    vulkanCompilerImplementation.extendsFrom vulkanImplementation
-    vulkanCompilerRuntimeOnly.extendsFrom vulkanRuntimeOnly
+    vulkanCompilerCompileOnly.extendsFrom vulkanImplementation
     vulkanSmokeImplementation.extendsFrom vulkanImplementation
     vulkanSmokeRuntimeOnly.extendsFrom vulkanRuntimeOnly
 }
 
 dependencies {
     vulkanImplementation project(':render-vulkan')
+    vulkanCompilerImplementation project(':render-engine')
     vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
     def arch = System.getProperty('os.arch')
@@ -40,6 +43,7 @@ dependencies {
         // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
         vulkanRuntimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
     }
+    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
     vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
 }
 

@@ -28,13 +28,15 @@ public final class VulkanMapPreview {
         var capture = new FutureTask<>(() -> capture(input.toFile()));
         SwingUtilities.invokeAndWait(capture);
         var scene = capture.get();
+        System.out.printf("Captured %s (%dx%d) in %.1f ms%n", input.getFileName(), scene.width(), scene.height(),
+              (System.nanoTime() - start) / 1e6);
         // A bounded launch stays hidden on platforms that can present to unmapped windows.
         int limit = Integer.getInteger("megamek.vulkan.previewFrames", 0);
         String filter = System.getProperty("megamek.vulkan.device", "");
         try (var window = new VulkanWindow(WIDTH, HEIGHT, false)) {
             var camera = camera(scene, window);
             window.title("MegaMek - " + input.getFileName());
-            VulkanBoardSession.run(filter, window, camera, VulkanScene.prepare(scene, camera), true, false, view -> {
+            VulkanBoardSession.run(filter, window, camera, prepare(scene, camera), true, false, view -> {
                 int shown = 0;
                 if (limit <= 0) { window.show(); }
                 while (view.poll()) {
@@ -51,6 +53,14 @@ public final class VulkanMapPreview {
                 System.out.println("Presented " + shown + " preview frames");
             });
         }
+    }
+
+    private static VulkanScene.Revision prepare(BoardScene scene, BoardCamera camera) {
+        long start = System.nanoTime();
+        var revision = VulkanScene.prepare(scene, camera);
+        System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
+              (System.nanoTime() - start) / 1e6, revision.textures().cachedLayers());
+        return revision;
     }
 
     static Path board(String name) throws IOException {
