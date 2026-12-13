@@ -383,6 +383,24 @@ class LobbyNativeDialogsSmokeTest {
     }
 
     @Test
+    void duplicateConnectionWarningsReturnOnlyAfterDismissal() {
+        UiTestStage.run(ui -> {
+            var dialogs = new LobbyNativeDialogs(ui.kit, ui.stage, false);
+            dialogs.warning("A", "Version", "First");
+            dialogs.warning("B", "Version", "Second");
+            dialogs.warning("A", "Version", "Again");
+            ui.draw();
+            click(ui, find(ui, "message-ok"));
+            assertTrue(dialogs.isOpen());
+            click(ui, find(ui, "message-ok"));
+            assertFalse(dialogs.isOpen());
+            dialogs.warning("A", "Version", "Retry");
+            assertTrue(dialogs.isOpen());
+            dialogs.dispose();
+        });
+    }
+
+    @Test
     void connectAsBotWaitsForConfirmationAndKeepsTheNameFromTheConnectPage() {
         UiTestStage.run(ui -> {
             GpuStartWindow window = mock(GpuStartWindow.class);

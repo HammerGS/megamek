@@ -451,6 +451,13 @@ public final class GpuLobbyWindow {
         return pending == gui || window != null && window.gui == gui && !window.closing;
     }
 
+    static boolean warning(String key, String title, String text) {
+        GpuLobbyWindow window = active;
+        if (window == null || window.closing || window.screen == null) { return false; }
+        window.onScreen(shown -> shown.nativeDialog(dialogs -> dialogs.warning(key, title, text)));
+        return true;
+    }
+
     /** EDT: whether a lobby holds the window and is not closing. */
     static boolean isShowing() {
         return active != null && !active.closing;

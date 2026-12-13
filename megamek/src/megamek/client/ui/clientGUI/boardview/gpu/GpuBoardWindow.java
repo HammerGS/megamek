@@ -1268,8 +1268,8 @@ public final class GpuBoardWindow {
      */
     static @Nullable Integer showError(String title, String text, List<String> buttons) {
         GpuBoardWindow window = active;
-        ClientGUI client = window == null || !(window.gui instanceof ClientGUI shown) ? null : shown;
-        if (client == null || client.isDead()) {
+        AbstractClientGUI client = window == null ? null : window.gui;
+        if (client == null || (client instanceof ClientGUI game && game.isDead())) {
             return null;
         }
         DialogAnswer answer = ask(client, new DialogRequest(0, DialogKind.MESSAGE, title, text, false, buttons, 0,
