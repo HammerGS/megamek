@@ -9,6 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+
 /** Build-time compiler shared by the library and its consumers. No native compiler is shipped at runtime. */
 public final class SpirvCompiler implements AutoCloseable {
     private final Path output;
@@ -43,7 +46,14 @@ public final class SpirvCompiler implements AutoCloseable {
     }
 
     public void compile(String name, int stage, String source) throws IOException {
-        long result = shaderc_compile_into_spv(compiler, source, stage, name, "main", options);
+        // Expanded sources can exceed LWJGL's thread stack. Only the short names belong there.
+        long result;
+        var code = MemoryUtil.memUTF8(source, false);
+        try (var stack = MemoryStack.stackPush()) {
+            result = shaderc_compile_into_spv(compiler, code, stage, stack.UTF8(name), stack.UTF8("main"), options);
+        } finally {
+            MemoryUtil.memFree(code);
+        }
         if (result == 0) { throw new IllegalStateException("No compiler result for " + name); }
         try {
             if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
