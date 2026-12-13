@@ -343,6 +343,7 @@ void main() {
 #endif
     vec4 turf = vec4(0.0);
     if (projected) {
+        shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
         turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
         orm.r *= texCoord.y;
@@ -378,6 +379,24 @@ void main() {
         vec2 soil = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
         film = soil.x;
         damp = soil.y;
+    }
+    // A washed bed follows the local water surface through a descent. Keep the material and its
+    // normal fixed in world space as the current refracts them. Dry terrain skips both texture reads.
+    if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5
+          && bankProfile.x < .34 && slopeNormal.z > .32) {
+        vec4 gravel = u_terrain[int(u_gravelSlot)];
+        vec2 scale = vec2(1.0, -1.0) * (gravel.y * 1.8 / u_metre);
+        vec3 at = vec3(world.xy * scale, gravel.x);
+        mat2 grad = mat2(wx.xy * scale, wy.xy * scale);
+        vec4 stones = textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+        float wash = (1.0 - smoothstep(-.08, .34, bankProfile.x)) * smoothstep(.32, .68, slopeNormal.z);
+        float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
+        vec2 xy;
+        vec3 finish = groundFinish(at, grad, xy) * vec3(1.0, gravel.zw);
+        base = mix(base, stones, weight);
+        orm = mix(orm, finish * vec3(texCoord.y, 1.0, 1.0), weight);
+        N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight));
+        damp = max(damp, .68 * weight);
     }
 #endif
     vec3 emission = vec3(0.0);

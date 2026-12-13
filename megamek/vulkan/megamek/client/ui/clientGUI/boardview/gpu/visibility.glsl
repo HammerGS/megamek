@@ -18,11 +18,24 @@ vec3 towardEye(vec3 point) {
     return normalize(orthographicView() ? axis : u_eye - point);
 }
 
+vec2 shadowOffset = vec2(0.0);
+
+#ifdef VK_BOARD
+// At grazing incidence the depth difference across a single shadow texel can exceed
+// the depth bias. Move the lookup along the projected face normal by at most the
+// filter's diagonal, in texels of each shadow map. Both light axes have equal scale.
+vec2 terrainShadowOffset(vec3 face) {
+    float grazing = 1.0 - smoothstep(0.0, .45, abs(dot(face, normalize(u_light[2].xyz))));
+    vec2 projected = vec2(dot(face, u_light[0].xyz), -dot(face, u_light[1].xyz));
+    return projected * (1.35 * grazing / length(u_light[0].xyz));
+}
+#endif
+
 // Four depth comparisons combined using the subtexel position, including on portability devices.
 float shadowVisibility(sampler2D depthsMap, vec3 q, float bias) {
     float size = float(textureSize(depthsMap, 0).x);
     float ref = q.z - bias / size;
-    vec2 p = q.xy * size - 0.5;
+    vec2 p = q.xy * size - 0.5 + shadowOffset;
     vec2 f = fract(p);
     // Gather the footprint at its centre. Using q.xy directly can round across a texel before fract(p) does.
     vec4 depths = textureGather(depthsMap, (floor(p) + 1.0) / size).wzxy;

@@ -21,6 +21,7 @@ layout(std140, binding=5) uniform Board {
     float u_toneScales; // Magnitude selects the broad noise scales. Negative disables color patches.
     vec4 u_land[16];
     float u_mantleSlot;
+    float u_gravelSlot;
 #endif
 };
 #if defined(COVER_PASS) || defined(SOIL_PASS)

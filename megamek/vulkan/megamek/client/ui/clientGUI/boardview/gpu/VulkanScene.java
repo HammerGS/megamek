@@ -326,17 +326,38 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void ground(Coords at, VulkanGround.Layer material, VertexInfo a, VertexInfo b, VertexInfo c) {
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
+        int family = material.family();
+        // GpuTerrain.shadeColor tags natural cliffs without a fixed projection with .5. Blend soil
+        // over the rounded shoulders of exposed river walls using the existing terrain palette.
+        if (a.color.b == .5f && family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal()
+              && planting.riverbed() && GpuTerrain.clearWater(scene.tile(at))
+              && Math.max(a.normal.z, Math.max(b.normal.z, c.normal.z)) > .59f) {
+            int main = terrainSlot(family, true) | family << 6 | family << 10;
+            int ground = terrainSlot(family, false);
+            bankPoint(a, main, ground);
+            bankPoint(b, main, ground);
+            bankPoint(c, main, ground);
+            return;
+        }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
-        crust |= material.family() >= BoardSurfaceBlend.CRUST;
-        groundPoint(a, layer, material.family());
-        groundPoint(b, layer, material.family());
-        groundPoint(c, layer, material.family());
+        crust |= family >= BoardSurfaceBlend.CRUST;
+        groundPoint(a, layer, family);
+        groundPoint(b, layer, family);
+        groundPoint(c, layer, family);
+    }
+
+    private void bankPoint(VertexInfo v, int main, int ground) {
+        float soil = BoardRelief.smooth((v.normal.z - .59f) / .29f);
+        position(v.position, v.normal, 1 / metres, v.color.r);
+        vertices.add(1 - soil, soil, 0, 0);
+        profile(v, -2 - ground, main);
+        weld(v.position);
     }
 
     private void groundPoint(VertexInfo v, Surface layer, int family) {
         position(v.position, v.normal, layer.scale(), v.color.r);
         vertices.add(1, 1, 1, family);
-        if (planting.needsSoil()) { profile(v, -1, layer.index()); }
+        if (planting.needsProfile()) { profile(v, -1, layer.index()); }
         else { single(layer); }
         weld(v.position);
     }
@@ -361,7 +382,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette),
               GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette));
         // Negative W selects the terrain table. Other surfaces retain ordinary texture array indices.
-        if (planting.needsSoil()) {
+        if (planting.needsProfile()) {
             // Three 6-bit indices fit exactly in one float, freeing two components without widening the mesh.
             profile(v, -2 - (first | second << 6 | third << 12), main);
         } else {
@@ -371,11 +392,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     // Same tags as terrain-sculpt.frag. Store (rim, 0) on ground, (depth, 1 + height) on walls,
-    // or (height above local water, -1) on a shore. The offset distinguishes a cliff toe from a flat top.
+    // or (height above water, -1 clear / -2 other) on a shore. The offset distinguishes a cliff toe from a flat top.
     private void profile(VertexInfo v, int slots, int main) {
         if (v.color.b < .125f && v.color.a < .25f) {
             float water = (v.color.g * 255 - 64 + 8 * v.color.b) * BoardGeometry.level() - BoardGeometry.hexScale();
-            vertices.add(slots, (v.position.z - water) / metres, -1, -1 - main);
+            // GpuTerrain.shoreTint reserves the first 16 alpha codes for clear water.
+            vertices.add(slots, (v.position.z - water) / metres, v.color.a < 16 / 255f ? -1 : -2, -1 - main);
         } else if (v.color.b >= .375f && v.color.b < .625f) {
             vertices.add(slots, v.uv.y, 1 + Math.max(0, v.uv.x), -1 - main);
         } else {
@@ -408,7 +430,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var shade = surface == null ? null : surface.relief.shade(p);
         position(p, n, layer.scale(), shade == null ? 1 : shade.occlusion());
         vertices.add(1, 1, 1, family);
-        if (surface == null || !planting.needsSoil()) {
+        if (surface == null || !planting.needsProfile()) {
             single(layer);
         } else {
             boolean wall = shade != null && shade.kind().cliff();
@@ -416,7 +438,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                   || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)) {
                 float water = shade != null && shade.kind() == BoardRelief.Kind.GROUND
                       ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
-                vertices.add(-1, (p.z - water) / metres, -1, -1 - layer.index());
+                boolean clear = GpuTerrain.clearWater(surface.tile);
+                vertices.add(-1, (p.z - water) / metres, clear ? -1 : -2, -1 - layer.index());
             } else {
                 float rim = shade == null ? 99 : wall ? shade.foot() : shade.rim();
                 vertices.add(-1, rim, wall ? 1 + Math.max(0, shade.rim()) : 0, -1 - layer.index());
@@ -622,7 +645,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
-    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle) {
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle, int gravel) {
         // Rain can start after installation even on a bare board. Only mapped biomes need the hex table.
         var noise = GpuWaterShader.rainNoisePixels();
         int size = noise.getWidth();
@@ -633,12 +656,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         } finally {
             noise.dispose();
         }
-        if (!planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsSoil()) {
+        if (!planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsProfile()) {
             return new VulkanMaterials.Cover(size, copy, 0, 0, null, new float[0]);
         }
         // board-parameters.glsl: light projection (written per frame), density, height, crop thresholds and flags.
         float[] params = new float[24 + 64 + 4];
         params[88] = mantle;
+        params[89] = gravel;
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
@@ -737,6 +761,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
             terrainSlots = Math.max(terrainSlots, soil.index() + 1);
         }
+        int gravel = -1;
+        if (planting.riverbed()) {
+            gravel = surfaces.computeIfAbsent("terrain/surfaces/dirt-debris", this::surface).index();
+            terrainSlots = Math.max(terrainSlots, gravel + 1);
+        }
         int mantle = -1;
         var switches = picking.settings().switches();
         if (planting.has(GroundCoverPlan.Kind.GRASS) && switches.on(BoardSwitch.GROUND_SECOND_LAYER)
@@ -759,7 +788,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var textures = new VulkanTextures(materials, load.progress, () -> load.cancelled);
         load.check();
         load.progress.begin("meshes", 1);
-        var groundCover = cover(textures, switches, soil, mantle);
+        var groundCover = cover(textures, switches, soil, mantle, gravel);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
