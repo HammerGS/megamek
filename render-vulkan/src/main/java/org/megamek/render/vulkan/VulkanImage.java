@@ -27,6 +27,13 @@ final class VulkanImage implements AutoCloseable {
               VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers, VK_FORMAT_UNDEFINED);
     }
 
+    static VulkanImage sprite(VulkanDevice gpu, int width, int height, int levels, int format) {
+        int usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (levels > 1) { usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; }
+        return new VulkanImage(gpu, width, height, format, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+              VK_IMAGE_VIEW_TYPE_2D, levels, 1, VK_FORMAT_UNDEFINED);
+    }
+
     private VulkanImage(VulkanDevice gpu, int width, int height, int format, int usage, int aspect,
           int viewType, int levels, int layers, int alternateFormat) {
         device = gpu.handle();

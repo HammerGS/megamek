@@ -1,0 +1,432 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan;
+
+import static org.lwjgl.vulkan.VK11.*;
+import static org.megamek.render.vulkan.VulkanDevice.check;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.*;
+
+/**
+ * Ordered, clipped sprites and glyphs. Each draw records into one fence-protected command slot on the graphics queue.
+ * The owner waits for the slots before closing. No windowing or widget toolkit is required.
+ */
+public final class VulkanSprites implements AutoCloseable {
+    public enum Format {
+        RGBA8(VK_FORMAT_R8G8B8A8_UNORM, 4),
+        COVERAGE8(VK_FORMAT_R8_UNORM, 1);
+
+        private final int vk, bytes;
+
+        Format(int vk, int bytes) {
+            this.vk = vk;
+            this.bytes = bytes;
+        }
+    }
+
+    private static final int VERTEX = 5, QUAD = 4 * VERTEX, INDEX_QUADS = 4096;
+    private static final int PAGE = 64, TYPE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    private static final int LINEAR = 1, REPEAT_U = 2, REPEAT_V = 4;
+    private final VulkanDevice gpu;
+    private final VkDevice device;
+    private final Map<Integer, Texture> textures = new HashMap<>();
+    private final IdentityHashMap<VkCommandBuffer, Slot> slots = new IdentityHashMap<>();
+    private long sequence;
+    private final List<Run> runs = new ArrayList<>();
+    private final List<Long> pools = new ArrayList<>();
+    private final ArrayDeque<Long> free = new ArrayDeque<>();
+    private final long[] samplers = new long[8];
+    private long setLayout, layout, pipeline;
+    private VulkanBuffer indices;
+    private float[] vertices = new float[QUAD * 256];
+    private int count, used, dirtyStart = Integer.MAX_VALUE, dirtyEnd;
+
+    public VulkanSprites(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
+        this.gpu = gpu;
+        device = gpu.handle();
+        var vert = VulkanDevice.readShader(VulkanSprites.class, "sprites.vert");
+        var frag = VulkanDevice.readShader(VulkanSprites.class, "sprites.frag");
+        try (var stack = MemoryStack.stackPush()) {
+            var result = stack.mallocLong(1);
+            var descriptor = VkDescriptorSetLayoutBinding.calloc(1, stack).descriptorType(TYPE).descriptorCount(1)
+                  .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+            check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pBindings(descriptor), null, result), "Create sprite descriptors");
+            setLayout = result.get(0);
+            var range = VkPushConstantRange.calloc(2, stack);
+            range.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(8);
+            range.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(8).size(4);
+            check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result),
+                  "Create sprite layout");
+            layout = result.get(0);
+            var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(VERTEX * Float.BYTES);
+            var attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+            attributes.get(0).location(0).format(VK_FORMAT_R32G32_SFLOAT);
+            attributes.get(1).location(1).format(VK_FORMAT_R8G8B8A8_UNORM).offset(2 * Float.BYTES);
+            attributes.get(2).location(2).format(VK_FORMAT_R32G32_SFLOAT).offset(3 * Float.BYTES);
+            var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+                  .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
+            pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vert, frag, input,
+                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, null, VulkanGraphicsPipeline.premultiplied(stack));
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    /**
+     * Borrow tightly packed pixels through the first draw using this page. A coverage byte represents the alpha
+     * of a white texel. The inclusive maximum mip level is clamped to the page dimensions. Zero disables mipmaps.
+     */
+    public void upload(int id, int width, int height, Format format, ByteBuffer pixels, int maxLevel,
+          boolean linear, boolean repeatU, boolean repeatV) {
+        if (width < 1 || height < 1 || maxLevel < 0) { throw new IllegalArgumentException("Invalid sprite page"); }
+        int bytes = Math.multiplyExact(Math.multiplyExact(width, height), format.bytes);
+        if (pixels.remaining() < bytes) { throw new IllegalArgumentException("Incomplete sprite pixels"); }
+        int last = Integer.SIZE - 1 - Integer.numberOfLeadingZeros(Math.max(width, height));
+        int levels = Math.min(maxLevel, last) + 1;
+        int mode = (linear ? LINEAR : 0) | (repeatU ? REPEAT_U : 0) | (repeatV ? REPEAT_V : 0);
+        var page = textures.get(id);
+        if (page == null || page.width != width || page.height != height
+              || page.format != format || page.levels != levels || page.mode != mode) {
+            if (page != null) { page.release(); }
+            page = new Texture(width, height, format, levels, mode);
+            textures.put(id, page);
+        }
+        page.pixels = pixels.slice(pixels.position(), bytes);
+    }
+
+    /** Release the ID immediately. Already submitted frames retain the old page independently. */
+    public void remove(int id) {
+        var page = textures.remove(id);
+        if (page != null) { page.release(); }
+    }
+
+    /** Start a new list while retaining textures and space for the previous high-water mark. */
+    public void clear() {
+        for (int i = 0; i < count; i++) { runs.get(i).page = null; }
+        used = count = 0;
+    }
+
+    /**
+     * Append four vertices per quad in perimeter order. Each contains x, y, packed ABGR float, u, v.
+     * Positions and clip use bottom-left framebuffer pixels. Offset and length are in floats.
+     */
+    public void quads(int id, float[] data, int offset, int length, int x, int y, int width, int height) {
+        Objects.checkFromIndexSize(offset, length, data.length);
+        if (length % QUAD != 0) { throw new IllegalArgumentException("Incomplete sprite quad"); }
+        if (length == 0 || width <= 0 || height <= 0) { return; }
+        int end = Math.addExact(used, length);
+        if (end > vertices.length) { vertices = Arrays.copyOf(vertices, Math.max(end, vertices.length * 2)); }
+        if (!Arrays.equals(vertices, used, end, data, offset, offset + length)) {
+            System.arraycopy(data, offset, vertices, used, length);
+            dirtyStart = Math.min(dirtyStart, used);
+            dirtyEnd = Math.max(dirtyEnd, end);
+        }
+        var run = count == 0 ? null : runs.get(count - 1);
+        if (run == null || run.id != id || run.x != x || run.y != y || run.w != width || run.h != height) {
+            if (runs.size() == count) { runs.add(new Run()); }
+            run = runs.get(count++);
+            run.id = id;
+            run.x = x;
+            run.y = y;
+            run.w = width;
+            run.h = height;
+            run.first = used / VERTEX;
+            run.quads = 0;
+        }
+        run.quads += length / QUAD;
+        used = end;
+    }
+
+    private static final class Run {
+        Texture page;
+        int id, first, quads, x, y, w, h;
+    }
+
+    private void createIndices() {
+        indices = new VulkanBuffer(gpu, INDEX_QUADS * 6 * Short.BYTES, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
+        var out = indices.mapped().asShortBuffer();
+        for (int v = 0; v < INDEX_QUADS * 4; v += 4) {
+            out.put((short) v).put((short) (v + 1)).put((short) (v + 2));
+            out.put((short) (v + 2)).put((short) (v + 3)).put((short) v);
+        }
+    }
+
+    /** Record once per slot submission, after the scene. The slot's previous submission must have finished. */
+    public void draw(VkCommandBuffer cmd, VulkanTarget target) {
+        if (dirtyStart < dirtyEnd) {
+            for (var slot : slots.values()) {
+                slot.start = Math.min(slot.start, dirtyStart);
+                slot.end = Math.max(slot.end, dirtyEnd);
+            }
+            dirtyStart = Integer.MAX_VALUE;
+            dirtyEnd = 0;
+        }
+        var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
+        slot.retire();
+        if (count == 0) { return; }
+        if (indices == null) { createIndices(); }
+        slot.prepare(cmd);
+        try (var stack = MemoryStack.stackPush()) {
+            int w = target.width(), h = target.height();
+            target.beginUi(cmd);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            VulkanGraphicsPipeline.viewport(cmd, w, h, stack);
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.floats(2f / w, -2f / h));
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle()), stack.longs(0));
+            vkCmdBindIndexBuffer(cmd, indices.handle(), 0, VK_INDEX_TYPE_UINT16);
+            var clip = VkRect2D.calloc(1, stack);
+            var sets = stack.mallocLong(1);
+            var coverage = stack.mallocInt(1);
+            Format format = null;
+            long bound = 0;
+            int lastLeft = 0, lastBottom = 0, lastRight = w, lastTop = h;
+            for (int i = 0; i < count; i++) {
+                var run = runs.get(i);
+                int left = Math.max(0, run.x), bottom = Math.max(0, run.y);
+                int right = (int) Math.min(w, (long) run.x + run.w);
+                int top = (int) Math.min(h, (long) run.y + run.h);
+                if (left >= right || bottom >= top) { continue; }
+                if (left != lastLeft || bottom != lastBottom || right != lastRight || top != lastTop) {
+                    clip.offset().set(left, h - top);
+                    clip.extent().set(right - left, top - bottom);
+                    vkCmdSetScissor(cmd, 0, clip);
+                    lastLeft = left;
+                    lastBottom = bottom;
+                    lastRight = right;
+                    lastTop = top;
+                }
+                if (bound != run.page.set) {
+                    if (format != run.page.format) {
+                        format = run.page.format;
+                        coverage.put(0, format == Format.COVERAGE8 ? 1 : 0);
+                        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);
+                    }
+                    bound = run.page.set;
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets.put(0, bound), null);
+                }
+                for (int j = 0; j < run.quads; j += INDEX_QUADS) {
+                    vkCmdDrawIndexed(cmd, 6 * Math.min(INDEX_QUADS, run.quads - j), 1, 0, run.first + 4 * j, 0);
+                }
+            }
+            target.end(cmd);
+        }
+    }
+
+    /** Pool immutable page bindings in chunks. A set is reused only after all referencing fences have retired. */
+    private long descriptor(MemoryStack stack, long view, int mode) {
+        var result = stack.mallocLong(1);
+        if (samplers[mode] == 0) {
+            boolean linear = (mode & LINEAR) != 0;
+            int filter = linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+            int clamp = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            var info = VkSamplerCreateInfo.calloc(stack).sType$Default().minFilter(filter).magFilter(filter)
+                  .addressModeU((mode & REPEAT_U) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
+                  .addressModeV((mode & REPEAT_V) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
+                  .mipmapMode(linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
+                  .maxLod(VK_LOD_CLAMP_NONE);
+            check(vkCreateSampler(device, info, null, result), "Create sprite sampler");
+            samplers[mode] = result.get(0);
+        }
+        if (free.isEmpty()) {
+            var sizes = VkDescriptorPoolSize.calloc(1, stack).type(TYPE).descriptorCount(PAGE);
+            check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
+                  .maxSets(PAGE).pPoolSizes(sizes), null, result), "Create sprite descriptor pool");
+            long pool = result.get(0);
+            pools.add(pool);
+            var layouts = stack.mallocLong(PAGE);
+            for (int i = 0; i < PAGE; i++) { layouts.put(i, setLayout); }
+            var sets = stack.mallocLong(PAGE);
+            check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+                  .descriptorPool(pool).pSetLayouts(layouts), sets), "Allocate sprite descriptors");
+            for (int i = 0; i < PAGE; i++) { free.add(sets.get(i)); }
+        }
+        long set = free.removeLast();
+        var image = VkDescriptorImageInfo.calloc(1, stack).sampler(samplers[mode]).imageView(view)
+              .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkUpdateDescriptorSets(device, VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(set)
+              .descriptorCount(1).descriptorType(TYPE).pImageInfo(image), null);
+        return set;
+    }
+
+    private final class Texture {
+        final int width, height, levels, mode;
+        final Format format;
+        int stagingOffset;
+        int references = 1; // The ID and each submitted slot hold one reference apiece.
+        long lastDraw;
+        ByteBuffer pixels;
+        VulkanImage image;
+        long set;
+
+        Texture(int width, int height, Format format, int levels, int mode) {
+            this.width = width;
+            this.height = height;
+            this.format = format;
+            this.levels = levels;
+            this.mode = mode;
+        }
+
+        void release() {
+            if (--references == 0 && image != null) {
+                image.close();
+                free.add(set);
+            }
+        }
+
+        void copy(VkCommandBuffer cmd, VulkanBuffer staging) {
+            try (var stack = MemoryStack.stackPush()) {
+                if (image == null) {
+                    image = VulkanImage.sprite(gpu, width, height, levels, format.vk);
+                    set = descriptor(stack, image.view(), mode);
+                }
+                staging.mapped().put(stagingOffset, pixels, 0, pixels.remaining());
+                pixels = null;
+                // Fully replace the pixels. Wait for previous sampling and mip transfers on this queue.
+                var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(image.handle())
+                      .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                      .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                      .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT
+                            | VK_ACCESS_TRANSFER_WRITE_BIT)
+                      .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+                var range = barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                      .layerCount(1).levelCount(levels);
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barrier);
+                var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
+                copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+                copy.imageExtent().set(width, height, 1);
+                vkCmdCopyBufferToImage(cmd, staging.handle(), image.handle(),
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+                if (levels > 1) {
+                    barrier.oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                          .newLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+                          .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
+                    range.levelCount(1);
+                    var blit = VkImageBlit.calloc(1, stack);
+                    blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+                    blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+                    for (int i = 1; i < levels; i++) {
+                        range.baseMipLevel(i - 1);
+                        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                              0, null, null, barrier);
+                        blit.srcSubresource().mipLevel(i - 1);
+                        blit.dstSubresource().mipLevel(i);
+                        blit.srcOffsets(1).set(Math.max(1, width >> (i - 1)), Math.max(1, height >> (i - 1)), 1);
+                        blit.dstOffsets(1).set(Math.max(1, width >> i), Math.max(1, height >> i), 1);
+                        vkCmdBlitImage(cmd, image.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image.handle(),
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, VK_FILTER_LINEAR);
+                    }
+                    range.baseMipLevel(0).levelCount(levels - 1);
+                    readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                }
+                range.baseMipLevel(levels - 1).levelCount(1);
+                readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            }
+        }
+    }
+
+    private static void readable(VkCommandBuffer cmd, VkImageMemoryBarrier.Buffer barrier, int oldLayout) {
+        barrier.oldLayout(oldLayout).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+              .srcAccessMask(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
+              .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+              0, null, null, barrier);
+    }
+
+    private final class Slot {
+        final List<Texture> pages = new ArrayList<>();
+        VulkanBuffer buffer, staging;
+        int start = Integer.MAX_VALUE, end, valid;
+
+        void retire() {
+            for (int i = 0; i < pages.size(); i++) { pages.get(i).release(); }
+            pages.clear();
+        }
+
+        void prepare(VkCommandBuffer cmd) {
+            // Merge edits across intervening frames. Never read back write-combined mapped memory.
+            int bytes = Math.multiplyExact(used, Float.BYTES);
+            if (buffer == null || buffer.size() < bytes) {
+                buffer = VulkanBuffer.fit(gpu, buffer, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+                valid = 0;
+            }
+            if (valid < used) {
+                start = Math.min(start, valid);
+                end = used;
+            }
+            end = Math.min(end, used);
+            if (start < end) { buffer.mapped().asFloatBuffer().put(start, vertices, start, end - start); }
+            valid = used;
+            start = Integer.MAX_VALUE;
+            end = 0;
+
+            // A font page can be created or updated while widgets emit their quads. Resolve IDs after layout.
+            sequence++;
+            int size = 0;
+            for (int i = 0; i < count; i++) {
+                var run = runs.get(i);
+                var page = textures.get(run.id);
+                if (page == null) { throw new IllegalArgumentException("Unknown sprite page " + run.id); }
+                run.page = page;
+                if (page.lastDraw == sequence) { continue; }
+                page.lastDraw = sequence;
+                page.references++;
+                pages.add(page);
+                if (page.pixels != null) {
+                    page.stagingOffset = size;
+                    size = Math.addExact(size, VulkanUploads.alignedBytes(page.pixels.remaining()));
+                }
+            }
+            // Large first-use atlas uploads should not permanently size each frame's staging allocation.
+            if (staging != null && staging.size() > (4 << 20) && size <= staging.size() / 4) {
+                staging.close();
+                staging = null;
+            }
+            if (size == 0) { return; }
+            staging = VulkanBuffer.fit(gpu, staging, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            for (int i = 0; i < pages.size(); i++) {
+                var page = pages.get(i);
+                if (page.pixels != null) { page.copy(cmd, staging); }
+            }
+        }
+
+        void close() {
+            retire();
+            if (staging != null) { staging.close(); }
+            if (buffer != null) { buffer.close(); }
+        }
+    }
+
+    @Override
+    public void close() {
+        clear();
+        slots.values().forEach(Slot::close);
+        slots.clear();
+        textures.values().forEach(Texture::release);
+        textures.clear();
+        if (indices != null) { indices.close(); }
+        vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipelineLayout(device, layout, null);
+        for (long pool : pools) { vkDestroyDescriptorPool(device, pool, null); }
+        pools.clear();
+        free.clear();
+        vkDestroyDescriptorSetLayout(device, setLayout, null);
+        for (long sampler : samplers) { vkDestroySampler(device, sampler, null); }
+        Arrays.fill(samplers, 0);
+        pipeline = layout = setLayout = 0;
+    }
+}
