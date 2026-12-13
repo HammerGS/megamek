@@ -77,7 +77,8 @@ public final class VulkanShaders {
             return prefix + source.replace("// COVER_BLADES", blades);
         }
         if (file.equals("unit.vert")) {
-            return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n" + source;
+            return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n"
+                  + (shadow ? "" : read("color-space.glsl") + "\n") + source;
         }
         if (file.endsWith(".vert")) {
             if (file.equals("impostor.vert") || file.equals("eid.vert")) {

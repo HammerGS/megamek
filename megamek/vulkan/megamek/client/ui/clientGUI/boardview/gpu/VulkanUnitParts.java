@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
@@ -26,14 +25,12 @@ import com.badlogic.gdx.utils.IntArray;
 /** Rigid parts share geometry across units. A moving joint changes an instance transform, never its mesh. */
 final class VulkanUnitParts {
     private record Key(int id, int part) { }
-    private record Surface(Mesh mesh, int start, int length, float r, float g, float b, float roughness, float metal) {
+    private record Surface(Mesh mesh, int start, int length, float roughness, float metal) {
         static Surface of(NodePart part) {
             var range = part.meshPart;
             var material = part.material;
-            var tint = material.get(ColorAttribute.class, ColorAttribute.Diffuse);
-            var color = tint == null ? Color.WHITE : tint.color;
             var finish = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-            return new Surface(range.mesh, range.offset, range.size, color.r, color.g, color.b,
+            return new Surface(range.mesh, range.offset, range.size,
                   finish == null ? .85f : finish.roughness, finish == null ? 0 : finish.metallic);
         }
 
@@ -58,7 +55,7 @@ final class VulkanUnitParts {
                     vertices.add(point.x, point.y, point.z);
                     vertices.add(data.get(at + 3), data.get(at + 4), data.get(at + 5));
                     vertices.add(roughness, metal);
-                    vertices.add(data.get(at + 6) * r, data.get(at + 7) * g, data.get(at + 8) * b, 1);
+                    vertices.add(data.get(at + 6), data.get(at + 7), data.get(at + 8), 1);
                     // Thermal coordinates follow the skin through the pose. A negative layer selects solid material.
                     point.mul(rest);
                     vertices.add((point.x - box.getCenterX()) * sx, (point.y - box.getCenterY()) * sy,
@@ -82,14 +79,24 @@ final class VulkanUnitParts {
         }
     }
 
-    private record Joint(Node node, NodePart part, Range range) { }
+    private record Joint(Node node, NodePart part, Range range, int rgb) {
+        static int tint(NodePart part) {
+            if ("paint".equals(part.material.id)) { return -1; }
+            var diffuse = part.material.get(ColorAttribute.class, ColorAttribute.Diffuse);
+            return diffuse == null ? 0xffffff : VulkanRig.rgb(diffuse.color);
+        }
+    }
 
-    private record Assembly(BoardScene.UnitModel model, int tint, VulkanRig rig, List<Joint> joints) {
+    private record Assembly(BoardScene.UnitModel model, VulkanRig rig, List<Joint> joints) {
         boolean matches(BoardScene.Unit unit) {
             var next = unit.model();
-            return tint == unit.outlineRgb() && model.damage().removed().equals(next.damage().removed())
-                  && model.damage().wrecked().equals(next.damage().wrecked())
-                  && java.util.Objects.equals(model.state().appearance(), next.state().appearance());
+            if (!model.damage().removed().equals(next.damage().removed())
+                  || !model.damage().wrecked().equals(next.damage().wrecked())) { return false; }
+            var a = model.state().appearance();
+            var b = next.state().appearance();
+            // A paint change must preserve the animator and its LOD hysteresis.
+            return a == b || a != null && b != null && a.searchlightOn() == b.searchlightOn()
+                  && a.inoperableEquipment().equals(b.inoperableEquipment());
         }
     }
 
@@ -97,9 +104,13 @@ final class VulkanUnitParts {
     private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
     private final Map<Key, Assembly> units = new HashMap<>();
     private final Matrix4 world = new Matrix4();
-    private int draws;
+    private final Map<Surface, Range> ranges = new LinkedHashMap<>();
+    private final Supplier<BoardScene> current;
 
-    VulkanUnitParts(GpuUnitModels library) { this.library = library; }
+    VulkanUnitParts(GpuUnitModels library, Supplier<BoardScene> current) {
+        this.library = library;
+        this.current = current;
+    }
 
     static boolean supported(BoardScene.Unit unit) {
         var model = unit.model();
@@ -107,25 +118,15 @@ final class VulkanUnitParts {
               && model.state() != null && model.state().structure().anatomy() != null;
     }
 
-    void append(BoardScene scene, Supplier<BoardScene> current, List<VulkanUnitRun> runs, FloatArray vertices,
-          IntArray indices) {
-        var ranges = new LinkedHashMap<Surface, Range>();
+    void append(List<VulkanUnitRun> runs, FloatArray vertices, IntArray indices) {
         var visible = new HashSet<Integer>();
-        for (var unit : scene.units()) {
+        for (var unit : current.get().units()) {
             if (!supported(unit)) { continue; }
-            var model = unit.model();
             visible.add(unit.id());
-            var visual = library.get(model, unit.id(), unit.part());
-            var rig = visual == null || visual.rigs().isEmpty() ? null : new VulkanRig(visual, unit, surfaces, current);
-            var joints = new ArrayList<Joint>();
-            if (rig != null) {
-                var box = UnitBounds.local(rig.instance);
-                for (var node : rig.instance.nodes) { gather(node, box, ranges, joints); }
-            }
-            units.put(new Key(unit.id(), unit.part()), new Assembly(model, unit.outlineRgb(), rig, joints));
+            var visual = library.get(unit.model(), unit.id(), unit.part());
+            units.put(new Key(unit.id(), unit.part()), dress(unit, visual));
         }
         library.retainAssemblies(visible);
-        draws = ranges.size();
         for (var entry : ranges.entrySet()) {
             var surface = entry.getKey();
             var range = entry.getValue();
@@ -135,41 +136,58 @@ final class VulkanUnitParts {
         }
     }
 
-    private static void gather(Node node, BoundingBox box, Map<Surface, Range> ranges, List<Joint> joints) {
-        for (var part : node.parts) {
-            var range = ranges.computeIfAbsent(Surface.of(part), ignored -> new Range(node, box));
-            range.count++;
-            joints.add(new Joint(node, part, range));
+    /** A fresh CPU pose resets removed parts on repair. All joints, including hidden ones, already have slots. */
+    private Assembly dress(BoardScene.Unit unit, GpuUnitModel visual) {
+        var rig = visual == null || visual.rigs().isEmpty() ? null : new VulkanRig(visual, unit, surfaces, current);
+        var joints = new ArrayList<Joint>();
+        if (rig != null) {
+            var box = UnitBounds.local(visual.instance);
+            for (var node : rig.instance.nodes) { gather(node, box, joints); }
         }
-        for (var child : node.getChildren()) { gather(child, box, ranges, joints); }
+        return new Assembly(unit.model(), rig, joints);
     }
 
-    int draws() { return draws; }
+    private void gather(Node node, BoundingBox box, List<Joint> joints) {
+        for (var part : node.parts) {
+            var range = ranges.computeIfAbsent(Surface.of(part), ignored -> new Range(node, box));
+            if (range.run == null) { range.count++; }
+            joints.add(new Joint(node, part, range, Joint.tint(part)));
+        }
+        for (var child : node.getChildren()) { gather(child, box, joints); }
+    }
+
+    int draws() { return ranges.size(); }
 
     boolean fits(BoardScene.Unit unit) {
-        if (!supported(unit)) { return true; }
-        var found = units.get(new Key(unit.id(), unit.part()));
-        return found != null && found.matches(unit) && library.assembled(unit.model(), unit.id(), unit.part());
+        return units.containsKey(new Key(unit.id(), unit.part()))
+              && library.assembled(unit.model(), unit.id(), unit.part());
     }
 
     GpuUnitInstance pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback,
           float seconds, int id, boolean thermal) {
         if (!supported(unit)) { return null; }
-        var assembly = units.get(new Key(unit.id(), unit.part()));
+        var key = new Key(unit.id(), unit.part());
+        var assembly = units.get(key);
+        if (assembly.rig() == null) { return null; }
+        if (!assembly.matches(unit)) {
+            assembly = dress(unit, assembly.rig().instance.visual());
+            units.put(key, assembly);
+        }
         var rig = assembly.rig();
-        if (rig == null) { return null; }
         rig.pose(camera, unit, travel, playback, seconds);
         float heat = GpuThermalUnits.intensity(unit.heat());
+        int paint = thermal ? 0 : rig.paint(unit);
         for (var joint : assembly.joints()) {
             if (!joint.part.enabled || !rig.instance.visible(joint.node)) { continue; }
             var run = joint.range.run;
             int slot = run.used++;
             world.set(rig.instance.transform).mul(joint.node.globalTransform);
-            run.transform(slot, world, thermal ? 2 : 0, heat);
+            run.transform(slot, world, thermal ? 2 : 0, thermal ? heat : joint.rgb < 0 ? paint : joint.rgb);
             run.records[slot * INSTANCE_FLOATS + 15] = id;
         }
         return rig.instance;
     }
+
     boolean detailChanged(BoardCamera camera) {
         for (var assembly : units.values()) {
             if (assembly.rig != null && assembly.rig.detailChanged(camera)) { return true; }

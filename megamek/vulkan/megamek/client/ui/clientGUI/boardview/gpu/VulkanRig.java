@@ -4,13 +4,14 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 
 /** One Mek's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
     final GpuUnitInstance instance;
     private final UnitAnimator animator;
     private boolean focused;
+    private BoardScene.Pixels pattern;
+    private int average;
     private final Supplier<BoardScene> scene;
 
     VulkanRig(GpuUnitModel visual, BoardScene.Unit unit, BoardSurface.Cache surfaces, Supplier<BoardScene> scene) {
@@ -20,21 +21,26 @@ final class VulkanRig {
         UnitDamageDisplay.show(instance, unit.model().damage());
         var appearance = unit.model().state().appearance();
         if (appearance != null) { visual.showEquipment(instance, appearance); }
-        var paint = paint(unit);
-        for (var material : instance.materials) {
-            if ("paint".equals(material.id)) { material.set(ColorAttribute.createDiffuse(paint)); }
-        }
     }
 
-    /** A patterned camouflage contributes its mean linear pigment until the unit pass can sample the pattern. */
-    private static Color paint(BoardScene.Unit unit) {
+    // One exact RGB8 integer fits in the float shared with EID heat. Average a pattern only when the artwork changes.
+    int paint(BoardScene.Unit unit) {
         var appearance = unit.model().state().appearance();
         var camo = appearance == null ? null : appearance.camo();
-        if (camo != null && camo.image() != null) { return GpuCutout.averageColor(camo.image()); }
-        var color = new Color(Color.WHITE);
-        Color.rgb888ToColor(color, camo == null ? unit.outlineRgb() : camo.rgb());
-        return GpuColor.linear(color);
+        if (camo == null || camo.image() == null) {
+            pattern = null;
+            return (camo == null ? unit.outlineRgb() : camo.rgb()) & 0xffffff;
+        }
+        if (pattern != camo.image()) {
+            pattern = camo.image();
+            average = rgb(GpuCutout.averageColor(pattern));
+        }
+        return average;
     }
+
+    static int rgb(Color color) { return channel(color.r) << 16 | channel(color.g) << 8 | channel(color.b); }
+
+    private static int channel(float linear) { return Math.min(255, Math.round(255 * GpuColor.display(linear))); }
 
     void pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, float seconds) {
         var visual = instance.visual();

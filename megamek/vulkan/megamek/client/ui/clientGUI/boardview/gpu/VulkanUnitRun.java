@@ -35,7 +35,7 @@ final class VulkanUnitRun {
 
     int end() { return first + capacity; }
 
-    void transform(int slot, Matrix4 world, int mode, float heat) {
+    void transform(int slot, Matrix4 world, int mode, float tintOrHeat) {
         int at = slot * INSTANCE_FLOATS;
         var v = world.val;
         System.arraycopy(v, Matrix4.M03, records, at, 3);
@@ -45,12 +45,22 @@ final class VulkanUnitRun {
         // Stop before the object ID. A marker can rotate without a new presentation.
         System.arraycopy(v, 0, records, at + 4, 11);
         records[at + 7] = mode;
-        records[at + 11] = heat;
+        records[at + 11] = tintOrHeat;
     }
 
     boolean changed() {
         int floats = used * INSTANCE_FLOATS;
         return used != submitted || !Arrays.equals(records, 0, floats, uploaded, 0, floats);
+    }
+
+    /** Only pose and participation affect a caster. Color, heat and picking IDs never reach the shadow shader. */
+    boolean shadowChanged() {
+        if (used != submitted) { return true; }
+        for (int i = 0; i < used * INSTANCE_FLOATS; i += INSTANCE_FLOATS) {
+            if (!Arrays.equals(records, i, i + 11, uploaded, i, i + 11)
+                  || !Arrays.equals(records, i + 12, i + 15, uploaded, i + 12, i + 15)) { return true; }
+        }
+        return false;
     }
 
     void write(VkCommandBuffer cmd, VulkanIndexedBatch batch) {

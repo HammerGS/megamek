@@ -30,12 +30,6 @@ final class VulkanDamageCheck {
         var right = new Vector3(Vector3.X).rotate(Vector3.Z, -60 * unit.location().facing());
         int arm = right.dot(camera.camera.direction) < 0 ? Mek.LOC_RIGHT_ARM : Mek.LOC_LEFT_ARM;
         var damage = detached(arm);
-        var model = unit.model();
-        var changed = new BoardScene.UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(),
-              model.twist(), damage, model.state());
-        roster.set(index, new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(),
-              unit.sensorContact(), unit.annotations(), unit.height(), unit.airborne(), changed, unit.outlineRgb(),
-              unit.footprint(), unit.attachment(), unit.heat()));
 
         var target = view.target();
         int w = target.width(), h = target.height();
@@ -44,6 +38,8 @@ final class VulkanDamageCheck {
         var status = view.units().status();
         int sample;
         try {
+            repaint(view, readback, scene, unit, index, intact);
+            roster.set(index, dress(unit, damage, unit.model().state()));
             install(view, scene.withUnits(roster));
             view.board().status(status);
             var damaged = render(view.board(), target, view.commands(), readback, 0);
@@ -60,6 +56,47 @@ final class VulkanDamageCheck {
               || !unit.equals(view.board().pickUnit(sample % w, sample / w, w, h))) {
             throw new AssertionError("Restoring the Atlas failed to restore color, ID, depth or arm pick");
         }
+    }
+
+    private static BoardScene.Unit dress(BoardScene.Unit unit, BoardScene.LocationDamage damage, UnitModelState state) {
+        var model = unit.model();
+        var changed = new BoardScene.UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(),
+              model.twist(), damage, state);
+        return new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(),
+              unit.sensorContact(), unit.annotations(), unit.height(), unit.airborne(), changed, unit.outlineRgb(),
+              unit.footprint(), unit.attachment(), unit.heat());
+    }
+
+    /** Only this unit changes color. Everything else, including the shadow map, must survive untouched. */
+    private static void repaint(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
+          BoardScene.Unit unit, int index, ByteBuffer intact) {
+        var state = unit.model().state();
+        var original = state.appearance();
+        var camo = new UnitModelState.Camo("", "", 0, 10, 0xff4b12, null, null);
+        var paint = new UnitModelState.Appearance(original.inoperableEquipment(), original.searchlightOn(), camo,
+              original.fighters(), original.bodyStage());
+        var roster = new ArrayList<>(scene.units());
+        roster.set(index, dress(unit, unit.model().damage(), new UnitModelState(state.structure(), paint, state.pose())));
+        int shadows = view.units().shadowPasses(), draws = view.units().modelDraws();
+        install(view, scene.withUnits(roster));
+        var image = render(view.board(), view.target(), view.commands(), readback, 0);
+        int count = view.target().width() * view.target().height(), changed = 0;
+        for (int p = 0; p < count; p++) {
+            int id = 4 * (count + p), depth = 4 * (2 * count + p);
+            if (image.getInt(id) != intact.getInt(id) || image.getInt(depth) != intact.getInt(depth)) {
+                throw new AssertionError("Repaint moved geometry");
+            }
+            if (image.getInt(4 * p) != intact.getInt(4 * p)) {
+                if (image.getInt(id) != scene.tiles().size() + 1 + index) {
+                    throw new AssertionError("Repaint spread outside the unit");
+                }
+                changed++;
+            }
+        }
+        if (changed < 64 || shadows != view.units().shadowPasses() || draws != view.units().modelDraws()) {
+            throw new AssertionError("Expected one repaint without extra draws or shadows, got " + changed + " pixels");
+        }
+        System.out.printf("Repainted %d Atlas pixels with shared geometry and no shadow pass%n", changed);
     }
 
     /** Capture real damage on an independent fixture entity, leaving the game used by later checks unchanged. */
@@ -83,9 +120,7 @@ final class VulkanDamageCheck {
 
     private static void install(VulkanBoardSession view, BoardScene scene) {
         var playback = new UnitPlayback();
-        if (view.board().units(scene, playback)) { return; }
-        view.replaceUnits(scene);
-        if (!view.board().units(scene, playback)) { throw new AssertionError("Atlas damage revision did not fit"); }
+        if (!view.board().units(scene, playback)) { throw new AssertionError("Damage requested new artwork"); }
     }
 
     /** A lost arm exposes a deeper surface. Reject changes to the other two instances of the same model. */

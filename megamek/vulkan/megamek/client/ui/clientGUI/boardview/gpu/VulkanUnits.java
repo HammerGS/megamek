@@ -179,8 +179,8 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (mode == UnitDisplayMode.MODELS) {
             if (library == null) { library = GpuUnitModels.cpu(); }
-            models = new VulkanUnitParts(library);
-            models.append(scene, this::scene, runs, vertices, indices);
+            models = new VulkanUnitParts(library, this::scene);
+            models.append(runs, vertices, indices);
         }
         int draws = runs.size();
         int[] jobs = new int[draws * JOB_WORDS], parts = new int[draws * PART_WORDS];
@@ -347,7 +347,7 @@ final class VulkanUnits implements AutoCloseable {
             for (var run : runs) {
                 if ((!rebuild && run != sensors.run) || !run.changed()) { continue; }
                 if (!changed) { batch.beginUpdates(cmd); }
-                relight |= run != sensors.run;
+                if (!relight && run != sensors.run) { relight = run.shadowChanged(); }
                 run.write(cmd, batch);
                 uploadedRuns++;
                 changed = true;

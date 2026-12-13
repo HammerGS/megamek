@@ -38,6 +38,9 @@ void main() {
     direction = mat3(cross(y, z), cross(z, x), cross(x, y)) * normal;
     texCoord = uv;
     pigment = color.rgb;
+    if (shape.w < 0.0 && basisX.w == 0.0 && basisY.w != 16777215.0) {
+        pigment *= toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
+    }
     relative = shape.xyz;
     objectID = uint(basisZ.w);
     bool cap = shape.w >= 0.0 && normal.z > 0.5;
