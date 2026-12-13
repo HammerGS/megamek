@@ -26,6 +26,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var clean = ByteBuffer.allocate(3 * bytes).order(pixels.order()).put(0, pixels, 0, 3 * bytes);
         var check = new VulkanUiCheck(view, readback, clean);
         check.loading();
+        check.hover(output);
         view.ui().update(view.board(), false, false, card, 1);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
@@ -42,6 +43,36 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         check.blend();
         System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
               normal, large);
+    }
+
+    private void hover(Path output) throws IOException {
+        int w = view.target().width(), h = view.target().height();
+        var board = view.board();
+        var pick = board.selection(w / 2, h / 2, w, h);
+        if (pick.coords() == null) { throw new AssertionError("Missing center hex for hover"); }
+        view.ui().prepareOutline();
+        view.ui().hover(board, pick);
+        var pixels = draw();
+        VulkanBoardPreview.save(pixels, output.resolveSibling(output.getFileName().toString()
+              .replace("-card.png", "-hover.png")));
+        int bytes = w * h * Integer.BYTES;
+        var normal = ByteBuffer.allocate(bytes).order(clean.order()).put(0, pixels, 0, bytes);
+        if (!normal.equals(draw().slice(0, bytes))) { throw new AssertionError("Hover flickered on redraw"); }
+
+        float above = BoardTacticalGeometry.floatingZ(board.scene(), pick.coords()) + 3 * BoardGeometry.level();
+        view.ui().hover(board, new GpuBoardClicks.Pick(pick.coords(), pick.entityId(), above, true));
+        var raised = draw();
+        int changed = 0, shifted = 0;
+        for (int p = 0; p < bytes; p += 4) {
+            if (normal.getInt(p) != clean.getInt(p)) { changed++; }
+            if (normal.getInt(p) != raised.getInt(p)) { shifted++; }
+        }
+        if (changed < 6 || shifted < 6 || changed > w * h / 8) {
+            throw new AssertionError("Unexpected hover coverage " + changed + ", changed floor " + shifted);
+        }
+        view.ui().hover(board, GpuBoardClicks.Pick.NONE);
+        if (!clean.equals(draw())) { throw new AssertionError("Hover survived pointer exit"); }
+        System.out.printf("Verified hover (%d pixels) and raised floor (%d changed pixels)%n", changed, shifted);
     }
 
     private void loading() throws IOException {

@@ -146,6 +146,7 @@ final class VulkanBoardLoop {
             }
             return false;
         }
+        view.ui().prepareOutline();
         installations++;
         var installed = board.scene();
         var sky = timeline.atmosphere();
@@ -173,7 +174,7 @@ final class VulkanBoardLoop {
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
             if (!view.present(source, frame, clicks)) { continue; }
-            view.input().hover(source, size, board, timeline.playback.movement() != null);
+            view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
             first = false;
             if (++shown == 1) {
                 System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),

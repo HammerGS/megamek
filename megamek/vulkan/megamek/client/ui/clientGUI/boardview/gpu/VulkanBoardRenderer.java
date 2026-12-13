@@ -136,6 +136,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         eid = enabled;
     }
 
+    /** Borrow the reversed-depth view matrix through this frame's overlay draws. */
+    float[] projection() { return camera.camera; }
+
     boolean eid() { return eid; }
     long uploadBytes() { return uploadBytes; }
     void setGrass(boolean enabled, float height) {

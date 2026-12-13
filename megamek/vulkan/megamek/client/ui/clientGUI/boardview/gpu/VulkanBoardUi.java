@@ -13,6 +13,7 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.common.Configuration;
+import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.vulkan.*;
@@ -24,6 +25,10 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanTarget target;
     private final BoardCamera camera;
     private VulkanUi batch;
+    private VulkanLines outline;
+    private float[] projection;
+    private Coords hovered;
+    private float top = Float.NaN;
     private GlyphAtlas atlas;
     private Font loadingFont;
     private VulkanUi.Layer projected, measurement, panel;
@@ -53,6 +58,9 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
+        if (outline != null) { outline.clear(); }
+        hovered = null;
+        projection = null;
     }
 
     static Font face(String path) throws IOException {
@@ -165,12 +173,38 @@ final class VulkanBoardUi implements AutoCloseable {
         scale = factor;
     }
 
+    void prepareOutline() throws IOException {
+        if (outline == null) { outline = new VulkanLines(gpu, cache, target); }
+    }
+
+    void hover(VulkanBoardRenderer board, GpuBoardClicks.Pick pick) {
+        var scene = board.scene();
+        var at = pick.coords();
+        if (at == null || scene.tile(at) == null) {
+            if (hovered != null) { outline.clear(); }
+            hovered = null;
+            projection = null;
+            return;
+        }
+        float height = GpuHexHover.top(scene, at, pick.floorZ());
+        if (at.equals(hovered) && Float.compare(top, height) == 0) { return; }
+        hovered = at;
+        top = height;
+        projection = board.projection();
+        outline.clear();
+        GpuHexHover.outline(scene, at, top, outline::line);
+    }
+
     void draw(VkCommandBuffer cmd) {
+        if (projection != null) {
+            outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
+        }
         if (batch != null) { batch.draw(cmd, target); }
     }
 
     @Override
     public void close() {
+        if (outline != null) { outline.close(); }
         if (batch != null) { batch.close(); }
     }
 }

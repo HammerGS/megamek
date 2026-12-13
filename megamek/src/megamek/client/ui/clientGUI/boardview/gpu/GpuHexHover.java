@@ -44,26 +44,34 @@ final class GpuHexHover {
     }
 
     static void draw(ShapeRenderer lines, BoardScene scene, Coords coords, float top, float alpha) {
-        float base = BoardTacticalGeometry.floatingZ(scene, coords);
-        lines.setColor(1, 1, 1, alpha);
-        ring(lines, coords, Float.isNaN(top) ? base : top);
-        if (!Float.isNaN(top)) {
-            lines.setColor(1, 1, 1, alpha * .25f);
-            ring(lines, coords, base);
-            Vector3 center = BoardGeometry.center(coords, 0);
-            for (int edge = 0; edge < 6; edge++) {
-                Vector3 corner = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
-                lines.line(corner.x, corner.y, base, corner.x, corner.y, top);
-            }
-        }
+        outline(scene, coords, top, (x, y, z, endX, endY, endZ, strength) -> {
+            lines.setColor(1, 1, 1, alpha * strength);
+            lines.line(x, y, z, endX, endY, endZ);
+        });
     }
 
-    private static void ring(ShapeRenderer lines, Coords coords, float z) {
+    @FunctionalInterface
+    interface Segment {
+        void line(float x, float y, float z, float endX, float endY, float endZ, float strength);
+    }
+
+    /** The upper floor owns the bright ring. Its footprint and connecting edges are quarter intensity. */
+    static void outline(BoardScene scene, Coords coords, float top, Segment lines) {
+        float base = BoardTacticalGeometry.floatingZ(scene, coords);
+        boolean raised = !Float.isNaN(top);
+        float z = raised ? top : base;
         Vector3 center = BoardGeometry.center(coords, 0);
-        for (int edge = 0; edge < 6; edge++) {
-            Vector3 a = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
-            Vector3 b = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge + 1), center, GpuBattleView.HOVER_HEX_INSET);
-            lines.line(a.x, a.y, z, b.x, b.y, z);
+        Vector3 first = BoardGeometry.inset(BoardGeometry.corner(coords, 0, 0), center, GpuBattleView.HOVER_HEX_INSET);
+        Vector3 a = first;
+        for (int edge = 1; edge <= 6; edge++) {
+            Vector3 b = edge == 6 ? first
+                  : BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
+            lines.line(a.x, a.y, z, b.x, b.y, z, 1);
+            if (raised) {
+                lines.line(a.x, a.y, base, b.x, b.y, base, .25f);
+                lines.line(a.x, a.y, base, a.x, a.y, z, .25f);
+            }
+            a = b;
         }
     }
 }
