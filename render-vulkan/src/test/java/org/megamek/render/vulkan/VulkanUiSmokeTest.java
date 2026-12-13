@@ -47,7 +47,7 @@ class VulkanUiSmokeTest {
         try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, 321, 201, VulkanTarget.Mode.DISPLAY);
-              var lines = new VulkanLines(gpu, VK_NULL_HANDLE, target)) {
+              var lines = new VulkanShapes(gpu, VK_NULL_HANDLE, target)) {
             lines.line(-.9f, 0, .5f, .9f, 0, .5f, 1);
             checkDepth(gpu, commands, target, lines);
             target.resize(467, 127);
@@ -55,7 +55,51 @@ class VulkanUiSmokeTest {
         }
     }
 
-    private static void checkDepth(VulkanDevice gpu, VulkanCommands commands, VulkanTarget target, VulkanLines lines) {
+    @Test
+    void worldTrianglesRespectDepthAndPreservePicking() throws IOException {
+        int w = 96, h = 32;
+        try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
+              var commands = new VulkanCommands(gpu);
+              var target = new VulkanTarget(gpu, w, h);
+              var shapes = VulkanShapes.triangles(gpu, VK_NULL_HANDLE, target);
+              var buffer = new VulkanBuffer(gpu, target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+              var stack = MemoryStack.stackPush()) {
+            // Cover all three regions with each color. At equal depth only the visible triangle should survive.
+            shapes.triangle(-1, -1, .5f, 3, -1, .5f, -1, 3, .5f, 1, 0, 0, .5f);
+            shapes.endHidden();
+            shapes.triangle(-1, -1, .5f, 3, -1, .5f, -1, 3, .5f, 0, .5f, 1, .5f);
+            var cmd = commands.begin();
+            target.begin(cmd, 0, 0, 0);
+            var clear = VkClearAttachment.calloc(2, stack);
+            clear.get(0).aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).clearValue().depthStencil().depth(.75f);
+            clear.get(1).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).colorAttachment(1).clearValue().color().uint32(0, 42);
+            var area = VkClearRect.calloc(1, stack).layerCount(1);
+            area.rect().extent().set(w / 3, h);
+            vkCmdClearAttachments(cmd, clear, area);
+            clear.get(0).clearValue().depthStencil().depth(.5f);
+            area.rect().offset().set(w / 3, 0);
+            vkCmdClearAttachments(cmd, clear, area);
+            target.end(cmd);
+            shapes.draw(cmd, target, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 });
+            target.copyTo(cmd, buffer.handle(), 0);
+            VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            commands.submit();
+            commands.await();
+
+            var pixels = buffer.mapped();
+            for (int i = 0; i < 3; i++) {
+                int at = 4 * ((h / 2) * w + w / 6 + i * (w / 3));
+                // Linear alpha blending into the sRGB attachment over black.
+                assertEquals(i == 0 ? 188 : 0, pixels.get(at) & 255, 2);
+                assertEquals(i == 0 ? 0 : 137, pixels.get(at + 1) & 255, 2);
+                assertEquals(i == 0 ? 0 : 188, pixels.get(at + 2) & 255, 2);
+                assertEquals(i < 2 ? 42 : 0, pixels.getInt(4 * w * h + at));
+                assertEquals(i == 0 ? .75f : i == 1 ? .5f : 0f, pixels.getFloat(8 * w * h + at));
+            }
+        }
+    }
+
+    private static void checkDepth(VulkanDevice gpu, VulkanCommands commands, VulkanTarget target, VulkanShapes lines) {
         int w = target.width(), h = target.height();
         try (var buffer = new VulkanBuffer(gpu, target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
               var stack = MemoryStack.stackPush()) {

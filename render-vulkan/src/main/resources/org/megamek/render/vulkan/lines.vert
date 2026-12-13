@@ -1,10 +1,12 @@
 #version 450
-layout(location=0) in vec4 point;
+layout(location=0) in vec3 point;
+layout(location=1) in vec4 pigment;
 layout(push_constant) uniform View { mat4 projection; vec4 color; };
 layout(location=0) out vec4 ink;
 void main() {
-    gl_Position = projection * vec4(point.xyz, 1.0);
+    gl_Position = projection * vec4(point, 1.0);
     gl_Position.y = -gl_Position.y;
-    float alpha = color.a * point.w;
-    ink = vec4(color.rgb * alpha, alpha);
+    // Triangles supply linear RGBA8. Lines supply just the original float alpha in the first channel.
+    vec4 tint = color.a < 0.0 ? pigment : vec4(color.rgb, color.a * pigment.r);
+    ink = vec4(tint.rgb * tint.a, tint.a);
 }

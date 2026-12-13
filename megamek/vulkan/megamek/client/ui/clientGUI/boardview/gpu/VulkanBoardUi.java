@@ -26,7 +26,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanTarget target;
     private final BoardCamera camera;
     private VulkanUi batch;
-    private VulkanLines outline;
+    private VulkanShapes outline;
     private float[] projection;
     private Coords hovered;
     private float top = Float.NaN;
@@ -215,7 +215,7 @@ final class VulkanBoardUi implements AutoCloseable {
     }
 
     void prepareOutline() throws IOException {
-        if (outline == null) { outline = new VulkanLines(gpu, cache, target); }
+        if (outline == null) { outline = new VulkanShapes(gpu, cache, target); }
     }
 
     void hover(VulkanBoardRenderer board, GpuBoardClicks.Pick pick) {
