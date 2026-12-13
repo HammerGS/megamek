@@ -543,7 +543,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
-    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil,
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
           BoardAtmosphere.Effects effects) {
         // board-parameters.glsl: light projection (filled at install), density, height, crop thresholds and flags.
         float[] params = new float[24 + 64 + 4];
@@ -551,14 +551,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         params[88] = wind.x;
         params[89] = wind.y;
         params[90] = Math.max(GpuOcean.CALM_BREEZE, wind.z);
+        params[91] = mantle;
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
         params[15] = -1;
         params[22] = soil == null ? -1 : soil.index();
-        if (switches.on(BoardSwitch.GROUND_TONE_PATCHES)) {
-            params[23] = switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? 2 : 1;
-        }
+        params[23] = switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? 2 : 1;
+        if (!switches.on(BoardSwitch.GROUND_TONE_PATCHES)) { params[23] *= -1; }
         // The ground contact pass lowers each structure by the maximum blade height.
         params[16] = extent.min.z - metres - GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
         params[17] = params[16] - extent.max.z - metres;
@@ -604,8 +604,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (planting.needsSoil()) {
             soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
             terrainSlots = Math.max(terrainSlots, soil.index() + 1);
-            if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
         }
+        int mantle = -1;
+        var switches = picking.settings().switches();
+        if (planting.has(GroundCoverPlan.Kind.GRASS) && switches.on(BoardSwitch.GROUND_SECOND_LAYER)
+              && switches.on(BoardSwitch.GROUND_WEAR_THROUGH)
+              && surfaces.containsKey(VulkanGround.material(BoardScene.Surface.GRASS.ordinal(), false))) {
+            var name = "terrain/surfaces/" + GpuTerrain.mantleMaterial(BoardScene.Surface.GRASS);
+            mantle = surfaces.computeIfAbsent(name, this::surface).index();
+            terrainSlots = Math.max(terrainSlots, mantle + 1);
+        }
+        if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
         int vertexFloats = Math.addExact(vertices.size, water.vertexFloats());
@@ -632,7 +641,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         load.progress.begin("meshes", 1);
         var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.needsSoil()
-              ? cover(textures, picking.settings().switches(), soil, atmosphere.effects()) : null;
+              ? cover(textures, switches, soil, mantle, atmosphere.effects()) : null;
         int[] layers = new int[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
         for (var surface : surfaces.values()) {

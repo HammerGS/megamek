@@ -11,9 +11,10 @@ layout(std140, binding=5) uniform Board {
     vec2 u_cropKeep;
     vec2 u_cropFade;
     float u_soilSlot;
-    float u_toneScales; // 0 disables patches, 1 or 2 selects the broad noise scales.
+    float u_toneScales; // Magnitude selects the broad noise scales. Negative disables color patches.
     vec4 u_land[16];
-    vec4 u_waterWind;
+    vec3 u_waterWind;
+    float u_mantleSlot;
 #endif
 };
 #if defined(COVER_PASS) || defined(SOIL_PASS)

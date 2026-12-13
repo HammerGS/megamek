@@ -2,15 +2,46 @@
 layout(location=8) in vec2 bankProfile;
 layout(binding=7) uniform sampler2DArray u_detail;
 
-// Work on the grass contribution alone. The blended height and normal supply the wear without more texture reads.
-vec3 grassPigment(vec3 worldMetres, vec3 turf, float height, vec3 face, vec3 normal, inout vec3 orm) {
-    vec3 fields = compactFields(worldMetres, u_toneScales > 1.0);
-    float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
-    vec3 color = groundToneOf(bvec4(false, false, false, true), turf, worldMetres,
-          fields.x, fields.y, fields.z, rim, 0.0);
-    vec3 pigment = grassWeathering(terrainWear(fields, height, orm.r, face, normal));
-    orm.g = mix(orm.g, .98, max(max(abs(pigment.r), abs(pigment.g)), abs(pigment.b)));
-    return color * authoredPigmentGain(vec3(1.0) + pigment);
+// Read the second layer only where its tallest grains can reach the surface. At lower quality the board
+// has no mantle slot and the entire draw skips this work. Both layers use the same world-space projection.
+float wornSoil(vec3 worldMetres, vec3 fields, float weight, vec3 face, inout vec4 base, inout vec3 orm,
+      inout vec3 N, inout vec3 color) {
+    float soil = wornTurf(fields.x, fields.y, fields.z, face.z);
+    float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
+    if (soil <= .02 || best <= -materialBlendWidth() - 1e-4) { return 0.0; }
+    vec4 entry = u_terrain[int(u_mantleSlot)];
+    vec3 uv = vec3(worldMetres.xy * vec2(entry.y, -entry.y), entry.x);
+    float lod = log2(max(1.0, pixelMetres * entry.y * float(textureSize(u_albedo, 0).x)));
+    vec4 ground = textureLod(u_albedo, uv, lod);
+    float share = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(base.a, ground.a, 0.0, 0.0)).y;
+    if (share > 0.0) {
+        color = mix(color, ground.rgb * weight, share);
+        float amount = share * weight;
+        base.a = mix(base.a, ground.a, amount);
+        orm = mix(orm, textureLod(u_finish, uv, lod).rgb * vec3(1.0, entry.zw), amount);
+        vec2 xy = textureLod(u_normal, uv, lod).rg * 2.0 - 1.0;
+        vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
+        N = normalize(mix(N, normalize(soilNormal), amount));
+    }
+    return share;
+}
+
+void grassSurface(vec3 worldMetres, vec4 turf, vec3 face, inout vec4 base, inout vec3 orm, inout vec3 N) {
+    vec3 fields = compactFields(worldMetres, abs(u_toneScales) > 1.0);
+    vec3 color = turf.rgb;
+    float share = 0.0;
+    if (u_mantleSlot >= 0.0 && bankProfile.y >= 0.0) {
+        share = wornSoil(worldMetres, fields, turf.a, face, base, orm, N, color);
+    }
+    if (u_toneScales > 0.0) {
+        float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
+        vec3 tone = groundToneOf(bvec4(false, false, false, true), color, worldMetres,
+              fields.x, fields.y, fields.z, rim, 0.0);
+        color = mix(tone, color, share);
+    }
+    vec3 pigment = grassWeathering(terrainWear(fields, base.a, orm.r, face, N));
+    orm.g = mix(orm.g, .98, turf.a * max(max(abs(pigment.r), abs(pigment.g)), abs(pigment.b)));
+    base.rgb = base.rgb - turf.rgb + color * authoredPigmentGain(vec3(1.0) + pigment);
 }
 
 // World derivatives are captured before the coverage tests. Only open pools receive a water film.

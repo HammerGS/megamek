@@ -32,6 +32,11 @@ vec4 terrainWear(vec3 fields, float height, float cavity, vec3 face, vec3 normal
     return vec4(recess * exposure, low * exposure, edge * abrasion, high * abrasion);
 }
 
+// Fraction of level turf worn down to bare soil before the two materials compete by height.
+float wornTurf(float broad, float fine, float region, float up) {
+    return .48 * smoothstep(.45, .68, broad * .5 + region * .35 + fine * .15) * smoothstep(.88, .98, up);
+}
+
 vec3 grassWeathering(vec4 wear) {
     // Soil in worn turf, straw-coloured tips.
     return vec3(.24, .11, .025) * mix(wear.z, wear.w, .70) - vec3(.12, .24, .18) * mix(wear.x, wear.y, .25);

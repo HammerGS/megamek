@@ -539,8 +539,7 @@ TerrainMaterial coverLayer(TerrainMaterial strongest, MaterialProjection p, floa
 // and tropical floor, thin hardpan on arid ground; 0 for the other families.
 float levelSoil(float familyId, float broad, float fine, float region, float up, float sediment) {
     if (isFamily(familyId, 0.0) || isFamily(familyId, TROPICAL_FAMILY)) {
-        return .48 * smoothstep(.45, .68, broad * .5 + region * .35 + fine * .15) * smoothstep(.88, .98, up)
-              * (1.0 - sediment);
+        return wornTurf(broad, fine, region, up) * (1.0 - sediment);
     }
     if (isFamily(familyId, DESERT_FAMILY) || isFamily(familyId, MARS_FAMILY) || isFamily(familyId, VOLCANO_FAMILY)) {
         return .92 * smoothstep(.50, .72, region * .6 + broad * .3 + fine * .1) * smoothstep(.82, .97, up);
