@@ -94,6 +94,13 @@ final class KitView {
         snapshot.update(board);
     }
 
+    /** Preserve the original clip range and depth direction of the OpenGL reference. */
+    float[] glCamera() {
+        float[] result = camera.clone();
+        System.arraycopy(board.camera.combined.val, 0, result, 0, 16);
+        return result;
+    }
+
     /** Signed start in turn.w, matching GpuTreeInstances. Zero denotes a stable placement. */
     void transition(float start) {
         for (int i = 7; i < source.length; i += InstancePass.INSTANCE_FLOATS) { source[i] = start; }

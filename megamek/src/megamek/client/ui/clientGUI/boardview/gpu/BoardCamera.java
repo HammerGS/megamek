@@ -1300,13 +1300,15 @@ final class BoardCamera {
     }
 
     /** Screen coordinates use the bottom-left origin, without relying on a global graphics viewport. */
+    /** Exact perspective direction at an NDC position. Inverting a deep frustum loses anchor precision.
+     * Keep it unnormalised so a drag along the board edge cannot round sideways. */
+    Vector3 perspectiveDirection(float x, float y) {
+        return new Vector3(camera.direction).crs(camera.up).nor().scl(x / camera.projection.val[Matrix4.M00])
+              .add(camera.direction).mulAdd(camera.up, y / camera.projection.val[Matrix4.M11]);
+    }
+
     private Vector3 pointOnPlane(float x, float y, float plane) {
-        Vector3 right = new Vector3(camera.direction).crs(camera.up).nor();
-        // The perspective ray uses the exact camera basis; inverting a very deep frustum loses anchor precision.
-        // Keep it unnormalized: normalization can add sideways rounding error that blocks a drag along an edge.
-        Vector3 direction = new Vector3(camera.direction)
-              .mulAdd(right, (2 * x / camera.viewportWidth - 1) / camera.projection.val[Matrix4.M00])
-              .mulAdd(camera.up, (2 * y / camera.viewportHeight - 1) / camera.projection.val[Matrix4.M11]);
+        var direction = perspectiveDirection(2 * x / camera.viewportWidth - 1, 2 * y / camera.viewportHeight - 1);
         if (direction.z >= -.00001f) { return null; }
         float distance = (plane - camera.position.z) / direction.z;
         return distance >= 0 ? new Vector3(camera.position).mulAdd(direction, distance) : null;

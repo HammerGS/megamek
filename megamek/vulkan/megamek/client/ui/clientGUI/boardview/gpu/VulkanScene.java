@@ -29,7 +29,7 @@ import org.megamek.render.vulkan.VulkanWireframe;
 /** One CPU revision of the board. Its graphics arrays can be released after staging. */
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
-          Map<Coords, BoardBridge.Shape> bridges, float floor) {
+          Map<Coords, BoardBridge.Shape> bridges, float floor, TerrainSettings settings) {
         BoardGeometry.Hit hit(Ray ray) {
             var nearest = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
             for (var entry : bridges.entrySet()) {
@@ -128,7 +128,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstRoad = builder.draws.size();
         var atlas = roads.pack(builder);
         builder.endHex();
-        return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(bridges), floor),
+        return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(bridges), floor, settings),
               atlas, water, firstRoad, atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere);
     }
 

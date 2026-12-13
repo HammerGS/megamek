@@ -173,6 +173,7 @@ final class VulkanInput implements AutoCloseable {
                     camera.setTactical(!camera.tactical(), scene);
                 }
                 case GLFW_KEY_F -> board.eid(!board.eid());
+                case GLFW_KEY_P -> camera.setFirstPerson(!camera.firstPerson());
                 case GLFW_KEY_I -> {
                     camera.setTactical(false, scene);
                     camera.setIsometric(true);
@@ -185,7 +186,11 @@ final class VulkanInput implements AutoCloseable {
             boolean shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS
                   || glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
             float speed = BoardCameraControls.speed(shift ? InputEvent.SHIFT_DOWN_MASK : 0);
-            BoardCameraControls.move(camera, held, elapsed * speed, sx, sy);
+            if (camera.firstPerson()) {
+                BoardCameraControls.fly(camera, held, elapsed, speed);
+            } else {
+                BoardCameraControls.move(camera, held, elapsed * speed, sx, sy);
+            }
         }
         if (panX != 0 || panY != 0) {
             BoardCameraControls.drag(camera, false, (float) (panX * sx), (float) (panY * sy), scale);

@@ -18,6 +18,9 @@ import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.*;
 
@@ -104,6 +107,9 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            if (Boolean.getBoolean("checkFlight")) {
+                flight(view, readback, scene, camera, path.resolve(name + "-flight.png"));
+            }
             if (eid) {
                 VulkanEidCheck.verify(board, target, commands, readback, scene, camera, path, name);
             }
@@ -122,6 +128,39 @@ public final class VulkanBoardPreview {
                 profile(gpu, board, target, commands, "eid-orbit", camera);
             }
         }
+    }
+
+    private static void flight(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene, BoardCamera camera,
+          Path file) throws IOException {
+        var orbit = camera.camera.combined.val.clone();
+        camera.setFirstPerson(true);
+        camera.fly(1, 1, 0, BoardGeometry.height());
+        camera.look(4, 3);
+        capture(view.board(), view.target(), view.commands(), readback, scene, camera, file);
+        camera.setFirstPerson(false);
+        if (!Arrays.equals(orbit, camera.camera.combined.val)) {
+            throw new AssertionError("Leaving flight changed the orbit pose");
+        }
+
+        // Descend through the centre of a flat tile in one step. The eye must stop above the displayed surface.
+        var tile = scene.tiles().stream().filter(t -> !t.backdrop().present() && t.features().isEmpty()
+              && !t.liquid().present() && !t.frozen()).findFirst().orElse(null);
+        if (tile == null) { return; }
+        camera.setIsometric(false);
+        camera.center(BoardGeometry.center(tile.coords(), tile.groundLevel()));
+        camera.setFirstPerson(true);
+        var eye = camera.camera.position;
+        var ray = new Ray(eye, camera.camera.direction);
+        var hit = camera.terrainHit.apply(ray);
+        if (hit == null) { throw new AssertionError("Missing camera surface at " + tile.coords()); }
+        float distance = (float) Math.sqrt(hit.distance());
+        camera.fly(0, 0, -1, distance + BoardGeometry.height());
+        float clearance = eye.z - (ray.origin.z - distance);
+        if (clearance < camera.collisionRadius() - .05f || clearance > BoardGeometry.height()) {
+            throw new AssertionError("Flight clearance at " + tile.coords() + " was " + clearance);
+        }
+        System.out.printf("Flight verified orbit restoration and %.2f terrain clearance%n", clearance);
+        camera.reset(scene);
     }
 
     private static void present(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture, boolean visible) {
@@ -323,7 +362,7 @@ public final class VulkanBoardPreview {
         for (int p = 0; p < count; p++) {
             int id = pixels.getInt(4 * (count + p));
             float z = pixels.getFloat(4 * (2 * count + p));
-            if (id < 0 || id > scene.tiles().size() || (id == 0 ? z != 1 : !(z >= 0 && z < 1))) {
+            if (id < 0 || id > scene.tiles().size() || (id == 0 ? z != 0 : !(z > 0 && z <= 1))) {
                 throw new AssertionError("Invalid board ID/depth at pixel " + p + ": " + id + ", " + z);
             }
             if (id > 0) { ids.set(id); covered++; }
@@ -368,6 +407,26 @@ public final class VulkanBoardPreview {
 
     record Picks(int ground, int water, int bridges) { }
 
+    /** Compare against view distance independently of the Vulkan matrix. The shared projection's rounded
+     * far depth cannot distinguish a thin concrete slab from the ground beneath it in perspective. */
+    private static float depth(BoardCamera board, Vector3 position) {
+        var camera = board.camera;
+        if (!camera.perspective) { return (1 - position.prj(camera.combined).z) * .5f; }
+        double distance = position.sub(camera.position).dot(camera.direction);
+        return (float) ((camera.far / distance - 1) * camera.near / (camera.far - camera.near));
+    }
+
+    private static float tolerance(BoardCamera board, float depth, float elevation) {
+        if (!board.perspective()) { return 4 * Math.ulp(1f); }
+        // Horizontal surfaces have a depth gradient in screen y. Allow a 1/256 pixel raster shift
+        // plus arithmetic rounding, rather than a fixed epsilon that spans multiple distant surfaces.
+        var camera = board.camera;
+        float rise = Math.abs(camera.position.z - elevation);
+        float slope = 2 * camera.near * Math.abs(camera.up.z) / (camera.viewportHeight * camera.projection.val[Matrix4.M11]
+              * Math.max(camera.near, rise)) * (camera.far / (camera.far - camera.near));
+        return slope / 256 + 8 * Math.ulp(depth);
+    }
+
     static Picks verifyPicks(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera,
           ByteBuffer pixels) {
         int count = WIDTH * HEIGHT;
@@ -395,11 +454,14 @@ public final class VulkanBoardPreview {
                 var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
                 if (ray.direction.z >= 0) { continue; }
                 float t = (center.z - ray.origin.z) / ray.direction.z;
-                float depth = (1 + ray.origin.mulAdd(ray.direction, t).prj(camera.camera.combined).z) * .5f;
+                float coat = GpuRoads.DECK_COAT * BoardGeometry.hexScale();
+                float road = depth(camera, ray.getEndPoint(new Vector3(), t + coat / ray.direction.z));
+                float depth = depth(camera, ray.origin.mulAdd(ray.direction, t));
+                float tolerance = tolerance(camera, depth, center.z);
                 int p = y * WIDTH + x;
                 float z = pixels.getFloat(4 * (2 * count + p));
                 if (pixels.getInt(4 * (count + p)) == VulkanScene.id(scene, tile.coords())
-                      && Math.abs(depth - z) <= 4 * Math.ulp(1f)) {
+                      && z >= depth - tolerance && z <= road + tolerance) {
                     if (hit == null || !"bridge".equals(hit.receiver()) || !hit.coords().equals(tile.coords())) {
                         throw new AssertionError("Missed visible deck at " + tile.coords() + ", picked " + hit);
                     }
@@ -416,17 +478,19 @@ public final class VulkanBoardPreview {
             // The ID attachment includes props, but terrain picking passes through them. Establish visibility
             // from the depth attachment independently of the ID, including for overhanging trees and roofs.
             int p = y * WIDTH + x;
-            float depth = (1 + point.prj(camera.camera.combined).z) * .5f;
+            float elevation = point.z;
+            float depth = depth(camera, point);
+            float tolerance = tolerance(camera, depth, elevation);
             // Allow rounding through the [-1, 1] to [0, 1] conversion. A wider interval can include
             // the neighbouring building's thin raised slab even when the ray hits the ground below it.
             float z = pixels.getFloat(4 * (2 * count + p));
             if (wet) {
                 pools++;
-                if (z > depth + 4 * Math.ulp(1f)) {
+                if (z < depth - tolerance) {
                     throw new AssertionError("Missing water over " + hit.coords() + ": expected depth " + depth + ", got " + z);
                 }
             }
-            if (Math.abs(depth - z) > 4 * Math.ulp(1f)) { continue; }
+            if (Math.abs(depth - z) > tolerance) { continue; }
             int expected = VulkanScene.id(scene, hit.coords());
             int actual = pixels.getInt(4 * (count + p));
             if (actual != expected && !adjacentId(pixels, count + p, expected)) {

@@ -46,11 +46,12 @@ void main() {
     vec4 clip = u_view * p;
 #endif
     clip.y = -clip.y;
+#ifdef SHADOW_PASS
     clip.z = (clip.z + clip.w) * 0.5;
-#ifndef SHADOW_PASS
+#else
     if (basisX.w == 1.0) {
         // Walls and underside have their own vertices. Collapse those triangles for the flat icon.
-        clip.z = cap ? clip.z * ICON_DEPTH : -clip.w;
+        clip.z = cap ? mix(clip.w, clip.z, ICON_DEPTH) : -clip.w;
     }
 #endif
     gl_Position = clip;

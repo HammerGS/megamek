@@ -20,7 +20,18 @@ final class VulkanCamera {
 
     /** Refresh just the view. The LOD clock at 19 and the light projection are independent of the camera. */
     void update(BoardCamera board) {
-        System.arraycopy(board.camera.combined.val, 0, camera, 0, 16);
+        var view = board.camera;
+        System.arraycopy(view.combined.val, 0, camera, 0, 16);
+        // Native reversed depth keeps thin road coats distinct from ground even with the flight near plane.
+        // For perspective, construct z = near * (far - w) / (far - near) directly. Subtracting the
+        // rounded OpenGL clip z from w would already have lost the low bits at large distances.
+        if (view.perspective) {
+            float scale = view.near / (view.far - view.near);
+            for (int i = 2; i < 16; i += 4) { camera[i] = -scale * camera[i + 1]; }
+            camera[14] += scale * view.far;
+        } else {
+            for (int i = 2; i < 16; i += 4) { camera[i] = .5f * (camera[i + 1] - camera[i]); }
+        }
         camera[16] = board.camera.position.x;
         camera[17] = board.camera.position.y;
         camera[18] = board.camera.position.z;
@@ -92,9 +103,15 @@ final class VulkanCamera {
     static Ray ray(BoardCamera board, int x, int y, int width, int height) {
         float nx = 2 * (x + .5f) / width - 1;
         float ny = 1 - 2 * (y + .5f) / height;
-        // The board uses [-1, 1] clip depth. Only the vertex shader converts it to Vulkan's depth range.
-        var inverse = board.camera.invProjectionView;
         var ray = new Ray();
+        if (board.perspective()) {
+            ray.direction.set(board.perspectiveDirection(nx, ny));
+            ray.origin.set(board.camera.position).mulAdd(ray.direction, board.camera.near);
+            ray.direction.nor();
+            return ray;
+        }
+        // The shared camera keeps its original [-1, 1] clip depth for picking and culling.
+        var inverse = board.camera.invProjectionView;
         ray.origin.set(nx, ny, -1).prj(inverse);
         ray.direction.set(nx, ny, 1).prj(inverse).sub(ray.origin).nor();
         return ray;

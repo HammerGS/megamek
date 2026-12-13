@@ -8,7 +8,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 /**
- * Offscreen color, object ID and depth for one frame slot. All recording and submission use the same graphics
+ * Offscreen color, object ID and reversed depth (near 1, far 0) for one frame slot. Use one graphics
  * queue. The caller owns the command buffer, readback buffer and completion fence. Retire only after completion.
  */
 public final class VulkanTarget implements AutoCloseable {
@@ -117,7 +117,7 @@ public final class VulkanTarget implements AutoCloseable {
                 var values = VkClearValue.calloc(FORMATS.length, stack);
                 values.get(0).color().float32(0, red).float32(1, green).float32(2, blue).float32(3, 1f);
                 values.get(1).color().uint32(0, 0);
-                values.get(DEPTH).depthStencil().depth(1f);
+                values.get(DEPTH).depthStencil().depth(0f);
                 info.pClearValues(values);
             }
             info.renderArea().offset().set(x, y);

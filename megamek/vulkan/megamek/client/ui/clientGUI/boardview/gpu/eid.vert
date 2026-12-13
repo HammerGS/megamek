@@ -24,7 +24,6 @@ void main() {
     }
     precise vec4 clip = u_view * vec4(placed, 1.0);
     clip.y = -clip.y;
-    clip.z = (clip.z + clip.w) * 0.5;
     gl_Position = clip;
     barycentric = vec3(0.0);
     barycentric[gl_VertexIndex % 3] = 1.0;

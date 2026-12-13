@@ -21,7 +21,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         var scene = revision.picking().scene();
         int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
         var vertex = shader("mesh.vert");
-        try (var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
+        try (var ignored = TerrainSettings.use(revision.picking().settings());
+              var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height);
@@ -56,11 +57,16 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             System.out.printf("%s, %d upload bytes, %d staging bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
                   board.uploadBytes(), board.stagingBytes(), cache.loaded(), cache.save());
             var previousPicker = camera.terrainHit;
+            var previousCollision = camera.flightCollision;
             camera.terrainHit = picking::hit;
+            camera.flightCollision = (eye, movement) -> BoardCameraCollision.move(scene, picking.surfaces()::get,
+                  eye, movement, camera.collisionRadius());
             try {
+                camera.constrainFlight();
                 frames.run(new VulkanBoardSession(gpu, commands, target, board, units, window, chain, input));
             } finally {
                 camera.terrainHit = previousPicker;
+                camera.flightCollision = previousCollision;
             }
         }
     }

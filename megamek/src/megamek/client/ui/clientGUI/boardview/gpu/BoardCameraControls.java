@@ -14,6 +14,7 @@ final class BoardCameraControls {
     static final float DRAG_THRESHOLD = 6;
     static final float ORBIT_DEGREES = .3f;
     private static final float ROTATE_DEGREES_PER_SECOND = 90;
+    private static final float FLIGHT_HEXES_PER_SECOND = 1.5f;
 
     private BoardCameraControls() { }
 
@@ -46,6 +47,27 @@ final class BoardCameraControls {
 
     static float speed(int modifiers) {
         return (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0 ? SPEED_BOOST : 1;
+    }
+
+    /** Combine held axes before normalising movement. Limit stalls before applying the speed boost. */
+    static void fly(BoardCamera camera, Iterable<KeyCommandBind> commands, float seconds, float speed) {
+        float forward = 0, sideways = 0, vertical = 0, pitch = 0;
+        for (KeyCommandBind command : commands) {
+            switch (command) {
+                case SCROLL_NORTH -> forward += 1;
+                case SCROLL_SOUTH -> forward -= 1;
+                case SCROLL_EAST -> sideways += 1;
+                case SCROLL_WEST -> sideways -= 1;
+                case CAMERA_ROTATE_LEFT -> vertical -= 1;
+                case CAMERA_ROTATE_RIGHT -> vertical += 1;
+                case CAMERA_TILT_UP -> pitch += 1;
+                case CAMERA_TILT_DOWN -> pitch -= 1;
+                default -> { }
+            }
+        }
+        float elapsed = Math.clamp(seconds, 0, .1f) * speed;
+        if (pitch != 0) { camera.look(0, pitch * TILT_DEGREES_PER_SECOND * elapsed); }
+        camera.fly(forward, sideways, vertical, BoardGeometry.height() * FLIGHT_HEXES_PER_SECOND * elapsed);
     }
 
     static void move(BoardCamera camera, Iterable<KeyCommandBind> commands, float elapsed) {

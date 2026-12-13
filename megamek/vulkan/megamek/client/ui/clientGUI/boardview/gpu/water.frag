@@ -30,8 +30,8 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     // A bilinear color sample can see four different objects. Reject the whole footprint if any
     // contributor is sky or could be above the water plane. Include the plane slope across one texel.
     vec4 z = textureGather(u_depth, sampleAt / size);
-    float plane = gl_FragCoord.z + max(0.0, dot(planeSlope, sampleAt - here)) + abs(planeSlope.x) + abs(planeSlope.y);
-    return all(greaterThan(z, vec4(plane))) && all(lessThan(z, vec4(1.0))) ? sampleAt : here;
+    float plane = gl_FragCoord.z + min(0.0, dot(planeSlope, sampleAt - here)) - abs(planeSlope.x) - abs(planeSlope.y);
+    return all(lessThan(z, vec4(plane))) && all(greaterThan(z, vec4(0.0))) ? sampleAt : here;
 }
 
 // Decode the RGBA8 snapshot before applying absorption. Bound saturated channels at the white code's

@@ -21,16 +21,21 @@ final class KitPixels {
     private static final class Frame {
         final ByteBuffer data;
         final int[] colors, counts;
+        private final boolean reversed;
         boolean painted;
 
-        Frame(ByteBuffer source, int pixels, int objects) {
+        Frame(ByteBuffer source, int pixels, int objects, boolean reversed) {
+            this.reversed = reversed;
             data = source.slice(source.position(), Math.multiplyExact(pixels, 12)).order(ByteOrder.nativeOrder());
             colors = new int[pixels];
             counts = new int[objects + 1];
         }
 
         int id(int p) { return data.getInt(4 * (colors.length + p)); }
-        float depth(int p) { return data.getFloat(4 * (2 * colors.length + p)); }
+        float depth(int p) {
+            float value = data.getFloat(4 * (2 * colors.length + p));
+            return reversed ? 1 - value : value;
+        }
 
         boolean sample(int p) {
             int offset = p * 4;
@@ -77,8 +82,8 @@ final class KitPixels {
     static void verify(String label, int width, int height, ByteBuffer actual, GlKitReference.Reference reference,
           int objects, Path output) throws IOException {
         int n = Math.multiplyExact(width, height);
-        var vk = new Frame(actual, n, objects);
-        var gl = reference == null ? null : new Frame(reference.pixels(), n, objects);
+        var vk = new Frame(actual, n, objects, true);
+        var gl = reference == null ? null : new Frame(reference.pixels(), n, objects, false);
         int[] diff = new int[n];
         int cutout = 0, subpixel = 0;
         int invalid = 0, mismatched = 0, displaced = 0, interior = 0, depthErrors = 0, colorErrors = 0;

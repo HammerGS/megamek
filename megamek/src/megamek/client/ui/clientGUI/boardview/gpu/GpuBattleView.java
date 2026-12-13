@@ -103,7 +103,6 @@ class GpuBattleView extends ApplicationAdapter {
     private static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
     /** How near the board area's edge (unscaled window pixels) a route's drag scrolls the board ({@link #edgePan}). */
     private static final float EDGE_PAN_MARGIN = 48;
-    private static final float FLIGHT_HEXES_PER_SECOND = 1.5f;
     /** How long (ms) a drag-aimed deployment waits for its placement to show before it gives up turning the unit. */
     private static final long PLACEMENT_WAIT = 1500;
     /** The longest time (ms) between the clicks of a board double click, libGDX's tap interval. */
@@ -1039,7 +1038,7 @@ class GpuBattleView extends ApplicationAdapter {
             // Text editing and modal dialogs suspend held camera movement.
             cameraKeys.clear();
         } else if (boardCamera.firstPerson()) {
-            advanceFirstPerson(Gdx.graphics.getDeltaTime(), cameraSpeed);
+            BoardCameraControls.fly(boardCamera, cameraKeys.values(), Gdx.graphics.getDeltaTime(), cameraSpeed);
         } else {
             BoardCameraControls.move(boardCamera, cameraKeys.values(), Gdx.graphics.getDeltaTime() * cameraSpeed);
             boardInput.autoPan(Gdx.graphics.getDeltaTime());
@@ -3520,27 +3519,6 @@ class GpuBattleView extends ApplicationAdapter {
 
     private boolean hovers(BoardScene.Unit unit) {
         return hovered != null && unit.footprint().contains(hovered);
-    }
-
-    /** Held camera binds share the existing focus and release routing; free flight uses wall-clock movement. */
-    private void advanceFirstPerson(float seconds, float speed) {
-        float forward = 0, sideways = 0, vertical = 0, pitch = 0;
-        for (KeyCommandBind command : cameraKeys.values()) {
-            switch (command) {
-                case SCROLL_NORTH -> forward += 1;
-                case SCROLL_SOUTH -> forward -= 1;
-                case SCROLL_EAST -> sideways += 1;
-                case SCROLL_WEST -> sideways -= 1;
-                case CAMERA_ROTATE_LEFT -> vertical -= 1;
-                case CAMERA_ROTATE_RIGHT -> vertical += 1;
-                case CAMERA_TILT_UP -> pitch += 1;
-                case CAMERA_TILT_DOWN -> pitch -= 1;
-                default -> { }
-            }
-        }
-        float elapsed = MathUtils.clamp(seconds, 0, .1f) * speed;
-        if (pitch != 0) { boardCamera.look(0, pitch * BoardCameraControls.TILT_DEGREES_PER_SECOND * elapsed); }
-        boardCamera.fly(forward, sideways, vertical, BoardGeometry.height() * FLIGHT_HEXES_PER_SECOND * elapsed);
     }
 
     Vector3 screenPosition(Coords coords) {

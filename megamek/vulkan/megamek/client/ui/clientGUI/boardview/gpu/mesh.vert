@@ -50,7 +50,9 @@ void main() {
 #endif
 #ifdef VK_BOARD
     clip.y = -clip.y;
+#ifdef SHADOW_PASS
     clip.z = (clip.z + clip.w) * 0.5;
+#endif
 #endif
     gl_Position = clip;
 }

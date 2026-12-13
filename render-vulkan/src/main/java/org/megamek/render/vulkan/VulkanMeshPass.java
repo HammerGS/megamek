@@ -119,7 +119,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             var sampling = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
                   .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
-                  .depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_LESS);
+                  .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             var blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
             if (!depthOnly) {
                 var outputs = VkPipelineColorBlendAttachmentState.calloc(2, stack);

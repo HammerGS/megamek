@@ -36,6 +36,6 @@ void main() {
     // Rasterize at the front of the scaled sphere. A texel writes its own depth behind this plane.
     vec4 clip = u_view * vec4(world, 1.0);
     vec4 bound = u_view * vec4(front, 1.0);
-    float depth = bound.w > 0.0 ? max(0.0, 0.5 * (bound.z / bound.w + 1.0)) : 0.0;
+    float depth = bound.w > 0.0 ? min(1.0, bound.z / bound.w) : 1.0;
     gl_Position = vec4(clip.x, -clip.y, depth * clip.w, clip.w);
 }

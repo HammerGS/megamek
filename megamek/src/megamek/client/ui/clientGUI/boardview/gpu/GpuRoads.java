@@ -251,6 +251,8 @@ final class GpuRoads {
     static final long TYPE = Surface.TYPE;
     /** Pavement and bridge decks share this small clearance above their supporting elevation. */
     static final float SURFACE_LIFT = .04f;
+    /** Additional offset of the base road layer above the structural bridge surface, in model pixels. */
+    static final float DECK_COAT = .01f;
     static final float WHEEL_TINT = .92f;
     /** The paved carriageway's edge fades out over this width inside its half width (car parks meet its middle). */
     static final float FEATHER = .45f;
@@ -927,7 +929,7 @@ final class GpuRoads {
         List<BoardTacticalGeometry.Triangle> result = new ArrayList<>();
         float elevation = BoardBridge.deckLevel(tile, bridge);
         // Keep the base coat above the authored deck while preserving the ordinary road layer order.
-        float lift = (patch.lift() + .01f) * BoardGeometry.hexScale();
+        float lift = (patch.lift() + DECK_COAT) * BoardGeometry.hexScale();
         Vector3 center = BoardGeometry.center(tile.coords(), elevation).add(0, 0, lift);
         for (int i = 0; i < 6; i++) {
             result.add(new BoardTacticalGeometry.Triangle(center,
@@ -947,7 +949,7 @@ final class GpuRoads {
      */
     static List<BoardTacticalGeometry.Triangle> deck(Patch patch, BoardBridge.Shape shape, float lift) {
         List<BoardTacticalGeometry.Triangle> result = new ArrayList<>();
-        float offset = (patch.lift() + .01f - lift) * BoardGeometry.hexScale();
+        float offset = (patch.lift() + DECK_COAT - lift) * BoardGeometry.hexScale();
         for (var face : shape.facets()) {
             if (face.part() != BoardBridge.Part.TOP) { continue; }
             result.add(new BoardTacticalGeometry.Triangle(new Vector3(face.a()).add(0, 0, offset),

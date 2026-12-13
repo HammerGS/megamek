@@ -203,7 +203,7 @@ final class GlKitReference implements AutoCloseable {
             this.view = view;
             this.leaving = leaving;
             this.textures = textures;
-            pixels = render(view, leaving, textures, view.camera, 0, true);
+            pixels = render(view, leaving, textures, view.glCamera(), 0, true);
         }
 
         ByteBuffer pixels() { return pixels; }
@@ -212,12 +212,11 @@ final class GlKitReference implements AutoCloseable {
             if (probes[variant] == null) {
                 float sign = (variant & 1) == 0 ? -1 : 1;
                 float cutoffDelta = 0;
-                var camera = view.camera;
+                var camera = view.glCamera();
                 if (variant < 2) {
                     cutoffDelta = sign * .5f / 255;
                 } else {
                     // One raster grid unit at most, capped at 1/256 pixel. The kit cameras are orthographic.
-                    camera = camera.clone();
                     float step = Math.scalb(sign, -Math.max(8, glGetInteger(GL_SUBPIXEL_BITS)));
                     if (variant < 4) { camera[12] += 2 * step / width; }
                     else { camera[13] += 2 * step / height; }

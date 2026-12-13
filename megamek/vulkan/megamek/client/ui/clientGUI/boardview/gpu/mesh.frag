@@ -2,7 +2,7 @@
 #ifdef IMPOSTOR_PASS
 layout(location=3) flat in vec4 tint;
 layout(location=1) flat in vec3 direction;
-layout(depth_greater) out float gl_FragDepth;
+layout(depth_less) out float gl_FragDepth;
 vec3 lightPosition;
 #else
 layout(location=2) in vec2 texCoord;
@@ -104,7 +104,7 @@ void main() {
     vec4 shape = textureGrad(u_finish, uv, du, dv);
     vec4 point = vec4(world + impostorOffset(frameView, shape.a), 1.0);
     vec4 clip = u_view * point;
-    gl_FragDepth = max(gl_FragCoord.z, 0.5 * (clip.z / clip.w + 1.0));
+    gl_FragDepth = min(gl_FragCoord.z, clip.z / clip.w);
     lightPosition = vec3(dot(u_light[0], point), dot(u_light[1], point), dot(u_light[2], point));
     vec3 V = towardEye(point.xyz);
     vec3 meanNormal = (shape.xyz * 255.0 - 128.0) / 127.0;

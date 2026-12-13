@@ -101,7 +101,7 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
         for (int p = 0; p < count; p++) {
             int id = pixels.getInt(4 * (count + p));
             float z = pixels.getFloat(4 * (2 * count + p));
-            if (id < 0 || id > scene.tiles().size() || (id == 0 ? z != 1 : !(z > 0 && z < 1))) {
+            if (id < 0 || id > scene.tiles().size() || (id == 0 ? z != 0 : !(z > 0 && z <= 1))) {
                 throw new AssertionError("Invalid EID ID/depth at pixel " + p + ": " + id + ", " + z);
             }
             if (id == 0) { continue; }
