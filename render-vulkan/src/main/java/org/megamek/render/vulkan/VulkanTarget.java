@@ -19,6 +19,7 @@ public final class VulkanTarget implements AutoCloseable {
     private static final int[] WITH_IDS = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT, VK_FORMAT_D32_SFLOAT };
     private static final int[] DISPLAY = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT };
     private static final int[] UI_FORMATS = { VK_FORMAT_R8G8B8A8_SRGB };
+    private static final int[] LINE_FORMATS = { VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_D32_SFLOAT };
     private static final int DRAW_STAGES = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
           | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     private static final int WRITES = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -30,7 +31,7 @@ public final class VulkanTarget implements AutoCloseable {
     private final int[] formats;
     private final int depthIndex;
     private final VulkanImage[] images;
-    private long pass, framebuffer, uiPass, uiFramebuffer;
+    private long pass, framebuffer, uiPass, uiFramebuffer, linePass, lineFramebuffer;
     private Samples vertexSamples;
     private Snapshot snapshot;
 
@@ -113,9 +114,33 @@ public final class VulkanTarget implements AutoCloseable {
 
     private int aspect(int i) { return i == depthIndex ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
 
-    // The board and refraction passes share a framebuffer. UI binds only the sRGB view of the same color image.
+    /** The line pass loads color and depth. Omit the ID plane entirely so blending cannot change a pick. */
+    long linePass() {
+        requireDisplay();
+        if (depthIndex < 0) { throw new IllegalStateException("World lines require a depth attachment"); }
+        if (linePass == 0) { linePass = createRenderPass(LINE_FORMATS, true); }
+        return linePass;
+    }
+
+    void beginLines(VkCommandBuffer cmd) {
+        if (lineFramebuffer == 0) {
+            try (var stack = MemoryStack.stackPush()) {
+                var out = stack.mallocLong(1);
+                var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(linePass())
+                      .pAttachments(stack.longs(images[0].alternateView(), images[depthIndex].view()))
+                      .width(width).height(height).layers(1);
+                check(vkCreateFramebuffer(device, info, null, out), "Create world line framebuffer");
+                lineFramebuffer = out.get(0);
+            }
+        }
+        begin(cmd, linePass, lineFramebuffer, false, 0, 0, width, height, 0, 0, 0);
+    }
+
+    // The board and refraction passes share a framebuffer. UI binds the sRGB view of the same color image.
     private long createRenderPass(int[] formats, boolean load) {
         boolean hasDepth = formats.length > 1;
+        boolean mesh = hasDepth && formats == this.formats;
+        int depthSlot = formats.length - 1;
         try (var stack = MemoryStack.stackPush()) {
             int endLayout = sampled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
             var attachments = VkAttachmentDescription.calloc(formats.length, stack);
@@ -128,13 +153,13 @@ public final class VulkanTarget implements AutoCloseable {
                       .finalLayout(endLayout);
             }
             // Keep the same mesh shaders and blend states. Display discards output 1 without an ID attachment.
-            var colors = VkAttachmentReference.calloc(hasDepth ? 2 : 1, stack);
+            var colors = VkAttachmentReference.calloc(mesh ? 2 : 1, stack);
             colors.get(0).attachment(0).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            if (hasDepth) {
-                colors.get(1).attachment(depthIndex == 1 ? VK_ATTACHMENT_UNUSED : 1)
+            if (mesh) {
+                colors.get(1).attachment(depthSlot == 1 ? VK_ATTACHMENT_UNUSED : 1)
                       .layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             }
-            var depth = hasDepth ? VkAttachmentReference.calloc(stack).attachment(depthIndex)
+            var depth = hasDepth ? VkAttachmentReference.calloc(stack).attachment(depthSlot)
                   .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) : null;
             var subpass = VkSubpassDescription.calloc(1, stack).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
                   .colorAttachmentCount(colors.remaining()).pColorAttachments(colors).pDepthStencilAttachment(depth);
@@ -371,6 +396,8 @@ public final class VulkanTarget implements AutoCloseable {
     private void releaseAttachments() {
         releaseSnapshot();
         if (vertexSamples != null) { vertexSamples.close(); vertexSamples = null; }
+        vkDestroyFramebuffer(device, lineFramebuffer, null);
+        lineFramebuffer = 0;
         vkDestroyFramebuffer(device, uiFramebuffer, null);
         vkDestroyFramebuffer(device, framebuffer, null);
         uiFramebuffer = framebuffer = 0;
@@ -382,6 +409,8 @@ public final class VulkanTarget implements AutoCloseable {
     @Override
     public void close() {
         releaseAttachments();
+        vkDestroyRenderPass(device, linePass, null);
+        linePass = 0;
         vkDestroyRenderPass(device, uiPass, null);
         vkDestroyRenderPass(device, pass, null);
         uiPass = pass = 0;

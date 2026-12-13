@@ -9,6 +9,9 @@ import java.io.IOException;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkClearAttachment;
+import org.lwjgl.vulkan.VkClearRect;
 import org.megamek.render.GlyphAtlas;
 
 @Tag("vulkan")
@@ -36,6 +39,47 @@ class VulkanUiSmokeTest {
                 }
             }
             assertEquals(initial, gpu.memoryUsage());
+        }
+    }
+
+    @Test
+    void worldLinesFadeBehindGeometryAcrossResizes() throws IOException {
+        try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
+              var commands = new VulkanCommands(gpu);
+              var target = new VulkanTarget(gpu, 321, 201, VulkanTarget.Mode.DISPLAY);
+              var lines = new VulkanLines(gpu, VK_NULL_HANDLE, target)) {
+            lines.line(-.9f, 0, .5f, .9f, 0, .5f, 1);
+            checkDepth(gpu, commands, target, lines);
+            target.resize(467, 127);
+            checkDepth(gpu, commands, target, lines);
+        }
+    }
+
+    private static void checkDepth(VulkanDevice gpu, VulkanCommands commands, VulkanTarget target, VulkanLines lines) {
+        int w = target.width(), h = target.height();
+        try (var buffer = new VulkanBuffer(gpu, target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+              var stack = MemoryStack.stackPush()) {
+            var cmd = commands.begin();
+            target.begin(cmd, 0, 0, 0);
+            // A nearer surface covers the left half of the line.
+            var depth = VkClearAttachment.calloc(1, stack).aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT);
+            depth.clearValue().depthStencil().depth(.75f);
+            var area = VkClearRect.calloc(1, stack).layerCount(1);
+            area.rect().extent().set(w / 2, h);
+            vkCmdClearAttachments(cmd, depth, area);
+            target.end(cmd);
+            float[] view = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            lines.draw(cmd, target, view, 1, 1, 1, .5f);
+            target.copyTo(cmd, buffer.handle(), 0);
+            VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            commands.submit();
+            commands.await();
+            int left = 4 * ((h / 2) * w + w / 4), right = left + 4 * (w / 2);
+            var pixels = buffer.mapped();
+            assertEquals(188, pixels.get(left) & 255, 2);
+            assertEquals(255, pixels.get(right) & 255);
+            assertEquals(.75f, pixels.getFloat(4 * w * h + left));
+            assertEquals(0f, pixels.getFloat(4 * w * h + right));
         }
     }
 

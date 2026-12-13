@@ -34,8 +34,10 @@ public final class SpirvCompiler implements AutoCloseable {
 
     public static void main(String[] args) throws IOException {
         try (var compiler = new SpirvCompiler(args[0])) {
-            compiler.compile("ui.vert", shaderc_vertex_shader, read("ui.vert"));
-            compiler.compile("ui.frag", shaderc_fragment_shader, read("ui.frag"));
+            for (String name : new String[] { "ui", "lines" }) {
+                compiler.compile(name + ".vert", shaderc_vertex_shader, read(name + ".vert"));
+                compiler.compile(name + ".frag", shaderc_fragment_shader, read(name + ".frag"));
+            }
         }
     }
 

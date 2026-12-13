@@ -49,6 +49,34 @@ public final class VulkanBuffer implements AutoCloseable {
         }
     }
 
+    /** Reuse a mapped buffer only once the command slot's fence has retired its previous read. */
+    static VulkanBuffer fit(VulkanDevice gpu, VulkanBuffer buffer, int bytes, int usage) {
+        if (buffer != null && buffer.size() >= bytes) { return buffer; }
+        if (buffer != null) { buffer.close(); }
+        return new VulkanBuffer(gpu, Integer.highestOneBit(bytes - 1) * 2, usage, true);
+    }
+
+    /** One retained vertex stream per command slot. Camera changes only update push constants. */
+    static final class Vertices implements AutoCloseable {
+        private VulkanBuffer buffer;
+        private long version = -1;
+
+        long update(VulkanDevice gpu, ByteBuffer source, long revision) {
+            if (version != revision) {
+                int bytes = source.position();
+                buffer = fit(gpu, buffer, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+                buffer.mapped().put(0, source, 0, bytes);
+                version = revision;
+            }
+            return buffer.handle();
+        }
+
+        @Override
+        public void close() {
+            if (buffer != null) { buffer.close(); }
+        }
+    }
+
     public long handle() { return handle; }
 
     /** Borrowed through close. Wait for the consuming fence before overwriting data. */

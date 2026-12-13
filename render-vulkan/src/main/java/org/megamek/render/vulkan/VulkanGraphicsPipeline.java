@@ -52,6 +52,12 @@ final class VulkanGraphicsPipeline {
         }
     }
 
+    static VkPipelineColorBlendAttachmentState.Buffer premultiplied(MemoryStack stack) {
+        return VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15).blendEnable(true)
+              .srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+              .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE).dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+    }
+
     static void viewport(VkCommandBuffer cmd, int width, int height, MemoryStack stack) {
         var viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1);
         vkCmdSetViewport(cmd, 0, viewport);

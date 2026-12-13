@@ -51,9 +51,7 @@ public final class VulkanUi implements AutoCloseable {
             attributes.get(3).location(3).format(VK_FORMAT_R32_SFLOAT).offset(9 * Float.BYTES);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
-            var blend = VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15).blendEnable(true)
-                  .srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                  .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE).dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+            var blend = VulkanGraphicsPipeline.premultiplied(stack);
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vertex, fragment,
                   input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, null, blend);
         } catch (RuntimeException | Error failure) {
@@ -182,31 +180,13 @@ public final class VulkanUi implements AutoCloseable {
         }
     }
 
-    private static final class Vertices {
-        private VulkanBuffer buffer;
-        private long version = -1;
-    }
-
     private final class Slot {
-        private final List<Vertices> layers = new ArrayList<>();
+        private final List<VulkanBuffer.Vertices> layers = new ArrayList<>();
         private VulkanBuffer staging;
 
         long vertices(int index, Layer layer) {
-            while (layers.size() <= index) { layers.add(new Vertices()); }
-            var vertices = layers.get(index);
-            if (vertices.version != layer.revision) {
-                int bytes = layer.instances.position();
-                vertices.buffer = fit(vertices.buffer, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-                vertices.buffer.mapped().put(0, layer.instances, 0, bytes);
-                vertices.version = layer.revision;
-            }
-            return vertices.buffer.handle();
-        }
-
-        VulkanBuffer fit(VulkanBuffer buffer, int bytes, int usage) {
-            if (buffer != null && buffer.size() >= bytes) { return buffer; }
-            if (buffer != null) { buffer.close(); }
-            return new VulkanBuffer(gpu, Integer.highestOneBit(bytes - 1) * 2, usage, true);
+            while (layers.size() <= index) { layers.add(new VulkanBuffer.Vertices()); }
+            return layers.get(index).update(gpu, layer.instances, layer.revision);
         }
 
         void upload(VkCommandBuffer cmd, MemoryStack stack) {
@@ -218,7 +198,7 @@ public final class VulkanUi implements AutoCloseable {
                 region.imageExtent().set(SIZE >> level, atlas.rows(level), 1);
                 bytes += (SIZE >> level) * atlas.rows(level);
             }
-            staging = fit(staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            staging = VulkanBuffer.fit(gpu, staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
             for (int level = 0; level < LEVELS; level++) {
                 var mip = atlas.mask(level);
                 staging.mapped().put((int) regions.get(level).bufferOffset(), mip, 0, mip.remaining());
@@ -239,9 +219,7 @@ public final class VulkanUi implements AutoCloseable {
         }
 
         void close() {
-            for (var vertices : layers) {
-                if (vertices.buffer != null) { vertices.buffer.close(); }
-            }
+            layers.forEach(VulkanBuffer.Vertices::close);
             if (staging != null) { staging.close(); }
         }
     }
