@@ -21,13 +21,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         boolean run(VulkanBoardSession session) throws IOException;
     }
 
-    static void run(String filter, VulkanWindow window, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
+    static void run(String filter, VulkanWindow window, VulkanTarget.Mode mode, BoardCamera camera,
+          Supplier<VulkanScene.Revision> prepare,
           boolean wireframe, boolean offsets, boolean gameplay, Frames frames) throws IOException {
         int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
         try (var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
-              var target = new VulkanTarget(gpu, width, height);
+              var target = new VulkanTarget(gpu, width, height, mode);
               var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window.handle(), camera)) {

@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.IOException;
 import java.util.Objects;
 
+import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** The source publishes on Swing. Only the window thread advances the timeline and installs revisions. */
@@ -28,7 +29,8 @@ final class VulkanBoardLoop {
     }
 
     int run(String filter, boolean offsets) throws IOException {
-        VulkanBoardSession.run(filter, window, camera, this::prepare, true, offsets, source.isGameplay(), this::frames);
+        VulkanBoardSession.run(filter, window, VulkanTarget.Mode.DISPLAY, camera, this::prepare, true, offsets,
+              source.isGameplay(), this::frames);
         if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
         System.out.printf("Presented %d preview frames across %d board installation%s%n", shown, installations,
               installations == 1 ? "" : "s");

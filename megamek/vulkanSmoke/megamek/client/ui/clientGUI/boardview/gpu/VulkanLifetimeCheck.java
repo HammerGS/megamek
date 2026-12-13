@@ -12,18 +12,30 @@ import java.util.zip.CRC32C;
 
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanTarget;
 
 /** Repeatedly install, draw and drop a real board on the same device and target, including the final teardown. */
 final class VulkanLifetimeCheck {
     private VulkanDevice.MemoryUsage empty;
-    private long checksum;
+    private long checksum, colorDepth;
     private int completed;
     private boolean load;
 
     static void verify(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare, int cycles)
           throws IOException {
+        var reference = measure(filter, camera, prepare, VulkanTarget.Mode.READBACK, cycles);
+        var display = measure(filter, camera, prepare, VulkanTarget.Mode.DISPLAY, 1);
+        if (reference.colorDepth != display.colorDepth) {
+            throw new AssertionError("Display and readback colour or depth differ");
+        }
+        System.out.printf("Matching display colour and depth, %d fewer target bytes%n",
+              reference.empty.imageBytes() - display.empty.imageBytes());
+    }
+
+    private static VulkanLifetimeCheck measure(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
+          VulkanTarget.Mode mode, int cycles) throws IOException {
         var check = new VulkanLifetimeCheck();
-        VulkanBoardSession.run(filter, null, camera, () -> check.load ? prepare.get() : null, false,
+        VulkanBoardSession.run(filter, null, mode, camera, () -> check.load ? prepare.get() : null, false,
               Boolean.getBoolean("explicitOffsets"), false, view -> {
                   if (view.board() != null) {
                       check.draw(view);
@@ -34,18 +46,26 @@ final class VulkanLifetimeCheck {
                   check.load = true;
                   return check.completed < cycles;
               });
+        return check;
     }
 
     private void draw(VulkanBoardSession view) {
         var target = view.target();
         var usage = view.gpu().memoryUsage();
-        int bytes = Math.multiplyExact(12, Math.multiplyExact(target.width(), target.height()));
+        int bytes = target.readbackBytes();
         try (var readback = new VulkanBuffer(view.gpu(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var frame = VulkanBoardPreview.render(view.board(), target, view.commands(), readback, 0);
             var hash = new CRC32C();
             hash.update(frame.duplicate());
             long value = hash.getValue();
-            if (completed == 0) { checksum = value; }
+            if (completed == 0) {
+                checksum = value;
+                int plane = target.width() * target.height() * Integer.BYTES;
+                hash.reset();
+                hash.update(frame.slice(0, plane));
+                hash.update(frame.slice(bytes - plane, plane));
+                colorDepth = hash.getValue();
+            }
             if (checksum != value) { throw new AssertionError("Colour, ID or depth changed after reload " + completed); }
         }
         System.out.printf("Installed %d: %s, peak including readback %d bytes, frame %08x, refracted %d pixels%n",

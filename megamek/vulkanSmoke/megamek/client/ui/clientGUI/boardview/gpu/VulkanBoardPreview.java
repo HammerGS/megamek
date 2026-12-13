@@ -72,7 +72,8 @@ public final class VulkanBoardPreview {
                 VulkanLifetimeCheck.verify(args[0], camera, () -> prepare(fixture, camera), cycles);
                 return;
             }
-            VulkanBoardSession.run(args[0], window, camera, () -> prepare(fixture, camera), visible || eid,
+            var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
+            VulkanBoardSession.run(args[0], window, mode, camera, () -> prepare(fixture, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), false, view -> {
                       if (present) {
                           view.board().eid(eid);
@@ -121,7 +122,7 @@ public final class VulkanBoardPreview {
         var target = view.target();
         var commands = view.commands();
         var board = view.board();
-        try (var readback = new VulkanBuffer(gpu, Math.multiplyExact(12, Math.multiplyExact(WIDTH, HEIGHT)),
+        try (var readback = new VulkanBuffer(gpu, target.readbackBytes(),
               VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
             if (System.getProperty("megamek.vulkan.width") != null) { path = path.resolve(WIDTH + "x" + HEIGHT); }

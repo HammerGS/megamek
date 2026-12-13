@@ -43,7 +43,8 @@ final class VulkanCover implements AutoCloseable {
         push[30] = wind.z;
         push[31] = 1;
         // Create compatible pipelines at installation. Defer the full images until a view actually shows cover.
-        map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields() ? VulkanTarget.sampled(gpu, 1, 1) : null;
+        map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields()
+              ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
             if (plan.needsSoil()) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, meshVertex, shader("soil.frag"), false);
