@@ -141,9 +141,9 @@ final class GeneratedMesh {
     void piece(ModelData source, String id, Matrix4 frame, float height, Map<String, List<Vector3>> clearance) {
         var node = ConnectedKit.node(source, id);
         if (node.parts == null || node.parts.length == 0) { throw new IllegalArgumentException("Empty piece " + id); }
-        var mesh = source.meshes.first();
-        Map<String, ModelMeshPart> meshParts = new HashMap<>();
-        for (var part : mesh.parts) { meshParts.put(part.id, part); }
+        var data = (RigidGlb.Data) source;
+        var mesh = data.meshes.first();
+        var meshParts = data.pieceParts();
         var placement = new Matrix4(new Vector3(), node.rotation, node.scale);
         var point = new Vector3();
         if (height > 0) {
@@ -162,7 +162,7 @@ final class GeneratedMesh {
         // A mirrored piece (a bay laid end for end) keeps facing out: its triangles wound the other way.
         boolean mirror = placement.det3x3() < 0;
         for (var nodePart : node.parts) {
-            String board = ((RigidGlb.Data) source).surfaces.get(nodePart.materialId).board();
+            String board = data.surfaces.get(nodePart.materialId).board();
             if (board == null) {
                 throw new IllegalArgumentException("A building kit's pieces use library materials only, not " + nodePart.materialId);
             }

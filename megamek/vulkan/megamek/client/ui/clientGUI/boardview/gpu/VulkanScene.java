@@ -118,6 +118,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         };
         // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
         try (var workers = TerrainSettings.workers(GpuTerrain.DEFAULT_WORKERS)) {
+            // Kit generation uses this same pool. Finish it before parallel terrain jobs contend for
+            // the kit while calculating building footprints.
+            workers.submit(() -> settings.run(() -> scene.tiles().forEach(GpuBuilding::readKits))).join();
             ForkJoinTask<GpuTerrain.Prepared> previous = null;
             for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
                 for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {

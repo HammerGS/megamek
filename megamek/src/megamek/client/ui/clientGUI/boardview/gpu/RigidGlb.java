@@ -189,6 +189,25 @@ final class RigidGlb {
         byte[] slots = new byte[0];
         List<ColourSlot> colourSlots = List.of();
 
+        // Piece GLBs are immutable after loading. A kit reload publishes a new Data for each level.
+        private volatile Map<String, ModelMeshPart> pieceParts;
+
+        /** Only piece placement needs this index. The last matching ID in the first mesh wins. */
+        Map<String, ModelMeshPart> pieceParts() {
+            var index = pieceParts;
+            return index == null ? indexPieceParts() : index;
+        }
+
+        private synchronized Map<String, ModelMeshPart> indexPieceParts() {
+            if (pieceParts == null) {
+                var parts = meshes.first().parts;
+                Map<String, ModelMeshPart> index = HashMap.newHashMap(parts.length);
+                for (var part : parts) { index.put(part.id, part); }
+                pieceParts = java.util.Collections.unmodifiableMap(index);
+            }
+            return pieceParts;
+        }
+
         /** Shared material metadata survives geometry assembly, clipping and colour-slot copies. */
         void inheritMaterials(Data source) {
             images.putAll(source.images);
