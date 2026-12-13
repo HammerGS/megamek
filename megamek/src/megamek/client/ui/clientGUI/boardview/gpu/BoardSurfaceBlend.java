@@ -326,6 +326,11 @@ public final class BoardSurfaceBlend {
             if (at == null) { return Sampled.of(cover(owner, z)); }
             Contacts around = contacts(at);
             if (!around.blendable() && (!at.liquid().present() || at.frozen())) { return Sampled.of(cover(owner, z)); }
+            // A raised bank can project just outside the pool's hex. Continue its surface to the
+            // displaced rim instead of exposing the water tile's nominal cover over the valley.
+            if (waterOwner && natural(at) && at.elevation() < owner.elevation() && z > BoardGeometry.groundZ(at)) {
+                return Sampled.of(sampleWater(owner, contacts(owner), x, y, z));
+            }
             if ((!at.liquid().present() || at.liquid().volcanic() || owner.surface() == BoardScene.Surface.CONCRETE)
                   && !around.ownerContact()) {
                 return Sampled.of(cover(owner, z));
@@ -427,7 +432,10 @@ public final class BoardSurfaceBlend {
                         for (int family = 0; family < FAMILIES; family++) { banks[family] += cover.weight(family); }
                     }
                 }
-                if (water && water(tile) && tile.elevation() == at.elevation()) { pools.add(tile); }
+                // A graded stream shares a continuous bed just as level pools do. Keep cliffs and falls separate.
+                if (water && water(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
+                    pools.add(tile);
+                }
                 if (tile != null && tile.liquid().volcanic()) { lava.add(tile); }
             }
             int bedFamily = 0;

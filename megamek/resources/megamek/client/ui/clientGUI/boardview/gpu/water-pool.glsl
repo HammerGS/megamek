@@ -362,7 +362,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float footprint = clamp(calm + 0.06 * log2(1.0 + max(texels.x, texels.y)), 0.16, 0.45);
     float roughness = max(footprint, antialiasedRoughness(calm, surfaceVariance));
     // Unresolved ripples spread the reflection of the sun, especially across level reaches.
-    roughness = max(roughness, falling ? 0.0 : .22 * max(running, smoothstep(.0, .25, length(surfaceNormal.xy))));
+    if (!falling) roughness = max(roughness, max(.22 * running, waterSlopeRoughness(surfaceNormal)));
     // Fires, lava, fungi and weapon fire light the water and glint on the same facets.
     vec3 localGlint = waterLocalLighting(illumination, normal, view, roughness, falling, sheet, sheetRoughness,
           sheetGlint);

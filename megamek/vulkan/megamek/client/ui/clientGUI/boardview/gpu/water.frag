@@ -130,6 +130,7 @@ void main() {
             vec2 slope = swell.xy * (.22 * (1.0 - running)) + fine.xy * (.05 + .24 * running + .4 * tint.z);
             vec2 waveSlope = slope * turn;
             if (u_wetness > 0.0) { waveSlope += rainRippleField(p, rainRippleDetail(dx, dy)).xy; }
+            float slopeRoughness = waterSlopeRoughness(N);
             N = normalize(N - vec3(waveSlope * edge, 0.0));
             light += sun * (.55 * (max(dot(N, L), 0.0) - max(L.z, 0.0)));
             float grain = fine.b + swell.b * .4;
@@ -139,6 +140,7 @@ void main() {
             froth += churn * (grain * .75 + .28);
             vec2 footprint = (abs(dx) + abs(dy)) * 256.0;
             rough = clamp(.16 + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
+            rough = max(rough, slopeRoughness);
         }
         N = shadingNormal(N, face, V);
         rough = max(rough, antialiasedRoughness(.16, variance));

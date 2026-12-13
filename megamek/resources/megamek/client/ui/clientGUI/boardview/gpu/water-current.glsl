@@ -9,6 +9,12 @@ vec2 waterSurfaceCurrent(vec4 field) {
     return waterCurrent(field) * mix(.2, 1.0, smoothstep(.02, .45, depth));
 }
 
+// Unresolved ripples spread sunlight across a descending channel. Use the undisturbed mesh
+// normal so level water keeps its glints even as the waves move.
+float waterSlopeRoughness(vec3 normal) {
+    return .50 * smoothstep(.0004, .0225, dot(normal.xy, normal.xy));
+}
+
 // One blend for wave suppression, current detail and shore response. Use the whole ordinary current's range
 // (0.10 hex widths/s), so a river mouth uses the field's full spatial fade instead of switching near its still end.
 // Still water's current comes back from the field a hair off zero (its byte through the filter): the floor makes its

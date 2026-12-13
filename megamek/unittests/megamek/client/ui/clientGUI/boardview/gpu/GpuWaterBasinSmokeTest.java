@@ -85,7 +85,8 @@ class GpuWaterBasinSmokeTest {
                     var sun = frame.lighting().direction();
                     float bearing = (float) Math.toDegrees(Math.atan2(sun.x, -sun.y));
                     float tilt = (float) Math.toDegrees(Math.atan2(Math.hypot(sun.x, sun.y), -sun.z));
-                    if (view.equals("away")) { tilt += 30; }
+                    // Leave enough separation for the steepest animated ripples to miss the mirror angle.
+                    if (view.equals("away")) { tilt += 40; }
                     camera.orbit(bearing - camera.azimuth(), tilt - camera.tilt());
                     camera.update();
                     frame.prepare(terrain, camera, scene);
@@ -132,10 +133,15 @@ class GpuWaterBasinSmokeTest {
     }
 
     private static int whitePixels(byte[] pixels) {
-        // The display shoulder can wash out the water's colour without reaching literal RGB 255.
+        // The display shoulder puts the broad still-water reflection near 220 in its darkest channel.
+        // Count the washed-out sheet as well as its brightest glints.
+        final int washedOut = 215;
         int white = 0;
         for (int i = 0; i < pixels.length; i += 4) {
-            if ((pixels[i] & 255) >= 225 && (pixels[i + 1] & 255) >= 225 && (pixels[i + 2] & 255) >= 225) { white++; }
+            if ((pixels[i] & 255) >= washedOut && (pixels[i + 1] & 255) >= washedOut
+                  && (pixels[i + 2] & 255) >= washedOut) {
+                white++;
+            }
         }
         return white;
     }

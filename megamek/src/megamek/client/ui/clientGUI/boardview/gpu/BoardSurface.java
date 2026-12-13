@@ -457,6 +457,7 @@ final class BoardSurface {
     private boolean gradedWater;
     /** Projections onto the non-level outlets, used only while building the water and bed. */
     private List<StreamSlope> waterGrades;
+    private BoardScene.Surface gorgeRock;
     /** Finished sloping-water triangles, indexed once after construction; construction itself still samples directly. */
     private GpuBiomeVegetation.Support waterSupport;
     /** The faces of a sculpted bed that stay clear of the hex outline, as a range of {@link #faces}. */
@@ -2119,6 +2120,26 @@ final class BoardSurface {
         return slopeEffects(point, null);
     }
 
+    /** Width of the current over a step, in world units. The releasing pool sets the supply on both sides. */
+    private static float streamWidth(BoardScene.Tile upper) {
+        float whole = BoardGeometry.width() * .5f;
+        return upper.ground().fieldUnderWater() || upper.liquid().molten() ? whole
+              : FieldShore.flowing(upper.waterDepth(), whole);
+    }
+
+    /** Keep the core's downhill speed, with a thin, quieter margin on each side of shallow streams. */
+    private float streamCore(int edge, float width, Vector3 point) {
+        if (width >= BoardGeometry.width() * .5f) { return 1; }
+        // A pinched mouth can sit off the hex axis. Project onto its actual span, the same from either pool.
+        var a = waterline[edge * SHORE_SEGMENTS];
+        var b = waterline[(edge + 1) % 6 * SHORE_SEGMENTS];
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float px = point.x - (a.x + b.x) * .5f, py = point.y - (a.y + b.y) * .5f;
+        float span = (float) Math.sqrt(dx * dx + dy * dy);
+        float across = Math.abs(px * dx + py * dy) / Math.max(.0001f, span);
+        return 1 - BoardRelief.smooth((across - width * .5f) / BoardRelief.metres(1));
+    }
+
     /** The upper surface owns each descent's whitewater and added downhill velocity, in hex widths per second. */
     float slopeEffects(Vector3 point, Vector2 acceleration) {
         if (!gradedWater) { return 0; }
@@ -2134,16 +2155,19 @@ final class BoardSurface {
             float along = ((point.x - center.x) * dx + (point.y - center.y) * dy) / length2;
             float drop = tile.elevation() - other.elevation();
             float descended = (top - point.z) / (drop * BoardGeometry.level());
+            float width = streamWidth(tile);
+            float core = streamCore(edge, width, point);
+            if (core == 0) { continue; }
             if (acceleration != null && along > 0) {
+                float length = (float) Math.sqrt(length2);
+                float across = ((point.x - center.x) * dy - (point.y - center.y) * dx) / length2;
                 // Gain speed from the actual lost surface height, never the riverbed depth. Carry that momentum
                 // through the foot, then ease it away inside the receiving hex. The rounded corridor also keeps
                 // unrelated nearby streams out of this descent and slows the current toward the banks.
-                float across = ((point.x - center.x) * dy - (point.y - center.y) * dx) / length2;
                 float distance = (float) Math.hypot(Math.max(0, along - 1), across);
                 float wake = 1 - BoardRelief.smooth((distance - .15f) / .25f);
                 float fallen = Math.clamp(descended, 0, 1) * drop;
-                float gain = ((float) Math.sqrt(.01f + .08f * fallen) - .1f) * wake;
-                float length = (float) Math.sqrt(length2);
+                float gain = ((float) Math.sqrt(.01f + .08f * fallen) - .1f) * wake * core;
                 acceleration.add(dx / length * gain, dy / length * gain);
             }
             if (!inside && !BoardGeometry.contains(other.coords(), point.x, point.y)) { continue; }
@@ -2151,7 +2175,8 @@ final class BoardSurface {
             // even where the last part of the descent has already reached the lower pool's level.
             float churn = BoardRelief.smooth((descended - .06f) / .58f)
                   * BoardRelief.smooth((along - .25f) / .22f) * BoardRelief.smooth((1 - along) / .35f);
-            agitation = Math.max(agitation, (drop == 2 ? .95f : .55f) * churn);
+            float supply = (float) Math.sqrt(width / (BoardGeometry.width() * .5f));
+            agitation = Math.max(agitation, (drop == 2 ? .95f : .55f) * churn * core * supply);
         }
         return agitation;
     }
@@ -2250,8 +2275,19 @@ final class BoardSurface {
                       : shore[edge] == 0 && other != null && (other.elevation() == tile.elevation() || waterSlope(tile, other))
                             ? (full + depth(other)) / 2 : full;
                 int next = (edge + 1) % 6;
-                rim[i] = mouthDepth(waterline[i], waterline[edge * SHORE_SEGMENTS], ends[edge],
-                      waterline[next * SHORE_SEGMENTS], ends[next], middle);
+                Vector3 a = waterline[edge * SHORE_SEGMENTS], b = waterline[next * SHORE_SEGMENTS];
+                rim[i] = mouthDepth(waterline[i], a, ends[edge], b, ends[next], middle);
+                if (gradedWater && waterSlope(tile, other) && tile.elevation() != other.elevation()) {
+                    // The same section from either bank. A deep receiving pool cannot widen the incoming stream.
+                    var upper = tile.elevation() > other.elevation() ? tile : other;
+                    float width = streamWidth(upper);
+                    if (width < BoardGeometry.width() * .5f) {
+                        float core = streamCore(edge, width, waterline[i]);
+                        float film = BoardRelief.metres(upper.waterDepth() == 0 ? .08f : .4f);
+                        float thread = upper.waterDepth() == 0 ? Math.min(rim[i], BoardRelief.metres(2.6f)) : rim[i];
+                        rim[i] = BoardRelief.lerp(Math.min(rim[i], film), thread, core);
+                    }
+                }
             } else {
                 // A bank keeps no depth, but on the open stretch of a separated side the bed rises from its free end's.
                 rim[i] = Math.max(ends[edge], ends[(edge + 1) % 6]) * relief.stripDepth(waterline[i].x, waterline[i].y);
@@ -3944,10 +3980,15 @@ final class BoardSurface {
     /** Banks and exposed bars continue the land across their own edge, even on a hex with several shore materials. */
     BoardScene.Surface family(Face face) {
         if (gaps.contains(face)) { return groundBelow(); }
-        // On the height field, rock shed by a cliff takes the cliff's family wherever it lies (BoardRelief#shed).
+        // Rock shed by a cliff takes the cliff's family wherever it lies (BoardRelief#shed).
         BoardScene.Surface shed = relief.shed(face);
         if (shed != null) { return shed; }
         BoardScene.Tile land = tile.liquid().present() && face.landEdge() >= 0 ? neighbor(scene, face.landEdge()) : null;
+        // The rock under an elevated stream continues the high bank. Only its foot meets the lower meadow.
+        if (gorgeRock != null && (face.finish() == Finish.WALL || face.finish() == Finish.CAP
+              || face.finish() == Finish.OUTCROP) && BoardSurfaceBlend.natural(land) && land.elevation() < tile.elevation()) {
+            return gorgeRock;
+        }
         return land != null && !land.liquid().present() ? land.surface() : BoardScene.Surface.values()[relief.family()];
     }
 
@@ -4556,6 +4597,10 @@ final class BoardSurface {
     /** See {@link #shoreShifts}. */
     private void settleRelief() {
         if (columns) { return; }
+        // The next stretch of a raised river can still carry the same cliff above the meadow below.
+        if (tile.liquid().present() && !tile.liquid().volcanic() && !tile.frozen()) {
+            gorgeRock = BoardRelief.gorgeRock(scene, tile);
+        }
         // Cached water geometry also needs the current adjoining rail grades when its query context is rebuilt.
         railGrades = grades(false).stream().filter(grade -> grade.tile().railExits() != 0).toList();
         var passages = new ArrayList<BoardBridge.Approach>();

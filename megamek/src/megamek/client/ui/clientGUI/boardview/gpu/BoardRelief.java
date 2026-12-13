@@ -1857,7 +1857,8 @@ final class BoardRelief {
             float rise = (z - edge.bottom()) / (edge.top() - edge.bottom());
             float width = Math.min(metres(7), .55f * edge.drop);
             float run = (edge.upper.liquid() ? 1 - rise : -rise) * width * smooth(edge.streamDistance(t) / .62f);
-            float weight = edge.streamWeight(t);
+            // Retain a little of the eroded rock profile between the pinned endpoints of each shoulder.
+            float weight = edge.streamWeight(t) * (1 - .36f * smooth(edge.streamDistance(t) / .55f));
             point.x = lerp(point.x, lerp(edge.a.x + edge.a.move()[0], edge.b.x + edge.b.move()[0], t) + edge.nx * run, weight);
             point.y = lerp(point.y, lerp(edge.a.y + edge.a.move()[1], edge.b.y + edge.b.move()[1], t) + edge.ny * run, weight);
         }
@@ -4382,14 +4383,26 @@ final class BoardRelief {
      * BoardSurfaceBlend#family's encoding; {@code own} where it has none (FieldCover#gorge, #bankScree).
      */
     static int gorgeFamily(BoardScene scene, BoardScene.Tile stream, int own) {
-        int family = own, level = Integer.MIN_VALUE;
+        var bank = gorgeBank(scene, stream, own);
+        return bank == null ? own : BoardSurfaceBlend.family(bank);
+    }
+
+    /** Natural rock exposed by the stream, where the upper pool has a dry bank at its level or higher. */
+    static BoardScene.Surface gorgeRock(BoardScene scene, BoardScene.Tile stream) {
+        var bank = gorgeBank(scene, stream, -1);
+        return bank != null && bank.elevation() >= stream.elevation() ? bank.surface() : null;
+    }
+
+    /** Highest dry bank, either natural or excluding the cover already present at the foot of a field slope. */
+    private static BoardScene.Tile gorgeBank(BoardScene scene, BoardScene.Tile stream, int exclude) {
+        BoardScene.Tile bank = null;
         for (int e = 0; e < 6; e++) {
             BoardScene.Tile t = scene.tile(stream.coords().translated(BoardGeometry.edgeDirection(e)));
-            if (t == null || t.liquid().present() || BoardSurfaceBlend.family(t) == own || t.elevation() <= level) { continue; }
-            level = t.elevation();
-            family = BoardSurfaceBlend.family(t);
+            if (t == null || t.liquid().present()) { continue; }
+            if (exclude < 0 ? !BoardSurfaceBlend.natural(t) : BoardSurfaceBlend.family(t) == exclude) { continue; }
+            if (bank == null || t.elevation() > bank.elevation()) { bank = t; }
         }
-        return family;
+        return bank;
     }
 
     /**
@@ -4688,7 +4701,14 @@ final class BoardRelief {
             Random random = new Random(edge.a.key * 1_000_003L + edge.b.key * 31 + 41);
             int n = (e + 1) % 6;
             if ((mouths & 1 << e) == 0 && (sharedStreamBank(e) || sharedStreamBank(n))) {
-                streamRocks(destination, anchor, e, family, random);
+                // The blocks at the foot broke off the same ledge as the shelves at the lip.
+                int outlet = sharedStreamBank(e) ? (e + 5) % 6 : n;
+                var pool = scene.neighbor(tile, BoardGeometry.edgeDirection(outlet));
+                var rock = fieldGround == null && BoardSurface.waterSlope(tile, pool)
+                      ? gorgeRock(scene, tile.elevation() > pool.elevation() ? tile : pool) : null;
+                int start = destination.size();
+                streamRocks(destination, anchor, e, random);
+                if (rock != null) { shed(destination, start, rock); }
             }
             float ax = cornerX(self.ix() + CORNER_DX[e]), ay = cornerY(self.iy() + CORNER_DY[e]);
             float bx = cornerX(self.ix() + CORNER_DX[n]), by = cornerY(self.iy() + CORNER_DY[n]);
@@ -4734,13 +4754,14 @@ final class BoardRelief {
     }
 
     /** Low shelves jutting into the current, seated on the actual bank rather than the level hex rim. */
-    private void streamRocks(List<BoardSurface.Face> destination, Vector3 anchor, int edge, BoardScene.Surface family,
-          Random random) {
-        if (random.nextFloat() < .27f) { return; }
+    private void streamRocks(List<BoardSurface.Face> destination, Vector3 anchor, int edge, Random random) {
+        // Leave broken shelves along the high bank. The receiving pool has occasional loose blocks.
+        boolean shoulder = fieldGround == null && edge(edge).streamSide() && edge(edge).upper == self;
+        if (random.nextFloat() < .27f && !shoulder) { return; }
         int count = waterline.length / 6;
         float centre = .23f + random.nextFloat() * .22f;
         if (!sharedStreamBank(edge)) { centre = 1 - centre; }
-        float scale = metres(3.3f + random.nextFloat() * 2.9f);
+        float scale = metres(3.3f + random.nextFloat() * 2.9f) * (shoulder ? .62f : .8f);
         int pieces = 4 + random.nextInt(3);
         for (int i = 0; i < pieces; i++) {
             float size = i == 0 ? scale : scale * (.20f + .53f * random.nextFloat());
@@ -4752,10 +4773,21 @@ final class BoardRelief {
             float turn = (float) Math.atan2(b.y - a.y, b.x - a.x);
             float inset = size * (random.nextFloat() * .64f - .43f);
             float height = size * (.36f + .18f * random.nextFloat());
-            base.add((float) Math.sin(turn) * inset, -(float) Math.cos(turn) * inset, -height * .76f);
+            if (shoulder) {
+                // Offset the ledges up the slope, keeping their bases embedded in the sloping bank.
+                var rim = rims[edge];
+                float u = station / count * (rim.length - 1);
+                int k = (int) u;
+                var crest = new Vector3(rim[k]).lerp(rim[k + 1], u - k);
+                base.lerp(crest, .6f + inset / size);
+                base.z -= height * .92f;
+            } else {
+                base.add((float) Math.sin(turn) * inset, -(float) Math.cos(turn) * inset, -height * .76f);
+            }
             if (margin(base.x, base.y, edge) < size * .36f
                   || Math.hypot(base.x - anchor.x, base.y - anchor.y) - size < BoardGeometry.width() * .2f) { continue; }
-            BoardShape rock = BoardRocks.rock(family, random.nextInt(64), detail);
+            // Running water rounds the loose stones even where the intact plateau breaks into blocks.
+            BoardShape rock = BoardRocks.rock(false, random.nextInt(64), detail);
             place(destination, rock, base, turn + random.nextFloat() - .5f, size, size * 1.08f,
                   height / rock.height(), Kind.ROCK, edge, false);
         }
@@ -5284,6 +5316,10 @@ final class BoardRelief {
                 float stream = edge.streamWeight(t);
                 normal.lerp(edge.streamNormal(t, p), stream).nor();
                 occlusion = lerp(occlusion, .96f, stream);
+                if (drop && self.liquid()) {
+                    // The bank turns downhill here. Only the high plateau carries the exposed cap.
+                    seam[0] = Math.max(seam[0], (edge.top() - p.z) / metres(1));
+                }
             }
             shades.putIfAbsent(p, new Shade(normal, Kind.GROUND, occlusion, self.level(), seam[0], seam[1],
                   cliffTint(p.x, p.y, seam)));
@@ -5767,7 +5803,7 @@ final class BoardRelief {
                 }
                 Shade shade = new Shade(normal, wallKind(edge.lower), occlusion, rock[i],
                       lerp((p.z - bottom) / m, (p.z - grid[0][i].z) / m, stream),
-                      lerp((top - p.z) / m, (grid[last][i].z - p.z) / m, stream),
+                      (top - p.z) / m,
                       bed(p, edge.upper.family()));
                 shade = cornerShade(edge.a, p, 1 - smooth(t / .3f), shade);
                 shade = cornerShade(edge.b, p, 1 - smooth((1 - t) / .3f), shade);
