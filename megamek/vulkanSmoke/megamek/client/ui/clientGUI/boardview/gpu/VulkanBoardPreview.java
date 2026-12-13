@@ -451,6 +451,7 @@ public final class VulkanBoardPreview {
         var orbit = camera.camera.combined.val.clone();
         camera.setFirstPerson(true);
         flightStart(camera);
+        profile(view.gpu(), view.board(), view.target(), view.commands(), "flight", null);
         capture(view.board(), view.target(), view.commands(), readback, scene, camera, file);
         if (Boolean.getBoolean("checkLevels")) {
             var transition = new KitTransition(WIDTH, HEIGHT);
@@ -506,6 +507,14 @@ public final class VulkanBoardPreview {
             throw new AssertionError("Flight clearance at " + tile.coords() + " was " + clearance);
         }
         System.out.printf("Flight verified orbit restoration and %.2f terrain clearance%n", clearance);
+        // Look back across the board at grazing incidence, where isotropic mips erase surface detail.
+        if (Integer.getInteger("profileFrames", 0) > 0) {
+            var centre = BoardGeometry.center(new Coords(scene.width() / 2, scene.height() / 2), 0);
+            camera.look((float) Math.toDegrees(Math.atan2(centre.x - eye.x, centre.y - eye.y)), 82);
+            profile(view.gpu(), view.board(), view.target(), view.commands(), "ground", null);
+            save(render(view.board(), view.target(), view.commands(), readback, 0),
+                  file.resolveSibling(file.getFileName().toString().replace("-flight.png", "-ground.png")));
+        }
         camera.reset(scene);
     }
 

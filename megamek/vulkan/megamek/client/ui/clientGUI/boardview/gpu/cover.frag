@@ -6,7 +6,8 @@ layout(location=3) in vec3 pigment;
 layout(location=4) flat in vec2 v_coverRoot;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
-layout(binding=1) uniform sampler2DArray u_finish;
+layout(binding=1) uniform texture2DArray finishMap;
+layout(binding=16) uniform sampler groundFilter;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 #define specularAntialiasingFlag
@@ -32,7 +33,7 @@ void main() {
         vec2 scale = vec2(entry.y, -entry.y);
         vec3 uv = vec3(v_coverRoot * scale, entry.x);
         scale /= u_boardScale.z;
-        rough = textureGrad(u_finish, uv, dx.xy * scale, dy.xy * scale).g * entry.z;
+        rough = textureGrad(sampler2DArray(finishMap, groundFilter), uv, dx.xy * scale, dy.xy * scale).g * entry.z;
     }
     rough = antialiasedRoughness(clamp(rough, MIN_ROUGHNESS, 1.0), variance);
     vec3 linear = boardBlade(pigment, N, N, V, rough, v_coverData.y);

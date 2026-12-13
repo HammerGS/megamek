@@ -10,11 +10,16 @@ layout(location=3) in vec4 tint;
 #endif
 layout(location=4) flat in vec4 surface;
 #ifdef IMPOSTOR_PASS
-layout(binding=8)
+layout(binding=8) uniform sampler2DArray u_albedo;
 #elif defined(VK_BOARD)
-layout(binding=0)
-#endif
+layout(binding=0) uniform texture2DArray albedoMap;
+layout(binding=15) uniform sampler meshFilter;
+layout(binding=16) uniform sampler groundFilter;
+#define u_albedo sampler2DArray(albedoMap, meshFilter)
+#define u_groundAlbedo sampler2DArray(albedoMap, groundFilter)
+#else
 uniform sampler2DArray u_albedo;
+#endif
 #ifndef IMPOSTOR_PASS
 #ifdef VK_BOARD
 layout(binding=4)
@@ -29,27 +34,43 @@ layout(location=1) in vec3 direction;
 layout(location=6) in vec3 lightPosition;
 #endif
 #ifdef IMPOSTOR_PASS
-layout(binding=9)
+layout(binding=9) uniform sampler2DArray u_finish;
 #elif defined(VK_BOARD)
-layout(binding=1)
-#endif
+layout(binding=1) uniform texture2DArray finishMap;
+#define u_finish sampler2DArray(finishMap, meshFilter)
+#define u_groundFinish sampler2DArray(finishMap, groundFilter)
+#else
 uniform sampler2DArray u_finish;
+#define u_groundFinish u_finish
+#endif
 #define specularAntialiasingFlag
 MODEL_LIGHTING
 #ifndef IMPOSTOR_PASS
 #ifdef VK_BOARD
-layout(binding=2)
-#endif
+layout(binding=2) uniform texture2DArray metalMap;
+#define u_metal sampler2DArray(metalMap, meshFilter)
+#define u_groundMetal sampler2DArray(metalMap, groundFilter)
+#else
 uniform sampler2DArray u_metal;
+#define u_groundMetal u_metal
+#endif
 
 // VulkanTextures keeps the array layer in the integer part. Its exact fraction selects zero, one, or
 // the compact metal map. The fraction is below 0.5, so all filtered array reads use the original layer.
-vec3 materialAt(vec3 uv, float lod, out vec2 normal) {
-    vec4 data = textureLod(u_finish, uv, lod);
+// Keep the explicit mesh LOD for alpha coverage. Projected surfaces use both gradient axes at every layer.
+vec3 materialAt(vec3 uv, float lod, mat2 grad, bool projected, out vec2 normal) {
+    vec4 data = projected ? textureGrad(u_groundFinish, uv, grad[0], grad[1]) : textureLod(u_finish, uv, lod);
     normal = data.ba;
     float metal = fract(uv.z) * 4096.0;
-    if (metal >= 2.0) { metal = textureLod(u_metal, vec3(uv.xy, metal - 2.0), lod).r; }
+    if (metal >= 2.0) {
+        vec3 at = vec3(uv.xy, metal - 2.0);
+        metal = projected ? textureGrad(u_groundMetal, at, grad[0], grad[1]).r : textureLod(u_metal, at, lod).r;
+    }
     return vec3(data.rg, metal);
+}
+
+vec3 groundFinish(vec3 uv, mat2 grad, out vec2 normal) {
+    return materialAt(uv, 0.0, grad, true, normal);
 }
 // SOIL_SURFACE
 
@@ -86,17 +107,16 @@ vec4 surfaceDamage(vec3 normal, vec3 wx, vec3 wy) {
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
-vec4 mixedGround(vec2 projected, float shift, float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
+vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec3 orm, out vec2 xy) {
     ivec4 slots = ivec4(-1.0 - surface.w, surface.xyz);
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
     vec4 samples[4];
     vec4 height = vec4(0.0);
-    vec4 levels;
     for (int i = 0; i < 4; i++) {
         if (coverage[i] < .0001) { continue; }
         vec4 entry = u_terrain[slots[i]];
-        levels[i] = 0.5 * log2(max(1.0, footprint * entry.y * entry.y));
-        samples[i] = textureLod(u_albedo, vec3(projected * entry.y + shift, entry.x), levels[i]);
+        vec3 uv = vec3(projected * entry.y + shift, entry.x);
+        samples[i] = textureGrad(u_groundAlbedo, uv, grad[0] * entry.y, grad[1] * entry.y);
         height[i] = samples[i].a;
     }
     vec4 weights = materialWeights(coverage, height * .45);
@@ -114,7 +134,7 @@ vec4 mixedGround(vec2 projected, float shift, float footprint, out vec4 color, o
 #endif
         color.rgb += pigment;
         vec2 normal;
-        orm += weights[i] * materialAt(uv, levels[i], normal) * vec3(1.0, entry.zw);
+        orm += weights[i] * groundFinish(uv, grad * entry.y, normal) * vec3(1.0, entry.zw);
         xy += weights[i] * normal;
     }
     return turf;
@@ -128,23 +148,25 @@ vec3 groundNormal(vec3 n, vec2 xy, int axis) {
     return vec3(n.x - xy.x * sign(n.y), n.y * z, n.z - xy.y);
 }
 
-vec3 groundLayer(vec2 p, float footprint, out vec4 pigment, out vec2 xy) {
-    float lod = .5 * log2(max(1.0, footprint));
+vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy) {
     vec3 uv = vec3(p, surface.w);
-    pigment = textureLod(u_albedo, uv, lod);
-    return materialAt(uv, lod, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+    pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
+    return groundFinish(uv, grad, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+}
+
+vec2 groundPlane(vec3 p, vec3 n, int axis) {
+    return axis == 2 ? vec2(p.x, -p.y) : vec2(axis == 0 ? p.y * sign(n.x) : -p.x * sign(n.y), -p.z);
 }
 
 // Project only the planes that contribute. Flat ground and vertical axis-aligned faces need a single sample set.
 // Derive the footprint from world gradients so changes of projection and material never enter the derivatives.
 vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal) {
     float scale = texCoord.x;
-    float texels = scale * float(textureSize(u_albedo, 0).x);
     // Single-layer tops bypass the wall and palette loops entirely.
     if (surface.w >= 0.0 && n.z >= .87) {
-        float area = max(dot(wx.xy, wx.xy), dot(wy.xy, wy.xy)) * texels * texels;
+        vec2 uvScale = vec2(scale, -scale);
         vec2 xy;
-        orm = groundLayer(vec2(world.x, -world.y) * scale, area, color, xy);
+        orm = groundLayer(world.xy * uvScale, mat2(wx.xy * uvScale, wy.xy * uvScale), color, xy);
         normal = normalize(groundNormal(n, xy, 2));
         return vec4(0.0);
     }
@@ -160,19 +182,16 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     for (int axis = 0; axis < 3; axis++) {
         float amount = weights[axis];
         if (amount == 0.0) { continue; }
-        vec2 p = axis == 2 ? vec2(world.x, -world.y)
-              : vec2(axis == 0 ? world.y * sign(n.x) : -world.x * sign(n.y), -world.z);
-        vec2 dx = axis == 2 ? wx.xy : axis == 0 ? wx.yz : wx.xz;
-        vec2 dy = axis == 2 ? wy.xy : axis == 0 ? wy.yz : wy.xz;
-        float footprint = max(dot(dx, dx), dot(dy, dy)) * texels * texels;
+        vec2 p = groundPlane(world, n, axis) * scale;
+        mat2 grad = mat2(groundPlane(wx, n, axis), groundPlane(wy, n, axis)) * scale;
         float shift = axis == 1 ? .37 : 0.0;
         vec4 pigment;
         vec3 finish;
         vec2 xy;
         if (surface.w < 0.0) {
-            turf += amount * mixedGround(p * scale, shift, footprint, pigment, finish, xy);
+            turf += amount * mixedGround(p, shift, grad, pigment, finish, xy);
         } else {
-            finish = groundLayer(p * scale + shift, footprint, pigment, xy);
+            finish = groundLayer(p + shift, grad, pigment, xy);
         }
         color += amount * pigment;
         orm += amount * finish;
@@ -262,7 +281,7 @@ void main() {
     {
         vec2 xy;
         base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
-        orm = materialAt(uv, lod, xy) * vec3(1.0, surface.xy);
+        orm = materialAt(uv, lod, mat2(0.0), false, xy) * vec3(1.0, surface.xy);
         vec3 tangent, bitangent;
         if (modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
             xy = xy * 2.0 - 1.0;
@@ -279,7 +298,8 @@ void main() {
     // Sample the tone fields once per pixel even where several families blend by height.
     if (!mixed && (flags & 1) != 0) { turf = vec4(base.rgb, 1.0); }
     if (turf.a > 0.0) {
-        grassSurface(world / u_metre, turf, slopeNormal, base, orm, N);
+        mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
+        grassSurface(world / u_metre, grad, turf, slopeNormal, base, orm, N);
     }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
     if (u_soilSlot >= 0.0 && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
@@ -306,7 +326,7 @@ void main() {
                 vec4 soil = u_terrain[int(u_mantleSlot)];
                 float scale = soil.y / u_metre;
                 vec3 at = vec3(world.xy * vec2(scale, -scale), soil.x);
-                substrate = textureGrad(u_albedo, at, gradient[0] * scale, gradient[1] * scale).rgb;
+                substrate = textureGrad(u_groundAlbedo, at, gradient[0] * scale, gradient[1] * scale).rgb;
             }
 #endif
             scarMaterial(scar, face, substrate, 1.0, base.rgb, N, orm.r, orm.g);
@@ -323,13 +343,13 @@ void main() {
                 vec4 entry = u_terrain[int(u_boardScale.w)];
                 vec2 scale = vec2(entry.y, -entry.y) / u_boardScale.z;
                 vec3 at = vec3(world.xy * scale, entry.x);
-                vec4 reference = textureGrad(u_albedo, at, wx.xy * scale, wy.xy * scale);
-                vec4 finishMap = textureGrad(u_finish, at, wx.xy * scale, wy.xy * scale);
-                sites = mix(sites, scorchSites(reference.rgb, finishMap.g), top);
+                vec4 reference = textureGrad(u_groundAlbedo, at, wx.xy * scale, wy.xy * scale);
+                vec4 referenceFinish = textureGrad(u_groundFinish, at, wx.xy * scale, wy.xy * scale);
+                sites = mix(sites, scorchSites(reference.rgb, referenceFinish.g), top);
                 height = mix(height, reference.a, top);
-                referenceRoughness = sqrt(mix(.28 * .28, finishMap.g * finishMap.g, top));
-                ao = mix(ao, finishMap.r, top);
-                detail = finishMap.ba;
+                referenceRoughness = sqrt(mix(.28 * .28, referenceFinish.g * referenceFinish.g, top));
+                ao = mix(ao, referenceFinish.r, top);
+                detail = referenceFinish.ba;
             }
             Scorched deposit = scorched(severity, sites, referenceRoughness, height);
             float amount = deposit.coverage;

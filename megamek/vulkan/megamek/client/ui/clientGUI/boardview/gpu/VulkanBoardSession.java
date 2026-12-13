@@ -129,7 +129,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(),
               revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover());
+              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(),
+              revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY));
     }
 
     /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */

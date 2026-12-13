@@ -4,22 +4,22 @@ layout(binding=7) uniform sampler2DArray u_detail;
 
 // Read the second layer only where its tallest grains can reach the surface. At lower quality the board
 // has no mantle slot and the entire draw skips this work. Both layers use the same world-space projection.
-float wornSoil(vec3 worldMetres, vec3 fields, float weight, vec3 face, inout vec4 base, inout vec3 orm,
-      inout vec3 N, inout vec3 color) {
+float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face, inout vec4 base,
+      inout vec3 orm, inout vec3 N, inout vec3 color) {
     float soil = wornTurf(fields.x, fields.y, fields.z, face.z);
     float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
     if (soil <= .02 || best <= -materialBlendWidth() - 1e-4) { return 0.0; }
     vec4 entry = u_terrain[int(u_mantleSlot)];
     vec3 uv = vec3(worldMetres.xy * vec2(entry.y, -entry.y), entry.x);
-    float lod = log2(max(1.0, pixelMetres * entry.y * float(textureSize(u_albedo, 0).x)));
-    vec4 ground = textureLod(u_albedo, uv, lod);
+    mat2 soilGrad = grad * entry.y;
+    vec4 ground = textureGrad(u_groundAlbedo, uv, soilGrad[0], soilGrad[1]);
     float share = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(base.a, ground.a, 0.0, 0.0)).y;
     if (share > 0.0) {
         color = mix(color, ground.rgb * weight, share);
         float amount = share * weight;
         base.a = mix(base.a, ground.a, amount);
         vec2 xy;
-        orm = mix(orm, materialAt(uv, lod, xy) * vec3(1.0, entry.zw), amount);
+        orm = mix(orm, groundFinish(uv, soilGrad, xy) * vec3(1.0, entry.zw), amount);
         xy = xy * 2.0 - 1.0;
         vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
         N = normalize(mix(N, normalize(soilNormal), amount));
@@ -27,12 +27,13 @@ float wornSoil(vec3 worldMetres, vec3 fields, float weight, vec3 face, inout vec
     return share;
 }
 
-void grassSurface(vec3 worldMetres, vec4 turf, vec3 face, inout vec4 base, inout vec3 orm, inout vec3 N) {
+void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, inout vec4 base, inout vec3 orm,
+      inout vec3 N) {
     vec3 fields = compactFields(worldMetres, abs(u_toneScales) > 1.0);
     vec3 color = turf.rgb;
     float share = 0.0;
     if (u_mantleSlot >= 0.0 && bankProfile.y >= 0.0) {
-        share = wornSoil(worldMetres, fields, turf.a, face, base, orm, N, color);
+        share = wornSoil(worldMetres, grad, fields, turf.a, face, base, orm, N, color);
     }
     if (u_toneScales > 0.0) {
         float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
@@ -63,15 +64,16 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
 
     // Match biomePlanar and planarFinish. Height and finish share two rotated repeats and their mip levels.
     vec4 soil = u_terrain[int(u_soilSlot)];
-    vec3 uv = vec3(worldMetres.xy * vec2(soil.y, -soil.y), soil.x);
+    vec2 scale = vec2(soil.y, -soil.y);
+    vec3 uv = vec3(worldMetres.xy * scale, soil.x);
     vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, soil.x);
-    float texels = soil.y * float(textureSize(u_albedo, 0).x);
-    float lod = .5 * log2(max(1.0, max(dot(dx.xy, dx.xy), dot(dy.xy, dy.xy)) * texels * texels));
-    float wideLod = max(0.0, lod - log2(2.37));
-    float height = mix(textureLod(u_albedo, uv, lod).a, textureLod(u_albedo, wide, wideLod).a, broad);
+    mat2 grad = mat2(dx.xy * scale, dy.xy * scale);
+    mat2 wideGrad = TURN * grad / 2.37;
+    float height = mix(textureGrad(u_groundAlbedo, uv, grad[0], grad[1]).a,
+          textureGrad(u_groundAlbedo, wide, wideGrad[0], wideGrad[1]).a, broad);
     // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
     vec2 xy;
-    vec3 finish = materialAt(uv, lod, xy);
+    vec3 finish = groundFinish(uv, grad, xy);
     xy = xy * 2.0 - 1.0;
     float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
     vec3 soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
@@ -81,7 +83,7 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
         if (field.amount > 0.0) {
             base.rgb = mix(base.rgb, field.color, field.amount);
             vec2 unused;
-            finish = mix(finish, materialAt(wide, wideLod, unused), broad);
+            finish = mix(finish, groundFinish(wide, wideGrad, unused), broad);
             orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
             N = normalize(mix(N, soilNormal, field.amount));
         }
