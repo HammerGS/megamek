@@ -12,7 +12,7 @@ import megamek.common.units.Entity;
 
 /** Resolve a primary board click against the presented frame. The source owns command execution on Swing. */
 final class GpuBoardClicks {
-    private static final long DOUBLE_CLICK_MILLIS = 400;
+    static final long DOUBLE_CLICK_MILLIS = 400;
     private final GpuBoardSource source;
     private final GpuHudState state;
     private int publishedFocus = Entity.NONE;

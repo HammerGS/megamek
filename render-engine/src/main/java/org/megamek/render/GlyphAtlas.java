@@ -7,15 +7,19 @@ import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.font.FontRenderContext;
+import java.awt.font.LineBreakMeasurer;
+import java.awt.font.TextAttribute;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
 import java.nio.ByteBuffer;
+import java.text.AttributedString;
 import java.text.Bidi;
 import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -114,6 +118,27 @@ public final class GlyphAtlas {
         x = y = GUTTER;
         rows = 1;
         resetAt = ++revision;
+    }
+
+    /** Wrap one paragraph without rasterizing it. A scrolling view can shape just its visible lines. */
+    public static List<String> wrap(Font font, String text, float width) {
+        if (text.isEmpty() || font.getStringBounds(text, CONTEXT).getWidth() <= width) { return List.of(text); }
+        var value = new AttributedString(text);
+        value.addAttribute(TextAttribute.FONT, font);
+        var measure = new LineBreakMeasurer(value.getIterator(), CONTEXT);
+        var characters = BreakIterator.getCharacterInstance(Locale.ROOT);
+        characters.setText(text);
+        var lines = new ArrayList<String>();
+        while (measure.getPosition() < text.length()) {
+            int start = measure.getPosition();
+            int end = measure.nextOffset(Math.max(1, width));
+            // A very narrow column can fit less than a code point. Never split a grapheme between two runs.
+            if (!characters.isBoundary(end)) { end = characters.preceding(end); }
+            if (end <= start) { end = characters.following(start); }
+            lines.add(text.substring(start, end).stripTrailing());
+            measure.setPosition(end);
+        }
+        return lines;
     }
 
     public Run layout(Font font, String text) { return layout(font, text, 0); }

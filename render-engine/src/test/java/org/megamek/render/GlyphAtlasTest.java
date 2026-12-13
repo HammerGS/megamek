@@ -24,6 +24,12 @@ class GlyphAtlasTest {
     }
 
     @Test
+    void aNarrowColumnKeepsCombiningMarksAndSupplementaryCharactersTogether() {
+        assertEquals(List.of("A\u0301", "\ud83d\ude80", "B"), GlyphAtlas.wrap(FONT, "A\u0301\ud83d\ude80B", 1));
+        assertEquals(List.of(""), GlyphAtlas.wrap(FONT, "", 1));
+    }
+
+    @Test
     void shapedRunsKeepSpacingAndBaselineWhenScaledAndReuseGlyphsAcrossCaptions() {
         var atlas = new GlyphAtlas();
         var text = " A A ";

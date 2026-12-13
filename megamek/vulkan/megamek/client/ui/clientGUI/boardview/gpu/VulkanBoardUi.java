@@ -7,6 +7,7 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 
 import megamek.client.ui.Messages;
@@ -30,8 +31,9 @@ final class VulkanBoardUi implements AutoCloseable {
     private Coords hovered;
     private float top = Float.NaN;
     private GlyphAtlas atlas;
-    private Font loadingFont;
-    private VulkanUi.Layer projected, measurement, panel;
+    private Font regular;
+    private VulkanUi.Layer projected, measurement, panel, modal;
+    private final ArrayDeque<VulkanPrompt> prompts = new ArrayDeque<>();
     private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
     private final float[] rulerView = new float[16];
     private VulkanHexLabels labels;
@@ -56,6 +58,8 @@ final class VulkanBoardUi implements AutoCloseable {
             panel.projection(null);
             measurement.clear();
         }
+        if (modal != null) { modal.clear(); }
+        if (!prompts.isEmpty()) { prompts.peek().invalidate(); }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
         if (outline != null) { outline.clear(); }
@@ -89,6 +93,11 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
+    private Font regular() throws IOException {
+        if (regular == null) { regular = face(UiDefaults.ROBOTO); }
+        return regular;
+    }
+
     private void initialize() throws IOException {
         if (batch != null) { return; }
         atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
@@ -101,18 +110,18 @@ final class VulkanBoardUi implements AutoCloseable {
     /** A loading frame has no scene or camera labels. Report only measured progress within the current task. */
     void loading(TerrainLoadProgress.Step step, float factor) throws IOException {
         initialize();
-        if (loadingFont == null) { loadingFont = face(UiDefaults.ROBOTO); }
         int w = target.width(), h = target.height();
         boolean measured = step != null && step.total() > 1;
         String text = step == null ? Messages.getString("GpuBoard.previewLoading")
               : measured ? step.text() : Messages.getString("GpuBoard.loading." + step.task());
         if (text.equals(card) && width == w && height == h && scale == factor) { return; }
         panel.clear();
-        var font = loadingFont.deriveFont(17 * factor);
+        var font = regular().deriveFont(17 * factor);
         GlyphAtlas.Run label;
         try {
             label = atlas.layout(font, text);
         } catch (GlyphAtlas.Full full) {
+            clear();
             atlas.reset();
             label = atlas.layout(font, text);
         }
@@ -163,7 +172,7 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         panel.clear();
         if (!text.isEmpty()) {
-            if (map == null) { map = new VulkanMapCard(); }
+            if (map == null) { map = new VulkanMapCard(regular()); }
             map.draw(panel, atlas, text, w, h, factor);
             map.avoid(panel, line, w, h);
         }
@@ -171,6 +180,38 @@ final class VulkanBoardUi implements AutoCloseable {
         width = w;
         height = h;
         scale = factor;
+    }
+
+    /** Keep an outer prompt's checkbox, scroll and selection while a nested Swing request is active. */
+    VulkanPrompt prompt(GpuBoardSource source, float factor) throws IOException {
+        var request = source.dialog();
+        if (request == null) {
+            if (!prompts.isEmpty()) {
+                prompts.clear();
+                modal.clear();
+            }
+            return null;
+        }
+        initialize();
+        if (modal == null) { modal = batch.addLayer(); }
+        if (prompts.isEmpty() || prompts.peek().request != request) {
+            while (!prompts.isEmpty() && (prompts.peek().request.id() > request.id() || prompts.peek().answered())) {
+                prompts.pop();
+            }
+            if (prompts.isEmpty() || prompts.peek().request != request) {
+                prompts.push(new VulkanPrompt(source, request));
+            }
+            prompts.peek().invalidate();
+        }
+        var current = prompts.peek();
+        try {
+            current.draw(modal, atlas, regular(), target.width(), target.height(), factor);
+        } catch (GlyphAtlas.Full full) {
+            clear();
+            atlas.reset();
+            current.draw(modal, atlas, regular(), target.width(), target.height(), factor);
+        }
+        return current;
     }
 
     void prepareOutline() throws IOException {

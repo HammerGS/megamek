@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.JPanel;
@@ -58,8 +59,9 @@ final class VulkanClickCheck {
               idle.reports(), status, idle.panels());
     }
 
-    Deployment verify(VulkanBoardSession session, BoardCamera camera, VulkanPlayback timeline, int sample, int id)
-          throws IOException {
+    Deployment verify(VulkanUiCheck frames, BoardCamera camera, VulkanPlayback timeline, int sample, int id,
+          Path prompt) throws IOException {
+        var session = frames.view();
         int w = session.target().width(), h = session.target().height();
         var unit = session.board().pickUnit(sample % w, sample / w, w, h);
         if (unit == null || unit.id() != id) { throw new AssertionError("Lost the settled unit pick"); }
@@ -74,6 +76,12 @@ final class VulkanClickCheck {
             var state = new GpuHudState(timeline.history);
             var clicks = new GpuBoardClicks(source, state);
             clicks.update(idle, false);
+            int focus = state.focus();
+            new VulkanPromptCheck(frames, source).verify(prompt, () -> {
+                if (!VulkanInput.route(source, clicks, idle, session.board(), unit, 0, ray) || state.focus() != focus) {
+                    throw new AssertionError("Prompt leaked a unit pick");
+                }
+            });
             VulkanInput.route(source, clicks, idle, session.board(), unit, 0, ray);
             if (state.focus() != id || idle.status().myTurn()) { throw new AssertionError("Missing local focus"); }
             clicks.update(turn, false);

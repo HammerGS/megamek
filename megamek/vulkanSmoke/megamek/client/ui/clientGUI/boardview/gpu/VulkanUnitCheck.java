@@ -68,7 +68,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             // Artwork need not be centered on its feet. Its projected offset should follow a straight, level walk.
             start.checkOffset(moving);
             start.checkOffset(end);
-            var deployment = fixture.input().verify(view, camera, timeline, end.sample(), id);
+            var frames = new VulkanUiCheck(view, readback, check.copyFrame());
+            var deployment = fixture.input().verify(frames, camera, timeline, end.sample(), id,
+                  path.resolve(name + "-units-prompt.png"));
             check.shadows(clean, after.tiles().size());
             check.steady(units, after, playback);
             check.placement(fixture, deployment, units, clean);

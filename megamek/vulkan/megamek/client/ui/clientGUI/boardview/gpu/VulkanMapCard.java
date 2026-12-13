@@ -4,11 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static com.badlogic.gdx.graphics.Color.argb8888;
 
 import java.awt.Font;
-import java.awt.font.FontRenderContext;
-import java.awt.font.LineBreakMeasurer;
-import java.awt.font.TextAttribute;
 import java.io.IOException;
-import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,27 +20,17 @@ final class VulkanMapCard {
     private final Rectangle bounds = new Rectangle();
     private final Matrix4 shift = new Matrix4();
 
-    VulkanMapCard() throws IOException {
-        regular = VulkanBoardUi.face(UiDefaults.ROBOTO);
+    VulkanMapCard(Font regular) throws IOException {
+        this.regular = regular;
         heading = VulkanBoardUi.face("Roboto/Roboto-CondensedMedium.ttf");
     }
 
     private record Line(GlyphAtlas.Run name, GlyphAtlas.Run detail) { }
 
     private static void wrap(List<Line> lines, GlyphAtlas atlas, Font font, String name, GlyphAtlas.Run detail, float room) {
-        var text = atlas.layout(font, name);
-        if (text.width() <= room || name.isEmpty()) {
-            lines.add(new Line(text, detail));
-            return;
-        }
-        var value = new AttributedString(name);
-        value.addAttribute(TextAttribute.FONT, font);
-        var measure = new LineBreakMeasurer(value.getIterator(), new FontRenderContext(null, true, true));
-        while (measure.getPosition() < name.length()) {
-            int start = measure.getPosition();
-            measure.nextLayout(Math.max(1, room));
-            lines.add(new Line(atlas.layout(font, name.substring(start, measure.getPosition()).stripTrailing()),
-                  start == 0 ? detail : null));
+        for (String line : GlyphAtlas.wrap(font, name, room)) {
+            lines.add(new Line(atlas.layout(font, line), detail));
+            detail = null;
         }
     }
 

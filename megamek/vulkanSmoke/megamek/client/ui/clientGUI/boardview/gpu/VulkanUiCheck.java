@@ -238,7 +238,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         return count;
     }
 
-    private ByteBuffer draw() {
+    ByteBuffer draw() {
         var commands = view.commands();
         var target = view.target();
         var cmd = commands.begin();

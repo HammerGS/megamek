@@ -1,0 +1,134 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.glfw.GLFW.*;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.zip.CRC32C;
+import javax.swing.SwingUtilities;
+
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRow;
+
+/** Answer nested Swing requests over a settled unit. Each readback also verifies the underlying IDs and depth. */
+record VulkanPromptCheck(VulkanUiCheck frames, GpuBoardSource source) {
+    void verify(Path output, Runnable blockedPick) throws IOException {
+        source.dialogSupport(VulkanPrompt::supports);
+        var input = post(new DialogRequest(0, DialogKind.INPUT, "Deployment", "Enter a level", false,
+              List.of("Select", "Cancel"), 0, 1, List.of(), List.of(), "", false, "1", 0, 3, List.of()));
+        if (await(input) != null || source.dialog() != null) {
+            throw new AssertionError("Unsupported input did not return to Swing");
+        }
+
+        var choice = ask(new DialogRequest(0, DialogKind.CHOICE, "Deployment", "Choose a level", false,
+              List.of("Select", "Cancel"), 0, 1, List.of(new DialogRow("Ground", "", null, true),
+                    new DialogRow("First floor", "", null, false), new DialogRow("Roof", "", null, true)),
+              List.of(0), "", false, null, null, null, List.of()));
+        var outer = source.dialog();
+        prompt();
+        var first = frames.draw();
+        if (frames.clean().equals(first)) { throw new AssertionError("Choice was invisible"); }
+        VulkanBoardPreview.save(first, output);
+        long original = color(first);
+        blockedPick.run();
+
+        var message = ask(new DialogRequest(0, DialogKind.MESSAGE, "Confirm", "End deployment?", false,
+              List.of("Yes", "No"), -1, -1, List.of(), List.of(), "Remember my choice", false,
+              null, null, null, List.of()));
+        var inner = source.dialog();
+        var modal = prompt();
+        long unchecked = color(frames.draw());
+        if (unchecked == original) { throw new AssertionError("Nested request did not replace the choice"); }
+        modal.key(GLFW_KEY_ENTER);
+        if (published() != inner) { throw new AssertionError("Enter accepted a prompt without a default"); }
+        modal.key(GLFW_KEY_SPACE);
+        modal = prompt();
+        if (unchecked == color(frames.draw())) { throw new AssertionError("Checkbox did not change"); }
+        modal.key(GLFW_KEY_ESCAPE);
+        var closed = await(message);
+        if (closed.button() != -1 || !closed.checked() || choice.isDone() || source.dialog() != outer) {
+            throw new AssertionError("Escape lost the checkbox or the underlying request " + closed);
+        }
+
+        modal = prompt();
+        if (color(frames.draw()) != original) { throw new AssertionError("Underlying choice was not restored"); }
+        modal.key(GLFW_KEY_DOWN);
+        prompt().key(GLFW_KEY_ENTER);
+        var answer = await(choice);
+        if (answer.button() != 0 || !answer.selected().equals(List.of(2))) {
+            throw new AssertionError("Expected the next enabled choice " + answer);
+        }
+        // At high UI scale, click the rendered primary button, independent of the measured font or layout.
+        var confirm = ask(new DialogRequest(0, DialogKind.MESSAGE, "Next phase", "Continue?", false,
+              List.of("Continue", "Cancel"), 0, 1, List.of(), List.of(), "", false, null, null, null, List.of()));
+        modal = frames.view().ui().prompt(source, 1.5f);
+        var scaled = frames.draw();
+        int width = frames.view().target().width(), height = frames.view().target().height();
+        int x = width / 2 - 32;
+        int y = height / 2;
+        while (y < height) {
+            int p = (y * width + x) * 4;
+            if ((scaled.get(p + 1) & 255) > 200 && (scaled.get(p) & 255) < 150) { break; }
+            y++;
+        }
+        if (y == height) { throw new AssertionError("Missing primary button"); }
+        modal.click(x, y + 3);
+        if (await(confirm).button() != 0) { throw new AssertionError("Wrong button at 1.5x"); }
+        if (frames.view().ui().prompt(source, 1) != null || !frames.clean().equals(frames.draw())) {
+            throw new AssertionError("Prompt lingered over the settled unit");
+        }
+        System.out.println("Verified nested Swing prompts, checkbox, disabled row and exact board restoration");
+    }
+
+    private VulkanPrompt prompt() throws IOException {
+        var active = frames.view().ui().prompt(source, 1);
+        if (active == null) { throw new AssertionError("Pending request has no prompt"); }
+        return active;
+    }
+
+    private long color(ByteBuffer pixels) {
+        var hash = new CRC32C();
+        hash.update(pixels.slice(0, frames.view().target().width() * frames.view().target().height() * 4));
+        return hash.getValue();
+    }
+
+    private FutureTask<DialogAnswer> post(DialogRequest request) {
+        var task = new FutureTask<>(() -> source.ask(request));
+        SwingUtilities.invokeLater(task);
+        return task;
+    }
+
+    private FutureTask<DialogAnswer> ask(DialogRequest request) throws IOException {
+        var task = post(request);
+        var shown = published();
+        if (shown == null || shown.kind() != request.kind()) { throw new AssertionError("Missing " + request.kind()); }
+        return task;
+    }
+
+    /** A queued read runs inside the pending ask's secondary loop, after all earlier input events. */
+    private DialogRequest published() throws IOException {
+        var read = new FutureTask<>(source::dialog);
+        SwingUtilities.invokeLater(read);
+        return await(read);
+    }
+
+    private static <T> T await(FutureTask<T> task) throws IOException {
+        try {
+            return task.get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException(interrupted);
+        } catch (ExecutionException | TimeoutException failure) {
+            throw new IOException("Swing prompt did not complete", failure);
+        }
+    }
+}

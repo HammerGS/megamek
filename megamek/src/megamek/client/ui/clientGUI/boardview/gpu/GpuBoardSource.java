@@ -214,6 +214,7 @@ final class GpuBoardSource implements BoardSource {
     private final Deque<PendingDialog> pendingDialogs = new ArrayDeque<>();
     /** Its newest unanswered dialog for the GL thread, read without any monitor and never part of a {@link Frame}. */
     private volatile GpuBoardWindow.DialogRequest dialog;
+    private volatile Predicate<GpuBoardWindow.DialogRequest> dialogSupport = request -> true;
     private long dialogSequence;
     private Frame frame;
     /** Packet-bounded presentation capture only; the game continues to apply its authoritative strike updates. */
@@ -2666,10 +2667,15 @@ final class GpuBoardSource implements BoardSource {
         }
     }
 
+    /** A renderer can leave unsupported prompts to the client's Swing fallback before entering a nested loop. */
+    void dialogSupport(Predicate<GpuBoardWindow.DialogRequest> supported) {
+        dialogSupport = Objects.requireNonNull(supported);
+    }
+
     /**
      * EDT: publishes the request to the native window and pumps Swing events in a nested loop until the GL thread
      * answers it or this source closes, as a modal JDialog waits. The EDT never waits on the GL thread. Returns null
-     * when this source is already closed, so the caller can use its Swing dialog.
+     * when this source is closed or the renderer declines this request, so the caller can use its Swing dialog.
      */
     GpuBoardWindow.DialogAnswer ask(GpuBoardWindow.DialogRequest request) {
         requireSwingThread();
@@ -2677,7 +2683,7 @@ final class GpuBoardSource implements BoardSource {
             // The GL thread takes this monitor in takeFrame(); it could never show the dialog to be answered.
             throw new IllegalStateException("A native dialog must not wait while holding the board source monitor");
         }
-        if (closed) {
+        if (closed || !dialogSupport.test(request)) {
             return null;
         }
         PendingDialog pending = new PendingDialog(request.withId(++dialogSequence));

@@ -19,6 +19,7 @@ final class VulkanInput implements AutoCloseable {
     private final long window;
     private final BoardCamera camera;
     private BoardScene.Unit named;
+    private VulkanPrompt prompt;
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
     private float logicalScale = 1, scale;
@@ -56,6 +57,7 @@ final class VulkanInput implements AutoCloseable {
     }
 
     private void button(long window, int pressed, int action, int mods) {
+        if (prompt != null && pressed != GLFW_MOUSE_BUTTON_LEFT) { return; }
         // GLFW and BoardCameraControls both use 0, 1, 2 for left, right and middle.
         if (action == GLFW_PRESS && button == -1
               && (pressed == GLFW_MOUSE_BUTTON_LEFT || BoardCameraControls.cameraButton(pressed))) {
@@ -114,6 +116,10 @@ final class VulkanInput implements AutoCloseable {
 
     private void key(long window, int key, int scan, int action, int mods) {
         if (action == GLFW_REPEAT) { return; }
+        if (prompt != null) {
+            if (action == GLFW_PRESS) { presses.add(key); }
+            return;
+        }
         var command = switch (key) {
             case GLFW_KEY_W -> KeyCommandBind.SCROLL_NORTH;
             case GLFW_KEY_S -> KeyCommandBind.SCROLL_SOUTH;
@@ -154,6 +160,7 @@ final class VulkanInput implements AutoCloseable {
         double now = glfwGetTime();
         float elapsed = (float) Math.min(now - previous, .1);
         previous = now;
+        if (prompt != null) { return elapsed; }
         camera.advance(elapsed);
         while (!presses.isEmpty()) {
             switch (presses.remove()) {
@@ -208,7 +215,7 @@ final class VulkanInput implements AutoCloseable {
     /** Query only poses actually presented. Moving the camera or replacing units can change a stationary pick. */
     GpuBoardClicks.Pick hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board, boolean moving) {
         int px = -1, py = -1;
-        if (!moving && !dragged && !camera.firstPerson() && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
+        if (prompt == null && !moving && !dragged && !camera.firstPerson() && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
               && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE
               && (!(source instanceof GpuBoardSource game) || game.dialog() == null)) {
             glfwGetCursorPos(window, x, y);
@@ -228,11 +235,18 @@ final class VulkanInput implements AutoCloseable {
         resetClick = true;
     }
 
+    void prompt(VulkanWindow host, VulkanPrompt next) {
+        if (next == prompt) { return; }
+        clearPick(host);
+        prompt = next;
+    }
+
     void clearPick(VulkanWindow host) {
         hover = null;
         discardClick();
         escape = false;
         release();
+        held.clear();
         presses.clear();
         panX = panY = orbitX = orbitY = wheel = 0;
         previous = glfwGetTime();
@@ -247,6 +261,18 @@ final class VulkanInput implements AutoCloseable {
           GpuBoardClicks clicks) {
         if ((resetClick || escape) && clicks != null) { clicks.cancelClick(); }
         resetClick = false;
+        if (prompt != null) {
+            while (!presses.isEmpty()) { prompt.key(presses.remove()); }
+            if (wheel != 0) { prompt.scroll((int) Math.copySign(Math.ceil(Math.abs(wheel) * 3), wheel)); }
+            if (clicked) { prompt.click(host.metrics().pixelX(clickX), host.metrics().pixelY(clickY)); }
+            wheel = 0;
+            clicked = false;
+            return;
+        }
+        if (source instanceof GpuBoardSource game && game.dialog() != null) {
+            clearPick(host);
+            return;
+        }
         if (escape) {
             clicked = escape = false;
             if (frame != null && frame.panels().los().open()) {

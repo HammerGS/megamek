@@ -41,6 +41,7 @@ final class VulkanBoardLoop {
                 source = await(view, opening, null);
                 if (source == null) { return null; }
                 if (source instanceof GpuBoardSource game) {
+                    game.dialogSupport(VulkanPrompt::supports);
                     clicks = new GpuBoardClicks(game, new GpuHudState(timeline.history));
                 }
                 var size = window.metrics();
@@ -93,6 +94,7 @@ final class VulkanBoardLoop {
                 if (!ready.isDone() && window.updateTarget(view.target(), view.chain())) {
                     float scale = window.metrics().framebufferScale(source == null ? 1 : source.uiPreferences().scale());
                     view.ui().loading(progress == null ? null : progress.snapshot(), scale);
+                    prompt(view, scale);
                     if (view.present() && !loadingShown) {
                         loadingShown = true;
                         if (limit <= 0) { window.show(); }
@@ -132,6 +134,16 @@ final class VulkanBoardLoop {
         return true;
     }
 
+    private void prompt(VulkanBoardSession view, float scale) throws IOException {
+        if (!(source instanceof GpuBoardSource game)) { return; }
+        var active = view.ui().prompt(game, scale);
+        view.input().prompt(window, active);
+        if (active != null && limit <= 0 && !loadingShown && shown == 0) {
+            loadingShown = true;
+            window.show();
+        }
+    }
+
     private boolean frames(VulkanBoardSession view) throws IOException {
         if (source == null) { return false; }
         if (limit <= 0 && !loadingShown && shown == 0 && view.board() != null) { window.show(); }
@@ -140,6 +152,7 @@ final class VulkanBoardLoop {
             while (!source.isClosed() && view.poll()) {
                 timeline.take(source, 0);
                 if (timeline.scene() != null) { return true; }
+                prompt(view, window.metrics().framebufferScale(source.uiPreferences().scale()));
                 view.present();
             }
             return false;
@@ -171,6 +184,7 @@ final class VulkanBoardLoop {
             if (clicks != null) { clicks.update(frame, timeline.running()); }
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
+            prompt(view, size.framebufferScale(preference));
             if (!view.present(source, frame, clicks)) { continue; }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
             first = false;
