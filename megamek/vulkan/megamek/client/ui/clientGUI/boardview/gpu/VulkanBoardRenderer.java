@@ -178,6 +178,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     public void close() { batch.close(); }
 
     BoardScene scene() { return units.scene(); }
+    VulkanScene.Picking picking() { return picking; }
 
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }

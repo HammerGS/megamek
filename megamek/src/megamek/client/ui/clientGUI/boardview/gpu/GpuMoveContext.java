@@ -34,6 +34,34 @@ final class GpuMoveContext {
 
     private GpuMoveContext() { }
 
+    /** A gait's name: a vehicle cruises and flanks (TW) where a Mek walks and runs. */
+    static String modeName(GpuMovePlan.Mode mode, boolean vehicle) {
+        return Messages.getString(switch (mode) {
+            case RUN -> vehicle ? "GpuBoard.hud.dock.flank" : "GpuBoard.hud.dock.run";
+            case JUMP -> "GpuBoard.hud.dock.jump";
+            case BACK -> vehicle ? "GpuBoard.hud.dock.backUp" : "GpuBoard.hud.dock.back";
+            default -> vehicle ? "GpuBoard.hud.dock.cruise" : "GpuBoard.hud.dock.walk";
+        });
+    }
+
+    static String modeReason(GpuMovePlan.Snapshot move, GpuMovePlan.Mode mode) {
+        var held = move.traits().held();
+        return held.move() != null ? held.move() : mode == GpuMovePlan.Mode.JUMP ? held.jump() : null;
+    }
+
+    /** A chosen gait stays available to toggle back to automatic unless the unit cannot stand or is entering. */
+    static boolean modeEnabled(GpuMovePlan.Snapshot move, GpuMovePlan.Mode mode, GpuBattleStatus.UnitStatus unit,
+          BoardScene.Command jump, BoardScene.Command back) {
+        var stand = move.traits().stand();
+        if (move.traits().entering() || stand != null && !stand.able()) { return false; }
+        if (move.explicit() && move.mode() == mode) { return true; }
+        return modeReason(move, mode) == null && switch (mode) {
+            case JUMP -> unit != null && unit.jump() > 0 && (jump == null || jump.enabled());
+            case BACK -> back != null && back.enabled();
+            default -> true;
+        };
+    }
+
     /**
      * The context slot's glyph for a command: the Tactical View's stance badges where they exist, a wrench for Unjam.
      */

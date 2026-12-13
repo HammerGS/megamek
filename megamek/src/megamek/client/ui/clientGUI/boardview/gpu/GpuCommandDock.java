@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuMoveContext.modeName;
 import static megamek.client.ui.gdx.UiKit.onChange;
 import static megamek.client.ui.gdx.UiKit.text;
 
@@ -1261,7 +1262,7 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuMovePlan.Band band = route ? move.route().getLast().band() : null;
         BoardScene.Command jump = command(JUMP);
         boolean vehicle = move.traits().vehicle();
-        GpuMovePlan.Held held = move.traits().held();
+        BoardScene.Command back = command(BACK_UP);
         for (int i = 0; i < MODES.size(); i++) {
             GpuMovePlan.Mode mode = MODES.get(i);
             UiButton button = modes.get(i);
@@ -1274,14 +1275,8 @@ final class GpuCommandDock implements GpuHud.Component {
             boolean explicit = move.explicit() && move.mode() == mode;
             button.pressed(explicit);
             // Why a gait the unit has is out this turn (immobile, stuck, down for Jump), written in place of its MP.
-            String why = held.move() != null ? held.move() : mode == GpuMovePlan.Mode.JUMP ? held.jump() : null;
-            // A gait MegaMek refuses now (a unit down cannot jump) is disabled in its place, unless it is chosen; a Mek
-            // that can't stand has none.
-            boolean disabled = entering || down || !explicit && (why != null || switch (mode) {
-                case JUMP -> unit == null || unit.jump() <= 0 || jump != null && !jump.enabled();
-                case BACK -> !enabled(command(BACK_UP));
-                default -> false;
-            });
+            String why = GpuMoveContext.modeReason(move, mode);
+            boolean disabled = !GpuMoveContext.modeEnabled(move, mode, unit, jump, back);
             button.setDisabled(disabled);
             button.details.getFirst().setText(disabled && why != null && !entering && !down ? why
                   : text("GpuBoard.hud.dock.mp", mp));
@@ -2953,16 +2948,6 @@ final class GpuCommandDock implements GpuHud.Component {
         String facing = GpuHudKit.facing(unit.facing());
         return text("GpuBoard.hud.move.entry.entered", unit.position().getBoardNum()
               + (facing.isEmpty() ? "" : SEPARATOR + facing));
-    }
-
-    /** A gait's name: a vehicle cruises and flanks (TW) where a Mek walks and runs. */
-    private static String modeName(GpuMovePlan.Mode mode, boolean vehicle) {
-        return text(switch (mode) {
-            case RUN -> vehicle ? "GpuBoard.hud.dock.flank" : "GpuBoard.hud.dock.run";
-            case JUMP -> "GpuBoard.hud.dock.jump";
-            case BACK -> vehicle ? "GpuBoard.hud.dock.backUp" : "GpuBoard.hud.dock.back";
-            default -> vehicle ? "GpuBoard.hud.dock.cruise" : "GpuBoard.hud.dock.walk";
-        });
     }
 
     /** The jump gait in the plan: the unit has the command and jump MP, or a booster, to use it. */

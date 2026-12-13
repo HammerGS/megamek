@@ -223,21 +223,21 @@ final class VulkanBoardLoop {
             var overlays = preferences.overlays();
             boolean map = !source.isGameplay() && !source.isEditor();
             var frame = timeline.frame();
-            if (clicks != null) {
+            float factor = size.framebufferScale(preference);
+            view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
+                  map ? frame.tooltip() : "", factor, frame.panels().los());
+            if (source instanceof GpuBoardSource game) {
                 clicks.update(frame, timeline.running());
-                var shownFrame = hud.presented(frame.withScene(board.scene()));
+                var current = hud.presented(frame);
+                var shownFrame = current.withScene(board.scene());
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 int hovered = clicks.clickedUnit(shownFrame, pick.coords(), pick.entityId());
                 view.units().marks(view.ui().bands(), shownFrame, hud, hovered);
-            }
-            view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
-                  map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
-            if (hud != null) {
                 // A stationary scene can have new phase actions without replacing the renderer's unit data.
-                view.input().turn(view.ui().turn(hud.presented(frame), hud, size.framebufferScale(preference)), size);
+                view.input().turn(view.ui().turn(board, current, game, hud, hovered, factor), size);
             }
-            prompt(view, size.framebufferScale(preference));
+            prompt(view, factor);
             if (!view.present(source, frame, clicks)) { continue; }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
             presented.accept(view, frame);

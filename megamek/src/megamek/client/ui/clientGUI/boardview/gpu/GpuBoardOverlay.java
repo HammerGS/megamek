@@ -67,7 +67,7 @@ final class GpuBoardOverlay implements Disposable {
     /** One prototype pixel in hex radii at the prototype's Tactical View zoom, where 38 pixels are 1.25 radii. */
     static final float PIXEL = 1.25f / 38;
     /** How far the route lies over the ground it crosses, in hex radii; a pinned waypoint's number sits on it there. */
-    static final float ROUTE_LIFT = .07f;
+    static final float ROUTE_LIFT = GpuMoveRoute.LIFT;
     /** The vertices of every route and movement mark (Sink). */
     private static final long VERTICES = VertexAttributes.Usage.Position | VertexAttributes.Usage.ColorPacked;
     /** A flight's thrust turns and its way off the map: the HUD's amber. */
@@ -1460,102 +1460,49 @@ final class GpuBoardOverlay implements Disposable {
      * jump path lists every hex it passes. A plotted route also places the ghost and hands the pulse its line and marks.
      */
     private void route(Sink sink, Sink markers, BoardScene.Unit moving) {
-        Coords origin = moving.location().coords();
-        boolean plotted = !move.route().isEmpty();
-        List<GpuMovePlan.Step> steps = plotted ? move.route()
-              : hoveredUnit == Entity.NONE ? move.hover() : List.of();
-        if (steps.isEmpty() || scene.tile(origin) == null) {
-            return;
-        }
-        float strength = plotted ? 1 : .5f;
-        List<BoardScene.Waypoint> points = new ArrayList<>(List.of(moving.location()));
-        List<GpuMovePlan.Band> bands = new ArrayList<>();
-        bands.add(null);
-        for (GpuMovePlan.Step step : steps) {
-            if (step.boardId() != scene.boardId()
-                  || step.coords().equals(points.getLast().coords())
-                        && step.level() == points.getLast().elevation()
-                  || scene.tile(step.coords()) == null) {
-                continue;
-            }
-            BoardScene.Waypoint point = new BoardScene.Waypoint(step.coords(), step.level(), step.facing());
-            if (step.band() == GpuMovePlan.Band.JUMP && bands.getLast() == GpuMovePlan.Band.JUMP) {
-                points.set(points.size() - 1, point);
-            } else {
-                points.add(point);
-                bands.add(step.band());
-            }
-        }
-        GpuMovePlan.Step end = steps.getLast();
-        int facing = plotted && move.facing() >= 0 ? move.facing() : end.facing();
-        BoardScene.Waypoint destination = points.getLast();
-        if (plotted && end.boardId() == scene.boardId() && scene.tile(end.coords()) != null) {
+        var path = GpuMoveRoute.build(scene, surfaces, move, moving, hoveredUnit);
+        if (path == null) { return; }
+        if (path.arrival() != null) {
             mover = moving;
-            arrival = new BoardScene.Waypoint(end.coords(), end.level(), facing);
-            // The pulse runs to the ghost; it keeps its rhythm while the plan stays the same.
-            int hexes = 0;
-            for (int i = 1; i < points.size(); i++) {
-                hexes += Math.max(points.get(i - 1).coords().distance(points.get(i).coords()),
-                      Math.round(Math.abs(points.get(i - 1).elevation() - points.get(i).elevation())));
-            }
-            pulse.arrive(List.of(moving.id(), origin, steps), hexes,
-                  markerCenter(destination, 0),
-                  moveColor(bands.getLast() == null ? end.band() : bands.getLast()));
+            arrival = path.arrival();
+            // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
+            pulse.arrive(List.of(moving.id(), moving.location().coords(), move.route()), path.hexes(),
+                  path.center(), moveColor(path.band()));
         }
-        if (points.size() == 1) {
-            arrow(markers, destination, facing, 1);
-            return;
-        }
-        boolean pulsing = mover != null;
-        List<Vector3> at = new ArrayList<>();
-        for (BoardScene.Waypoint point : points) {
-            Vector3 center = BoardGeometry.center(point.coords(), point.elevation());
-            at.add(onGround(point) ? on(scene.tile(point.coords()), center, ROUTE_LIFT)
-                  : center.add(0, 0, ROUTE_LIFT * radius));
-        }
-        float travelled = 0;
-        for (int i = 1; i < at.size(); i++) {
-            Color color = alpha(moveColor(bands.get(i)), strength);
-            Vector3 a = at.get(i - 1);
-            Vector3 b = at.get(i);
-            float length = a.dst(b) / radius;
-            boolean jump = bands.get(i) == GpuMovePlan.Band.JUMP;
-            boolean draped = onGround(points.get(i - 1)) && onGround(points.get(i));
-            GpuRoutePulse lit = pulsing ? pulse : null;
-            if (lit != null) {
-                trace(lit, a, b, jump, draped, travelled, length, color);
-            }
-            if (jump) {
-                for (int j = 1; j <= 14; j++) {
-                    float t = j / 15f;
-                    Vector3 dot = arc(a, b, t);
-                    disc(sink, dot, .05f, 10, color);
-                    if (pulsing) {
-                        pulse.mark(dot, dot, .05f, travelled + t * length, color);
+        if (!path.legs().isEmpty()) {
+            var lit = mover != null ? pulse : null;
+            for (var leg : path.legs()) {
+                Color color = alpha(moveColor(leg.band()), path.strength());
+                if (lit != null) {
+                    trace(lit, leg.from(), leg.to(), leg.jump(), leg.draped(), leg.travelled(), leg.length(), color);
+                }
+                for (var mark : leg.strokes()) {
+                    if (leg.jump()) {
+                        disc(sink, mark.from(), GpuMoveRoute.JUMP_DOT, 10, color);
+                        if (lit != null) {
+                            lit.mark(mark.from(), mark.to(), GpuMoveRoute.JUMP_DOT, mark.distance(), color);
+                        }
+                    } else {
+                        dash(sink, mark.from(), mark.to(), GpuMoveRoute.DASH_WIDTH, mark.distance(), color, lit);
                     }
                 }
-            } else {
-                dashes(sink, a, b, draped, travelled, length, .12f, length - .1f, .04f, color, lit, false, false);
+                if (lit != null) {
+                    lit.mark(leg.to(), leg.to(), GpuMoveRoute.STEP_DOT, leg.travelled() + leg.length(), color);
+                }
             }
-            if (pulsing) {
-                // The step's disc at its hex's centre, drawn below.
-                pulse.mark(b, b, .085f, travelled + length, color);
+            for (var leg : path.legs()) {
+                disc(sink, leg.to(), GpuMoveRoute.STEP_DOT, 16, alpha(moveColor(leg.band()), path.strength()));
             }
-            travelled += length;
+            ring(markers, scene.tile(path.destination().coords()), .05f, .02f, .02f,
+                  alpha(moveColor(path.band()), path.strength()), path.center().z);
         }
-        for (int i = 1; i < at.size(); i++) {
-            disc(sink, at.get(i), .085f, 16, alpha(moveColor(bands.get(i)), strength));
-        }
-        ring(markers, scene.tile(destination.coords()), .05f, .02f, .02f, alpha(moveColor(bands.getLast()), strength),
-              markerCenter(destination, 0).z);
-        arrow(markers, destination, facing, strength);
-        for (GpuMovePlan.Step pin : move.pins()) {
-            BoardScene.Tile tile = scene.tile(pin.coords());
-            if (tile == null || pin.boardId() != scene.boardId()) {
-                continue;
-            }
-            BoardScene.Waypoint point = new BoardScene.Waypoint(pin.coords(), pin.level(), pin.facing());
-            ring(markers, tile, .06f, .2f, .02f, alpha(Color.WHITE, .95f), markerCenter(point, 0).z);
+        var arrow = path.arrow();
+        Color white = alpha(Color.WHITE, path.legs().isEmpty() ? 1 : path.strength());
+        markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white);
+        markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white);
+        if (path.legs().isEmpty()) { return; }
+        for (var pin : path.pins()) {
+            ring(markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
         }
     }
 
@@ -1650,39 +1597,8 @@ final class GpuBoardOverlay implements Disposable {
         disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
     }
 
-    /**
-     * The facing arrow at the destination: overlay.js:48, a notched white head, in both views. Terrain must never
-     * hide the facing cue.
-     */
-    private void arrow(Sink sink, BoardScene.Waypoint point, int facing, float strength) {
-        Vector3 center = markerCenter(point, .09f);
-        float angle = facing * 60 * MathUtils.degreesToRadians;
-        Vector3 ahead = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
-        Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
-        Color color = alpha(Color.WHITE, strength);
-        Vector3 tip = point(center, ahead, .9f, across, 0);
-        Vector3 notch = point(center, ahead, .65f, across, 0);
-        sink.triangle(tip, point(center, ahead, .55f, across, .24f), notch, color);
-        sink.triangle(tip, notch, point(center, ahead, .55f, across, -.24f), color);
-    }
-
-    /**
-     * Interpolates between the actual step heights. Ground routes follow the terrain they cross; building floors
-     * and other elevated or underground routes retain their levels instead of snapping to the ground.
-     */
     private Vector3 above(Vector3 a, Vector3 b, float t, boolean draped) {
-        Vector3 point = lerp(a, b, t);
-        if (!draped) { return point; }
-        float ground = UnitLandingSupports.surface(scene, point.x, point.y, surfaces);
-        if (Float.isFinite(ground)) {
-            point.z = Math.max(point.z, ground + ROUTE_LIFT * radius);
-        }
-        return point;
-    }
-
-    /** overlay.js:86: a point of a jump's arc, a sine 1.2 hex radii high over the line between its ends. */
-    private Vector3 arc(Vector3 a, Vector3 b, float t) {
-        return lerp(a, b, t).add(0, 0, MathUtils.sin(MathUtils.PI * t) * 1.2f * radius);
+        return GpuMoveRoute.above(scene, surfaces, a, b, t, draped);
     }
 
     /**
@@ -1696,8 +1612,8 @@ final class GpuBoardOverlay implements Disposable {
      */
     private void dashes(Sink sink, Vector3 a, Vector3 b, boolean draped, float travelled, float length, float start,
           float end, float halfWidth, Color color, @Nullable GpuRoutePulse lit, boolean chevrons, boolean flat) {
-        float on = flat ? 7 * PIXEL : .24f;
-        float period = flat ? 12 * PIXEL : .42f;
+        float on = flat ? 7 * PIXEL : GpuMoveRoute.DASH_LENGTH;
+        float period = flat ? 12 * PIXEL : GpuMoveRoute.DASH_PERIOD;
         float first = flat ? (float) Math.floor((travelled + start) / period) * period - travelled : start;
         int index = 0;
         for (float d = first; d < end; d += period) {
@@ -1749,7 +1665,7 @@ final class GpuBoardOverlay implements Disposable {
         int steps = jump ? 24 : Math.max(1, MathUtils.ceil(length / .25f));
         for (int step = 0; step <= steps; step++) {
             float t = step / (float) steps;
-            Vector3 point = jump ? arc(a, b, t) : above(a, b, t, draped);
+            Vector3 point = jump ? GpuMoveRoute.arc(a, b, t) : above(a, b, t, draped);
             float ground = draped ? UnitLandingSupports.surface(scene, point.x, point.y, surfaces)
                   : lerp(a, b, t).z - ROUTE_LIFT * radius;
             lit.point(point, Float.isFinite(ground) ? ground : point.z - ROUTE_LIFT * radius, from + t * length, color);
@@ -1920,28 +1836,8 @@ final class GpuBoardOverlay implements Disposable {
         return point.elevation() == scene.tile(point.coords()).elevation();
     }
 
-    private Vector3 markerCenter(BoardScene.Waypoint point, float dy) {
-        float z = onGround(point) ? BoardTacticalGeometry.floatingZ(scene, point.coords())
-              : point.elevation() * BoardGeometry.level() + BoardTacticalGeometry.HEX_PLANE_CLEARANCE;
-        return BoardGeometry.center(point.coords(), 0).add(0, 0, z + dy * radius);
-    }
-
-    /**
-     * Sets a point's height to its hex's own surface there, water included, as units stand on it, lifted by
-     * {@code dy} radii. In the hex's footprint that is the drawn ground, which beside a step can be the step's face
-     * lying back over the hex rather than its top (the user's report of 2026-10-03: the envelope's border lay under
-     * those faces). The hex's own surface keeps a ring that reaches past the hex edge at the hex's level.
-     */
     private Vector3 on(BoardScene.Tile tile, Vector3 point, float dy) {
-        float ground = tile.frozen() ? BoardGeometry.surfaceZ(tile)
-              : BoardGeometry.contains(tile.coords(), point.x, point.y)
-              ? UnitLandingSupports.surface(scene, point.x, point.y, surfaces)
-              : surfaces.height(scene, tile, point.x, point.y);
-        if (tile.liquid().present()) {
-            ground = Math.max(ground, BoardGeometry.waterZ(tile));
-        }
-        point.z = ground + dy * radius;
-        return point;
+        return GpuMoveRoute.on(scene, surfaces, tile, point, dy);
     }
 
     private static Vector3 lerp(Vector3 a, Vector3 b, float t) {

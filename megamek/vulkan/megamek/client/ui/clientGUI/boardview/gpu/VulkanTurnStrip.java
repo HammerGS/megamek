@@ -13,9 +13,10 @@ import org.megamek.render.vulkan.VulkanUi;
 
 /** Phase, actor and the phase display's Next pending command. Coordinates are top-left framebuffer pixels. */
 final class VulkanTurnStrip {
-    private static final int INK = 0xff12181a, ACCENT = 0xff73dfca;
+    static final int INK = 0xff12181a, ACCENT = 0xff73dfca;
     static final int BOARD = 0, BACKGROUND = -1;
     private final VulkanUi.Layer layer;
+    private final VulkanCommandDock dock;
     private final String label = Messages.getString("GpuBoard.hud.forces.nextPending");
     private List<GpuBattleStatus.UnitStatus> units;
     private GpuBattleStatus.Snapshot status;
@@ -27,9 +28,19 @@ final class VulkanTurnStrip {
     private long generation;
     private boolean enabled;
 
-    VulkanTurnStrip(VulkanUi.Layer layer) { this.layer = layer; }
+    VulkanTurnStrip(VulkanUi batch) {
+        layer = batch.addLayer();
+        dock = new VulkanCommandDock(batch.addLayer());
+    }
+
+    VulkanCommandDock dock() { return dock; }
 
     void clear() {
+        dock.clear();
+        clearNext();
+    }
+
+    private void clearNext() {
         if (next == null) { return; }
         layer.clear();
         next = null;
@@ -41,7 +52,7 @@ final class VulkanTurnStrip {
     void update(GlyphAtlas atlas, Font face, BoardSource.Frame frame, GpuHudState hud, int w, int h, float factor) {
         var command = GpuBoardActions.nextCommand(frame.scene());
         if (command == null || hud.playbackBusy() || frame.panels().los().open()) {
-            clear();
+            clearNext();
             return;
         }
         int before = pending;
@@ -102,16 +113,19 @@ final class VulkanTurnStrip {
     float buttonX() { return (button + right - inset) * .5f; }
     float buttonY() { return (top + bottom) * .5f; }
 
-    /** Positive only within the enabled button. A changed actor, turn or layout invalidates a previous press. */
+    /** A positive token identifies Next, negative tokens below BACKGROUND identify dock controls. */
     int hit(int x, int y) {
-        if (next == null || x < left || x >= right || y < top || y >= bottom) { return BOARD; }
+        if (next == null || x < left || x >= right || y < top || y >= bottom) { return dock.hit(x, y); }
         return enabled && x >= button && x < right - inset && y >= top + inset && y < bottom - inset
               ? revision : BACKGROUND;
     }
 
     boolean click(int pressed, int x, int y) {
         int released = hit(x, y);
-        if (pressed > 0 && pressed == released) { state.runNext(next); }
+        if (pressed == released) {
+            if (pressed > 0) { state.runNext(next); }
+            if (pressed < BACKGROUND) { dock.activate(pressed); }
+        }
         return pressed != BOARD || released != BOARD;
     }
 }

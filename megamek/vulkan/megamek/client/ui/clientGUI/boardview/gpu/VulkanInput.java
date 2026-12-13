@@ -320,7 +320,7 @@ final class VulkanInput implements AutoCloseable {
             clicked = escape = false;
             if (frame != null && frame.panels().los().open()) {
                 source.changeRuler(frame.boardGeneration(), RulerModel::clear);
-            } else {
+            } else if (turn == null || !turn.dock().cancel()) {
                 glfwSetWindowShouldClose(window, true);
             }
             return;

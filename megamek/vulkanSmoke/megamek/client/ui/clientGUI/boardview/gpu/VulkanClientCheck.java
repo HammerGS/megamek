@@ -20,7 +20,6 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Matrix4;
-import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
@@ -38,6 +37,7 @@ final class VulkanClientCheck {
     private MegaMekController keys;
     private GpuBoardSource source;
     private PhysicalDisplay display;
+    private VulkanMovementCheck movement;
     private int first, second, frames, step;
     private FutureTask<Object> choice;
     private int previousButton;
@@ -51,17 +51,18 @@ final class VulkanClientCheck {
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);
             int installed = loop.run(device, offsets, opening, UnitDisplayMode.MODELS);
-            if (installed != 1 || check.step != 6) { throw new AssertionError("Client stopped at " + check.step); }
-            System.out.println("Verified Vulkan selection, stale and modal click guards, Next pending and native prompt");
+            if (installed != 1 || check.step != 7) { throw new AssertionError("Client stopped at " + check.step); }
+            System.out.println("Verified Vulkan selection, stale and modal click guards, Next pending, native prompt and movement");
         } finally {
             VulkanUiCheck.onSwing(check::close);
         }
     }
 
     private GpuBoardSource open(File input) throws Exception {
-        var client = new Client("Local", "localhost", 0);
+        var client = movement = new VulkanMovementCheck();
         var game = client.getGame();
         var fixture = VulkanUnitFixture.capture(input, game);
+        movement.destination(fixture.movement().path().getFirst().coords());
         var local = game.getEntity(fixture.id()).getOwner();
         client.setLocalPlayerNumber(local.getId());
         first = fixture.id();
@@ -94,7 +95,7 @@ final class VulkanClientCheck {
     private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
         try {
             if (++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
-            if (!frame.status().myTurn() || session.units().modelsDrawn() != 2) {
+            if (step < 6 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
                 throw new AssertionError("Expected a local turn with two identified units");
             }
             int actor = frame.status().actorId();
@@ -137,6 +138,9 @@ final class VulkanClientCheck {
                     throw new AssertionError("The client did not receive its answer");
                 }
                 verifyActor(first);
+                VulkanUiCheck.onSwing(() -> movement.begin(gui, first));
+                step++;
+            } else if (step == 6 && movement.presented(session, frame)) {
                 VulkanUiCheck.onSwing(source::close);
                 step++;
             }
@@ -146,7 +150,7 @@ final class VulkanClientCheck {
     }
 
     /** Read back the displayed target only in this test, after the presentation blit has finished. */
-    private static void capture(VulkanBoardSession session, String name) throws IOException {
+    static void capture(VulkanBoardSession session, String name) throws IOException {
         session.chain().await();
         var target = session.target();
         try (var pixels = new VulkanBuffer(session.gpu(), target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {

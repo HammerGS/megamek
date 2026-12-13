@@ -1,0 +1,84 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import megamek.common.board.Coords;
+import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
+import org.junit.jupiter.api.Test;
+
+/** Movement geometry common to both renderers, independent of any graphics context. */
+class GpuMoveRouteTest {
+    private final BoardScene.Unit mover = UnitPlaybackFixture.unit(7, 0);
+    private final BoardScene scene = new BoardScene(0, 1, 3, List.of(tile(0), tile(1), tile(2)),
+          List.of(mover), List.of(), mover.id(), "MOVEMENT", List.of());
+    private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
+
+    private static BoardScene.Tile tile(int row) {
+        return BoardScenes.newTile(new Coords(0, row), 0, -1, false, 0, BoardScene.Surface.GRASS, List.of(), List.of());
+    }
+
+    private GpuMovePlan.Snapshot plan(List<GpuMovePlan.Step> route, List<GpuMovePlan.Step> hover,
+          List<GpuMovePlan.Step> pins, int facing) {
+        return new GpuMovePlan.Snapshot(true, true, false, mover.id(), GpuMovePlan.Mode.AUTO, false, "", route, hover,
+              pins, route.isEmpty() ? null : route.getLast().coords(), facing, 2, 5, EntityMovementType.MOVE_WALK,
+              "", true, 0, 0, true, List.of(), true, true, true, Map.of(), Set.of(), 0, false);
+    }
+
+    @Test
+    void aJumpHasOneArcAndTheFinalFacingOverridesTheLandingStep() {
+        var over = new GpuMovePlan.Step(new Coords(0, 1), 0, 0, 3, GpuMovePlan.Band.JUMP, true);
+        var land = new GpuMovePlan.Step(new Coords(0, 2), 0, 0, 3, GpuMovePlan.Band.JUMP, false);
+        var move = plan(List.of(over, land), List.of(), List.of(), 0);
+        var path = GpuMoveRoute.build(scene, surfaces, move, mover, 9);
+        assertEquals(1, path.legs().size());
+        assertEquals(2, path.hexes());
+        assertEquals(land.coords(), path.arrival().coords());
+        assertEquals(0, path.arrival().facing());
+        assertTrue(path.arrow().tip().y > path.center().y);
+        var jump = path.legs().getFirst();
+        assertTrue(jump.jump());
+        assertEquals(14, jump.strokes().size());
+        var crest = jump.strokes().get(6);
+        assertEquals(crest.from(), crest.to());
+        assertTrue(crest.from().z > Math.max(jump.from().z, jump.to().z) + BoardGeometry.width() / 2);
+    }
+
+    @Test
+    void aTurnOnAnUpperFloorKeepsBothVerticalLegsAndThePinnedFloor() {
+        var here = mover.location().coords();
+        var up = new GpuMovePlan.Step(here, 0, 5, 0, GpuMovePlan.Band.WALK, false);
+        var turn = new GpuMovePlan.Step(here, 0, 5, 3, GpuMovePlan.Band.WALK, false);
+        var down = new GpuMovePlan.Step(here, 0, 1, 3, GpuMovePlan.Band.BACK, false);
+        var move = plan(List.of(up, turn, down), List.of(), List.of(turn), -1);
+        var path = GpuMoveRoute.build(scene, surfaces, move, mover, Entity.NONE);
+        assertEquals(2, path.legs().size());
+        assertEquals(9, path.hexes());
+        var descent = path.legs().getLast();
+        assertFalse(descent.draped());
+        assertEquals(GpuMovePlan.Band.BACK, descent.band());
+        assertEquals(4 * BoardGeometry.level(), descent.from().z - descent.to().z, .001f);
+        assertTrue(descent.strokes().getFirst().from().z > descent.strokes().getFirst().to().z);
+        assertEquals(4 * BoardGeometry.level(), path.pins().getFirst().center().z - path.center().z, .001f);
+        assertTrue(path.arrow().tip().y < path.center().y);
+    }
+
+    @Test
+    void facingOnlyPreviewHasNoArrivalAndDisappearsOverAUnit() {
+        var turn = new GpuMovePlan.Step(mover.location().coords(), 0, 0, 3, GpuMovePlan.Band.WALK, false);
+        var preview = plan(List.of(), List.of(turn), List.of(), 0);
+        var path = GpuMoveRoute.build(scene, surfaces, preview, mover, Entity.NONE);
+        assertTrue(path.legs().isEmpty());
+        assertNull(path.arrival());
+        assertTrue(path.arrow().tip().y < path.center().y);
+        assertNull(GpuMoveRoute.build(scene, surfaces, preview, mover, 9));
+    }
+}

@@ -39,6 +39,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanHexLabels labels;
     private VulkanMapCard map;
     private VulkanTurnStrip turn;
+    private VulkanMovePath path;
     private String card = "";
     private int width, height;
     private float scale;
@@ -59,7 +60,10 @@ final class VulkanBoardUi implements AutoCloseable {
             panel.projection(null);
             measurement.clear();
         }
-        if (turn != null) { turn.clear(); }
+        if (turn != null) {
+            turn.clear();
+            path.clear();
+        }
         if (modal != null) { modal.clear(); }
         if (!prompts.isEmpty()) { prompts.peek().invalidate(); }
         ruler = RulerModel.Snapshot.NONE;
@@ -105,9 +109,10 @@ final class VulkanBoardUi implements AutoCloseable {
         atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
         batch = new VulkanUi(gpu, cache, target, atlas);
         projected = batch.addLayer();
+        path = new VulkanMovePath(batch.addLayer());
         measurement = batch.addLayer();
         panel = batch.addLayer();
-        turn = new VulkanTurnStrip(batch.addLayer());
+        turn = new VulkanTurnStrip(batch);
     }
 
     /** A loading frame has no scene or camera labels. Report only measured progress within the current task. */
@@ -185,16 +190,26 @@ final class VulkanBoardUi implements AutoCloseable {
         scale = factor;
     }
 
-    VulkanTurnStrip turn(BoardSource.Frame frame, GpuHudState hud, float factor) throws IOException {
+    VulkanTurnStrip turn(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, GpuHudState hud,
+          int hovered, float factor) throws IOException {
         initialize();
         try {
-            turn.update(atlas, regular(), frame, hud, target.width(), target.height(), factor);
+            gameplay(board, frame, game, hud, hovered, factor);
         } catch (GlyphAtlas.Full full) {
             clear();
             atlas.reset();
-            turn.update(atlas, regular(), frame, hud, target.width(), target.height(), factor);
+            gameplay(board, frame, game, hud, hovered, factor);
         }
         return turn;
+    }
+
+    private void gameplay(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, GpuHudState hud,
+          int hovered, float factor) throws IOException {
+        int w = target.width(), h = target.height();
+        path.update(atlas, regular(), camera, frame.withScene(board.scene()), hovered, game.uiPreferences().movementColors(),
+              w, h, factor, board.picking());
+        turn.update(atlas, regular(), frame, hud, w, h, factor);
+        turn.dock().update(atlas, regular(), frame, hud, game, w, h, factor);
     }
 
     /** Keep an outer prompt's checkbox, scroll and selection while a nested Swing request is active. */
