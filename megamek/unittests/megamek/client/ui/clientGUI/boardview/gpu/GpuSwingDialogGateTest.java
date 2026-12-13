@@ -722,7 +722,9 @@ class GpuSwingDialogGateTest {
             Field field = GpuBoardWindow.class.getDeclaredField("dialogListener");
             field.setAccessible(true);
             listener = (AWTEventListener) field.get(window);
-            Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.COMPONENT_EVENT_MASK);
+            // Disposing in the same EDT turn can drop the queued hidden event. The board also listens for window close.
+            Toolkit.getDefaultToolkit().addAWTEventListener(listener,
+                  AWTEvent.COMPONENT_EVENT_MASK | AWTEvent.WINDOW_EVENT_MASK);
         }
 
         /** Unregisters the window and its listener: the Legacy 2D client. */
@@ -863,12 +865,17 @@ class GpuSwingDialogGateTest {
             SwingUtilities.invokeLater(task);
             Window shownWindow = awaitShowing(open -> !before.contains(open) && surface.test(open));
             boolean raised = onSwing(shownWindow::isAlwaysOnTop);
+            boolean modal = onSwing(() -> shownWindow instanceof Dialog dialog && dialog.isModal());
+            boolean blocked = window.inputBlocked();
             onSwing(() -> {
                 shownWindow.setVisible(false);
                 shownWindow.dispose();
                 return null;
             });
             task.get(WAIT_SECONDS, SECONDS);
+            settle();
+            assertEquals(raised && modal, blocked, "Only a floating modal blocks the board");
+            assertFalse(window.inputBlocked(), "Closing the dialog restores board input");
             return raised;
         }
 

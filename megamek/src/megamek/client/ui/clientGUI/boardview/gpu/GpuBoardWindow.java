@@ -237,7 +237,7 @@ public final class GpuBoardWindow {
     private final Map<Dialog, Boolean> dialogOnTop = new IdentityHashMap<>();
     /** Natively owned raised dialogs (Windows, macOS, Linux on X11) instead of floating them on top. Else {@code null}. */
     private volatile GpuNativeDialogOwner nativeOwner;
-    /** EDT: natively owned modal dialogs, oldest first; while any is open the board window ignores its input. */
+    /** EDT: modal dialogs blocking the board, oldest first; while any is open the board window ignores its input. */
     private final Set<Dialog> modalDialogs = new LinkedHashSet<>();
     /** Whether a modal dialog is open; the GPU thread reads it to send clicks on the window to that dialog. */
     private volatile boolean modalOpen, fileDialogOpen;
@@ -1067,14 +1067,15 @@ public final class GpuBoardWindow {
      * on top ({@link #restoreDialogPresentation}).
      */
     private void raise(Dialog dialog) {
+        // Floating modals also block the board. A map preview keeps its browser's modal session interactive.
+        if (!preview && dialog.isModal() && modalDialogs.add(dialog) && modalDialogs.size() == 1) {
+            setBoardEnabled(false);
+        }
         GpuNativeDialogOwner owner = nativeOwner;
         if (owner != null && ownNatively(owner, dialog)) {
             Boolean wasOnTop = dialogOnTop.remove(dialog);
             if (wasOnTop != null) {
                 dialog.setAlwaysOnTop(wasOnTop);
-            }
-            if (dialog.isModal() && modalDialogs.add(dialog) && modalDialogs.size() == 1) {
-                setBoardEnabled(false);
             }
             dialog.toFront();
             return;
