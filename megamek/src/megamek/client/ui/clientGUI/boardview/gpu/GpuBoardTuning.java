@@ -105,6 +105,8 @@ final class GpuBoardTuning {
     private final CheckBox wireframe;
     private final boolean supportsWireframe;
     private final boolean vulkan;
+    /** Vulkan's presentation statistics. OpenGL uses the desktop backend's FPS counter. */
+    final GpuFrameRate frameRate;
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
     private final CheckBox normalMaps;
@@ -209,12 +211,13 @@ final class GpuBoardTuning {
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe) {
-        this(skin, source, camera, supportsWireframe, null, null);
+        this(skin, source, camera, supportsWireframe, null, null, null);
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe,
-          String vulkanVersion, String gpuName) {
+          String vulkanVersion, String gpuName, GpuFrameRate frameRate) {
         this.supportsWireframe = supportsWireframe;
+        this.frameRate = frameRate;
         vulkan = vulkanVersion != null;
         this.camera = camera;
         cameraRows = rows;

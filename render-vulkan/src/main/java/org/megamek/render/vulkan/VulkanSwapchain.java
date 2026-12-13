@@ -71,6 +71,9 @@ public final class VulkanSwapchain implements AutoCloseable {
     /** Defer the change to the next acquisition. A second toggle can cancel it without a rebuild. */
     public void vsync(boolean enabled) { sync = enabled; }
 
+    /** Re-negotiate presentation on the next acquisition, even if the framebuffer size is unchanged. */
+    public void invalidate() { dirty = true; }
+
     private int selectedMode() { return sync ? VK_PRESENT_MODE_FIFO_KHR : alternative; }
 
     // IMMEDIATE allows tearing. MAILBOX keeps the compositor synchronized while letting the producer run ahead.

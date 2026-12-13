@@ -186,7 +186,10 @@ final class VulkanBoardUi implements AutoCloseable {
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
             battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
-            battle.tuning.onVsync(chain::vsync);
+            battle.tuning.onVsync(enabled -> {
+                chain.vsync(enabled);
+                battle.services.frameRate.reset();
+            });
             if (host != null) {
                 host.gameHud(battle.ui, battle::cameraCommand);
                 battle.tuning.conditionsEditor(host::cards);

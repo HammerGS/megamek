@@ -42,6 +42,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var ui = new VulkanBoardUi(gpu, cache.handle(), target, window, camera, gameplay);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
+            if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
                   new VulkanWeather(volumes, precipitation), combat, damage);
             var empty = host.empty();

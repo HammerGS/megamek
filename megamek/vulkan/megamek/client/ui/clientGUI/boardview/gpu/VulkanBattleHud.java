@@ -53,7 +53,7 @@ final class VulkanBattleHud implements AutoCloseable {
         services = renderer.services;
         var skin = renderer.theme.skin;
         try {
-            tuning = new GpuBoardTuning(skin, source, camera, true, gpu.apiVersion(), gpu.name());
+            tuning = new GpuBoardTuning(skin, source, camera, true, gpu.apiVersion(), gpu.name(), services.frameRate);
             tuning.useScenario(source.scenarioAtmosphere(), true);
             hud = game == null ? null : new GpuHud(game, skin, batch, camera, tuning, history);
             ui = hud != null ? hud : new GpuMapHud(source, skin, batch, camera, tuning, history, () -> null);
@@ -84,6 +84,7 @@ final class VulkanBattleHud implements AutoCloseable {
     }
 
     void clear() {
+        services.frameRate.reset();
         frame = null;
         units = null;
         focusLost();

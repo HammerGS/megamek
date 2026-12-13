@@ -114,6 +114,7 @@ final class VulkanBoardLoop {
     private boolean poll(VulkanBoardSession view) {
         while (!source.isClosed() && events(view)) {
             if (window.updateTarget(view.target(), view.chain())) { return true; }
+            if (view.input().battle() != null) { view.input().battle().services.frameRate.reset(); }
             // Swing can end the session while minimized, without generating a GLFW event.
             glfwWaitEventsTimeout(.1);
         }
@@ -161,7 +162,12 @@ final class VulkanBoardLoop {
                     loadingDialog(view, scale, progress);
                     if (view.present() && !loadingShown) {
                         loadingShown = true;
-                        if (limit == 0) { showWindow(); }
+                        if (limit == 0) {
+                            showWindow();
+                            // The loading frame created the swapchain while hidden. Apply its present mode
+                            // against the visible surface even when showing the window didn't resize it.
+                            view.chain().invalidate();
+                        }
                         System.out.printf("First loading frame in %.1f ms%n", (System.nanoTime() - start) / 1e6);
                     }
                 }
@@ -283,8 +289,8 @@ final class VulkanBoardLoop {
             float factor = size.framebufferScale(preference);
             view.ui().update(board, map && withHud ? timeline.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
-            if (withHud) {
-                var battle = view.ui().battle(view, source, timeline.history, host);
+            var battle = withHud ? view.ui().battle(view, source, timeline.history, host) : null;
+            if (battle != null) {
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 battle.prepare(frame, view.units(), pick, timeline.busy(), elapsed, factor);
@@ -305,6 +311,7 @@ final class VulkanBoardLoop {
                 view.input().battle(battle);
             }
             if (!view.present(source, frame)) { continue; }
+            if (battle != null) { battle.services.frameRate.presented(System.nanoTime()); }
             if (host != null) { host.boardDrawn(checkArtwork); }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
             presented.accept(view, frame);

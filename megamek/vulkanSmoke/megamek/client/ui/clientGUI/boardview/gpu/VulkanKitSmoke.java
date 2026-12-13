@@ -270,7 +270,8 @@ public final class VulkanKitSmoke {
             for (int i = 0; i < frames + 20 && shown < frames; i++) {
                 if (!window.poll(output, swapchain)) { return false; }
                 boolean sync = shown < 1 || shown >= 3;
-                swapchain.vsync(sync);
+                // Exercise the actual startup mode before the first manual toggle.
+                if (index != 0 || shown != 0) { swapchain.vsync(sync); }
                 if (swapchain.present(output, render)) {
                     if (swapchain.vsync() != (sync || !swapchain.vsyncAdjustable())) {
                         throw new AssertionError("Unexpected presentation mode on frame " + shown);

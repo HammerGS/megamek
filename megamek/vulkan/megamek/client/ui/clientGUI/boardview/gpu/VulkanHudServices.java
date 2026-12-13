@@ -38,6 +38,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     private final BitSet buttons = new BitSet();
     private WindowMetrics metrics;
     private int x, y;
+    final GpuFrameRate frameRate = new GpuFrameRate();
     private long frame;
     private float delta;
 
@@ -197,7 +198,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                 case "getBackBufferScale", "getDensity": return 1f;
                 case "getFrameId": return frame;
                 case "getDeltaTime", "getRawDeltaTime": return delta;
-                case "getFramesPerSecond": return delta <= 0 ? 0 : Math.round(1 / delta);
+                case "getFramesPerSecond": return frameRate.fps();
                 case "requestRendering": return null; // The board already presents continuously.
                 case "isContinuousRendering": return true;
                 case "getGL20": return Gdx.gl20;
