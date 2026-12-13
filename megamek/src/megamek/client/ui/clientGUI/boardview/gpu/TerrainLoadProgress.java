@@ -10,11 +10,21 @@ import megamek.client.ui.Messages;
 final class TerrainLoadProgress {
     enum SectionState { WAITING, LOADING, READY }
 
-    /** Column-major section states, matching the terrain chunks; displayIndex supplies the visible order. */
-    record Sections(int columns, int rows, List<SectionState> states) {
+    /** States always follow the map's column-major chunk indices. Number the cells in the loader's build order. */
+    record Sections(int columns, int rows, List<SectionState> states, Order order) {
+        enum Order { SCREEN_ROWS, MAP_COLUMNS }
+
         static final Sections EMPTY = new Sections(0, 0, List.of());
 
         Sections { states = List.copyOf(states); }
+
+        Sections(int columns, int rows, List<SectionState> states) {
+            this(columns, rows, states, Order.SCREEN_ROWS);
+        }
+
+        int number(int index) {
+            return 1 + (order == Order.MAP_COLUMNS ? index : displayIndex(index, columns, rows));
+        }
     }
 
     /** The shader programs a load has linked, of those it needs so far (GpuTerrain.shaderProgress). */

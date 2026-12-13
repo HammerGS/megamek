@@ -167,7 +167,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
     static final class Load {
-        final TerrainLoadProgress progress = new TerrainLoadProgress();
+        final VulkanLoadProgress progress;
         final BoardScene scene;
         final VulkanProps.Planting planting;
         private final TerrainLod lod;
@@ -185,6 +185,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             // Replay can consult the current planting, but cannot remove anything from the live board.
             playing = state != null || !scene.units().isEmpty();
             this.scene = state == null || reviewing ? scene : state.update(scene, settings);
+            progress = new VulkanLoadProgress(this.scene.width(), this.scene.height());
             planting = new VulkanProps.Planting(this.scene, state == null ? null : state.planting());
             float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
             lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
@@ -200,9 +201,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         var scene = load.scene;
         var settings = load.settings;
+        load.progress.task.begin("layout", 1);
         var builder = new VulkanScene(scene);
         var props = new VulkanProps(builder);
-        load.progress.begin("currents", 1);
+        load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false);
@@ -219,32 +221,40 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             picking.putAll(prepared.topography());
             builder.bridges.putAll(prepared.bridgeShapes());
             builder.chunk = new VulkanLod.Group();
+            var packing = load.progress.packing();
+            packing.begin("meshes", 5);
             VulkanGround.emit(scene, prepared, owners, builder, load.planting);
+            packing.advance();
             props.collect(scene, prepared, owners, load.planting);
+            packing.advance();
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(prepared);
+            packing.advance();
             water.collect(scene, prepared, owners);
+            packing.advance();
             magma.collect(scene, prepared, owners);
-            load.progress.advance();
+            packing.advance();
+            load.progress.finish();
         };
         // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
         try (var workers = TerrainSettings.workers(GpuTerrain.DEFAULT_WORKERS)) {
             // Kit generation uses this same pool. Finish it before parallel terrain jobs contend for
             // the kit while calculating building footprints.
-            load.progress.begin("models", 1);
+            load.progress.task.begin("models", scene.tiles().size());
             workers.submit(() -> settings.run(() -> scene.tiles().forEach(tile -> {
                 load.check();
                 GpuBuilding.readKits(tile);
+                load.progress.task.advance();
             }))).join();
-            load.progress.begin("sections", Math.ceilDiv(scene.width(), GpuTerrain.CHUNK_SIZE)
-                  * Math.ceilDiv(scene.height(), GpuTerrain.CHUNK_SIZE));
+            load.progress.task.begin("sections", load.progress.count());
             ForkJoinTask<GpuTerrain.Prepared> previous = null;
             for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
                 for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {
                     load.check();
                     int column = x, row = y;
+                    var section = load.progress.start();
                     var next = workers.submit(() -> settings.call(() -> GpuTerrain.prepare(scene, column, row, floor,
-                          load.lod, currents, settings, paint, load::check, new TerrainLoadProgress(), masks)));
+                          load.lod, currents, settings, paint, load::check, section, masks)));
                     if (previous != null) { emit.accept(previous.join()); }
                     previous = next;
                 }
@@ -723,7 +733,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         endHex();
         int firstRoad = draws.size();
-        load.progress.begin("roads", 1);
+        load.progress.task.begin("roads", 1);
         var materials = reserveMeshes(roads, water, magma);
         var atlas = roads.pack(this);
         endHex();
@@ -756,9 +766,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Keep the terrain and coat layers ahead of model materials in the texture array.
         materials.addAll(0, surfaces.values().stream().map(Surface::material).toList());
         load.check();
-        var textures = new VulkanTextures(materials, load.progress, () -> load.cancelled);
+        var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled);
         load.check();
-        load.progress.begin("meshes", 1);
+        load.progress.task.begin("meshes", 1);
         var groundCover = cover(textures, switches, soil, mantle);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.

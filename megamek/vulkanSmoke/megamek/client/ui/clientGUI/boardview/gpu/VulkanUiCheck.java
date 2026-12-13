@@ -83,21 +83,51 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     private void loading() throws IOException {
         int w = view.target().width(), h = view.target().height();
         int bytes = w * h * Integer.BYTES;
-        var progress = new TerrainLoadProgress();
-        progress.begin("textures", 4);
-        progress.advance();
-        view.ui().loading(progress.snapshot(), 1);
+        var progress = new VulkanLoadProgress(4 * GpuTerrain.CHUNK_SIZE, 3 * GpuTerrain.CHUNK_SIZE);
+        progress.task.begin("sections", progress.count());
+        progress.start().begin("models", 64);
+        var nextJob = progress.start();
+        nextJob.begin("masks", 3);
+        nextJob.advance();
+        view.ui().loading(progress, null, 1);
         var first = ByteBuffer.allocate(bytes).order(clean.order()).put(0, draw(), 0, bytes);
-        progress.advance();
-        progress.advance();
-        view.ui().loading(progress.snapshot(), 1);
+        progress.finish();
+        var state = progress.snapshot();
+        var status = state.details().getFirst();
+        if (state.percent() != 8 || state.sections().states().getFirst() != TerrainLoadProgress.SectionState.READY
+              || state.sections().states().get(1) != TerrainLoadProgress.SectionState.LOADING
+              || status.section() != 2 || state.sections().number(1) != status.section()
+              || status.step().completed() != 1 || !status.step().task().equals("masks")) {
+            throw new AssertionError("Section tasks disagree with the grid " + state);
+        }
+        view.ui().loading(progress, null, 1);
         var next = draw();
+        int ready = tinted(next, GpuLoadingGrid.READY, 4);
+        // The 1/12 meter fill adds only 140 pixels. Require a filled hexagon as well.
+        if (ready - tinted(first, GpuLoadingGrid.READY, 4) < Math.min(w, 520)) {
+            throw new AssertionError("Finished map section did not turn mint");
+        }
         int changed = 0;
         for (int p = 0; p < bytes; p += 4) {
             if (first.getInt(p) != next.getInt(p)) { changed++; }
         }
         if (changed < Math.min(w, 520) || changed > w * h / 3) {
             throw new AssertionError("Unexpected loading region " + changed + " pixels");
+        }
+        // The last cell in column one and the first in column two must have consecutive task numbers.
+        progress.start();
+        progress.finish();
+        progress.start();
+        var boundary = progress.snapshot();
+        if (boundary.details().getFirst().section() != 3 || boundary.details().getLast().section() != 4
+              || boundary.sections().number(boundary.sections().rows()) != 4) {
+            throw new AssertionError("Section numbers skipped at the column boundary " + boundary);
+        }
+        var replacement = new VulkanLoadProgress(1, 1);
+        view.ui().loading(replacement, null, 1);
+        // The ready legend stays mint even when there are no finished cells.
+        if (tinted(draw(), GpuLoadingGrid.READY, 4) >= ready) {
+            throw new AssertionError("Stale ready section on reload");
         }
         view.ui().clear();
         if (!clean.equals(draw())) { throw new AssertionError("Loading overlay survived the first board frame"); }

@@ -21,11 +21,13 @@ import com.badlogic.gdx.utils.Clipboard;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.gdx.UiCursorCapture;
 import org.megamek.render.WindowMetrics;
+import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Desktop services used by the existing Scene2D widgets in the standalone Vulkan window. */
 final class VulkanHudServices implements AutoCloseable, Clipboard {
     private final VulkanWindow window;
+    private final VulkanTarget target;
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     // The libGDX timer unregisters itself on its own thread while the window disposes the same listeners.
     private final CopyOnWriteArrayList<LifecycleListener> lifecycle = new CopyOnWriteArrayList<>();
@@ -39,9 +41,10 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     private long frame;
     private float delta;
 
-    VulkanHudServices(VulkanWindow window, GL20 textures) {
+    VulkanHudServices(VulkanWindow window, VulkanTarget target, GL20 textures) {
         this.window = window;
-        metrics = window.metrics();
+        this.target = target;
+        metrics = size();
         GdxNativesLoader.load();
         // Scene2D resolves these process-wide. Never replace another window's live backend.
         if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
@@ -56,10 +59,16 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         GpuHost.standaloneApplication(application);
     }
 
+    /** Offscreen checks use the same stage and sprite pass with no GLFW window. */
+    private WindowMetrics size() {
+        return window != null ? window.metrics()
+              : new WindowMetrics(target.width(), target.height(), target.width(), target.height(), 1);
+    }
+
     void begin(float elapsed) {
         frame++;
         delta = elapsed;
-        metrics = window.metrics();
+        metrics = size();
         for (Runnable task; (task = tasks.poll()) != null;) { task.run(); }
     }
 
@@ -220,7 +229,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     /** A null shape leaves the cursor to the hovered Stage control, including text fields and links. */
     void cursor(SystemCursor shape) {
         if (shape == null) { shape = widget; }
-        if (current == shape) { return; }
+        if (window == null || current == shape) { return; }
         current = shape;
         long cursor = cursors.computeIfAbsent(shape, key -> glfwCreateStandardCursor(switch (key) {
             case AllResize -> GLFW_RESIZE_ALL_CURSOR;
@@ -253,7 +262,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
             for (var listener : lifecycle) { listener.dispose(); }
         } finally {
             try {
-                glfwSetCursor(window.handle(), 0);
+                if (window != null) { glfwSetCursor(window.handle(), 0); }
                 for (long cursor : cursors.values()) {
                     if (cursor != 0) { glfwDestroyCursor(cursor); }
                 }

@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.graphics.Color.argb8888;
-
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
@@ -23,6 +21,8 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanDevice gpu;
     private final long cache;
     private final VulkanTarget target;
+    private final VulkanWindow window;
+    private VulkanHudRenderer renderer;
     private final BoardCamera camera;
     private final UnitDisplayMode initialMode;
     private VulkanUi batch;
@@ -44,7 +44,9 @@ final class VulkanBoardUi implements AutoCloseable {
     private int width, height;
     private float scale;
 
-    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target, BoardCamera camera, UnitDisplayMode gameplay) {
+    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target, VulkanWindow window, BoardCamera camera,
+          UnitDisplayMode gameplay) {
+        this.window = window;
         this.gpu = gpu;
         this.cache = cache;
         this.target = target;
@@ -58,6 +60,7 @@ final class VulkanBoardUi implements AutoCloseable {
     VulkanUi.Layer panel() { return panel; }
 
     void clear() {
+        if (renderer != null) { renderer.clear(); }
         if (battle != null) { battle.clear(); }
         if (outline != null) { outline.clear(); }
         hovered = null;
@@ -123,37 +126,14 @@ final class VulkanBoardUi implements AutoCloseable {
         panel = batch.addLayer();
     }
 
-    /** A loading frame has no scene or camera labels. Report only measured progress within the current task. */
-    void loading(TerrainLoadProgress.Step step, float factor) throws IOException {
-        initialize();
-        int w = target.width(), h = target.height();
-        boolean measured = step != null && step.total() > 1;
-        String text = step == null ? Messages.getString("GpuBoard.previewLoading")
-              : measured ? step.text() : Messages.getString("GpuBoard.loading." + step.task());
-        if (text.equals(card) && width == w && height == h && scale == factor) { return; }
-        panel.clear();
-        var font = regular().deriveFont(17 * factor);
-        GlyphAtlas.Run label;
-        try {
-            label = atlas.layout(font, text);
-        } catch (GlyphAtlas.Full full) {
-            clearText();
-            atlas.reset();
-            label = atlas.layout(font, text);
-        }
-        float span = Math.min(w * .86f, 520 * factor);
-        float fit = Math.min(1, span / Math.max(1, label.width()));
-        label.draw(Math.round((w - label.width() * fit) / 2), h / 2, fit, argb8888(UiDefaults.TEXT), panel);
-        if (measured) {
-            float x = (w - span) / 2, y = h * .5f + 21 * factor;
-            float thickness = Math.max(1, 3 * factor);
-            panel.rectangle(x, y, span, thickness, argb8888(UiDefaults.LINE));
-            panel.rectangle(x, y, span * step.completed() / step.total(), thickness, argb8888(UiDefaults.MUTED));
-        }
-        card = text;
-        width = w;
-        height = h;
-        scale = factor;
+    private VulkanHudRenderer renderer() throws IOException {
+        if (renderer == null) { renderer = new VulkanHudRenderer(gpu, cache, target, window); }
+        return renderer;
+    }
+
+    void loading(VulkanLoadProgress progress, String message, float factor) throws IOException {
+        renderer().loading(progress, message == null ? Messages.getString("GpuBoard.previewLoading") : message,
+              factor, battle == null ? null : battle.stage());
     }
 
     private void layout(VulkanBoardRenderer board, BoardScene scene, boolean types, boolean outlines, String text,
@@ -203,7 +183,7 @@ final class VulkanBoardUi implements AutoCloseable {
         var window = view.window();
         var chain = view.chain();
         if (battle == null) {
-            battle = new VulkanBattleHud(gpu, cache, target, window, camera, source, history);
+            battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
             battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
             battle.tuning.onVsync(chain::vsync);
@@ -270,14 +250,14 @@ final class VulkanBoardUi implements AutoCloseable {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target); }
-        if (battle != null) { battle.draw(cmd); }
+        if (renderer != null) { renderer.draw(cmd, battle); }
     }
 
     @Override
     public void close() {
-        if (battle != null) { battle.close(); }
-        if (bands != null) { bands.close(); }
-        if (outline != null) { outline.close(); }
-        if (batch != null) { batch.close(); }
+        // Release the shared Scene2D host even if a dialog fails to dispose.
+        try (var text = batch; var hover = outline; var ranges = bands; var hud = renderer) {
+            if (battle != null) { battle.close(); }
+        }
     }
 }

@@ -9,14 +9,10 @@ import java.util.Objects;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.scenes.scene2d.Stage;
-import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
-import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
-import org.megamek.render.vulkan.VulkanSprites;
 import org.megamek.render.vulkan.VulkanTarget;
-import org.megamek.render.vulkan.VulkanWindow;
 
 /** One instance of the client HUD, with Scene2D drawing directly into the Vulkan UI pass. */
 final class VulkanBattleHud implements AutoCloseable {
@@ -26,13 +22,11 @@ final class VulkanBattleHud implements AutoCloseable {
     private final GpuBoardSource game;
     private final GpuBattleCues cues;
     final GpuBoardKeys keys;
-    private final VulkanSprites sprites;
+    private final VulkanHudRenderer renderer;
     private final VulkanHudBatch batch;
-    private final VulkanHudTextures textures;
     private final GpuMarkers.Labels labels = new GpuMarkers.Labels(MeepleVisual.HEIGHT);
     private final Matrix4 pixels = new Matrix4();
     final VulkanHudServices services;
-    private final GpuBoardSkin theme;
     final GpuBoardHud ui;
     final GpuHud hud;
     final GpuBoardTuning tuning;
@@ -45,7 +39,7 @@ final class VulkanBattleHud implements AutoCloseable {
     private float scale;
     private int width, height;
 
-    VulkanBattleHud(VulkanDevice gpu, long cache, VulkanTarget target, VulkanWindow window, BoardCamera camera,
+    VulkanBattleHud(VulkanDevice gpu, long cache, VulkanTarget target, VulkanHudRenderer renderer, BoardCamera camera,
           BoardSource source, GpuPlaybackHistory history) throws IOException {
         this.target = target;
         this.camera = camera;
@@ -54,25 +48,17 @@ final class VulkanBattleHud implements AutoCloseable {
         cues = game == null ? null : new GpuBattleCues(history);
         keys = new GpuBoardKeys(camera);
         fieldOfView = game == null ? null : new VulkanFieldOfView(gpu, cache, target);
-        sprites = new VulkanSprites(gpu, cache, target);
-        VulkanHudServices installed = null;
-        GpuBoardSkin created = null;
+        this.renderer = renderer;
+        batch = renderer.batch;
+        services = renderer.services;
+        var skin = renderer.theme.skin;
         try {
-            batch = new VulkanHudBatch(sprites);
-            textures = new VulkanHudTextures(sprites, batch);
-            installed = new VulkanHudServices(window, textures.api());
-            created = new GpuBoardSkin();
-            tuning = new GpuBoardTuning(created.skin, source, camera, true, gpu.apiVersion(), gpu.name());
+            tuning = new GpuBoardTuning(skin, source, camera, true, gpu.apiVersion(), gpu.name());
             tuning.useScenario(source.scenarioAtmosphere(), true);
-            hud = game == null ? null : new GpuHud(game, created.skin, batch, camera, tuning, history);
-            ui = hud != null ? hud : new GpuMapHud(source, created.skin, batch, camera, tuning, history, () -> null);
-            services = installed;
-            theme = created;
+            hud = game == null ? null : new GpuHud(game, skin, batch, camera, tuning, history);
+            ui = hud != null ? hud : new GpuMapHud(source, skin, batch, camera, tuning, history, () -> null);
         } catch (RuntimeException | Error failure) {
-            if (created != null) { created.release(); }
-            if (installed != null) { installed.close(); }
             if (fieldOfView != null) { fieldOfView.close(); }
-            sprites.close();
             throw failure;
         }
     }
@@ -105,17 +91,14 @@ final class VulkanBattleHud implements AutoCloseable {
 
     void prepare(BoardSource.Frame next, VulkanUnits models, GpuBoardClicks.Pick pointer, boolean playing,
           float elapsed, float factor) {
-        services.begin(elapsed);
+        if (!renderer.loading()) { renderer.begin(elapsed, factor, stage()); }
         tuning.saveUiScale();
         if (width != target.width() || height != target.height() || scale != factor) {
             width = target.width();
             height = target.height();
             scale = factor;
-            batch.resize(width, height);
-            theme.uiTheme().wantScale(factor);
             ui.resize(width, height, factor);
         }
-        if (theme.uiTheme().settle()) { UiKit.relayout(stage().getRoot()); }
         if (hud != null && frame != null && frame != next) {
             var was = frame.status();
             var now = next.status();
@@ -160,11 +143,10 @@ final class VulkanBattleHud implements AutoCloseable {
     }
 
     /** The just-recorded unit pass owns this frame's poses. Place labels and controls against those same poses. */
-    void draw(VkCommandBuffer cmd) {
+    void draw() {
         if (frame == null) { return; }
         var view = units == null ? GpuHud.HudView.EMPTY
               : units.hudView(camera, stage().getWidth(), scale, busy, pick, hovered, frame.panels().fire());
-        sprites.clear();
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
             if (hud != null) {
                 cues.project(hud, units == null ? null : units.scene(), frame.status(), camera);
@@ -178,20 +160,14 @@ final class VulkanBattleHud implements AutoCloseable {
             if (ui.isModal()) { keys.cancel(source); }
             ui.draw();
         }
-        textures.upload();
-        sprites.draw(cmd, target);
     }
 
     @Override
     public void close() {
-        try (sprites; services; fieldOfView) {
+        try (fieldOfView) {
             keys.cancel(source);
-            try {
-                labels.dispose();
-                ui.dispose();
-            } finally {
-                theme.release();
-            }
+            labels.dispose();
+            ui.dispose();
         }
     }
 }
