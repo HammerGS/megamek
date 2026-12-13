@@ -301,56 +301,9 @@ public final class VulkanSprites implements AutoCloseable {
                 }
                 staging.mapped().put(stagingOffset, pixels, 0, pixels.remaining());
                 pixels = null;
-                // Fully replace the pixels. Wait for previous sampling and mip transfers on this queue.
-                var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(image.handle())
-                      .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                      .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                      .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT
-                            | VK_ACCESS_TRANSFER_WRITE_BIT)
-                      .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
-                var range = barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                      .layerCount(1).levelCount(levels);
-                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barrier);
-                var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
-                copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-                copy.imageExtent().set(width, height, 1);
-                vkCmdCopyBufferToImage(cmd, staging.handle(), image.handle(),
-                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
-                if (levels > 1) {
-                    barrier.oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                          .newLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
-                          .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
-                    range.levelCount(1);
-                    var blit = VkImageBlit.calloc(1, stack);
-                    blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-                    blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-                    for (int i = 1; i < levels; i++) {
-                        range.baseMipLevel(i - 1);
-                        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                              0, null, null, barrier);
-                        blit.srcSubresource().mipLevel(i - 1);
-                        blit.dstSubresource().mipLevel(i);
-                        blit.srcOffsets(1).set(Math.max(1, width >> (i - 1)), Math.max(1, height >> (i - 1)), 1);
-                        blit.dstOffsets(1).set(Math.max(1, width >> i), Math.max(1, height >> i), 1);
-                        vkCmdBlitImage(cmd, image.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image.handle(),
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, VK_FILTER_LINEAR);
-                    }
-                    range.baseMipLevel(0).levelCount(levels - 1);
-                    readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-                }
-                range.baseMipLevel(levels - 1).levelCount(1);
-                readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                image.copy(stack, cmd, staging.handle(), stagingOffset);
             }
         }
-    }
-
-    private static void readable(VkCommandBuffer cmd, VkImageMemoryBarrier.Buffer barrier, int oldLayout) {
-        barrier.oldLayout(oldLayout).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-              .srcAccessMask(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
-              .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-              0, null, null, barrier);
     }
 
     private final class Slot {

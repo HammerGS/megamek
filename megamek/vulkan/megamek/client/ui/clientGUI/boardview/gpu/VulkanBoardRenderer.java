@@ -70,11 +70,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
           VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackground background, boolean offsets) {
+          VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat, boolean offsets) {
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
+        if (combat != null) { bytes += combat.uploadBytes(); }
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
             uploads.begin();
+            if (combat != null) { combat.upload(uploads); }
             var textures = revision.textures();
             var masks = revision.masks();
             var settings = revision.atmosphere();
@@ -85,6 +87,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
                   units, cover, background, shadow, depth, bytes, uploads.stagingBytes(), lighting);
+            renderer.combat = combat;
             if (revision.cover() != null) {
                 System.arraycopy(renderer.camera.camera, 20, revision.cover().parameters(), 0, 12);
             }
@@ -184,6 +187,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }
+
+    VulkanCombat combat() { return combat; }
 
     VulkanCombat combat(VulkanCombat next) {
         var previous = combat;

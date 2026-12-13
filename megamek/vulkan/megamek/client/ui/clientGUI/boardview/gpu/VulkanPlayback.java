@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.List;
+
 /** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
 final class VulkanPlayback {
     final UnitPlayback playback = new UnitPlayback();
@@ -9,6 +11,8 @@ final class VulkanPlayback {
     private GpuHud hud;
     private BoardSource.Frame frame, shown;
     private boolean replaced, dirty, playing;
+    private boolean pendingContacts, resetEffects;
+    private double effectSeconds;
 
     /** Offscreen comparisons use a fixed pose independent of client requests. */
     VulkanPlayback() { focus = null; }
@@ -54,6 +58,9 @@ final class VulkanPlayback {
         if (replaced) {
             playback.clear();
             history.clear();
+            pendingContacts = false;
+            resetEffects = true;
+            effectSeconds = 0;
             if (focus != null) { focus.boardChanged(); }
             dirty = true;
             playing = false;
@@ -67,6 +74,7 @@ final class VulkanPlayback {
         // Report controls can start or cancel a review between two otherwise identical publications.
         boolean active = playing || busy();
         BoardScene.Animation instant = null;
+        var speed = history.speed();
         if (replaced || active || !next.timeline().isEmpty() || next.reports() != last.reports()
               || scene.units() != previous.units() || scene.tiles() != previous.tiles()) {
             history.accept(next.timeline(), scene, next.reports(), ignored -> false);
@@ -78,12 +86,26 @@ final class VulkanPlayback {
             if (focus != null && !focus.fitted()) {
                 focus.update(live, next.centerRequest(), null, next.status(), userCenterSequence, hud);
             }
-            instant = history.speed() == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
+            // A one-shot Skip returns to the selected speed inside advance().
+            speed = history.speed();
+            instant = speed == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
             history.advance(replaced ? 0 : elapsed, state -> focus == null || focus.prepare(state, live, hud));
             scene = playback.present(live);
-            playback.takeCompletedAttacks();
-            playback.takeDetonations();
+            pendingContacts = true;
             playback.takeBrokenTrees();
+        }
+        if (speed == UnitMotion.Speed.INSTANT) {
+            // finish() queues skipped impacts too. Never replay those when animation resumes.
+            if (pendingContacts) {
+                playback.takeCompletedAttacks();
+                playback.takeDetonations();
+                pendingContacts = false;
+            }
+            resetEffects = true;
+            effectSeconds = 0;
+        } else if (!replaced && playback.clockRunning()) {
+            // Smoke can outlive the action queue. Reviews and single steps run even while live play is paused.
+            effectSeconds += Math.max(0, elapsed) * speed.rate * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
         }
         playing = busy();
         var presented = next.withScene(scene);
@@ -106,6 +128,16 @@ final class VulkanPlayback {
         if ((dirty || installed) && !board.units(shown.scene(), playback)) { return false; }
         // A deployment can become solid while retaining the same pose and unit list.
         board.status(shown.status());
+        // UnitPlayback keeps contacts across zero-time takes and failed installs. Drain once the poses fit.
+        var combat = board.combat();
+        List<UnitAttack> completed = pendingContacts ? playback.takeCompletedAttacks() : List.of();
+        List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();
+        if (combat != null && (pendingContacts || resetEffects || effectSeconds > 0)) {
+            combat.advance((float) effectSeconds, resetEffects, completed, detonations);
+        }
+        pendingContacts = false;
+        resetEffects = combat == null;
+        effectSeconds = 0;
         dirty = false;
         return true;
     }

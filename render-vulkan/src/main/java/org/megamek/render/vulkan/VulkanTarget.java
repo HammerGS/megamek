@@ -65,6 +65,7 @@ public final class VulkanTarget implements AutoCloseable {
             for (int i = 0; i < images.length; i++) {
                 int usage = (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                       | (i == depthIndex ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+                if (!sampled && i == depthIndex) { usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT; }
                 images[i] = new VulkanImage(gpu, width, height, formats[i], usage, aspect(i),
                       !sampled && i == 0 ? UI_FORMATS[0] : VK_FORMAT_UNDEFINED);
                 views.put(i, images[i].view());
@@ -95,6 +96,7 @@ public final class VulkanTarget implements AutoCloseable {
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
     boolean hasDepth() { return depthIndex >= 0; }
+    VulkanImage depth() { return images[depthIndex]; }
     public int width() { return width; }
     public int height() { return height; }
 
@@ -141,6 +143,7 @@ public final class VulkanTarget implements AutoCloseable {
     private long createRenderPass(int[] formats, boolean load) {
         boolean hasDepth = formats.length > 1;
         boolean mesh = hasDepth && formats == this.formats;
+        boolean lines = formats == LINE_FORMATS;
         int depthSlot = formats.length - 1;
         try (var stack = MemoryStack.stackPush()) {
             int endLayout = sampled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -161,9 +164,16 @@ public final class VulkanTarget implements AutoCloseable {
                       .layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             }
             var depth = hasDepth ? VkAttachmentReference.calloc(stack).attachment(depthSlot)
-                  .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) : null;
+                  .layout(lines ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                        : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) : null;
             var subpass = VkSubpassDescription.calloc(1, stack).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
                   .colorAttachmentCount(colors.remaining()).pColorAttachments(colors).pDepthStencilAttachment(depth);
+            if (lines) {
+                // Keep the post-water depth on the tile. Volumes read the exact pixel the other overlays test.
+                var input = VkAttachmentReference.calloc(1, stack).attachment(depthSlot)
+                      .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+                subpass.pInputAttachments(input);
+            }
 
             // Even a discard must wait for the previous consumer. Make the stores and final transitions
             // visible to the next copy or vertex read, including when two frames overlap on this queue.
@@ -173,11 +183,16 @@ public final class VulkanTarget implements AutoCloseable {
             int writes = hasDepth ? WRITES : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
             int reads = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
                   | (hasDepth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT : 0);
+            if (lines) {
+                stages |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                reads |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+            }
             var deps = VkSubpassDependency.calloc(2, stack);
             deps.get(0).srcSubpass(VK_SUBPASS_EXTERNAL).dstSubpass(0)
                   .srcStageMask(stages | consumer).srcAccessMask(writes | access)
                   .dstStageMask(stages).dstAccessMask(writes | reads);
-            deps.get(1).srcSubpass(0).dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(stages).srcAccessMask(writes)
+            deps.get(1).srcSubpass(0).dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(stages)
+                  .srcAccessMask(lines ? writes | VK_ACCESS_INPUT_ATTACHMENT_READ_BIT : writes)
                   .dstStageMask(consumer).dstAccessMask(access);
             var result = stack.mallocLong(1);
             var info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments)

@@ -190,11 +190,12 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var launch = new BoardScene.Combat(salvo, actor, target, target.location());
         timeline.accept(idle.withTimeline(List.of(launch)), 0, false);
         attackFrame(timeline, idle, units, path.resolve(name + "-units-missiles.png"));
+        impactFrame(timeline, idle, path.resolve(name + "-units-impact.png"));
         timeline.accept(idle, 10, false);
         if (timeline.busy() || !timeline.apply(board, false)
               || !settled.equals(render(board, this.target, commands, readback, 0))
-              || board.combatModels() != 0 || board.combatDraws() != 0) {
-            throw new AssertionError("Missiles or exhaust survived the salvo");
+              || board.combatModels() != 0 || board.combatDraws() != 0 || board.combat().drawnVolumes != 0) {
+            throw new AssertionError("Missiles, exhaust or impact survived the salvo");
         }
     }
 
@@ -264,6 +265,59 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         System.out.printf("Verified %d %s pixels, %d projectile models and %d draws with unchanged IDs and depth%n",
               changed, effect, board.combatModels(), board.combatDraws());
+    }
+
+    private ByteBuffer withoutVolumes() {
+        board.combat().showVolumes = false;
+        try {
+            return copyFrame();
+        } finally {
+            board.combat().showVolumes = true;
+        }
+    }
+
+    /** Compare only the fireballs. The launched salvo keeps its captured endpoints even behind the struck model. */
+    private void impactFrame(VulkanPlayback timeline, BoardSource.Frame idle, Path output) throws IOException {
+        var attack = timeline.playback.attack();
+        double impact = attack.contactSeconds + attack.recoverySeconds / 8;
+        timeline.accept(idle, (impact - attack.seconds) / timeline.history.speed().rate, false);
+        if (!timeline.apply(board, false) || attack.contactFlash() <= 0) { throw new AssertionError("Missing impact"); }
+        var under = withoutVolumes();
+        var image = copyFrame();
+        int bytes = target.width() * target.height() * 4;
+        int volumes = board.combat().drawnVolumes;
+        if (volumes == 0 || !under.slice(bytes, 2 * bytes).equals(image.slice(bytes, 2 * bytes))) {
+            throw new AssertionError("Missing impact volumes or changed picking IDs or depth");
+        }
+        save(image, output);
+        timeline.history.togglePaused();
+        try {
+            timeline.accept(idle, 10, false);
+            if (!timeline.apply(board, false) || !image.equals(render(board, target, commands, readback, 0))) {
+                throw new AssertionError("Paused impact changed");
+            }
+            // Remove only the occluder for this comparison. In reversed depth its hull is nearer than what it hid.
+            var scene = timeline.scene();
+            var victim = attack.event.target();
+            int id = scene.tiles().size() + 1 + scene.units().indexOf(victim);
+            var open = scene.withUnits(scene.units().stream().filter(unit -> unit.id() != victim.id()).toList());
+            if (!board.units(open, timeline.playback)) { throw new AssertionError("Cannot isolate the target"); }
+            var clear = withoutVolumes();
+            var exposed = render(board, target, commands, readback, 0);
+            int visible = 0, hidden = 0;
+            for (int i = 0; i < bytes; i += 4) {
+                if (image.getInt(i) != under.getInt(i)) { visible++; }
+                else if (image.getInt(bytes + i) == id && exposed.getInt(i) != clear.getInt(i)
+                      && image.getFloat(2 * bytes + i) > exposed.getFloat(2 * bytes + i)) { hidden++; }
+            }
+            if (visible == 0 || hidden == 0) {
+                throw new AssertionError("Impact pixels visible " + visible + ", hidden by target " + hidden);
+            }
+            System.out.printf("Verified %d paused volumes, %d visible pixels, %d hidden%n", volumes, visible, hidden);
+        } finally {
+            timeline.history.togglePaused();
+            if (!timeline.apply(board, true)) { throw new AssertionError("Cannot restore struck model"); }
+        }
     }
 
     private void visibility(VulkanUnitFixture fixture, VulkanBoardSession view, Path focus) throws IOException {

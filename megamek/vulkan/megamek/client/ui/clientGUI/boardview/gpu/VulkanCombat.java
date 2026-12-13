@@ -9,18 +9,26 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanEffects;
 import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanUploads;
 
 /** A session keeps the effect pipelines across terrain revisions. Poses come from the installed frame only. */
 final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private VulkanEffects quads;
     private GpuAttackEffects effects;
     private Color light;
+    private BoardAtmosphere.Settings atmosphere;
+    private final Matrix4 pixelToWorld = new Matrix4(), viewport = new Matrix4();
+    private float[] volumes;
+    private List<UnitAttack> completed = List.of();
+    int drawnVolumes;
+    boolean showVolumes = true;
     private boolean active;
     private final FloatArray plain = new FloatArray(), large = new FloatArray();
     private VulkanEffects.Model missile, arrow;
@@ -29,39 +37,91 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (quads == null) {
             quads = new VulkanEffects(gpu, cache, target, shader("effect-quads.vert"), shader("particles.frag"),
                   shader("projectiles.frag"), shader("beams.frag"),
-                  shader("effect-model.vert"), shader("missile.frag"));
+                  shader("effect-model.vert"), shader("missile.frag"), shader("explosion.vert"), shader("explosion.frag"));
         }
-        light = GpuAtmosphere.sceneParticleLight(BoardAtmosphere.lighting(settings));
+        atmosphere = settings;
+        if (effects != null) { lighting(); }
+    }
+
+    int uploadBytes() { return quads.uploadBytes(); }
+
+    void upload(VulkanUploads uploads) {
+        if (uploadBytes() != 0) { quads.upload(uploads, GpuAtmosphere.noiseRg()); }
+    }
+
+    private void lighting() {
+        var sun = BoardAtmosphere.lighting(atmosphere);
+        light = GpuAtmosphere.sceneParticleLight(sun);
+        effects.setSmokeLight(light);
+        effects.setLightDirection(sun.direction());
+        effects.setWind(atmosphere.effects());
+    }
+
+    private void start() {
+        if (effects == null) {
+            effects = new GpuAttackEffects();
+            lighting();
+        }
+    }
+
+    void advance(float seconds, boolean reset, List<UnitAttack> completed, List<BoardScene.Detonation> detonations) {
+        if (reset && effects != null) {
+            effects.update(List.of(), List.of(), null, Map.of());
+            effects.clearArtilleryBlasts();
+            active = false;
+        }
+        this.completed = completed;
+        if (effects != null && seconds > 0) { effects.advance(seconds); }
+        if (!detonations.isEmpty()) {
+            start();
+            for (var detonation : detonations) { effects.detonate(detonation.result()); }
+        }
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, VulkanUnits units) {
         plain.clear();
         large.clear();
+        drawnVolumes = 0;
         var attacks = units.attacks();
-        if (attacks.isEmpty()) {
+        if (attacks.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
+            completed = List.of();
             if (active) {
                 effects.update(List.of(), List.of(), null, Map.of());
-                effects.clearArtilleryBlasts();
                 active = false;
             }
             return 0;
         }
-        if (effects == null) { effects = new GpuAttackEffects(); }
+        start();
         active = true;
-        effects.update(attacks, List.of(), null, units.combatInstances());
+        effects.update(attacks, completed, null, units.combatInstances());
+        completed = List.of();
         effects.collect(camera.camera, this);
         var exhaust = effects.exhaust();
         var flames = effects.flames();
         var shots = effects.projectiles();
         var beams = effects.beams();
-        int count = exhaust.size() + flames.size() + shots.size() + beams.size();
+        if (showVolumes && effects.explosionCount() != 0) {
+            if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
+            drawnVolumes = effects.explosions().pack(camera.camera, volumes);
+            if (drawnVolumes > 0) {
+                // Map top-left pixel coordinates and native reversed depth back to world space.
+                pixelToWorld.set(projection).inv().mul(viewport.setToTranslationAndScaling(
+                      -1, 1, 0, 2f / target.width(), -2f / target.height(), 1));
+            }
+        }
+        int count = exhaust.size() + flames.size() + shots.size() + beams.size() + drawnVolumes;
         if (count == 0 && models() == 0) { return 0; }
         int smoke = effects.smokeCount();
-        try (var pass = quads.begin(cmd, target, count, models(), projection, light.r, light.g, light.b)) {
+        try (var pass = quads.begin(cmd, target, count, models(), projection)) {
             int calls = pass.draw(missile, plain.items, plain.size / 12);
             calls += pass.draw(arrow, large.items, large.size / 12);
+            if (exhaust.size() != 0 || flames.size() != 0) { pass.light(light.r, light.g, light.b); }
             calls += pass.draw(SMOKE, exhaust.vertices(), 0, smoke);
             calls += pass.draw(GLOW, exhaust.vertices(), smoke, exhaust.size() - smoke);
+            if (drawnVolumes > 0) {
+                calls += pass.drawVolumes(volumes, drawnVolumes, pixelToWorld.val);
+                if (flames.size() != 0) { pass.light(light.r, light.g, light.b); }
+            }
             calls += pass.draw(SMOKE, flames.vertices(), 0, flames.size());
             calls += pass.draw(PROJECTILE, shots.vertices(), 0, shots.size());
             return calls + pass.draw(BEAM, beams.vertices(), 0, beams.size());

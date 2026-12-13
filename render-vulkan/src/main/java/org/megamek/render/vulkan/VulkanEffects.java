@@ -22,18 +22,21 @@ public final class VulkanEffects implements AutoCloseable {
     private final VulkanDevice gpu;
     private final long[] pipelines = new long[Style.values().length];
     private final IdentityHashMap<VkCommandBuffer, VulkanBuffer> slots = new IdentityHashMap<>();
-    private long layout, models;
+    private VulkanVolumes volumes;
+    private long layout, models, volumePipeline;
 
     public VulkanEffects(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer particles,
-          ByteBuffer projectiles, ByteBuffer beams, ByteBuffer modelVertex, ByteBuffer modelFragment) {
+          ByteBuffer projectiles, ByteBuffer beams, ByteBuffer modelVertex, ByteBuffer modelFragment,
+          ByteBuffer volumeVertex, ByteBuffer volumeFragment) {
         this.gpu = gpu;
         try (var stack = MemoryStack.stackPush()) {
+            volumes = new VulkanVolumes(gpu);
             var result = stack.mallocLong(1);
             var ranges = VkPushConstantRange.calloc(2, stack);
             ranges.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(64);
-            ranges.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(64).size(12);
+            ranges.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(64).size(64);
             check(vkCreatePipelineLayout(gpu.handle(), VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                  .pPushConstantRanges(ranges), null, result), "Create effects layout");
+                  .pSetLayouts(stack.longs(volumes.layout())).pPushConstantRanges(ranges), null, result), "Create effects layout");
             layout = result.get(0);
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(QUAD)
                   .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
@@ -62,6 +65,16 @@ public final class VulkanEffects implements AutoCloseable {
                 pipelines[style.ordinal()] = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout,
                       vertex, fragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, depth, blend);
             }
+            // A volume's eight vec4 attributes occupy exactly one quad slot in the same stream.
+            var volume = VkVertexInputAttributeDescription.calloc(8, stack);
+            for (int i = 0; i < volume.capacity(); i++) {
+                volume.get(i).location(i).offset(16 * i).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            }
+            input.pVertexAttributeDescriptions(volume);
+            volumePipeline = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, volumeVertex,
+                  volumeFragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+                  VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default(),
+                  VulkanGraphicsPipeline.premultiplied(stack), VK_CULL_MODE_FRONT_BIT);
             var bindings = VkVertexInputBindingDescription.calloc(2, stack);
             bindings.get(0).stride(7 * Float.BYTES);
             bindings.get(1).binding(1).stride(POSE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
@@ -81,6 +94,10 @@ public final class VulkanEffects implements AutoCloseable {
         }
     }
 
+    public int uploadBytes() { return volumes.uploadBytes(); }
+
+    public void upload(VulkanUploads uploads, byte[] noise) { volumes.upload(uploads, noise); }
+
     /** Static triangles in local coordinates, shared by all instances and frame slots. */
     public final class Model implements AutoCloseable {
         private final VulkanBuffer buffer;
@@ -99,16 +116,14 @@ public final class VulkanEffects implements AutoCloseable {
     }
 
     /** Groups borrow consecutive ranges in this slot. The caller has waited for the slot's previous use. */
-    public Pass begin(VkCommandBuffer cmd, VulkanTarget target, int quads, int models, float[] view,
-          float r, float g, float b) {
-        int bytes = Math.addExact(Math.multiplyExact(quads, QUAD), Math.multiplyExact(models, POSE));
+    public Pass begin(VkCommandBuffer cmd, VulkanTarget target, int instances, int models, float[] view) {
+        int bytes = Math.addExact(Math.multiplyExact(instances, QUAD), Math.multiplyExact(models, POSE));
         var buffer = VulkanBuffer.fit(gpu, slots.get(cmd), bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
         slots.put(cmd, buffer);
         try (var stack = MemoryStack.stackPush()) {
             target.beginLines(cmd);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.mallocFloat(16).put(0, view, 0, 16));
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 64, stack.floats(r, g, b));
         }
         return new Pass(cmd, target, buffer);
     }
@@ -141,8 +156,7 @@ public final class VulkanEffects implements AutoCloseable {
             return 1;
         }
 
-        public int draw(Style style, float[] source, int first, int count) {
-            if (count == 0) { return 0; }
+        private void append(float[] source, int first, int count) {
             if (offset == 0) {
                 try (var stack = MemoryStack.stackPush()) {
                     vkCmdBindVertexBuffers(cmd, 0, stack.longs(stream),
@@ -150,6 +164,31 @@ public final class VulkanEffects implements AutoCloseable {
                 }
             }
             vertices.put(source, first * (QUAD / Float.BYTES), count * (QUAD / Float.BYTES));
+        }
+
+        public void light(float r, float g, float b) {
+            try (var stack = MemoryStack.stackPush()) {
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 64, stack.floats(r, g, b));
+            }
+        }
+
+        public int drawVolumes(float[] source, int count, float[] pixelToWorld) {
+            if (count == 0) { return 0; }
+            append(source, 0, count);
+            try (var stack = MemoryStack.stackPush()) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volumePipeline);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0,
+                      stack.longs(volumes.descriptors(target, stack)), null);
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 64, stack.floats(pixelToWorld));
+                vkCmdDraw(cmd, 14, count, 0, offset);
+            }
+            offset += count;
+            return 1;
+        }
+
+        public int draw(Style style, float[] source, int first, int count) {
+            if (count == 0) { return 0; }
+            append(source, first, count);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines[style.ordinal()]);
             vkCmdDraw(cmd, 4, count, 0, offset);
             offset += count;
@@ -168,9 +207,12 @@ public final class VulkanEffects implements AutoCloseable {
             vkDestroyPipeline(gpu.handle(), pipelines[i], null);
             pipelines[i] = 0;
         }
+        vkDestroyPipeline(gpu.handle(), volumePipeline, null);
+        volumePipeline = 0;
         vkDestroyPipeline(gpu.handle(), models, null);
         models = 0;
         vkDestroyPipelineLayout(gpu.handle(), layout, null);
         layout = 0;
+        if (volumes != null) { volumes.close(); volumes = null; }
     }
 }

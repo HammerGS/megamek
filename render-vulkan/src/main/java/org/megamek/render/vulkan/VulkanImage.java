@@ -7,9 +7,11 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
-/** One device-local 2D image, its dedicated memory and its full views. Passes own all layout transitions. */
+/** One device-local 2D image, its dedicated memory and its full views. */
 final class VulkanImage implements AutoCloseable {
     private final VkDevice device;
+    private final int width, height, levels, format;
+    private boolean uploaded;
     private long handle, view, alternateView;
     private VulkanDevice.Allocation memory;
 
@@ -37,6 +39,10 @@ final class VulkanImage implements AutoCloseable {
     private VulkanImage(VulkanDevice gpu, int width, int height, int format, int usage, int aspect,
           int viewType, int levels, int layers, int alternateFormat) {
         device = gpu.handle();
+        this.width = width;
+        this.height = height;
+        this.levels = levels;
+        this.format = format;
         if (width < 1 || height < 1 || layers < 1 || levels < 1
               || levels > Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(width, height))) {
             throw new IllegalArgumentException("Invalid image dimensions or mip count");
@@ -85,7 +91,77 @@ final class VulkanImage implements AutoCloseable {
 
     long handle() { return handle; }
     long view() { return view; }
+    boolean uploaded() { return uploaded; }
     long alternateView() { return alternateView; }
+
+    /** Record a single immutable RG8 texture in the caller's upload batch. */
+    void upload(VulkanUploads uploads, int width, int height, byte[] pixels) {
+        if (uploaded) { throw new IllegalStateException("Texture already uploaded"); }
+        if (format != VK_FORMAT_R8G8_UNORM || levels != 1 || this.width != width || this.height != height
+              || pixels.length != 2L * width * height) {
+            throw new IllegalArgumentException("Expected a matching single-level RG8 texture");
+        }
+        var range = uploads.reserve(pixels.length);
+        range.mapped().put(pixels);
+        try (var stack = MemoryStack.stackPush()) {
+            copy(stack, range.cmd(), range.buffer(), range.offset());
+        }
+    }
+
+    /** Replace a sampled 2D texture from staging and generate any lower mip levels. */
+    void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset) {
+        var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(handle)
+              .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+              .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+              .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+        var range = barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+              .layerCount(1).levelCount(levels);
+        int source = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        if (uploaded) {
+            // A replacement waits for sampling and mip transfers on the same queue.
+            source = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+            barrier.srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+        }
+        vkCmdPipelineBarrier(cmd, source, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barrier);
+        var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
+        copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        copy.imageExtent().set(width, height, 1);
+        vkCmdCopyBufferToImage(cmd, staging, handle,
+              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        if (levels > 1) {
+            barrier.oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                  .newLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+                  .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
+            range.levelCount(1);
+            var blit = VkImageBlit.calloc(1, stack);
+            blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            for (int i = 1; i < levels; i++) {
+                range.baseMipLevel(i - 1);
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      0, null, null, barrier);
+                blit.srcSubresource().mipLevel(i - 1);
+                blit.dstSubresource().mipLevel(i);
+                blit.srcOffsets(1).set(Math.max(1, width >> (i - 1)), Math.max(1, height >> (i - 1)), 1);
+                blit.dstOffsets(1).set(Math.max(1, width >> i), Math.max(1, height >> i), 1);
+                vkCmdBlitImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, handle,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, VK_FILTER_LINEAR);
+            }
+            range.baseMipLevel(0).levelCount(levels - 1);
+            readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        }
+        range.baseMipLevel(levels - 1).levelCount(1);
+        readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        uploaded = true;
+    }
+
+    private static void readable(VkCommandBuffer cmd, VkImageMemoryBarrier.Buffer barrier, int oldLayout) {
+        barrier.oldLayout(oldLayout).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+              .srcAccessMask(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
+              .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+              0, null, null, barrier);
+    }
 
     @Override
     public void close() {

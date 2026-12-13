@@ -92,8 +92,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, revision.atmosphere().effects(), revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad());
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                        depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background, offsets)) {
-                if (dynamic) { board.combat(combat); }
+                        depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background,
+                        dynamic ? combat : null, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;

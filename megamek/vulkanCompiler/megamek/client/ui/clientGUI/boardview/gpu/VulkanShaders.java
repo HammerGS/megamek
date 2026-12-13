@@ -173,6 +173,12 @@ public final class VulkanShaders {
             compiler.compile("cover-wheat.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "1"));
             compiler.compile("cover-maize.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "2"));
             compiler.compile("cover-tussock.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "10"));
+            for (String name : new String[] { "explosion.vert", "explosion.frag" }) {
+                int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
+                String source = read(name).replace("#version 330 core", "#version 450\n#define VK_BOARD")
+                      .replace("// LIGHT_MODEL", read("color-space.glsl"));
+                compiler.compile(name, stage, source);
+            }
             compiler.compile("effect-model.vert", shaderc_vertex_shader, read("effect-model.vert"));
             compiler.compile("missile.frag", shaderc_fragment_shader, effect("missile.frag"));
             compiler.compile("effect-quads.vert", shaderc_vertex_shader, read("effect-quads.vert"));

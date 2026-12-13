@@ -17,6 +17,14 @@ final class VulkanGraphicsPipeline {
     static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
           ByteBuffer fragment, VkPipelineVertexInputStateCreateInfo input, int topology,
           VkPipelineDepthStencilStateCreateInfo depth, VkPipelineColorBlendAttachmentState.Buffer attachments) {
+        return create(device, cache, renderPass, layout, vertex, fragment, input, topology, depth, attachments,
+              VK_CULL_MODE_NONE);
+    }
+
+    static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
+          ByteBuffer fragment, VkPipelineVertexInputStateCreateInfo input, int topology,
+          VkPipelineDepthStencilStateCreateInfo depth, VkPipelineColorBlendAttachmentState.Buffer attachments,
+          int cullMode) {
         var vk = device.handle();
         long vert = 0, frag = 0;
         try (var stack = MemoryStack.stackPush()) {
@@ -33,7 +41,7 @@ final class VulkanGraphicsPipeline {
             var dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
                   .pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
             var raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-                  .polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE)
+                  .polygonMode(VK_POLYGON_MODE_FILL).cullMode(cullMode)
                   .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
             var sampling = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
                   .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
