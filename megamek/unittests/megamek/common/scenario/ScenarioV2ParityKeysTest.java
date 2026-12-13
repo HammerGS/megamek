@@ -221,6 +221,15 @@ class ScenarioV2ParityKeysTest {
     }
 
     @Test
+    void aFactionsRepeatedUnitsAreNumbered() throws Exception {
+        IGame game = scenarioWithUnitLines("      - fullname: Atlas AS7-D\n        at: [ 4, 4 ]\n").createGame();
+
+        List<String> names = game.getInGameObjects().stream().map(unit -> ((Entity) unit).getShortName()).toList();
+
+        assertEquals(List.of("Atlas AS7-D", "Atlas AS7-D #2"), names);
+    }
+
+    @Test
     void ammoTypeIsSwappedAndRefilled() throws Exception {
         Entity plain = readUnit("fullname: Atlas AS7-D\n");
         AmmoMounted originalBin = firstMainAmmoBin(plain);

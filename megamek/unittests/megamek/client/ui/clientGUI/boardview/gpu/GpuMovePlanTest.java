@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.onSwing;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import java.awt.event.MouseEvent;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +37,7 @@ import megamek.client.event.BoardViewEvent;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
+import megamek.client.ui.clientGUI.boardview.TacticalMark.Envelope;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
@@ -43,9 +46,9 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuMovePlan.Mode;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMovePlan.Snapshot;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMovePlan.Step;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
-import megamek.client.ui.clientGUI.boardview.TacticalMark.Envelope;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.common.Hex;
+import megamek.common.ManeuverType;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -829,6 +832,302 @@ class GpuMovePlanTest {
     }
 
     /**
+     * A flight's actions follow MegaMek's rules: at velocity 3 a loop needs 4, an Immelmann is open before the first
+     * hex and closed after it; Evade costs 2 thrust and gives attackers +3, toggles on and off in the path, and its
+     * thrust is spent and given back.
+     */
+    @Test
+    void aFlightsActionsFollowTheRulesAndEvadeTogglesInThePath() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            GpuFlight flight = shown(moving).traits().flight();
+            GpuFlightActions actions = flight.actions();
+            GpuFlightActions.Maneuver loop = actions.maneuvers().getFirst();
+            assertEquals(ManeuverType.MAN_LOOP, loop.type());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.why.velocity", 4, 3), loop.why());
+            assertTrue(actions.maneuvers().get(ManeuverType.MAN_IMMELMAN - 1).able(), "Immelmann is open at velocity 3");
+            assertEquals(new GpuFlightActions.Evade(false, 2, fighter.getEvasionBonus(), false, null),
+                  actions.evade());
+
+            plan.evade(true);
+            GpuFlight evading = shown(moving).traits().flight();
+            assertTrue(evading.actions().evade().planned());
+            assertEquals(flight.thrust() + 2, evading.thrust(), "Evading spends 2 thrust");
+            assertTrue(onSwing(() -> moving.display.getPlannedMovement().contains(MoveStepType.EVADE)));
+            plan.evade(false);
+            assertFalse(shown(moving).traits().flight().actions().evade().planned());
+            assertEquals(flight.thrust(), shown(moving).traits().flight().thrust(), "Its thrust is given back");
+
+            flyTo(moving, new Coords(4, 9));
+            GpuFlightActions flown = shown(moving).traits().flight().actions();
+            assertEquals(Messages.getString("GpuBoard.hud.flight.why.first"),
+                  flown.maneuvers().get(ManeuverType.MAN_IMMELMAN - 1).why(), "Only before the first hex");
+            assertFalse(flown.evade().planned());
+        }
+    }
+
+    /**
+     * A maneuver plots its steps as MegaMek's addManeuver does: a Split-S at altitude 5 dives 2 and speeds up. It is
+     * then the turn's maneuver, and one Undo takes all its steps back. A loop at velocity 3 is refused and leaves the
+     * path as it was.
+     */
+    @Test
+    void aManeuverPlotsItsStepsAndOneUndoTakesItBack() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            assertTrue(shown(moving).traits().flight().actions().maneuvers().get(ManeuverType.MAN_SPLIT_S - 1).able());
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+
+            plan.maneuver(ManeuverType.MAN_LOOP);
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "A loop needs velocity 4");
+
+            plan.maneuver(ManeuverType.MAN_SPLIT_S);
+            assertTrue(onSwing(() -> moving.display.getPlannedMovement().contains(MoveStepType.MANEUVER)));
+            assertEquals(length + 4, onSwing(() -> moving.display.getPlannedMovement().length()),
+                  "Maneuver, down, down and accelerate");
+            GpuFlight split = shown(moving).traits().flight();
+            assertEquals(ManeuverType.MAN_SPLIT_S, split.actions().planned());
+            assertEquals(3, shown(moving).traits().elevation(), "It dives 2 levels");
+
+            plan.undo();
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "One Undo takes it back");
+            assertEquals(ManeuverType.MAN_NONE, shown(moving).traits().flight().actions().planned());
+        }
+    }
+
+    /**
+     * After a Split-S the facing it comes out on is open: a turn there is one of its own free steps and leaves it open,
+     * the route's plate at its hex names it and its thrust, and one Undo still takes the whole maneuver back.
+     */
+    @Test
+    void aSplitSTurnsFreeToItsFacingAndItsPlateNamesIt() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+            plan.maneuver(ManeuverType.MAN_SPLIT_S);
+            GpuMovePlan.Snapshot split = shown(moving);
+            assertEquals(ManeuverType.MAN_SPLIT_S, split.traits().flight().actions().facing());
+            String name = GpuFlightActions.name(ManeuverType.MAN_SPLIT_S);
+            assertTrue(split.rolls().stream().anyMatch(roll -> roll.text().startsWith(name + " · ")),
+                  "The plate names the maneuver");
+            int used = onSwing(() -> moving.display.getPlannedMovement().getMpUsed());
+
+            plan.turn(1);
+            plan.turn(1);
+            GpuMovePlan.Snapshot turned = shown(moving);
+            assertEquals((split.facing() + 2) % 6, turned.facing(), "Two turns right");
+            assertEquals(used, (int) onSwing(() -> moving.display.getPlannedMovement().getMpUsed()), "Free");
+            assertEquals(ManeuverType.MAN_SPLIT_S, turned.traits().flight().actions().facing(), "Still open");
+            plan.turn(-1);
+            assertEquals((split.facing() + 1) % 6, shown(moving).facing(), "A turn back replaces one");
+            assertEquals(length + 5, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            plan.undo();
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "One Undo takes it back");
+        }
+    }
+
+    /**
+     * A spheroid in atmosphere turns free in place, though MegaMek's display disables its Turn command: the turn
+     * arrows and a drag toward a hex both turn it, spending no thrust.
+     */
+    @Test
+    void aSpheroidInAtmosphereTurnsFreeInPlace() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity union = selectCarrier(moving);
+            GpuMovePlan plan = plan(moving);
+            int facing = shown(moving).facing();
+
+            plan.turn(1);
+            assertEquals((facing + 1) % 6, shown(moving).facing(), "The turn arrow turns it");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().getMpUsed()), "for free");
+            assertEquals(union.getPosition(), onSwing(() -> moving.display.getPlannedMovement().getFinalCoords()));
+
+            plan.faceToward(union.getPosition().translated((facing + 3) % 6), 0);
+            assertEquals((facing + 3) % 6, shown(moving).facing(), "A drag turns it to face the hex");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().getMpUsed()));
+
+            GpuFlight flight = shown(moving).traits().flight();
+            assertNotNull(flight.spheroid(), "It moves as a spheroid");
+            assertEquals(8, flight.spheroid().reach());
+            assertTrue(flight.spheroid().sinks(), "Spending no thrust drops it an altitude");
+            assertTrue(flight.owed().isEmpty(), "Its velocity owes nothing");
+
+            Coords target = union.getPosition().translated((facing + 3) % 6, 3);
+            onSwing(() -> {
+                moving.display.plotTo(target, 0);
+                return null;
+            });
+            flight = shown(moving).traits().flight();
+            assertEquals(1, flight.thrust(), "A move costs 1 thrust");
+            assertFalse(flight.spheroid().sinks(), "and holds its altitude");
+        }
+    }
+
+    /**
+     * A flight at altitude 1 arms its landing (mock 7): the path becomes MegaMek's single LAND step, the strip is the 8
+     * hexes straight ahead with its control roll, and the route's plate names it. One Undo disarms it.
+     */
+    @Test
+    void aLandingArmsWithItsStripAndOneUndoDisarmsIt() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Coords start = selectLowFighter(moving).getPosition();
+            GpuMovePlan plan = plan(moving);
+            GpuFlightActions.Approach strip = shown(moving).traits().flight().actions().landing().strip();
+            assertTrue(strip.able(), String.valueOf(strip.why()));
+            assertEquals(5, strip.length(), "A STOL fighter");
+            assertEquals(5, strip.hexes().size());
+            assertEquals(start.translated(0), strip.hexes().getFirst(), "Straight ahead, north");
+            assertEquals(start.translated(0, 5), strip.hexes().getLast());
+
+            plan.land(false);
+            GpuMovePlan.Snapshot armed = shown(moving);
+            assertEquals(MoveStepType.LAND, armed.traits().flight().actions().landing().armed());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+            String named = Messages.getString("GpuBoard.hud.roll.land", 5);
+            assertTrue(armed.rolls().stream().anyMatch(roll -> roll.text().startsWith(named)), "The plate names it");
+            // MegaMek keeps the airborne sentinel elevation (999) on the LAND step; the route sets down on the hex.
+            assertTrue(armed.route().getLast().level() < 5, "The route ends on the ground, not 999 levels up");
+
+            plan.flyOn();
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()), "Nothing follows a landing");
+
+            plan.undo();
+            assertNull(shown(moving).traits().flight().actions().landing().armed(), "One Undo disarms it");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /** A ground unit on the strip blocks the landing: the strip says how far ahead and why, and Land plots nothing. */
+    @Test
+    void aBlockedStripSaysWhereAndWontArm() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Coords start = selectLowFighter(moving).getPosition();
+            Entity tank = new MekFileParser(new File("testresources/megamek/common/units/Bulldog Medium Tank.blk"))
+                  .getEntity();
+            onSwing(() -> {
+                tank.setId(9);
+                tank.setOwner(moving.board.player);
+                tank.setPosition(start.translated(0, 4));
+                tank.setDeployed(true);
+                moving.board.game.addEntity(tank, false);
+                moving.board.source.refresh();
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            GpuFlightActions.Approach strip = shown(moving).traits().flight().actions().landing().strip();
+            assertFalse(strip.able());
+            assertNotNull(strip.why());
+            assertEquals(start.translated(0, 4), strip.blocked());
+            assertEquals(4, strip.distance());
+
+            plan.land(false);
+            assertNull(shown(moving).traits().flight().actions().landing().armed());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /**
+     * Ram (mock 7): the map picks the target. An enemy fighter 2 hexes ahead that moved can be rammed, one that has
+     * not moved yet can't, and each gets its plate; a click on the near one arms the ram, and one Undo flies on instead.
+     */
+    @Test
+    void aRamPicksItsTargetOnTheMapAndOneUndoDisarmsIt() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectAirborneFighter(moving);
+            Coords near = fighter.getPosition().translated(0, 2);
+            addEnemyFighter(moving, 11, near, true);
+            addEnemyFighter(moving, 12, fighter.getPosition().translated(0, 4), false);
+            GpuMovePlan plan = plan(moving);
+
+            plan.ram();
+            GpuFlightActions.Ramming picking = shown(moving).traits().flight().actions().ramming();
+            assertTrue(picking.picking());
+            assertEquals(2, picking.targets().size());
+            assertEquals(1, picking.able(), "Only the one that moved");
+            GpuFlightActions.Ram target = picking.targets().getFirst();
+            assertEquals(11, target.id(), "Able targets first");
+            assertTrue(target.deals() > 0 && target.takes() > 0);
+            assertNotNull(picking.targets().getLast().why());
+            assertEquals(2, shown(moving).rolls().size(), "A plate on each");
+
+            megamekClick(moving, near);
+            GpuFlightActions.Ramming armed = shown(moving).traits().flight().actions().ramming();
+            assertFalse(armed.picking());
+            assertNotNull(armed.armed());
+            assertEquals(11, armed.armed().id());
+            assertTrue(onSwing(() -> moving.display.getPlannedMovement().contains(MoveStepType.RAM)));
+
+            plan.undo();
+            GpuFlightActions.Ramming undone = shown(moving).traits().flight().actions().ramming();
+            assertNull(undone.armed(), "One Undo disarms it");
+            assertFalse(undone.picking());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /**
+     * Launch (mock 7): a Union with two Cheetahs aboard launches the ticked ones as MegaMek's one LAUNCH step, by the
+     * index the server finds the bay at; ticking again replaces it, and one Undo takes the launch back.
+     */
+    @Test
+    void aCarrierLaunchesTheTickedCraftAsOneStepAndOneUndoTakesItBack() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectCarrier(moving, 21, 22);
+            GpuMovePlan plan = plan(moving);
+            GpuFlightActions.Launching launching = shown(moving).traits().flight().actions().launching();
+            assertNull(launching.why(), "Nothing left to fly at velocity 0");
+            assertEquals(1, launching.bays().size());
+            GpuFlightActions.Bay bay = launching.bays().getFirst();
+            assertTrue(bay.able());
+            assertEquals(List.of(21, 22), bay.craft().stream().map(GpuFlightActions.Craft::id).toList());
+
+            plan.launch(Map.of(bay.index(), List.of(21, 22)), Map.of());
+            assertEquals(2, shown(moving).traits().flight().actions().launching().planned());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+            plan.launch(Map.of(bay.index(), List.of(22)), Map.of());
+            GpuFlightActions.Launching changed = shown(moving).traits().flight().actions().launching();
+            assertEquals(1, changed.planned(), "A new choice replaces the launch");
+            assertTrue(changed.bays().getFirst().craft().getLast().planned());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            plan.undo();
+            assertEquals(0, shown(moving).traits().flight().actions().launching().planned(), "One Undo");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /** The server spreads 5 craft over 2 doors 3 and 2, so the 3 through the first door roll at +1 (TW p. 86). */
+    @Test
+    void craftBeyondTwoPerDoorRollWithTheExcess() {
+        GpuFlightActions.Bay bay = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of());
+        assertArrayEquals(new int[] { 1, 1, 1, 0, 0 }, bay.modifiers(5));
+        assertArrayEquals(new int[] { 0, 0, 0, 0 }, bay.modifiers(4));
+    }
+
+    /** Leaving a ram while it picks its target restores the flight it had plotted. */
+    @Test
+    void leavingARamWhilePickingKeepsTheFlight() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectAirborneFighter(moving);
+            addEnemyFighter(moving, 11, fighter.getPosition().translated(0, 2), true);
+            flyTo(moving, fighter.getPosition().translated(0, 1));
+            GpuMovePlan plan = plan(moving);
+            int flown = onSwing(() -> moving.display.getPlannedMovement().length());
+            assertTrue(flown > 0);
+
+            plan.ram();
+            assertTrue(shown(moving).traits().flight().actions().ramming().picking());
+            plan.leaveRam();
+            assertFalse(shown(moving).traits().flight().actions().ramming().picking());
+            assertEquals(flown, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /**
      * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
      * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
      * drag that swings back spends nothing.
@@ -1530,6 +1829,88 @@ class GpuMovePlanTest {
         ((IAero) fighter).setNextVelocity(3);
         fighter.setAltitude(5);
         return select(moving, fighter, 5, new Coords(4, 12));
+    }
+
+    /**
+     * The Cheetah of {@link #selectAirborneFighter} at altitude 1 over the first hex of the board whose 5 hexes north,
+     * the strip a STOL landing needs, are clear and level with it.
+     */
+    private static Entity selectLowFighter(GpuMovementFixture moving) throws Exception {
+        Board board = moving.board.game.getBoard(0);
+        Coords start = null;
+        for (int y = board.getHeight() - 1; (y >= 5) && (start == null); y--) {
+            for (int x = 0; (x < board.getWidth()) && (start == null); x++) {
+                Coords at = new Coords(x, y);
+                int level = board.getHex(at).getLevel();
+                boolean clear = true;
+                for (int ahead = 1; ahead <= 5; ahead++) {
+                    Hex hex = board.getHex(at.translated(0, ahead));
+                    clear &= (hex != null) && hex.isClearForLanding() && (hex.getLevel() == level);
+                }
+                start = clear ? at : null;
+            }
+        }
+        assertNotNull(start, "The board has a flat strip");
+        Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        ((IAero) fighter).setCurrentVelocity(3);
+        ((IAero) fighter).setNextVelocity(3);
+        fighter.setAltitude(1);
+        return select(moving, fighter, 5, start);
+    }
+
+    /**
+     * A Union at altitude 5 and velocity 0, nothing left to fly, with a Cheetah of the local player aboard its fighter
+     * bay for each of {@code craft}, selected in the display.
+     */
+    private static Entity selectCarrier(GpuMovementFixture moving, int... craft) throws Exception {
+        Entity union = new MekFileParser(new File("testresources/megamek/common/units/Union (3055).blk")).getEntity();
+        ((IAero) union).setCurrentVelocity(0);
+        ((IAero) union).setNextVelocity(0);
+        union.setAltitude(5);
+        List<Entity> fighters = new ArrayList<>();
+        File cheetah = new File("testresources/megamek/common/units/Cheetah F-11.blk");
+        for (int i = 0; i < craft.length; i++) {
+            fighters.add(new MekFileParser(cheetah).getEntity());
+        }
+        onSwing(() -> {
+            for (int i = 0; i < craft.length; i++) {
+                Entity fighter = fighters.get(i);
+                fighter.setId(craft[i]);
+                fighter.setOwner(moving.board.player);
+                moving.board.game.addEntity(fighter, false);
+                union.load(fighter, false);
+                fighter.setTransportId(5);
+            }
+            return null;
+        });
+        return select(moving, union, 5, new Coords(4, 12));
+    }
+
+    /**
+     * An opponent's Cheetah at {@link #selectAirborneFighter}'s altitude at the hex, done moving or not (a ram's
+     * target must be); the opponent joins on its own team the first time.
+     */
+    private static void addEnemyFighter(GpuMovementFixture moving, int id, Coords hex, boolean done) throws Exception {
+        Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        onSwing(() -> {
+            Game game = moving.board.game;
+            if (game.getPlayer(OPPONENT) == null) {
+                Player opponent = new Player(OPPONENT, "Opponent");
+                opponent.setTeam(2);
+                game.addPlayer(OPPONENT, opponent);
+            }
+            enemy.setId(id);
+            enemy.setOwner(game.getPlayer(OPPONENT));
+            ((IAero) enemy).setCurrentVelocity(2);
+            enemy.setAltitude(5);
+            enemy.setPosition(hex);
+            enemy.setFacing(3);
+            enemy.setDeployed(true);
+            enemy.setDone(done);
+            game.addEntity(enemy, false);
+            moving.board.source.refresh();
+            return null;
+        });
     }
 
     /** A Bulldog Medium Tank with a Combat Vehicle Escape Pod in the rear, selected in the display at TANK. */

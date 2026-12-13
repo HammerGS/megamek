@@ -21,6 +21,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -87,6 +88,8 @@ final class GpuNameplates implements GpuHud.Component {
     private static final float DESTROYED_OPACITY = .3f;
     /** The Move status overlay: a moved unit's tag, the amber dot of a unit to move and the gap over its pip. */
     private static final float MOVED_TAG_OPACITY = .62f;
+    /** A tag over its unit's own route ghost off its hex ({@link #yieldTo}). */
+    static final float YIELDED_TAG_OPACITY = .3f;
     private static final float MOVE_DOT = 6;
     private static final float MOVE_DOT_GAP = 2;
     /** The moved unit's pill: its fill is its movement colour at this opacity, its padding 1 4. */
@@ -304,6 +307,22 @@ final class GpuNameplates implements GpuHud.Component {
         }
         GpuHudKit.stack(ordered.stream().map(plate -> plate.marks).filter(Actor::hasParent).toList(),
               hovered == null ? null : hovered.marks, card == null ? null : card.marks);
+    }
+
+    /**
+     * Steps the unit's tag back this frame to {@code opacity} where it covers {@code clear}, the screen area of its
+     * route's ghost off its own hex (a flight's ghost hangs above the next hex, behind the plate), so the ghost and its
+     * turn arrows read.
+     */
+    void yieldTo(int unitId, Rectangle clear, float opacity) {
+        Plate plate = plates.get(unitId);
+        if (plate == null || !plate.tag.hasParent()) {
+            return;
+        }
+        Table tag = plate.tag;
+        if (clear.overlaps(new Rectangle(tag.getX(), tag.getY(), tag.getWidth(), tag.getHeight()))) {
+            tag.getColor().a = Math.min(tag.getColor().a, opacity);
+        }
     }
 
     /** The top of the unit's plate this frame, y up, or {@code head} when it has none. */

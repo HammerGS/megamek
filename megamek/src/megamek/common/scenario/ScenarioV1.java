@@ -84,6 +84,7 @@ import megamek.common.units.IAero;
 import megamek.common.units.Mek;
 import megamek.common.units.ProtoMek;
 import megamek.common.units.Tank;
+import megamek.common.units.UnitNameTracker;
 import megamek.common.util.BoardUtilities;
 import megamek.common.util.fileUtils.MegaMekFile;
 import megamek.logging.MMLogger;
@@ -333,10 +334,13 @@ public class ScenarioV1 extends HashMap<String, Collection<String>> implements S
         int entityId = 0;
         for (Player player : players) {
             Collection<Entity> entities = buildFactionEntities(this, player);
+            // As each client marks its own lobby units: a player's second Locust reads "Locust #2"
+            UnitNameTracker names = new UnitNameTracker();
             for (Entity entity : entities) {
                 entity.setOwner(player);
                 entity.setId(entityId);
                 ++entityId;
+                names.add(entity);
                 game.addEntity(entity);
                 // Grounded DropShips don't set secondary positions unless they're part of a game and can verify
                 // they're not on a space map.

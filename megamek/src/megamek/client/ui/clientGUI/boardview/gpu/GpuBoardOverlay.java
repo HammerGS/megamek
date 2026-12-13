@@ -50,6 +50,7 @@ import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
 
@@ -733,6 +734,11 @@ final class GpuBoardOverlay implements Disposable {
         return mover == null || arrival == null ? null : arrival.coords();
     }
 
+    /** The route's ghost as last drawn, for picking it, or null without one. */
+    ModelInstance ghostInstance() {
+        return ghostHex() == null ? null : ghost;
+    }
+
     /**
      * The plotted route's ghost (rebuild plan A.7 G4): a copy of the instance the view draws for the moving unit
      * ({@code shown} gives it for a scene unit, or null), sharing its meshes, at the route's destination in the final
@@ -860,7 +866,12 @@ final class GpuBoardOverlay implements Disposable {
             sink.material(material(true));
             route(sink, markers, moving);
             if (move.traits().flight() != null) {
-                owed(sink, markers, moving, move.traits().flight());
+                GpuFlightActions.Landing landing = move.traits().flight().actions().landing();
+                if (landing.armed() != null) {
+                    strip(markers, landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND));
+                } else {
+                    owed(sink, markers, moving, move.traits().flight());
+                }
             }
             sink.material(material(tactical));
         }
@@ -1757,6 +1768,22 @@ final class GpuBoardOverlay implements Disposable {
             }
             BoardScene.Waypoint point = new BoardScene.Waypoint(pin.coords(), pin.level(), pin.facing());
             ring(markers, tile, .06f, .2f, .02f, alpha(Color.WHITE, .95f), markerCenter(point, 0).z);
+        }
+    }
+
+    /**
+     * An armed landing's ground (mock 7): one mint outline around the runway it rolls out on, or its own hex for a
+     * vertical landing. It replaces the owed hexes, which it won't fly.
+     */
+    private void strip(Sink markers, GpuFlightActions.Approach approach) {
+        Set<Coords> hexes = new HashSet<>();
+        for (Coords coords : approach.hexes()) {
+            if (scene.tile(coords) != null) {
+                hexes.add(coords);
+            }
+        }
+        if (!hexes.isEmpty()) {
+            outline(markers, hexes, tactical ? .03f : .05f, false, alpha(MINT, .9f));
         }
     }
 

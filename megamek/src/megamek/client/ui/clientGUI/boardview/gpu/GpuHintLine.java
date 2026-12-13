@@ -223,9 +223,14 @@ final class GpuHintLine implements GpuHud.Component {
         }
         boolean targeting = status.myTurn() && status.phase().isMovement()
               && inputs.frame().panels().move().mode() == GpuMovePlan.Mode.TARGET;
+        boolean ramming = targeting && inputs.frame().panels().move().traits().flight() != null;
         List<String> items = new ArrayList<>(List.of(text("GpuBoard.hud.mouse.leftClick"),
               text(pending != 0 ? "GpuBoard.hud.hint.completeLos" : planning ? "GpuBoard.hud.hint.planMove"
+                    : ramming ? "GpuBoard.hud.hint.ramTarget"
                     : targeting ? "GpuBoard.hud.hint.chooseTarget" : "GpuBoard.hud.hint.select")));
+        if (ramming) {
+            items.addAll(List.of(key(preferences, KeyCommandBind.CANCEL), text("GpuBoard.hud.hint.leaveRam")));
+        }
         if (planning && pending == 0) {
             items.addAll(List.of(text("GpuBoard.hud.mouse.ctrlClick"), text("GpuBoard.hud.hint.waypoint"),
                   text("GpuBoard.hud.mouse.shiftClick"), text("GpuBoard.hud.hint.orientation")));

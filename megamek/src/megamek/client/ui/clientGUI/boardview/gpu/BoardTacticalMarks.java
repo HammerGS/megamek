@@ -64,9 +64,19 @@ final class BoardTacticalMarks {
 
     /**
      * The markings now, without the path's own steps when the move plan draws its route, and without the bot routes'
-     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one.
+     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one. A {@code flight}
+     * leaves out MegaMek's movement envelope: a flight flies its whole velocity, so the thrust bands MegaMek searches
+     * after each velocity change only add stray borders.
      */
     BoardTactical capture(BoardClientState view, boolean planner) {
+        return capture(view, planner, false, List.of());
+    }
+
+    /**
+     * As {@link #capture(BoardClientState, boolean)}, leaving out the movement envelope for a {@code flight}; a
+     * spheroid's {@code reach} (its own envelope marks, else empty) takes its place.
+     */
+    BoardTactical capture(BoardClientState view, boolean planner, boolean flight, List<TacticalMark> reach) {
         Board board = view.getBoard();
         Game game = view.getGame();
         List<TacticalMark> marks = view.getMarks();
@@ -78,7 +88,9 @@ final class BoardTacticalMarks {
             altitudeBands(graphics, view);
             heatMap(graphics, view);
             // Areas lie under the other markings, as on the 2D board.
-            marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea).toList());
+            marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea)
+                  .filter(mark -> !flight || !(mark instanceof TacticalMark.Envelope)).toList());
+            marks(graphics, view, reach);
             orbitalBombardment(graphics, view);
             BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                   local -> hexes(local, view.getHighlightedEntityHexes(), hex -> outline(hex, UIUtil.uiGreen(), 2)));

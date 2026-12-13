@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,8 +32,8 @@ import javax.swing.Timer;
 import jakarta.annotation.Nullable;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.ui.Messages;
-import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
+import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.MapMenu;
@@ -88,8 +89,8 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
-import megamek.common.units.MobileStructure;
 import megamek.common.units.Mek;
+import megamek.common.units.MobileStructure;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -1935,7 +1936,8 @@ final class GpuBoardSource implements BoardSource {
               firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
-              markers, tacticalMarks.capture(view, ownSteps).withRuler(rulerSnapshot.ruler()),
+              markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null,
+                    spheroidReach(board, move)).withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,
@@ -2053,6 +2055,30 @@ final class GpuBoardSource implements BoardSource {
             }
         }
         return slots;
+    }
+
+    /**
+     * A spheroid in atmosphere's reach on the map, in the walk band's colour: the hexes up to its reach from where it
+     * started the move, which a click flies to for 1 thrust. Empty for every other unit or board.
+     */
+    private List<TacticalMark> spheroidReach(Board board, GpuMovePlan.Snapshot move) {
+        GpuFlight flight = move.active() ? move.traits().flight() : null;
+        Entity entity = flight == null || flight.spheroid() == null ? null : view.game.getEntity(move.entityId());
+        if (entity == null || entity.getPosition() == null || entity.getBoardId() != view.getBoardId()) {
+            return List.of();
+        }
+        Set<Coords> reach = new HashSet<>(entity.getPosition().allAtDistanceOrLess(flight.spheroid().reach()));
+        reach.removeIf(hex -> !board.contains(hex));
+        Color color = GUIPreferences.getInstance().getMoveDefaultColor();
+        List<TacticalMark> marks = new ArrayList<>();
+        for (Coords hex : reach) {
+            int borders = 0;
+            for (int direction = 0; direction < 6; direction++) {
+                borders += reach.contains(hex.translated(direction)) ? 0 : 1 << direction;
+            }
+            marks.add(new TacticalMark.Envelope(hex, borders, color));
+        }
+        return marks;
     }
 
     /**
@@ -2899,7 +2925,7 @@ final class GpuBoardSource implements BoardSource {
     public void click(Coords coords, boolean doubleClick, int modifiers) {
         SwingUtilities.invokeLater(() -> {
             if (acceptsInput()) {
-                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers));
+                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers), coords, true);
                 refresh();
             }
         });
@@ -2937,7 +2963,7 @@ final class GpuBoardSource implements BoardSource {
 
     public void hover(Coords coords, int modifiers) {
         SwingUtilities.invokeLater(() -> {
-            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers)); }
+            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers), coords, false); }
         });
     }
 
