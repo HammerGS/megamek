@@ -6,6 +6,8 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.Locale;
 
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -16,14 +18,14 @@ import org.megamek.render.vulkan.*;
 /** A world-aligned growth, owner and height map under the visible ribbons. Owned by one installed board. */
 final class VulkanCover implements AutoCloseable {
     private static final int SIZE = GpuGroundMap.SIZE;
-    private final GroundCoverPlan plan = new GroundCoverPlan();
+    private final GroundCoverPlan plan;
     private final GpuGroundMap.Window window = new GpuGroundMap.Window();
     private final float[] push = new float[32];
     private final float[] planes = { 1, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0 };
-    private final int[] first = new int[2 * plan.layers.length + 1];
+    private final int[] first;
     private final VulkanTarget map;
-    private final VulkanMeshPass[] passes = new VulkanMeshPass[plan.layers.length];
-    private VulkanMeshPass ground;
+    private final VulkanMeshPass[] passes;
+    private VulkanMeshPass ground, fields;
     private VulkanBuffer templates;
     private int indexBytes;
     private boolean visible;
@@ -31,7 +33,10 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          BoardAtmosphere.Effects effects, BoardScene scene) throws IOException {
+          BoardAtmosphere.Effects effects, GroundCoverPlan plan, ByteBuffer meshVertex) throws IOException {
+        this.plan = plan;
+        passes = new VulkanMeshPass[plan.layers.length];
+        first = new int[2 * plan.layers.length + 1];
         var wind = effects.windVector(new Vector3());
         push[28] = wind.x;
         push[29] = wind.y;
@@ -41,10 +46,13 @@ final class VulkanCover implements AutoCloseable {
         map = VulkanTarget.sampled(gpu, 1, 1);
         try {
             ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, shader("map.vert"), shader("map.frag"), false);
+            if (plan.fields()) {
+                fields = new VulkanMeshPass(gpu, cache, renderPass, materials, meshVertex, shader("fields.frag"), false);
+            }
             var fragment = shader("cover.frag");
             for (var layer : plan.layers) {
-                if (scene.tiles().stream().noneMatch(layer.kind::grows)) { continue; }
-                var vertex = shader("cover-" + layer.kind.name().toLowerCase(java.util.Locale.ROOT) + ".vert");
+                if (!plan.has(layer.kind)) { continue; }
+                var vertex = shader("cover-" + layer.kind.name().toLowerCase(Locale.ROOT) + ".vert");
                 passes[layer.kind.ordinal()] = VulkanMeshPass.templates(gpu, cache, renderPass, materials, vertex,
                       fragment, map.sampledLayout());
             }
@@ -104,7 +112,8 @@ final class VulkanCover implements AutoCloseable {
         planes[7] = window.originX + window.side();
         planes[11] = -window.originY;
         planes[15] = window.originY + window.side();
-        batch.cull(cmd, planes, 0);
+        // The ground and coats come first. Water follows the props and needs the full stream.
+        batch.cullPrefix(cmd, planes, 0, water == 0 ? afterRoad : opaque + water);
         VulkanInstancePass.beforeDraw(cmd);
         map.begin(cmd);
         push[19] = 0;
@@ -119,6 +128,7 @@ final class VulkanCover implements AutoCloseable {
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
+    VulkanMeshPass fields() { return fields; }
     int redraws() { return redraws; }
 
     void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
@@ -139,6 +149,7 @@ final class VulkanCover implements AutoCloseable {
     public void close() {
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
+        if (fields != null) { fields.close(); }
         if (ground != null) { ground.close(); }
         map.close();
     }

@@ -24,6 +24,12 @@ public final class VulkanShaders {
         }
     }
 
+    private static String biomes() throws IOException {
+        return String.join("\n", read("board-biomes.glsl"),
+              "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH + ", " + BoardGeometry.TILE_HEIGHT + ");",
+              read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"));
+    }
+
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
         String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
         if (file.startsWith("cover.") || file.startsWith("map.")) {
@@ -44,13 +50,18 @@ public final class VulkanShaders {
         }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
         boolean impostor = file.equals("impostor.frag");
-        String source = read(impostor ? "mesh.frag" : file);
+        boolean fields = file.equals("fields.frag");
+        String source = read(impostor || fields ? "mesh.frag" : file);
+        if (fields) {
+            prefix += "#define FIELD_PASS\n";
+            source = source.replace("// FIELD_FLOOR", String.join("\n", biomes(),
+                  "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
+                  "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
+                  read("terrain-crops.glsl"), read("terrain-field-floor.glsl"), read("board-fields.glsl")));
+        }
         if (file.equals("map.vert")) { return prefix + source; }
         if (file.equals("map.frag")) {
-            String growth = String.join("\n",
-                  "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH + ", " + BoardGeometry.TILE_HEIGHT + ");",
-                  read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"),
-                  read("ground-map.frag").replace("#version 330 core", ""));
+            String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");
             return prefix + source.replace("// MAP_GROWTH", growth);
         }
         if (file.equals("cover.vert")) {
@@ -125,7 +136,7 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "eid.vert", "eid.frag",
-                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag" }) {
+                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "fields.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

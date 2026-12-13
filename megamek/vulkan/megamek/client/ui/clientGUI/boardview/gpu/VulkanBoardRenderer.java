@@ -259,8 +259,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private int shaded(VkCommandBuffer cmd, VulkanTarget target) {
         target.begin(cmd);
+        int first = 0, calls = 0;
+        if (cover != null && cover.fields() != null) {
+            // Only the terrain prefix needs the soil texture and biome stencil.
+            var fields = cover.fields();
+            fields.bind(cmd, target.width(), target.height(), camera.camera);
+            calls = batch.draw(cmd, fields, 0, firstRoad);
+            first = firstRoad;
+        }
         mesh.bind(cmd, target.width(), target.height(), camera.camera);
-        int calls = batch.draw(cmd, mesh, 0, meshDraws);
+        calls += batch.draw(cmd, mesh, first, meshDraws - first);
         if (drawsImpostors()) {
             impostors.bind(cmd, target.width(), target.height(), camera.camera);
             calls += batch.draw(cmd, impostors, meshDraws, opaqueDraws - meshDraws);

@@ -58,7 +58,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
           VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
-          Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover) { }
+          Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover,
+          GroundCoverPlan planting) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -424,14 +425,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
-    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches) {
-        if (scene.tiles().stream().noneMatch(GroundCoverPlan::grows)) { return null; }
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil) {
         // board-parameters.glsl: light projection (filled at install), density, height, crop thresholds and flags.
         float[] params = new float[24 + 64];
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
         params[15] = -1;
+        params[22] = soil == null ? -1 : soil.index();
         params[16] = extent.min.z - metres;
         params[17] = -extent.getDepth() - 2 * metres;
         System.arraycopy(GpuBiomeVegetation.CROP_KEEP, 0, params, 18, 2);
@@ -469,6 +470,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           BoardAtmosphere.Settings atmosphere) {
         int afterRoad = draws.size();
         shared.clear();
+        // Survey once off the render thread. Installation takes ownership of this revision's run planner.
+        var planting = new GroundCoverPlan();
+        planting.survey(scene);
+        Surface soil = null;
+        if (planting.fields()) {
+            soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
+            terrainSlots = Math.max(terrainSlots, soil.index() + 1);
+        }
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
         int vertexFloats = Math.addExact(vertices.size, water.vertexFloats());
@@ -491,14 +500,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
         if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
         var textures = new VulkanTextures(materials);
-        var groundCover = cover(textures, picking.settings().switches());
+        var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.fields()
+              ? cover(textures, picking.settings().switches(), soil) : null;
         int[] layers = new int[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
         for (var surface : surfaces.values()) {
             int layer = textures.layer(surface.material());
             layers[surface.index()] = layer;
             if (surface.index() < terrainSlots) {
-                terrain.add(layer, surface.scale() * metres, surface.material().roughness(), surface.material().metallic());
+                float repeats = surface.scale() * metres;
+                if (surface == soil) { repeats /= .45f; }
+                terrain.add(layer, repeats, surface.material().roughness(), surface.material().metallic());
             }
         }
         for (int i = 15; i < vertices.size; i += 16) {
@@ -547,6 +559,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
               meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
-              Map.copyOf(roofs), atmosphere, groundCover);
+              Map.copyOf(roofs), atmosphere, groundCover, planting);
     }
 }

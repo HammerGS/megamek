@@ -170,7 +170,6 @@ public final class VulkanBoardPreview {
         }
     }
 
-    /** Match the GL close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
     /** Compare a planted hex to the same camera without vegetation. Use interior samples away from adjoining props. */
     private static void cover(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
           throws IOException {
@@ -191,6 +190,7 @@ public final class VulkanBoardPreview {
         save(frame, file);
         int bytes = WIDTH * HEIGHT * 4;
         var planted = ByteBuffer.allocate(bytes * 3).order(frame.order()).put(0, frame, 0, bytes * 3);
+        profile(view.gpu(), board, view.target(), view.commands(), "cover-" + at.getBoardNum(), null);
         int id = VulkanScene.id(scene, at);
         int radius = Math.min(Math.min(WIDTH, HEIGHT) / 2, (int) (.20f * BoardGeometry.width() / camera.camera.zoom));
         float minimum = crops ? .4f * BoardGeometry.level() / (camera.camera.far - camera.camera.near) : 4 * Math.ulp(1f);
@@ -224,8 +224,44 @@ public final class VulkanBoardPreview {
         var kind = crops ? BoardFields.crop(BoardFields.code(BoardFields.parcel(BoardGeometry.centerX(at) / metre,
               BoardGeometry.centerY(at) / metre))).name() : tussocks ? "TUSSOCK" : "GRASS";
         System.out.printf("Verified %d %s pixels at %s, stable ground picks and reuse of map %d%n", samples, kind, at, maps);
+        if (crops) { fieldFade(view, readback, camera, at, id); }
     }
 
+    /** At the far end of the handoff the crop colour has to come from the ground alone. */
+    private static void fieldFade(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, int id) {
+        var board = view.board();
+        var scene = board.scene();
+        int bytes = WIDTH * HEIGHT * 4;
+        int maps = board.coverRedraws();
+        float width = GpuBiomeVegetation.CROP_FADE[0] - 1;
+        camera.camera.zoom = BoardGeometry.width() / width;
+        camera.center(BoardGeometry.center(at, scene.tile(at).elevation()));
+        var far = render(board, view.target(), view.commands(), readback, 0);
+        if (maps != board.coverRedraws()) { throw new AssertionError("Rebuilt a distant ground map"); }
+        var on = ByteBuffer.allocate(bytes * 3).order(far.order()).put(0, far, 0, bytes * 3);
+        camera.setTactical(true, scene);
+        var off = render(board, view.target(), view.commands(), readback, 0);
+        camera.setTactical(false, scene);
+        int n = 0, red = 0, green = 0;
+        int span = (int) (.14f * width);
+        for (int y = HEIGHT / 2 - span; y <= HEIGHT / 2 + span; y++) {
+            for (int x = WIDTH / 2 - span; x <= WIDTH / 2 + span; x++) {
+                int p = (y * WIDTH + x) * 4;
+                if (off.getInt(bytes + p) != id) { continue; }
+                if (on.getInt(bytes + p) != id || on.getInt(2 * bytes + p) != off.getInt(2 * bytes + p)) {
+                    throw new AssertionError("Geometry remained after crop fade at " + at);
+                }
+                n++;
+                red += on.get(p) & 255;
+                green += on.get(p + 1) & 255;
+            }
+        }
+        if (n == 0) { throw new AssertionError("No distant crop samples at " + at); }
+        System.out.printf("Distant crop %s at %.0f pixels/hex, %d ground pixels, mean RG %d/%d%n",
+              at, width, n, red / n, green / n);
+    }
+
+    /** Match the GL close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
     private static void scatter(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
           throws IOException {
         var board = view.board();

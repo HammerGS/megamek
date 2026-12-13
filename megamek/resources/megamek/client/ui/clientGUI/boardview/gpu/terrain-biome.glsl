@@ -42,57 +42,7 @@ vec3 biomeSoilNormal(MaterialProjection p, vec3 face, float mixer) {
     return normalize(mix(steep, upNormal(biomePlanar(u_biomeSoilLayer + 1.0, p, mixer, true).rgb, face), p.lying));
 }
 
-// The biome cover at a face (biomeCoverage) as the stage lays it, gated by slope and water: cover where crops and pools
-// stand, fringe the broader deposits round them.
-void biomeCover(vec3 world, vec3 face, bool shore, float above, float foot, float footprint, out vec4 cover,
-      out vec4 fringe, out float tundra) {
-    biomeCoverage(world, 14.0, footprint, cover, fringe, tundra);
-    cover.yzw *= min(3.0, 1.0 / max(dot(cover.yzw, vec3(1.0)), .0001));
-    // Broad reach on level ground connects shore patches. On a draining face retain the graded coverage;
-    // amplifying it to a solid mask makes isolated peat fingers look pasted onto the neighbouring turf.
-    float spread = mix(1.4, 3.0, smoothstep(.70, .97, face.z));
-    fringe.yzw *= min(spread, 1.0 / max(dot(fringe.yzw, vec3(1.0)), .0001));
-    float growing = smoothstep(.55, .92, face.z);
-    // At the toe, deposited earth/peat meets the neighbouring floor even on a steep face.
-    float bank = max(smoothstep(.08, .80, face.z), 1.0 - smoothstep(.1, 1.1, foot));
-    cover *= growing;
-    fringe *= bank;
-    // Cultivation belongs on the plateau. The existing grass/soil slope material remains visible as the bank turns.
-    cover.x *= smoothstep(.85, .98, face.z);
-    fringe.x *= smoothstep(.65, .97, face.z);
-    // Only wet sediment reaches into shallow water. Crops stay on dry land, and deeper beds retain their material.
-    if (shore) {
-        cover.x = 0.0;
-        cover *= smoothstep(-1.1, -.15, above);
-        fringe.x = 0.0;
-        fringe *= smoothstep(-1.1, -.15, above);
-    }
-    // The bank's broad sediment reach must not flood neighbouring cultivated rows.
-    fringe = max(fringe, cover);
-    cover.yzw *= 1.0 - cover.x;
-    fringe.yzw *= (1.0 - fringe.x) * min(1.0, 1.0 / max(dot(fringe.yzw, vec3(1.0)), .0001));
-}
-
-// A field's bounce light: its earth's.
-const vec3 FIELD_BOUNCE = vec3(.17, .15, .065);
-
-// How far the view has thinned a field's plants out (cropPlants): 0 where they stand whole. The hex's projected size is
-// the plants' own, across the screen, where a view tilting away does not foreshorten the ground.
-float cropThinned(vec3 worldDx) { return 1.0 - cropPlants(CROP_HEX_METRES / max(length(worldDx.xy), 1e-4)); }
-
-// How much of a field's ground the stand's own colour from above takes where its plants are thinned out. Standing crops
-// keep clear of the headland by their own reach, and of the broad margin, which is weathered cultivated earth.
-float fieldCanopy(float thinned, float headland, vec4 cover, vec4 fringe) {
-    float soft = max(.4, pixelMetres);
-    return thinned * smoothstep(1.6 - soft, 2.8 + soft, headland) * cover.x / max(fringe.x, .0001) * .95;
-}
-
-// The stand's colour from above (terrain-crops.glsl), as the view tilts. Where it shows, a pixel spans .75 m or more
-// (CROP_FADE): no finer grain.
-vec3 fieldCrop(bool maize, float broad) {
-    float incline = viewDirection().z;
-    return cropCanopy(maize, broad, sqrt(max(0.0, 1.0 - incline * incline)));
-}
+// FIELD_FLOOR
 
 void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, float rim, float materialHeight, float sand,
       float deckMud, float region, inout vec3 color, inout vec3 normal, inout float cavity, inout Finish finish,
@@ -120,47 +70,23 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
     if (strength < .0001) return;
     float broad = 0.0, grain = .5;
     if (max(fringe.x, max(fringe.y, fringe.z)) > 0.0) {
-        broad = biomeNoise(world.xy / 4.7 + 13.0);
-#ifndef lighterGroundFlag
-        if (pixelMetres < .15) {
-            float fine = biomeNoise(world.xy * 12.0);
-            grain = mix(fine, .5, smoothstep(.03, .15, pixelMetres));
-        }
-#endif
+        fieldNoise(world.xy, pixelMetres, broad, grain);
     }
     if (fringe.x > 0.0) {
-        // Each parcel has its crop, wheat or maize, and its row direction (BoardFields). Parcels meet at grass
-        // headlands, their width kept to a pixel at least.
-        float headland;
-        int code = fieldParcel(world.xy, headland);
-        float soft = max(.4, pixelMetres);
-        float tilled = smoothstep(1.2 - soft, 1.2 + soft, headland);
-        float angle = float(code >> 1) * 1.0471976;
-        vec2 direction = vec2(cos(angle), sin(angle));
-        float row = dot(world.xy, direction) / 1.15;
-        float rowWidth = (abs(dot(worldDx.xy, direction)) + abs(dot(worldDy.xy, direction))) / 1.15;
-        float visible = 1.0 - smoothstep(.25, .8, rowWidth);
-        float ridge = .5 + .5 * cos(row * 6.2831853);
-        // Between the plants the ground is tilled earth. As they fade (cropPlants), it takes the stand's own colour from
-        // above (fieldCanopy), under the billboards too, which fade later.
         vec4 soil = biomePlanar(u_biomeSoilLayer, projection, broad, false);
-        vec3 earth = cropEarth(soil.a) * mix(.78, 1.20, grain);
-        float amount = materialWeights(vec4(1.0 - fringe.x, fringe.x, 0.0, 0.0),
-              vec4(materialHeight, soil.a, 0.0, 0.0)).y;
-        amount *= tilled;
-        float canopy = fieldCanopy(cropThinned(worldDx), headland, cover, fringe);
-        if (canopy > 0.0) earth = mix(earth, fieldCrop((code & 1) == 1, broad), canopy);
-        color = mix(color, earth, amount);
+        FieldFloor field = fieldFloor(world.xy, worldDx.xy, worldDy.xy, pixelMetres, viewDirection().z,
+              cover.x, fringe.x, broad, grain, materialHeight, soil.a);
+        color = mix(color, field.color, field.amount);
         finish = mixFinish(finish, planarFinish(u_biomeSoilLayer, projection.top, projection.topGradient, u_biomeSoilTile,
-              broad), amount);
+              broad), field.amount);
         if (u_normalMaps > .5) {
             vec3 soilNormal = upNormal(biomePlanar(u_biomeSoilLayer + 1.0, projection, broad, true).rgb, face);
-            normal = normalize(mix(normal, soilNormal, amount));
+            normal = normalize(mix(normal, soilNormal, field.amount));
         }
-        normal = normalize(normal + vec3(direction * sin(row * 6.2831853) * .3 * visible * cover.x * tilled, 0.0));
-        cavity *= 1.0 - cover.x * tilled * (1.0 - ridge) * .30 * visible;
-        grass *= 1.0 - amount;
-        bounce = mix(bounce, FIELD_BOUNCE, amount);
+        normal = normalize(normal + vec3(field.slope, 0.0));
+        cavity *= field.cavity;
+        grass *= 1.0 - field.amount;
+        bounce = mix(bounce, FIELD_BOUNCE, field.amount);
     }
     float wetland = fringe.y + fringe.z;
     if (wetland > 0.0) {

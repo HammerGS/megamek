@@ -41,6 +41,7 @@ MODEL_LIGHTING
 layout(binding=2)
 #endif
 uniform sampler2DArray u_normal;
+// FIELD_FLOOR
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
@@ -58,7 +59,7 @@ void ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
         height[i] = samples[i].a;
     }
     vec4 weights = materialWeights(coverage, height * .45);
-    color = vec4(0.0, 0.0, 0.0, 1.0);
+    color = vec4(0.0, 0.0, 0.0, dot(weights, height));
     orm = vec3(0.0);
     xy = vec2(0.0);
     for (int i = 0; i < 4; i++) {
@@ -151,7 +152,16 @@ void main() {
         vec3 mapped = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
         N = normalize(mat3(tangent, bitangent, N) * mapped);
     }
-    N = shadingNormal(N * side, face, V);
+    N *= side;
+#ifdef FIELD_PASS
+    if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
+    // Mixed top faces and plain land use the same field treatment. Exclude stone clusters and concrete.
+    int layer = int(surface.w);
+    if (mixed || (layer >= 0 && layer < 64 && (int(u_land[layer / 4][layer % 4]) & 2) != 0)) {
+        fieldSurface(world / u_metre, wx / u_metre, wy / u_metre, face, V, base, orm, N);
+    }
+#endif
+    N = shadingNormal(N, face, V);
     float variance = normalVariance(dFdx(N), dFdy(N));
 #endif
     if (coat) {
@@ -169,7 +179,9 @@ void main() {
     }
 #ifndef SHADOW_PASS
     levelDissolve();
+#ifndef FIELD_PASS
     if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
+#endif
 #endif
 #endif
 #ifndef SHADOW_PASS
