@@ -76,8 +76,8 @@ import megamek.common.icons.FileCamouflage;
 import megamek.common.interfaces.IStartingPositions;
 import megamek.common.interfaces.PlanetaryConditionsUsing;
 import megamek.common.jacksonAdapters.BoardDeserializer;
-import megamek.common.jacksonAdapters.CoordsDeserializer;
 import megamek.common.jacksonAdapters.BotParser;
+import megamek.common.jacksonAdapters.CoordsDeserializer;
 import megamek.common.jacksonAdapters.EntityDeserializer;
 import megamek.common.jacksonAdapters.GeneralEventDeserializer;
 import megamek.common.jacksonAdapters.HexAreaDeserializer;
@@ -89,7 +89,6 @@ import megamek.common.jacksonAdapters.TriggerDeserializer;
 import megamek.common.jacksonAdapters.VictoryDeserializer;
 import megamek.common.jacksonAdapters.dtos.GroundObjectInfo;
 import megamek.common.options.BasicGameOptions;
-import megamek.common.options.GameOptions;
 import megamek.common.options.OptionsConstants;
 import megamek.common.options.PilotOptions;
 import megamek.common.planetaryConditions.PlanetaryConditions;
@@ -98,6 +97,7 @@ import megamek.common.strategicBattleSystems.SBFMinefields;
 import megamek.common.strategicBattleSystems.SBFScenarioProgress;
 import megamek.common.units.Entity;
 import megamek.common.units.IBomber;
+import megamek.common.units.UnitNameTracker;
 import megamek.common.util.C3Util;
 import megamek.logging.MMLogger;
 import megamek.server.IGameManager;
@@ -772,12 +772,15 @@ public class ScenarioV2 implements Scenario {
                     collectDamagePoints(unitsNode, units);
                     int entityId = Math.max(smallestFreeUnitID(units), game.getNextEntityId());
                     Map<Integer, Integer> forceMapping = new HashMap<>();
+                    // As each client marks its own lobby units: a player's second Locust reads "Locust #2"
+                    UnitNameTracker names = new UnitNameTracker();
                     for (Entity unit : units) {
                         unit.setOwner(player);
                         if (unit.getId() == Entity.NONE) {
                             unit.setId(entityId);
                             entityId++;
                         }
+                        names.add(unit);
                         twGame.addEntity(unit);
                         if (unit instanceof IBomber bomber) {
                             bomber.applyBombs();

@@ -188,7 +188,14 @@ final class GpuMoveConfirm implements GpuHud.Component {
         } else if (elevates) {
             parts.add(GpuDeployHeight.label(GpuDeployHeight.Kind.of(move.traits()), move.traits().elevation()));
         }
-        if (!staying) {
+        if (!staying && flight) {
+            // Aero earn no target movement modifier (Compute.getEarnedTargetMovementModifier): evading is what counts
+            GpuFlightActions.Evade evade = move.traits().flight().actions().evade();
+            if (evade.planned()) {
+                parts.add(text("GpuBoard.hud.move.confirmEvading", signed(evade.bonus())));
+            }
+            parts.add(text("GpuBoard.hud.move.confirmHeat", signed(move.heat())));
+        } else if (!staying) {
             parts.add(text("GpuBoard.hud.move.confirmStats", signed(move.tmm()), signed(move.heat())));
         }
         chip.stats(String.join(" · ", parts));

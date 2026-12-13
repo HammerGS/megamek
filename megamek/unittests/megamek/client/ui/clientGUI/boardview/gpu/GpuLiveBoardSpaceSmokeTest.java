@@ -302,6 +302,8 @@ class GpuLiveBoardSpaceSmokeTest {
                       flight.safe())), done.getText().toString());
                 Actor plate = live.actor("nameplate-" + fighterId);
                 assertEquals(0, plate.getColor().a, .01f, "The plate hides under the ghost over its own hex");
+                String stats = ((Label) live.actor("move-confirm-stats")).getText().toString();
+                assertFalse(stats.contains("TMM"), "Aero earn no target movement modifier: " + stats);
             });
         }
     }
