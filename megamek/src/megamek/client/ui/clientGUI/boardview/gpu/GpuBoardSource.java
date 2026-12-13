@@ -1938,7 +1938,9 @@ final class GpuBoardSource implements BoardSource {
                       flag.progress() == null ? flag.label() : flag.label() + " " + flag.progress()));
             }
         }
-        BoardScene scene = new BoardScene(view.getBoardId(), board.getWidth(), board.getHeight(), markedTiles(board, units), units,
+        // Reuse the immutable roster across idle EDT refreshes. Playback can retain poses and GPU runs by identity.
+        var roster = hasPreviousScene() && frame.scene().units().equals(units) ? frame.scene().units() : units;
+        BoardScene scene = new BoardScene(view.getBoardId(), board.getWidth(), board.getHeight(), markedTiles(board, roster), roster,
               List.of(), actorId, view.game.getPhase().localizedName(), commands,
               light == null || light.x == 0 && light.y == 0 ? null : new BoardScene.Light(light.x, -light.y),
               firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(

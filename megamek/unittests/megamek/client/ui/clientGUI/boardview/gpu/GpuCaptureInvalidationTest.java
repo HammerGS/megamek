@@ -57,6 +57,7 @@ class GpuCaptureInvalidationTest {
                     fixture.source.setVisibleArea(next);
                     fixture.source.refresh();
                     BoardScene after = fixture.source.takeFrame().scene();
+                    assertSame(before.units(), after.units(), "Panning must not rebuild the unit poses");
                     Rectangle overlap = previous.intersection(next);
                     for (int x = overlap.x; x < overlap.x + overlap.width; x++) {
                         for (int y = overlap.y; y < overlap.y + overlap.height; y++) {
