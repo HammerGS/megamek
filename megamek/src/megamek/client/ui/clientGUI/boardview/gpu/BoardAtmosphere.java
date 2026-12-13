@@ -186,6 +186,13 @@ final class BoardAtmosphere {
             windDirection = ((windDirection % 360) + 360) % 360;
         }
 
+        Vector3 windVector(Vector3 out) {
+            double angle = Math.toRadians(windDirection);
+            return out.set((float) Math.sin(angle), (float) Math.cos(angle), wind);
+        }
+
+        static float gustRate(float strength) { return .65f + 3.35f * strength; }
+
         boolean hasParticles() {
             return rain > 0 || snow > 0 || hail > 0;
         }

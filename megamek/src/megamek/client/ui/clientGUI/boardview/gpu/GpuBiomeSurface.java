@@ -75,8 +75,10 @@ final class GpuBiomeSurface {
         return lighting != null && lighting.biomes ? "#define biomeMaskFlag\n" : "";
     }
 
-    void update(BoardScene scene) {
-        if (pixels != null && (scene == null || previous == scene.tiles())) { return; }
+    /** Packed RGBA8, row major, shared by the two renderers. */
+    record Table(int[] pixels, boolean iced) { }
+
+    static Table table(BoardScene scene) {
         int w = scene == null ? 1 : scene.width(), h = scene == null ? 1 : scene.height();
         int[] next = new int[w * h];
         boolean anyIce = false;
@@ -133,9 +135,17 @@ final class GpuBiomeSurface {
                 }
             }
         }
+        return new Table(next, anyIce);
+    }
+
+    void update(BoardScene scene) {
+        if (pixels != null && (scene == null || previous == scene.tiles())) { return; }
+        int w = scene == null ? 1 : scene.width(), h = scene == null ? 1 : scene.height();
+        Table table = table(scene);
+        int[] next = table.pixels();
         previous = scene == null ? null : scene.tiles();
         active = scene != null && active(scene);
-        iced = anyIce;
+        iced = table.iced();
         if (pixels != null && w == width && h == height && Arrays.equals(next, pixels)) { return; }
         lights.setHexes(next, w);
         pixels = next; width = w; height = h;

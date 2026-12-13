@@ -101,14 +101,36 @@ final class GpuGroundMap implements Disposable {
         }
     }
 
+    /** World-aligned map coverage shared by both backends. The origin and texel are in world units. */
+    static final class Window {
+        float originX, originY, texel;
+
+        float side() { return SIZE * texel; }
+
+        /** Returns true when the caller must refill the entire map, including after a reset. */
+        boolean fit(float minX, float minY, float maxX, float maxY, boolean reset) {
+            float extent = Math.max(maxX - minX, maxY - minY), side = side(), finest = BoardRelief.metres(FINEST);
+            if (!reset && texel > 0 && minX >= originX && maxX <= originX + side && minY >= originY
+                  && maxY <= originY + side && (side <= extent * WIDEST || texel <= finest)) { return false; }
+            texel = finest;
+            while (SIZE * texel < extent * MARGIN) { texel *= 2; }
+            side = side();
+            // Texel centres stay where they are in the world when the map moves.
+            originX = (float) Math.floor(((minX + maxX) / 2 - side / 2) / texel) * texel;
+            originY = (float) Math.floor(((minY + maxY) / 2 - side / 2) / texel) * texel;
+            return true;
+        }
+    }
+
+    private final Window window = new Window();
     private final Draws draws = new Draws();
     /** Made with the first map: a terrain that never shows a blade holds none. */
     private Texture cover, height;
     private int framebuffer;
     private ShaderProgram ground, covers;
     private final Matrix4 projection = new Matrix4();
-    /** The map's lower left corner and texel, in world units; the height of its depth 0 and the range down to depth 1. */
-    private float originX, originY, texel, top, range;
+    /** The height of depth 0 and the range down to depth 1. */
+    private float top, range;
     /** Whether the whole map is to be drawn again, and the rectangle (world units) of what was installed since it was. */
     private boolean stale = true;
     private float changedMinX = Float.POSITIVE_INFINITY, changedMinY = Float.POSITIVE_INFINITY;
@@ -188,7 +210,7 @@ final class GpuGroundMap implements Disposable {
     }
 
     /** The map's lower left corner in the world, one over its width, and its texel, in world units. */
-    float[] frame() { return new float[] { originX, originY, 1 / (SIZE * texel), texel }; }
+    float[] frame() { return new float[] { window.originX, window.originY, 1 / window.side(), window.texel }; }
 
     /** The height of the map's depth 0, and the range down to its depth 1. */
     float[] levels() { return new float[] { top, range }; }
@@ -198,7 +220,7 @@ final class GpuGroundMap implements Disposable {
         return String.format(java.util.Locale.ROOT, "whole renders %d, %.2f ms each; partial %d, %.2f ms each (last %.2f ms, "
               + "%s; slowest %s), texel %.3f m, %d B", renders, renders == 0 ? 0 : renderNanos / 1e6 / renders, partials,
               partials == 0 ? 0 : partialNanos / 1e6 / partials, lastNanos / 1e6, lastParts, slowest,
-              texel / BoardRelief.metres(1), SIZE * SIZE * 6);
+              window.texel / BoardRelief.metres(1), SIZE * SIZE * 6);
     }
 
     /** How often it was drawn again, whole or in part. */
@@ -218,19 +240,11 @@ final class GpuGroundMap implements Disposable {
      * on a board of meadows alone, those with grass. Returns whether it drew any of the map again.
      */
     boolean update(float minX, float minY, float maxX, float maxY, boolean every, Terrain terrain) {
-        float extent = Math.max(maxX - minX, maxY - minY), side = SIZE * texel, finest = BoardRelief.metres(FINEST);
-        boolean whole = stale || every != draws.every || minX < originX || maxX > originX + side || minY < originY
-              || maxY > originY + side || side > extent * WIDEST && texel > finest;
+        boolean whole = window.fit(minX, minY, maxX, maxY, stale || every != draws.every);
         // The texels a changed rectangle reaches, one more all round: a blade reads between texels.
         int left = 0, bottom = 0, right = SIZE, upper = SIZE;
-        if (whole) {
-            texel = finest;
-            while (SIZE * texel < extent * MARGIN) { texel *= 2; }
-            side = SIZE * texel;
-            // Texel centres stay where they are in the world when the map moves.
-            originX = (float) Math.floor(((minX + maxX) / 2 - side / 2) / texel) * texel;
-            originY = (float) Math.floor(((minY + maxY) / 2 - side / 2) / texel) * texel;
-        } else {
+        if (!whole) {
+            float originX = window.originX, originY = window.originY, texel = window.texel;
             left = Math.max(0, (int) Math.floor((changedMinX - originX) / texel) - 1);
             bottom = Math.max(0, (int) Math.floor((changedMinY - originY) / texel) - 1);
             right = Math.min(SIZE, (int) Math.ceil((changedMaxX - originX) / texel) + 1);
@@ -266,7 +280,8 @@ final class GpuGroundMap implements Disposable {
      */
     private boolean render(Terrain terrain, int left, int bottom, int right, int upper, boolean whole) {
         draws.clear();
-        float side = SIZE * texel, metre = BoardRelief.metres(1);
+        float originX = window.originX, originY = window.originY, texel = window.texel;
+        float side = window.side(), metre = BoardRelief.metres(1);
         long began = System.nanoTime();
         terrain.gather(originX + left * texel, originY + bottom * texel, originX + right * texel, originY + upper * texel, draws);
         java.util.Arrays.fill(stage, 0);
@@ -471,8 +486,8 @@ final class GpuGroundMap implements Disposable {
      * Surface families as bits by ordinal: grass; the grounds earth tundra's sward grows on (GpuGroundCover's old
      * earthShare, less pavement); and snow, whose remnants it leaves.
      */
-    private static final int GRASS = 1 << BoardScene.Surface.GRASS.ordinal(), SNOW = 1 << BoardScene.Surface.SNOW.ordinal();
-    private static final int EARTH = GRASS | SNOW | 1 << BoardScene.Surface.DIRT.ordinal() | 1 << BoardScene.Surface.SAND.ordinal()
+    static final int GRASS = 1 << BoardScene.Surface.GRASS.ordinal(), SNOW = 1 << BoardScene.Surface.SNOW.ordinal();
+    static final int EARTH = GRASS | SNOW | 1 << BoardScene.Surface.DIRT.ordinal() | 1 << BoardScene.Surface.SAND.ordinal()
           | 1 << BoardScene.Surface.ROCK.ordinal() | 1 << BoardScene.Surface.DESERT.ordinal()
           | 1 << BoardScene.Surface.TROPICAL.ordinal();
 

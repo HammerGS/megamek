@@ -8897,7 +8897,7 @@ final class GpuTerrain implements Disposable {
         }
         magmaClock += delta * (float) Math.sqrt(gravity / BoardAtmosphere.STANDARD_GRAVITY);
         // A shared, continuous gust clock: stronger wind moves faster without rephasing when the slider changes.
-        vegetationPhase = (vegetationPhase + delta * (.65f + 3.35f * wind.z)) % MathUtils.PI2;
+        vegetationPhase = (vegetationPhase + delta * BoardAtmosphere.Effects.gustRate(wind.z)) % MathUtils.PI2;
         // The wave simulations run only for fields to show: none on Classic chunks, none in the Tactical View.
         boolean lava = chunks.stream().anyMatch(chunk -> chunk.ground.lavaField != null);
         if (lava) { lavaOcean.update(clock, wind, gravity); }
@@ -12153,8 +12153,7 @@ final class GpuTerrain implements Disposable {
     }
 
     void setWind(BoardAtmosphere.Effects effects) {
-        double angle = Math.toRadians(effects.windDirection());
-        wind.set((float) Math.sin(angle), (float) Math.cos(angle), effects.wind());
+        effects.windVector(wind);
     }
 
     private void chunkTiles(BoardScene scene, int index, List<BoardScene.Tile> destination) {
