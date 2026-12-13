@@ -67,7 +67,8 @@ final class GpuOcean implements Disposable {
     static final float TRANSITION_SECONDS = 8;
     private static final int BITS = Integer.numberOfTrailingZeros(SIZE);
     /** Every frequency is a multiple of 2π over this many seconds, so the clock can wrap without a jump. */
-    private static final float LOOP_SECONDS = 1000;
+    static final float LOOP_SECONDS = 1000;
+    static final float LAVA_SPEED = .30f;
     /** The finish pass's previous result of the swell and chop, for foam that outlives its crest. */
     private static final String[] PREVIOUS = { "u_previous0", "u_previous1" };
     /** Effective open-sea fetch. Enclosed water carries less of it through the exposure map, never more. */
@@ -196,7 +197,7 @@ final class GpuOcean implements Disposable {
         retarget = seeded && !target.epsilonEquals(toWind, WIND_EPSILON);
         try {
             if (quad == null) { create(); }
-            simulate(lava ? time * .30f : time, delta);
+            simulate(lava ? time * LAVA_SPEED : time, delta);
         } catch (GdxRuntimeException error) {
             // A driver that cannot compile or attach these leaves the water on its static ripples.
             failed = true;

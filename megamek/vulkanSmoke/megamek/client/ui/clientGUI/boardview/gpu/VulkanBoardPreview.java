@@ -656,9 +656,9 @@ public final class VulkanBoardPreview {
     }
 
     private static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
-          VulkanBuffer readback, float seconds, float waterSeconds) {
+          VulkanBuffer readback, float seconds, float liquidSeconds) {
         var cmd = commands.begin();
-        board.render(cmd, target, seconds, waterSeconds, null);
+        board.render(cmd, target, seconds, liquidSeconds, null);
         target.copyTo(cmd, readback.handle(), 0);
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();
@@ -747,11 +747,11 @@ public final class VulkanBoardPreview {
         var picks = verifyPicks(board, scene, camera, pixels);
         if (board.backdrop() != null) { VulkanBackdropCheck.verify(pixels, WIDTH, HEIGHT, board.backdrop()); }
         int animated = 0;
-        if (picks.water() > 0) {
+        if (picks.water() > 0 || picks.lava() > 0) {
             var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
-            // Advance just the refracting water pass. The terrain now has its own animated pools.
+            // Isolate liquid motion from vegetation, rain and wetland highlights.
             var later = render(board, target, commands, readback, 0, 1.25f);
-            animated = verifyWater(scene, first, later);
+            animated = verifyLiquids(scene, first, later, picks);
             if (first.mismatch(render(board, target, commands, readback, 0)) != -1) {
                 throw new AssertionError("Replaying the same frame changed a pixel");
             }
@@ -762,25 +762,29 @@ public final class VulkanBoardPreview {
               animated, board.snapshotPixels());
     }
 
-    private static int verifyWater(BoardScene scene, ByteBuffer first, ByteBuffer later) {
+    private static int verifyLiquids(BoardScene scene, ByteBuffer first, ByteBuffer later, Picks picks) {
         int count = WIDTH * HEIGHT;
         if (first.slice(4 * count, 8 * count).mismatch(later.slice(4 * count, 8 * count)) != -1) {
-            throw new AssertionError("Animating water changed IDs or depth");
+            throw new AssertionError("Liquid motion changed IDs or depth");
         }
         var wet = new BitSet();
+        var molten = new BitSet();
         for (var tile : scene.tiles()) {
-            if (tile.liquid().present() && !tile.liquid().molten()) { wet.set(VulkanScene.id(scene, tile.coords())); }
+            if (tile.liquid().present()) {
+                (tile.liquid().molten() ? molten : wet).set(VulkanScene.id(scene, tile.coords()));
+            }
         }
-        int changed = 0;
+        int water = 0, lava = 0;
         for (int p = 0; p < count; p++) {
             if (first.getInt(4 * p) == later.getInt(4 * p)) { continue; }
-            if (!wet.get(first.getInt(4 * (count + p)))) {
-                throw new AssertionError("Water animation changed dry pixel " + p);
-            }
-            changed++;
+            int owner = first.getInt(4 * (count + p));
+            if (wet.get(owner)) { water++; }
+            else if (molten.get(owner)) { lava++; }
+            else { throw new AssertionError("Liquid animation changed dry pixel " + p); }
         }
-        if (changed == 0) { throw new AssertionError("No water motion"); }
-        return changed;
+        if (picks.water() > 0 && water == 0) { throw new AssertionError("No water motion"); }
+        if (picks.lava() > 0 && lava == 0) { throw new AssertionError("No lava motion"); }
+        return water + lava;
     }
 
     record Picks(int ground, int water, int lava, int bridges) { }

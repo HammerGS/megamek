@@ -108,7 +108,8 @@ public final class VulkanShaders {
             if (file.equals("magma.frag")) {
                 String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-flow.glsl"));
                 return prefix + source.replace("MODEL_LIGHTING",
-                      String.join("\n", lighting, read("liquid-flow.glsl"), molten));
+                      String.join("\n", "#define WAVE_METRES " + GpuOcean.LAVA_PATCH, lighting,
+                            read("liquid-flow.glsl"), molten));
             }
             lighting += "\n" + read("model-frame.glsl");
             if (impostor) {
@@ -172,6 +173,10 @@ public final class VulkanShaders {
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
             compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
                   String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));
+            compiler.compile("lava-fft", shaderc_compute_shader, String.join("\n", "#version 450",
+                  "#define WAVE_SIZE " + GpuOcean.SIZE, "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),
+                  "#define WAVE_LOOP " + GpuOcean.LOOP_SECONDS, "#define WAVE_METRES " + GpuOcean.LAVA_PATCH,
+                  read("ocean-spectrum.glsl"), read("wave-fft.glsl")));
             compiler.compile("compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
             compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, placement()));
             for (boolean shadow : new boolean[] { false, true }) {

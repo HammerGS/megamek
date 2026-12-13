@@ -10,6 +10,7 @@ layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray dataMap;
 layout(binding=6) uniform sampler2DArray u_magmaField;
 layout(binding=16) uniform sampler groundFilter;
+layout(set=1,binding=0) uniform sampler2D u_magmaOcean;
 #define u_fullSizeColor sampler2DArray(albedoMap, groundFilter)
 #define u_fullSizeData sampler2DArray(dataMap, groundFilter)
 #define u_magmaTime u_levelClock
@@ -32,7 +33,8 @@ void main() {
     float shore = magmaShore(field);
     float bank = smoothstep(-.01, .08, shore);
     vec3 position = world / u_boardScale.z;
-    vec4 waves = vec4(0.0);
+    vec4 waves = textureLod(u_magmaOcean, position.xy / WAVE_METRES, 0.0);
+    position.xy -= waves.zw * .30 * bank;
     Volcanic material = magmaSurface(position, face, V, magmaDrift(face, current, bank, waves), bank, waves);
     material = magmaChill(material, shore);
     float variance = normalVariance(dFdx(material.normal), dFdy(material.normal));

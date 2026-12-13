@@ -79,8 +79,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy);
                   var molten = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(), 1, 3, 0,
                         shadow, 0, 0, 0, lava.field(), null, null, false, null, anisotropy);
+                  var waves = molten == null ? null : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"),
+                        GpuOcean.SIZE, GpuOcean.lavaSpectrum());
                   var magma = molten == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                        molten, vertex, shader("magma.frag"), false);
+                        molten, vertex, shader("magma.frag"), false, waves.layout());
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                         vertex, shader("mesh.frag"), false);
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -102,7 +104,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         target.renderPass(), materials, revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad());
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
-                        depth, impostors, magma, water, edges, tokens, unitDepth, ghost, units, cover, background,
+                        depth, impostors, magma, waves, water, edges, tokens, unitDepth, ghost, units, cover, background,
                         dynamic ? combat : null, damage, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();

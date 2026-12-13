@@ -24,6 +24,7 @@ import org.megamek.render.vulkan.VulkanShadow;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanTimings;
 import org.megamek.render.vulkan.VulkanUploads;
+import org.megamek.render.vulkan.VulkanWaveField;
 
 /** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
@@ -49,6 +50,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float[] masks;
     private boolean perspective, grouped;
     private int scatter;
+    private final VulkanWaveField waves;
     private final VulkanMeshPass mesh, impostors, magma, water, edges, tokens;
     private final VulkanUnits units;
     private final VulkanMaterials materials;
@@ -85,8 +87,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanInstancePass visibility, VulkanMeshPass mesh,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanMeshPass water,
-          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass magma,
+          VulkanWaveField waves, VulkanMeshPass water, VulkanMeshPass edges, VulkanMeshPass tokens,
+          VulkanMeshPass unitDepth, VulkanMeshPass ghost,
           VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat,
           VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
@@ -108,8 +111,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             }
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
-            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, water, edges, tokens,
-                  units, cover, background, shadow, depth, damage, bytes, uploads.stagingBytes(), combat);
+            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, waves,
+                  water, edges, tokens, units, cover, background, shadow, depth, damage, bytes, uploads.stagingBytes(), combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
             if (magma != null) {
@@ -127,8 +130,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanMeshPass water, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
+          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
+          VulkanMeshPass water, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanDamage damage,
           long bytes, int stagingBytes, VulkanCombat combat) {
         this.gpu = gpu;
@@ -152,6 +155,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.impostors = impostors;
         meshDraws = revision.meshDraws();
         this.magma = magma;
+        this.waves = waves;
         firstMagma = revision.firstMagma();
         this.water = water;
         waterBox = revision.waterBox();
@@ -351,8 +355,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return render(cmd, target, seconds, seconds, timings);
     }
 
-    /** An independent overlay time lets the water checks freeze vegetation and surface pools underneath it. */
-    int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, float waterSeconds, VulkanTimings timings) {
+    /** Sample liquid motion independently of foliage, wet soil and the rest of the scene. */
+    int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, float liquidSeconds, VulkanTimings timings) {
         // Preparatory draws must never capture a descriptor set this frame is about to rewrite.
         materials.clearOverlay();
         camera.update(board);
@@ -389,12 +393,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop);
         if (magma != null && !eid) {
+            waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
+                  atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
-        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
+        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds);
         if (tokens != null) {
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
@@ -409,7 +415,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
             if (!snapshot.isEmpty()) {
                 long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
-                camera.camera[19] = waterSeconds;
+                camera.camera[19] = liquidSeconds;
                 water.bind(cmd, target.width(), target.height(), camera.camera, set);
                 camera.camera[19] = seconds;
                 calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
@@ -460,7 +466,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         trees.update(cmd, batch, now, !eid);
     }
 
-    private int shaded(VkCommandBuffer cmd, VulkanTarget target) {
+    private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds) {
         target.begin(cmd);
         int first = 0, calls = 0;
         if (cover != null && cover.soil() != null) {
@@ -478,8 +484,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         if (magma != null) {
             float clock = camera.camera[19];
-            camera.camera[19] = (float) (magmaTime + (clock - (float) seconds) * magmaRate);
-            magma.bind(cmd, target.width(), target.height(), camera.camera);
+            camera.camera[19] = (float) (magmaTime + (liquidSeconds - (float) seconds) * magmaRate);
+            magma.bind(cmd, target.width(), target.height(), camera.camera, waves.set());
             camera.camera[19] = clock;
             calls += batch.draw(cmd, magma, firstMagma, opaqueDraws - firstMagma);
         }
