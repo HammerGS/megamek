@@ -7,7 +7,9 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -30,11 +32,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         camera.setTactical(false, before);
         camera.look(from.cpy().lerp(to, .5f), BoardGeometry.width() / 220);
         try {
+            check.visibility(fixture, units);
             // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
             var empty = before.withUnits(List.of());
             board.units(empty, playback);
-            var image = render(board, target, commands, readback, 0);
-            var clean = ByteBuffer.allocate(image.remaining()).order(image.order()).put(image.duplicate()).flip();
+            var clean = check.copyFrame();
             int id = fixture.id();
             var start = check.frame(playback, before, id, from, null);
             var speed = UnitMotion.Speed.NORMAL;
@@ -56,7 +58,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             check.shadows(clean, after.tiles().size());
             check.steady(units, after, playback);
             check.contactOnly(clean, after, playback);
-            board.units(empty, playback);
+            var overflow = new ArrayList<>(after.units());
+            overflow.addAll(after.units());
+            if (board.units(after.withUnits(overflow), playback)) {
+                throw new AssertionError("Exceeded the installed pose capacity");
+            }
             if (clean.mismatch(render(board, target, commands, readback, 0)) >= 0) {
                 throw new AssertionError("Unit removal left a shadow, ID or depth change");
             }
@@ -81,6 +87,42 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
     }
 
+    private ByteBuffer copyFrame() {
+        var image = render(board, target, commands, readback, 0);
+        return ByteBuffer.allocate(image.remaining()).order(image.order()).put(image.duplicate()).flip();
+    }
+
+    private void visibility(VulkanUnitFixture fixture, VulkanUnits units) throws IOException {
+        var playback = new UnitPlayback();
+        var initial = fixture.initial();
+        var hidden = fixture.hidden();
+        var contact = fixture.before().units().stream().filter(BoardScene.Unit::sensorContact).findFirst().orElseThrow();
+        var enemy = initial.units().stream().filter(u -> u.id() == contact.id()).findFirst().orElseThrow();
+        var from = center(enemy.location());
+        var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), 0);
+        try (var vacant = new VulkanUnits(empty)) {
+            if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
+        }
+        var shown = frame(playback, initial, enemy.id(), from, null);
+        int w = target.width(), h = target.height();
+        if (!board.units(hidden, playback) || board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
+            throw new AssertionError("Opponent remained pickable after concealment");
+        }
+        var concealed = copyFrame();
+        if (board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
+            throw new AssertionError("Concealed opponent retained a pick");
+        }
+        frame(playback, fixture.before(), contact.id(), center(contact.location()), null);
+        steady(units, fixture.before(), playback);
+        board.units(hidden, playback);
+        if (concealed.mismatch(render(board, target, commands, readback, 0)) >= 0) {
+            throw new AssertionError("A sensor contact left color, depth or ID changes after concealment");
+        }
+        var restored = frame(playback, initial, enemy.id(), from, null);
+        if (!shown.equals(restored)) { throw new AssertionError("Opponent did not regain its identified appearance"); }
+        System.out.println("Verified identified, hidden, anonymous and restored unit visibility");
+    }
+
     private static Vector3 center(BoardScene.Waypoint point) {
         return BoardGeometry.center(point.coords(), point.elevation());
     }
@@ -96,11 +138,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     private Footprint frame(UnitPlayback playback, BoardScene scene, int id, Vector3 expected, Path output)
           throws IOException {
         var shown = playback.present(scene);
-        board.units(shown, playback);
+        if (!board.units(shown, playback)) { throw new AssertionError("Unexpected artwork revision"); }
         var pixels = render(board, target, commands, readback, 0);
         if (output != null) { save(pixels, output); }
         Footprint result = null;
-        if (shown.units().size() != 3) { throw new AssertionError("Expected two units and a contact"); }
+        if (shown.units().size() != 3) { throw new AssertionError("Expected three visible tokens"); }
         for (int i = 0; i < shown.units().size(); i++) {
             var unit = shown.units().get(i);
             var point = unit.id() == id ? expected : center(unit.location());

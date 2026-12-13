@@ -21,7 +21,10 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.UnitLocation;
 
 /** A live board source captures a sensor update and a friendly walk on the EDT. */
-record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movement movement, int id) {
+record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene before, BoardScene after,
+      BoardScene.Movement movement, int id) {
+    VulkanUnitFixture(BoardScene map) { this(map, null, map, null, null, -1); }
+
     UnitPlayback timeline() {
         var playback = new UnitPlayback();
         playback.accept(List.of(new BoardScene.SceneUpdate(before)), before, ignored -> false);
@@ -104,7 +107,7 @@ record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movemen
                       || !moves.getFirst().path().getLast().coords().equals(to)) {
                     throw new AssertionError("Expected a single visible walk from " + from + " to " + to);
                 }
-                return new VulkanUnitFixture(before, frame.scene(), moves.getFirst(), id);
+                return new VulkanUnitFixture(initial, hidden, before, frame.scene(), moves.getFirst(), id);
             }
         }
     }

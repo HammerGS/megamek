@@ -32,11 +32,11 @@ public final class VulkanBoardPreview {
             if (System.getProperty("megamek.vulkan.unitFixture") != null) {
                 return VulkanUnitFixture.capture(input.toFile());
             }
-            return new VulkanUnitFixture(VulkanMapPreview.capture(input.toFile()), null, null, -1);
+            return new VulkanUnitFixture(VulkanMapPreview.capture(input.toFile()));
         });
         SwingUtilities.invokeAndWait(capture);
         var fixture = capture.get();
-        var scene = fixture.before();
+        var scene = fixture.initial();
         long loaded = System.nanoTime();
         System.out.printf("Board %s, %dx%d, %d features, load %.1f ms%n", input.getFileName(), scene.width(),
               scene.height(), scene.tiles().stream().mapToInt(tile -> tile.features().size()).sum(), (loaded - start) / 1e6);
@@ -137,7 +137,9 @@ public final class VulkanBoardPreview {
                 advanced = shown;
                 double step = visible ? elapsed : testStep;
                 playback.advance(shown == 0 ? 0 : step, speed);
-                board.units(playback.present(fixture.after()), playback);
+                if (!board.units(playback.present(fixture.after()), playback)) {
+                    throw new AssertionError("Walk required a new artwork revision");
+                }
             }
             if (!view.present()) { continue; }
             shown++;

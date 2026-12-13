@@ -33,7 +33,7 @@ final class VulkanUnits implements AutoCloseable {
         final BoardScene.Unit[] shown;
         final int draw, first;
         final float[] records, uploaded;
-        int used, submitted;
+        int used, submitted, required;
 
         Group(GpuUnitModel model, int count, int first, int draw) {
             this.draw = draw;
@@ -85,11 +85,16 @@ final class VulkanUnits implements AutoCloseable {
         this.ground = ground;
         scene = ground.scene();
         var counts = new LinkedHashMap<BoardScene.Pixels, Integer>();
+        int drawable = 0;
         for (var unit : scene.units()) {
             var image = image(unit);
-            if (image != null) { counts.merge(image, 1, Integer::sum); }
+            if (image == null) { continue; }
+            counts.merge(image, 1, Integer::sum);
+            drawable++;
         }
-        if (counts.isEmpty()) { return; }
+        if (drawable == 0) { return; }
+        // Any identified token may become an anonymous contact without a new artwork upload.
+        counts.put(sensorImage(), drawable);
         try {
             artwork = VulkanArtwork.pack(List.copyOf(counts.keySet()));
             pack(counts);
@@ -101,7 +106,10 @@ final class VulkanUnits implements AutoCloseable {
 
     private BoardScene.Pixels image(BoardScene.Unit unit) {
         if (unit.dead() || unit.attachment() != null) { return null; }
-        if (!unit.sensorContact()) { return unit.image(); }
+        return unit.sensorContact() ? sensorImage() : unit.image();
+    }
+
+    private BoardScene.Pixels sensorImage() {
         if (contact == null) { contact = GpuMarkers.artwork(BoardMarker.Kind.SENSOR_CONTACT); }
         return contact;
     }
@@ -171,11 +179,24 @@ final class VulkanUnits implements AutoCloseable {
         artwork = null;
     }
 
-    /** Called by the owner of the game timeline on the render thread, after each playback advance. */
-    void present(BoardScene presented, UnitPlayback timeline) {
-        scene = presented;
+    /** A false result requests new artwork or more slots. Hide the old poses and shadows pending that revision. */
+    boolean present(BoardScene presented, UnitPlayback timeline) {
+        boolean ready = scene.units() == presented.units() || fits(presented);
+        scene = ready ? presented : presented.withUnits(List.of());
         playback = timeline;
         dirty = true;
+        return ready;
+    }
+
+    private boolean fits(BoardScene presented) {
+        for (var group : groups.values()) { group.required = 0; }
+        for (var unit : presented.units()) {
+            var image = image(unit);
+            if (image == null) { continue; }
+            var group = groups.get(image);
+            if (group == null || ++group.required > group.poses.length) { return false; }
+        }
+        return true;
     }
 
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds) {
@@ -201,9 +222,6 @@ final class VulkanUnits implements AutoCloseable {
                 var image = image(unit);
                 if (image == null) { continue; }
                 var group = groups.get(image);
-                if (group == null || group.used == group.poses.length) {
-                    throw new IllegalStateException("Unit artwork requires a new scene revision");
-                }
                 var travel = UnitPlacement.travel(scene, unit, playback, stacks.get(unit.id()));
                 pose(camera, group, unit, travel, id);
                 visible = true;

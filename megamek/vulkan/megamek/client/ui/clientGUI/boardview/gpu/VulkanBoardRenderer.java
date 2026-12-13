@@ -111,7 +111,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     @Override
     public void close() { batch.close(); }
 
-    void units(BoardScene presented, UnitPlayback playback) { units.present(presented, playback); }
+    boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
 
     BoardScene.Unit pickUnit(int x, int y, int width, int height) {
         return units.pick(VulkanCamera.ray(board, x, y, width, height));
