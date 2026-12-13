@@ -455,10 +455,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    // Shore tags are -1 for clear water and -2 for other liquids. Keep the full 99-metre range of
-    // distance to the cliff foot in the fractional part. Decode in mesh.vert before interpolation.
-    private static float shoreTag(boolean clear, float foot) {
-        return (clear ? -1 : -2) - Math.clamp(foot, 0, 99) / 256;
+    // Clear depth-zero bars use -0.5, deeper water -1, other liquids -2. A half step leaves room
+    // for all 99 metres of cliff-foot distance. Decode both in mesh.vert before interpolation.
+    private static float shoreTag(boolean clear, boolean shallow, float foot) {
+        float kind = clear ? (shallow ? -.5f : -1) : -2;
+        return kind - Math.clamp(foot, 0, 99) / 256;
     }
 
     // In mesh.vert: (rim, -3 - foot) on dry ground, (depth, 1 + height) on walls.
@@ -469,7 +470,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             float fraction = wetRock ? (v.color.b * 255 - 224) / 30 : 8 * v.color.b;
             float water = (v.color.g * 255 - 64 + fraction) * BoardGeometry.level() - BoardGeometry.hexScale();
             // GpuTerrain.shoreTint reserves the first 16 alpha codes for clear water.
-            float tag = shoreTag(v.color.a < 16 / 255f, v.uv.x);
+            float tag = shoreTag(v.color.a < 16 / 255f, !wetRock && v.uv.y < 0, v.uv.x);
             vertices.add(slots, (v.position.z - water) / metres, tag, -1 - main);
         } else if (v.color.b >= .375f && v.color.b < .625f) {
             vertices.add(slots, v.uv.y, 1 + Math.max(0, v.uv.x), -1 - main);
@@ -514,7 +515,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                   && (shade == null || ground || drowned || shade.kind() == BoardRelief.Kind.ROCK)) {
                 float water = ground ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
                 boolean rock = shade != null && shade.kind() == BoardRelief.Kind.ROCK;
-                float tag = shoreTag(GpuTerrain.clearWater(surface.tile), drowned || rock ? shade.rim() : foot);
+                float tag = shoreTag(GpuTerrain.clearWater(surface.tile), !rock && surface.tile.waterDepth() == 0,
+                      drowned || rock ? shade.rim() : foot);
                 vertices.add(-1, (p.z - water) / metres, tag, -1 - main);
             } else if (shade != null && shade.kind().cliff()) {
                 vertices.add(-1, shade.foot(), 1 + Math.max(0, shade.rim()), -1 - main);

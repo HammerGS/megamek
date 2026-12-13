@@ -348,10 +348,9 @@ void main() {
     // neighbouring land agrees at the seam; no new noise reads or shoreline mesh are needed.
     riverBank = shore && natural && palette < .5;
     float bankMargin = .995 * u_waterLine / u_metre;
-    // Use the whole exposed bank for the fade. Nested height smoothsteps compressed it into a sharp strip.
-    float bankProgress = clamp((bankMargin - above) / max(bankMargin - .01, .001), 0.0, 1.0);
-    bankProgress += (broad * .35 + fine * .65 - .5) * .3 * bankProgress * (1.0 - bankProgress);
-    float nearWaterSediment = shore ? 1.0 - smoothstep(-.25, .05, above) : 0.0;
+    vec2 deposit = bankSediment(above, bankMargin, fields.xy);
+    float bankProgress = deposit.x;
+    float nearWaterSediment = shore ? deposit.y : 0.0;
     // Depth-zero arid banks use the same halfway profile for clear and Mars water alike.
     shallowSediment = zeroDepth ? mix(nearWaterSediment, bankProgress, .5) : -1.0;
     // Dry cover is gone just before the waterline; the endpoints still match the adjoining ground and bed.

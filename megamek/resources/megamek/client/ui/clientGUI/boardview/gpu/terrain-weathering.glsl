@@ -14,6 +14,14 @@ vec3 compactFields(vec3 world, bool twoScales) {
     return vec3(broad, GROUND_NOISE(world.xy / 160.0 + .41).b, GROUND_NOISE(world.xy / 2600.0 + .73).r);
 }
 
+// Exposed riverbank and near-water sediment, measured in metres above the local waterline.
+// Break up the edge using the existing world fields while keeping both ends of the bank fixed.
+vec2 bankSediment(float above, float margin, vec2 fields) {
+    float progress = clamp((margin - above) / max(margin - .01, .001), 0.0, 1.0);
+    progress += (fields.x * .35 + fields.y * .65 - .5) * .3 * progress * (1.0 - progress);
+    return vec2(progress, 1.0 - smoothstep(-.25, .05, above));
+}
+
 // Natural wear follows the existing relief, modulated by continuous world fields instead of repeated stamps.
 // Channels are recesses, low grains, chipped edges and high grains. Loose/organic covers favour the height
 // channels; stone favours cavities and normal-map edges.

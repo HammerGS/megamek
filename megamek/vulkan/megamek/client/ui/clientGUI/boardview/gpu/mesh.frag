@@ -464,6 +464,7 @@ void main() {
     }
     // Only the soil-bearing families shed loose earth. A river elsewhere on the board must
     // never paint these deposits onto paving, snow, or volcanic rock.
+    vec2 bankFields = vec2(.5);
     float earth = 0.0, sandstone = 0.0;
     float up = slopeNormal.z;
     bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
@@ -478,6 +479,7 @@ void main() {
     if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0)) {
         vec3 p = world / u_metre;
         vec3 fields = compactFields(p, abs(u_toneScales) > 1.0);
+        bankFields = fields.xy;
         if (turf.a > 0.0) {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
             float foot = exp(-bankProfile.z / (1.5 + 6.0 * fields.x));
@@ -498,8 +500,9 @@ void main() {
     float gravelCover = 0.0;
     // A washed bed follows the local water surface through a descent. Keep the material and its
     // normal fixed in world space as the current refracts them. Dry terrain skips both texture reads.
+    float waterLine = u_boardScale.x / (BOARD_HEX.x * u_metre);
     if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5
-          && bankProfile.x < .34 && slopeNormal.z > .32) {
+          && bankProfile.x < max(.34, waterLine) && slopeNormal.z > .32) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
         if (u_aridGravel.x >= 0.0) {
@@ -516,7 +519,17 @@ void main() {
             finish = mix(finish, otherFinish, arid);
             xy = mix(xy, otherXY, arid);
         }
-        float wash = (1.0 - smoothstep(-.08, .34, bankProfile.x)) * smoothstep(.32, .68, slopeNormal.z);
+        float sediment = 1.0 - smoothstep(-.08, .34, bankProfile.x);
+        if (bankProfile.y > -1.0) {
+            vec2 bank = bankSediment(bankProfile.x, .995 * waterLine, bankFields);
+            // Depth-zero bars keep turf further down the bank. Dry basins retain a softer strip of fines.
+            float dry = desert + dot(coverShares, vec4(equal(families, ivec4(int(MARS_FAMILY)))));
+            float grass = dot(coverShares, vec4(equal(families, ivec4(0))) +
+                  vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
+            float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
+            sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
+        }
+        float wash = sediment * smoothstep(.32, .68, slopeNormal.z);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         base = mix(base, stones, weight);
         orm = mix(orm, finish, weight);
@@ -597,7 +610,7 @@ void main() {
     float absorption = 0.0;
 #ifdef SOIL_PASS
     if (bankProfile.y < 0.0) {
-        float margin = .65 * u_boardScale.x / (BOARD_HEX.x * u_metre);
+        float margin = .65 * waterLine;
         absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
               * (1.0 - smoothstep(0.0, .20, damp));
     }

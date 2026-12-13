@@ -38,7 +38,10 @@ void main() {
         float tag = material.z;
         if (tag > 0.0) { bankProfile = vec3(material.y, tag, tag - 1.0); }
         else if (tag <= -3.0) { bankProfile = vec3(material.y, 0.0, -3.0 - tag); }
-        else { bankProfile = vec3(material.y, ceil(tag), (ceil(tag) - tag) * 256.0); }
+        else {
+            float kind = ceil(tag * 2.0) * .5;
+            bankProfile = vec3(material.y, kind, (kind - tag) * 256.0);
+        }
     }
     surface = terrainMaterial(material);
 #else
