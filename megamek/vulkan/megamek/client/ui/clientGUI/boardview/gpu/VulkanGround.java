@@ -121,7 +121,10 @@ final class VulkanGround {
         boolean wall = shade == null ? face.finish() == BoardSurface.Finish.WALL
               : shade.kind().cliff() || shade.kind() == BoardRelief.Kind.ROCK
                     || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
-        return material(surface.family(face).ordinal(), wall);
+        // Sculpted volcanic tops and walls use crust or bank. Exposed bed faces keep their local ground.
+        int family = surface.tile.liquid().volcanic() && face.finish() != BoardSurface.Finish.BED
+              ? BoardSurfaceBlend.family(surface.tile) : surface.family(face).ordinal();
+        return material(family, wall);
     }
 
     private static Vector3 normal(BoardSurface surface, Vector3 point, Map<Vector3, Vector3> fallback) {
@@ -145,6 +148,7 @@ final class VulkanGround {
     private static void plain(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink, BoardSurface surface) {
         var tile = surface.tile;
         Coords owner = tile.coords();
+        boolean volcanic = tile.liquid().volcanic();
         var tops = new ArrayList<BoardSurface.Face>();
         var banks = new ArrayList<BoardSurface.Face>();
         for (var f : surface.faces) {
@@ -154,8 +158,8 @@ final class VulkanGround {
                 concrete(sink, owner, f);
             } else if (surface.farHex() && f.finish() == BoardSurface.Finish.CAP) {
                 banks.add(f);
-            } else if (f.finish() == BoardSurface.Finish.OUTCROP
-                  || surface.farHex() && f.finish() != BoardSurface.Finish.TOP) {
+            } else if (!volcanic && (f.finish() == BoardSurface.Finish.OUTCROP
+                  || surface.farHex() && f.finish() != BoardSurface.Finish.TOP)) {
                 sculpt(sink, surface, f, Map.of());
             } else { tops.add(f); }
         }
@@ -173,9 +177,9 @@ final class VulkanGround {
             if (!walls.isEmpty()) { blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, walls)); }
         }
         for (var side : prepared.walls().getOrDefault(owner, Map.of()).entrySet()) {
-            var walls = GpuTerrain.collectBridgeSupports(surface, side.getValue(), supports);
+            var walls = volcanic ? side.getValue() : GpuTerrain.collectBridgeSupports(surface, side.getValue(), supports);
             if (walls.isEmpty()) { continue; }
-            if (surface.relief.naturalEdge(side.getKey().edge())) {
+            if (volcanic || surface.relief.naturalEdge(side.getKey().edge())) {
                 blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, walls));
             } else {
                 for (var face : walls) { sculpt(sink, surface, face, Map.of()); }

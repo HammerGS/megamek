@@ -1,4 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef CRUST_PASS
+float volcanic = 0.0;
+#endif
+
 vec3 exposed(vec3 radiance) {
     return shoulder(radiance * u_illumination[1].w);
 }
@@ -38,6 +42,10 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     float incidence = dot(face, L);
     vec3 matte = diffuseReflectance(N, L, V, rough, f0) * diffuse;
     vec3 sheen = surfaceReflectance(N, L, V, rough, f0) * compensation * float(incidence > 0.0);
+#ifdef CRUST_PASS
+    reflection *= 1.0 - volcanic;
+    sheen *= 1.0 - volcanic;
+#endif
 #ifdef MAGMA_PASS
     // Only the matte cooling skin responds to the sun. Heat is added after shadowing.
     return ambient * occlusion + directLight(incidence) * matte;

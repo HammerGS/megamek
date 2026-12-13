@@ -31,7 +31,7 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          GroundCoverPlan plan, int structureDraws) throws IOException {
+          GroundCoverPlan plan, int structureDraws, boolean crust) throws IOException {
         this.plan = plan;
         this.structureDraws = structureDraws;
         passes = new VulkanMeshPass[plan.layers.length];
@@ -42,7 +42,10 @@ final class VulkanCover implements AutoCloseable {
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
             if (plan.needsSoil() || plan.has(GroundCoverPlan.Kind.GRASS)) {
-                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("soil.vert"), shader("soil.frag"), false);
+                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("soil.vert"),
+                      shader(crust ? "soil-crust.frag" : "soil.frag"), false);
+            } else if (crust) {
+                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
             }
             if (map == null) { return; }
             var mapVertex = shader("map.vert");

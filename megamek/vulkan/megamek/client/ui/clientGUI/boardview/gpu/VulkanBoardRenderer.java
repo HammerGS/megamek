@@ -87,15 +87,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanInstancePass visibility, VulkanMeshPass mesh,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass magma,
-          VulkanWaveField waves, VulkanMeshPass water, VulkanMeshPass edges, VulkanMeshPass tokens,
-          VulkanMeshPass unitDepth, VulkanMeshPass ghost,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
+          VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanMeshPass edges,
+          VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
           VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat,
           VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
         var materials = mesh.materials();
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
-        if (magma != null) { bytes += magma.materials().uploadBytes(); }
+        if (volcanic != null) { bytes += volcanic.uploadBytes(); }
         if (combat != null) { bytes += combat.uploadBytes(); }
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
@@ -105,9 +105,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var masks = revision.masks();
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
-            if (magma != null) {
+            if (volcanic != null) {
                 var lava = revision.magma();
-                magma.materials().upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
+                volcanic.upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
             }
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
@@ -131,8 +131,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
-          VulkanMeshPass water, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanDamage damage,
+          VulkanMeshPass water, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover,
+          VulkanBackground background, VulkanShadow shadow, VulkanMeshPass depth, VulkanDamage damage,
           long bytes, int stagingBytes, VulkanCombat combat) {
         this.gpu = gpu;
         uploadBytes = bytes;
@@ -470,9 +470,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         target.begin(cmd);
         int first = 0, calls = 0;
         if (cover != null && cover.soil() != null) {
-            // Only the terrain prefix needs the soil texture and biome stencil.
+            // Only the terrain prefix needs soil, biome and volcanic detail.
             var soil = cover.soil();
-            soil.bind(cmd, target.width(), target.height(), camera.camera);
+            soil.bindGround(cmd, target.width(), target.height(), camera.camera);
             calls = batch.draw(cmd, soil, 0, firstRoad);
             first = firstRoad;
         }

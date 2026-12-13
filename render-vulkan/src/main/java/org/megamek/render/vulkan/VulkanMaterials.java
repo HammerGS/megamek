@@ -14,13 +14,14 @@ import org.lwjgl.vulkan.*;
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
-    private static final int TERRAIN_FLOATS = 16 + 64 * 4, LIGHT_FLOATS = 12;
+    private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
     private static final int OVERLAY_FLOATS = 24;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
+    private final VulkanMaterials detail;
     private final IdentityHashMap<VkCommandBuffer, Bindings> frames = new IdentityHashMap<>();
     private Bindings base, current;
     private final VkDevice device;
@@ -71,16 +72,20 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Upload once before first draw. The optional third array contains one byte per texel. */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow) {
-        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1);
+        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null);
     }
 
-    /** Reserve the artwork binding on an empty scene that may receive its first sprites later. */
+    /**
+     * Reserve artwork when a scene can receive its first sprites later. The optional ground pass borrows another
+     * material set's color, data and field in place of the impostor and water bindings. It must outlive this set.
+     */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
           VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy) {
+          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail) {
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
         this.shadow = shadow;
+        this.detail = detail;
         device = gpu.handle();
         acceptsArtwork = artwork != null || reserveArtwork;
         planes = new Plane[HEXES + 1];
@@ -169,6 +174,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     long layout() { return layout; }
     long set() { return current.set; }
+    long groundSet() { return detail == null ? current.set : current.ground; }
 
     private static int type(int i) {
         if (i < SHADOW) { return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; }
@@ -237,24 +243,28 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-        private long pool, set;
+        private long pool, set, ground;
         private VulkanImage image;
 
         Bindings(VulkanImage image) {
             try (var stack = MemoryStack.stackPush()) {
                 var result = stack.mallocLong(1);
+                int count = detail == null ? 1 : 2;
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
-                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(OVERLAY_PARAMS - SHADOW);
-                sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
-                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1);
-                sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW);
-                sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(2);
-                check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
+                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count);
+                sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
+                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(count);
+                sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW * count);
+                sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(2 * count);
+                check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count)
                       .pPoolSizes(sizes), null, result), "Create material pool");
                 pool = result.get(0);
+                var sets = stack.mallocLong(count);
+                var layouts = detail == null ? stack.longs(layout) : stack.longs(layout, layout);
                 check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
-                      .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate materials");
-                set = result.get(0);
+                      .descriptorPool(pool).pSetLayouts(layouts), sets), "Allocate materials");
+                set = sets.get(0);
+                if (detail != null) { ground = sets.get(1); }
                 params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
                 board = new VulkanBuffer(gpu, parameterBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
                 if (base != null) { board.mapped().put(0, base.board.mapped(), 0, parameterBytes); }
@@ -267,10 +277,15 @@ public final class VulkanMaterials implements AutoCloseable {
 
         void write(VulkanImage layer) {
             image = layer;
+            write(set, null);
+            if (detail != null) { write(ground, detail); }
+        }
+
+        private void write(long destination, VulkanMaterials extra) {
             try (var stack = MemoryStack.stackPush()) {
                 var writes = VkWriteDescriptorSet.calloc(NEAR_SHADOW + 1, stack);
                 for (int i = 0; i < writes.capacity(); i++) {
-                    var write = writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1)
+                    var write = writes.get(i).sType$Default().dstSet(destination).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
                     if (i == PARAMS || i == OVERLAY_PARAMS) {
                         var buffer = i == PARAMS ? board : params;
@@ -284,9 +299,18 @@ public final class VulkanMaterials implements AutoCloseable {
                               .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
                     } else {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
-                        var texture = i == OVERLAY ? layer : images[i];
+                        var texture = i == OVERLAY ? image : images[i];
                         long filter = i == OVERLAY ? overlaySampler : (i == MASK || i == FIELD) && texture != null
                               ? maskSampler : sampler;
+                        if (extra != null) {
+                            if (i == FIELD) {
+                                texture = extra.images[FIELD];
+                                filter = texture == null ? sampler : extra.maskSampler;
+                            } else if (i == ATLAS || i == SHAPE) {
+                                texture = extra.images[i - ATLAS];
+                                filter = groundSampler != 0 ? groundSampler : sampler;
+                            }
+                        }
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                               .imageView((texture == null ? images[0] : texture).view()).sampler(filter)
                               .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));

@@ -73,6 +73,7 @@ vec3 groundFinish(vec3 uv, mat2 grad, out vec2 normal) {
     return materialAt(uv, 0.0, grad, true, normal);
 }
 // SOIL_SURFACE
+// CRUST_SURFACE
 
 #ifdef VK_BOARD
 // A page denotes a cell on one signed face of one receiver. The sparse directory is built by VulkanDamage.
@@ -114,20 +115,46 @@ vec2 rainResponse(int index) {
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
 vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec3 orm, out vec2 xy,
-      out vec2 rain) {
+      out vec2 rain, float axisWeight, out float solid) {
+    solid = 0.0;
     int palette = int(-1.0 - surface.w);
     ivec4 slots = ivec4(palette & 63, surface.xyz);
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
+#ifdef CRUST_PASS
+    bool crustPalette = any(greaterThan(solidSlots, vec4(0.0)));
+    if (crustPalette) { coverage = crustCoverage; }
+#endif
     vec4 samples[4];
     vec4 height = vec4(0.0);
     for (int i = 0; i < 4; i++) {
+#ifdef CRUST_PASS
+        // Crust palettes retain some raw coverage below the materialWeights cutoff.
+        if (coverage[i] <= 0.0) { continue; }
+        if (solidSlots[i] > 0.0) {
+            height[i] = crust.surface.r;
+            continue;
+        }
+#else
         if (coverage[i] < .0001) { continue; }
+#endif
         vec4 entry = u_terrain[slots[i]];
         vec3 uv = vec3(projected * entry.y + shift, entry.x);
         samples[i] = textureGrad(u_groundAlbedo, uv, grad[0] * entry.y, grad[1] * entry.y);
         height[i] = samples[i].a;
     }
-    vec4 weights = materialWeights(coverage, height * .45);
+    vec4 weights;
+#ifdef CRUST_PASS
+    if (crustPalette) {
+        weights = mix(materialWeights(coverage, height * .45 + patches), coverage, .55);
+        solid = clamp(dot(weights, solidSlots), 0.0, 1.0);
+        if (solid > 0.0) {
+            volcanic += axisWeight * solid;
+            float strength = solid - dot(weights, bankSlots) * (1.0 - bankHeat);
+            heat += axisWeight * magmaEmission(crust.heat, strength);
+        }
+    } else
+#endif
+    { weights = materialWeights(coverage, height * .45); }
     rain = vec2(0.0);
     color = vec4(0.0, 0.0, 0.0, dot(weights, height));
     orm = vec3(0.0);
@@ -135,6 +162,13 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
     vec4 turf = vec4(0.0);
     for (int i = 0; i < 4; i++) {
         if (weights[i] <= 0.0) { continue; }
+#ifdef CRUST_PASS
+        if (solidSlots[i] > 0.0) {
+            color.rgb += weights[i] * crust.albedo;
+            orm += weights[i] * crustFinish();
+            continue;
+        }
+#endif
         vec4 entry = u_terrain[slots[i]];
         vec3 uv = vec3(projected * entry.y + shift, entry.x);
         vec3 pigment = weights[i] * samples[i].rgb;
@@ -147,6 +181,9 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
         orm += weights[i] * groundFinish(uv, grad * entry.y, normal) * vec3(1.0, entry.zw);
         xy += weights[i] * normal;
     }
+#ifdef CRUST_PASS
+    xy /= max(1.0 - solid, .00001);
+#endif
     return turf;
 }
 
@@ -173,6 +210,16 @@ vec2 groundPlane(vec3 p, vec3 n, int axis) {
 vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, out vec2 rain) {
     rain = vec2(0.0);
     if (surface.w >= 0.0 && u_wetness > 0.0) { rain = rainResponse(int(round(tint.a))); }
+#ifdef CRUST_PASS
+    if (surface.w >= 0.0 && solidSlots.x > 0.0) {
+        volcanic = 1.0;
+        heat = magmaEmission(crust.heat, bankSlots.x > 0.0 ? bankHeat : 1.0);
+        color = vec4(crust.albedo, crust.surface.r);
+        orm = crustFinish();
+        normal = crust.normal;
+        return vec4(0.0);
+    }
+#endif
     float scale = texCoord.x;
     // Single-layer tops bypass the wall and palette loops entirely.
     if (surface.w >= 0.0 && n.z >= .87) {
@@ -200,16 +247,21 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
         vec4 pigment;
         vec3 finish;
         vec2 xy;
+        float solid = 0.0;
         if (surface.w < 0.0) {
             vec2 layerRain;
-            turf += amount * mixedGround(p, shift, grad, pigment, finish, xy, layerRain);
+            turf += amount * mixedGround(p, shift, grad, pigment, finish, xy, layerRain, amount, solid);
             rain += amount * layerRain;
         } else {
             finish = groundLayer(p + shift, grad, pigment, xy);
         }
         color += amount * pigment;
         orm += amount * finish;
-        normal += amount * groundNormal(n, xy, axis);
+        vec3 mapped = groundNormal(n, xy, axis);
+#ifdef CRUST_PASS
+        if (solid > 0.0) { mapped = mix(mapped, crust.normal, solid); }
+#endif
+        normal += amount * mapped;
     }
     normal = normalize(normal);
     return turf;
@@ -286,6 +338,9 @@ void main() {
 #ifdef VK_BOARD
     vec2 rain;
     bool projected = mixed || surface.x < 0.0;
+#ifdef CRUST_PASS
+    prepareCrust(slopeNormal, V);
+#endif
     vec4 turf = vec4(0.0);
     if (projected) {
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
@@ -326,13 +381,20 @@ void main() {
     }
 #endif
     vec3 emission = vec3(0.0);
+#ifdef CRUST_PASS
+    volcanic = min(volcanic, 1.0);
+    emission = heat;
+#endif
 #ifdef VK_BOARD
     // Only terrain and road coats receive ground marks. Use the continuous world gradients computed above
     // even at sparse tile boundaries, where adjacent fragments may sample different layers.
     if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0)) {
         float exposed = 1.0;
+#ifdef CRUST_PASS
+        exposed -= volcanic;
+#endif
 #ifdef SOIL_PASS
-        if (bankProfile.y < 0.0) { exposed = smoothstep(-.25 * u_levelHeight, 0.0, bankProfile.x * u_metre); }
+        if (bankProfile.y < 0.0) { exposed *= smoothstep(-.25 * u_levelHeight, 0.0, bankProfile.x * u_metre); }
 #endif
         if (slopeNormal.z > .35 && u_groundDamageSize.x > 0.0) {
             mat2 gradient = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1));
@@ -377,7 +439,7 @@ void main() {
             vec3 bump = groundNormal(face, mix(vec2(.5), detail, deposit.detail), 2);
             N = normalize(mix(N, normalize(bump), amount * smoothstep(.12, .75, severity) * top));
             float heat = u_groundScorch.y;
-            emission = amount * smoothstep(.78, .97, scorch.x) * top * (1.0 - smoothstep(.04, .12, height))
+            emission += amount * smoothstep(.78, .97, scorch.x) * top * (1.0 - smoothstep(.04, .12, height))
                   * heat * heat * 1.1 * vec3(1.0, .12, .01);
         }
     }
@@ -416,6 +478,9 @@ void main() {
     }
     orm.g = mix(orm.g, .06, film);
     if (projected) {
+#ifdef CRUST_PASS
+        vec3 ungraded = base.rgb;
+#endif
         float level = world.z / u_boardScale.y;
 #ifdef SOIL_PASS
         float dry = 1.0;
@@ -430,6 +495,9 @@ void main() {
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
 #else
         base.rgb = levelGrade(base.rgb, level);
+#endif
+#ifdef CRUST_PASS
+        base.rgb = mix(base.rgb, ungraded, volcanic);
 #endif
     }
 #endif

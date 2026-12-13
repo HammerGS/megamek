@@ -60,8 +60,14 @@ public final class VulkanShaders {
                   + read("mesh.vert").replace("INSTANCE_PLACE", placement());
         }
         boolean impostor = file.equals("impostor.frag");
-        boolean soil = file.equals("soil.frag");
-        String source = read(impostor || soil ? "mesh.frag" : file);
+        boolean soil = file.equals("soil.frag") || file.equals("soil-crust.frag");
+        boolean crust = file.endsWith("crust.frag");
+        String source = read(impostor || soil || crust ? "mesh.frag" : file);
+        if (crust) {
+            prefix += "#define CRUST_PASS\n";
+            String solid = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-solid.glsl"));
+            source = source.replace("// CRUST_SURFACE", read("board-crust.glsl").replace("// CRUST_MATERIAL", solid));
+        }
         if (soil) {
             prefix += "#define SOIL_PASS\n";
             source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(),
@@ -185,7 +191,8 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
-                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag" }) {
+                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
+                  "crust.frag", "soil-crust.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

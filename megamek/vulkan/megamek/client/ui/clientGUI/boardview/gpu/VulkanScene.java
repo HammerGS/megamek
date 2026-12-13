@@ -118,9 +118,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int firstMagma,
-          int opaqueDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
-          Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover,
-          GroundCoverPlan planting) { }
+          int opaqueDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox,
+          VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
+          VulkanMaterials.Cover cover, GroundCoverPlan planting) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -153,6 +153,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private Coords owner;
     private int firstIndex;
     private int terrainSlots;
+    private boolean crust;
     private final float metres = BoardRelief.metres(1);
 
     private final GroundCoverPlan planting = new GroundCoverPlan();
@@ -283,6 +284,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         if (!prepareFace(a, b, c)) { return; }
+        crust |= material.family() >= BoardSurfaceBlend.CRUST;
         point(a, na, layer, surface, material.family());
         point(b, nb, layer, surface, material.family());
         point(c, nc, layer, surface, material.family());
@@ -309,6 +311,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
+        crust |= palette.volcanic();
         int main = terrainSlot(base, wall), first = terrainSlot(palette.first(), wall);
         int second = terrainSlot(palette.second(), wall), third = terrainSlot(palette.third(), wall);
         // Main index (6 bits) and four logical families (4 bits each) fit exactly in the flat material word.
@@ -323,6 +326,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
+        crust |= material.family() >= BoardSurfaceBlend.CRUST;
         groundPoint(a, layer, material.family());
         groundPoint(b, layer, material.family());
         groundPoint(c, layer, material.family());
@@ -727,11 +731,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.begin("meshes", 1);
         var groundCover = cover(textures, switches, soil, mantle);
         float[] layers = new float[surfaces.size()];
-        // Crust and molten bank borrow volcanic rock but never collect liquid rain.
-        var terrain = new FloatArray(16 + terrainSlots * 4);
-        terrain.setSize(16);
-        Arrays.fill(terrain.items, 0, 16, -1);
-        for (var family : BoardScene.Surface.values()) { terrain.items[family.ordinal()] = GpuTerrain.groundResponse(family); }
+        // The field transform and material scales are shared by the molten sheet and its surrounding banks.
+        var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
+        terrain.setSize(8 + 16);
+        Arrays.fill(terrain.items, 8, 24, -1);
+        for (var family : BoardScene.Surface.values()) {
+            terrain.items[8 + family.ordinal()] = GpuTerrain.groundResponse(family);
+        }
         for (var surface : surfaces.values()) {
             float layer = textures.coordinate(surface.material());
             layers[surface.index()] = layer;
@@ -766,7 +772,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstMagma = draws.size();
         firstIndex = indices.size;
         load.check();
-        var molten = magma.magma(this, assets);
+        var volcanic = magma.magma(this, assets, crust);
+        if (volcanic != null) {
+            System.arraycopy(volcanic.parameters(), 0, terrain.items, 0, 8);
+            // The ground pass uses family IDs in place of the molten sheet's repeat and emission.
+            terrain.items[4] = BoardSurfaceBlend.CRUST;
+            terrain.items[5] = BoardSurfaceBlend.BANK;
+        }
         endHex();
         // Only refracting sheets need a copy of the underlying color and depth.
         waterBox.inf();
@@ -793,7 +805,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (props != null) { props.ext(span.bounds()); }
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
-              meshDraws, firstMagma, opaqueDraws, molten, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
+              meshDraws, firstMagma, opaqueDraws, volcanic, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
               Map.copyOf(roofs), atmosphere, groundCover, planting);
     }
 }

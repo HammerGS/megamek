@@ -153,14 +153,22 @@ public final class VulkanMeshPass implements AutoCloseable {
     public void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long set1) {
         if ((wireframe || template) && set1 == 0) { throw new IllegalArgumentException("Missing vertex set"); }
         try (var stack = MemoryStack.stackPush()) {
-            bindPipeline(cmd, width, height, set1, stack);
+            bindPipeline(cmd, width, height, materials.set(), set1, stack);
             push(cmd, camera, stack);
         }
     }
 
-    private void bindPipeline(VkCommandBuffer cmd, int width, int height, long set1, MemoryStack stack) {
+    /** Ground draws can use the otherwise idle impostor bindings for full-resolution surface detail. */
+    public void bindGround(VkCommandBuffer cmd, int width, int height, float[] camera) {
+        try (var stack = MemoryStack.stackPush()) {
+            bindPipeline(cmd, width, height, materials.groundSet(), 0, stack);
+            push(cmd, camera, stack);
+        }
+    }
+
+    private void bindPipeline(VkCommandBuffer cmd, int width, int height, long set, long set1, MemoryStack stack) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        var sets = set1 == 0 ? stack.longs(materials.set()) : stack.longs(materials.set(), set1);
+        var sets = set1 == 0 ? stack.longs(set) : stack.longs(set, set1);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
         VulkanGraphicsPipeline.viewport(cmd, width, height, stack);
     }
@@ -175,7 +183,7 @@ public final class VulkanMeshPass implements AutoCloseable {
         if (!overlay) { throw new IllegalStateException("Expected overlay pass"); }
         try (var stack = MemoryStack.stackPush()) {
             target.beginUi(cmd);
-            bindPipeline(cmd, target.width(), target.height(), 0, stack);
+            bindPipeline(cmd, target.width(), target.height(), materials.set(), 0, stack);
             vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32);
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0));
         }

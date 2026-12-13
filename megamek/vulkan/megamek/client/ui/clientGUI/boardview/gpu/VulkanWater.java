@@ -71,8 +71,8 @@ final class VulkanWater {
         return water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()));
     }
 
-    VulkanMagma magma(Sink sink, GpuAssets assets) {
-        return patches.isEmpty() ? null : VulkanMagma.prepare(assets, pack(sink));
+    VulkanMagma magma(Sink sink, GpuAssets assets, boolean crust) {
+        return VulkanMagma.prepare(assets, patches.isEmpty() ? null : pack(sink), crust);
     }
 
     private GpuWaterShader.Field.Prepared pack(Sink sink) {
