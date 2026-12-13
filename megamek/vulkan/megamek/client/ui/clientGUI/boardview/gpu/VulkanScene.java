@@ -21,6 +21,7 @@ import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
@@ -73,7 +74,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
+          float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
           VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
           Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover,
           GroundCoverPlan planting) { }
@@ -123,6 +124,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final BoardScene scene;
         final VulkanProps.Planting planting;
         private final TerrainLod lod;
+        private final boolean playing;
         private final BoardAtmosphere.Settings atmosphere;
         private final TerrainSettings settings = TerrainSettings.capture();
         private volatile boolean cancelled;
@@ -134,6 +136,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
               boolean reviewing) {
             // Replay can consult the current planting, but cannot remove anything from the live board.
+            playing = state != null || !scene.units().isEmpty();
             this.scene = state == null || reviewing ? scene : state.update(scene, settings);
             planting = new VulkanProps.Planting(this.scene, state == null ? null : state.planting());
             float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
@@ -619,6 +622,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             mantle = surfaces.computeIfAbsent(name, this::surface).index();
             terrainSlots = Math.max(terrainSlots, mantle + 1);
         }
+        // A match can receive an area strike without another terrain installation.
+        int scorch = -1;
+        if (load.playing || scene.tiles().stream().anyMatch(t -> HexAppearance.scorch(t.appearance()) > 0)) {
+            scorch = surfaces.computeIfAbsent("terrain/surfaces/ground-scorch", this::surface).index();
+            terrainSlots = Math.max(terrainSlots, scorch + 1);
+        }
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
@@ -704,7 +713,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var props = roofs.putIfAbsent(at, span.bounds());
             if (props != null) { props.ext(span.bounds()); }
         });
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
               Map.copyOf(roofs), atmosphere, groundCover, planting);
     }

@@ -18,6 +18,7 @@ import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.WeaponType;
+import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
@@ -197,6 +198,122 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
               || board.combatModels() != 0 || board.combatDraws() != 0 || board.combat().drawnVolumes != 0) {
             throw new AssertionError("Missiles, exhaust or impact survived the salvo");
         }
+        long imageBytes = view.gpu().memoryUsage().imageBytes();
+        groundImpact(timeline, idle, actor, fixture.movement().path().getLast(),
+              fixture.tracked().movements().getFirst().path().getLast(), settled,
+              path.resolve(name + "-units-ground-impact.png"));
+        if (view.gpu().memoryUsage().imageBytes() != imageBytes) {
+            throw new AssertionError("Damage atlas survived board replacement");
+        }
+    }
+
+    private BoardScene.Combat skipImpact(VulkanPlayback timeline, BoardSource.Frame idle, BoardScene.Unit actor,
+          BoardScene.Waypoint point, int id) {
+        var scene = idle.scene();
+        var from = actor.location().coords();
+        var origin = new UnitLocation(actor.id(), from, 0, scene.tile(from).elevation(), scene.boardId());
+        var landing = new UnitLocation(Entity.NONE, point.coords(), 0, scene.tile(point.coords()).elevation(),
+              scene.boardId());
+        var weapon = (WeaponType) EquipmentType.get("ISLongTom");
+        var profile = new ResolvedAttack.Shot("", Set.of(), true, false, 1, 0, true, null, origin, landing,
+              true, weapon.getRackSize()).withDamagePerHit(weapon.getRackSize());
+        // An unmodelled mount keeps the artillery round independent of the Atlas's weapon bindings.
+        var result = new ResolvedAttack(new UUID(7, id), ResolvedAttack.Kind.SHOT, origin, landing,
+              Targetable.TYPE_HEX_ARTILLERY, 999, weapon.getInternalName(), Entity.NONE, true, null, profile);
+        var shot = new BoardScene.Combat(result, actor, null, point);
+        timeline.history.skip();
+        timeline.accept(idle.withTimeline(List.of(shot)), 0, false);
+        if (timeline.busy() || !timeline.playback.attacks().isEmpty() || !timeline.apply(board, false)) {
+            throw new AssertionError("Skipped artillery round left a live volley");
+        }
+        return shot;
+    }
+
+    /** Check the material separately from the blades removed by a crater. */
+    private void groundImpact(VulkanPlayback timeline, BoardSource.Frame idle, BoardScene.Unit actor,
+          BoardScene.Waypoint point, BoardScene.Waypoint second, ByteBuffer covered, Path output) throws IOException {
+        var scene = idle.scene();
+        board.setGrass(false, 1);
+        var clean = copyFrame();
+        board.setGrass(true, 1);
+        var shot = skipImpact(timeline, idle, actor, point, 822);
+        // A failed swapchain acquisition advances playback again before a draw can consume the contact.
+        timeline.accept(idle, .05, false);
+        if (!timeline.apply(board, false)) { throw new AssertionError("Cannot resume skipped frame"); }
+        var withBlades = settledGround(timeline, idle);
+        int bytes = target.width() * target.height() * 4;
+        board.setGrass(false, 1);
+        var marked = copyFrame();
+        if (!clean.slice(bytes, 2 * bytes).equals(marked.slice(bytes, 2 * bytes))) {
+            throw new AssertionError("Ground material changed picking IDs or depth");
+        }
+        board.setGrass(true, 1);
+        int cleared = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            if (covered.getInt(bytes + i) == withBlades.getInt(bytes + i)
+                  && covered.getInt(2 * bytes + i) == withBlades.getInt(2 * bytes + i)) { continue; }
+            if (covered.getInt(2 * bytes + i) == clean.getInt(2 * bytes + i)
+                  && withBlades.getInt(2 * bytes + i) == marked.getInt(2 * bytes + i)) {
+                throw new AssertionError("Depth changed outside vegetation");
+            }
+            cleared++;
+        }
+        int tile = VulkanScene.id(scene, point.coords()), changed = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            if (clean.getInt(bytes + i) == tile && clean.getInt(i) != marked.getInt(i)) { changed++; }
+        }
+        if (changed == 0) { throw new AssertionError("No crater on " + point.coords()); }
+        save(withBlades, output);
+
+        timeline.playback.review(shot);
+        var review = timeline.playback.attack();
+        double impact = review.contactSeconds + review.recoverySeconds / 8;
+        timeline.accept(idle, impact / timeline.history.speed().rate, false);
+        if (!timeline.playback.reviewing() || !timeline.apply(board, false)) {
+            throw new AssertionError("Missing artillery review at contact");
+        }
+        if (!withBlades.equals(settledGround(timeline, idle))) { throw new AssertionError("Review changed the crater"); }
+
+        // The second shot touches different image layers. Growing the atlas must keep the first mark.
+        skipImpact(timeline, idle, actor, second, 823);
+        var both = settledGround(timeline, idle);
+        int another = VulkanScene.id(scene, second.coords()), retained = 0, added = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            int id = covered.getInt(bytes + i);
+            if (id == another && both.getInt(i) != withBlades.getInt(i)) { added++; }
+            if (id == tile && both.getInt(i) == withBlades.getInt(i) && both.getInt(i) != covered.getInt(i)) { retained++; }
+        }
+        if (added == 0 || retained == 0) {
+            throw new AssertionError("Second crater added " + added + " pixels, retained " + retained);
+        }
+        var replacement = new BoardSource.Frame(scene, List.of(), idle.context(), idle.globalCommands(), idle.tooltip(),
+              idle.centerRequest(), idle.boardGeneration() + 1, idle.actorName(), idle.scenarioAtmosphere(),
+              idle.reports(), idle.status(), idle.panels());
+        timeline.accept(replacement, 0, false);
+        if (!timeline.replaced() || !timeline.apply(board, true)
+              || !covered.equals(render(board, target, commands, readback, 0))) {
+            throw new AssertionError("Ground damage survived board replacement");
+        }
+        System.out.printf("Verified %d crater pixels and %d changed grass depths, stable after review and cleared on replacement%n",
+              changed, cleared);
+    }
+
+    private ByteBuffer settledGround(VulkanPlayback timeline, BoardSource.Frame idle) {
+        // Draw the contact before advancing. The crater can span several frames of the ground paint budget.
+        for (int frame = 0; frame < 24; frame++) {
+            render(board, target, commands, readback, 0);
+            timeline.accept(idle, frame == 0 ? 10 : 0, false);
+            if (timeline.busy() || !timeline.apply(board, false)) {
+                throw new AssertionError("Artillery did not settle");
+            }
+            if (frame > 0 && !board.damage().painting()) { break; }
+        }
+        if (board.damage().painting()) { throw new AssertionError("Unfinished ground damage"); }
+        var image = copyFrame();
+        if (board.combatDraws() != 0 || !image.equals(render(board, target, commands, readback, 0))) {
+            throw new AssertionError("Ground damage did not settle on redraw");
+        }
+        return image;
     }
 
     /** Sample the shot on the playback clock, then redraw the identical pose with only combat effects enabled. */

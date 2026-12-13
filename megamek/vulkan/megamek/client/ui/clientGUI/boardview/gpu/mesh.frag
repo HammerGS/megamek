@@ -258,7 +258,62 @@ void main() {
         orm.g = mix(orm.g, .06, film);
     }
 #endif
+    vec3 emission = vec3(0.0);
 #ifdef VK_BOARD
+    // Only terrain and road coats receive ground marks. Use the continuous world gradients computed above
+    // even at sparse tile boundaries, where adjacent fragments may sample different layers.
+    if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0)) {
+        float exposed = 1.0;
+#ifdef SOIL_PASS
+        if (bankProfile.y < 0.0) { exposed = smoothstep(-.25 * u_levelHeight, 0.0, bankProfile.x * u_metre); }
+#endif
+        if (slopeNormal.z > .35 && u_groundDamageSize.x > 0.0) {
+            mat2 gradient = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1));
+            vec4 scar = groundDamageAt(world.xy, gradient) * exposed;
+            vec3 substrate = base.rgb;
+#ifdef SOIL_PASS
+            if (scar.r > 0.0 && turf.a > .5 && u_mantleSlot >= 0.0) {
+                vec4 soil = u_terrain[int(u_mantleSlot)];
+                float scale = soil.y / u_metre;
+                vec3 at = vec3(world.xy * vec2(scale, -scale), soil.x);
+                substrate = textureGrad(u_albedo, at, gradient[0] * scale, gradient[1] * scale).rgb;
+            }
+#endif
+            scarMaterial(scar, face, substrate, 1.0, base.rgb, N, orm.r, orm.g);
+            orm.b *= 1.0 - scar.r;
+        }
+        vec2 scorch = groundScorches(world.xy) * exposed;
+        float severity = max(scorch.x, scorch.y);
+        if (severity > 0.0) {
+            float top = smoothstep(.35, .65, face.z);
+            float height = .5, referenceRoughness = .28, ao = 1.0;
+            vec3 sites = SCORCH_SITES;
+            vec2 detail = vec2(.5);
+            if (top > 0.0 && u_boardScale.w >= 0.0) {
+                vec4 entry = u_terrain[int(u_boardScale.w)];
+                vec2 scale = vec2(entry.y, -entry.y) / u_boardScale.z;
+                vec3 at = vec3(world.xy * scale, entry.x);
+                vec4 reference = textureGrad(u_albedo, at, wx.xy * scale, wy.xy * scale);
+                vec4 finishMap = textureGrad(u_finish, at, wx.xy * scale, wy.xy * scale);
+                sites = mix(sites, scorchSites(reference.rgb, finishMap.g), top);
+                height = mix(height, reference.a, top);
+                referenceRoughness = sqrt(mix(.28 * .28, finishMap.g * finishMap.g, top));
+                ao = mix(ao, finishMap.r, top);
+                detail = finishMap.ba;
+            }
+            Scorched deposit = scorched(severity, sites, referenceRoughness, height);
+            float amount = deposit.coverage;
+            base.rgb = mix(base.rgb, deposit.albedo, amount);
+            orm.r = mix(orm.r, ao, amount);
+            orm.g = sqrt(mix(orm.g * orm.g, deposit.roughness * deposit.roughness, amount));
+            orm.b *= 1.0 - amount;
+            vec3 bump = groundNormal(face, mix(vec2(.5), detail, deposit.detail), 2);
+            N = normalize(mix(N, normalize(bump), amount * smoothstep(.12, .75, severity) * top));
+            float heat = u_groundScorch.y;
+            emission = amount * smoothstep(.78, .97, scorch.x) * top * (1.0 - smoothstep(.04, .12, height))
+                  * heat * heat * 1.1 * vec3(1.0, .12, .01);
+        }
+    }
     if (projected) {
         float level = world.z / u_boardScale.y;
 #ifdef SOIL_PASS
@@ -314,7 +369,7 @@ void main() {
     vec3 sky = environmentRadiance(N, 1.0, groundBounce(L), u_illumination[1].rgb);
     vec3 linear = sun + (diffuse + f0) * sky * orm.r;
 #else
-    vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r, film);
+    vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r, film) + emission;
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;

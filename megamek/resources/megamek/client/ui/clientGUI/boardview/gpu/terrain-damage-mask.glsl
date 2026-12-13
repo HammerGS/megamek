@@ -1,11 +1,23 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Shared by terrain and grass. Directory texels name sparse, fixed-ground-size image layers.
-// SHOCKS
+#ifdef VK_BOARD
+layout(binding=13) uniform sampler2DArray u_groundDamage;
+layout(std140, binding=14) uniform GroundChanges {
+    vec4 u_shocks[4];
+    vec3 u_groundDamageGrid;
+    float u_activeShocks;
+    vec2 u_groundDamageSize;
+    vec2 u_groundScorch;
+};
+#define u_shockCount int(u_activeShocks)
+#else
 uniform sampler2DArray u_groundDamage;
 uniform vec2 u_groundDamageSize;
 uniform vec3 u_groundDamageGrid;
 // x: 1 while any scorch shows (a nuclear blast's or a hex's authored one); y: Ground Zero's heat, cooling after a blast
 uniform vec2 u_groundScorch;
+#endif
+// SHOCKS
 
 // The directory texel of an 8 m tile: R and G name its image layer, B holds a nuclear blast's scorch, A the hex's
 // authored scorch (GpuGroundDamage.author).

@@ -35,10 +35,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var background = new VulkanBackground(gpu, cache.handle(), target.renderPass(),
                     shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
               var combat = new VulkanCombat();
+              var damage = new VulkanDamage(gpu);
               var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
-            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, combat);
+            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, combat, damage);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -50,7 +51,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
-          VulkanBackground background, VulkanCombat combat) {
+          VulkanBackground background, VulkanCombat combat, VulkanDamage damage) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
         }
@@ -60,7 +61,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
             boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
             if (!refractive) { target.releaseSnapshot(); }
-            if (revision == null) { return frames.run(empty()); }
+            if (revision == null) {
+                damage.reset();
+                return frames.run(empty());
+            }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             if (dynamic) { combat.prepare(gpu, cache.handle(), target, revision.atmosphere()); }
@@ -93,7 +97,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         revision.trees().firstDraw() - revision.afterRoad());
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
                         depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background,
-                        dynamic ? combat : null, offsets)) {
+                        dynamic ? combat : null, damage, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;
@@ -113,6 +117,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     // Even an out-of-date present can have submitted commands referencing this revision.
                     if (chain != null) { chain.await(); }
                     commands.await();
+                    damage.detach();
                 }
             }
         }

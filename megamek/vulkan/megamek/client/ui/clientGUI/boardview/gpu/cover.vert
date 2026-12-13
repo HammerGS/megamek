@@ -35,9 +35,6 @@ float groundHeight(vec2 uv) {
     return u_groundLevels.x - depth * u_groundLevels.y;
 }
 
-// Blast impulses have no Vulkan upload yet.
-vec2 shockWind(vec2 root) { return vec2(0.0); }
-
 // COVER_BLADES
 
 void main() {

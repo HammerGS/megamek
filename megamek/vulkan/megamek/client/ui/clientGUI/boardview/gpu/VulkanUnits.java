@@ -117,6 +117,20 @@ final class VulkanUnits implements AutoCloseable {
 
     List<UnitAttack> attacks() { return playback.attacks(); }
 
+    List<UnitAttack> takeCompletedAttacks() {
+        var completed = playback.takeCompletedAttacks();
+        terrain(completed);
+        return completed;
+    }
+
+    private void terrain(List<UnitAttack> attacks) {
+        for (var attack : attacks) {
+            attack.landscape = landscape;
+            // UnitAttack clips the installed picker's ray hit to the requested segment length.
+            attack.landscapeSegment = null;
+        }
+    }
+
     /** Current identified poses for effects, valid after update and only during playback of an attack. */
     Map<String, ModelInstance> combatInstances() {
         return dirty || playback.attacks().isEmpty() ? Map.of() : combatView;
@@ -356,11 +370,7 @@ final class VulkanUnits implements AutoCloseable {
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
             var attacks = playback.attacks();
             combat.clear();
-            for (var attack : attacks) {
-                attack.landscape = landscape;
-                // UnitAttack clips the installed picker's ray hit to the requested segment length.
-                attack.landscapeSegment = null;
-            }
+            terrain(attacks);
             int id = scene.tiles().size();
             for (var unit : scene.units()) {
                 id++;

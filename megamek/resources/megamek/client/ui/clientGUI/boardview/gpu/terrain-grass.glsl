@@ -246,13 +246,8 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     float apart = tussock ? float(GRASS_ROOTS_PER_HEX) / GRASS_TUFT_BLADES : float(GRASS_ROOTS_PER_HEX) / GRASS_TILE_BLADES;
     uint seed = floatBitsToUint(root.x) ^ (floatBitsToUint(root.y) * 1664525u) ^ uint(place.rank);
     // Reject the whole rooted blade, not fragments of a swaying tip.
-#ifdef VK_BOARD
-    // The Vulkan ground map excludes scorched tiles. Local scar data is not uploaded yet.
-    float scar = 0.0;
-#else
     float scar = max(groundScarCover(groundDamageAt(root.xy)), scorchedGrass(root.xy));
     if (scar > grassRandom(seed + 83u)) { return false; }
-#endif
     vec2 slope = place.slope;
     // A lip's blades fan out within some 40 degrees of their heading down the bank; a tussock's head out from its centre.
     float angle = rim ? atan(place.heading.y, place.heading.x) + (grassRandom(seed) - .5) * 1.38

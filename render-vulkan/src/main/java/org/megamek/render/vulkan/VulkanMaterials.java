@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
+import java.util.IdentityHashMap;
 import java.util.function.IntFunction;
 
 import org.lwjgl.system.MemoryStack;
@@ -15,14 +16,19 @@ public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs the terrain table, board scale and two lighting vectors in std140 layout.
     private static final int TERRAIN_FLOATS = 64 * 4, LIGHT_FLOATS = 8;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
-    private static final int NOISE = 11, HEXES = 12;
+    private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
+    private static final int OVERLAY_FLOATS = 24;
+    private final VulkanDevice gpu;
+    private final VulkanShadow shadow;
+    private final IdentityHashMap<VkCommandBuffer, Bindings> frames = new IdentityHashMap<>();
+    private Bindings base, current;
     private final VkDevice device;
     private final VulkanBuffer terrainParams;
     private final Plane[] planes;
     private final boolean acceptsArtwork;
     private final VulkanImage[] images;
     private int uploadBytes;
-    private long layout, pool, set, sampler, shadowSampler, maskSampler;
+    private long layout, sampler, shadowSampler, maskSampler, overlaySampler;
 
     /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
     public record Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail) { }
@@ -72,11 +78,11 @@ public final class VulkanMaterials implements AutoCloseable {
           int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
           boolean reserveArtwork, Cover cover) {
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
+        this.gpu = gpu;
+        this.shadow = shadow;
         device = gpu.handle();
         acceptsArtwork = artwork != null || reserveArtwork;
-        int last = cover != null ? HEXES : acceptsArtwork ? ARTWORK
-              : atlas != null ? SHAPE : water != null ? DETAIL : PARAMS;
-        planes = new Plane[last + 1];
+        planes = new Plane[HEXES + 1];
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
         planes[1] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_UNORM);
         if (metalLayers > 0) { planes[2] = new Plane(size, size, levels, metalLayers, VK_FORMAT_R8_UNORM); }
@@ -125,47 +131,22 @@ public final class VulkanMaterials implements AutoCloseable {
                 check(vkCreateSampler(device, clamped, null, result), "Create mask sampler");
                 maskSampler = result.get(0);
             }
+            info.addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+            check(vkCreateSampler(device, info, null, result), "Create layer sampler");
+            overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
             terrainParams = new VulkanBuffer(gpu, (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + extra) * Float.BYTES,
                   VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
-            var bindings = VkDescriptorSetLayoutBinding.calloc(planes.length, stack);
-            for (int i = 0; i < planes.length; i++) {
-                int type = i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            var bindings = VkDescriptorSetLayoutBinding.calloc(OVERLAY_PARAMS + 1, stack);
+            for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
-                if (cover != null && (i == PARAMS || i == NOISE)) { stages |= VK_SHADER_STAGE_VERTEX_BIT; }
-                bindings.get(i).binding(i).descriptorCount(1).descriptorType(type).stageFlags(stages);
+                if (cover != null && (i == PARAMS || i == NOISE || i >= OVERLAY)) { stages |= VK_SHADER_STAGE_VERTEX_BIT; }
+                bindings.get(i).binding(i).descriptorCount(1).descriptorType(type(i)).stageFlags(stages);
             }
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create material layout");
             layout = result.get(0);
-            var sizes = VkDescriptorPoolSize.calloc(2, stack);
-            sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(planes.length - 1);
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
-            check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
-                  .pPoolSizes(sizes), null, result), "Create material pool");
-            pool = result.get(0);
-            check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
-                  .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate materials");
-            set = result.get(0);
-            var writes = VkWriteDescriptorSet.calloc(planes.length, stack);
-            for (int i = 0; i < planes.length; i++) {
-                var write = writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1)
-                      .descriptorType(bindings.get(i).descriptorType());
-                if (i == PARAMS) {
-                    write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(terrainParams.handle())
-                          .range(terrainParams.size()));
-                } else if (i == SHADOW) {
-                    write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(shadow.view()).sampler(shadowSampler)
-                          .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
-                } else {
-                    // Unused material, mask or water bindings can alias the albedo array without a dummy allocation.
-                    int slot = images[i] == null ? 0 : i;
-                    write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(images[slot].view())
-                          .sampler(slot == MASK || slot == FIELD ? maskSampler : sampler)
-                          .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
-                }
-            }
-            vkUpdateDescriptorSets(device, writes, null);
+            current = base = new Bindings(null);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -173,20 +154,109 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     long layout() { return layout; }
-    long set() { return set; }
+    long set() { return current.set; }
+
+    private static int type(int i) {
+        return i == PARAMS || i == OVERLAY_PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+              : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    }
+
+    /** A retired command slot may change its layer view and parameters while other slots are still reading theirs. */
+    public void overlay(VkCommandBuffer cmd, VulkanLayerAtlas atlas, float[] parameters) {
+        if (parameters.length != OVERLAY_FLOATS) { throw new IllegalArgumentException("Expected six overlay vectors"); }
+        var image = atlas.image();
+        current = frames.get(cmd);
+        if (current == null) {
+            current = new Bindings(image);
+            frames.put(cmd, current);
+        } else if (current.image != image) {
+            current.write(image);
+        }
+        current.params.mapped().asFloatBuffer().put(parameters);
+    }
+
+    public void clearOverlay() { current = base; }
+
+    private final class Bindings implements AutoCloseable {
+        final VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
+              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+        private long pool, set;
+        private VulkanImage image;
+
+        Bindings(VulkanImage image) {
+            try (var stack = MemoryStack.stackPush()) {
+                var result = stack.mallocLong(1);
+                var sizes = VkDescriptorPoolSize.calloc(2, stack);
+                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(OVERLAY_PARAMS - 1);
+                sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(2);
+                check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
+                      .pPoolSizes(sizes), null, result), "Create material pool");
+                pool = result.get(0);
+                check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+                      .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate materials");
+                set = result.get(0);
+                params.mapped().asFloatBuffer().put(new float[OVERLAY_FLOATS]);
+                write(image);
+            } catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        void write(VulkanImage layer) {
+            image = layer;
+            try (var stack = MemoryStack.stackPush()) {
+                var writes = VkWriteDescriptorSet.calloc(OVERLAY_PARAMS + 1, stack);
+                for (int i = 0; i < writes.capacity(); i++) {
+                    var write = writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1)
+                          .descriptorType(type(i));
+                    if (i == PARAMS || i == OVERLAY_PARAMS) {
+                        var buffer = i == PARAMS ? terrainParams : params;
+                        write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
+                    } else if (i == SHADOW) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(shadow.view()).sampler(shadowSampler)
+                              .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
+                    } else {
+                        // Disabled inputs can use the albedo array without allocating an empty texture.
+                        var texture = i == OVERLAY ? layer : images[i];
+                        long filter = i == OVERLAY ? overlaySampler : (i == MASK || i == FIELD) && texture != null
+                              ? maskSampler : sampler;
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                              .imageView((texture == null ? images[0] : texture).view()).sampler(filter)
+                              .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                    }
+                }
+                vkUpdateDescriptorSets(device, writes, null);
+            }
+        }
+
+        @Override
+        public void close() {
+            vkDestroyDescriptorPool(device, pool, null);
+            params.close();
+        }
+    }
+
+    /** Release dynamic sets after all commands using this board generation have retired. */
+    public void clearFrames() {
+        frames.values().forEach(Bindings::close);
+        frames.clear();
+        current = base;
+    }
 
     /** Set the board parameters before the first draw, or after all users of this buffer finish. */
     public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light) {
-        parameters(entries, hexWidth, levelHeight, light, 0, null);
+        parameters(entries, hexWidth, levelHeight, light, 0, -1, null);
     }
 
-    public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light, float metre, Cover cover) {
+    public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light, float metre,
+          int overlaySlot, Cover cover) {
         if (light.length != LIGHT_FLOATS) { throw new IllegalArgumentException("Expected two lighting vectors"); }
         if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
         var target = terrainParams.mapped().asFloatBuffer();
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
-        target.put(hexWidth).put(levelHeight).put(metre).put(0).put(light);
+        target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(light);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
@@ -202,12 +272,12 @@ public final class VulkanMaterials implements AutoCloseable {
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
           ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
         if ((metal == null) != (planes[2] == null)
-              || (cover == null) != (planes.length <= HEXES)
-              || (water == null) != (planes.length <= DETAIL || planes[DETAIL] == null)
-              || (water == null || water.field == null) != (planes.length <= FIELD || planes[FIELD] == null)
+              || (cover == null) != (planes[HEXES] == null)
+              || (water == null) != (planes[DETAIL] == null)
+              || (water == null || water.field == null) != (planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
-              || (atlas == null) != (planes.length <= ATLAS || planes[ATLAS] == null)
-              || (artwork == null) != (planes.length <= ARTWORK || planes[ARTWORK] == null)) {
+              || (atlas == null) != (planes[ATLAS] == null)
+              || (artwork == null) != (planes[ARTWORK] == null)) {
             throw new IllegalArgumentException("Material data does not match the allocated planes");
         }
         uploadPlanes(uploads, 0, planes.length, i -> switch (i) {
@@ -243,13 +313,8 @@ public final class VulkanMaterials implements AutoCloseable {
             planes[ARTWORK] = plane;
             uploadBytes = total;
             if (old != null) { old.close(); }
-            try (var stack = MemoryStack.stackPush()) {
-                var write = VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(set).dstBinding(ARTWORK)
-                      .descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                      .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(images[ARTWORK].view())
-                            .sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
-                vkUpdateDescriptorSets(device, write, null);
-            }
+            clearFrames();
+            base.write(null);
         }
         uploadPlanes(uploads, ARTWORK, ARTWORK + 1, i -> artwork.pixels);
     }
@@ -346,12 +411,14 @@ public final class VulkanMaterials implements AutoCloseable {
 
     @Override
     public void close() {
-        vkDestroyDescriptorPool(device, pool, null);
+        clearFrames();
+        if (base != null) { base.close(); base = null; }
         vkDestroyDescriptorSetLayout(device, layout, null);
         vkDestroySampler(device, sampler, null);
         vkDestroySampler(device, shadowSampler, null);
         vkDestroySampler(device, maskSampler, null);
-        pool = layout = sampler = shadowSampler = maskSampler = set = 0;
+        vkDestroySampler(device, overlaySampler, null);
+        layout = sampler = shadowSampler = maskSampler = overlaySampler = 0;
         if (terrainParams != null) { terrainParams.close(); }
         for (var image : images) { if (image != null) { image.close(); } }
     }

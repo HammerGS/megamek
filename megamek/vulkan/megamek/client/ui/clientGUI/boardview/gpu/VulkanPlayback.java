@@ -11,7 +11,7 @@ final class VulkanPlayback {
     private GpuHud hud;
     private BoardSource.Frame frame, shown;
     private boolean replaced, dirty, playing;
-    private boolean pendingContacts, resetEffects;
+    private boolean pendingContacts, resetEffects, resetGround, skipped;
     private double effectSeconds;
 
     /** Offscreen comparisons use a fixed pose independent of client requests. */
@@ -56,6 +56,7 @@ final class VulkanPlayback {
               || previous.boardId() != scene.boardId() || previous.width() != scene.width()
               || previous.height() != scene.height();
         if (replaced) {
+            resetGround |= frame != null;
             playback.clear();
             history.clear();
             pendingContacts = false;
@@ -95,12 +96,8 @@ final class VulkanPlayback {
             playback.takeBrokenTrees();
         }
         if (speed == UnitMotion.Speed.INSTANT) {
-            // finish() queues skipped impacts too. Never replay those when animation resumes.
-            if (pendingContacts) {
-                playback.takeCompletedAttacks();
-                playback.takeDetonations();
-                pendingContacts = false;
-            }
+            // Completed contacts still mark the ground when their transient animation is skipped.
+            skipped = true;
             resetEffects = true;
             effectSeconds = 0;
         } else if (!replaced && playback.clockRunning()) {
@@ -128,15 +125,21 @@ final class VulkanPlayback {
         if ((dirty || installed) && !board.units(shown.scene(), playback)) { return false; }
         // A deployment can become solid while retaining the same pose and unit list.
         board.status(shown.status());
-        // UnitPlayback keeps contacts across zero-time takes and failed installs. Drain once the poses fit.
+        // A minimized or resizing window can still miss the next acquisition. Completed shots stay
+        // on UnitPlayback until the renderer records the frame against installed terrain.
+        var ground = board.damage();
+        if (resetGround) { board.resetDamage(); }
+        resetGround = false;
+        if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
         var combat = board.combat();
-        List<UnitAttack> completed = pendingContacts ? playback.takeCompletedAttacks() : List.of();
+        if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
         List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();
         if (combat != null && (pendingContacts || resetEffects || effectSeconds > 0)) {
-            combat.advance((float) effectSeconds, resetEffects, completed, detonations);
+            combat.advance((float) effectSeconds, resetEffects, detonations, skipped, ground);
         }
         pendingContacts = false;
         resetEffects = combat == null;
+        skipped = false;
         effectSeconds = 0;
         dirty = false;
         return true;

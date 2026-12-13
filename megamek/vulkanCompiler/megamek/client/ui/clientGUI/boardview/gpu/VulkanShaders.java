@@ -30,6 +30,12 @@ public final class VulkanShaders {
               read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"));
     }
 
+    private static String damage() throws IOException {
+        String shocks = read("terrain-shocks.glsl").replace("// SHOCK_SECONDS",
+              "#define SHOCK_SECONDS " + GpuArtilleryBlast.SHOCK_SECONDS);
+        return GpuGroundDamage.SHADER_DEFINES + read("terrain-damage-mask.glsl").replace("// SHOCKS", shocks);
+    }
+
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
         String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
         if (file.startsWith("cover.") || file.startsWith("map.")) {
@@ -70,7 +76,7 @@ public final class VulkanShaders {
             return prefix + source.replace("// MAP_GROWTH", growth);
         }
         if (file.equals("cover.vert")) {
-            String blades = String.join("\n", GroundCoverPlan.BLADE_DEFINES,
+            String blades = String.join("\n", GroundCoverPlan.BLADE_DEFINES, damage(),
                   "#define CROP_HEIGHT " + GpuBiomeVegetation.CROP_HEIGHT, read("color-space.glsl"),
                   read("terrain-vegetation-wind.glsl"), read("terrain-meadow.glsl"), read("terrain-tundra-sward.glsl"),
                   read("terrain-hexes.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
@@ -118,7 +124,10 @@ public final class VulkanShaders {
                       + read("water-column.glsl") + "\n" + read("water-current.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
-                if (vulkan) { lighting += "\n" + read("terrain-ground-color.glsl"); }
+                if (vulkan) {
+                    lighting += "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
+                          + damage() + "\n" + read("scar-material.glsl");
+                }
             }
             String dissolve = read("level-dissolve.glsl")
                   .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");

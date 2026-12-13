@@ -41,6 +41,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private int scatter;
     private final VulkanMeshPass mesh, impostors, water, edges, tokens;
     private final VulkanUnits units;
+    private final VulkanMaterials materials;
+    private final VulkanDamage damage;
     private VulkanCombat combat;
     private int combatDraws;
     private final VulkanCover cover;
@@ -70,7 +72,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
           VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat, boolean offsets) {
+          VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat,
+          VulkanDamage damage, boolean offsets) {
+        damage.install(revision.picking());
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
         if (combat != null) { bytes += combat.uploadBytes(); }
         VulkanIndexedBatch batch = null;
@@ -86,13 +90,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
-                  units, cover, background, shadow, depth, bytes, uploads.stagingBytes(), lighting);
+                  units, cover, background, shadow, depth, materials, damage, bytes, uploads.stagingBytes(), lighting);
             renderer.combat = combat;
             if (revision.cover() != null) {
                 System.arraycopy(renderer.camera.camera, 20, revision.cover().parameters(), 0, 12);
             }
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
-                  VulkanCamera.illumination(lighting, settings.exposure()), BoardRelief.metres(1), revision.cover());
+                  VulkanCamera.illumination(lighting, settings.exposure()), BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
             var cmd = uploads.finish();
             renderer.shadow(cmd);
             uploads.submit();
@@ -106,12 +110,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
           VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
-          VulkanShadow shadow, VulkanMeshPass depth,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMaterials materials, VulkanDamage damage,
           long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.background = background;
+        this.materials = materials;
+        this.damage = damage;
         atmosphere = revision.atmosphere();
         sky = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE)
               ? null : palette(atmosphere);
@@ -189,6 +195,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }
 
     VulkanCombat combat() { return combat; }
+    VulkanDamage damage() { return damage; }
+
+    void resetDamage() {
+        materials.clearFrames();
+        damage.reset();
+        damage.install(picking);
+    }
 
     VulkanCombat combat(VulkanCombat next) {
         var previous = combat;
@@ -273,6 +286,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** An independent overlay time lets the water checks freeze vegetation and surface pools underneath it. */
     int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, float waterSeconds, VulkanTimings timings) {
+        // Preparatory draws must never capture a descriptor set this frame is about to rewrite.
+        materials.clearOverlay();
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
@@ -290,6 +305,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began());
         }
         units.update(cmd, board, camera, eid, seconds);
+        if (combat != null) { combat.collect(board, units, damage); }
+        damage.bind(cmd, materials, combat);
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
@@ -314,7 +331,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 target.end(cmd);
             }
         }
-        combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera, units);
+        combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
         calls += combatDraws + units.drawOverlays(cmd, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }

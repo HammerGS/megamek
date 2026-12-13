@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
+import megamek.common.weapons.handlers.AreaEffectHelper;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanEffects;
@@ -26,7 +27,6 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private BoardAtmosphere.Settings atmosphere;
     private final Matrix4 pixelToWorld = new Matrix4(), viewport = new Matrix4();
     private float[] volumes;
-    private List<UnitAttack> completed = List.of();
     int drawnVolumes;
     boolean showVolumes = true;
     private boolean active;
@@ -55,6 +55,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         effects.setSmokeLight(light);
         effects.setLightDirection(sun.direction());
         effects.setWind(atmosphere.effects());
+        effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
     }
 
     private void start() {
@@ -64,38 +65,53 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         }
     }
 
-    void advance(float seconds, boolean reset, List<UnitAttack> completed, List<BoardScene.Detonation> detonations) {
+    void advance(float seconds, boolean reset, List<BoardScene.Detonation> detonations,
+          boolean skipped, VulkanDamage ground) {
         if (reset && effects != null) {
             effects.update(List.of(), List.of(), null, Map.of());
             effects.clearArtilleryBlasts();
             active = false;
         }
-        this.completed = completed;
         if (effects != null && seconds > 0) { effects.advance(seconds); }
         if (!detonations.isEmpty()) {
             start();
             for (var detonation : detonations) { effects.detonate(detonation.result()); }
+            if (skipped) {
+                effects.artilleryScorches(ground::scorch);
+                effects.clearArtilleryBlasts();
+            }
         }
     }
 
-    int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, VulkanUnits units) {
+    int shocks(float[] parameters) {
+        return effects == null || effects.artilleryBlastCount() == 0 ? 0 : effects.shocks(parameters);
+    }
+
+    /** Resolve contacts against the current poses before drawing any ground, including completed-only frames. */
+    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground) {
         plain.clear();
         large.clear();
         drawnVolumes = 0;
         var attacks = units.attacks();
-        if (attacks.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
-            completed = List.of();
+        var completed = units.takeCompletedAttacks();
+        if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
             if (active) {
                 effects.update(List.of(), List.of(), null, Map.of());
                 active = false;
             }
-            return 0;
+            return;
         }
         start();
         active = true;
         effects.update(attacks, completed, null, units.combatInstances());
-        completed = List.of();
+        effects.groundImpacts(completed, ground::impact);
         effects.collect(camera.camera, this);
+        effects.artilleryGroundMarks(ground::impact);
+        effects.artilleryScorches(ground::scorch);
+    }
+
+    int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
+        if (!active) { return 0; }
         var exhaust = effects.exhaust();
         var flames = effects.flames();
         var shots = effects.projectiles();

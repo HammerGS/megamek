@@ -839,6 +839,8 @@ final class GpuGroundDamage implements Disposable {
 
     private static int channel(float value) { return Math.clamp(Math.round(value * 255), 0, 255); }
 
+    boolean pending() { return !pending.isEmpty(); }
+
     /** Paint one frame's share of queued marks. Settled frames and camera changes do no raster work. */
     void paint() {
         if (pending.isEmpty()) { return; }

@@ -6,8 +6,10 @@
 #ifndef SHOCKS_DECLARED
 #define SHOCKS_DECLARED
 // SHOCK_SECONDS
+#ifndef VK_BOARD
 uniform vec4 u_shocks[4];
 uniform int u_shockCount;
+#endif
 
 // When the front of a blast of this radius reaches this distance, on its clock (GpuArtilleryBlast#shockArrival).
 float shockArrival(float distanceAway, float radius) {

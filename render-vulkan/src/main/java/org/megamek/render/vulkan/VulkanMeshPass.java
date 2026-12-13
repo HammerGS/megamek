@@ -21,7 +21,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private static final int PUSH_STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     private final VkDevice device;
     private final int limit;
-    private final long materials;
+    private final VulkanMaterials materials;
     private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, OVERLAY }
     private final boolean wireframe, template, overlay;
     private long layout, pipeline;
@@ -76,7 +76,7 @@ public final class VulkanMeshPass implements AutoCloseable {
         wireframe = input == Input.WIREFRAME;
         template = input == Input.TEMPLATE;
         overlay = input == Input.OVERLAY;
-        materials = textures.set();
+        materials = textures;
         device = gpu.handle();
         limit = gpu.indirectLimit();
         try (var stack = MemoryStack.stackPush()) {
@@ -151,7 +151,7 @@ public final class VulkanMeshPass implements AutoCloseable {
         if ((wireframe || template) && set1 == 0) { throw new IllegalArgumentException("Missing vertex set"); }
         try (var stack = MemoryStack.stackPush()) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            var sets = set1 == 0 ? stack.longs(materials) : stack.longs(materials, set1);
+            var sets = set1 == 0 ? stack.longs(materials.set()) : stack.longs(materials.set(), set1);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
             VulkanGraphicsPipeline.viewport(cmd, width, height, stack);
             var bytes = stack.malloc(CAMERA_BYTES);
