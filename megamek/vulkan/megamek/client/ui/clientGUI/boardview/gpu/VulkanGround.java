@@ -142,16 +142,20 @@ final class VulkanGround {
         var tile = surface.tile;
         Coords owner = tile.coords();
         var tops = new ArrayList<BoardSurface.Face>();
+        var banks = new ArrayList<BoardSurface.Face>();
         for (var f : surface.faces) {
             if (f.scatter() || f.finish() == BoardSurface.Finish.ROUGH || f.finish() == BoardSurface.Finish.DUG
                   || f.finish() == BoardSurface.Finish.ICE) { continue; }
             if (surface.bridgeSupport(f)) {
                 concrete(sink, owner, f);
+            } else if (surface.farHex() && f.finish() == BoardSurface.Finish.CAP) {
+                banks.add(f);
             } else if (f.finish() == BoardSurface.Finish.OUTCROP
                   || surface.farHex() && f.finish() != BoardSurface.Finish.TOP) {
                 sculpt(sink, surface, f, Map.of());
             } else { tops.add(f); }
         }
+        if (!banks.isEmpty()) { blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, banks)); }
         if (!tops.isEmpty()) {
             var normals = BoardSurface.vertexNormals(tops);
             float spacing = GpuSurfaceBlend.spacing(surface.farHex() ? TerrainLod.FAR : TerrainLod.FULL);
@@ -159,15 +163,21 @@ final class VulkanGround {
                   .setPos(p).setNor(normals.get(p)).setUV(99, 99)
                   .setCol(1, (tile.elevation() + 64) / 255f, 0, 1), spacing));
         }
-        for (var walls : prepared.walls().getOrDefault(owner, Map.of()).values()) {
-            for (var face : walls) { wall(sink, surface, face); }
+        List<BoardSurface.Face> supports = surface.ramps == 0 ? List.of() : new ArrayList<>();
+        if (!surface.retainingWalls.isEmpty()) {
+            var walls = GpuTerrain.collectBridgeSupports(surface, surface.retainingWalls, supports);
+            if (!walls.isEmpty()) { blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, walls)); }
         }
-        for (var face : surface.retainingWalls) { wall(sink, surface, face); }
-    }
-
-    private static void wall(Sink sink, BoardSurface surface, BoardSurface.Face face) {
-        if (surface.bridgeSupport(face)) { concrete(sink, surface.tile.coords(), face); }
-        else { sculpt(sink, surface, face, Map.of()); }
+        for (var side : prepared.walls().getOrDefault(owner, Map.of()).entrySet()) {
+            var walls = GpuTerrain.collectBridgeSupports(surface, side.getValue(), supports);
+            if (walls.isEmpty()) { continue; }
+            if (surface.relief.naturalEdge(side.getKey().edge())) {
+                blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, walls));
+            } else {
+                for (var face : walls) { sculpt(sink, surface, face, Map.of()); }
+            }
+        }
+        for (var face : supports) { concrete(sink, owner, face); }
     }
 
     private static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck) {

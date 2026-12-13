@@ -5401,8 +5401,15 @@ final class GpuTerrain implements Disposable {
               GpuSurfaceBlend.spacing(lod == TerrainLod.FAR ? lod : TerrainLod.FULL));
     }
 
+    /** Natural sides, retaining walls and far bank bands use the same relief normals and cliff-foot samples. */
+    static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendBank(TerrainLod lod, BoardScene scene,
+          BoardSurface surface, List<BoardSurface.Face> faces) {
+        return blend(lod, scene, scene.tile(surface.tile.coords()), faces,
+              p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface));
+    }
+
     /** Collect the existing approach faces for concrete and leave the remaining terrain on its native material. */
-    private static List<BoardSurface.Face> collectBridgeSupports(BoardSurface surface, List<BoardSurface.Face> faces,
+    static List<BoardSurface.Face> collectBridgeSupports(BoardSurface surface, List<BoardSurface.Face> faces,
           List<BoardSurface.Face> supports) {
         if (surface.ramps == 0) { return faces; }
         var ground = new ArrayList<BoardSurface.Face>();
@@ -5566,9 +5573,7 @@ final class GpuTerrain implements Disposable {
                   mesh -> sculptedFaces(mesh, surface, group.getValue(), shore, scene, surfaces));
         }
         if (!banks.isEmpty()) {
-            blended(solid, blend(lod, scene, tile, banks,
-                  p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null,
-                  chunk.ground.lavaField, beach);
+            blended(solid, blendBank(lod, scene, surface, banks), null, null, chunk.ground.lavaField, beach);
         }
         if (!sculpted && !smoothTop.isEmpty()) {
             Map<Vector3, Vector3> normals = wallNormals(smoothTop);
@@ -5578,8 +5583,7 @@ final class GpuTerrain implements Disposable {
         }
         if (!sculpted && !surface.retainingWalls.isEmpty()) {
             var walls = collectBridgeSupports(surface, surface.retainingWalls, bridgeSupports);
-            blended(solid, blend(lod, scene, tile, walls,
-                  p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null, chunk.ground.lavaField, beach);
+            blended(solid, blendBank(lod, scene, surface, walls), null, null, chunk.ground.lavaField, beach);
             for (var face : surface.retainingWalls) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
         }
         if (!surface.containmentWalls.isEmpty()) {
@@ -5617,8 +5621,8 @@ final class GpuTerrain implements Disposable {
             BoardSurface.Side side = wall.getKey();
             if (BoardFeatures.shaft(tile)) { continue; }
             if (magma != null) {
-                blended(solid, blend(lod, scene, tile, wall.getValue(),
-                      p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null, chunk.ground.lavaField, beach);
+                blended(solid, blendBank(lod, scene, surface, wall.getValue()), null, null,
+                      chunk.ground.lavaField, beach);
                 for (var face : wall.getValue()) {
                     chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c());
                 }
@@ -5628,8 +5632,7 @@ final class GpuTerrain implements Disposable {
             var wallFaces = collectBridgeSupports(surface, wall.getValue(), bridgeSupports);
             if (wallFaces.isEmpty()) { continue; }
             if (surface.relief.naturalEdge(side.edge())) {
-                blended(solid, blend(lod, scene, tile, wallFaces,
-                      p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface)), null, null, chunk.ground.lavaField, beach);
+                blended(solid, blendBank(lod, scene, surface, wallFaces), null, null, chunk.ground.lavaField, beach);
                 continue;
             }
             solid.addTriangles(shoreSand(sculptMaterial(tile.surface()), beach),
