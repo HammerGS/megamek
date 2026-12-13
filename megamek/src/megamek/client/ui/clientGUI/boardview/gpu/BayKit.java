@@ -312,7 +312,7 @@ final class BayKit {
         if (run.planar() != null) { run.planar().forEach((material, repeat) -> planar(laid, material, wall, repeat)); }
         // Past the corner, with a lap under the wall's own end bay, on its side of the mitre.
         double lap = KitOutline.SEAM_OVERLAP / 2, sign = ends ? 1 : -1;
-        return laid.clipped(List.of((x, y) -> lap + sign * ((x - at[0]) * u[0] + (y - at[1]) * u[1]),
+        return laid.moveClipped(List.of((x, y) -> lap + sign * ((x - at[0]) * u[0] + (y - at[1]) * u[1]),
               KitOutline.mitre(at, normal(wall.p(), wall.q()), KitOutline.partnerNormal(junction, corner), ends ? wall.p() : wall.q())));
     }
 
@@ -407,7 +407,7 @@ final class BayKit {
             HabitatKit.fittings(result, modelled, lod, layout, piece, spec.roof().height(lod), halfLength, footprintScale);
         }
         return piece.direction() != null
-              ? result.clipped(KitOutline.sector(piece.direction(), KitOutline.SEAM_OVERLAP)) : result;
+              ? result.moveClipped(KitOutline.sector(piece.direction(), KitOutline.SEAM_OVERLAP)) : result;
     }
 
     /** How far past a wall's end its keep stands at the least (see {@link #facade}). */
@@ -517,7 +517,6 @@ final class BayKit {
             if (beyond[k] == null) { continue; }
             var bay = new GeneratedMesh();
             lay(bay, List.of(beyond[k]), wall, inset, modelled, lod);
-            GeneratedMesh past = bay.clipped(cut);
             // Round an outer corner (its mitre trims the wall's line just past its end, but not the relief before
             // it) goes on only what the wall carries to that end: its plinth, its bands, its cornice, its panels up
             // to their joint, as far as the mitre. What stands within the bay (a canopy over its door) belongs to a
@@ -527,8 +526,12 @@ final class BayKit {
             boolean outer = trimmed(keeps, p[0] + u[0] * (along + .5 * turn), p[1] + u[1] * (along + .5 * turn))
                   && !trimmed(keeps, p[0] + u[0] * (along + .1 * turn) + .5 * n[0],
                         p[1] + u[1] * (along + .1 * turn) + .5 * n[1]);
-            laid.add(!outer ? past
-                  : past.clipped(keeps).joined((x, y) -> (x - p[0]) * u[0] + (y - p[1]) * u[1] - along, CARRIED));
+            if (outer) {
+                var past = bay.moveClipped(cut).moveClipped(keeps);
+                laid.add(past.joined((x, y) -> (x - p[0]) * u[0] + (y - p[1]) * u[1] - along, CARRIED));
+            } else {
+                bay.moveClippedInto(laid, cut);
+            }
         }
         if (run.planar() != null) { run.planar().forEach((material, repeat) -> planar(laid, material, wall, repeat)); }
         laid.moveClippedInto(result, keeps);
@@ -668,7 +671,8 @@ final class BayKit {
             }
             lay(result, placed, wall, 0, modelled, lod);
         }
-        return piece.direction() != null ? result.clipped(KitOutline.sector(piece.direction(), KitOutline.SEAM_OVERLAP)) : result;
+        return piece.direction() != null
+              ? result.moveClipped(KitOutline.sector(piece.direction(), KitOutline.SEAM_OVERLAP)) : result;
     }
 
     /**
@@ -1159,7 +1163,7 @@ final class BayKit {
             result.polygon(deck(slab), top);
             result.polygon(GeneratedMesh.BUILDING_BODY, under);
         }
-        return result.clipped(KitOutline.sector(piece.direction(), KitOutline.SEAM_OVERLAP));
+        return result.moveClipped(KitOutline.sector(piece.direction(), KitOutline.SEAM_OVERLAP));
     }
 
     /** A vault's slope across itself at line {@code k}: between the facets either side of it. */

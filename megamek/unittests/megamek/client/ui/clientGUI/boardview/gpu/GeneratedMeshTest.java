@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.List;
 
@@ -29,6 +30,28 @@ class GeneratedMeshTest {
         expected.triangle("cut", point(0, 3), point(1, 3), point(0, 4));
         assertArrayEquals(expected.parts.get("cut").toArray(), target.parts.get("cut").toArray());
         assertEquals(3 * RigidGlb.STRIDE, target.parts.get("brick").size);
+    }
+
+    @Test
+    void consumingTwoCutsKeepsTheSameStreamsAsCopyingEachStage() {
+        var wall = new GeneratedMesh();
+        for (int i = 0; i < 24; i++) {
+            wall.triangle("inside", point(1, 0), point(2, 0), point(1, 1));
+            wall.triangle("edge", point(-1, i), point(2, i), point(0, i + 1));
+            wall.triangle("outside", point(-2, i), point(-1, i), point(-2, i + 1));
+        }
+        var inside = wall.parts.get("inside");
+        List<GeneratedMesh.Keep> sector = List.of((x, y) -> x, (x, y) -> 30 - y);
+        List<GeneratedMesh.Keep> ends = List.of((x, y) -> 8 - x - y, (x, y) -> 4 - x);
+        var expected = wall.clipped(sector).clipped(ends);
+        var first = wall.moveClipped(sector);
+        var actual = first.moveClipped(ends);
+
+        assertEquals(0, wall.parts.size());
+        assertEquals(0, first.parts.size());
+        assertSame(inside, actual.parts.get("inside"));
+        assertEquals(List.of("inside", "edge"), List.copyOf(actual.parts.keySet()));
+        expected.parts.forEach((name, data) -> assertArrayEquals(data.toArray(), actual.parts.get(name).toArray()));
     }
 
     private static float[] point(float x, float y) {

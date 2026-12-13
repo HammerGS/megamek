@@ -266,6 +266,13 @@ final class GeneratedMesh {
         return clipped(keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
     }
 
+    /** The last use of a temporary kit piece. Its whole surviving streams belong to the returned mesh. */
+    GeneratedMesh moveClipped(List<Keep> keeps) {
+        var result = new GeneratedMesh(lod);
+        moveClippedInto(result, keeps);
+        return result;
+    }
+
     /** Consume a temporary wall. Whole materials can move directly into the module without a second copy. */
     void moveClippedInto(GeneratedMesh result, List<Keep> keeps) {
         clipInto(result, keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, true);
@@ -279,23 +286,49 @@ final class GeneratedMesh {
         return result;
     }
 
+    /**
+     * A wall material can have thousands of triangles clear of most cuts. A half plane reaches its extrema on the
+     * corners of the material's bounds. Return only the planes that can cross them, or null if one excludes the wall.
+     */
+    private static List<Keep> wallCuts(FloatArray part, List<Keep> keeps) {
+        if (keeps.isEmpty() || part.size < 12 * 3 * RigidGlb.STRIDE) { return keeps; }
+        float x0 = part.items[0], x1 = x0, y0 = part.items[1], y1 = y0;
+        for (int i = RigidGlb.STRIDE; i < part.size; i += RigidGlb.STRIDE) {
+            float x = part.items[i], y = part.items[i + 1];
+            x0 = Math.min(x0, x);
+            x1 = Math.max(x1, x);
+            y0 = Math.min(y0, y);
+            y1 = Math.max(y1, y);
+        }
+        var cuts = new ArrayList<Keep>(keeps.size());
+        for (Keep keep : keeps) {
+            double a = keep.at(x0, y0), b = keep.at(x1, y0), c = keep.at(x0, y1), d = keep.at(x1, y1);
+            // Leave near-coincident corners to the exact triangle tests.
+            if (a < -1e-6 && b < -1e-6 && c < -1e-6 && d < -1e-6) { return null; }
+            if (a <= 1e-6 || b <= 1e-6 || c <= 1e-6 || d <= 1e-6) { cuts.add(keep); }
+        }
+        return cuts;
+    }
+
     private void clipInto(GeneratedMesh result, List<Keep> keeps, float minX, float minY, float maxX, float maxY,
           boolean move) {
         parts.forEach((material, part) -> {
             int stride = RigidGlb.STRIDE;
             List<float[]> scratch = null;
             boolean reserve = move;
+            var cuts = move ? wallCuts(part, keeps) : keeps;
+            if (cuts == null) { return; }
             // Copy each run of whole triangles in one operation. Only a cut or a gap breaks the run.
-            int first = 0;
-            for (int start = 0; start < part.size; start += 3 * stride) {
+            int first = 0, end = move && cuts.isEmpty() ? 0 : part.size;
+            for (int start = 0; start < end; start += 3 * stride) {
                 float ax = part.items[start], ay = part.items[start + 1];
                 float bx = part.items[start + stride], by = part.items[start + stride + 1];
                 float cx = part.items[start + 2 * stride], cy = part.items[start + 2 * stride + 1];
                 boolean outside = Math.max(ax, Math.max(bx, cx)) < minX || Math.min(ax, Math.min(bx, cx)) > maxX
                       || Math.max(ay, Math.max(by, cy)) < minY || Math.min(ay, Math.min(by, cy)) > maxY;
                 boolean inside = !outside;
-                for (int i = 0; !outside && i < keeps.size(); i++) {
-                    Keep keep = keeps.get(i);
+                for (int i = 0; !outside && i < cuts.size(); i++) {
+                    Keep keep = cuts.get(i);
                     double a = keep.at(ax, ay), b = keep.at(bx, by), c = keep.at(cx, cy);
                     outside = a < 0 && b < 0 && c < 0;
                     inside &= a >= 0 && b >= 0 && c >= 0;
@@ -308,6 +341,7 @@ final class GeneratedMesh {
                         System.arraycopy(part.items, start + k * stride, scratch.get(k), 0, stride);
                     }
                     polygon = scratch;
+                    // Keep the original order and rounding of every cut on interpolated vertices.
                     for (Keep keep : keeps) {
                         polygon = clip(polygon, keep);
                         if (polygon.isEmpty()) { break; }
