@@ -94,7 +94,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int terrainSlots;
     private final float metres = BoardRelief.metres(1);
 
-    private VulkanScene(BoardScene scene) { this.scene = scene; }
+    private final GroundCoverPlan planting = new GroundCoverPlan();
+
+    private VulkanScene(BoardScene scene) {
+        this.scene = scene;
+        // Survey once before packing relief. The installed revision takes ownership of this run planner.
+        planting.survey(scene);
+    }
 
     /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
     static final class Load {
@@ -206,14 +212,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void triangle(Coords at, String material, Vector3 a, Vector3 b, Vector3 c,
-          Vector3 na, Vector3 nb, Vector3 nc) {
+          Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface) {
         beginHex(at);
         var layer = surfaces.computeIfAbsent(material, this::surface);
         int axis = projection(a, b, c);
         if (axis < 0) { return; }
-        point(a, na, layer, axis);
-        point(b, nb, layer, axis);
-        point(c, nc, layer, axis);
+        point(a, na, layer, axis, surface);
+        point(b, nb, layer, axis, surface);
+        point(c, nc, layer, axis, surface);
     }
 
     private int projection(Vector3 a, Vector3 b, Vector3 c) {
@@ -233,7 +239,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         boolean wall = a.color.b > .375f;
         int base = palette.base();
         if (base == palette.first() && base == palette.second() && base == palette.third()) {
-            triangle(at, VulkanGround.material(base, wall), a.position, b.position, c.position, a.normal, b.normal, c.normal);
+            ground(at, VulkanGround.material(base, wall), a, b, c);
             return;
         }
         beginHex(at);
@@ -244,6 +250,28 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         blendPoint(t.a(), palette, axis, main, first, second, third);
         blendPoint(t.b(), palette, axis, main, first, second, third);
         blendPoint(t.c(), palette, axis, main, first, second, third);
+    }
+
+    @Override
+    public void ground(Coords at, String material, VertexInfo a, VertexInfo b, VertexInfo c) {
+        beginHex(at);
+        var layer = surfaces.computeIfAbsent(material, this::surface);
+        int axis = projection(a.position, b.position, c.position);
+        if (axis < 0) { return; }
+        groundPoint(a, layer, axis);
+        groundPoint(b, layer, axis);
+        groundPoint(c, layer, axis);
+    }
+
+    private void groundPoint(VertexInfo v, Surface layer, int axis) {
+        if (!planting.needsSoil()) {
+            point(v.position, v.normal, layer, axis, null);
+            return;
+        }
+        position(v.position, v.normal, axis, layer.scale());
+        vertices.add(1, 1, 1, 1);
+        profile(v, -1, layer.index());
+        weld(v.position);
     }
 
     private int terrainSlot(int family, boolean wall) {
@@ -260,9 +288,27 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         vertices.add(cover.weight(palette.base()), GpuSurfaceBlend.Triangle.slot(cover, palette.first(), palette),
               GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette),
               GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette));
-        // Negative W selects the four-slot terrain path. Other surfaces retain ordinary texture array indices.
-        vertices.add(first, second, third, -1 - main);
+        // Negative W selects the terrain table. Other surfaces retain ordinary texture array indices.
+        if (planting.needsSoil()) {
+            // Three 6-bit indices fit exactly in one float, freeing two components without widening the mesh.
+            profile(v, -2 - (first | second << 6 | third << 12), main);
+        } else {
+            vertices.add(first, second, third, -1 - main);
+        }
         weld(v.position);
+    }
+
+    // Same tags as terrain-sculpt.frag. Store (rim, 0) on ground, (depth, 1 + height) on walls,
+    // or (height above local water, -1) on a shore. The offset distinguishes a cliff toe from a flat top.
+    private void profile(VertexInfo v, int slots, int main) {
+        if (v.color.b < .125f && v.color.a < .25f) {
+            float water = (v.color.g * 255 - 64 + 8 * v.color.b) * BoardGeometry.level() - BoardGeometry.hexScale();
+            vertices.add(slots, (v.position.z - water) / metres, -1, -1 - main);
+        } else if (v.color.b >= .375f && v.color.b < .625f) {
+            vertices.add(slots, v.uv.y, 1 + Math.max(0, v.uv.x), -1 - main);
+        } else {
+            vertices.add(slots, v.uv.x, 0, -1 - main);
+        }
     }
 
     @Override
@@ -286,10 +332,24 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void point(Vector3 p, Vector3 n, Surface layer, int axis) {
+    private void point(Vector3 p, Vector3 n, Surface layer, int axis, BoardSurface surface) {
         position(p, n, axis, layer.scale());
         vertices.add(1, 1, 1, 1);
-        vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+        if (surface == null || !planting.needsSoil()) {
+            vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+        } else {
+            var shade = surface.relief.shade(p);
+            boolean wall = shade != null && shade.kind().cliff();
+            if (surface.tile.liquid().present() && (shade == null || shade.kind() == BoardRelief.Kind.GROUND
+                  || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)) {
+                float water = shade != null && shade.kind() == BoardRelief.Kind.GROUND
+                      ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
+                vertices.add(-1, (p.z - water) / metres, -1, -1 - layer.index());
+            } else {
+                float rim = shade == null ? 99 : wall ? shade.foot() : shade.rim();
+                vertices.add(-1, rim, wall ? 1 + Math.max(0, shade.rim()) : 0, -1 - layer.index());
+            }
+        }
         weld(p);
     }
 
@@ -513,14 +573,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var atmosphere = load.atmosphere;
         int afterRoad = draws.size();
         shared.clear();
-        // Survey once off the render thread. Installation takes ownership of this revision's run planner.
-        var planting = new GroundCoverPlan();
-        planting.survey(scene);
         Surface soil = null;
         if (planting.wetland()) { GpuWaterShader.prepareDetail(); }
         if (planting.needsSoil()) {
             soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
             terrainSlots = Math.max(terrainSlots, soil.index() + 1);
+            if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
         }
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));

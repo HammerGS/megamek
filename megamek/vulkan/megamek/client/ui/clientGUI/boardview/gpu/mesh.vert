@@ -8,6 +8,9 @@ layout(location=15) in vec4 turn;
 layout(location=2) out vec2 texCoord;
 layout(location=3) out vec4 tint;
 layout(location=4) flat out vec4 surface;
+#ifdef SOIL_PASS
+layout(location=8) out vec2 bankProfile;
+#endif
 #ifndef SHADOW_PASS
 layout(location=1) in vec3 normal;
 layout(location=12) in vec4 recordData;
@@ -25,7 +28,12 @@ void main() {
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
     texCoord = uv;
     tint = color;
+#ifdef SOIL_PASS
+    bankProfile = material.w < 0.0 ? material.yz : vec2(99.0, 0.0);
+    surface = terrainMaterial(material);
+#else
     surface = material;
+#endif
 #ifdef SHADOW_PASS
     precise vec4 clip = vec4(light, 1.0);
 #else

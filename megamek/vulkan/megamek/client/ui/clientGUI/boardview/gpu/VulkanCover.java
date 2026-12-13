@@ -6,7 +6,6 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.Locale;
 
 import com.badlogic.gdx.math.MathUtils;
@@ -33,7 +32,7 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          BoardAtmosphere.Effects effects, GroundCoverPlan plan, ByteBuffer meshVertex) throws IOException {
+          BoardAtmosphere.Effects effects, GroundCoverPlan plan) throws IOException {
         this.plan = plan;
         passes = new VulkanMeshPass[plan.layers.length];
         first = new int[2 * plan.layers.length + 1];
@@ -47,7 +46,7 @@ final class VulkanCover implements AutoCloseable {
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
             if (plan.needsSoil()) {
-                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, meshVertex, shader("soil.frag"), false);
+                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("soil.vert"), shader("soil.frag"), false);
             }
             if (map == null) { return; }
             ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, shader("map.vert"), shader("map.frag"), false);

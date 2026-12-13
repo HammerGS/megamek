@@ -144,7 +144,8 @@ void main() {
     vec3 V = towardEye(world);
     vec3 wx = dFdx(world), wy = dFdy(world);
     vec3 face = visibleFace(wx, wy, V);
-    vec3 N = normalize(direction);
+    vec3 slopeNormal = normalize(direction);
+    vec3 N = slopeNormal;
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
     vec3 tangent, bitangent;
     if (modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
@@ -159,9 +160,10 @@ void main() {
     // Resolve the original terrain family even when other layers blend into it.
     int layer = mixed ? int(u_terrain[int(-1.0 - surface.w)].x) : int(surface.w);
     int flags = layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
-    if (mixed || (flags & 2) != 0) {
+    // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
+    if (mixed || (flags & 2) != 0 || bankProfile.y != 0.0) {
         float sand = (flags & 8) != 0 ? 1.0 : 0.0;
-        film = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, face, V, sand, base, orm, N);
+        film = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
         orm.g = mix(orm.g, .06, film);
     }
 #endif

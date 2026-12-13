@@ -26,7 +26,9 @@ final class VulkanGround {
     /** Consume borrowed coordinates immediately. Null normals request a flat face normal. */
     interface Sink {
         void triangle(Coords owner, String material, Vector3 a, Vector3 b, Vector3 c,
-              Vector3 na, Vector3 nb, Vector3 nc);
+              Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface);
+
+        void ground(Coords owner, String material, VertexInfo a, VertexInfo b, VertexInfo c);
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
 
@@ -99,7 +101,7 @@ final class VulkanGround {
                   key -> GpuWaterCover.coveringWaters(scene, key, prepared.surfaces()));
             String name = faceMaterial(surface, face);
             GpuWaterCover.coveredPolygons(surface, face, cover, polygon ->
-                  GpuWaterCover.fan(polygon, t -> vertices(sink, surface.tile.coords(), name, t)));
+                  GpuWaterCover.fan(polygon, t -> sink.ground(surface.tile.coords(), name, t.get(0), t.get(1), t.get(2))));
         }
     }
 
@@ -108,13 +110,6 @@ final class VulkanGround {
         groups.forEach((palette, triangles) -> {
             for (var triangle : triangles) { sink.blended(owner, palette, triangle); }
         });
-    }
-
-    private static void vertices(Sink sink, Coords owner, String name, List<VertexInfo> t) {
-        var a = t.get(0);
-        var b = t.get(1);
-        var c = t.get(2);
-        sink.triangle(owner, name, a.position, b.position, c.position, a.normal, b.normal, c.normal);
     }
 
     private static String faceMaterial(BoardSurface surface, BoardSurface.Face face) {
@@ -135,12 +130,12 @@ final class VulkanGround {
         Vector3 b = normal(surface, f.b(), fallback);
         Vector3 c = normal(surface, f.c(), fallback);
         if (a == null || b == null || c == null) { a = b = c = null; }
-        sink.triangle(surface.tile.coords(), faceMaterial(surface, f), f.a(), f.b(), f.c(), a, b, c);
+        sink.triangle(surface.tile.coords(), faceMaterial(surface, f), f.a(), f.b(), f.c(), a, b, c, surface);
     }
 
     private static void concrete(Sink sink, Coords owner, BoardSurface.Face face) {
         sink.triangle(owner, GROUND[BoardScene.Surface.CONCRETE.ordinal()], face.a(), face.b(), face.c(),
-              null, null, null);
+              null, null, null, null);
     }
 
     private static void plain(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink, BoardSurface surface) {
@@ -183,7 +178,7 @@ final class VulkanGround {
             String name = material(family, deck.natural() && f.part() != BoardBridge.Part.TOP);
             sink.triangle(owner, name, f.a(), f.b(), f.c(),
                   normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),
-                  normals == null ? f.normal() : normals.get(f.c()));
+                  normals == null ? f.normal() : normals.get(f.c()), null);
         }
     }
 }

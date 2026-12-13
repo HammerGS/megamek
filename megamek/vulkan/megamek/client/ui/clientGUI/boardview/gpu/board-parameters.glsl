@@ -16,6 +16,19 @@ layout(std140, binding=5) uniform Board {
     vec4 u_waterWind;
 #endif
 };
+#if defined(COVER_PASS) || defined(SOIL_PASS)
+// Profiled terrain has negative W (main slot) and negative X. Its YZ carry distances, never a mask layer.
+// Restore the single-material fast path or the three secondary slots before rasterization.
+vec4 terrainMaterial(vec4 m) {
+    if (m.w >= 0.0 || m.x >= 0.0) { return m; }
+    if (m.x == -1.0) {
+        vec4 entry = u_terrain[int(-1.0 - m.w)];
+        return vec4(entry.zw, 0.0, entry.x);
+    }
+    int slots = int(-2.0 - m.x);
+    return vec4(slots & 63, (slots >> 6) & 63, slots >> 12, m.w);
+}
+#endif
 #ifdef COVER_PASS
 #define u_light u_coverLight
 #endif

@@ -22,19 +22,20 @@ void main() {
     world = position;
     direction = normal;
     bool water = u_coverPixels > .5;
-    bool road = !water && material.z < 0.0;
+    vec4 surface = water ? material : terrainMaterial(material);
+    bool road = !water && surface.z < 0.0;
     owner = water || road ? 0u : uint(recordData.y);
-    maskLayer = road ? -1.0 - material.z : -1.0;
+    maskLayer = road ? -1.0 - surface.z : -1.0;
     if (road || water) {
         weights = color; // Road atlas coordinates and local mask UV.
-    } else if (material.w < 0.0) {
+    } else if (surface.w < 0.0) {
         // Mixed ground uses palette slots. Resolve their layers once per vertex.
-        ivec4 slots = ivec4(-1.0 - material.w, material.xyz);
+        ivec4 slots = ivec4(-1.0 - surface.w, surface.xyz);
         vec3 shares = vec3(0.0);
         for (int i = 0; i < 4; i++) { shares += color[i] * land(int(u_terrain[slots[i]].x)); }
         weights = vec4(shares, dot(color, vec4(1.0)));
     } else {
-        weights = vec4(land(int(material.w)), 1.0);
+        weights = vec4(land(int(surface.w)), 1.0);
     }
     float lift = (road ? .25 : water ? .15 : 0.0) * u_boardScale.z;
     // The map's row zero is the lower edge in world coordinates.

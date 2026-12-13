@@ -49,6 +49,10 @@ public final class VulkanShaders {
                   : "uniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
         }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
+        if (file.equals("soil.vert")) {
+            return prefix + "#define SOIL_PASS\n" + read("board-parameters.glsl") + "\n"
+                  + read("mesh.vert").replace("INSTANCE_PLACE", placement());
+        }
         boolean impostor = file.equals("impostor.frag");
         boolean soil = file.equals("soil.frag");
         String source = read(impostor || soil ? "mesh.frag" : file);
@@ -137,7 +141,7 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "eid.vert", "eid.frag",
-                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.frag" }) {
+                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

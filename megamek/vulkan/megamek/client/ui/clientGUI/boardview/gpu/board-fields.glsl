@@ -1,4 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+layout(location=8) in vec2 bankProfile;
 layout(binding=7) uniform sampler2DArray u_detail;
 
 // World derivatives are captured before the coverage tests. Only open pools receive a water film.
@@ -6,7 +7,11 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     vec4 cover, fringe;
     float tundra;
-    biomeCover(worldMetres, face, false, 99.0, 0.0, length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
+    bool shore = bankProfile.y < 0.0;
+    float above = shore ? bankProfile.x : 99.0;
+    float rim = shore ? 99.0 : bankProfile.x;
+    biomeCover(worldMetres, face, shore, above, max(bankProfile.y - 1.0, 0.0),
+          length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
     if (max(fringe.x, fringe.y + fringe.z) < .0001) { return 0.0; }
 
     pixelMetres = max(max(length(dx), length(dy)), 1e-4);
@@ -39,8 +44,7 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
         orm.r *= field.cavity;
     }
     if (fringe.y + fringe.z <= 0.0) { return 0.0; }
-    // The terrain mesh currently has no shoreline or draining-lip distances.
-    WetlandFloor wet = wetlandFloor(worldMetres, dx, dy, face, false, 99.0, 99.0, sand, cover, fringe,
+    WetlandFloor wet = wetlandFloor(worldMetres, dx, dy, face, shore, above, rim, sand, cover, fringe,
           broad, grain, base.a, height, base.rgb, orm.g, orm.r);
     orm.b *= 1.0 - wet.amount;
     if (wet.pool < 1.0) {
