@@ -6,10 +6,14 @@ import static org.megamek.render.InstancePass.*;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -51,7 +55,15 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
+    /** Keep draw order and picking IDs while aim and impact wait for all the base poses. */
+    private record CombatPose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
+          VulkanUnitRun token, int id) { }
+
     private final List<VulkanUnitRun> runs = new ArrayList<>();
+    private final List<CombatPose> pending = new ArrayList<>();
+    private final Map<String, ModelInstance> combat = new HashMap<>();
+    private final Map<String, ModelInstance> combatView = Collections.unmodifiableMap(combat);
+    private final Function<Ray, BoardGeometry.Hit> landscape;
     private UnitDisplayMode mode;
     private GpuUnitModels library;
     private VulkanUnitParts models;
@@ -103,9 +115,17 @@ final class VulkanUnits implements AutoCloseable {
     int uploadedRuns() { return uploadedRuns; }
     int shadowPasses() { return shadowPasses; }
 
+    List<UnitAttack> attacks() { return playback.attacks(); }
+
+    /** Current identified poses for effects, valid after update and only during playback of an attack. */
+    Map<String, ModelInstance> combatInstances() {
+        return dirty || playback.attacks().isEmpty() ? Map.of() : combatView;
+    }
+
     VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode) {
         this.mode = mode;
         this.ground = ground;
+        landscape = ground::hit;
         prepare(ground.scene());
     }
 
@@ -258,6 +278,7 @@ final class VulkanUnits implements AutoCloseable {
         boolean ready = scene.units() == presented.units() || fits(presented);
         scene = ready ? presented : presented.withUnits(List.of());
         playback = timeline;
+        combat.clear();
         dirty = true;
         poseRevision++;
         return ready;
@@ -333,6 +354,13 @@ final class VulkanUnits implements AutoCloseable {
             boolean markPoses = marks != null && dirty;
             if (markPoses) { marks.clearPoses(); }
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
+            var attacks = playback.attacks();
+            combat.clear();
+            for (var attack : attacks) {
+                attack.landscape = landscape;
+                // UnitAttack clips the installed picker's ray hit to the requested segment length.
+                attack.landscapeSegment = null;
+            }
             int id = scene.tiles().size();
             for (var unit : scene.units()) {
                 id++;
@@ -341,10 +369,11 @@ final class VulkanUnits implements AutoCloseable {
                 var group = groups.get(image);
                 var shift = stacks.get(unit.id());
                 var travel = UnitPlacement.travel(scene, unit, playback, shift);
-                pose(camera, group, unit, travel, id, seconds);
+                pose(camera, group, unit, travel, id, seconds, !attacks.isEmpty());
                 if (markPoses && unit != placing) { marks.pose(unit, travel, shift); }
                 visible |= unit != placing;
             }
+            if (!pending.isEmpty()) { finishCombat(attacks); }
             dirty = false;
         }
         boolean changed = false;
@@ -390,7 +419,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
-          int id, float seconds) {
+          int id, float seconds, boolean defer) {
         int slot = group.used;
         if (unit != placing) {
             group.shown[slot] = unit;
@@ -403,18 +432,21 @@ final class VulkanUnits implements AutoCloseable {
         float deck = UnitPlacement.ground(scene, tile, under, position, travel.sample().airborne(unit),
               ground.bridges()::get);
         position.z += deck;
-        if (mode == UnitDisplayMode.MODELS && models != null && !tactical && unit != placing) {
-            var model = models.pose(camera, unit, travel, playback, seconds, id, eid);
-            if (model != null) {
-                modelsDrawn++;
-                group.active[slot] = model;
-                if (!eid) { casters.ext(UnitBounds.world(model)); }
+        var assembly = mode == UnitDisplayMode.MODELS && models != null && !tactical && unit != placing
+              ? models.pose(camera, unit, travel, playback, seconds) : null;
+        GpuUnitInstance instance;
+        if (assembly != null) {
+            modelsDrawn++;
+            instance = assembly.rig().instance;
+        } else {
+            if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
+            instance = group.poses[slot];
+            if (unit.sensorContact()) {
+                // Only faceSensors supplies this transform. A blip must never enter the combat lookup.
+                group.active[slot] = instance;
+                group.run.records[group.run.used++ * INSTANCE_FLOATS + 15] = id;
                 return;
             }
-        }
-        if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
-        var instance = group.poses[slot];
-        if (!unit.sensorContact()) {
             var placement = travel.placement();
             var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
                   travel.facing(), playback.conversion(), overhead);
@@ -423,12 +455,41 @@ final class VulkanUnits implements AutoCloseable {
                 preparePreview(group, instance.transform, tile);
                 return;
             }
-            if (!eid && !tactical) { casters.ext(UnitBounds.world(instance)); }
-            group.run.transform(group.run.used, instance.transform, eid ? 2 : tactical ? 1 : 0,
-                  GpuThermalUnits.intensity(unit.heat()));
         }
         group.active[slot] = instance;
-        group.run.records[group.run.used++ * INSTANCE_FLOATS + 15] = id;
+        if (defer) {
+            combat.put(unit.id() + ":" + unit.part(), instance);
+            pending.add(new CombatPose(unit, instance, assembly, group.run, id));
+        } else {
+            writePose(unit, instance, assembly, group.run, id);
+        }
+    }
+
+    private void finishCombat(List<UnitAttack> attacks) {
+        for (var pose : pending) {
+            if (pose.assembly() == null) {
+                MeepleAnimator.attacks(pose.unit(), pose.instance(), attacks, combat, false);
+            }
+        }
+        for (var pose : pending) {
+            if (pose.assembly() != null) {
+                pose.assembly().rig().aim(pose.unit(), attacks, combat, picking);
+            }
+            writePose(pose.unit(), pose.instance(), pose.assembly(), pose.token(), pose.id());
+        }
+        pending.clear();
+    }
+
+    private void writePose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
+          VulkanUnitRun token, int id) {
+        if (!eid && !tactical) { casters.ext(UnitBounds.world(instance)); }
+        if (assembly != null) {
+            models.write(assembly, unit, id, eid);
+        } else {
+            token.transform(token.used, instance.transform, eid ? 2 : tactical ? 1 : 0,
+                  GpuThermalUnits.intensity(unit.heat()));
+            token.records[token.used++ * INSTANCE_FLOATS + 15] = id;
+        }
     }
 
     // This pose stays out of the opaque, picking and shadow runs, even for a shared token mesh.
@@ -549,6 +610,8 @@ final class VulkanUnits implements AutoCloseable {
         sensors = null;
         projection = null;
         picking.clear();
+        combat.clear();
+        pending.clear();
         if (marks != null) { marks.clearPoses(); }
         groups.values().forEach(group -> group.model.dispose());
         groups.clear();

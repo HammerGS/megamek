@@ -814,6 +814,26 @@ final class UnitAnimator {
         if (standing) { settleContacts(); }
     }
 
+    /** Aim a whole salvo together, once the attacker and its victims have their world poses. */
+    void aimAttack(GpuUnitModel model, UnitAttack attack, List<UnitAttack> attacks,
+          Map<String, ModelInstance> instances, UnitPicking picking) {
+        var unit = attack.event.attacker();
+        var victim = victim(attack, instances);
+        var origin = UnitAttack.center(instance, unit.location(), new Vector3());
+        if (attack.shot()) {
+            // Prime the shared impact point before the individual mounts correct their aim.
+            attack.endpoint(victim, origin, new Vector3());
+            aimShots(model, unit, attacks, shot -> victim(shot, instances));
+        } else {
+            aim(model, unit, attack, attack.contact(victim, origin, picking, new Vector3()), victim);
+        }
+    }
+
+    private static ModelInstance victim(UnitAttack attack, Map<String, ModelInstance> instances) {
+        var target = attack.event.target();
+        return target == null ? null : instances.get(target.id() + ":" + target.part());
+    }
+
     /** Add constrained target tracking after both participants have their final world placement. */
     void aim(GpuUnitModel model, BoardScene.Unit unit, UnitAttack attack, Vector3 target, ModelInstance victim) {
         if (attack.removal()) { return; }

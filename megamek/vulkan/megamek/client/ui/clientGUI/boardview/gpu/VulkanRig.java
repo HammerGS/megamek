@@ -1,9 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
 
 /** One Mek's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
@@ -71,6 +74,19 @@ final class VulkanRig {
             }
         }
         instance.equipmentDetail(camera.camera, focused);
+    }
+
+    /** One pass for all shots from this attacker, after every token has reacted to its hits. */
+    void aim(BoardScene.Unit unit, List<UnitAttack> attacks, Map<String, ModelInstance> instances, UnitPicking picking) {
+        if (!focused) { return; }
+        for (var attack : attacks) {
+            var source = attack.event.attacker();
+            if (source.id() != unit.id() || !attack.shot() && attack.aimWeight() <= 0) { continue; }
+            if (source.part() == unit.part() && source.model() != null) {
+                animator.aimAttack(instance.visual(), attack, attacks, instances, picking);
+            }
+            return;
+        }
     }
 
     boolean detailChanged(BoardCamera camera) {

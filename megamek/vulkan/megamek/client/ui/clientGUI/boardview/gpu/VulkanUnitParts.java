@@ -87,7 +87,7 @@ final class VulkanUnitParts {
         }
     }
 
-    private record Assembly(BoardScene.UnitModel model, VulkanRig rig, List<Joint> joints) {
+    record Assembly(BoardScene.UnitModel model, VulkanRig rig, List<Joint> joints) {
         boolean matches(BoardScene.Unit unit) {
             var next = unit.model();
             if (!model.damage().removed().equals(next.damage().removed())
@@ -163,8 +163,7 @@ final class VulkanUnitParts {
               && library.assembled(unit.model(), unit.id(), unit.part());
     }
 
-    GpuUnitInstance pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback,
-          float seconds, int id, boolean thermal) {
+    Assembly pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, float seconds) {
         if (!supported(unit)) { return null; }
         var key = new Key(unit.id(), unit.part());
         var assembly = units.get(key);
@@ -173,8 +172,13 @@ final class VulkanUnitParts {
             assembly = dress(unit, assembly.rig().instance.visual());
             units.put(key, assembly);
         }
+        assembly.rig().pose(camera, unit, travel, playback, seconds);
+        return assembly;
+    }
+
+    /** Copy joint transforms only after the last aiming correction. */
+    void write(Assembly assembly, BoardScene.Unit unit, int id, boolean thermal) {
         var rig = assembly.rig();
-        rig.pose(camera, unit, travel, playback, seconds);
         float heat = GpuThermalUnits.intensity(unit.heat());
         int paint = thermal ? 0 : rig.paint(unit);
         for (var joint : assembly.joints()) {
@@ -185,7 +189,6 @@ final class VulkanUnitParts {
             run.transform(slot, world, thermal ? 2 : 0, thermal ? heat : joint.rgb < 0 ? paint : joint.rgb);
             run.records[slot * INSTANCE_FLOATS + 15] = id;
         }
-        return rig.instance;
     }
 
     boolean detailChanged(BoardCamera camera) {

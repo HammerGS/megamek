@@ -2700,15 +2700,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (animator == null || !unitInstances.containsKey(key) || unit.model() == null) { continue; }
             var model = unitModels.loaded(unit.model(), unit.id(), unit.part());
             if (model == null) { continue; }
-            var target = attack.event.target();
-            var targetInstance = target == null ? null : unitInstances.get(target.id() + ":" + target.part());
-            var origin = UnitAttack.center(unitInstances.get(key), unit.location(), new Vector3());
-            var endpoint = attack.shot() ? attack.endpoint(targetInstance, origin, new Vector3())
-                  : attack.contact(targetInstance, origin, unitPicking, new Vector3());
-            if (attack.shot()) {
-                animator.aimShots(model, unit, playback.attacks(), shot -> shot.event.target() == null ? null
-                      : unitInstances.get(shot.event.target().id() + ":" + shot.event.target().part()));
-            } else { animator.aim(model, unit, attack, endpoint, targetInstance); }
+            animator.aimAttack(model, attack, playback.attacks(), unitInstances, unitPicking);
             for (var displayed : scene.units()) {
                 if (displayed.id() == unit.id()) {
                     unitAnchors.put(displayed, model.anchor(unitInstances.get(key), boardCamera.camera));
