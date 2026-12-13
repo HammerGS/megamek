@@ -70,7 +70,12 @@ vec3 materialAt(vec3 uv, float lod, mat2 grad, bool projected, out vec2 normal) 
 }
 
 vec3 groundFinish(vec3 uv, mat2 grad, out vec2 normal) {
-    return materialAt(uv, 0.0, grad, true, normal);
+    vec3 finish = materialAt(uv, 0.0, grad, true, normal);
+#ifdef SOIL_PASS
+    // The terrain AO map describes pores, not fully enclosed cavities (rockNormal).
+    finish.r = mix(.55, 1.0, finish.r);
+#endif
+    return finish;
 }
 // SOIL_SURFACE
 // CRUST_SURFACE
@@ -161,6 +166,9 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
     } else
 #endif
     { weights = materialWeights(coverage, height * .45); }
+#ifdef SOIL_PASS
+    coverShares += weights * axisWeight;
+#endif
     rain = vec2(0.0);
     color = vec4(0.0, 0.0, 0.0, dot(weights, height));
     orm = vec3(0.0);
@@ -208,13 +216,66 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy) {
 }
 
 #ifdef SOIL_PASS
-vec4 riverGravel(float slot, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
-    vec4 gravel = u_terrain[int(slot)];
-    vec2 scale = vec2(1.0, -1.0) * (gravel.y * 1.8 / u_metre);
-    vec3 at = vec3(world.xy * scale, gravel.x);
+vec4 groundDeposit(float slot, float frequency, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
+    vec4 entry = u_terrain[int(slot)];
+    vec2 scale = vec2(1.0, -1.0) * (entry.y * frequency / u_metre);
+    vec3 at = vec3(world.xy * scale, entry.x);
     mat2 grad = mat2(wx * scale, wy * scale);
-    finish = groundFinish(at, grad, xy) * vec3(1.0, gravel.zw);
+    finish = groundFinish(at, grad, xy) * vec3(1.0, entry.zw);
     return textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+}
+
+// Wet and dry banks retain the same foot distance on both sides of a cliff. Let fine debris
+// collect across that join, then break it up into islands as turf returns on the gentler slope.
+void bankDeposits(vec3 p, vec3 fields, float desert, float earth, vec3 face, float side, vec2 wx, vec2 wy,
+      inout vec4 base, inout vec3 orm, inout vec3 normal) {
+    float up = clamp(face.z, 0.0, 1.0);
+    float below = bankProfile.y < 0.0 ? 99.0 : bankProfile.x;
+    float above = bankProfile.z;
+    float pockets = GROUND_NOISE((p.xy + p.z * vec2(.43, .27)) / 92.0 + .57).g;
+    float variation = dot(vec3(fields.xy, pockets), vec3(.4, .25, .35));
+    float want = 0.0, slot = u_gravelSlot;
+    if (desert > 0.0) {
+        float foot = exp(-above / (1.5 + 6.0 * variation));
+        float scree = foot * .55 * smoothstep(.28, .64, variation)
+              * smoothstep(.25, .6, up);
+        float rim = 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, below);
+        float shoulder = (1.0 - smoothstep(.1, 1.3 + 1.6 * fields.x, below))
+              * smoothstep(.28, .65, pockets) * smoothstep(.55, .94, up);
+        float scour = (1.0 - smoothstep(.1, 3.0 + 4.0 * fields.x, below))
+              * smoothstep(.30, .65, fields.x * .6 + pockets * .4);
+        float cover = smoothstep(.38, .96, up + (variation - .5) * .22) * (1.0 - max(.9 * scour, .85 * shoulder));
+        float plates = (1.0 - cover) * max(smoothstep(.82, .97, up), rim * smoothstep(.25, .90, up));
+        want = max(plates, scree) * desert;
+        slot = plates > scree ? u_desertCap : u_aridGravel.x;
+    }
+    float slip = 0.0;
+    if (earth > 0.0) {
+        float lift = up + .12 * (fields.y - .5);
+        float loose = smoothstep(.28, .64, up) * (1.0 - smoothstep(.78, .93, lift));
+        float reach = mix(1.2, 4.8, variation);
+        float height = bankProfile.y > 0.0 ? above : above * .56;
+        slip = earth * loose * (1.0 - smoothstep(.05, reach, height));
+    }
+    bool alluvium = slip > want;
+    want = max(want, slip);
+    // Reject deposits beneath the existing material before reading any of their maps.
+    float best = 2.0 * want - 1.0 + 1.52 * want * (1.0 - want) * (1.0 - base.a);
+    if (alluvium ? want < .08 : best < -materialBlendWidth() - .0001) { return; }
+    vec2 xy;
+    vec3 finish;
+    vec4 grain = groundDeposit(alluvium ? u_gravelSlot : slot, alluvium ? 1.68 : 1.0, wx, wy, finish, xy);
+    float weight;
+    if (alluvium) {
+        weight = smoothstep(.12, .98, want + (grain.a - .5) * want * (1.0 - want));
+        xy = mix(vec2(.5), xy, .52);
+        grain.rgb *= authoredPigmentGain(vec3(1.11, 1.04, .94));
+    } else {
+        weight = materialWeights(vec4(1.0 - want, want, 0.0, 0.0), vec4(base.a, grain.a, 0.0, 0.0)).y;
+    }
+    base = mix(base, grain, weight);
+    orm = mix(orm, finish, weight);
+    normal = normalize(mix(normal, groundNormal(face, xy, 2) * side, weight));
 }
 #endif
 
@@ -363,7 +424,9 @@ void main() {
         shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
         turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
+#ifndef SOIL_PASS
         orm.r *= texCoord.y;
+#endif
     } else
 #endif
     {
@@ -386,9 +449,44 @@ void main() {
     int flags = projected && layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
     // Sample the tone fields once per pixel even where several families blend by height.
     if (!mixed && (flags & 1) != 0) { turf = vec4(base.rgb, 1.0); }
-    if (turf.a > 0.0) {
-        mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
-        grassSurface(world / u_metre, grad, turf, slopeNormal, base, orm, N);
+    ivec4 families = mixed ? (ivec4(int(-1.0 - surface.w)) >> ivec4(6, 10, 14, 18)) & 15
+          : ivec4(int(round(tint.a)));
+    if (!mixed) { coverShares = vec4(1.0, 0.0, 0.0, 0.0); }
+    float desert = dot(coverShares, vec4(equal(families, ivec4(int(DESERT_FAMILY)))));
+    bool natural = projected;
+#ifdef CRUST_PASS
+    natural = natural && volcanic < .01;
+#endif
+    if (natural && desert > 0.0 && bankProfile.y > 0.0) {
+        float abrasion = (1.0 - smoothstep(.15, 2.2, bankProfile.x)) * smoothstep(.45, .95, slopeNormal.z);
+        vec3 rock = mix(vec3(.98, .91, .85), vec3(1.14, 1.15, 1.13), abrasion);
+        base.rgb *= mix(vec3(1.0), authoredPigmentGain(rock), desert * (1.0 - smoothstep(.76, .98, slopeNormal.z)));
+    }
+    // Only the soil-bearing families shed loose earth. A river elsewhere on the board must
+    // never paint these deposits onto paving, snow, or volcanic rock.
+    float earth = 0.0, sandstone = 0.0;
+    float up = slopeNormal.z;
+    bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
+    if (natural && up >= .25) {
+        if (u_desertCap >= 0.0 && bankProfile.y >= 0.0 && min(bankProfile.x, bankProfile.z) < 7.0) {
+            sandstone = desert;
+        }
+        if (u_gravelSlot >= 0.0 && up < .99 && bankProfile.z < (bankProfile.y > 0.0 ? 4.8 : 8.6)) {
+            earth = desert + dot(coverShares, vec4(lessThanEqual(families, ivec4(3))));
+        }
+    }
+    if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0)) {
+        vec3 p = world / u_metre;
+        vec3 fields = compactFields(p, abs(u_toneScales) > 1.0);
+        if (turf.a > 0.0) {
+            mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
+            float foot = exp(-bankProfile.z / (1.5 + 6.0 * fields.x));
+            grassSurface(p, grad, turf, slopeNormal, fields, foot, base, orm, N);
+        }
+        naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, base, orm);
+        if (earth > 0.0 || sandstone > 0.0) {
+            bankDeposits(p, fields, sandstone, earth, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
+        }
     }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
     if (u_soilSlot >= 0.0 && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
@@ -405,17 +503,15 @@ void main() {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
         if (u_aridGravel.x >= 0.0) {
-            ivec4 families = mixed ? (ivec4(int(-1.0 - surface.w)) >> ivec4(6, 10, 14, 18)) & 15
-                  : ivec4(int(round(tint.a)));
             arid = dot(tint, vec4(equal(families, ivec4(int(u_aridGravel.y))))) / max(dot(tint, vec4(1.0)), .00001);
         }
         vec2 xy;
         vec3 finish;
-        vec4 stones = riverGravel(arid >= 1.0 ? u_aridGravel.x : u_gravelSlot, wx.xy, wy.xy, finish, xy);
+        vec4 stones = groundDeposit(arid >= 1.0 ? u_aridGravel.x : u_gravelSlot, 1.8, wx.xy, wy.xy, finish, xy);
         if (arid > 0.0 && arid < 1.0) {
             vec2 otherXY;
             vec3 otherFinish;
-            vec4 other = riverGravel(u_aridGravel.x, wx.xy, wy.xy, otherFinish, otherXY);
+            vec4 other = groundDeposit(u_aridGravel.x, 1.8, wx.xy, wy.xy, otherFinish, otherXY);
             stones = mix(stones, other, arid);
             finish = mix(finish, otherFinish, arid);
             xy = mix(xy, otherXY, arid);
@@ -423,7 +519,7 @@ void main() {
         float wash = (1.0 - smoothstep(-.08, .34, bankProfile.x)) * smoothstep(.32, .68, slopeNormal.z);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         base = mix(base, stones, weight);
-        orm = mix(orm, finish * vec3(texCoord.y, 1.0, 1.0), weight);
+        orm = mix(orm, finish, weight);
         N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight));
         gravelCover = weight;
     }
@@ -606,6 +702,13 @@ void main() {
     vec3 sky = environmentRadiance(N, 1.0, groundBounce(L), u_illumination[1].rgb);
     vec3 linear = sun + (diffuse + f0) * sky * orm.r;
 #else
+#ifdef SOIL_PASS
+    if (projected) {
+        // Pores attenuate grazing sunlight. Larger landform occlusion applies only to indirect light.
+        terrainCavity = orm.r;
+        orm.r *= texCoord.y;
+    }
+#endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r, film) + emission;
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);

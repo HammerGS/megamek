@@ -9,7 +9,7 @@ layout(location=2) out vec2 texCoord;
 layout(location=3) out vec4 tint;
 layout(location=4) flat out vec4 surface;
 #ifdef SOIL_PASS
-layout(location=8) out vec2 bankProfile;
+layout(location=8) out vec3 bankProfile;
 #endif
 #ifndef SHADOW_PASS
 layout(location=1) in vec3 normal;
@@ -32,7 +32,14 @@ void main() {
     texCoord = uv;
     tint = color;
 #ifdef SOIL_PASS
-    bankProfile = material.w < 0.0 && material.x < 0.0 ? material.yz : vec2(99.0, 0.0);
+    // Decode before interpolation. Keep the distance from the toe across the wall and its adjoining floor.
+    bankProfile = vec3(99.0, 0.0, 99.0);
+    if (material.w < 0.0 && material.x < 0.0) {
+        float tag = material.z;
+        if (tag > 0.0) { bankProfile = vec3(material.y, tag, tag - 1.0); }
+        else if (tag <= -3.0) { bankProfile = vec3(material.y, 0.0, -3.0 - tag); }
+        else { bankProfile = vec3(material.y, ceil(tag), (ceil(tag) - tag) * 256.0); }
+    }
     surface = terrainMaterial(material);
 #else
     surface = material;

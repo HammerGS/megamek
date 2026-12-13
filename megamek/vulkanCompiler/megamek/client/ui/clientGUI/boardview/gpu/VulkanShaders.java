@@ -75,7 +75,14 @@ public final class VulkanShaders {
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
                   "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE, read("terrain-wetland.glsl"),
-                  read("terrain-weathering.glsl"), read("board-fields.glsl")));
+                  """
+                  #define DESERT_FAMILY u_aridGravel.y
+                  #define LUNAR_FAMILY u_groundFamilies.x
+                  #define FUNGUS_FAMILY u_groundFamilies.y
+                  #define MARS_FAMILY u_groundFamilies.z
+                  #define TROPICAL_FAMILY u_groundFamilies.w
+                  #define VOLCANO_FAMILY u_volcanoFamily
+                  """, read("terrain-weathering.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");

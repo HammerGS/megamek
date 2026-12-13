@@ -36,3 +36,44 @@ vec3 grassWeathering(vec4 wear) {
     // Soil in worn turf, straw-coloured tips.
     return vec3(.24, .11, .025) * mix(wear.z, wear.w, .70) - vec3(.12, .24, .18) * mix(wear.x, wear.y, .25);
 }
+
+// Authored pigment-control deltas, calibrated once at the final albedo multiplication. Roughness keeps
+// these original control strengths; changing pigment contrast must not change the physical surface response.
+// Keep the softened desert baseline: the previous .30 darkening was too strong. These are visual material
+// estimates, not simulated erosion or a second terrain layer. No new maps, geometry or sampling are needed.
+vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
+    vec3 recess, crest;
+    vec2 grain;
+    if (abs(familyId) < .5) { // Grass: soil in worn turf, straw-coloured tips.
+        return grassWeathering(wear);
+    } else if (abs(familyId - 1.0) < .5) { // Dirt: compacted pockets and dry, crumbling grains.
+        recess = vec3(.21, .24, .27); crest = vec3(.18, .15, .09); grain = vec2(.15, .35);
+    } else if (abs(familyId - 2.0) < .5) {
+        return vec3(0.0); // SAND is a tile cover, not a theme. Only exposed substrate weathers.
+    } else if (abs(familyId - 3.0) < .5) { // Rock: fissures and pale mineral edges.
+        recess = vec3(.27, .28, .28); crest = vec3(.22, .21, .18); grain = vec2(0.0, .04);
+    } else if (abs(familyId - 4.0) < .5) {
+        // Ground concrete collects a light, uneven film of grime, strongest in pores. Its height is a float finish,
+        // not rocky relief: brightening its crests made false raised outlines across the pavement.
+        float grime = smoothstep(.32, .70, fields.x * .5 + fields.y * .2 + fields.z * .3);
+        float pores = smoothstep(.005, .08, 1.0 - cavity);
+        return -vec3(.15, .135, .115) * grime * (.4 + .6 * pores);
+    } else if (abs(familyId - 5.0) < .5) { // Snow: irregular grey-blue refrozen crust, without drawn wave motifs.
+        recess = vec3(.16, .12, .075); crest = vec3(.025, .03, .035); grain = vec2(.30, .65);
+    } else if (abs(familyId - LUNAR_FAMILY) < .5) { // Lunar: neutral dust pockets and pitted mineral rims.
+        recess = vec3(.15); crest = vec3(.10); grain = vec2(.15, .20);
+    } else if (abs(familyId - FUNGUS_FAMILY) < .5) { // Fungus: mottled ageing tissue and pale raised skin.
+        recess = vec3(.15, .24, .17); crest = vec3(.18, .13, .17); grain = vec2(.15, .65);
+    } else if (abs(familyId - DESERT_FAMILY) < .5) { // Desert: soft sandstone varnish and abraded plates.
+        recess = vec3(.20); crest = vec3(.085, .08, .07); grain = vec2(0.0);
+    } else if (abs(familyId - MARS_FAMILY) < .5) { // Mars: rusty dust hollows and lighter mineral ridges.
+        recess = vec3(.14, .17, .18); crest = vec3(.095, .075, .06); grain = vec2(.25, .35);
+    } else if (abs(familyId - VOLCANO_FAMILY) < .5) { // Cold basalt: ash in pores, cooler exposed edges.
+        recess = vec3(.17, .17, .16); crest = vec3(.11, .115, .12); grain = vec2(0.0, .05);
+    } else if (abs(familyId - TROPICAL_FAMILY) < .5) { // Tropical: organic hollows and restrained dry litter.
+        recess = vec3(.12, .23, .18); crest = vec3(.22, .12, .035); grain = vec2(.30, .65);
+    } else {
+        return vec3(0.0); // Active magma and cooling crust have their own surface treatment.
+    }
+    return crest * mix(wear.z, wear.w, grain.y) - recess * mix(wear.x, wear.y, grain.x);
+}

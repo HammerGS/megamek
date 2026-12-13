@@ -111,7 +111,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, shader("unit-shadow.vert"), null);
                   var ghost = !dynamic ? null : VulkanMeshPass.overlay(gpu, cache.handle(), target, materials,
                         shader("ghost.vert"), shader("ghost.frag"));
-                  var cover = !crust && revision.cover().hexes() == null ? null : new VulkanCover(gpu, cache.handle(),
+                  var cover = !crust && revision.cover().parameters().length == 0 ? null : new VulkanCover(gpu, cache.handle(),
                         target.renderPass(), materials, revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad(), crust);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
