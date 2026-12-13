@@ -6,9 +6,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
+import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.Configuration;
 import megamek.common.board.BoardModelBounds;
 import megamek.common.board.Coords;
@@ -20,7 +27,9 @@ final class VulkanProps {
     interface Sink {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
-        void unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
+        VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
+        /** Borrow the exact near models for picking. Props have no roof, closed buildings have no floors. */
+        void authored(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors);
         void endStructure(Coords owner);
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
@@ -49,7 +58,12 @@ final class VulkanProps {
                 for (var shrub : surface.relief.shrubs()) { shrub(owner, shrub.asset(), shrub.transform()); }
             }
             for (var feature : tile.features()) {
-                // Authored objects can rest on other models or decks. Their placement needs those receivers.
+                if (GpuAuthoredBuilding.supports(feature)) {
+                    var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
+                    authored(scene, prepared.authored().get(layout));
+                    continue;
+                }
+                // Other authored objects can rest on models or decks. Their placement needs those receivers.
                 if (feature.decoration() != null || feature.authoredPlacement()) { continue; }
                 if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
                     if (!tile.liquid().present() && surface.ramps == 0) {
@@ -77,6 +91,84 @@ final class VulkanProps {
                 }
             }
         }
+    }
+
+    /** The slice has already been rotated, scaled, elevated and clipped to its cell in model units. */
+    private void authored(BoardScene scene, GpuAuthoredBuilding.Prepared slice) {
+        if (slice == null || slice.levels().getFirst().meshes.isEmpty()) { return; }
+        var layout = slice.layout();
+        var at = layout.cell();
+        float scale = BoardGeometry.hexScale();
+        world.setToTranslation(BoardGeometry.centerX(at), BoardGeometry.centerY(at), 0).scale(scale, scale, scale);
+        var levels = slice.levels();
+        int last = Math.min(2, levels.size() - 1);
+        VulkanModel shell = null, floors = null;
+        for (int first = 0; first <= last; ) {
+            int end = endLevel(levels, first, last);
+            int mask = VulkanLod.authored(levelMask(first, end, last));
+            var model = sink.unique(at, (RigidGlb.Data) levels.get(first), world, mask);
+            if (first == 0) { shell = model; }
+            first = end + 1;
+        }
+        if (!slice.floors().isEmpty() && GpuAuthoredBuilding.open(scene, layout)) {
+            var slabs = floors(slice);
+            if (slabs != null) { floors = sink.unique(at, slabs, world, VulkanLod.FLOORS); }
+        }
+        sink.authored(at, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
+        sink.endStructure(at);
+    }
+
+    /** Use the same slab faces and cut edges as the interior model. Only its floors are visible. */
+    private static RigidGlb.Data floors(GpuAuthoredBuilding.Prepared slice) {
+        var mesh = new MeshBuilder();
+        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal, GL20.GL_TRIANGLES);
+        var triangles = new FloatArray();
+        for (int i = 0; i < slice.floors().size(); i++) {
+            var top = slice.floors().get(i);
+            if (top.isEmpty()) { continue; }
+            GpuBuildingInterior.floor(mesh, top, slice.bodies().get(i),
+                  GpuAuthoredBuilding.floorHeight(slice.layout(), i));
+            int stride = mesh.getFloatsPerVertex();
+            float[] vertices = new float[mesh.getNumVertices() * stride];
+            short[] indices = new short[mesh.getNumIndices()];
+            mesh.getVertices(vertices, 0);
+            mesh.getIndices(indices, 0);
+            triangles.ensureCapacity(indices.length * RigidGlb.STRIDE);
+            for (short index : indices) {
+                triangles.addAll(vertices, Short.toUnsignedInt(index) * stride, stride);
+                triangles.add(1, 1, 1, 1);
+                triangles.add(0, 0);
+            }
+            mesh.clear();
+        }
+        if (triangles.size == 0) { return null; }
+        var material = new ModelMaterial();
+        material.id = "floors";
+        material.diffuse = new Color(.58f, .56f, .52f, 1);
+        var source = new RigidGlb.Data();
+        source.materials.add(material);
+        source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
+        var result = new GeneratedMesh();
+        result.parts.put(material.id, triangles);
+        return result.data("authored-floors", source);
+    }
+
+    /** Keep a visible slice when a coarser model has no triangles in this cell. */
+    private static int endLevel(List<? extends ModelData> levels, int first, int last) {
+        int end = first;
+        while (end < last) {
+            var next = levels.get(end + 1);
+            if (next != levels.get(first) && !next.meshes.isEmpty()) { break; }
+            end++;
+        }
+        return end;
+    }
+
+    private static int levelMask(int first, int end, int last) {
+        int mask = first == 0 ? VulkanLod.NEAR | VulkanLod.FINE : 0;
+        if (first <= 1 && (end >= 1 || end == last)) { mask |= VulkanLod.MIDDLE; }
+        if (end == last) { mask |= VulkanLod.FAR | VulkanLod.MACHINES; }
+        return mask;
     }
 
     private void industrial(Coords owner, BoardIndustrial.Layout layout) {
@@ -157,12 +249,8 @@ final class VulkanProps {
                   ConnectedKit.corners(scene, tile), KitDoors.cuts(scene, tile, feature));
             int last = Math.min(2, kit.lods().size() - 1);
             for (int first = 0; first <= last; ) {
-                int end = first;
-                while (end < last && kit.lods().get(end + 1) == kit.lods().get(first)) { end++; }
-                int mask = first == 0 ? VulkanLod.NEAR | VulkanLod.FINE : 0;
-                if (first <= 1 && (end >= 1 || end == last)) { mask |= VulkanLod.MIDDLE; }
-                if (end == last) { mask |= VulkanLod.FAR | VulkanLod.MACHINES; }
-                add(tile.coords(), recipe, first, mask);
+                int end = endLevel(kit.lods(), first, last);
+                add(tile.coords(), recipe, first, levelMask(first, end, last));
                 first = end + 1;
             }
         }

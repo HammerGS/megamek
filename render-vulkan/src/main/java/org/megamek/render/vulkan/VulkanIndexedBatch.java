@@ -279,9 +279,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     }
 
     /** Cull only the first draws. Command counts are written relative to the start of the bound stream. */
-    public void cullPrefix(VkCommandBuffer cmd, float[] planes, float radius, int draws) {
+    public void cullPrefix(VkCommandBuffer cmd, float[] planes, float radius, int draws, int currentMask) {
         Objects.checkFromIndexSize(0, draws, count);
-        visibility.cull(cmd, descriptor, planes, radius, 0, draws);
+        visibility.cull(cmd, descriptor, planes, radius, 0, draws, currentMask, 0, 0);
     }
 
     /** Use a zero previous mask when settled. During a dissolve, began uses the same clock as the mesh pass. */

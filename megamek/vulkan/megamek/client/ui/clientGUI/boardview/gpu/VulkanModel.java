@@ -26,7 +26,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
           float boardUV, boolean blended, boolean paintMask) {
         static Material read(RigidGlb.Data source, ModelMaterial model) {
             String id = model.id;
-            var surface = Objects.requireNonNull(source.surfaces.get(id), id);
+            var surface = id.equals(AuthoredBoardClip.CAP) ? new RigidGlb.Surface(.85f, 0, null)
+                  : Objects.requireNonNull(source.surfaces.get(id), id);
             var c = model.diffuse;
             return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(), surface.metallic(),
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),

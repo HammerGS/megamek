@@ -64,7 +64,6 @@ public final class VulkanShaders {
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
                   read("terrain-wetland.glsl"), read("board-fields.glsl")));
         }
-        if (file.equals("map.vert")) { return prefix + source; }
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");
             return prefix + source.replace("// MAP_GROWTH", growth);

@@ -32,16 +32,30 @@ import org.megamek.render.vulkan.VulkanWireframe;
 /** One CPU revision of the board. Its graphics arrays can be released after staging. */
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
-          Map<Coords, BoardBridge.Shape> bridges, float floor, TerrainSettings settings) {
-        BoardGeometry.Hit hit(Ray ray) { return hit(ray, true); }
+          Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
+        record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
 
-        BoardGeometry.Hit hit(Ray ray, boolean piers) {
-            var nearest = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
+        BoardGeometry.Hit hit(Ray ray) {
+            var ground = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
+            return structures(ray, ground, true);
+        }
+
+        Pointed pointed(Ray ray) {
+            var ground = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
+            var surface = structures(ray, ground, true);
+            // A pier or antenna can stand in front of another hex. Both rays share the terrain intersection.
+            var support = buildings.isEmpty() && (surface == null || !"bridge".equals(surface.receiver()))
+                  ? surface : structures(ray, ground, false);
+            return new Pointed(surface, support);
+        }
+
+        private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, boolean visible) {
             for (var entry : bridges.entrySet()) {
-                var span = entry.getValue().pick(scene, entry.getKey(), ray, piers,
+                var span = entry.getValue().pick(scene, entry.getKey(), ray, visible,
                       nearest == null ? Float.POSITIVE_INFINITY : nearest.distance());
                 if (span != null) { nearest = span; }
             }
+            for (var building : buildings) { nearest = building.pick(ray, visible, nearest); }
             return nearest;
         }
     }
@@ -76,6 +90,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
+    private final List<VulkanBuildingPick> buildings = new ArrayList<>();
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
     private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
@@ -183,8 +198,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.begin("roads", 1);
         var atlas = roads.pack(builder);
         builder.endHex();
-        return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), floor, settings),
-              atlas, water, firstRoad, load);
+        var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
+              floor, settings);
+        return builder.finish(hits, atlas, water, firstRoad, load);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -432,7 +448,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         chunk.hasStructures = true;
         chunk.box.ext(center, radius);
         // Fit a label to the complete near assembly, independent of the view's current detail level.
-        if ((mask & VulkanLod.NEAR) != 0) {
+        if ((mask & (VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR))) != 0) {
             structure.ext(model.box(), transform);
         }
     }
@@ -470,11 +486,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
     @Override
-    public void unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
+    public VulkanModel unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
         var record = new FloatArray(InstancePass.INSTANCE_FLOATS);
         var model = VulkanModel.baked(source);
         prop(record, at, transform, model, mask);
         placements.add(new Group(model, Map.of(mask, record)));
+        return model;
+    }
+
+    @Override
+    public void authored(Coords at, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors) {
+        buildings.add(new VulkanBuildingPick(at, transform, shell, roof, floors));
     }
 
     @Override
@@ -534,8 +556,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
         params[15] = -1;
         params[22] = soil == null ? -1 : soil.index();
-        params[16] = extent.min.z - metres;
-        params[17] = -extent.getDepth() - 2 * metres;
+        // The ground contact pass lowers each structure by the maximum blade height.
+        params[16] = extent.min.z - metres - GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
+        params[17] = params[16] - extent.max.z - metres;
         System.arraycopy(GpuBiomeVegetation.CROP_KEEP, 0, params, 18, 2);
         System.arraycopy(GpuBiomeVegetation.CROP_FADE, 0, params, 20, 2);
         for (var family : BoardScene.Surface.values()) {

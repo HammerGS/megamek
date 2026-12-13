@@ -49,7 +49,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private long pointerView;
     private int pointerX, pointerY, pointerWidth, pointerHeight, pointerPoses;
     private Ray pointer;
-    private BoardGeometry.Hit surface, floor;
+    private VulkanScene.Picking.Pointed pointed;
     private GpuBoardClicks.Pick hovered;
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
@@ -178,27 +178,22 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             pointerHeight = height;
             pointerX = x;
             pointerY = y;
-            surface = picking.hit(pointer);
-            floor = walkable(pointer, surface);
+            pointed = picking.pointed(pointer);
         } else if (pointerPoses == units.poseRevision()) {
             return hovered;
         }
         pointerPoses = units.poseRevision();
-        hovered = selection(pointer, units.pick(pointer), surface, floor);
+        hovered = selection(pointer, units.pick(pointer), pointed);
         return hovered;
     }
 
     GpuBoardClicks.Pick selection(Ray ray, BoardScene.Unit unit) {
-        var hit = picking.hit(ray);
-        return selection(ray, unit, hit, walkable(ray, hit));
+        return selection(ray, unit, picking.pointed(ray));
     }
 
-    private BoardGeometry.Hit walkable(Ray ray, BoardGeometry.Hit hit) {
-        // A pier can intercept the pointer in front of a different walkable hex.
-        return hit != null && "bridge".equals(hit.receiver()) ? picking.hit(ray, false) : hit;
-    }
-
-    private GpuBoardClicks.Pick selection(Ray ray, BoardScene.Unit unit, BoardGeometry.Hit hit, BoardGeometry.Hit under) {
+    private GpuBoardClicks.Pick selection(Ray ray, BoardScene.Unit unit, VulkanScene.Picking.Pointed pick) {
+        var hit = pick.surface();
+        var under = pick.floor();
         if (unit != null) {
             return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under);
         }
@@ -211,7 +206,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var shadowLod = new VulkanLod();
         shadowLod.update(shadow.size() / camera.lightSpan(), 0, false);
         trees.shadow(cmd, batch);
-        batch.cull(cmd, camera.lightPlanes, 0, shadowLod.current(tacticalShadow ? 0 : fieldCasters), 0, 0);
+        batch.cull(cmd, camera.lightPlanes, 0, shadowLod.casters(tacticalShadow ? 0 : fieldCasters), 0, 0);
         VulkanInstancePass.beforeDraw(cmd);
         shadow.begin(cmd);
         depth.bind(cmd, shadow.size(), shadow.size(), camera.camera);

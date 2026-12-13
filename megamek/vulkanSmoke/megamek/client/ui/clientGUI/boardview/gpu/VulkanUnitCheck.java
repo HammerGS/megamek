@@ -106,7 +106,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var contact = fixture.before().units().stream().filter(BoardScene.Unit::sensorContact).findFirst().orElseThrow();
         var enemy = initial.units().stream().filter(u -> u.id() == contact.id()).findFirst().orElseThrow();
         var from = center(enemy.location());
-        var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), 0,
+        var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), List.of(), 0,
               TerrainSettings.capture());
         try (var vacant = new VulkanUnits(empty)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }

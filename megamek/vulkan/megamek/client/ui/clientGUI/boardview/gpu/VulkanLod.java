@@ -7,6 +7,11 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 final class VulkanLod {
     static final int NEAR = 1, MIDDLE = 2, FAR = 4, MACHINES = 8, FINE = 16;
     static final int SHRUBS = 32, STONES = 64;
+    // Authored shells occupy the next five bits. Slabs are present at all display levels.
+    static final int FLOORS = 1 << 12;
+
+    static int authored(int levels) { return levels << 7; }
+    static int display(int level) { return level | authored(level) | FLOORS; }
 
     /** Keep each plant and its pipework at the same detail level within a prepared chunk. */
     static final class Group {
@@ -63,8 +68,11 @@ final class VulkanLod {
         current = next;
     }
 
-    int current() { return current; }
-    int current(int scatter) { return current | scatter; }
-    int previous(int scatter) { return previous == 0 ? 0 : previous | scatter; }
+    // The coarser authored roofs can be taller than the near shell and cast stripes onto it.
+    // Shadow maps outlive the camera LOD. Use the real roof there, without the interior slabs.
+    int casters(int scatter) { return current | authored(NEAR) | scatter; }
+    int current() { return display(current); }
+    int current(int scatter) { return display(current) | scatter; }
+    int previous(int scatter) { return previous == 0 ? 0 : display(previous) | scatter; }
     float began() { return began; }
 }

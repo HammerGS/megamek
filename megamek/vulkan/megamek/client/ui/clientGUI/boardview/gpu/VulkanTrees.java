@@ -115,6 +115,9 @@ final class VulkanTrees {
         instances.ensureCapacity(size);
     }
 
+    /** End of the stationary prop draws, before the first tree or shrub. */
+    int firstDraw() { return firstDraw; }
+
     int reserve(String name, int level, FloatArray instances, boolean impostor) {
         var slot = new Slot(name, level, instances, impostor, species.get(name));
         slots.add(slot);

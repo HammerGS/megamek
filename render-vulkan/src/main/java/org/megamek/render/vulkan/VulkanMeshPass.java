@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final long materials;
-    private enum Input { MESH, WIREFRAME, UNIT, TEMPLATE }
+    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE }
     private final boolean wireframe, template;
     private long layout, pipeline;
 
@@ -35,6 +35,12 @@ public final class VulkanMeshPass implements AutoCloseable {
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long snapshotLayout) {
         this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, Input.MESH);
+    }
+
+    /** Write color on or behind the existing surface without changing its reversed depth. */
+    public static VulkanMeshPass behindSurface(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.MASK);
     }
 
     /** Treat each index as a separate triangle corner. Set 1 supplies the original vertex storage buffer. */
@@ -113,6 +119,7 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(attributes);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
+            if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
             var outputs = depthOnly ? null : VkPipelineColorBlendAttachmentState.calloc(2, stack);
             if (outputs != null) {
                 for (int i = 0; i < outputs.capacity(); i++) {

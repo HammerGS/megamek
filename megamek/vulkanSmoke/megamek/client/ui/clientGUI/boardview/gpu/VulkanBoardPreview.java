@@ -38,7 +38,8 @@ public final class VulkanBoardPreview {
             if (System.getProperty("megamek.vulkan.unitFixture") != null) {
                 return new Capture(VulkanUnitFixture.capture(input.toFile()), null);
             }
-            var source = VulkanMapPreview.open(input.toFile());
+            var source = VulkanAuthoredCheck.collapse() ? VulkanAuthoredCheck.collapsed(input.toFile())
+                  : VulkanMapPreview.open(input.toFile());
             if (Boolean.getBoolean("checkUi")) {
                 var tiles = source.takeFrame().scene().tiles();
                 var tile = tiles.stream().filter(t -> t.cover().structure() > 0).findFirst().orElse(tiles.getFirst());
@@ -99,6 +100,7 @@ public final class VulkanBoardPreview {
               sky.temperature(), sky.moonlight(), sky.taint(), sky.gravity());
         System.out.printf("Lighting at %.2f h, exposure %.2f EV%n", fixed.hour(), fixed.exposure());
         var revision = new VulkanScene.Load(scene, camera, fixed).build();
+        if (VulkanAuthoredCheck.enabled()) { VulkanAuthoredCheck.verify(revision.picking()); }
         var geometry = revision.batch();
         long prepared = System.nanoTime();
         var atlas = revision.textures().atlas();
@@ -134,6 +136,10 @@ public final class VulkanBoardPreview {
             if (Boolean.getBoolean("checkUi")) {
                 VulkanUiCheck.verify(view, readback, path.resolve(name + "-card.png"), fixture.start().tooltip());
                 VulkanUiCheck.ruler(view, camera, source, readback, path.resolve(name + "-ruler.png"));
+            }
+            if (VulkanAuthoredCheck.enabled()) {
+                VulkanAuthoredCheck.capture(view, readback, camera, path);
+                camera.reset(scene);
             }
             for (String center : System.getProperty("checkCover", "").split(";")) {
                 if (center.isBlank()) { continue; }

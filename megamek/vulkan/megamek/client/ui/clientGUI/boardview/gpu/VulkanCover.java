@@ -24,7 +24,8 @@ final class VulkanCover implements AutoCloseable {
     private final int[] first;
     private final VulkanTarget map;
     private final VulkanMeshPass[] passes;
-    private VulkanMeshPass ground, soil;
+    private final int structureDraws;
+    private VulkanMeshPass ground, structures, soil;
     private VulkanBuffer templates;
     private int indexBytes;
     private boolean visible;
@@ -32,8 +33,9 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          BoardAtmosphere.Effects effects, GroundCoverPlan plan) throws IOException {
+          BoardAtmosphere.Effects effects, GroundCoverPlan plan, int structureDraws) throws IOException {
         this.plan = plan;
+        this.structureDraws = structureDraws;
         passes = new VulkanMeshPass[plan.layers.length];
         first = new int[2 * plan.layers.length + 1];
         var wind = effects.windVector(new Vector3());
@@ -49,7 +51,12 @@ final class VulkanCover implements AutoCloseable {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("soil.vert"), shader("soil.frag"), false);
             }
             if (map == null) { return; }
-            ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, shader("map.vert"), shader("map.frag"), false);
+            var mapVertex = shader("map.vert");
+            var mapFragment = shader("map.frag");
+            ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, mapVertex, mapFragment, false);
+            if (structureDraws > 0) {
+                structures = VulkanMeshPass.behindSurface(gpu, cache, map.renderPass(), materials, mapVertex, mapFragment);
+            }
             var fragment = shader("cover.frag");
             for (var layer : plan.layers) {
                 if (!plan.has(layer.kind)) { continue; }
@@ -112,8 +119,9 @@ final class VulkanCover implements AutoCloseable {
         planes[7] = window.originX + window.side();
         planes[11] = -window.originY;
         planes[15] = window.originY + window.side();
-        // The ground and coats come first. Water follows the props and needs the full stream.
-        batch.cullPrefix(cmd, planes, 0, water == 0 ? afterRoad : opaque + water);
+        // Use a stable footprint through camera LOD changes. Only water needs the stream beyond the structures.
+        int draws = water == 0 ? afterRoad + structureDraws : opaque + water;
+        batch.cullPrefix(cmd, planes, 0, draws, VulkanLod.display(VulkanLod.NEAR));
         VulkanInstancePass.beforeDraw(cmd);
         map.begin(cmd);
         push[19] = 0;
@@ -123,6 +131,12 @@ final class VulkanCover implements AutoCloseable {
             push[19] = 1;
             ground.bind(cmd, SIZE, SIZE, push);
             batch.draw(cmd, ground, opaque, water);
+        }
+        if (structures != null) {
+            // Lower the actual shell by one blade height. Only pieces reaching the ground clear its growth.
+            push[19] = -GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
+            structures.bind(cmd, SIZE, SIZE, push);
+            batch.draw(cmd, structures, afterRoad, structureDraws);
         }
         map.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
@@ -150,6 +164,7 @@ final class VulkanCover implements AutoCloseable {
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
         if (soil != null) { soil.close(); }
+        if (structures != null) { structures.close(); }
         if (ground != null) { ground.close(); }
         if (map != null) { map.close(); }
     }

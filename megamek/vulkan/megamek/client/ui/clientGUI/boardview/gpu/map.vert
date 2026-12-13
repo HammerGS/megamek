@@ -5,6 +5,9 @@ layout(location=2) in vec2 uv;
 layout(location=3) in vec4 color;
 layout(location=4) in vec4 material;
 layout(location=12) in vec4 recordData;
+layout(location=14) in vec4 place;
+layout(location=15) in vec4 turn;
+INSTANCE_PLACE
 layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=2) out vec4 weights;
@@ -19,14 +22,16 @@ vec3 land(int layer) {
 }
 
 void main() {
-    world = position;
-    direction = normal;
+    // The map pass uses the cover scale slot for ground (0), water (1) or a structure's negative lift.
+    bool structure = u_coverPixels < 0.0;
     bool water = u_coverPixels > .5;
-    vec4 surface = water ? material : terrainMaterial(material);
-    bool road = !water && surface.z < 0.0;
-    owner = water || road ? 0u : uint(recordData.y);
+    world = structure ? placePoint(place, turn, position) : position;
+    direction = normal;
+    vec4 surface = water || structure ? material : terrainMaterial(material);
+    bool road = !water && !structure && surface.z < 0.0;
+    owner = water || road || structure ? 0u : uint(recordData.y);
     maskLayer = road ? -1.0 - surface.z : -1.0;
-    if (road || water) {
+    if (road || water || structure) {
         weights = color; // Road atlas coordinates and local mask UV.
     } else if (surface.w < 0.0) {
         // Mixed ground uses palette slots. Resolve their layers once per vertex.
@@ -37,8 +42,8 @@ void main() {
     } else {
         weights = vec4(land(int(surface.w)), 1.0);
     }
-    float lift = (road ? .25 : water ? .15 : 0.0) * u_boardScale.z;
+    float lift = structure ? u_coverPixels : (road ? .25 : water ? .15 : 0.0) * u_boardScale.z;
     // The map's row zero is the lower edge in world coordinates.
-    gl_Position = vec4((position.xy - u_groundMap.xy) * 2.0 * u_groundMap.z - 1.0,
-          (position.z + lift - u_groundLevels.x) / -u_groundLevels.y, 1.0);
+    gl_Position = vec4((world.xy - u_groundMap.xy) * 2.0 * u_groundMap.z - 1.0,
+          (world.z + lift - u_groundLevels.x) / -u_groundLevels.y, 1.0);
 }
