@@ -126,6 +126,12 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
 #endif
     vec4 samples[4];
     vec4 height = vec4(0.0);
+#ifndef CRUST_PASS
+    // Material weights add at most .38 * .45 to any share (height <= 1, 4*c*(1-c) <= 1).
+    // Skip even the height read if this cannot reach the leading cover's blend interval.
+    float leading = max(max(coverage.x, coverage.y), max(coverage.z, coverage.w));
+    float cutoff = max(.0001, leading - materialBlendWidth() - .38 * .45 - .0001);
+#endif
     for (int i = 0; i < 4; i++) {
 #ifdef CRUST_PASS
         // Crust palettes retain some raw coverage below the materialWeights cutoff.
@@ -135,7 +141,7 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
             continue;
         }
 #else
-        if (coverage[i] < .0001) { continue; }
+        if (coverage[i] < cutoff) { continue; }
 #endif
         vec4 entry = u_terrain[slots[i]];
         vec3 uv = vec3(projected * entry.y + shift, entry.x);
