@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
-
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
@@ -56,7 +54,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (batch == null) {
             if (!camera.tactical() && text.isEmpty()) { return; }
             atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
-            batch = new VulkanUi(gpu, cache, target, atlas, shader("ui.vert"), shader("ui.frag"));
+            batch = new VulkanUi(gpu, cache, target, atlas);
             projected = batch.addLayer();
             panel = batch.addLayer();
         }

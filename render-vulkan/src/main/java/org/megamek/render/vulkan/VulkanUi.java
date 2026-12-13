@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.GlyphAtlas.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -28,8 +29,9 @@ public final class VulkanUi implements AutoCloseable {
     private long sampler, setLayout, pool, set, layout, pipeline;
     private long uploaded = -1;
 
-    public VulkanUi(VulkanDevice gpu, long cache, VulkanTarget target, GlyphAtlas atlas,
-          ByteBuffer vertex, ByteBuffer fragment) {
+    public VulkanUi(VulkanDevice gpu, long cache, VulkanTarget target, GlyphAtlas atlas) throws IOException {
+        var vertex = VulkanDevice.readShader(VulkanUi.class, "ui.vert");
+        var fragment = VulkanDevice.readShader(VulkanUi.class, "ui.frag");
         this.gpu = gpu;
         this.atlas = atlas;
         device = gpu.handle();

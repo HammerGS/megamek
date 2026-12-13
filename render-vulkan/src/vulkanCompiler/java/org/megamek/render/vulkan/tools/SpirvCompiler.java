@@ -1,0 +1,67 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan.tools;
+
+import static org.lwjgl.util.shaderc.Shaderc.*;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Objects;
+
+/** Build-time compiler shared by the library and its consumers. No native compiler is shipped at runtime. */
+public final class SpirvCompiler implements AutoCloseable {
+    private final Path output;
+    private final long compiler, options;
+
+    public SpirvCompiler(String directory) throws IOException {
+        output = Files.createDirectories(Path.of(directory));
+        compiler = shaderc_compiler_initialize();
+        if (compiler == 0) { throw new IllegalStateException("Cannot initialize shaderc"); }
+        options = shaderc_compile_options_initialize();
+        if (options == 0) {
+            shaderc_compiler_release(compiler);
+            throw new IllegalStateException("Cannot initialize shaderc options");
+        }
+        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
+        shaderc_compile_options_set_target_spirv(options, shaderc_spirv_version_1_3);
+        shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
+        shaderc_compile_options_set_warnings_as_errors(options);
+    }
+
+    public static void main(String[] args) throws IOException {
+        try (var compiler = new SpirvCompiler(args[0])) {
+            compiler.compile("ui.vert", shaderc_vertex_shader, read("ui.vert"));
+            compiler.compile("ui.frag", shaderc_fragment_shader, read("ui.frag"));
+        }
+    }
+
+    private static String read(String name) throws IOException {
+        try (var in = Objects.requireNonNull(SpirvCompiler.class.getResourceAsStream("/org/megamek/render/vulkan/" + name))) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    public void compile(String name, int stage, String source) throws IOException {
+        long result = shaderc_compile_into_spv(compiler, source, stage, name, "main", options);
+        if (result == 0) { throw new IllegalStateException("No compiler result for " + name); }
+        try {
+            if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
+                throw new IllegalStateException(name + " shader failed\n" + shaderc_result_get_error_message(result));
+            }
+            var binary = Objects.requireNonNull(shaderc_result_get_bytes(result));
+            byte[] bytes = new byte[binary.remaining()];
+            binary.get(bytes);
+            Files.write(output.resolve(name + ".spv"), bytes);
+            System.out.println(name + " SPIR-V " + bytes.length + " bytes");
+        } finally {
+            shaderc_result_release(result);
+        }
+    }
+
+    @Override
+    public void close() {
+        shaderc_compile_options_release(options);
+        shaderc_compiler_release(compiler);
+    }
+}

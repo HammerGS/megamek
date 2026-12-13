@@ -5,11 +5,10 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Objects;
 
 import org.megamek.render.InstancePass;
+import org.megamek.render.vulkan.tools.SpirvCompiler;
 
 /** Build-time compiler. Use the shipped placement source, independent of any local editor overrides. */
 public final class VulkanShaders {
@@ -87,60 +86,20 @@ public final class VulkanShaders {
     }
 
     public static void main(String[] args) throws IOException {
-        Path output = Files.createDirectories(Path.of(args[0]));
-        long compiler = shaderc_compiler_initialize();
-        if (compiler == 0) { throw new IllegalStateException("Cannot initialize shaderc"); }
-        try {
-            long options = shaderc_compile_options_initialize();
-            if (options == 0) { throw new IllegalStateException("Cannot initialize shaderc options"); }
-            try {
-                shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
-                // The compute path also targets portability devices that expose Vulkan 1.1.
-                shaderc_compile_options_set_target_spirv(options, shaderc_spirv_version_1_3);
-                shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
-                shaderc_compile_options_set_warnings_as_errors(options);
-                compile(compiler, options, output, "compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
-                compile(compiler, options, output, "cull", shaderc_compute_shader,
-                      InstancePass.cull(InstancePass.Target.VULKAN, placement()));
-                String ui = "/org/megamek/render/vulkan/ui.";
-                compile(compiler, options, output, "ui.vert", shaderc_vertex_shader, read(ui + "vert"));
-                compile(compiler, options, output, "ui.frag", shaderc_fragment_shader, read(ui + "frag"));
-                for (boolean shadow : new boolean[] { false, true }) {
-                    String name = shadow ? "shadow" : "mesh";
-                    compile(compiler, options, output, name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));
-                    compile(compiler, options, output, name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
-                }
-                compile(compiler, options, output, "impostor.vert", shaderc_vertex_shader, mesh("impostor.vert", true, false));
-                compile(compiler, options, output, "impostor.frag", shaderc_fragment_shader, mesh("impostor.frag", true, false));
-                compile(compiler, options, output, "water.frag", shaderc_fragment_shader, mesh("water.frag", true, false));
-                compile(compiler, options, output, "eid.vert", shaderc_vertex_shader, mesh("eid.vert", true, false));
-                compile(compiler, options, output, "eid.frag", shaderc_fragment_shader, mesh("eid.frag", true, false));
-                compile(compiler, options, output, "unit.vert", shaderc_vertex_shader, mesh("unit.vert", true, false));
-                compile(compiler, options, output, "unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
-                compile(compiler, options, output, "unit.frag", shaderc_fragment_shader, mesh("unit.frag", true, false));
-            } finally {
-                shaderc_compile_options_release(options);
+        try (var compiler = new SpirvCompiler(args[0])) {
+            compiler.compile("compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
+            compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, placement()));
+            for (boolean shadow : new boolean[] { false, true }) {
+                String name = shadow ? "shadow" : "mesh";
+                compiler.compile(name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));
+                compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
-        } finally {
-            shaderc_compiler_release(compiler);
-        }
-    }
-
-    private static void compile(long compiler, long options, Path output, String name, int stage, String source)
-          throws IOException {
-        long result = shaderc_compile_into_spv(compiler, source, stage, name, "main", options);
-        if (result == 0) { throw new IllegalStateException("No compiler result for " + name); }
-        try {
-            if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
-                throw new IllegalStateException(name + " shader failed\n" + shaderc_result_get_error_message(result));
+            for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "eid.vert", "eid.frag",
+                  "unit.vert", "unit.frag" }) {
+                int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
+                compiler.compile(name, stage, mesh(name, true, false));
             }
-            var binary = Objects.requireNonNull(shaderc_result_get_bytes(result));
-            byte[] bytes = new byte[binary.remaining()];
-            binary.get(bytes);
-            Files.write(output.resolve(name + ".spv"), bytes);
-            System.out.println(name + " SPIR-V " + bytes.length + " bytes");
-        } finally {
-            shaderc_result_release(result);
+            compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
         }
     }
 }

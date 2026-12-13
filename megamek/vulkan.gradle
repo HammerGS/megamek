@@ -12,7 +12,7 @@ sourceSets {
         java.srcDirs = ['vulkanCompiler']
         // The compiler reads GLSL resources and inlines game constants. Unrelated client bytecode must
         // not invalidate its JavaExec classpath or cause every shader to be baked again.
-        resources.srcDirs = ['resources', 'vulkan', project(':render-vulkan').file('src/main/resources')]
+        resources.srcDirs = ['resources', 'vulkan']
         resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
         compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
     }
@@ -35,20 +35,11 @@ dependencies {
     vulkanImplementation project(':render-vulkan')
     vulkanImplementation 'org.lwjgl:lwjgl-glfw:3.3.3'
     vulkanCompilerImplementation project(':render-engine')
-    vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
-    def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
-    def arch = System.getProperty('os.arch')
-    def platform = os.startsWith('windows') ? 'windows' : (os.contains('mac') || os.contains('darwin')) ? 'macos' : 'linux'
-    def suffix = arch in ['aarch64', 'arm64'] ? '-arm64' : ''
-    if (platform == 'macos') {
-        // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
-        vulkanRuntimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
-    }
-    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
-    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
+    vulkanCompilerImplementation project(path: ':render-vulkan', configuration: 'shaderTools')
+
 }
 
-def shaders = layout.buildDirectory.dir('generated/vulkanShaders')
+def shaders = layout.buildDirectory.dir('generated/vulkanBoardShaders')
 tasks.register('bakeVulkanShaders', JavaExec) {
     group = 'build'
     description = 'Build board compute and graphics shaders as Vulkan SPIR-V.'

@@ -11,7 +11,9 @@ import static org.lwjgl.vulkan.KHRSurface.*;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -268,6 +270,20 @@ public final class VulkanDevice implements AutoCloseable {
             }
             vkGetDeviceQueue(device, family, 0, pointer);
             queue = new VkQueue(pointer.get(0), device);
+        }
+    }
+
+    /** Read build-time SPIR-V from the owning library, including when its packages are sealed. */
+    public static ByteBuffer readShader(Class<?> owner, String name) throws IOException {
+        String path = "spv/" + name + ".spv";
+        try (var source = owner.getResourceAsStream(path)) {
+            if (source == null) { throw new IOException("Missing Vulkan shader " + path); }
+            byte[] bytes = source.readAllBytes();
+            var code = ByteBuffer.allocateDirect(bytes.length).order(ByteOrder.nativeOrder()).put(bytes).flip();
+            if (bytes.length < 5 * Integer.BYTES || bytes.length % Integer.BYTES != 0 || code.getInt(0) != 0x07230203) {
+                throw new IOException("Invalid SPIR-V header in " + path);
+            }
+            return code;
         }
     }
 
