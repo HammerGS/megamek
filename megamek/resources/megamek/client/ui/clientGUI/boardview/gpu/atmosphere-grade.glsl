@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // COLOR_SPACE
 // TONE_CURVE
+// BACKDROP_COLOR
 uniform float u_exposure;
 uniform float u_lightning;
 uniform vec3 u_tint;
@@ -14,8 +15,7 @@ uniform vec2 u_colorAdjust; // Saturation - 1, contrast - 1.
 // into the current scene's linear domain, undoing only our final shoulder so it is applied exactly once later.
 // This never transforms scene samples: surfaces, particles, weather and their alpha stay scene-linear.
 vec3 backdropRadiance(vec3 authored, float exposure) {
-    vec3 target = toLinear(pow(shoulder(pow(max(authored, vec3(0.0)), vec3(2.2)) * exposure), vec3(1.0 / 2.2)));
-    return inverseShoulder(target);
+    return inverseShoulder(toLinear(backdropColor(authored, exposure)));
 }
 
 uniform vec3 u_backdropSky;
@@ -25,7 +25,7 @@ uniform float u_backdropExposure; // Positive: UI-authored backdrop with user EV
 // The UI's backdrop at a height on screen (0 bottom, 1 top), as scene radiance. It depends on that height alone: the
 // board's composite takes it per vertex of its rows (atmosphere.vert, VERTEX_BACKDROP), not per pixel.
 vec3 backdropAt(float height) {
-    vec3 authored = mix(u_backdropHorizon, u_backdropSky, smoothstep(0.0, 1.0, height));
+    vec3 authored = backdropGradient(u_backdropHorizon, u_backdropSky, height);
     return backdropRadiance(authored, u_backdropExposure * (1.0 + u_lightning))
           / max(u_exposure * (1.0 + u_lightning), 1e-8);
 }

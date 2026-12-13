@@ -358,7 +358,7 @@ final class GpuAtmosphere implements Disposable {
      * The bands the composite draws the screen in: a value its vertex stage gives per height on screen is linear within
      * a band, and the UI's backdrop curves gently enough for this many.
      */
-    private static final int BACKDROP_ROWS = 32;
+    static final int BACKDROP_ROWS = 32;
 
     /** The screen as {@code count} bands from bottom to top; the caller owns the returned mesh. */
     static Mesh screenRows(int count) {

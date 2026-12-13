@@ -52,6 +52,13 @@ final class VulkanGraphicsPipeline {
         }
     }
 
+    /** The scene pass reserves two outputs, with an unused ID slot on display-only targets. */
+    static VkPipelineColorBlendAttachmentState.Buffer opaque(MemoryStack stack) {
+        var outputs = VkPipelineColorBlendAttachmentState.calloc(2, stack);
+        for (int i = 0; i < outputs.capacity(); i++) { outputs.get(i).colorWriteMask(15); }
+        return outputs;
+    }
+
     static VkPipelineColorBlendAttachmentState.Buffer premultiplied(MemoryStack stack) {
         return VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15).blendEnable(true)
               .srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)

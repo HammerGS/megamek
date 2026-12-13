@@ -95,8 +95,10 @@ public final class VulkanBoardPreview {
         // so comparisons across drivers see the same sun, shadows and water reflections.
         var sky = fixture.start().scenarioAtmosphere();
         String hour = System.getProperty("megamek.vulkan.profileHour");
+        String exposure = System.getProperty("megamek.vulkan.profileExposure");
         var fixed = new BoardAtmosphere.Settings(hour == null ? BoardAtmosphere.DEFAULTS.hour() : Float.parseFloat(hour),
-              sky.clouds(), sky.fog(), sky.groundLayerHeight(), sky.haze(), sky.exposure(), sky.effects(), sky.pressure(),
+              sky.clouds(), sky.fog(), sky.groundLayerHeight(), sky.haze(),
+              exposure == null ? sky.exposure() : Float.parseFloat(exposure), sky.effects(), sky.pressure(),
               sky.temperature(), sky.moonlight(), sky.taint(), sky.gravity());
         System.out.printf("Lighting at %.2f h, exposure %.2f EV%n", fixed.hour(), fixed.exposure());
         var revision = new VulkanScene.Load(scene, camera, fixed).build();
@@ -716,6 +718,7 @@ public final class VulkanBoardPreview {
         if (covered == 0) { throw new AssertionError("No rendered board image"); }
         save(pixels, path);
         var picks = verifyPicks(board, scene, camera, pixels);
+        if (board.backdrop() != null) { VulkanBackdropCheck.verify(pixels, WIDTH, HEIGHT, board.backdrop()); }
         int animated = 0;
         if (picks.water() > 0) {
             var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();

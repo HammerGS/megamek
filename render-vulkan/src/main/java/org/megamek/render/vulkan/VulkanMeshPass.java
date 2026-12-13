@@ -120,13 +120,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
-            var outputs = depthOnly ? null : VkPipelineColorBlendAttachmentState.calloc(2, stack);
-            if (outputs != null) {
-                for (int i = 0; i < outputs.capacity(); i++) {
-                    outputs.get(i).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-                          | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
-                }
-            }
+            var outputs = depthOnly ? null : VulkanGraphicsPipeline.opaque(stack);
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs);
         } catch (RuntimeException | Error failure) {

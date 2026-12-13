@@ -12,6 +12,7 @@ import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
+import org.megamek.render.vulkan.VulkanBackground;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
@@ -25,6 +26,11 @@ import org.megamek.render.vulkan.VulkanUploads;
 
 /** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
+    static final int SKY_FLOATS = 8;
+    private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS);
+    private final VulkanBackground background;
+    private final BoardAtmosphere.Settings atmosphere;
+    private final float[] sky;
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
@@ -62,7 +68,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
           VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanUnits units,
-          VulkanCover cover, boolean offsets) {
+          VulkanCover cover, VulkanBackground background, boolean offsets) {
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
@@ -76,7 +82,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
-                  units, cover, shadow, depth, bytes, uploads.stagingBytes(), lighting);
+                  units, cover, background, shadow, depth, bytes, uploads.stagingBytes(), lighting);
             if (revision.cover() != null) {
                 System.arraycopy(renderer.camera.camera, 20, revision.cover().parameters(), 0, 12);
             }
@@ -94,11 +100,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanShadow shadow, VulkanMeshPass depth,
+          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
+          VulkanShadow shadow, VulkanMeshPass depth,
           long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
+        this.background = background;
+        atmosphere = revision.atmosphere();
+        sky = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE)
+              ? null : palette(atmosphere);
         this.mesh = mesh;
         this.edges = edges;
         this.tokens = tokens;
@@ -138,6 +149,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Borrow the reversed-depth view matrix through this frame's overlay draws. */
     float[] projection() { return camera.camera; }
+
+    private static float[] palette(BoardAtmosphere.Settings settings) {
+        var palette = BoardAtmosphere.skyPalette(settings, BoardAtmosphere.DEFAULT_TAINT_STRENGTH, false);
+        var high = palette.sky();
+        var low = palette.horizon();
+        return new float[] { high.r, high.g, high.b, (float) Math.pow(2, settings.exposure()),
+              low.r, low.g, low.b, GpuAtmosphere.BACKDROP_ROWS };
+    }
+
+    BoardAtmosphere.Settings backdrop() {
+        if (sky == null) { return null; }
+        return board.tactical() ? BoardAtmosphere.DEFAULTS : atmosphere;
+    }
 
     boolean eid() { return eid; }
     long uploadBytes() { return uploadBytes; }
@@ -253,6 +277,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (tokens != null) {
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
+        }
+        if (sky != null) {
+            background.draw(cmd, target, 2 * (GpuAtmosphere.BACKDROP_ROWS + 1), board.tactical() ? TACTICAL_SKY : sky);
         }
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }

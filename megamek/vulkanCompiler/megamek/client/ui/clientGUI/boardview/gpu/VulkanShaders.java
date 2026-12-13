@@ -132,6 +132,9 @@ public final class VulkanShaders {
 
     public static void main(String[] args) throws IOException {
         try (var compiler = new SpirvCompiler(args[0])) {
+            compiler.compile("backdrop.vert", shaderc_vertex_shader, String.join("\n", "#version 450",
+                  read("tone-curve.glsl"), read("backdrop-color.glsl"), read("backdrop.vert")));
+            compiler.compile("backdrop.frag", shaderc_fragment_shader, read("backdrop.frag"));
             compiler.compile("compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
             compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, placement()));
             for (boolean shadow : new boolean[] { false, true }) {

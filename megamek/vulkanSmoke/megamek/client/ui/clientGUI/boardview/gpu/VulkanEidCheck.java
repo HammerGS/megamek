@@ -97,6 +97,9 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
     private void steady(ByteBuffer reference, BoardScene scene, Path path, float start) throws IOException {
         var pixels = frame(start);
         int count = target.width() * target.height();
+        if (board.backdrop() != null) {
+            VulkanBackdropCheck.verify(pixels, target.width(), target.height(), board.backdrop());
+        }
         int edges = 0, dark = 0;
         for (int p = 0; p < count; p++) {
             int id = pixels.getInt(4 * (count + p));
