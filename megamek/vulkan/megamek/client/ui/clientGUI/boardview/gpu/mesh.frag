@@ -105,10 +105,18 @@ vec4 surfaceDamage(vec3 normal, vec3 wx, vec3 wy) {
     }
 }
 
+// Retention and the share that can take liquid water. Snow contributes neither.
+vec2 rainResponse(int index) {
+    float rate = u_retention[index / 4][index % 4];
+    return vec2(max(rate, 0.0), step(0.0, rate));
+}
+
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
-vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec3 orm, out vec2 xy) {
-    ivec4 slots = ivec4(-1.0 - surface.w, surface.xyz);
+vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec3 orm, out vec2 xy,
+      out vec2 rain) {
+    int palette = int(-1.0 - surface.w);
+    ivec4 slots = ivec4(palette & 63, surface.xyz);
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
     vec4 samples[4];
     vec4 height = vec4(0.0);
@@ -120,6 +128,7 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
         height[i] = samples[i].a;
     }
     vec4 weights = materialWeights(coverage, height * .45);
+    rain = vec2(0.0);
     color = vec4(0.0, 0.0, 0.0, dot(weights, height));
     orm = vec3(0.0);
     xy = vec2(0.0);
@@ -132,6 +141,7 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
 #ifdef SOIL_PASS
         if (slots[i] == int(u_coverParams.w)) { turf += vec4(pigment, weights[i]); }
 #endif
+        if (u_wetness > 0.0) { rain += weights[i] * rainResponse((palette >> (6 + i * 4)) & 15); }
         color.rgb += pigment;
         vec2 normal;
         orm += weights[i] * groundFinish(uv, grad * entry.y, normal) * vec3(1.0, entry.zw);
@@ -160,7 +170,9 @@ vec2 groundPlane(vec3 p, vec3 n, int axis) {
 
 // Project only the planes that contribute. Flat ground and vertical axis-aligned faces need a single sample set.
 // Derive the footprint from world gradients so changes of projection and material never enter the derivatives.
-vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal) {
+vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, out vec2 rain) {
+    rain = vec2(0.0);
+    if (surface.w >= 0.0 && u_wetness > 0.0) { rain = rainResponse(int(round(tint.a))); }
     float scale = texCoord.x;
     // Single-layer tops bypass the wall and palette loops entirely.
     if (surface.w >= 0.0 && n.z >= .87) {
@@ -189,7 +201,9 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
         vec3 finish;
         vec2 xy;
         if (surface.w < 0.0) {
-            turf += amount * mixedGround(p, shift, grad, pigment, finish, xy);
+            vec2 layerRain;
+            turf += amount * mixedGround(p, shift, grad, pigment, finish, xy, layerRain);
+            rain += amount * layerRain;
         } else {
             finish = groundLayer(p + shift, grad, pigment, xy);
         }
@@ -270,11 +284,12 @@ void main() {
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
     vec3 orm;
 #ifdef VK_BOARD
+    vec2 rain;
     bool projected = mixed || surface.x < 0.0;
     vec4 turf = vec4(0.0);
     if (projected) {
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
-        turf = projectedGround(slopeNormal, wx, wy, base, orm, N);
+        turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
         orm.r *= texCoord.y;
     } else
 #endif
@@ -291,9 +306,10 @@ void main() {
     }
     N *= side;
     float film = 0.0;
+    float damp = 0.0;
 #ifdef SOIL_PASS
     // Resolve the original terrain family even when other layers blend into it.
-    int layer = mixed ? int(u_terrain[int(-1.0 - surface.w)].x) : int(surface.w);
+    int layer = mixed ? int(u_terrain[int(-1.0 - surface.w) & 63].x) : int(surface.w);
     int flags = projected && layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
     // Sample the tone fields once per pixel even where several families blend by height.
     if (!mixed && (flags & 1) != 0) { turf = vec4(base.rgb, 1.0); }
@@ -304,8 +320,9 @@ void main() {
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
     if (u_soilSlot >= 0.0 && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
         float sand = (flags & 8) != 0 ? 1.0 : 0.0;
-        film = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
-        orm.g = mix(orm.g, .06, film);
+        vec2 soil = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
+        film = soil.x;
+        damp = soil.y;
     }
 #endif
     vec3 emission = vec3(0.0);
@@ -371,6 +388,33 @@ void main() {
         orm.b *= 1.0 - scar.r;
         emission *= 1.0 - scar.r;
     }
+    if (u_wetness > 0.0 && (projected || coat)) {
+        if (coat) { rain = vec2(fract(-1.0 - surface.z) * 4.0, smoothstep(.2, .8, slopeNormal.z)); }
+        float wet = u_wetness * rain.y;
+#ifdef SOIL_PASS
+        if (bankProfile.y < 0.0) { wet *= 1.0 - smoothstep(0.0, 1.0, -bankProfile.x); }
+#endif
+        float saturated, retention;
+        float coating = rainCoating(wet, rain.x, damp, saturated, retention);
+        // Use the continuous world footprint from before projection, cutout tests and the wetness branch.
+        if (wet > 0.0 && face.z > .97) {
+            vec2 p = world.xy / u_boardScale.x;
+            vec2 dx = wx.xy / u_boardScale.x, dy = wy.xy / u_boardScale.x;
+            float pixels = inversesqrt(max(1e-10, min(dot(dx, dx), dot(dy, dy))));
+            float detail = clamp((pixels - 12.0) / 28.0, 0.0, 1.0);
+            if (detail > 0.0) {
+                float pool = rainPuddle(p, wet, rain.x) * smoothstep(.97, .999, face.z) * detail;
+                if (pool > 0.0) {
+                    vec2 rings = rainRippleField(p, rainRippleDetail(dx, dy)).xy;
+                    N = normalize(mix(N, normalize(vec3(rings, 1.0)), pool * retention));
+                    coating = mix(coating, 1.0, pool);
+                }
+            }
+        }
+        film = max(film, coating * retention);
+        base.rgb = wetAlbedo(base.rgb, groundAbsorption(wet * (1.0 - saturated), rain.x));
+    }
+    orm.g = mix(orm.g, .06, film);
     if (projected) {
         float level = world.z / u_boardScale.y;
 #ifdef SOIL_PASS

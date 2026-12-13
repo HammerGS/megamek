@@ -797,9 +797,8 @@ void main() {
     float wet = u_wetness * rainCover * exposed;
     // Moisture darkens porous peat, but does not turn its entire surface into standing water. Rain
     // coating and transient puddles both respect that absorption; permanent pools remain fully wet.
-    float saturated = smoothstep(0.0, .28, biomeDamp);
-    float rainRetention = mix(1.0, .15, saturated);
-    float rainFilm = wet * max(0.0, response);
+    float saturated, rainRetention;
+    float rainFilm = rainCoating(wet, response, biomeDamp, saturated, rainRetention);
     float film = max(rainFilm * rainRetention, biomePool);
     // The moving wash is a thin reflective film on the actual bank triangles. Its edge follows
     // their height, so it runs farther up a shallow beach and stops at the foot of a steep rise.

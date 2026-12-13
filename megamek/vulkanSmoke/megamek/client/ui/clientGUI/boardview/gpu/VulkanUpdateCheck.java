@@ -23,8 +23,8 @@ final class VulkanUpdateCheck implements BoardSource {
         var empty = start.withScene(fixture.initial().withUnits(List.of())).withTimeline(List.of());
         var dusk = new Frame(empty.scene(), empty.timeline(), empty.context(), empty.globalCommands(), empty.tooltip(),
               empty.hexDetails(), empty.centerRequest(), empty.boardGeneration(), empty.actorName(),
-              new BoardAtmosphere.Settings(18, .6f, 0, 2, 0, -.5f), empty.reports(), empty.status(), empty.panels(),
-              empty.boardState());
+              new BoardAtmosphere.Settings(18, .6f, 0, 2, 0, -.5f, new BoardAtmosphere.Effects(.8f, 0, 0, 0, 0, .7f, 90)),
+              empty.reports(), empty.status(), empty.panels(), empty.boardState());
         var missing = empty.withScene(null);
         var next = new Frame(fixture.initial(), List.of(), null, List.of(), "", start.centerRequest(),
               start.boardGeneration() + 1, "", start.scenarioAtmosphere());

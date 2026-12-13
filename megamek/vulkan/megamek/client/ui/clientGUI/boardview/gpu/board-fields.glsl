@@ -46,8 +46,8 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, inout vec4 
     base.rgb = base.rgb - turf.rgb + color * authoredPigmentGain(vec3(1.0) + pigment);
 }
 
-// World derivatives are captured before the coverage tests. Only open pools receive a water film.
-float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
+// Return permanent pool coverage and soil moisture separately for the transient rain film.
+vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     vec4 cover, fringe;
     float tundra;
@@ -56,7 +56,7 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
     float rim = shore ? 99.0 : bankProfile.x;
     biomeCover(worldMetres, face, shore, above, max(bankProfile.y - 1.0, 0.0),
           length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
-    if (max(fringe.x, fringe.y + fringe.z) < .0001) { return 0.0; }
+    if (max(fringe.x, fringe.y + fringe.z) < .0001) { return vec2(0.0); }
 
     pixelMetres = max(max(length(dx), length(dy)), 1e-4);
     float broad, grain;
@@ -90,7 +90,7 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
         N = normalize(N + vec3(field.slope, 0.0));
         orm.r *= field.cavity;
     }
-    if (fringe.y + fringe.z <= 0.0) { return 0.0; }
+    if (fringe.y + fringe.z <= 0.0) { return vec2(0.0); }
     WetlandFloor wet = wetlandFloor(worldMetres, dx, dy, face, shore, above, rim, sand, cover, fringe,
           broad, grain, base.a, height, base.rgb, orm.g, orm.r);
     orm.b *= 1.0 - wet.amount;
@@ -108,5 +108,5 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
         }
         N = normalize(mix(N, normalize(vec3(-ripple, 1.0)), wet.pool));
     }
-    return wet.pool;
+    return vec2(wet.pool, wet.damp);
 }

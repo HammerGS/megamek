@@ -276,14 +276,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void triangle(Coords at, String material, Vector3 a, Vector3 b, Vector3 c,
+    public void triangle(Coords at, VulkanGround.Layer material, Vector3 a, Vector3 b, Vector3 c,
           Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface) {
         beginHex(at);
-        var layer = surfaces.computeIfAbsent(material, this::surface);
+        var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         if (!prepareFace(a, b, c)) { return; }
-        point(a, na, layer, surface);
-        point(b, nb, layer, surface);
-        point(c, nc, layer, surface);
+        point(a, na, layer, surface, material.family());
+        point(b, nb, layer, surface, material.family());
+        point(c, nc, layer, surface, material.family());
     }
 
     private boolean prepareFace(Vector3 a, Vector3 b, Vector3 c) {
@@ -309,24 +309,26 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         int main = terrainSlot(base, wall), first = terrainSlot(palette.first(), wall);
         int second = terrainSlot(palette.second(), wall), third = terrainSlot(palette.third(), wall);
+        // Main index (6 bits) and four logical families (4 bits each) fit exactly in the flat material word.
+        main |= base << 6 | palette.first() << 10 | palette.second() << 14 | palette.third() << 18;
         blendPoint(t.a(), palette, main, first, second, third);
         blendPoint(t.b(), palette, main, first, second, third);
         blendPoint(t.c(), palette, main, first, second, third);
     }
 
     @Override
-    public void ground(Coords at, String material, VertexInfo a, VertexInfo b, VertexInfo c) {
+    public void ground(Coords at, VulkanGround.Layer material, VertexInfo a, VertexInfo b, VertexInfo c) {
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
-        var layer = surfaces.computeIfAbsent(material, this::surface);
-        groundPoint(a, layer);
-        groundPoint(b, layer);
-        groundPoint(c, layer);
+        var layer = surfaces.computeIfAbsent(material.name(), this::surface);
+        groundPoint(a, layer, material.family());
+        groundPoint(b, layer, material.family());
+        groundPoint(c, layer, material.family());
     }
 
-    private void groundPoint(VertexInfo v, Surface layer) {
+    private void groundPoint(VertexInfo v, Surface layer, int family) {
         position(v.position, v.normal, layer.scale(), v.color.r);
-        vertices.add(1, 1, 1, 1);
+        vertices.add(1, 1, 1, family);
         if (planting.needsSoil()) { profile(v, -1, layer.index()); }
         else { single(layer); }
         weld(v.position);
@@ -338,7 +340,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private int terrainSlot(int family, boolean wall) {
-        int slot = surfaces.computeIfAbsent(VulkanGround.material(family, wall), this::surface).index();
+        int slot = surfaces.computeIfAbsent(VulkanGround.material(family, wall).name(), this::surface).index();
         terrainSlots = Math.max(terrainSlots, slot + 1);
         return slot;
     }
@@ -395,10 +397,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface) {
+    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family) {
         var shade = surface == null ? null : surface.relief.shade(p);
         position(p, n, layer.scale(), shade == null ? 1 : shade.occlusion());
-        vertices.add(1, 1, 1, 1);
+        vertices.add(1, 1, 1, family);
         if (surface == null || !planting.needsSoil()) {
             single(layer);
         } else {
@@ -434,13 +436,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void patch(Coords at, String name, float[] data, int count, short[] order, int length) {
         beginHex(at);
         var layer = surfaces.computeIfAbsent(name, this::surface);
+        String road = name.startsWith("roads/") ? name.substring("roads/".length()) : null;
+        // Keep the fractional part below .5, as for the metal selector. The atlas still samples the same mask.
+        float retention = GpuTerrain.roadResponse(road) * .25f;
         int base = vertices.size / 16;
         for (int i = 0; i < count * 16; i += 16) {
             box.ext(data[i], data[i + 1], data[i + 2]);
             data[i + 12] = layer.material().roughness();
             data[i + 13] = layer.material().metallic();
             // Negative cutoffs identify masked coats. Their tint carries both sets of mask coordinates.
-            data[i + 14] = -1 - data[i + 14];
+            data[i + 14] = -1 - data[i + 14] - retention;
             data[i + 15] = layer.index();
         }
         vertices.addAll(data, 0, count * 16);
@@ -600,6 +605,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
     private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle) {
+        // Rain can start after installation even on a bare board. Only mapped biomes need the hex table.
+        var noise = GpuWaterShader.rainNoisePixels();
+        int size = noise.getWidth();
+        ByteBuffer copy;
+        try {
+            var data = noise.getPixels();
+            copy = ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
+        } finally {
+            noise.dispose();
+        }
+        if (!planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsSoil()) {
+            return new VulkanMaterials.Cover(size, copy, 0, 0, null, new float[0]);
+        }
         // board-parameters.glsl: light projection (written per frame), density, height, crop thresholds and flags.
         float[] params = new float[24 + 64 + 4];
         params[88] = mantle;
@@ -616,7 +634,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         System.arraycopy(GpuBiomeVegetation.CROP_KEEP, 0, params, 18, 2);
         System.arraycopy(GpuBiomeVegetation.CROP_FADE, 0, params, 20, 2);
         for (var family : BoardScene.Surface.values()) {
-            var surface = surfaces.get(VulkanGround.material(family.ordinal(), false));
+            var surface = surfaces.get(VulkanGround.material(family.ordinal(), false).name());
             if (surface == null) { continue; }
             int layer = textures.layer(surface.material());
             int bit = 1 << family.ordinal();
@@ -635,14 +653,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // RGBA8888 stores red in the high byte, so use ByteBuffer's default big-endian int view.
         var hexes = ByteBuffer.allocateDirect(pixels.length * Integer.BYTES);
         hexes.asIntBuffer().put(pixels);
-        var noise = GpuWaterShader.rainNoisePixels();
-        try {
-            var data = noise.getPixels();
-            var copy = ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
-            return new VulkanMaterials.Cover(noise.getWidth(), copy, scene.width(), scene.height(), hexes, params);
-        } finally {
-            noise.dispose();
-        }
+        return new VulkanMaterials.Cover(size, copy, scene.width(), scene.height(), hexes, params);
     }
 
     /** Reserve the final arrays before the road atlas expands the compact coats into full vertices. */
@@ -692,7 +703,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var switches = picking.settings().switches();
         if (planting.has(GroundCoverPlan.Kind.GRASS) && switches.on(BoardSwitch.GROUND_SECOND_LAYER)
               && switches.on(BoardSwitch.GROUND_WEAR_THROUGH)
-              && surfaces.containsKey(VulkanGround.material(BoardScene.Surface.GRASS.ordinal(), false))) {
+              && surfaces.containsKey(VulkanGround.material(BoardScene.Surface.GRASS.ordinal(), false).name())) {
             var name = "terrain/surfaces/" + GpuTerrain.mantleMaterial(BoardScene.Surface.GRASS);
             mantle = surfaces.computeIfAbsent(name, this::surface).index();
             terrainSlots = Math.max(terrainSlots, mantle + 1);
@@ -710,10 +721,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var textures = new VulkanTextures(materials, load.progress, () -> load.cancelled);
         load.check();
         load.progress.begin("meshes", 1);
-        var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.needsSoil()
-              ? cover(textures, switches, soil, mantle) : null;
+        var groundCover = cover(textures, switches, soil, mantle);
         float[] layers = new float[surfaces.size()];
-        var terrain = new FloatArray(terrainSlots * 4);
+        // Crust and molten bank borrow volcanic rock but never collect liquid rain.
+        var terrain = new FloatArray(16 + terrainSlots * 4);
+        terrain.setSize(16);
+        Arrays.fill(terrain.items, 0, 16, -1);
+        for (var family : BoardScene.Surface.values()) { terrain.items[family.ordinal()] = GpuTerrain.groundResponse(family); }
         for (var surface : surfaces.values()) {
             float layer = textures.coordinate(surface.material());
             layers[surface.index()] = layer;

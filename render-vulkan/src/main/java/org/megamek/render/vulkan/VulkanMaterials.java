@@ -13,8 +13,8 @@ import org.lwjgl.vulkan.*;
 
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
-    // Binding 5 packs the terrain table, board scale and two lighting vectors in std140 layout.
-    private static final int TERRAIN_FLOATS = 64 * 4, LIGHT_FLOATS = 12;
+    // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
+    private static final int TERRAIN_FLOATS = 16 + 64 * 4, LIGHT_FLOATS = 12;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
@@ -104,7 +104,9 @@ public final class VulkanMaterials implements AutoCloseable {
         if (artwork != null) { planes[ARTWORK] = artwork.plane(); }
         if (cover != null) {
             planes[NOISE] = new Plane(cover.size, cover.size, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
-            planes[HEXES] = new Plane(cover.width, cover.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+            if (cover.hexes != null) {
+                planes[HEXES] = new Plane(cover.width, cover.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+            }
         }
         images = new VulkanImage[planes.length];
         try (var stack = MemoryStack.stackPush()) {
@@ -337,7 +339,8 @@ public final class VulkanMaterials implements AutoCloseable {
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
           ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
         if ((metal == null) != (planes[2] == null)
-              || (cover == null) != (planes[HEXES] == null)
+              || (cover == null) != (planes[NOISE] == null)
+              || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
               || (water == null) != (planes[DETAIL] == null)
               || (water == null || water.field == null) != (planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)

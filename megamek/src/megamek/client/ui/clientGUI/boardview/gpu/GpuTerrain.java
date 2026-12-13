@@ -8082,7 +8082,7 @@ final class GpuTerrain implements Disposable {
                 material = material(mask.textureDescription.texture, true);
                 material.set(new Ground(.65f));
                 material.set(new GpuRoads.Coats(roadMaps, terrainLayers()));
-                coat = GpuRoads.coat(maps, patch, "dirt".equals(road) ? .15f : .65f);
+                coat = GpuRoads.coat(maps, patch, roadResponse(road));
             } else if (road != null) {
                 material = roadMaterial(road, true);
             } else {
@@ -8119,7 +8119,7 @@ final class GpuTerrain implements Disposable {
         Material material = material(maps.color(), blended);
         if (maps.normal() != null) { material.set(TextureAttribute.createNormal(maps.normal())); }
         if (maps.surface() != null) { material.set(new GpuRoads.Maps(maps.surface(), GpuRoads.MATERIALS.indexOf(name))); }
-        material.set(new Ground(name.equals("dirt") ? .15f : .65f));
+        material.set(new Ground(roadResponse(name)));
         if (name.equals("dirt")) { material.set(new GpuRoads.Soil()); }
         return material;
     }
@@ -8542,8 +8542,10 @@ final class GpuTerrain implements Disposable {
               : topVertex(p, coords, art, agitation).setNor(normal);
     }
 
-    /** How much water film a surface's exposed material takes; negative excludes snow. */
-    private static float groundResponse(BoardScene.Surface surface) {
+    static float roadResponse(String road) { return "dirt".equals(road) ? .15f : .65f; }
+
+    /** How much water film a surface's exposed material takes. Negative excludes snow. */
+    static float groundResponse(BoardScene.Surface surface) {
         return switch (surface) {
             case SNOW -> -1;
             case SAND -> 0.05f;

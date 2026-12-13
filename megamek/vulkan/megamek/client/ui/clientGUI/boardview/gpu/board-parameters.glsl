@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef VK_BOARD
 layout(std140, binding=5) uniform Board {
+    vec4 u_retention[4];
     vec4 u_terrain[64];
     vec4 u_boardScale;
     vec4 u_illumination[2];

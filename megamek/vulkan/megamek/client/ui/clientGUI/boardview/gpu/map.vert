@@ -35,7 +35,7 @@ void main() {
         weights = color; // Road atlas coordinates and local mask UV.
     } else if (surface.w < 0.0) {
         // Mixed ground uses palette slots. Resolve their layers once per vertex.
-        ivec4 slots = ivec4(-1.0 - surface.w, surface.xyz);
+        ivec4 slots = ivec4(int(-1.0 - surface.w) & 63, surface.xyz);
         vec3 shares = vec3(0.0);
         for (int i = 0; i < 4; i++) { shares += color[i] * land(int(u_terrain[slots[i]].x)); }
         weights = vec4(shares, dot(color, vec4(1.0)));

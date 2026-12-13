@@ -114,6 +114,7 @@ public final class VulkanShaders {
                       .replace("flat in vec3 v_impostorFrame;", "layout(location=6) flat in vec3 v_impostorFrame;")
                       .replace("flat in vec4 v_impostorTree;", "layout(location=8) flat in vec4 v_impostorTree;");
             } else if (file.equals("water.frag")) {
+                lighting += "\n" + read("rain-surface.glsl");
                 lighting += "\n#define WATER_GRAVITY " + BoardAtmosphere.STANDARD_GRAVITY + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += """
@@ -125,7 +126,7 @@ public final class VulkanShaders {
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
                 if (vulkan) {
-                    lighting += "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
+                    lighting += "\n" + read("rain-surface.glsl") + "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
                           + damage() + "\n" + read("scar-material.glsl");
                 }
             }

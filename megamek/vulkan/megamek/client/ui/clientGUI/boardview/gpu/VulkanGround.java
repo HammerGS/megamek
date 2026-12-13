@@ -12,12 +12,17 @@ import megamek.common.board.Coords;
 
 /** Emits an Enhanced chunk's opaque terrain from the same CPU preparation as drawing and picking. */
 final class VulkanGround {
-    private static final String[] GROUND = new String[BoardScene.Surface.values().length];
-    private static final String[] WALL = new String[GROUND.length];
+    // Several families borrow the same cliff texture but retain different surface properties.
+    record Layer(String name, int family) { }
+
+    private static final Layer[] GROUND = new Layer[BoardSurfaceBlend.FAMILIES];
+    private static final Layer[] WALL = new Layer[GROUND.length];
     static {
-        for (var family : BoardScene.Surface.values()) {
-            GROUND[family.ordinal()] = "terrain/surfaces/" + GpuTerrain.groundMaterial(family);
-            WALL[family.ordinal()] = "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+        var families = BoardScene.Surface.values();
+        for (int i = 0; i < GROUND.length; i++) {
+            var family = i < families.length ? families[i] : BoardScene.Surface.VOLCANO;
+            GROUND[i] = new Layer("terrain/surfaces/" + GpuTerrain.groundMaterial(family), i);
+            WALL[i] = new Layer("terrain/surfaces/" + GpuTerrain.wallMaterial(family), i);
         }
     }
 
@@ -25,10 +30,10 @@ final class VulkanGround {
 
     /** Consume borrowed coordinates immediately. Null normals request a flat face normal. */
     interface Sink {
-        void triangle(Coords owner, String material, Vector3 a, Vector3 b, Vector3 c,
+        void triangle(Coords owner, Layer material, Vector3 a, Vector3 b, Vector3 c,
               Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface);
 
-        void ground(Coords owner, String material, VertexInfo a, VertexInfo b, VertexInfo c);
+        void ground(Coords owner, Layer material, VertexInfo a, VertexInfo b, VertexInfo c);
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
 
@@ -38,9 +43,7 @@ final class VulkanGround {
         void endHex(float stoneDiameter);
     }
 
-    static String material(int family, boolean wall) {
-        // Volcanic crust and bank are additional blend roles beyond the ordinary terrain families.
-        if (family >= BoardSurfaceBlend.CRUST) { family = BoardScene.Surface.VOLCANO.ordinal(); }
+    static Layer material(int family, boolean wall) {
         return (wall ? WALL : GROUND)[family];
     }
 
@@ -100,9 +103,9 @@ final class VulkanGround {
         } else {
             var cover = waters.computeIfAbsent(water,
                   key -> GpuWaterCover.coveringWaters(scene, key, prepared.surfaces()));
-            String name = faceMaterial(surface, face);
+            var layer = faceMaterial(surface, face);
             GpuWaterCover.coveredPolygons(surface, face, cover, polygon ->
-                  GpuWaterCover.fan(polygon, t -> sink.ground(surface.tile.coords(), name, t.get(0), t.get(1), t.get(2))));
+                  GpuWaterCover.fan(polygon, t -> sink.ground(surface.tile.coords(), layer, t.get(0), t.get(1), t.get(2))));
         }
     }
 
@@ -113,7 +116,7 @@ final class VulkanGround {
         });
     }
 
-    private static String faceMaterial(BoardSurface surface, BoardSurface.Face face) {
+    private static Layer faceMaterial(BoardSurface surface, BoardSurface.Face face) {
         var shade = surface.relief.shade(face.a());
         boolean wall = shade == null ? face.finish() == BoardSurface.Finish.WALL
               : shade.kind().cliff() || shade.kind() == BoardRelief.Kind.ROCK
@@ -186,8 +189,8 @@ final class VulkanGround {
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
               .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()) : null;
         for (var f : shape.facets()) {
-            String name = material(family, deck.natural() && f.part() != BoardBridge.Part.TOP);
-            sink.triangle(owner, name, f.a(), f.b(), f.c(),
+            var layer = material(family, deck.natural() && f.part() != BoardBridge.Part.TOP);
+            sink.triangle(owner, layer, f.a(), f.b(), f.c(),
                   normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),
                   normals == null ? f.normal() : normals.get(f.c()), null);
         }

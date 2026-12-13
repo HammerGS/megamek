@@ -1,9 +1,4 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#ifdef VK_BOARD
-// The same seeded 64x64 texture as surface-noise.glsl, here in its own layer without tiling.
-layout(binding=11) uniform sampler2DArray u_surfaceNoise;
-#define rainNoiseAt(uv) vec3(uv, 0.0)
-#endif
 #define GROUND_NOISE(uv) textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0)
 
 // Broad patches (~9 m), fine details (~2.5 m) and regions (~40 m). Sample the broad channels together at

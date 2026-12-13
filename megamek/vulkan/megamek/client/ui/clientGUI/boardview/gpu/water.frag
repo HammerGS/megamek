@@ -128,7 +128,9 @@ void main() {
                   textureGrad(u_detail, vec3(b, 0.0), wx * 3.8, wy * 3.8).rgb, flow.weight.y) - .5;
             fine *= mix(1.0, liquidFlowVariance(flow), running);
             vec2 slope = swell.xy * (.22 * (1.0 - running)) + fine.xy * (.05 + .24 * running + .4 * tint.z);
-            N = normalize(N - vec3(slope * turn * edge, 0.0));
+            vec2 waveSlope = slope * turn;
+            if (u_wetness > 0.0) { waveSlope += rainRippleField(p, rainRippleDetail(dx, dy)).xy; }
+            N = normalize(N - vec3(waveSlope * edge, 0.0));
             light += sun * (.55 * (max(dot(N, L), 0.0) - max(L.z, 0.0)));
             float grain = fine.b + swell.b * .4;
             float churn = 1.0 - smoothstep(.35, 2.4, tint.x + grain * .45);
