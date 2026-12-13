@@ -66,7 +66,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final FloatArray vertices = new FloatArray(), instances = new FloatArray(), bounds = new FloatArray();
     private final IntArray indices = new IntArray();
     private final List<Draw> draws = new ArrayList<>();
-    private final Map<GeneratedMesh.Weld, Integer> welded = new HashMap<>();
+    private final GeneratedMesh.Welder welded = new GeneratedMesh.Welder(vertices, 16);
     private final BoundingBox extent = new BoundingBox().inf(), box = new BoundingBox().inf();
     private final BoundingBox waterBox = new BoundingBox().inf();
     private final Vector3 center = new Vector3(), face = new Vector3(), edge = new Vector3();
@@ -224,15 +224,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void weld(Vector3 p) {
-        int start = vertices.size - 16;
-        Integer index = welded.putIfAbsent(new GeneratedMesh.Weld(vertices.items, start, 16), start / 16);
-        if (index != null) {
-            vertices.truncate(start);
-            indices.add(index);
-        } else {
-            indices.add(start / 16);
-            box.ext(p);
-        }
+        int size = vertices.size;
+        indices.add(welded.weldLast());
+        if (vertices.size == size) { box.ext(p); }
     }
 
     @Override

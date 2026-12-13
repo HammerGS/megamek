@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -1030,18 +1029,18 @@ final class BoardIndustrial {
 
     /**
      * A plant's own mesh as model data, its vertices welded (one where triangles share position, normal, colour and
-     * texture coordinates: GeneratedMesh#weld) and indexed; null when it has none.
+     * texture coordinates: GeneratedMesh.Welder) and indexed; null when it has none.
      */
     static RigidGlb.Data welded(GeneratedMesh mesh, String id) {
         if (mesh.parts.isEmpty()) { return null; }
         RigidGlb.Data data = mesh.data(id, false);
         for (var modelMesh : data.meshes) {
             var vertices = new FloatArray();
-            Map<GeneratedMesh.Weld, Integer> welded = new HashMap<>();
+            var welded = new GeneratedMesh.Welder(vertices, RigidGlb.STRIDE);
             for (var part : modelMesh.parts) {
                 for (int i = 0; i < part.indices.length; i++) {
                     int at = Short.toUnsignedInt(part.indices[i]) * RigidGlb.STRIDE;
-                    part.indices[i] = (short) GeneratedMesh.weld(modelMesh.vertices, at, RigidGlb.STRIDE, vertices, welded);
+                    part.indices[i] = (short) welded.add(modelMesh.vertices, at);
                 }
             }
             modelMesh.vertices = vertices.toArray();

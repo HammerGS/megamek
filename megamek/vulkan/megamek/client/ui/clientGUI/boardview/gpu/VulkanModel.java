@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.graphics.GL20;
@@ -78,7 +77,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
             }
             int start = packed.size;
             // Material parameters will be baked per vertex, so coincident vertices across finishes stay separate.
-            var byMaterial = new HashMap<String, Map<GeneratedMesh.Weld, Integer>>();
+            var byMaterial = new HashMap<String, GeneratedMesh.Welder>();
             for (var mesh : source.meshes) {
                 for (var part : mesh.parts) {
                     var material = Objects.requireNonNull(parts.get(part.id), part.id);
@@ -88,13 +87,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
                     int first = packed.size / RigidGlb.STRIDE;
-                    var welded = byMaterial.computeIfAbsent(material.id(), key -> new HashMap<>());
+                    var welded = byMaterial.computeIfAbsent(material.id(), key -> new GeneratedMesh.Welder(packed, RigidGlb.STRIDE));
                     int startIndex = indices.size;
                     for (int i = 0; i < part.indices.length; i += 3) {
                         int face = indices.size;
                         for (int k = i; k < i + 3; k++) {
                             int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
-                            indices.add(GeneratedMesh.weld(mesh.vertices, at, RigidGlb.STRIDE, packed, welded));
+                            indices.add(welded.add(mesh.vertices, at));
                         }
                         // Leaf cards often repeat their two triangles backwards. Both passes already draw both sides.
                         if (material.alphaCutoff() > 0 && (reversed(startIndex, face, 6) || reversed(startIndex, face, 3))) {

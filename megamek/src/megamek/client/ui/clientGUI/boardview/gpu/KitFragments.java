@@ -832,6 +832,7 @@ final class KitFragments implements Disposable {
         for (int channel = 0; channel < split.parts(); channel++) {
             var vertices = new FloatArray();
             var indices = new ShortArray();
+            var welded = new GeneratedMesh.Welder(vertices, stride);
             float[] table = new float[8 * pieces];
             for (int piece = 0; piece < pieces; piece++) {
                 boxes[piece].getCenter(centre);
@@ -846,13 +847,13 @@ final class KitFragments implements Disposable {
                 table[8 * piece + 5] = half.y;
                 table[8 * piece + 6] = half.z;
                 table[8 * piece + 7] = turns[piece];
-                Map<GeneratedMesh.Weld, Integer> welded = new HashMap<>();
+                welded.clear();
                 FloatArray own = split.triangles()[piece][channel];
-                for (int at = 0; at < own.size; at += stride) { indices.add(GeneratedMesh.weld(own.items, at, stride, vertices, welded)); }
+                for (int at = 0; at < own.size; at += stride) { indices.add(welded.add(own.items, at)); }
                 if (channel == split.capped() && split.caps() != null) {
                     FloatArray closing = split.caps()[piece];
                     for (int at = 0; at < closing.size; at += stride) {
-                        indices.add(GeneratedMesh.weld(closing.items, at, stride, vertices, welded));
+                        indices.add(welded.add(closing.items, at));
                     }
                 }
                 if (vertices.size / stride > MESH_VERTICES - 1) { return null; }

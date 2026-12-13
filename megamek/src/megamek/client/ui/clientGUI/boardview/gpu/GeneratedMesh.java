@@ -23,6 +23,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntIntMap;
 
 /**
  * Generated geometry: triangles by board material, in RigidGlb's vertex layout (position, normal, colour, UV),
@@ -497,7 +498,7 @@ final class GeneratedMesh {
         Set<String> materials = new HashSet<>();
         var vertices = new FloatArray();
         List<ModelMeshPart> meshParts = new ArrayList<>();
-        Map<Weld, Integer> welded = new HashMap<>();
+        var welded = new Welder(vertices, RigidGlb.STRIDE);
         for (var piece : pieces.entrySet()) {
             int count = piece.getValue().parts.values().stream().mapToInt(part -> part.size / RigidGlb.STRIDE).sum();
             if (vertices.size > 0 && vertices.size / RigidGlb.STRIDE + count > MESH_VERTICES) {
@@ -518,7 +519,7 @@ final class GeneratedMesh {
                 meshPart.primitiveType = GL20.GL_TRIANGLES;
                 meshPart.indices = new short[part.size / RigidGlb.STRIDE];
                 for (int i = 0; i < meshPart.indices.length; i++) {
-                    meshPart.indices[i] = (short) weld(part.items, i * RigidGlb.STRIDE, RigidGlb.STRIDE, vertices, welded);
+                    meshPart.indices[i] = (short) welded.add(part.items, i * RigidGlb.STRIDE);
                 }
                 meshParts.add(meshPart);
                 if (materials.add(material)) {
@@ -553,30 +554,45 @@ final class GeneratedMesh {
         return suffix < 0 ? key : key.substring(0, suffix);
     }
 
-    /**
-     * The index in {@code vertices} of the vertex record of {@code stride} floats at {@code offset} in {@code items}: one
-     * already there with every bit the same ({@code welded}), or the record added.
-     */
-    static int weld(float[] items, int offset, int stride, FloatArray vertices, Map<Weld, Integer> welded) {
-        return welded.computeIfAbsent(new Weld(items, offset, stride), ignored -> {
-            vertices.addAll(items, offset, stride);
-            return vertices.size / stride - 1;
-        });
-    }
+    /** Store destination offsets so array growth never retains old buffers or requires per-vertex keys. */
+    static final class Welder {
+        private final IntIntMap offsets = new IntIntMap();
+        private final FloatArray vertices;
+        private final int stride;
 
-    /** A vertex in the source geometry, which stays unchanged for the lifetime of the weld table. */
-    record Weld(float[] items, int offset, int stride) {
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof Weld weld && stride == weld.stride
-                  && Arrays.equals(items, offset, offset + stride, weld.items, weld.offset, weld.offset + stride);
+        Welder(FloatArray vertices, int stride) {
+            this.vertices = vertices;
+            this.stride = stride;
         }
 
-        @Override
-        public int hashCode() {
+        void clear() { offsets.clear(); }
+
+        int add(float[] source, int at) {
+            int offset = intern(source, at, vertices.size);
+            if (offset == vertices.size) { vertices.addAll(source, at, stride); }
+            return offset / stride;
+        }
+
+        /** Terrain writes the vertex directly into the destination. Keep only its first occurrence. */
+        int weldLast() {
+            int last = vertices.size - stride;
+            int offset = intern(vertices.items, last, last);
+            if (offset != last) { vertices.truncate(last); }
+            return offset / stride;
+        }
+
+        private int intern(float[] source, int at, int next) {
             int hash = 1;
-            for (int i = offset; i < offset + stride; i++) { hash = 31 * hash + Float.floatToIntBits(items[i]); }
-            return hash;
+            for (int i = at; i < at + stride; i++) { hash = 31 * hash + Float.floatToIntBits(source[i]); }
+            // Compare the entire record on collisions. Normals, UVs and signed zero can distinguish seams.
+            for (;; hash++) {
+                int offset = offsets.get(hash, -1);
+                if (offset < 0) {
+                    offsets.put(hash, next);
+                    return next;
+                }
+                if (Arrays.equals(source, at, at + stride, vertices.items, offset, offset + stride)) { return offset; }
+            }
         }
     }
 
