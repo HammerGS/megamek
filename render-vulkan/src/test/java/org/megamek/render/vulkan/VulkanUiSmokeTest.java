@@ -62,6 +62,7 @@ class VulkanUiSmokeTest {
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, w, h);
               var shapes = VulkanShapes.triangles(gpu, VK_NULL_HANDLE, target);
+              var ui = new VulkanUi(gpu, VK_NULL_HANDLE, target, new GlyphAtlas());
               var buffer = new VulkanBuffer(gpu, target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
               var stack = MemoryStack.stackPush()) {
             // Cover all three regions with each color. At equal depth only the visible triangle should survive.
@@ -81,6 +82,11 @@ class VulkanUiSmokeTest {
             vkCmdClearAttachments(cmd, clear, area);
             target.end(cmd);
             shapes.draw(cmd, target, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 });
+            var label = ui.addLayer();
+            label.elevation(.5f);
+            label.rectangle(0, 0, w, 6, 0xff00ff00);
+            ui.addLayer().rectangle(0, h - 6, w, 6, 0xff00ff00);
+            ui.draw(cmd, target);
             target.copyTo(cmd, buffer.handle(), 0);
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
             commands.submit();
@@ -93,6 +99,9 @@ class VulkanUiSmokeTest {
                 assertEquals(i == 0 ? 188 : 0, pixels.get(at) & 255, 2);
                 assertEquals(i == 0 ? 0 : 137, pixels.get(at + 1) & 255, 2);
                 assertEquals(i == 0 ? 0 : 188, pixels.get(at + 2) & 255, 2);
+                int x = w / 6 + i * (w / 3);
+                assertEquals(i == 0 ? 0 : 255, pixels.get(4 * (2 * w + x) + 1) & 255);
+                assertEquals(255, pixels.get(4 * ((h - 2) * w + x) + 1) & 255);
                 assertEquals(i < 2 ? 42 : 0, pixels.getInt(4 * w * h + at));
                 assertEquals(i == 0 ? .75f : i == 1 ? .5f : 0f, pixels.getFloat(8 * w * h + at));
             }

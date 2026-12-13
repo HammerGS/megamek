@@ -94,6 +94,7 @@ public final class VulkanTarget implements AutoCloseable {
     public long renderPass() { return pass; }
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
+    boolean hasDepth() { return depthIndex >= 0; }
     public int width() { return width; }
     public int height() { return height; }
 

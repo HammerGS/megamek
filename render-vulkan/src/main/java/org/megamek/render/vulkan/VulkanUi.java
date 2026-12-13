@@ -23,6 +23,7 @@ public final class VulkanUi implements AutoCloseable {
     private final VulkanDevice gpu;
     private final VkDevice device;
     private final GlyphAtlas atlas;
+    private final boolean depth;
     private final IdentityHashMap<VkCommandBuffer, Slot> slots = new IdentityHashMap<>();
     private final List<Layer> layers = new ArrayList<>();
     private VulkanImage masks;
@@ -35,6 +36,7 @@ public final class VulkanUi implements AutoCloseable {
         this.gpu = gpu;
         this.atlas = atlas;
         device = gpu.handle();
+        depth = target.hasDepth();
         try (var stack = MemoryStack.stackPush()) {
             masks = VulkanImage.materialArray(gpu, SIZE, SIZE, LEVELS, 1, VK_FORMAT_R8_UNORM);
             descriptors(stack);
@@ -52,8 +54,11 @@ public final class VulkanUi implements AutoCloseable {
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             var blend = VulkanGraphicsPipeline.premultiplied(stack);
-            pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vertex, fragment,
-                  input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, null, blend);
+            // One pipeline handles both world labels and foreground UI. The latter uses the near plane.
+            var test = depth ? VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
+                  .depthTestEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL) : null;
+            pipeline = VulkanGraphicsPipeline.create(gpu, cache, depth ? target.linePass() : target.uiPass(),
+                  layout, vertex, fragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, test, blend);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -92,7 +97,7 @@ public final class VulkanUi implements AutoCloseable {
         private ByteBuffer instances = allocate(STRIDE * 128);
         private long revision;
         private float[] projection;
-        private float z;
+        private float z = 1;
 
         private Layer() { }
 
@@ -102,6 +107,7 @@ public final class VulkanUi implements AutoCloseable {
             projection = matrix;
         }
 
+        /** World elevation with a custom transform, otherwise reversed depth in [0,1] for a pixel layer. */
         public void elevation(float value) { z = value; }
         public boolean empty() { return instances.position() == 0; }
 
@@ -111,7 +117,7 @@ public final class VulkanUi implements AutoCloseable {
 
         public void clear() {
             instances.clear();
-            z = 0;
+            z = 1;
             revision++;
         }
 
@@ -157,7 +163,8 @@ public final class VulkanUi implements AutoCloseable {
                 slot.upload(cmd, stack);
                 uploaded = atlas.revision();
             }
-            target.beginUi(cmd);
+            if (depth) { target.beginLines(cmd); }
+            else { target.beginUi(cmd); }
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(set), null);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
@@ -169,6 +176,8 @@ public final class VulkanUi implements AutoCloseable {
                 if (layer.empty()) { continue; }
                 if (layer.projection != null) {
                     matrix.put(0, layer.projection);
+                    // World-space glyphs use their height for placement but stay legible over terrain.
+                    for (int row = 2; row < 16; row += 4) { matrix.put(row, matrix.get(row + 1)); }
                 } else {
                     matrix.put(0, PIXELS).put(0, 2f / target.width()).put(5, 2f / target.height());
                 }
