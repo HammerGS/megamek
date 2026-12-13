@@ -741,7 +741,9 @@ class GpuBridgeSmokeTest {
                   deck.corridor(), deck.cornerRises(), deck.rail());
             var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.FULL, new java.util.HashMap<>());
             var alternate = BoardBridgeSlope.build(tile, alternateDeck, footing);
-            float reach = 30 * s, tolerance = .05f * s;
+            // A 1.4-wide end post and a 1.5-wide chord differ by .05 per side. Keep the coincidence
+            // tolerance below that separation even when the facet intersection rounds across .05.
+            float reach = 30 * s, tolerance = .01f * s;
             int passed = 0;
             for (var facet : alternate.facets()) {
                 if (facet.part() != BoardBridge.Part.STEEL) { continue; }
@@ -753,8 +755,11 @@ class GpuBridgeSmokeTest {
                             && Math.abs(point.dst(ray.origin) - reach) < tolerance);
                 if (shared) { continue; }
                 var pick = terrain.selectionHit(scene, ray);
-                assertTrue(pick == null || Math.abs((float) Math.sqrt(pick.distance()) - reach) > tolerance,
-                      name + ": the undrawn end/joint alternative is not picked at " + c);
+                if (pick != null) {
+                    double distance = Math.sqrt(pick.distance());
+                    assertTrue(Math.abs(distance - reach) >= tolerance,
+                          () -> name + ": picked undrawn end/joint at " + c + " from " + distance + ", expected gap at " + reach);
+                }
                 passed++;
             }
             System.out.printf("TRUSS %s: %d steel facets, %d faces of undrawn alternatives looked through%n", name, steel.size(), passed);
