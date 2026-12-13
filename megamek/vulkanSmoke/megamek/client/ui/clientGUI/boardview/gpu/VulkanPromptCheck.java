@@ -17,20 +17,22 @@ import javax.swing.SwingUtilities;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.ClearRows;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogField;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRow;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.FieldKind;
 
 /** Answer nested Swing requests over a settled unit. Each readback also verifies the underlying IDs and depth. */
 record VulkanPromptCheck(VulkanUiCheck frames, GpuBoardSource source) {
     void verify(Path output, Runnable blockedPick) throws IOException {
         source.dialogSupport(VulkanPrompt::supports);
-        var form = post(new DialogRequest(0, DialogKind.FORM, "Settings", "", false,
-              List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, null, null, null, List.of()));
-        if (await(form) != null || source.dialog() != null) {
-            throw new AssertionError("Unsupported form did not return to Swing");
+        var missing = new DialogField("Mode", FieldKind.CHOICE, List.of(), 0, 0, "");
+        if (await(post(form(List.of(missing)))) != null || source.dialog() != null) {
+            throw new AssertionError("Choice without options did not return to Swing");
         }
         input();
+        forms();
 
         var choice = ask(new DialogRequest(0, DialogKind.CHOICE, "Deployment", "Choose a level", false,
               List.of("Select", "Cancel"), 0, 1, List.of(new DialogRow("Ground", "", null, true),
@@ -150,6 +152,108 @@ record VulkanPromptCheck(VulkanUiCheck frames, GpuBoardSource source) {
         answer = await(cancel);
         if (answer.button() != 1 || answer.text() != null) { throw new AssertionError("Escape submitted text"); }
         System.out.println("Verified Vulkan prompt text, bounded integers, Unicode editing and cancellation");
+    }
+
+    private static DialogRequest form(List<DialogField> fields) {
+        return new DialogRequest(0, DialogKind.FORM, "Properties", "", false, List.of("Apply", "Cancel"), 0, 1,
+              List.of(), List.of(), "", false, null, null, null, fields);
+    }
+
+    private void forms() throws IOException {
+        // Victory hex properties mix numbers, text and switches. Invalid numbers block only confirmation.
+        var score = new DialogField("Score", FieldKind.INTEGER, List.of(), -3, 10, "0");
+        var note = new DialogField("Note", FieldKind.TEXT, List.of(), 0, 0, "Old");
+        var mode = new DialogField("Mode", FieldKind.CHOICE, List.of("Any", "All"), 0, 0, "missing");
+        var shared = new DialogField("Shared", FieldKind.CHECKBOX, List.of(), 0, 0, "true");
+        var properties = ask(form(List.of(mode, score, note, shared)));
+        var dialog = source.dialog();
+        var modal = prompt();
+        modal.type("11");
+        modal.key(GLFW_KEY_TAB);
+        modal.type("Flank 東");
+        modal.key(GLFW_KEY_ENTER);
+        if (published() != dialog) { throw new AssertionError("Confirmed an invalid unfocused field"); }
+        modal.key(GLFW_KEY_TAB, GLFW_MOD_SHIFT, 0);
+        modal.type("-3");
+        modal.key(GLFW_KEY_UP);
+        long original = colorAfterUpdate();
+        modal.key(GLFW_KEY_SPACE);
+        modal.key(GLFW_KEY_DOWN);
+        if (colorAfterUpdate() == original) { throw new AssertionError("Choice menu was invisible"); }
+        modal.key(GLFW_KEY_ESCAPE);
+        if (published() != dialog || colorAfterUpdate() != original) {
+            throw new AssertionError("Escape did not restore the form");
+        }
+        modal.key(GLFW_KEY_UP);
+        modal.key(GLFW_KEY_SPACE);
+        modal.key(GLFW_KEY_KP_ENTER);
+        var answer = await(properties);
+        if (answer.button() != 0 || !answer.selected().isEmpty() || answer.text() != null
+              || !answer.values().equals(List.of("Any", "-3", "Flank 東", "false"))) {
+            throw new AssertionError("Incorrect ordered form values " + answer);
+        }
+
+        // A live checkbox returns even an unfinished number to the caller for its next form.
+        var toggle = new DialogField("Enabled", FieldKind.CHECKBOX, List.of(), 0, 0, "false", true);
+        var live = ask(form(List.of(score, toggle)));
+        modal = prompt();
+        modal.type("-");
+        modal.key(GLFW_KEY_TAB);
+        modal.key(GLFW_KEY_SPACE);
+        answer = await(live);
+        if (answer.button() != DialogAnswer.CHANGED || !answer.values().equals(List.of("-", "true"))) {
+            throw new AssertionError("Lost a partial edit on live change " + answer);
+        }
+
+        // Infantry declarations rebuild on an actual crew change. Select the second option by mouse.
+        var crew = new DialogField("Crew", FieldKind.CHOICE, List.of("1", "2"), 0, 0, "1", true);
+        live = ask(form(List.of(shared, crew)));
+        dialog = source.dialog();
+        var view = frames.view();
+        int x = view.target().width() / 2, y = view.target().height() / 2;
+        float scale = Math.min(1, Math.min(x / 330f, y / 135f));
+        modal = view.ui().prompt(source, scale);
+        modal.click(x, y - Math.round(31 * scale));
+        modal.click(x, y + Math.round(11 * scale));
+        modal.key(GLFW_KEY_ENTER);
+        if (published() != dialog) { throw new AssertionError("Rebuilt on an unchanged choice"); }
+        modal.key(GLFW_KEY_SPACE);
+        view.ui().prompt(source, scale);
+        modal.click(x, y + Math.round(13 * scale));
+        answer = await(live);
+        if (answer.button() != DialogAnswer.CHANGED || !answer.values().equals(List.of("false", "2"))) {
+            throw new AssertionError("Live selection failed " + answer);
+        }
+
+        var password = new DialogField("Password", FieldKind.PASSWORD, List.of(), 0, 0, "abcd");
+        var command = ask(form(List.of(password)));
+        modal = prompt();
+        modal.key(GLFW_KEY_RIGHT);
+        long masked = colorAfterUpdate();
+        modal.key(GLFW_KEY_A, GLFW_MOD_CONTROL, 0);
+        modal.type("W東XY");
+        if (masked != colorAfterUpdate()) { throw new AssertionError("Password displayed raw characters"); }
+        modal.key(GLFW_KEY_ENTER);
+        if (!await(command).values().equals(List.of("W東XY"))) { throw new AssertionError("Lost password edit"); }
+
+        var many = new ArrayList<DialogField>();
+        for (int i = 0; i < 128; i++) {
+            many.add(new DialogField("Unit " + i, FieldKind.CHECKBOX, List.of(), 0, 0, "false"));
+        }
+        var units = ask(form(many));
+        modal = prompt();
+        long top = color(frames.draw());
+        modal.key(GLFW_KEY_TAB, GLFW_MOD_SHIFT, 0);
+        modal.key(GLFW_KEY_SPACE);
+        long bottom = colorAfterUpdate();
+        modal.scroll(Integer.MAX_VALUE);
+        if (top == bottom || bottom != colorAfterUpdate()) { throw new AssertionError("Lost last field focus"); }
+        modal.scroll(Integer.MIN_VALUE);
+        if (bottom == colorAfterUpdate()) { throw new AssertionError("Could not scroll back through a form"); }
+        modal.key(GLFW_KEY_ESCAPE);
+        answer = await(units);
+        if (answer.button() != 1 || !answer.values().isEmpty()) { throw new AssertionError("Cancel returned values"); }
+        System.out.println("Verified Vulkan forms, live changes, masking, focus, scrolling and cancellation");
     }
 
     private void multi() throws IOException {

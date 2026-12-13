@@ -19,6 +19,7 @@ final class VulkanTextField {
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
     private final BreakIterator boundaries = BreakIterator.getCharacterInstance(Locale.ROOT);
     private final Integer min, max;
+    private final boolean password;
     final String range;
     private String text;
     private int caret, anchor, start;
@@ -26,6 +27,11 @@ final class VulkanTextField {
     private float left, right, origin, ratio;
 
     VulkanTextField(String initial, Integer min, Integer max) {
+        this(initial, min, max, false);
+    }
+
+    VulkanTextField(String initial, Integer min, Integer max, boolean password) {
+        this.password = password;
         this.min = min;
         this.max = max;
         if (min == null) { range = max == null ? "" : "≤ " + max; }
@@ -36,6 +42,11 @@ final class VulkanTextField {
     }
 
     String text() { return text; }
+
+    void selectAll() {
+        anchor = 0;
+        caret = text.length();
+    }
 
     boolean valid() {
         if (range.isEmpty()) { return true; }
@@ -76,10 +87,9 @@ final class VulkanTextField {
         boolean shortcut = (mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0 && (mods & GLFW_MOD_ALT) == 0;
         boolean shift = (mods & GLFW_MOD_SHIFT) != 0;
         if (shortcut && key == GLFW_KEY_A) {
-            anchor = 0;
-            caret = text.length();
+            selectAll();
         } else if (shortcut && (key == GLFW_KEY_C || key == GLFW_KEY_X)) {
-            if (caret != anchor) {
+            if (!password && caret != anchor) {
                 glfwSetClipboardString(window, text.substring(Math.min(caret, anchor), Math.max(caret, anchor)));
                 if (key == GLFW_KEY_X) { replace(""); }
             }
@@ -114,20 +124,21 @@ final class VulkanTextField {
 
     /** Shape just the neighborhood of the caret, even after a long paste. Clip edge glyphs with their UVs. */
     void draw(VulkanUi.Layer ui, GlyphAtlas atlas, Font font, float x, float y, float width, float scale,
-          int color, int edge) {
+          int color, int edge, boolean focused) {
         ui.rectangle(x, y, width, 34 * scale, 0xff253034);
         ui.rectangle(x, y + 32 * scale, width, 2 * scale, edge);
         left = x + 8 * scale;
         right = x + width - 8 * scale;
         start = caret > 128 ? boundaries.preceding(caret - 127) : 0;
         int end = text.length() - caret > 128 ? boundaries.following(caret + 127) : text.length();
-        String shown = text.substring(start, end);
+        // TextLayout and the glyph cache must never see a password. Preserve UTF-16 hit-test offsets.
+        String shown = password ? "\u2022".repeat(end - start) : text.substring(start, end);
         var run = atlas.layout(font, shown);
         layout = shown.isEmpty() ? null : new TextLayout(shown, font, CONTEXT);
         ratio = layout == null || layout.getAdvance() <= 0 || run.width() <= 0 ? 1 : run.width() / layout.getAdvance();
         float span = right - left, cursor = position(caret);
         origin = left - Math.clamp(cursor - span * .5f, 0, Math.max(0, run.width() - span));
-        if (caret != anchor) {
+        if (focused && caret != anchor) {
             float other = Math.clamp(origin + position(anchor), left, right);
             ui.rectangle(Math.min(other, origin + cursor), y + 5 * scale, Math.abs(origin + cursor - other),
                   22 * scale, 0xff36665e);
@@ -138,6 +149,6 @@ final class VulkanTextField {
             float du = (u1 - u0) / w;
             ui.quad(a, py, b - a, h, u0 + (a - px) * du, v0, u1 - (px + w - b) * du, v1, tint);
         });
-        ui.rectangle(origin + cursor, y + 5 * scale, Math.max(1, scale), 22 * scale, color);
+        if (focused) { ui.rectangle(origin + cursor, y + 5 * scale, Math.max(1, scale), 22 * scale, color); }
     }
 }
