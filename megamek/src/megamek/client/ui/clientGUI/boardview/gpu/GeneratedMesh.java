@@ -65,7 +65,8 @@ final class GeneratedMesh {
     static void reload() { BLENDED.clear(); }
 
     void triangle(String material, float[] a, float[] b, float[] c) {
-        var part = parts.computeIfAbsent(material, ignored -> new FloatArray());
+        var part = parts.computeIfAbsent(material, ignored -> new FloatArray(3 * RigidGlb.STRIDE));
+        part.ensureCapacity(a.length + b.length + c.length);
         part.addAll(a);
         part.addAll(b);
         part.addAll(c);
@@ -262,26 +263,28 @@ final class GeneratedMesh {
 
     /** The geometry where every half plane in {@code keeps} holds, each triangle clipped, attributes interpolated. */
     GeneratedMesh clipped(List<Keep> keeps) {
-        var result = new GeneratedMesh();
-        clipInto(result, keeps);
-        return result;
+        return clipped(keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
     }
 
-    /** A wall can append its clipped triangles directly to the module, in the same material and triangle order. */
-    void clipInto(GeneratedMesh result, List<Keep> keeps) {
-        clipInto(result, keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
+    /** Consume a temporary wall. Whole materials can move directly into the module without a second copy. */
+    void moveClippedInto(GeneratedMesh result, List<Keep> keeps) {
+        clipInto(result, keeps, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, true);
+        parts.clear();
     }
 
     /** Reject triangles outside the convex region's bounds before allocating vertices or visiting its planes. */
     GeneratedMesh clipped(List<Keep> keeps, float minX, float minY, float maxX, float maxY) {
         var result = new GeneratedMesh();
-        clipInto(result, keeps, minX, minY, maxX, maxY);
+        clipInto(result, keeps, minX, minY, maxX, maxY, false);
         return result;
     }
 
-    private void clipInto(GeneratedMesh result, List<Keep> keeps, float minX, float minY, float maxX, float maxY) {
+    private void clipInto(GeneratedMesh result, List<Keep> keeps, float minX, float minY, float maxX, float maxY,
+          boolean move) {
         parts.forEach((material, part) -> {
             int stride = RigidGlb.STRIDE;
+            List<float[]> scratch = null;
+            boolean reserve = move;
             // Copy each run of whole triangles in one operation. Only a cut or a gap breaks the run.
             int first = 0;
             for (int start = 0; start < part.size; start += 3 * stride) {
@@ -298,21 +301,28 @@ final class GeneratedMesh {
                     inside &= a >= 0 && b >= 0 && c >= 0;
                 }
                 if (inside) { continue; }
+                List<float[]> polygon = List.of();
+                if (!outside) {
+                    if (scratch == null) { scratch = List.of(new float[stride], new float[stride], new float[stride]); }
+                    for (int k = 0; k < 3; k++) {
+                        System.arraycopy(part.items, start + k * stride, scratch.get(k), 0, stride);
+                    }
+                    polygon = scratch;
+                    for (Keep keep : keeps) {
+                        polygon = clip(polygon, keep);
+                        if (polygon.isEmpty()) { break; }
+                    }
+                }
+                // A wall usually loses only its ends. Reserve the remaining stream on its first actual emission.
+                if (reserve && (start > first || !polygon.isEmpty())) {
+                    result.parts.computeIfAbsent(material, ignored -> new FloatArray(0)).ensureCapacity(part.size - first);
+                    reserve = false;
+                }
                 result.append(material, part, first, start);
-                first = start + 3 * stride;
-                if (outside) { continue; }
-                List<float[]> polygon = new ArrayList<>(3);
-                for (int k = 0; k < 3; k++) {
-                    float[] vertex = new float[RigidGlb.STRIDE];
-                    System.arraycopy(part.items, start + k * RigidGlb.STRIDE, vertex, 0, RigidGlb.STRIDE);
-                    polygon.add(vertex);
-                }
-                for (Keep keep : keeps) {
-                    polygon = clip(polygon, keep);
-                    if (polygon.isEmpty()) { break; }
-                }
                 result.polygon(material, polygon);
+                first = start + 3 * stride;
             }
+            if (move && first == 0 && part.size > 0 && result.parts.putIfAbsent(material, part) == null) { return; }
             result.append(material, part, first, part.size);
         });
     }

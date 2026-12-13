@@ -531,7 +531,7 @@ final class BayKit {
                   : past.clipped(keeps).joined((x, y) -> (x - p[0]) * u[0] + (y - p[1]) * u[1] - along, CARRIED));
         }
         if (run.planar() != null) { run.planar().forEach((material, repeat) -> planar(laid, material, wall, repeat)); }
-        laid.clipInto(result, keeps);
+        laid.moveClippedInto(result, keeps);
         return new double[] { before, after };
     }
 
@@ -775,7 +775,7 @@ final class BayKit {
         lay(laid, placements, joint, 0, modelled, lod);
         keeps.add((x, y) -> (x - p[0]) * u[0] + (y - p[1]) * u[1] + reach[0]);
         keeps.add((x, y) -> length + reach[1] - (x - p[0]) * u[0] - (y - p[1]) * u[1]);
-        laid.clipInto(result, keeps);
+        laid.moveClippedInto(result, keeps);
     }
 
     /**
@@ -999,7 +999,7 @@ final class BayKit {
               new double[] { a[0] + n[0] * walk.width(), a[1] + n[1] * walk.width() }),
               walk.kerb() + (Math.abs(n[0]) > .5 ? .02 : 0), walk.repeat(), null);
         // Mitred, never cut to the hex: a walkway reaching a little past it is fine (user, 2026-11-08).
-        strip.clipInto(result, wallKeeps);
+        strip.moveClippedInto(result, wallKeeps);
     }
 
     /**
