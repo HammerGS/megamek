@@ -76,7 +76,8 @@ void main() {
     vec2 current = waterSurfaceCurrent(field);
     float flowing = waterFlowShare(current);
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
-    float descent = running * smoothstep(.025, .28, length(N.xy));
+    float tilt = length(N.xy);
+    float descent = running * smoothstep(.025, .28, tilt);
     float agitation = pool ? tint.z : 0.0;
     float detail = rainRippleDetail(dx, dy);
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
@@ -194,7 +195,6 @@ void main() {
             slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
             if (u_wetness > 0.0) { slope += rainRippleField(p, detail).xy; }
             vec3 broadNormal = normalize(N - vec3(large, 0.0));
-            float slopeRoughness = waterSlopeRoughness(N);
             N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .62 * descent * river.milk) - vec3(slope * edge, 0.0));
             light += sun * (.8 * (max(dot(broadNormal, L), 0.0) - max(L.z, 0.0)));
             light *= clamp(1.0 - dot(large, normalize(L.xy + vec2(0.0, .001))) * 1.1, .6, 1.4);
@@ -216,7 +216,7 @@ void main() {
                   boil * boil * .5) * churn * wash;
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
             rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
-            rough = max(rough, max(.22 * running, slopeRoughness));
+            rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
         }
         N = shadingNormal(N, face, V);
         rough = max(rough, antialiasedRoughness(.16, variance));

@@ -9,10 +9,11 @@ vec2 waterSurfaceCurrent(vec4 field) {
     return waterCurrent(field) * mix(.2, 1.0, smoothstep(.02, .45, depth));
 }
 
-// Unresolved ripples spread sunlight across a descending channel. Use the undisturbed mesh
-// normal so level water keeps its glints even as the waves move.
-float waterSlopeRoughness(vec3 normal) {
-    return .50 * smoothstep(.0004, .0225, dot(normal.xy, normal.xy));
+// Spread reflected sunlight gradually as a channel steepens. Blend GGX alpha from the
+// level-water footprint so the highlight has no sharp cutoff where a slope meets a pool.
+float waterSlopeRoughness(float tilt, float base) {
+    float levelShare = max(0.0, 1.0 - tilt / .30);
+    return sqrt(mix(.70 * .70, base * base, levelShare * levelShare));
 }
 
 // One blend for wave suppression, current detail and shore response. Use the whole ordinary current's range

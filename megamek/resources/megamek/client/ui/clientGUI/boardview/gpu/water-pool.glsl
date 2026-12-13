@@ -107,7 +107,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // The current already includes gradual shallow drag. Fade its detail out at the actual waterline without
     // selecting a separate surface style for depth-zero hexes.
     float running = flowing * smoothstep(0.0, 0.04, depth) * (1.0 - wetShore);
-    float descent = running * smoothstep(.025, .28, length(surfaceNormal.xy));
+    float tilt = length(surfaceNormal.xy);
+    float descent = running * smoothstep(.025, .28, tilt);
     LiquidFlow flow = liquidFlow(u_rainTime, FLOW_CYCLE, broad.g);
     float phase = flow.phase.x;
     float weightA = flow.weight.x, weightB = flow.weight.y;
@@ -263,9 +264,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec2 texels = fwidth(u_waterOceanScale.x > 0.0 ? rest * fineUV : position * 2.0) * OCEAN_SIZE;
     float calm = clamp(0.16 + 0.04 * u_waterWind.z, 0.16, 0.45);
     float footprint = clamp(calm + 0.06 * log2(1.0 + max(texels.x, texels.y)), 0.16, 0.45);
-    float roughness = max(footprint, antialiasedRoughness(calm, surfaceVariance));
-    // Unresolved ripples spread the reflection of the sun, especially across level reaches.
-    if (!falling) roughness = max(roughness, max(.22 * running, waterSlopeRoughness(surfaceNormal)));
+    float roughness = falling ? footprint : waterSlopeRoughness(tilt, max(footprint, .22 * running));
+    roughness = max(roughness, antialiasedRoughness(calm, surfaceVariance));
     // Fires, lava, fungi and weapon fire light the water and glint on the same facets.
     vec3 localGlint = waterLocalLighting(illumination, normal, view, roughness, falling, sheet, sheetRoughness,
           sheetGlint);
