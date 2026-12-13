@@ -46,6 +46,7 @@ final class VulkanClientCheck {
         var check = new VulkanClientCheck();
         try (var window = VulkanWindow.standalone("MegaMek", VulkanMapPreview.WIDTH, VulkanMapPreview.HEIGHT, false)) {
             var loop = new VulkanBoardLoop(window, -1, System.nanoTime());
+            loop.lighting(VulkanBoardPreview::lighting);
             loop.onPresented(check::presented);
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);

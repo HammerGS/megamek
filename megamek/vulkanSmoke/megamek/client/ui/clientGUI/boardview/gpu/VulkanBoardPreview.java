@@ -97,12 +97,9 @@ public final class VulkanBoardPreview {
         }
     }
 
-    private static VulkanScene.Revision prepare(VulkanUnitFixture fixture, BoardCamera camera) {
-        long start = System.nanoTime();
-        var scene = fixture.initial();
+    static BoardAtmosphere.Settings lighting(BoardAtmosphere.Settings sky) {
         // Each live window samples a time in the scenario's daylight range. Pin only the diagnostic clock
         // so comparisons across drivers see the same sun, shadows and water reflections.
-        var sky = fixture.start().scenarioAtmosphere();
         String hour = System.getProperty("megamek.vulkan.profileHour");
         String exposure = System.getProperty("megamek.vulkan.profileExposure");
         var fixed = new BoardAtmosphere.Settings(hour == null ? BoardAtmosphere.DEFAULTS.hour() : Float.parseFloat(hour),
@@ -110,7 +107,13 @@ public final class VulkanBoardPreview {
               exposure == null ? sky.exposure() : Float.parseFloat(exposure), sky.effects(), sky.pressure(),
               sky.temperature(), sky.moonlight(), sky.taint(), sky.gravity());
         System.out.printf("Lighting at %.2f h, exposure %.2f EV%n", fixed.hour(), fixed.exposure());
-        var revision = new VulkanScene.Load(scene, camera, fixed).build();
+        return fixed;
+    }
+
+    private static VulkanScene.Revision prepare(VulkanUnitFixture fixture, BoardCamera camera) {
+        long start = System.nanoTime();
+        var scene = fixture.initial();
+        var revision = new VulkanScene.Load(scene, camera, lighting(fixture.start().scenarioAtmosphere())).build();
         if (VulkanAuthoredCheck.enabled()) { VulkanAuthoredCheck.verify(revision.picking()); }
         var geometry = revision.batch();
         long prepared = System.nanoTime();

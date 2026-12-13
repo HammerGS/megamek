@@ -12,6 +12,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
+import java.util.function.UnaryOperator;
 
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -30,6 +31,7 @@ final class VulkanBoardLoop {
     private boolean loadingShown;
     private boolean openingGame, closeRequested;
     private BiConsumer<VulkanBoardSession, BoardSource.Frame> presented = (view, frame) -> { };
+    private UnaryOperator<BoardAtmosphere.Settings> lighting = UnaryOperator.identity();
     private boolean eid;
     private double seconds;
 
@@ -41,6 +43,9 @@ final class VulkanBoardLoop {
         camera.setIsometric(true);
         timeline = new VulkanPlayback(camera);
     }
+
+    /** A comparison host can fix the sun angle at load time without changing the client's scenario. */
+    void lighting(UnaryOperator<BoardAtmosphere.Settings> override) { lighting = Objects.requireNonNull(override); }
 
     /** Notify the owning host only after a successful swap, including frames waiting for the first board. */
     void onPresented(BiConsumer<VulkanBoardSession, BoardSource.Frame> listener) { presented = Objects.requireNonNull(listener); }
@@ -97,7 +102,7 @@ final class VulkanBoardLoop {
             var sky = timeline.atmosphere();
             if (timeline.replaced()) { seconds = 0; }
             long began = System.nanoTime();
-            var revision = load(view, new VulkanScene.Load(scene, camera, sky));
+            var revision = load(view, new VulkanScene.Load(scene, camera, lighting.apply(sky)));
             if (revision == null) { return null; }
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
