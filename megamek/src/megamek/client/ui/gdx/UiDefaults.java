@@ -15,6 +15,10 @@ public final class UiDefaults {
 
     private UiDefaults() { }
 
+    public static Color alpha(Color token, float opacity) {
+        return new Color(token.r, token.g, token.b, opacity);
+    }
+
     static Color rgba(int red, int green, int blue, float alpha) {
         return new Color(red / 255f, green / 255f, blue / 255f, alpha);
     }

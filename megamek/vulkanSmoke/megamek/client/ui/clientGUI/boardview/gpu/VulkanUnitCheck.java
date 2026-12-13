@@ -41,7 +41,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             }
             render(board, view.target(), view.commands(), readback, 0);
             long sensorBytes = view.gpu().memoryUsage().bufferBytes();
-            check.visibility(fixture, units);
+            check.visibility(fixture, view, path.resolve(name + "-units-focus.png"));
             long backup = view.gpu().memoryUsage().bufferBytes() - sensorBytes;
             if (backup <= 0) { throw new AssertionError("Expected shadow backup on first caster"); }
             System.out.printf("Deferred %d shadow bytes until first visible caster%n", backup);
@@ -101,7 +101,8 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         return ByteBuffer.allocate(image.remaining()).order(image.order()).put(image.duplicate()).flip();
     }
 
-    private void visibility(VulkanUnitFixture fixture, VulkanUnits units) throws IOException {
+    private void visibility(VulkanUnitFixture fixture, VulkanBoardSession view, Path focus) throws IOException {
+        var units = view.units();
         var timeline = new VulkanPlayback();
         var playback = timeline.playback;
         var initial = fixture.initial();
@@ -116,6 +117,10 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         timeline.accept(fixture.start(), 0, false);
         var shown = frame(timeline, enemy.id(), from, null);
+        var state = new GpuHudState(timeline.history);
+        state.update(fixture.start(), false);
+        state.inspected = enemy.id();
+        new VulkanUiCheck(view, readback, copyFrame()).glow(fixture.start(), state, false, focus);
         timeline.accept(fixture.tracked(), 0, false);
         var speed = UnitMotion.Speed.NORMAL;
         var motion = playback.motions.get(enemy.id());
@@ -136,12 +141,16 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Opponent remained pickable after concealment");
         }
         var concealed = copyFrame();
+        state.update(fixture.concealed(), timeline.running());
+        new VulkanUiCheck(view, readback, concealed).noFocus(fixture.concealed(), state, enemy.id());
         if (board.pickUnit(x, y, w, h) != null || board.selection(x, y, w, h).entityId() == enemy.id()
               || board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
             throw new AssertionError("Concealed opponent retained a pick");
         }
         timeline.accept(fixture.blip(), 0, false);
         frame(timeline, contact.id(), from, null);
+        state.update(fixture.blip(), timeline.running());
+        new VulkanUiCheck(view, readback, copyFrame()).noFocus(fixture.blip(), state, enemy.id());
         timeline.accept(fixture.detected(), 0, false);
         if (playback.motions.containsKey(contact.id())) { throw new AssertionError("Animated an anonymous path"); }
         frame(timeline, contact.id(), center(contact.location()), null);

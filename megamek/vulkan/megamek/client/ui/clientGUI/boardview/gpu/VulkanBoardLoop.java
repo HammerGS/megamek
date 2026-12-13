@@ -22,6 +22,7 @@ final class VulkanBoardLoop {
     private final VulkanWindow window;
     private final VulkanPlayback timeline;
     private final BoardCamera camera;
+    private GpuHudState hud;
     private GpuBoardClicks clicks;
     private final int limit;
     private final long start;
@@ -54,7 +55,8 @@ final class VulkanBoardLoop {
                 if (source instanceof GpuBoardSource game) {
                     game.dialogSupport(VulkanPrompt::supports);
                     if (closeRequested) { game.quitGame(); }
-                    clicks = new GpuBoardClicks(game, new GpuHudState(timeline.history));
+                    hud = new GpuHudState(timeline.history);
+                    clicks = new GpuBoardClicks(game, hud);
                 }
                 var size = window.metrics();
                 camera.resize(window.width(), window.height(), null,
@@ -215,7 +217,14 @@ final class VulkanBoardLoop {
             var overlays = preferences.overlays();
             boolean map = !source.isGameplay() && !source.isEditor();
             var frame = timeline.frame();
-            if (clicks != null) { clicks.update(frame, timeline.running()); }
+            if (clicks != null) {
+                clicks.update(frame, timeline.running());
+                var shownFrame = hud.presented(frame.withScene(board.scene()));
+                var pick = timeline.playback.movement() == null
+                      ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
+                int hovered = clicks.clickedUnit(shownFrame, pick.coords(), pick.entityId());
+                view.units().marks(view.ui().bands(), shownFrame, hud, hovered);
+            }
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
             prompt(view, size.framebufferScale(preference));

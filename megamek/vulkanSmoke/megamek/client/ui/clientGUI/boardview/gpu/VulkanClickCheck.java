@@ -90,6 +90,8 @@ final class VulkanClickCheck {
             VulkanInput.route(source, clicks, idle, session.board(), unit, 0, ray);
             if (state.focus() != id || idle.status().myTurn()) { throw new AssertionError("Missing local focus"); }
             clicks.update(turn, false);
+            frames.glow(turn, state, true, prompt.resolveSibling(prompt.getFileName().toString()
+                  .replace("-prompt.png", "-actor.png")));
             clicks.update(turn, true);
             VulkanInput.route(source, clicks, turn, session.board(), unit, 0, ray);
             clicks.update(turn, false);

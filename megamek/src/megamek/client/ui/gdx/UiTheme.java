@@ -539,7 +539,7 @@ public final class UiTheme implements Disposable {
 
     /** A token's hue at another alpha, so a derived surface follows its token. */
     public static Color alpha(Color token, float alpha) {
-        return new Color(token.r, token.g, token.b, alpha);
+        return UiDefaults.alpha(token, alpha);
     }
 
     /** The tint that turns a skin drawable of the {@code base} color into {@code color} at {@code alpha}. */

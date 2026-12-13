@@ -25,6 +25,7 @@ import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
 import org.megamek.render.vulkan.VulkanShadow;
+import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanUploads;
 
@@ -67,6 +68,7 @@ final class VulkanUnits implements AutoCloseable {
     private final VulkanScene.Picking ground;
     private final Map<BoardScene.Pixels, Group> groups = new LinkedHashMap<>();
     private final UnitPicking picking = new UnitPicking();
+    private VulkanMarks marks;
     private BoardScene.Pixels contact;
     private Group sensors;
     private Vector3[] supports;
@@ -92,6 +94,16 @@ final class VulkanUnits implements AutoCloseable {
     private int poseRevision;
     private float growth;
     private int uploadedRuns, shadowPasses;
+
+    void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered) {
+        if (marks == null) {
+            marks = new VulkanMarks(shapes);
+            dirty = true;
+        }
+        marks.update(presented, hud, hovered);
+    }
+
+    void clearMarks() { marks = null; }
 
     int uploadedRuns() { return uploadedRuns; }
     int shadowPasses() { return shadowPasses; }
@@ -298,6 +310,8 @@ final class VulkanUnits implements AutoCloseable {
                 group.used = 0;
             }
             preview = null;
+            boolean markPoses = marks != null && dirty;
+            if (markPoses) { marks.clearPoses(); }
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
             int id = scene.tiles().size();
             for (var unit : scene.units()) {
@@ -305,8 +319,10 @@ final class VulkanUnits implements AutoCloseable {
                 var image = image(unit);
                 if (image == null) { continue; }
                 var group = groups.get(image);
-                var travel = UnitPlacement.travel(scene, unit, playback, stacks.get(unit.id()));
+                var shift = stacks.get(unit.id());
+                var travel = UnitPlacement.travel(scene, unit, playback, shift);
                 pose(camera, group, unit, travel, id);
+                if (markPoses && unit != placing) { marks.pose(unit, travel, shift); }
                 visible |= unit != placing;
             }
             dirty = false;
@@ -435,12 +451,13 @@ final class VulkanUnits implements AutoCloseable {
         return visible ? batch.draw(cmd, pipeline) : 0;
     }
 
-    int drawPreview(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
-        if (preview == null) { return 0; }
+    int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
+        int calls = marks == null ? 0 : marks.draw(cmd, target, camera.camera, tactical);
+        if (preview == null) { return calls; }
         System.arraycopy(camera.camera, 0, ghostPush, 0, 16);
         Matrix4.mul(ghostPush, ghostTransform.val);
         batch.drawOverlay(cmd, target, ghost, preview.start, preview.length, preview.vertex, ghostPush);
-        return 1;
+        return calls + 1;
     }
 
     int poseRevision() { return poseRevision; }
@@ -477,6 +494,7 @@ final class VulkanUnits implements AutoCloseable {
         sensors = null;
         supports = null;
         picking.clear();
+        if (marks != null) { marks.clearPoses(); }
         groups.values().forEach(group -> group.model.dispose());
         groups.clear();
     }

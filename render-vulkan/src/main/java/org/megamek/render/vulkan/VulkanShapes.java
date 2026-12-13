@@ -111,14 +111,14 @@ public final class VulkanShapes implements AutoCloseable {
     }
 
     /** Draw both triangle ranges in one pass with the same projection as the scene. */
-    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] view) {
+    public int draw(VkCommandBuffer cmd, VulkanTarget target, float[] view) {
         if (!triangles) { throw new IllegalStateException("Expected a triangle batch"); }
-        render(cmd, target, view, 0, 0, 0, 0);
+        return render(cmd, target, view, 0, 0, 0, 0);
     }
 
-    private void render(VkCommandBuffer cmd, VulkanTarget target, float[] view, float r, float g, float b, float occluded) {
+    private int render(VkCommandBuffer cmd, VulkanTarget target, float[] view, float r, float g, float b, float occluded) {
         int count = points.position() / STRIDE;
-        if (count == 0) { return; }
+        if (count == 0) { return 0; }
         var slot = slots.computeIfAbsent(cmd, ignored -> new VulkanBuffer.Vertices());
         try (var stack = MemoryStack.stackPush()) {
             long vertices = slot.update(gpu, points, revision);
@@ -143,6 +143,7 @@ public final class VulkanShapes implements AutoCloseable {
                 vkCmdDraw(cmd, count - firstVisible, 1, firstVisible, 0);
             }
             target.end(cmd);
+            return (hiddenCount > 0 ? 1 : 0) + (firstVisible < count ? 1 : 0);
         }
     }
 

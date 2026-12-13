@@ -13,6 +13,7 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.common.units.Entity;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 
@@ -236,6 +237,48 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             count++;
         }
         return count;
+    }
+
+    /** The strongest band is fully opaque. A normal side ring cannot produce its full mint or coral. */
+    void glow(BoardSource.Frame frame, GpuHudState state, boolean acting, Path path) throws IOException {
+        var units = view.units();
+        int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
+        frame = state.presented(frame.withScene(view.board().scene()));
+        units.marks(view.ui().bands(), frame, state, Entity.NONE);
+        var image = draw();
+        VulkanBoardPreview.save(image, path);
+        var tint = acting ? GpuBoardMarks.MINT : GpuBoardMarks.CORAL;
+        int pixels = 0;
+        int bytes = view.target().width() * view.target().height() * 4;
+        for (int i = 0; i < bytes; i += 4) {
+            if (image.getInt(i) != clean.getInt(i) && Math.abs((image.get(i) & 255) - tint.r * 255) < 3
+                  && Math.abs((image.get(i + 1) & 255) - tint.g * 255) < 3
+                  && Math.abs((image.get(i + 2) & 255) - tint.b * 255) < 3) { pixels++; }
+        }
+        var saved = ByteBuffer.allocate(bytes).put(0, image, 0, bytes);
+        units.marks(view.ui().bands(), frame, state, Entity.NONE);
+        if (pixels < 64 || !saved.equals(draw().slice(0, bytes))) {
+            throw new AssertionError("Missing or unstable " + (acting ? "actor" : "focus") + " glow, pixels " + pixels);
+        }
+        units.clearMarks();
+        if (!clean.equals(draw()) || units.uploadedRuns() != uploads || units.shadowPasses() != shadows) {
+            throw new AssertionError("Selection changed the underlying board, instances or shadows");
+        }
+        System.out.printf("Verified %d %s pixels, stable depth, IDs and unit uploads%n", pixels, acting ? "mint" : "coral");
+    }
+
+    /** A stale inspection must have no visible effect on a hidden unit or on an anonymous contact. */
+    void noFocus(BoardSource.Frame frame, GpuHudState state, int enemy) throws IOException {
+        var units = view.units();
+        state.inspected = enemy;
+        frame = frame.withScene(view.board().scene());
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE);
+        int bytes = view.target().width() * view.target().height() * 4;
+        var inspected = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        state.inspected = Entity.NONE;
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE);
+        if (!inspected.equals(draw().slice(0, bytes))) { throw new AssertionError("Concealed target retained focus"); }
+        units.clearMarks();
     }
 
     ByteBuffer draw() {

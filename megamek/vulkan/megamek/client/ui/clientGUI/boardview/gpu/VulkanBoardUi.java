@@ -26,7 +26,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanTarget target;
     private final BoardCamera camera;
     private VulkanUi batch;
-    private VulkanShapes outline;
+    private VulkanShapes outline, bands;
     private float[] projection;
     private Coords hovered;
     private float top = Float.NaN;
@@ -214,6 +214,12 @@ final class VulkanBoardUi implements AutoCloseable {
         return current;
     }
 
+    /** One depth-tested world batch survives board replacements. The installed unit renderer borrows it. */
+    VulkanShapes bands() throws IOException {
+        if (bands == null) { bands = VulkanShapes.triangles(gpu, cache, target); }
+        return bands;
+    }
+
     void prepareOutline() throws IOException {
         if (outline == null) { outline = new VulkanShapes(gpu, cache, target); }
     }
@@ -245,6 +251,7 @@ final class VulkanBoardUi implements AutoCloseable {
 
     @Override
     public void close() {
+        if (bands != null) { bands.close(); }
         if (outline != null) { outline.close(); }
         if (batch != null) { batch.close(); }
     }

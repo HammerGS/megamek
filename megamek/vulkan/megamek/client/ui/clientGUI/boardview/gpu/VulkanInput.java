@@ -230,6 +230,8 @@ final class VulkanInput implements AutoCloseable {
         return hover;
     }
 
+    GpuBoardClicks.Pick hovered() { return hover == null || prompt != null ? GpuBoardClicks.Pick.NONE : hover; }
+
     void discardClick() {
         clicked = false;
         resetClick = true;

@@ -249,7 +249,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         render(cmd, target, (float) seconds, null);
     }
 
-    /** Return recorded indirect calls, independent of how many commands survive visibility culling. */
+    /** Return recorded draw calls, independent of how many indirect commands survive visibility culling. */
     int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, VulkanTimings timings) {
         return render(cmd, target, seconds, seconds, timings);
     }
@@ -297,7 +297,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 target.end(cmd);
             }
         }
-        calls += units.drawPreview(cmd, target, camera);
+        calls += units.drawOverlays(cmd, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;

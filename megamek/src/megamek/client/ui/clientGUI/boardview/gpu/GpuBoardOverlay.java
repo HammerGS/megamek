@@ -1,19 +1,18 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
@@ -50,7 +49,6 @@ import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
-import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
 
@@ -72,25 +70,12 @@ final class GpuBoardOverlay implements Disposable {
     static final float ROUTE_LIFT = .07f;
     /** The vertices of every route and movement mark (Sink). */
     private static final long VERTICES = VertexAttributes.Usage.Position | VertexAttributes.Usage.ColorPacked;
-    // overlay.js:10-12, the selection palette of both views; movement uses the client's colours.
-    private static final Color MINT = new Color(.45f, .92f, .80f, 1);
-    private static final Color CORAL = new Color(1, .44f, .40f, 1);
     /** A flight's thrust turns and its way off the map: the HUD's amber. */
     private static final Color FLIGHT_AMBER = new Color(1, .72f, .30f, 1);
-    private static final Color BLIP = new Color(1, .66f, .34f, 1);
-    private static final Color WRECK = new Color(.3f, .3f, .3f, 1);
     /** overlay.js:66: the displayed weapon's mount arc, a wedge from .8 to 2.2 hex radii in 28 steps. */
     private static final float WEDGE_INNER = .8f;
     private static final float WEDGE_OUTER = 2.2f;
     private static final int WEDGE_SEGMENTS = 28;
-    /** The marks the board hides show at this opacity (occluded selection outlines). */
-    private static final float HIDDEN_OPACITY = .5f;
-    // overlay.js:20-31 and 56-57: the bands of a contact, a wreck, another target and the hovered unit.
-    private static final List<Band> CONTACT = List.of(new Band(.05f, .95f, alpha(BLIP, .22f)),
-          new Band(.08f, .035f, alpha(BLIP, .7f)));
-    private static final List<Band> WRECKED = List.of(new Band(.1f, .03f, alpha(WRECK, .6f)));
-    private static final List<Band> TARGETED = List.of(new Band(.04f, .05f, alpha(CORAL, .95f)));
-    private static final List<Band> HOVERED = List.of(new Band(.05f, .06f, alpha(Color.WHITE, .85f)));
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardOverlay.class);
     /** An incoming artillery round's target mark: a red ring and centre, pulsing once in this many seconds. */
     private static final Color INCOMING_RED = new Color(1, .12f, .08f, 1);
@@ -101,8 +86,6 @@ final class GpuBoardOverlay implements Disposable {
     private static final float DRIFT_DASH_HEXES = .16f;
     private static final float DRIFT_GAP_HEXES = .1f;
     private static final float DRIFT_HEAD_HEXES = .24f;
-    /** The sides of a multi-hex unit's oval mark. */
-    private static final int OVAL_STEPS = 96;
     /** Deployment's reach bands: short mint, medium amber, long coral; a tint over each band and its border. */
     private static final Color REACH_AMBER = new Color(1, .78f, .3f, 1);
     private static final float REACH_TINT = .3f;
@@ -174,23 +157,13 @@ final class GpuBoardOverlay implements Disposable {
     private Object fillsTiles;
     private int fillsRevision;
     private long builds;
-    /** The marks' bands by unit and by hex, in drawing order. */
-    private Map<Integer, List<Band>> unitMarks = Map.of();
-    private Map<Coords, List<Band>> hexMarks = Map.of();
+    private final GpuBoardMarks marks = new GpuBoardMarks();
     /** The hexes artillery rounds in the air are coming down on, marked until each lands. */
     private List<Coords> incomingTargets = List.of();
     private float incomingClock;
-    /**
-     * The strongest bands of the acting unit's, the focused target's and the hovered unit's marks once more, drawn only
-     * where the terrain or a model hides them, so that a unit behind a building keeps its mark (3D only).
-     */
-    private Map<Integer, List<Band>> hiddenUnitMarks = Map.of();
-    private Map<Coords, List<Band>> hiddenHexMarks = Map.of();
     // The inputs of the shown overlay: snapshots by identity, the scene by what the overlay reads of it, view state
     // by value.
     private BoardScene scene;
-    private GpuBattleStatus.Snapshot status;
-    private List<GpuBattleStatus.UnitStatus> units;
     private GpuMovePlan.Snapshot move;
     private GpuFireOrders.Snapshot fire;
     private GpuPhysicalOptions.Snapshot physical;
@@ -199,14 +172,9 @@ final class GpuBoardOverlay implements Disposable {
     /** The client's movement palette, captured on the EDT for both views and the route pulse. */
     private Map<GpuMovePlan.Band, Integer> movementColors = Map.of();
     private int hoveredUnit = Entity.NONE;
-    private int inspected = Entity.NONE;
     private boolean tactical;
     private boolean columns;
     private int revision = -1;
-    /** The enemy the shown overlay focuses (its coral glow), or {@code Entity.NONE}. */
-    private int focused = Entity.NONE;
-    /** The acting unit the shown overlay marks (its mint glow), or {@code Entity.NONE}. */
-    private int acting = Entity.NONE;
     /** The hex radius in world units while building. */
     private float radius;
     // The ghost of the plotted route: the moving unit as the scene shows it and where the route leaves it, or null.
@@ -222,12 +190,6 @@ final class GpuBoardOverlay implements Disposable {
     private final GpuRoutePulse pulse = new GpuRoutePulse();
     /** The selected bot route's pulse, quieter, and still while the player plots a route of their own. */
     private final GpuRoutePulse routePulse = new GpuRoutePulse(ROUTE_PULSE_SHARE);
-
-    /**
-     * A band of a mark, level as selection bands: its outer edge {@code inset} hex radii inside the hex
-     * edge, {@code width} radii wide; one that reaches the centre fills the hex.
-     */
-    private record Band(float inset, float width, Color color) { }
 
     // Without a shared program the shape renderer compiles and owns libGDX's own.
     GpuBoardOverlay() {
@@ -275,8 +237,6 @@ final class GpuBoardOverlay implements Disposable {
         // The source captures a new scene at every refresh; one that shows the same keeps the marks and meshes.
         boolean same = sameDrawing(scene, frame.scene()) && panels.fire() == fire && panels.physical() == physical
               && view.tactical() == tactical;
-        boolean sameMarks = same && frame.status() == status && state.presentedUnits() == units
-              && view.hoveredUnit() == hoveredUnit && state.inspected == inspected;
         // A hovered unit hides the hover route (G3), so for the meshes only whether one is hovered counts.
         Reach nextReach = reach(frame.scene(), frame.status(), state, view.hoveredUnit());
         boolean sameMeshes = same && panels.move() == move && preferences.movementColors().equals(movementColors)
@@ -284,19 +244,14 @@ final class GpuBoardOverlay implements Disposable {
               && revision == BoardGeometry.revision();
         reach = nextReach;
         scene = frame.scene();
-        status = frame.status();
-        units = state.presentedUnits();
         move = panels.move();
         fire = panels.fire();
         physical = panels.physical();
         movementColors = preferences.movementColors();
         hoveredUnit = view.hoveredUnit();
-        inspected = state.inspected;
         tactical = view.tactical();
         revision = BoardGeometry.revision();
-        if (!sameMarks) {
-            marks();
-        }
+        marks.update(frame, state, tactical, hoveredUnit);
         updateReach();
         GpuBotDock.Target selected = GpuBotDock.target(state);
         updateBotRoutes(panels.botRoutes(), GpuBotOrderMarks.withPlanned(panels.botGround(), state.plannedFire),
@@ -343,7 +298,7 @@ final class GpuBoardOverlay implements Disposable {
      * the physical attack's target, else the inspected enemy; {@code Entity.NONE} for none.
      */
     int focus() {
-        return focused;
+        return marks.focused();
     }
 
     /**
@@ -351,13 +306,7 @@ final class GpuBoardOverlay implements Disposable {
      * outside the initiative phases; {@code Entity.NONE} for none. The Tactical View's base glows for it.
      */
     int actor() {
-        return acting;
-    }
-
-    /** Whether two captures show the same overlay: the same units and terrain (by identity, as its caches compare). */
-    private static boolean sameDrawing(BoardScene shown, BoardScene next) {
-        return shown == next || shown != null && next != null && shown.boardId() == next.boardId()
-              && shown.tiles() == next.tiles() && shown.units().equals(next.units());
+        return marks.acting();
     }
 
     /**
@@ -367,8 +316,7 @@ final class GpuBoardOverlay implements Disposable {
      * them, then every band depth-tested; in the Tactical View flat over the board, the units' bases and their icons.
      */
     void renderMarks(Camera camera, Function<BoardScene.Unit, UnitFootprint.Pose> poses) {
-        if (scene == null || unitMarks.isEmpty() && hexMarks.isEmpty() && incomingTargets.isEmpty()
-              && driftLines().isEmpty()) {
+        if (scene == null || marks.empty() && incomingTargets.isEmpty() && driftLines().isEmpty()) {
             return;
         }
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -382,10 +330,10 @@ final class GpuBoardOverlay implements Disposable {
             } else {
                 Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
                 Gdx.gl.glDepthFunc(GL20.GL_GREATER);
-                drawMarks(poses, hiddenUnitMarks, hiddenHexMarks, HIDDEN_OPACITY);
+                drawMarks(poses, true);
                 Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
             }
-            drawMarks(poses, unitMarks, hexMarks, 1);
+            drawMarks(poses, false);
         } finally {
             Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
             Gdx.gl.glDepthMask(true);
@@ -511,45 +459,14 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
-    private void drawMarks(Function<BoardScene.Unit, UnitFootprint.Pose> poses, Map<Integer, List<Band>> byUnit,
-          Map<Coords, List<Band>> byHex, float opacity) {
+    private void drawMarks(Function<BoardScene.Unit, UnitFootprint.Pose> poses, boolean hidden) {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        for (BoardScene.Unit unit : scene.units()) {
-            List<Band> bands = byUnit.get(unit.id());
-            UnitFootprint.Pose pose = (bands == null) ? null : poses.apply(unit);
-            if (pose == null) {
-                continue;
-            }
-            List<Coords> marked = UnitFootprint.markedHexes(scene, pose.unit());
-            if (marked.size() > 1) {
-                var oval = UnitFootprint.oval(pose.unit(), marked);
-                for (Band band : bands) {
-                    band((step, inset) -> pose.ovalPoint(oval, MathUtils.PI2 * step / OVAL_STEPS, inset), OVAL_STEPS, band, opacity);
-                }
-            } else {
-                for (Coords occupied : marked) {
-                    for (Band band : bands) {
-                        band((corner, inset) -> pose.outlinePoint(occupied, corner, inset), 6, band, opacity);
-                    }
-                }
-            }
-        }
-        for (Map.Entry<Coords, List<Band>> entry : byHex.entrySet()) {
-            Coords hex = entry.getKey();
-            Vector3 center = BoardGeometry.center(hex, 0);
-            float z = BoardTacticalGeometry.floatingZ(scene, hex);
-            for (Band band : entry.getValue()) {
-                band((corner, inset) -> BoardGeometry.inset(BoardGeometry.corner(hex, 0, corner), center, inset)
-                      .add(0, 0, z), 6, band, opacity);
-            }
-        }
-        List<Band> incoming = incomingBands();
-        for (Coords hex : incomingTargets) {
-            Vector3 center = BoardGeometry.center(hex, 0);
-            float planeHeight = BoardTacticalGeometry.floatingZ(scene, hex);
-            for (Band band : incoming) {
-                band((corner, inset) -> BoardGeometry.inset(BoardGeometry.corner(hex, 0, corner), center, inset)
-                      .add(0, 0, planeHeight), 6, band, opacity);
+        float opacity = hidden ? HIDDEN_OPACITY : 1;
+        marks.draw(hidden, poses, this::triangle);
+        if (!incomingTargets.isEmpty()) {
+            List<Band> incoming = incomingBands();
+            for (Coords hex : incomingTargets) {
+                GpuBoardMarks.hex(scene, hex, incoming, opacity, this::triangle);
             }
         }
         // The Tactical View draws its own drift arrows, with the rest of the flat board's art.
@@ -642,29 +559,8 @@ final class GpuBoardOverlay implements Disposable {
               new Band(.74f, .26f, alpha(INCOMING_RED, .35f + .45f * pulse)));
     }
 
-    /** A point of a mark's outline: its corner {@code corner} moved {@code inset} hex radii toward the centre. */
-    private interface Outline {
-        Vector3 point(int corner, float inset);
-    }
-
-    /** A band round an outline of {@code corners} points, as two triangles a side; one that reaches the centre as one. */
-    private void band(Outline outline, int corners, Band band, float opacity) {
-        Color color = band.color();
-        float bits = Color.toFloatBits(color.r, color.g, color.b, color.a * opacity);
-        float reach = Math.min(1, band.inset() + band.width());
-        Vector3[] outer = new Vector3[corners];
-        Vector3[] inner = new Vector3[corners];
-        for (int corner = 0; corner < corners; corner++) {
-            outer[corner] = outline.point(corner, band.inset());
-            inner[corner] = outline.point(corner, reach);
-        }
-        for (int corner = 0; corner < corners; corner++) {
-            int next = (corner + 1) % corners;
-            triangle(outer[corner], outer[next], inner[next], bits);
-            if (reach < 1) {
-                triangle(outer[corner], inner[next], inner[corner], bits);
-            }
-        }
+    private void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity) {
+        triangle(a, b, c, Color.toFloatBits(color.r, color.g, color.b, opacity));
     }
 
     private void triangle(Vector3 a, Vector3 b, Vector3 c, float color) {
@@ -1554,95 +1450,6 @@ final class GpuBoardOverlay implements Disposable {
             }
         }
         return set;
-    }
-
-    /** A glow needs a listed, shown, living unit that is no contact: the actor is friendly, the focus an enemy. */
-    private static boolean eligible(GpuBattleStatus.UnitStatus listing, BoardScene.Unit unit, boolean enemy) {
-        return listing != null && unit != null && !unit.sensorContact() && !listing.destroyed()
-              && (listing.side() == GpuBattleStatus.Side.ENEMY) == enemy;
-    }
-
-    /**
-     * overlay.js:20-31 and 56-57: the contacts, the wrecks, the acting and focused glows and the side rings (moved
-     * units fade), a focused hex's glow, the other targets' rings and the hovered unit's ring. In the Tactical View the
-     * units' bases show the side, the glows, contacts and wrecks (GpuUnitBases), so only the hex and target marks stay.
-     * Glows mark the acting unit and the focused enemy outside the initiative phases (overlay.js:21-28).
-     */
-    private void marks() {
-        Map<Integer, List<Band>> byUnit = new HashMap<>();
-        Map<Coords, List<Band>> byHex = new LinkedHashMap<>();
-        Map<Integer, List<Band>> hiddenByUnit = new HashMap<>();
-        Map<Coords, List<Band>> hiddenByHex = new LinkedHashMap<>();
-        focused = Entity.NONE;
-        acting = Entity.NONE;
-        if (scene != null) {
-            GamePhase phase = status.phase();
-            Map<Integer, GpuBattleStatus.UnitStatus> listed = units.stream()
-                  .collect(Collectors.toMap(GpuBattleStatus.UnitStatus::id, unit -> unit, (a, b) -> a));
-            Map<Integer, BoardScene.Unit> shown = new LinkedHashMap<>();
-            scene.units().forEach(unit -> shown.putIfAbsent(unit.id(), unit));
-            boolean glows = !phase.isInitiative() && !phase.isInitiativeReport();
-            int actor = glows && eligible(listed.get(status.actorId()), shown.get(status.actorId()), false)
-                  ? status.actorId() : Entity.NONE;
-            // The local declaration's focused target; a read-only draft (H33) has none, so the inspected unit glows.
-            int focusId = fire.editable() ? fire.focus().key().unitId() : physical.active() ? physical.targetId()
-                  : inspected;
-            focused = glows && eligible(listed.get(focusId), shown.get(focusId), true) ? focusId : Entity.NONE;
-            acting = actor;
-            // A focus that is no unit, a hex, a building or a minefield, glows on its hex as a focused enemy does.
-            Coords focusHex = glows && fire.editable() ? fire.focus().hex() : null;
-            boolean focusShown = focusHex != null && scene.tile(focusHex) != null;
-            for (BoardScene.Unit unit : tactical ? List.<BoardScene.Unit>of() : shown.values()) {
-                int id = unit.id();
-                GpuBattleStatus.UnitStatus listing = listed.get(id);
-                if (unit.sensorContact()) {
-                    add(byUnit, id, CONTACT);
-                } else if (listing != null && listing.destroyed()) {
-                    add(byUnit, id, WRECKED);
-                } else if (listing != null && (id == actor || id == focused)) {
-                    glow(byUnit, hiddenByUnit, id, id == actor ? MINT : CORAL);
-                } else if (listing != null) {
-                    boolean enemy = listing.side() == GpuBattleStatus.Side.ENEMY;
-                    float strength = phase.isMovement() && listing.done() ? .2f : enemy ? .5f : .45f;
-                    add(byUnit, id, List.of(new Band(.08f, .03f, alpha(enemy ? CORAL : MINT, strength))));
-                }
-            }
-            if (focusShown) {
-                glow(byHex, hiddenByHex, focusHex, CORAL);
-            }
-            if (fire.active()) {
-                for (GpuFireOrders.Target target : fire.targets()) {
-                    if (target.key().equals(fire.focus().key())) {
-                        continue;
-                    }
-                    if (target.hex() == null) {
-                        add(byUnit, target.key().unitId(), TARGETED);
-                    } else if (scene.tile(target.hex()) != null) {
-                        add(byHex, target.hex(), TARGETED);
-                    }
-                }
-            }
-            if (hoveredUnit != Entity.NONE && hoveredUnit != actor) {
-                add(byUnit, hoveredUnit, HOVERED);
-                add(hiddenByUnit, hoveredUnit, HOVERED);
-            }
-        }
-        unitMarks = byUnit;
-        hexMarks = byHex;
-        hiddenUnitMarks = hiddenByUnit;
-        hiddenHexMarks = hiddenByHex;
-    }
-
-    /** overlay.js:20: a fill and three rings of rising strength; the strongest also shows where hidden. */
-    private static <K> void glow(Map<K, List<Band>> marks, Map<K, List<Band>> hidden, K key, Color color) {
-        Band strongest = new Band(.04f, .045f, alpha(color, 1));
-        add(marks, key, List.of(new Band(.08f, .92f, alpha(color, .16f)), new Band(-.03f, .2f, alpha(color, .14f)),
-              new Band(0, .1f, alpha(color, .3f)), strongest));
-        add(hidden, key, List.of(strongest));
-    }
-
-    private static <K> void add(Map<K, List<Band>> marks, K key, List<Band> bands) {
-        marks.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(bands);
     }
 
     /**

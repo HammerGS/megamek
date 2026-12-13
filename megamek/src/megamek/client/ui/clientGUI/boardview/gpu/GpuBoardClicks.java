@@ -21,6 +21,9 @@ final class GpuBoardClicks {
     private int pendingSelect = Entity.NONE;
     private Coords clickedHex;
     private long clickedAt, generation;
+    private List<BoardScene.Unit> roster;
+    private Coords stackHex;
+    private List<Integer> occupants;
 
     GpuBoardClicks(GpuBoardSource source, GpuHudState state) {
         this.source = source;
@@ -39,6 +42,7 @@ final class GpuBoardClicks {
 
     /** Publish a change of focus once. A pending dialog defers automatic selection until the turn can accept it. */
     void update(BoardSource.Frame frame, boolean playbackBusy, boolean dialog) {
+        if (frame.scene() == null || frame.scene().units() != roster) { roster = null; }
         int select = state.update(frame, playbackBusy);
         if (select != Entity.NONE) {
             pendingSelect = select;
@@ -183,9 +187,17 @@ final class GpuBoardClicks {
      * targets (the local FIRING turn) no sensor contact, which it cannot focus.
      */
     private int cycled(BoardSource.Frame frame, Coords coords, int unitId) {
+        // The pointer can stay on this stack for many frames. Only membership is stable across HUD changes.
+        if (frame.scene() == null || coords == null) { return unitId; }
+        if (roster != frame.scene().units() || !coords.equals(stackHex)) {
+            roster = frame.scene().units();
+            stackHex = coords;
+            occupants = GpuContextMenu.stack(frame.scene(), coords);
+        }
+        if (occupants.isEmpty() || occupants.size() == 1 && occupants.getFirst() == unitId) { return unitId; }
         GpuBattleStatus.Snapshot status = frame.status();
         boolean aiming = status.myTurn() && status.phase().isFiring() && !state.turnLocked(status);
-        List<Integer> stack = GpuContextMenu.stack(frame.scene(), coords).stream().filter(id -> {
+        List<Integer> stack = occupants.stream().filter(id -> {
             GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, id);
             return unit != null && !(aiming && unit.sensorContact());
         }).toList();
