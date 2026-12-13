@@ -74,36 +74,101 @@ tasks.register('stageVulkanBoardConfig', Copy) {
     into layout.buildDirectory.dir('vulkan/mmconf')
 }
 
-// The regular client JAR is sealed. Package the viewer with the same game classes, never as a split package.
-def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
-def previewDir = layout.buildDirectory.dir('vulkan/preview')
-def previewLibraries = tasks.register('vulkanPreviewLibraries', Sync) {
-    from configurations.vulkanRuntimeClasspath
-    into previewDir.map { it.dir('lib') }
-}
-def previewJar = tasks.register('vulkanPreviewJar', Jar) {
-    group = 'build'
-    description = 'Package the Vulkan map viewer and its runtime libraries for this host.'
-    dependsOn previewLibraries
-    archiveFileName = 'MegaMekVulkanPreview.jar'
-    destinationDirectory = previewDir
-    from sourceSets.main.output
-    from sourceSets.vulkan.output.classesDirs
-    from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
-    manifest {
-        attributes 'Main-Class': previewMain, 'Sealed': true,
-                'Add-Opens': 'java.base/java.util java.base/java.util.concurrent',
-                'Class-Path': configurations.vulkanRuntimeClasspath.files.collect { "lib/${it.name}" }.join(' ')
+// The desktop client seals its Java packages. Keep the game and board in one JAR in both launch modes.
+// Only the desktop runtime needs GL, audio, file dialogs and the rest of the application's native libraries.
+def vulkanPackage = { String mode, String name, String main, libraries ->
+    def dir = layout.buildDirectory.dir("vulkan/${mode.toLowerCase(Locale.ROOT)}")
+    def libs = tasks.register("vulkan${mode}Libraries", Sync) {
+        from libraries
+        into dir.map { it.dir('lib') }
+    }
+    tasks.register("vulkan${mode}Jar", Jar) {
+        group = 'build'
+        description = "Package the Vulkan ${mode.toLowerCase(Locale.ROOT)} and its runtime libraries for this host."
+        dependsOn libs
+        archiveFileName = name
+        destinationDirectory = dir
+        from sourceSets.main.output
+        from sourceSets.vulkan.output.classesDirs
+        from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
+        manifest {
+            attributes 'Main-Class': main, 'Sealed': true,
+                    'Add-Opens': 'java.base/java.util java.base/java.util.concurrent',
+                    'Class-Path': libraries.files.collect { "lib/${it.name}" }.join(' ')
+            if (mode == 'Client') {
+                attributes 'MegaMek-Launcher-Ready': '1', 'Build-Date': new Date().format("yyyy-MM-dd'T'HH:mm:ss")
+            }
+        }
     }
 }
 
-// Development opt-in. The regular desktop host still owns the launcher, lobby, editor and fallback.
+def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
+def previewJar = vulkanPackage('Preview', 'MegaMekVulkanPreview.jar', previewMain, configurations.vulkanRuntimeClasspath)
+def clientMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
+def clientLibraries = configurations.runtimeClasspath + configurations.vulkanRuntimeClasspath
+def clientJar = vulkanPackage('Client', 'MegaMekVulkan.jar', clientMain, clientLibraries)
+
+// The running client can rewrite key bindings, weapon order and bot settings in mmconf.
+// Package the checked-in defaults, never the player's copies, local skins, preferences or caches.
+def defaultsZip = layout.buildDirectory.file('vulkan/defaults.zip')
+def clientDefaults = tasks.register('vulkanClientDefaults', Exec) {
+    workingDir projectDir
+    commandLine 'git', 'archive', '--format=zip', '--output=' + defaultsZip.get().asFile, 'HEAD', 'mmconf'
+    outputs.file(defaultsZip)
+    outputs.upToDateWhen { false }
+}
+
+def clientScripts = tasks.register('vulkanClientScripts') {
+    def output = layout.buildDirectory.dir('vulkan/clientScripts')
+    def options = project.ext.mmJvmOptions.join(' ')
+    inputs.property('options', options)
+    outputs.dir(output)
+    doLast {
+        def dir = output.get().asFile
+        dir.mkdirs()
+        new File(dir, 'sentry.properties').setText('enabled=false\n', 'UTF-8')
+        new File(dir, 'MegaMekVulkan.bat').setText(
+                '@echo off\r\nsetlocal\r\ncd /d "%~dp0" || exit /b 1\r\n' +
+                'set "JAVA=java"\r\nif defined JAVA_HOME set "JAVA=%JAVA_HOME%\\bin\\java.exe"\r\n' +
+                '"%JAVA%" ' + options + ' -jar MegaMekVulkan.jar %*\r\n', 'UTF-8')
+        new File(dir, 'MegaMekVulkan.sh').setText(
+                '#!/bin/sh\nCDPATH= cd -- "$(dirname -- "$0")" || exit 1\n' +
+                'JAVA=java\nif [ -n "$JAVA_HOME" ]; then JAVA="$JAVA_HOME/bin/java"; fi\n' +
+                'exec "$JAVA" ' + options + ' -jar MegaMekVulkan.jar "$@"\n', 'UTF-8')
+    }
+}
+
+// Keep the experimental desktop build separate from the default distribution.
+tasks.register('vulkanClientZip', Zip) {
+    group = 'distribution'
+    description = 'Package an opt-in MegaMek desktop with the Vulkan battle board and OpenGL fallback.'
+    dependsOn 'stageDataFiles', clientDefaults
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    archiveBaseName = 'MegaMekVulkan'
+    zip64 = true
+    into('MegaMekVulkan') {
+        from clientJar
+        from(clientLibraries) { into 'lib' }
+        from tasks.named('stageLicenseFiles')
+        from zipTree(defaultsZip)
+        from(clientScripts) {
+            include 'MegaMekVulkan.bat', 'MegaMekVulkan.sh', 'sentry.properties'
+            filesMatching('*.sh') { permissions { unix('rwxr-xr-x') } }
+        }
+        from(projectDir) {
+            include 'data/**', 'SubmitBug.html'
+            exclude 'data/**/*.cache', '**/.DS_Store', '**/Thumbs.db'
+        }
+    }
+}
+
+// Exercise the packaged class path during development too.
 tasks.register('vulkanClient', JavaExec) {
     group = 'application'
     description = 'Launch MegaMek with the experimental Vulkan game board on Windows and Linux.'
-    dependsOn 'stageDataFiles', 'bakeVulkanShaders'
-    classpath = sourceSets.main.runtimeClasspath + sourceSets.vulkan.runtimeClasspath + files(shaders)
-    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
+    dependsOn 'stageDataFiles'
+    classpath = files(clientJar)
+    mainClass = clientMain
     jvmArgs project.ext.mmJvmOptions
     systemProperty 'org.lwjgl.system.stackSize', 256
     systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
@@ -150,7 +215,7 @@ tasks.register('vulkanPreview', JavaExec) {
         // Isolate test log rotation from the running client.
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
-        // Board smoke tests must run with the preview's runtime dependencies. Only kit comparisons need GL.
+        // Use only the preview runtime unless the board check intentionally exercises OpenGL fallback.
         classpath = (board ? sourceSets.vulkanSmoke.output + sourceSets.vulkan.runtimeClasspath
                 : sourceSets.vulkanSmoke.runtimeClasspath) + files(shaders)
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
@@ -173,6 +238,12 @@ tasks.register('vulkanPreview', JavaExec) {
             def game = providers.gradleProperty('checkGame').getOrElse('false').toBoolean()
             systemProperty 'checkGame', game
             def client = providers.gradleProperty('checkClient').getOrElse('false').toBoolean()
+            if (providers.gradleProperty('checkFallback').getOrElse('false').toBoolean()) {
+                client = true
+                classpath += configurations.runtimeClasspath
+                systemProperty 'checkFallback', true
+                systemProperty 'megamek.vulkan.device', 'absent-device-for-fallback-check'
+            }
             systemProperty 'checkClient', client
             if (updates || game || client || providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
                 systemProperty 'megamek.vulkan.unitFixture', file('testresources/megamek/common/units/Atlas AS7-D.mtf').absolutePath
