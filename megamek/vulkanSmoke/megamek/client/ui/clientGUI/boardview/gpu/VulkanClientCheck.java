@@ -49,6 +49,8 @@ final class VulkanClientCheck {
     private PhysicalDisplay display;
     private final VulkanMovementCheck movement = new VulkanMovementCheck();
     private final VulkanDeploymentCheck deployment = new VulkanDeploymentCheck();
+    private final VulkanFiringCheck firing = new VulkanFiringCheck();
+    private VulkanUnitFixture.Setup actors;
     private int first, second, frames, step;
     private FutureTask<Object> choice;
     private Vector2 next;
@@ -63,8 +65,8 @@ final class VulkanClientCheck {
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);
             int installed = loop.run(device, offsets, opening, UnitDisplayMode.MODELS);
-            if (installed != 1 || check.step != 11) { throw new AssertionError("Client stopped at " + check.step); }
-            System.out.println("Verified Vulkan selection, stale and modal click guards, Next, phase keys, shared HUD prompt, movement and deployment");
+            if (installed != 1 || check.step != 12) { throw new AssertionError("Client stopped at " + check.step); }
+            System.out.println("Verified Vulkan selection, stale and modal click guards, Next, phase keys, shared HUD prompt, movement, deployment and firing");
         } finally {
             VulkanUiCheck.onSwing(check::close);
         }
@@ -76,10 +78,11 @@ final class VulkanClientCheck {
             protected void send(Packet packet) {
                 movement.sent(packet);
                 deployment.sent(packet);
+                firing.sent(packet);
             }
         };
         var game = client.getGame();
-        var actors = VulkanUnitFixture.setup(input, game);
+        actors = VulkanUnitFixture.setup(input, game);
         movement.destination(actors.mover().getPosition());
         actors.placeClient(game);
         var local = actors.mover().getOwner();
@@ -125,7 +128,7 @@ final class VulkanClientCheck {
                 if (!battle.stage().touchDown((int) next.x, (int) next.y, 0, Input.Buttons.LEFT)) {
                     throw new AssertionError("Next did not accept a press");
                 }
-                pick(session);
+                pick(session, second);
                 step++;
             } else if (step == 1 && actor == second) {
                 if (battle.stage().touchUp((int) next.x, (int) next.y, 0, Input.Buttons.LEFT)) {
@@ -181,6 +184,9 @@ final class VulkanClientCheck {
                 VulkanUiCheck.onSwing(() -> deployment.begin(gui, first, source));
                 step++;
             } else if (step == 10 && deployment.presented(session, frame)) {
+                VulkanUiCheck.onSwing(() -> firing.begin(gui, actors));
+                step++;
+            } else if (step == 11 && firing.presented(session, frame)) {
                 VulkanUiCheck.onSwing(source::close);
                 step++;
             }
@@ -274,7 +280,7 @@ final class VulkanClientCheck {
         pointer(session, x, y, GLFW_RELEASE);
     }
 
-    private static void key(VulkanBoardSession session, int key) {
+    static void key(VulkanBoardSession session, int key) {
         session.input().key(session.window(), key, GLFW_PRESS, 0);
         session.input().key(session.window(), key, GLFW_RELEASE, 0);
     }
@@ -285,9 +291,9 @@ final class VulkanClientCheck {
     }
 
     /** Use the just-presented camera to find an interior hit and queue it in logical coordinates. */
-    private void pick(VulkanBoardSession session) {
+    static void pick(VulkanBoardSession session, int id) {
         var board = session.board();
-        var unit = board.scene().units().stream().filter(u -> u.id() == second).findFirst().orElseThrow();
+        var unit = board.scene().units().stream().filter(u -> u.id() == id).findFirst().orElseThrow();
         var at = unit.location();
         var projection = new Matrix4(board.projection());
         var metrics = session.window().metrics();
@@ -300,6 +306,6 @@ final class VulkanClientCheck {
                 return;
             }
         }
-        throw new AssertionError("No exposed unit pick for " + second);
+        throw new AssertionError("No exposed unit pick for " + id);
     }
 }
