@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
@@ -24,7 +25,7 @@ import megamek.common.units.Entity;
 
 /** Exercise a real deployment turn on the same local client and renderer as the movement check. */
 final class VulkanDeploymentCheck {
-    private enum Step { OUTSIDE, PREVIEW, AIM, PLACE, CLEAR, REPLACE, FACE, TURN, DONE }
+    private enum Step { OUTSIDE, PREVIEW, AIM, PLACE, CLEAR, REPLACE, FACE, TURN, SUBMIT, DONE }
     private enum Release { ESCAPE, RIGHT_CLICK, PLACE }
 
     private Step step = Step.OUTSIDE;
@@ -172,7 +173,7 @@ final class VulkanDeploymentCheck {
                     step = Step.REPLACE;
                 }
             }
-            case FACE, TURN -> {
+            case FACE, TURN, SUBMIT -> {
                 if (current.facing() != facing) { break; }
                 VulkanUiCheck.onSwing(() -> {
                     if (sends != 0 || unit.getFacing() != facing || !second.equals(unit.getPosition())) {
@@ -184,15 +185,33 @@ final class VulkanDeploymentCheck {
                     facing = (current.facing() + 1) % 6;
                     VulkanClientCheck.button(session, "deploy-confirm-turn-right");
                     step = Step.TURN;
-                } else {
+                } else if (step == Step.TURN) {
                     VulkanClientCheck.capture(session, "client-deploy");
-                    VulkanClientCheck.button(session, "deploy-confirm-done");
+                    cancelConfirm(session);
+                    step = Step.SUBMIT;
+                } else {
+                    // The HUD press broke the previous click pair. Both releases must survive the next presentation.
+                    VulkanClientCheck.pick(session, actor);
+                    VulkanClientCheck.pick(session, actor);
                     step = Step.DONE;
                 }
             }
             case DONE -> { }
         }
         return false;
+    }
+
+    /** Drag off the actual Done chip. The next frame must still have the placed actor and no deployment packet. */
+    private void cancelConfirm(VulkanBoardSession session) {
+        var done = VulkanClientCheck.visibleButton(session, "deploy-confirm-done");
+        var end = VulkanClientCheck.hexPoint(session, second, false);
+        if (done == null || end == null) { throw new AssertionError("No exposed deployment control or hex"); }
+        var size = session.window().metrics();
+        var input = session.input();
+        input.button(done.x / size.ratioX(), done.y / size.ratioY(), GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+        end.set((end.x + .5f) / size.ratioX(), (end.y + .5f) / size.ratioY());
+        input.move(end.x, end.y);
+        VulkanClientCheck.endDrag(session, end);
     }
 
     private void aim(VulkanBoardSession session, Coords origin, int previous) {

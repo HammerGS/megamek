@@ -84,9 +84,12 @@ final class GpuBoardClicks {
 
     /** Two plain left clicks on the same hex of the same board form a pair. A third starts a new pair. */
     boolean doubleClick(Coords coords, boolean plain, long boardGeneration) {
-        long now = TimeUtils.millis();
+        return doubleClick(coords, plain, boardGeneration, TimeUtils.millis());
+    }
+
+    boolean doubleClick(Coords coords, boolean plain, long boardGeneration, long now) {
         boolean second = plain && coords != null && coords.equals(clickedHex) && generation == boardGeneration
-              && now - clickedAt <= DOUBLE_CLICK_MILLIS;
+              && now >= clickedAt && now - clickedAt <= DOUBLE_CLICK_MILLIS;
         clickedHex = plain && !second ? coords : null;
         clickedAt = now;
         generation = boardGeneration;
