@@ -1080,9 +1080,14 @@ final class GpuBoardTuning {
               ? atmosphere.gravity() : Float.NaN;
     }
 
+    float fogHeightVariation() { return value(rendering, 4); }
+    float fogDensityVariation() { return value(rendering, 5); }
+    float fogCalmDrift() { return value(rendering, 8); }
+
     GpuAtmosphere.Options atmosphereOptions() {
         return new GpuAtmosphere.Options(value(rendering, 0), fixedSun.isChecked(), value(rendering, 1), value(rendering, 2),
-              value(rendering, 3), value(rendering, 4), value(rendering, 5), value(rendering, 6), value(rendering, 7), value(rendering, 8),
+              value(rendering, 3), fogHeightVariation(), fogDensityVariation(), value(rendering, 6), value(rendering, 7),
+              fogCalmDrift(),
               value(colorGrading, 0), value(colorGrading, 1), value(colorGrading, 2), value(colorGrading, 3),
               value(lightBalance, 0) / 100, value(lightBalance, 1) / 100, value(lightBalance, 2) / 100, environmentImage,
               lightingSky.isChecked());

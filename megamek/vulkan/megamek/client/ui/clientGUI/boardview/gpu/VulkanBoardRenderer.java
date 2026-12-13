@@ -39,6 +39,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private float[] worldLight;
     private boolean sunMoved;
     private final VulkanBackground background;
+    private final VulkanWeather weather;
     private final boolean space;
     private BoardAtmosphere.Settings atmosphere;
     private float[] sky;
@@ -90,17 +91,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
           VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanMeshPass glass, VulkanMeshPass edges,
           VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat,
-          VulkanDamage damage, boolean offsets) {
+          VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanWeather weather,
+          VulkanCombat combat, VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
         var materials = mesh.materials();
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
         if (volcanic != null) { bytes += volcanic.uploadBytes(); }
-        if (combat != null) { bytes += combat.uploadBytes(); }
+        bytes += weather.volumes.uploadBytes();
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
             uploads.begin();
-            if (combat != null) { combat.upload(uploads); }
+            if (weather.volumes.uploadBytes() != 0) { weather.volumes.upload(uploads, GpuAtmosphere.noiseRg()); }
             var textures = revision.textures();
             var masks = revision.masks();
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal(),
@@ -113,7 +114,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, waves,
                   water, glass, edges, tokens, units, cover, background, shadow, depth, damage, bytes,
-                  uploads.stagingBytes(), combat);
+                  uploads.stagingBytes(), weather, combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
             if (magma != null) {
@@ -134,12 +135,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
           VulkanMeshPass water, VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units,
           VulkanCover cover, VulkanBackground background, VulkanShadow shadow, VulkanMeshPass depth,
-          VulkanDamage damage, long bytes, int stagingBytes, VulkanCombat combat) {
+          VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
         this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.background = background;
+        this.weather = weather;
         materials = mesh.materials();
         this.damage = damage;
         this.combat = combat;
@@ -188,7 +190,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!space) { sky = palette(settings); }
         magmaRate = (float) Math.sqrt(settings.gravity());
         gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
+        weather.configure(picking.scene(), settings, lighting, space);
         if (combat != null) { combat.atmosphere(settings, lighting); }
+    }
+
+    void tuneWeather(GpuBoardTuning tuning) {
+        if (atmosphere.fog() > 0) { weather.tune(tuning); }
     }
 
     void eid(boolean enabled) {
@@ -361,6 +368,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     void advance(double elapsed) {
+        weather.advance(atmosphere.effects(), (float) elapsed);
         seconds += elapsed;
         magmaTime += elapsed * magmaRate;
         gust = (gust + elapsed * gustRate) % MathUtils.PI2;
@@ -450,6 +458,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             target.end(cmd);
         }
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
+        if (!eid && !board.tactical()) {
+            calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds);
+        }
         if (fieldOfView != null) {
             fieldOfView.draw(cmd, board, camera);
             calls++;

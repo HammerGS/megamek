@@ -68,6 +68,7 @@ class GpuWeatherBaselineSmokeTest {
                         }
                     }
                     checkHdrWeather();
+                    checkWaterline();
                 } catch (Throwable error) {
                     failure.set(error);
                 } finally {
@@ -144,6 +145,52 @@ class GpuWeatherBaselineSmokeTest {
             Gdx.gl.glClearDepthf(1);
             com.badlogic.gdx.graphics.glutils.FrameBuffer.unbind();
             atmosphere.dispose();
+        }
+    }
+
+    // The lake sits over a deep hollow. Both low layers reach the bed but neither reaches
+    // the water surface. Raising the layer to eight levels must put weather over the lake.
+    private static void checkWaterline() throws Exception {
+        var center = new Coords(4, 4);
+        var levels = new java.util.HashMap<Coords, Integer>();
+        var water = new java.util.HashMap<Coords, Integer>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                var at = new Coords(x, y);
+                if (at.distance(center) <= 3) { levels.put(at, 12); }
+                if (at.distance(center) <= 2) { water.put(at, 16); }
+            }
+        }
+        var scene = BoardScenes.sandScene(9, 0, levels, water, false);
+        var camera = new BoardCamera();
+        camera.resize(Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        camera.setIsometric(false);
+        camera.fit(scene);
+        camera.center(BoardGeometry.center(center, 12));
+        var terrain = new GpuTerrain();
+        var frame = new GpuReviewFrame(BoardAtmosphere.DEFAULTS);
+        try {
+            frame.prepare(terrain, camera, scene);
+            terrain.update(scene, camera.camera);
+            GpuReviewFrame.settle(terrain, null, scene, camera);
+            for (boolean sand : new boolean[] { true, false }) {
+                var effects = new BoardAtmosphere.Effects(0, 0, 0, sand ? 1 : 0, 0, 0, 0);
+                byte[] low = null;
+                for (int height : new int[] { 1, 2, 8 }) {
+                    frame.configure(new BoardAtmosphere.Settings(13, 0, sand ? 0 : 1, height, 0, 0, effects));
+                    frame.render(terrain, camera, scene);
+                    assertTrue(terrain.waterDepth() != null);
+                    byte[] patch = ScreenUtils.getFrameBufferPixels(Gdx.graphics.getBackBufferWidth() / 2 - 16,
+                          Gdx.graphics.getBackBufferHeight() / 2 - 16, 32, 32, false);
+                    String kind = sand ? "Sand" : "Fog";
+                    if (height == 1) { low = patch; }
+                    else if (height == 2) { assertArrayEquals(low, patch, kind + " leaked below water"); }
+                    else { assertFalse(Arrays.equals(low, patch), kind + " should be visible above water"); }
+                }
+            }
+        } finally {
+            frame.dispose();
+            terrain.dispose();
         }
     }
 

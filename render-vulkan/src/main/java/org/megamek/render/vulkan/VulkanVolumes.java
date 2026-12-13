@@ -4,18 +4,26 @@ package org.megamek.render.vulkan;
 import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
+import java.nio.ByteBuffer;
+import java.util.IdentityHashMap;
+
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 /** One immutable noise field and the current read-only scene depth for volume ray marching. */
-final class VulkanVolumes implements AutoCloseable {
+public final class VulkanVolumes implements AutoCloseable {
+    private static final int FLOATS = 32;
+    private final VulkanDevice gpu;
+    private final IdentityHashMap<VkCommandBuffer, VulkanBuffer> slots = new IdentityHashMap<>();
+    private long pipelineLayout, pipeline;
     private static final int SIDE = 256;
     private final VkDevice device;
     private final VulkanImage noise;
     private VulkanImage depth;
     private long layout, pool, set, sampler;
 
-    VulkanVolumes(VulkanDevice gpu) {
+    public VulkanVolumes(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment) {
+        this.gpu = gpu;
         device = gpu.handle();
         noise = VulkanImage.sprite(gpu, SIDE, SIDE, 1, VK_FORMAT_R8G8_UNORM);
         try (var stack = MemoryStack.stackPush()) {
@@ -39,16 +47,36 @@ final class VulkanVolumes implements AutoCloseable {
             check(vkCreateSampler(device, VkSamplerCreateInfo.calloc(stack).sType$Default()
                   .minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR), null, result), "Create noise sampler");
             sampler = result.get(0);
+
+            var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).size(64);
+            check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pSetLayouts(stack.longs(layout)).pPushConstantRanges(range), null, result), "Create layer layout");
+            pipelineLayout = result.get(0);
+            var stream = VkVertexInputBindingDescription.calloc(1, stack).stride(FLOATS * Float.BYTES)
+                  .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+            var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+                  .pVertexBindingDescriptions(stream).pVertexAttributeDescriptions(attributes(stack));
+            pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), pipelineLayout, vertex, fragment,
+                  input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VkPipelineDepthStencilStateCreateInfo.calloc(stack)
+                        .sType$Default(), VulkanGraphicsPipeline.premultiplied(stack));
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
         }
     }
 
-    long layout() { return layout; }
-    int uploadBytes() { return noise.uploaded() ? 0 : SIDE * SIDE * 2; }
+    static VkVertexInputAttributeDescription.Buffer attributes(MemoryStack stack) {
+        var attributes = VkVertexInputAttributeDescription.calloc(FLOATS / 4, stack);
+        for (int i = 0; i < attributes.capacity(); i++) {
+            attributes.get(i).location(i).offset(16 * i).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+        }
+        return attributes;
+    }
 
-    void upload(VulkanUploads uploads, byte[] rg) {
+    long layout() { return layout; }
+    public int uploadBytes() { return noise.uploaded() ? 0 : SIDE * SIDE * 2; }
+
+    public void upload(VulkanUploads uploads, byte[] rg) {
         noise.upload(uploads, SIDE, SIDE, rg);
     }
 
@@ -70,8 +98,33 @@ final class VulkanVolumes implements AutoCloseable {
         return set;
     }
 
+    /** Draw once per recording. The retired slot supplies eight flat vec4s to a screen triangle. */
+    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] data, float[] pixelToWorld) {
+        if (data.length != FLOATS || pixelToWorld.length != 16) { throw new IllegalArgumentException("Invalid layer"); }
+        var slot = slots.get(cmd);
+        if (slot == null) {
+            slot = new VulkanBuffer(gpu, FLOATS * Float.BYTES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+            slots.put(cmd, slot);
+        }
+        slot.mapped().asFloatBuffer().put(data);
+        try (var stack = MemoryStack.stackPush()) {
+            long descriptor = descriptors(target, stack);
+            target.beginLines(cmd);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, stack.longs(descriptor), null);
+            vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, stack.floats(pixelToWorld));
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.handle()), stack.longs(0));
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            target.end(cmd);
+        }
+    }
+
     @Override
     public void close() {
+        slots.values().forEach(VulkanBuffer::close);
+        vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipelineLayout(device, pipelineLayout, null);
         vkDestroyDescriptorPool(device, pool, null);
         vkDestroySampler(device, sampler, null);
         vkDestroyDescriptorSetLayout(device, layout, null);

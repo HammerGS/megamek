@@ -96,6 +96,7 @@ public final class VulkanBoardPreview {
                       return false;
                   });
         }
+        if (Boolean.getBoolean("checkWeather")) { VulkanWeatherCheck.verify(args[0]); }
     }
 
     static BoardAtmosphere.Settings lighting(BoardAtmosphere.Settings sky) {
@@ -175,6 +176,16 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            if (Boolean.getBoolean("checkWeather")) {
+                for (boolean sand : new boolean[] { true, false }) {
+                    String label = sand ? "sand" : "fog";
+                    var effects = new BoardAtmosphere.Effects(0, 0, 0, sand ? 1 : 0, 0, .7f, 45);
+                    board.atmosphere(new BoardAtmosphere.Settings(13, 0, sand ? 0 : 1, 3, 0, 0, effects));
+                    profile(gpu, board, target, commands, label, null);
+                    save(render(board, target, commands, readback, 0), path.resolve(name + "-" + label + ".png"));
+                }
+                board.atmosphere(lighting(fixture.start().scenarioAtmosphere()));
+            }
             if (Boolean.getBoolean("checkFlight")) {
                 flight(view, readback, scene, camera, path.resolve(name + "-flight.png"));
             }
@@ -655,7 +666,7 @@ public final class VulkanBoardPreview {
         return render(board, target, commands, readback, seconds, seconds);
     }
 
-    private static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
+    static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, float seconds, float liquidSeconds) {
         var cmd = commands.begin();
         board.render(cmd, target, seconds, liquidSeconds, null);

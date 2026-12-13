@@ -22,15 +22,15 @@ public final class VulkanEffects implements AutoCloseable {
     private final VulkanDevice gpu;
     private final long[] pipelines = new long[Style.values().length];
     private final IdentityHashMap<VkCommandBuffer, VulkanBuffer> slots = new IdentityHashMap<>();
-    private VulkanVolumes volumes;
+    private final VulkanVolumes volumes;
     private long layout, models, volumePipeline;
 
     public VulkanEffects(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer particles,
           ByteBuffer projectiles, ByteBuffer beams, ByteBuffer modelVertex, ByteBuffer modelFragment,
-          ByteBuffer volumeVertex, ByteBuffer volumeFragment) {
+          ByteBuffer volumeVertex, ByteBuffer volumeFragment, VulkanVolumes volumes) {
         this.gpu = gpu;
+        this.volumes = volumes;
         try (var stack = MemoryStack.stackPush()) {
-            volumes = new VulkanVolumes(gpu);
             var result = stack.mallocLong(1);
             var ranges = VkPushConstantRange.calloc(2, stack);
             ranges.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(64);
@@ -66,11 +66,7 @@ public final class VulkanEffects implements AutoCloseable {
                       vertex, fragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, depth, blend);
             }
             // A volume's eight vec4 attributes occupy exactly one quad slot in the same stream.
-            var volume = VkVertexInputAttributeDescription.calloc(8, stack);
-            for (int i = 0; i < volume.capacity(); i++) {
-                volume.get(i).location(i).offset(16 * i).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-            }
-            input.pVertexAttributeDescriptions(volume);
+            input.pVertexAttributeDescriptions(VulkanVolumes.attributes(stack));
             volumePipeline = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, volumeVertex,
                   volumeFragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
                   VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default(),
@@ -93,10 +89,6 @@ public final class VulkanEffects implements AutoCloseable {
             throw failure;
         }
     }
-
-    public int uploadBytes() { return volumes.uploadBytes(); }
-
-    public void upload(VulkanUploads uploads, byte[] noise) { volumes.upload(uploads, noise); }
 
     /** Static triangles in local coordinates, shared by all instances and frame slots. */
     public final class Model implements AutoCloseable {
@@ -213,6 +205,5 @@ public final class VulkanEffects implements AutoCloseable {
         models = 0;
         vkDestroyPipelineLayout(gpu.handle(), layout, null);
         layout = 0;
-        if (volumes != null) { volumes.close(); volumes = null; }
     }
 }

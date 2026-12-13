@@ -63,7 +63,7 @@ float depthAt(vec2 uv) {
     return texture(u_depth, uv).r;
 }
 
-// Fog ends at the first visible surface, including water. The opaque bed depth remains available for tactical depth.
+// Both fog and sand end at the first visible surface, including water. Tactical depth keeps the opaque bed.
 float atmosphereDepthAt(vec2 uv) {
     return min(depthAt(uv), texture(u_waterDepth, uv).r);
 }
@@ -100,7 +100,7 @@ void main() {
     }
     vec4 atmosphere = vec4(0, 0, 0, 1);
     bool solidBase = false;
-    if (u_fogEnabled > 0.5) solidBase = groundBaseSide(world(surfaceDepth), surfaceDepth, u_sand.z);
+    if (u_fogEnabled > 0.5) solidBase = groundBaseSide(world(surfaceDepth), surfaceDepth, u_boundsMin.z);
     if (u_fogEnabled > 0.5 && !solidBase && v_uv.x >= u_scatteringBounds.x && v_uv.y >= u_scatteringBounds.y
           && v_uv.x <= u_scatteringBounds.z && v_uv.y <= u_scatteringBounds.w) {
         // Bilateral upsampling keeps low-resolution fog from bleeding across roofs and unit silhouettes.

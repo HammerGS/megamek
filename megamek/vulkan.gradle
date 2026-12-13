@@ -225,7 +225,7 @@ tasks.register('vulkanPreview', JavaExec) {
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
         systemProperty 'present', present
-        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'eid']) {
+        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
         args providers.gradleProperty('vulkanDevice').getOrElse('')

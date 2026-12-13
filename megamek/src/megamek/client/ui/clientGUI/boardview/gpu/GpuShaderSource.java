@@ -42,6 +42,13 @@ final class GpuShaderSource {
 
     static String read(String name) { return read(name, Map.of()); }
 
+    /** The plain frame has no sand pass. Omit its include before tracking hot-reload dependencies. */
+    static String plainComposite() {
+        String file = "atmosphere-composite.frag";
+        String source = replaceOnce(currentSource(file), "// WEATHER_SAND", "", file);
+        return expand(source, Map.of(), new LinkedHashSet<>(Set.of(file)));
+    }
+
     /** File choices belong to the shader variant; recursive dependencies retain the same manager/draft owner. */
     static String read(String name, Map<String, String> choices) {
         String source = currentSource(name);
@@ -121,6 +128,7 @@ final class GpuShaderSource {
             case "SCATTERING_PHASE" -> "scattering-phase.glsl";
             case "GROUND_LAYER" -> "ground-layer.glsl";
             case "CAMERA_DEPTH" -> "camera-depth.glsl";
+            case "WEATHER_FOG" -> "weather-fog.glsl";
             case "WEATHER_SAND" -> "weather-sand.glsl";
             case "ATMOSPHERE_FOV" -> "atmosphere-fov.glsl";
             case "ATMOSPHERE_GRADE" -> "atmosphere-grade.glsl";

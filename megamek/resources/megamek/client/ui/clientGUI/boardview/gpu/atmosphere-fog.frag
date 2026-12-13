@@ -27,6 +27,7 @@ uniform float u_shadowStrength;
 // CLOUD_SHADOW
 // SCATTERING_PHASE
 // GROUND_LAYER
+// WEATHER_FOG
 
 // Air this many world units nearer the sun than the surface under it reads lit (sunlight).
 const float GEOMETRY_SHADOW_BIAS = 1.0;
@@ -50,17 +51,13 @@ float sunlight(vec3 position) {
 }
 
 void main() {
-    if (outsideGroundLayer()) {
-        fragColor = vec4(0, 0, 0, 1);
-        return;
-    }
     vec3 origin = world(0.0);
     vec3 direction = normalize(world(1.0) - origin);
     // Fog fills the air down to the water surface, not the column beneath it to the bed.
     float surface = min(texture(u_depth, v_uv).r, texture(u_waterDepth, v_uv).r);
     // Fog occupies air above the board, including against sky, while leaving the solid plinth untouched.
     vec3 endpoint = world(surface);
-    if (groundBaseSide(endpoint, surface, u_fog.z)) {
+    if (groundBaseSide(endpoint, surface, u_fog.z) || outsideGroundLayer()) {
         fragColor = vec4(0, 0, 0, 1);
         return;
     }
@@ -70,31 +67,7 @@ void main() {
         fragColor = vec4(0, 0, 0, 1);
         return;
     }
-    // Keep fog/haze sampling independent of the taller cloud-shaft volume.
-    float top = max((u_fog.y + u_fogVariation.x) * 3.0, u_haze > 0.0 ? u_fog.y * 6.0 : 0.0);
-    vec2 fogSegment = belowHeight(segment, origin, direction, u_fog.z + top);
-    float stepLength = max(0.0, fogSegment.y - fogSegment.x) * 0.25;
-    float opticalDepth = 0.0;
-    for (int i = 0; i < 4; i++) {
-        float from = fogSegment.x + float(i) * stepLength;
-        vec3 first = origin + direction * from;
-        vec3 last = first + direction * stepLength;
-        vec3 position = (first + last) * 0.5;
-        float height = u_fog.y, density = 1.0;
-        if (u_fog.x > 0.0 && u_fogVariation.x + u_fogVariation.y > 0.0) {
-            vec3 point = vec3(position.xy * u_noiseScale - u_fogOffset,
-                  (position.z - u_fog.z) / u_fog.y);
-            float bank = smoothstep(0.22, 0.78, groundNoise(point) * 0.7 + groundNoise(point * 2.0) * 0.3);
-            height = max(u_fogVariation.z, height + (bank * 2.0 - 1.0) * u_fogVariation.x);
-            density = mix(1.0, bank * bank * bank * bank, u_fogVariation.y);
-        }
-        density *= 1.0 - smoothstep(height * 1.5, height * 3.0, position.z - u_fog.z);
-        float integral = heightIntegral(first.z - u_fog.z, last.z - u_fog.z, stepLength, height);
-        vec2 hazeSegment = belowHeight(vec2(from, from + stepLength), origin, direction, u_fog.z + u_fog.y * 6.0);
-        float edge = groundEdge(position, 0.5 / u_noiseScale);
-        opticalDepth += (u_fog.x * integral * density + u_haze * max(0.0, hazeSegment.y - hazeSegment.x)) * edge;
-    }
-    float opacity = min(u_maxOpacity, 1.0 - exp(-opticalDepth));
+    float opacity = fogOpacity(origin, direction, segment);
     // Linear light the fog scatters, already exposed (BoardAtmosphere.Lighting.fog).
     vec3 illumination = u_fogColor;
     // Fog and haze share one opacity ceiling, even when both controls are at their maximum.

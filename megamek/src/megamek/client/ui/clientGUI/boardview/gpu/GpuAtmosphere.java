@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Random;
 
@@ -33,6 +34,8 @@ final class GpuAtmosphere implements Disposable {
     static final float AMBIENT_LIGHT_BALANCE = 0.20f;
     /** Maximum local deviation from the shared ground-layer height, in terrain levels. */
     static final float FOG_HEIGHT_VARIATION = 1.25f;
+    static final float FOG_PER_LEVEL = .7f;
+    static final float HAZE_PER_HEX = .035f;
     /** Thins the spaces between fog banks; 0 gives a uniform layer, 1 permits clear gaps. */
     static final float FOG_DENSITY_VARIATION = 0.85f;
     /** Gentle intrinsic fog travel in hex widths per second when the scenario wind is calm. */
@@ -224,11 +227,7 @@ final class GpuAtmosphere implements Disposable {
     private boolean transparentBackground;
     /** A print tile's place in its whole picture (uv offset and scale) and that picture's aspect; null on screen. */
     private float[] printFrame;
-    private List<BoardScene.Tile> groundTiles;
-    private float groundLevel;
-    private float groundBase;
-    private float sandBase;
-    private float groundHollow;
+    private final GroundBounds bounds = new GroundBounds();
     private Texture groundNoise;
     private final GroundMotion groundMotion = new GroundMotion();
     private final Vector3 groundProjection = new Vector3();
@@ -313,7 +312,7 @@ final class GpuAtmosphere implements Disposable {
 
     /** {@code defines}: preprocessor lines ahead of both stages, each ended by a line break. */
     static ShaderProgram shader(String fragment, String defines) {
-        String source = fragment(fragment);
+        String source = defines.contains("#define plainFrameFlag") ? GpuShaderSource.plainComposite() : fragment(fragment);
         String vertex = GpuShaderSource.read("atmosphere.vert");
         String prefix = defines;
         if (source.contains("// SUN_VISIBILITY")) {
@@ -1106,22 +1105,30 @@ final class GpuAtmosphere implements Disposable {
         return hasFog() || hasRays();
     }
 
-    private void updateGroundBase(BoardScene board) {
-        if (groundTiles != board.tiles() || groundLevel != BoardGeometry.level()) {
-            groundTiles = board.tiles();
-            groundLevel = BoardGeometry.level();
-            groundBase = BoardGeometry.weatherBase(board);
-            sandBase = BoardGeometry.sandBase(board);
-            groundHollow = (float) board.tiles().stream().mapToDouble(BoardRelief::headroom).max().orElse(0);
+    /** Cache elevation bounds by terrain revision. A renderer can outlive a closed board. */
+    static final class GroundBounds {
+        private WeakReference<List<BoardScene.Tile>> tiles = new WeakReference<>(null);
+        private float level;
+        float base;
+        float sand;
+        float hollow;
+
+        void update(BoardScene board) {
+            if (tiles.get() == board.tiles() && level == BoardGeometry.level()) { return; }
+            tiles = new WeakReference<>(board.tiles());
+            level = BoardGeometry.level();
+            base = BoardGeometry.weatherBase(board);
+            sand = BoardGeometry.sandBase(board);
+            hollow = (float) board.tiles().stream().mapToDouble(BoardRelief::headroom).max().orElse(0);
         }
     }
 
     private void bindGroundLayer(ShaderProgram shader, Camera camera, BoardScene board, float top, int noiseUnit) {
         shader.setUniformMatrix("u_inverseView", camera.invProjectionView);
         shader.setUniformf("u_groundBoard", board.width(), board.height(), BoardGeometry.width(), BoardGeometry.height());
-        shader.setUniformf("u_groundHollow", groundHollow);
+        shader.setUniformf("u_groundHollow", bounds.hollow);
         shader.setUniformf("u_boundsMin", -BoardGeometry.width(), -(board.height() + 1) * BoardGeometry.height(),
-              groundBase);
+              bounds.base);
         shader.setUniformf("u_boundsMax", (board.width() + 1) * BoardGeometry.width() * 0.75f, BoardGeometry.height(), top);
         layerScreenBounds[0] = Float.POSITIVE_INFINITY;
         layerScreenBounds[1] = Float.POSITIVE_INFINITY;
@@ -1131,7 +1138,7 @@ final class GpuAtmosphere implements Disposable {
         for (int corner = 0; corner < 8; corner++) {
             groundProjection.set((corner & 1) == 0 ? -BoardGeometry.width() : (board.width() + 1) * BoardGeometry.width() * 0.75f,
                   (corner & 2) == 0 ? -(board.height() + 1) * BoardGeometry.height() : BoardGeometry.height(),
-                  (corner & 4) == 0 ? groundBase : top);
+                  (corner & 4) == 0 ? bounds.base : top);
             if (camera.projection.val[Matrix4.M33] == 0
                   && (groundProjection.x - camera.position.x) * camera.direction.x
                         + (groundProjection.y - camera.position.y) * camera.direction.y
@@ -1167,13 +1174,17 @@ final class GpuAtmosphere implements Disposable {
 
     private void bindSand(Camera camera, BoardScene board) {
         float strength = settings.effects().sand();
-        if (strength > 0) { updateGroundBase(board); }
+        if (strength > 0) { bounds.update(board); }
         float height = settings.groundLayerHeight() * BoardGeometry.level();
-        compositeShader.setUniformf("u_sand", strength, height, sandBase, 1 / BoardGeometry.level());
-        compositeShader.setUniformf("u_groundHollow", groundHollow);
+        compositeShader.setUniformf("u_sand", strength, height, bounds.sand, 1 / BoardGeometry.level());
+        compositeShader.setUniformf("u_groundHollow", bounds.hollow);
         compositeShader.setUniformf("u_sandMaxOpacity", MAX_SAND_OPACITY);
-        if (strength <= 0) { return; }
-        bindGroundLayer(compositeShader, camera, board, sandBase + height * 3, 4);
+        if (strength <= 0) {
+            // Fog alone still tests the plinth against the true board base.
+            if (hasScattering()) { compositeShader.setUniformf("u_boundsMin", 0, 0, bounds.base); }
+            return;
+        }
+        bindGroundLayer(compositeShader, camera, board, bounds.sand + height * 3, 4);
         compositeShader.setUniformf("u_sandWind", MathUtils.sinDeg(settings.effects().windDirection()),
               MathUtils.cosDeg(settings.effects().windDirection()), groundMotion.grains, 1 / BoardGeometry.width());
         compositeShader.setUniformf("u_sandOffset", groundMotion.sand);
@@ -1210,8 +1221,8 @@ final class GpuAtmosphere implements Disposable {
     }
 
     private void renderFog(Camera camera, GpuTerrain terrain, BoardScene board) {
-        updateGroundBase(board);
-        float base = groundBase;
+        bounds.update(board);
+        float base = bounds.base;
         float height = settings.groundLayerHeight() * BoardGeometry.level();
         fog.begin();
         screenState();
@@ -1225,8 +1236,8 @@ final class GpuAtmosphere implements Disposable {
         float top = base + Math.max((height + variation) * 3, settings.haze() > 0 ? height * 6 : 0);
         bindGroundLayer(fogShader, camera, board,
               Math.max(top, hasRays() ? clouds.base() : base), 3);
-        fogShader.setUniformf("u_fog", settings.fog() * 0.7f / BoardGeometry.level(), height, base);
-        fogShader.setUniformf("u_haze", settings.haze() * 0.035f / BoardGeometry.width());
+        fogShader.setUniformf("u_fog", settings.fog() * FOG_PER_LEVEL / BoardGeometry.level(), height, base);
+        fogShader.setUniformf("u_haze", settings.haze() * HAZE_PER_HEX / BoardGeometry.width());
         fogShader.setUniformf("u_fogVariation", variation, options.fogDensityVariation(), BoardGeometry.level() * 0.25f);
         fogShader.setUniformf("u_noiseScale", 0.5f / BoardGeometry.width());
         fogShader.setUniformf("u_fogOffset", groundMotion.fog);

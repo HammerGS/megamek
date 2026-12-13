@@ -291,6 +291,7 @@ final class VulkanBoardLoop {
                 var tuning = battle.tuning;
                 tuning.syncCamera();
                 board.setGrass(tuning.grass(), tuning.grassHeight());
+                board.tuneWeather(tuning);
                 board.eid(tuning.wireframe());
                 if (source instanceof GpuBoardSource game) {
                     view.display(tuning.unitDisplayMode());

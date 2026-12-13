@@ -17,7 +17,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanEffects;
 import org.megamek.render.vulkan.VulkanTarget;
-import org.megamek.render.vulkan.VulkanUploads;
+import org.megamek.render.vulkan.VulkanVolumes;
 
 /** A session keeps the effect pipelines across terrain revisions. Poses come from the installed frame only. */
 final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
@@ -25,7 +25,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private GpuAttackEffects effects;
     private Color light;
     private BoardAtmosphere.Settings atmosphere;
-    private final Matrix4 pixelToWorld = new Matrix4(), viewport = new Matrix4();
+    private final Matrix4 pixelToWorld = new Matrix4();
     private float[] volumes;
     int drawnVolumes;
     boolean showVolumes = true;
@@ -33,23 +33,17 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private final FloatArray plain = new FloatArray(), large = new FloatArray();
     private VulkanEffects.Model missile, arrow;
 
-    void prepare(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
+    void prepare(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field) throws IOException {
         if (quads == null) {
             quads = new VulkanEffects(gpu, cache, target, shader("effect-quads.vert"), shader("particles.frag"),
                   shader("projectiles.frag"), shader("beams.frag"),
-                  shader("effect-model.vert"), shader("missile.frag"), shader("explosion.vert"), shader("explosion.frag"));
+                  shader("effect-model.vert"), shader("missile.frag"), shader("explosion.vert"), shader("explosion.frag"), field);
         }
     }
 
     void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun) {
         atmosphere = settings;
         if (effects != null) { lighting(sun); }
-    }
-
-    int uploadBytes() { return quads.uploadBytes(); }
-
-    void upload(VulkanUploads uploads) {
-        if (uploadBytes() != 0) { quads.upload(uploads, GpuAtmosphere.noiseRg()); }
     }
 
     private void lighting(BoardAtmosphere.Lighting sun) {
@@ -122,9 +116,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
             drawnVolumes = effects.explosions().pack(camera.camera, volumes);
             if (drawnVolumes > 0) {
-                // Map top-left pixel coordinates and native reversed depth back to world space.
-                pixelToWorld.set(projection).inv().mul(viewport.setToTranslationAndScaling(
-                      -1, 1, 0, 2f / target.width(), -2f / target.height(), 1));
+                VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
             }
         }
         int count = exhaust.size() + flames.size() + shots.size() + beams.size() + drawnVolumes;

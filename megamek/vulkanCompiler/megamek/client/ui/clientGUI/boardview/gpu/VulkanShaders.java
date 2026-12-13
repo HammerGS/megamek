@@ -177,6 +177,18 @@ public final class VulkanShaders {
             compiler.compile("backdrop.vert", shaderc_vertex_shader, String.join("\n", "#version 450",
                   read("tone-curve.glsl"), read("backdrop-color.glsl"), read("backdrop.vert")));
             compiler.compile("backdrop.frag", shaderc_fragment_shader, read("backdrop.frag"));
+            compiler.compile("ground-weather.vert", shaderc_vertex_shader, read("ground-weather.vert"));
+            compiler.compile("ground-weather.frag", shaderc_fragment_shader, read("ground-weather.frag").replace(
+                  "// WEATHER", String.join("\n", read("tone-curve.glsl"), read("ground-layer.glsl"),
+                        read("weather-fog.glsl"), read("weather-sand.glsl"))));
+            var falling = read("weather-particles.vert").replace("#version 330 core", "#version 450\n#define VK_BOARD");
+            var particle = read("weather-particles.frag").replace("#version 330 core", "#version 450\n#define VK_BOARD")
+                  .replace("// LIGHT_MODEL", read("color-space.glsl") + "\n" + read("tone-curve.glsl"));
+            for (String name : new String[] { "weather-rain", "weather-snow", "weather-hail" }) {
+                String condition = read(name + ".glsl");
+                compiler.compile(name + ".vert", shaderc_vertex_shader, falling.replace("// WEATHER_CONDITION", condition));
+                compiler.compile(name + ".frag", shaderc_fragment_shader, particle.replace("// WEATHER_CONDITION", condition));
+            }
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
             compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
                   String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));

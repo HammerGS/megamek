@@ -5,6 +5,7 @@ import java.awt.Rectangle;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -162,6 +163,11 @@ final class VulkanCamera {
         int endX = (int) Math.min(width, Math.ceil(right) + radius + 1);
         int endY = (int) Math.min(height, Math.ceil(bottom) + radius + 1);
         area.setBounds(x, y, endX - x, endY - y);
+    }
+
+    /** Top-left framebuffer coordinates and native reversed depth to board space. */
+    static float[] pixelToWorld(Matrix4 result, float[] projection, int width, int height) {
+        return result.set(projection).inv().translate(-1, 1, 0).scale(2f / width, -2f / height, 1).val;
     }
 
     /** Ray through the center of a framebuffer pixel, with (0, 0) at the top left. */

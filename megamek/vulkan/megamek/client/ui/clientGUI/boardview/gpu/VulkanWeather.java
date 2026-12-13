@@ -1,0 +1,95 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanVolumes;
+
+/** Ground weather and foreground precipitation share the session clock across terrain edits. */
+final class VulkanWeather {
+    final VulkanVolumes volumes;
+    private final VulkanPrecipitation precipitation;
+    private final GpuAtmosphere.GroundMotion drift = new GpuAtmosphere.GroundMotion();
+    private final Matrix4 inverse = new Matrix4();
+    private final float[] layer = new float[32];
+    private final GpuAtmosphere.GroundBounds bounds = new GpuAtmosphere.GroundBounds();
+    private float calmDrift = GpuAtmosphere.FOG_CALM_DRIFT;
+    private boolean scattering;
+
+    VulkanWeather(VulkanVolumes volumes, VulkanPrecipitation precipitation) {
+        this.volumes = volumes;
+        this.precipitation = precipitation;
+    }
+
+    void configure(BoardScene scene, BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting,
+          boolean space) {
+        var effects = settings.effects();
+        scattering = settings.fog() > 0 || settings.haze() > 0 || effects.sand() > 0;
+        float exposure = lighting.exposure(settings.exposure());
+        if (effects.hasParticles()) { precipitation.configure(effects, lighting, exposure); }
+        if (!scattering) { return; }
+        bounds.update(scene);
+        float level = BoardGeometry.level();
+        float width = BoardGeometry.width();
+        layer[0] = scene.width();
+        layer[1] = scene.height();
+        layer[2] = width;
+        layer[3] = BoardGeometry.height();
+        layer[4] = settings.fog() * GpuAtmosphere.FOG_PER_LEVEL / level;
+        layer[5] = settings.groundLayerHeight() * level;
+        layer[6] = bounds.base;
+        layer[7] = settings.haze() * GpuAtmosphere.HAZE_PER_HEX / width;
+        layer[8] = GpuAtmosphere.FOG_HEIGHT_VARIATION * level;
+        layer[9] = GpuAtmosphere.FOG_DENSITY_VARIATION;
+        layer[10] = level * .25f;
+        layer[11] = bounds.hollow;
+        layer[12] = lighting.fog().r * exposure;
+        layer[13] = lighting.fog().g * exposure;
+        layer[14] = lighting.fog().b * exposure;
+        layer[15] = BoardAtmosphere.MAX_FOG_OPACITY;
+        // The integrated offsets at 16..19 change each frame, independent of the view.
+        layer[20] = effects.sand();
+        layer[21] = space ? 1 : 0;
+        layer[22] = bounds.sand;
+        layer[23] = 1 / level;
+        layer[24] = MathUtils.sinDeg(effects.windDirection());
+        layer[25] = MathUtils.cosDeg(effects.windDirection());
+        layer[27] = 1 / width;
+        var ground = lighting.groundLight();
+        var dust = BoardAtmosphere.SAND_DUST;
+        layer[28] = ground.r * dust.r * exposure;
+        layer[29] = ground.g * dust.g * exposure;
+        layer[30] = ground.b * dust.b * exposure;
+        layer[31] = GpuAtmosphere.MAX_SAND_OPACITY;
+    }
+
+    void tune(GpuBoardTuning tuning) {
+        layer[8] = tuning.fogHeightVariation() * BoardGeometry.level();
+        layer[9] = tuning.fogDensityVariation();
+        calmDrift = tuning.fogCalmDrift();
+    }
+
+    void advance(BoardAtmosphere.Effects effects, float elapsed) {
+        if (scattering) { drift.advance(effects, elapsed, calmDrift); }
+    }
+
+    int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,
+          BoardAtmosphere.Settings settings, float seconds) {
+        int calls = 0;
+        if (scattering) {
+            layer[16] = drift.fog.x;
+            layer[17] = drift.fog.y;
+            layer[18] = drift.sand.x;
+            layer[19] = drift.sand.y;
+            layer[26] = drift.grains;
+            volumes.draw(cmd, target, layer, VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height()));
+            calls++;
+        }
+        if (settings.effects().hasParticles()) {
+            calls += precipitation.draw(cmd, target, camera, projection, scene, settings.effects(), seconds);
+        }
+        return calls;
+    }
+}
