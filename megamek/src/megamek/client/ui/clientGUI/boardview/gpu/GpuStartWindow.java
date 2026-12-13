@@ -71,7 +71,7 @@ public final class GpuStartWindow {
     /** What the start screen asks MegaMek to do; each runs on the Swing thread. */
     public enum Action {
         QUICK_LOAD, MAP_EDITOR, OPEN_MAP,
-        SKIN_EDITOR, SETTINGS, HELP_CONTENTS, HELP_SKINNING, REPORT_BUG, COPY_SYSTEM_DATA, RESET_PROMPTS,
+        SETTINGS, HELP_CONTENTS, HELP_SKINNING, REPORT_BUG, COPY_SYSTEM_DATA, RESET_PROMPTS,
         ABOUT, QUIT
     }
 
@@ -268,7 +268,9 @@ public final class GpuStartWindow {
 
         @Override
         public void closeRequested() {
-            SwingUtilities.invokeLater(GpuStartWindow.this::closeAsked);
+            if (screen == null || !screen.closeSkinEditor()) {
+                SwingUtilities.invokeLater(GpuStartWindow.this::closeAsked);
+            }
         }
 
         @Override
@@ -630,6 +632,13 @@ public final class GpuStartWindow {
               card -> window.post(() -> card.accept(window.screen.dialogs)));
         window.post(() -> GpuBugReport.open(window.screen.dialogs, packaging));
         return true;
+    }
+
+    public static void showClientSettings() {
+        GpuStartWindow window = open;
+        if (window != null && window.content.gamePages()) {
+            window.post(() -> window.screen.settings());
+        }
     }
 
     /** EDT: shows About natively on the start screen; false, showing nothing, when it is not open. */

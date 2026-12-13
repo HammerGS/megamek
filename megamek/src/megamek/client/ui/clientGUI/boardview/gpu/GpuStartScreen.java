@@ -164,6 +164,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     private StartWelcome welcome;
     /** Which graphics card to draw with, asked at the first start on a computer with two; null when not asked. */
     private StartGraphicsCardChoice cardChoice;
+    private StartSkinEditor skinEditor;
     /** The menu column's left edge, as last laid out. */
     private float menuLeft;
     /** The screen's libGDX dialogs, such as the briefing's camo, rules and conditions; null before it is made. */
@@ -572,7 +573,7 @@ final class GpuStartScreen extends ApplicationAdapter {
                 items.add(unitCacheItem);
                 items.add(tool("StartScreen.randomArmy", () -> new StartRandomArmy(this).open()));
                 items.add(tool("StartScreen.skinEditor", () -> dialogs.confirm(Messages.getString("StartScreen.skinEditor"),
-                      Messages.getString("StartScreen.skinEditorWarning"), () -> window.dispatch(Action.SKIN_EDITOR))));
+                      Messages.getString("StartScreen.skinEditorWarning"), this::openSkinEditor)));
             } else if (shown == Page.MAIN) {
                 content.menu().forEach(entry -> items.add(menuItem(entry)));
             } else {
@@ -826,7 +827,7 @@ final class GpuStartScreen extends ApplicationAdapter {
      * Settings: MegaMek's start screen opens the native Client Settings over itself, read on the Swing thread; another
      * program's start screen, such as MekHQ's, opens its own.
      */
-    private void settings() {
+    void settings() {
         if (!content.gamePages()) {
             window.settings();
             return;
@@ -839,6 +840,15 @@ final class GpuStartScreen extends ApplicationAdapter {
                 }
             });
         });
+    }
+
+    private void openSkinEditor() {
+        skinEditor = new StartSkinEditor(kit, stage, motion, dialogs);
+        skinEditor.open();
+    }
+
+    boolean closeSkinEditor() {
+        return skinEditor != null && skinEditor.requestClose();
     }
 
     private Table bottomRow() {
@@ -1700,6 +1710,9 @@ final class GpuStartScreen extends ApplicationAdapter {
         disposed = true;
         generation++;
         window.disposing();
+        if (skinEditor != null) {
+            skinEditor.close();
+        }
         if (dialogs != null) {
             dialogs.dispose();
         }
