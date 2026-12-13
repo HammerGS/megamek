@@ -189,6 +189,12 @@ final class GroundCoverPlan {
 
     boolean has(Kind kind) { return grown[kind.ordinal()]; }
 
+    private boolean wetland;
+
+    boolean wetland() { return wetland; }
+
+    boolean needsSoil() { return fields() || wetland; }
+
     boolean fields() { return has(Kind.WHEAT) || has(Kind.MAIZE); }
 
     void reset() {
@@ -363,6 +369,7 @@ final class GroundCoverPlan {
         tilesAcross = (int) Math.floor((last.x + edge) / tile) - tilesLeft + 1;
         tilesUp = (int) Math.floor((Math.max(0, last.y) + edge) / tile) - tilesBottom + 1;
         growing.clear();
+        wetland = false;
         java.util.Arrays.fill(grown, false);
         lowest = Float.POSITIVE_INFINITY;
         highest = Float.NEGATIVE_INFINITY;
@@ -370,6 +377,8 @@ final class GroundCoverPlan {
         for (BoardScene.Tile hex : tiles) {
             lowest = Math.min(lowest, BoardGeometry.groundZ(hex));
             highest = Math.max(highest, BoardGeometry.groundZ(hex));
+            var biome = BoardBiome.kind(hex);
+            wetland |= biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND;
             int grows = 0;
             for (Kind kind : kinds) {
                 if (kind.grows(hex)) {

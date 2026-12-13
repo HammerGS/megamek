@@ -183,6 +183,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Return recorded indirect calls, independent of how many commands survive visibility culling. */
     int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, VulkanTimings timings) {
+        return render(cmd, target, seconds, seconds, timings);
+    }
+
+    /** An independent overlay time lets the water checks freeze vegetation and surface pools underneath it. */
+    int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, float waterSeconds, VulkanTimings timings) {
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
@@ -214,7 +219,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
             if (!snapshot.isEmpty()) {
                 long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
+                camera.camera[19] = waterSeconds;
                 water.bind(cmd, target.width(), target.height(), camera.camera, set);
+                camera.camera[19] = seconds;
                 calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
                 target.end(cmd);
             }
@@ -260,11 +267,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private int shaded(VkCommandBuffer cmd, VulkanTarget target) {
         target.begin(cmd);
         int first = 0, calls = 0;
-        if (cover != null && cover.fields() != null) {
+        if (cover != null && cover.soil() != null) {
             // Only the terrain prefix needs the soil texture and biome stencil.
-            var fields = cover.fields();
-            fields.bind(cmd, target.width(), target.height(), camera.camera);
-            calls = batch.draw(cmd, fields, 0, firstRoad);
+            var soil = cover.soil();
+            soil.bind(cmd, target.width(), target.height(), camera.camera);
+            calls = batch.draw(cmd, soil, 0, firstRoad);
             first = firstRoad;
         }
         mesh.bind(cmd, target.width(), target.height(), camera.camera);

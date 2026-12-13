@@ -32,7 +32,7 @@ void main() {
             vec3 face = visibleFace(dx, dy, V);
             vec3 N = normalize(direction);
             N = shadingNormal(dot(N, face) < 0.0 ? -N : N, face, V);
-            linear = exposed(boardSurface(linear, N, face, V, 0.85, 0.0, 1.0));
+            linear = exposed(boardSurface(linear, N, face, V, 0.85, 0.0, 1.0, 0.0));
         }
     }
     outColor = vec4(toDisplay(linear), 1.0);

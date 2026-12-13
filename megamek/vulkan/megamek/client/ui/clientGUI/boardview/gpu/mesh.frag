@@ -41,7 +41,7 @@ MODEL_LIGHTING
 layout(binding=2)
 #endif
 uniform sampler2DArray u_normal;
-// FIELD_FLOOR
+// SOIL_SURFACE
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
@@ -153,12 +153,16 @@ void main() {
         N = normalize(mat3(tangent, bitangent, N) * mapped);
     }
     N *= side;
-#ifdef FIELD_PASS
+    float film = 0.0;
+#ifdef SOIL_PASS
     if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
-    // Mixed top faces and plain land use the same field treatment. Exclude stone clusters and concrete.
-    int layer = int(surface.w);
-    if (mixed || (layer >= 0 && layer < 64 && (int(u_land[layer / 4][layer % 4]) & 2) != 0)) {
-        fieldSurface(world / u_metre, wx / u_metre, wy / u_metre, face, V, base, orm, N);
+    // Resolve the original terrain family even when other layers blend into it.
+    int layer = mixed ? int(u_terrain[int(-1.0 - surface.w)].x) : int(surface.w);
+    int flags = layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
+    if (mixed || (flags & 2) != 0) {
+        float sand = (flags & 8) != 0 ? 1.0 : 0.0;
+        film = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, face, V, sand, base, orm, N);
+        orm.g = mix(orm.g, .06, film);
     }
 #endif
     N = shadingNormal(N, face, V);
@@ -179,7 +183,7 @@ void main() {
     }
 #ifndef SHADOW_PASS
     levelDissolve();
-#ifndef FIELD_PASS
+#ifndef SOIL_PASS
     if (!mixed) { orm = textureLod(u_finish, uv, lod).rgb * vec3(1.0, surface.xy); }
 #endif
 #endif
@@ -201,7 +205,7 @@ void main() {
     vec3 sky = environmentRadiance(N, 1.0, groundBounce(L), u_illumination[1].rgb);
     vec3 linear = sun + (diffuse + f0) * sky * orm.r;
 #else
-    vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r);
+    vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r, film);
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;

@@ -63,7 +63,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var impostors = revision.opaqueDraws() == revision.meshDraws() ? null
                         : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                               shader("impostor.vert"), shader("impostor.frag"), false);
-                  var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
+                  var water = revision.water() == null || revision.water().field() == null ? null
+                        : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
                         materials, vertex, shader("water.frag"), false, target.snapshotLayout());
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());

@@ -24,7 +24,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private int uploadBytes;
     private long layout, pool, set, sampler, shadowSampler, maskSampler;
 
-    /** World-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
+    /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
     public record Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail) { }
 
     /** Tiling noise, per-cell metadata and the additional std140 vectors read by the vegetation stages. */
@@ -94,7 +94,9 @@ public final class VulkanMaterials implements AutoCloseable {
             planes[MASK] = new Plane(maskWidth, maskHeight, 1, maskLayers, VK_FORMAT_R8_UNORM);
         }
         if (water != null) {
-            planes[FIELD] = new Plane(water.width, water.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+            if (water.field != null) {
+                planes[FIELD] = new Plane(water.width, water.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+            }
             int mips = Integer.SIZE - Integer.numberOfLeadingZeros(water.size);
             planes[DETAIL] = new Plane(water.size, water.size, mips, 1, VK_FORMAT_R8G8B8A8_UNORM);
         }
@@ -215,7 +217,8 @@ public final class VulkanMaterials implements AutoCloseable {
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal,
           ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
         if ((cover == null) != (planes.length <= HEXES)
-              || (water == null) != (planes.length <= FIELD || planes[FIELD] == null)
+              || (water == null) != (planes.length <= DETAIL || planes[DETAIL] == null)
+              || (water == null || water.field == null) != (planes.length <= FIELD || planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
               || (atlas == null) != (planes.length <= ATLAS || planes[ATLAS] == null)
               || (artwork == null) != (planes.length <= ARTWORK || planes[ARTWORK] == null)) {

@@ -425,9 +425,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
-    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil) {
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil,
+          BoardAtmosphere.Effects effects) {
         // board-parameters.glsl: light projection (filled at install), density, height, crop thresholds and flags.
-        float[] params = new float[24 + 64];
+        float[] params = new float[24 + 64 + 4];
+        var wind = effects.windVector(new Vector3());
+        params[88] = wind.x;
+        params[89] = wind.y;
+        params[90] = Math.max(GpuOcean.CALM_BREEZE, wind.z);
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
@@ -444,6 +449,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             int bit = 1 << family.ordinal();
             int flags = ((GpuGroundMap.GRASS & bit) != 0 ? 1 : 0) | ((GpuGroundMap.EARTH & bit) != 0 ? 2 : 0)
                   | ((GpuGroundMap.SNOW & bit) != 0 ? 4 : 0);
+            if (family == BoardScene.Surface.SAND) { flags |= 8; }
             if (flags == 0) { continue; }
             if (layer >= 64) { throw new IllegalArgumentException("Too many ground layers"); }
             params[24 + layer] = (int) params[24 + layer] | flags;
@@ -474,7 +480,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var planting = new GroundCoverPlan();
         planting.survey(scene);
         Surface soil = null;
-        if (planting.fields()) {
+        if (planting.wetland()) { GpuWaterShader.prepareDetail(); }
+        if (planting.needsSoil()) {
             soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
             terrainSlots = Math.max(terrainSlots, soil.index() + 1);
         }
@@ -500,8 +507,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
         if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
         var textures = new VulkanTextures(materials);
-        var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.fields()
-              ? cover(textures, picking.settings().switches(), soil) : null;
+        var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.needsSoil()
+              ? cover(textures, picking.settings().switches(), soil, atmosphere.effects()) : null;
         int[] layers = new int[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
         for (var surface : surfaces.values()) {
@@ -537,7 +544,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Opaque and refractive ranges share one staging allocation, arena, visibility pass and command stream.
         int opaqueDraws = draws.size();
         firstIndex = indices.size;
-        var liquid = water.pack(this);
+        var liquid = water.pack(this, planting.wetland());
         endHex();
         int[] jobs = new int[draws.size() * InstancePass.JOB_WORDS];
         int[] parts = new int[draws.size() * InstancePass.PART_WORDS];

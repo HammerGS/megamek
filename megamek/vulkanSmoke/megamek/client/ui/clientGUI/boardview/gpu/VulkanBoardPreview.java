@@ -170,6 +170,55 @@ public final class VulkanBoardPreview {
         }
     }
 
+    /** Animated pool highlights follow the shared wetness field. They must not move the picking surface. */
+    private static void wetland(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
+          throws IOException {
+        var board = view.board();
+        var scene = board.scene();
+        var tile = scene.tile(at);
+        camera.setIsometric(false);
+        camera.camera.zoom = .06f;
+        camera.center(BoardGeometry.center(at, tile.elevation()));
+        camera.setTactical(true, scene);
+        int id = VulkanScene.id(scene, at);
+        int bytes = WIDTH * HEIGHT * 4;
+        var frame = render(board, view.target(), view.commands(), readback, 0);
+        save(frame, file);
+        var before = ByteBuffer.allocate(bytes * 3).order(frame.order()).put(0, frame, 0, bytes * 3);
+        var later = render(board, view.target(), view.commands(), readback, 3.25f);
+        int wet = 0, dry = 0, ripples = 0, movingDry = 0;
+        var point = new Vector3();
+        float metre = BoardRelief.metres(1);
+        int radius = Math.min(Math.min(WIDTH, HEIGHT) / 2, (int) (.30f * BoardGeometry.width() / camera.camera.zoom));
+        for (int y = HEIGHT / 2 - radius; y < HEIGHT / 2 + radius; y += 2) {
+            for (int x = WIDTH / 2 - radius; x < WIDTH / 2 + radius; x += 2) {
+                int p = 4 * (y * WIDTH + x);
+                if (before.getInt(bytes + p) != id) { continue; }
+                if (later.getInt(bytes + p) != id || before.getInt(2 * bytes + p) != later.getInt(2 * bytes + p)) {
+                    throw new AssertionError("Pool motion changed terrain geometry at " + at);
+                }
+                point.set((2f * x + 1) / WIDTH - 1, 1 - (2f * y + 1) / HEIGHT, 0).prj(camera.camera.invProjectionView);
+                float mask = BoardBiome.wetness(point.x / metre, point.y / metre);
+                boolean changed = before.getInt(p) != later.getInt(p);
+                if (mask < .36f) {
+                    wet++;
+                    if (changed) { ripples++; }
+                } else if (mask > .55f) {
+                    dry++;
+                    if (changed) { movingDry++; }
+                }
+            }
+        }
+        System.out.printf("Wetland %s at %s, moving pixels in pools %d/%d and on banks %d/%d%n",
+              BoardBiome.kind(tile), at, ripples, wet, movingDry, dry);
+        if (ripples < 10 || dry < 100 || movingDry > 0) { throw new AssertionError("Wetland ripple mask at " + at); }
+        var replay = render(board, view.target(), view.commands(), readback, 0);
+        if (before.mismatch(replay.slice(0, bytes * 3)) != -1) { throw new AssertionError("Unstable wetland replay"); }
+        camera.setTactical(false, scene);
+        var hit = board.pick(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
+        if (hit == null || hit.face() == null || !at.equals(hit.coords())) { throw new AssertionError("Wetland pick"); }
+    }
+
     /** Compare a planted hex to the same camera without vegetation. Use interior samples away from adjoining props. */
     private static void cover(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
           throws IOException {
@@ -177,6 +226,10 @@ public final class VulkanBoardPreview {
         var scene = board.scene();
         var tile = scene.tile(at);
         var biome = BoardBiome.kind(tile);
+        if (biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND) {
+            wetland(view, readback, camera, at, file);
+            return;
+        }
         boolean tussocks = biome == BoardScene.Biome.TUNDRA;
         boolean crops = biome == BoardScene.Biome.FIELD;
         if (!GroundCoverPlan.grows(tile)) { throw new AssertionError("Expected growing ground at " + at); }
@@ -558,8 +611,13 @@ public final class VulkanBoardPreview {
 
     static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, float seconds) {
+        return render(board, target, commands, readback, seconds, seconds);
+    }
+
+    private static ByteBuffer render(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
+          VulkanBuffer readback, float seconds, float waterSeconds) {
         var cmd = commands.begin();
-        board.render(cmd, target, seconds, null);
+        board.render(cmd, target, seconds, waterSeconds, null);
         target.copyTo(cmd, readback.handle(), 0);
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();
@@ -645,7 +703,8 @@ public final class VulkanBoardPreview {
         int animated = 0;
         if (picks.water() > 0) {
             var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
-            var later = render(board, target, commands, readback, 1.25f);
+            // Advance just the refracting water pass. The terrain now has its own animated pools.
+            var later = render(board, target, commands, readback, 0, 1.25f);
             animated = verifyWater(scene, first, later);
             if (first.mismatch(render(board, target, commands, readback, 0)) != -1) {
                 throw new AssertionError("Replaying the same frame changed a pixel");

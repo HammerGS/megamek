@@ -43,6 +43,7 @@ vec3 biomeSoilNormal(MaterialProjection p, vec3 face, float mixer) {
 }
 
 // FIELD_FLOOR
+// WETLAND_FLOOR
 
 void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, float rim, float materialHeight, float sand,
       float deckMud, float region, inout vec3 color, inout vec3 normal, inout float cavity, inout Finish finish,
@@ -88,76 +89,20 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
         grass *= 1.0 - field.amount;
         bounce = mix(bounce, FIELD_BOUNCE, field.amount);
     }
-    float wetland = fringe.y + fringe.z;
-    if (wetland > 0.0) {
-        vec3 wetness = biomeWetnessGradient(world.xy);
-        float wet = wetness.x;
-        float quick = fringe.z / wetland;
-        float bare = fringe.z / wetland;
-        float aa = max(.003, abs(dot(wetness.yz, worldDx.xy)) + abs(dot(wetness.yz, worldDy.xy)));
-        float emerged = shore ? smoothstep(-.10, -.01, above) : 1.0;
-        float supported = clamp((cover.y + cover.z) / wetland, 0.0, 1.0);
-        // Moss can anchor to saturated banks between marsh levels; reflecting pools still need level support.
-        float anchored = max(supported, smoothstep(.15, .80, face.z) * .9);
-        float hummock = smoothstep(.50, .67, wet) * (1.0 - bare) * emerged * anchored;
-        float water = (1.0 - smoothstep(.39 - aa, .43 + aa, wet)) * (1.0 - bare * .45 - quick * .2);
-        water *= supported * smoothstep(.94, .995, face.z);
-        // A draining lip breaks into peat shelves before the drop. Leave uphill/shore waterlines level.
-        if (!shore) {
-            // Low-step rim distances refer to the original seam through the bank, not its receded plateau lip.
-#ifdef lighterGroundFlag
-            float retreat = mix(2.5, 7.0, broad);
-#else
-            float retreat = mix(2.5, 7.0, biomeNoise(world.xy / 2.0 + 19.0));
-#endif
-            water *= smoothstep(retreat * .2, retreat, rim);
-        }
+    if (fringe.y + fringe.z > 0.0) {
         // Reuse actual soil relief rather than replacing it with smooth coloured noise.
         vec4 soil = biomeSoil(projection, broad);
-        // Use the same texture-height competition as grass/soil contacts, preserving the native slope's detail.
-        float deposits = materialWeights(vec4(1.0 - wetland, wetland, 0.0, 0.0),
-              vec4(materialHeight, soil.a, 0.0, 0.0)).y;
-        // A bank drains into a damp apron before peat replaces its turf. Keep texture-height detail within
-        // that gradual saturation change, rather than cutting a dark, solid tongue into dry grass.
-        float draining = 1.0 - smoothstep(.82, .98, face.z);
-        float saturation = smoothstep(0.0, .75, wetland) * draining;
-        wetland = mix(deposits, wetland, draining * .55);
-        float crumbs = mix(.60, 1.38, soil.a) * mix(.80, 1.20, grain);
-        vec3 peat = mix(toLinear(vec3(.20, .16, .105)), toLinear(vec3(.32, .275, .185)), broad) * crumbs;
-        vec3 silt = mix(toLinear(vec3(.29, .25, .175)), toLinear(vec3(.40, .345, .245)), broad) * crumbs;
-        vec3 moss = mix(toLinear(vec3(.20, .225, .085)), toLinear(vec3(.33, .315, .16)), broad) * crumbs;
-        vec3 mud = mix(peat, silt, quick);
-        // SAND can coexist with swamp/mud. Keep damp mineral grains and ripples on its exposed margins.
-        mud = mix(mud, color * .68, sand);
-        float depth = 1.0 - smoothstep(.22, .455, wet);
-        vec3 shallow = mix(mud * .82, toLinear(vec3(.13, .16, .13)), depth * .83);
-        float algae = smoothstep(.52, .66, broad) * smoothstep(.39, .44, wet) * (1.0 - bare);
-        // Small duckweed rafts follow the sheltered margins, leaving the centres visibly open.
-        algae *= smoothstep(.48, .64, grain) * .72;
-        shallow = mix(shallow, moss, algae);
-        vec3 marsh = mix(mix(mud, moss, hummock), shallow, water);
-        color *= 1.0 - saturation * (1.0 - wetland) * .25;
-        color = mix(color, marsh, wetland);
-        pool = water * (1.0 - algae) * wetland * emerged;
-        damp = max(saturation * .60, wetland * mix(.85, .28, hummock));
-        // Saturated peat is porous and fibrous, not a continuous glossy water coating. Moss and duckweed
-        // retain their rough surface; only the exposed pool mask below receives the water BRDF.
-        float peatRoughness = mix(.80, .72, quick) + (grain - .5) * .06;
-        finish.roughness = mix(finish.roughness, mix(peatRoughness, .93, max(hummock, algae * water)), wetland);
-        coverFinish(finish, wetland);
-        // A completely open pool replaces this normal with its ripple normal below.
+        WetlandFloor wet = wetlandFloor(world, worldDx, worldDy, face, shore, above, rim, sand, cover, fringe,
+              broad, grain, materialHeight, soil.a, color, finish.roughness, cavity);
+        pool = wet.pool;
+        damp = wet.damp;
+        coverFinish(finish, wet.amount);
         if (pool != 1.0) {
-            // Low hummocks alter the shading normal without moving the shared picking/support surface.
-            float bumpT = clamp((wet - .45) / (.64 - .45), 0.0, 1.0);
-            vec2 bumpGradient = wetness.yz * (.23 * 6.0 * bumpT * (1.0 - bumpT) / (.64 - .45));
-            float area = dot(worldDx, cross(worldDy, face));
-            vec3 gradient = (cross(worldDy, face) * dot(bumpGradient, worldDx.xy)
-                  + cross(face, worldDx) * dot(bumpGradient, worldDy.xy)) / max(abs(area), .00001) * sign(area);
             if (u_normalMaps > .5) {
                 vec3 soilNormal = biomeSoilNormal(projection, face, broad);
-                normal = normalize(mix(normal, soilNormal, wetland * (1.0 - sand)));
+                normal = normalize(mix(normal, soilNormal, wet.amount * (1.0 - sand)));
             }
-            normal = normalize(normal - gradient * wetland * (1.0 - bare));
+            normal = normalize(normal - wet.slope);
         }
         // The water's eased wind and integrated drift (GpuOcean): a change of wind never makes the ripples jump. The
         // swell's crests keep one world direction, as turning them would sweep them across the board.
@@ -166,20 +111,16 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
             float rippleDetail = 1.0 - smoothstep(.15, .55, pixelMetres);
             if (rippleDetail > 0.0) {
                 vec2 drift = u_waterDrift * .015;
-                float windStrength = u_waterWind.z * mix(.35, 1.0, bare);
-                vec2 axis = vec2(.8, .6);
-                ripple = (textureGrad(u_surfaceNoise, vec3(world.xy * .20 - drift, WATER_DETAIL), rippleDx, rippleDy).rg - .5)
-                      * (.012 + windStrength * .035)
-                      + axis * sin(dot(world.xy, axis) * 5.0 - u_rainTime * 1.6) * windStrength * .012
+                vec2 detail = textureGrad(u_surfaceNoise, vec3(world.xy * .20 - drift, WATER_DETAIL), rippleDx, rippleDy).rg - .5;
+                ripple = wetlandRipple(world.xy, wet.bare, u_waterWind.z, u_rainTime, detail)
                       + rainRipples(world.xy * .03) * .035;
                 ripple *= rippleDetail;
             }
             // Distant pools still flatten the hummock normal even when their ripples are subpixel.
             normal = normalize(mix(normal, normalize(vec3(-ripple, 1.0)), pool));
         }
-        cavity = mix(mix(cavity, .78 + .22 * soil.a, wetland), 1.0, pool);
-        grass *= 1.0 - wetland;
-        bounce = mix(bounce, vec3(.09, .10, .045), wetland);
+        grass *= 1.0 - wet.amount;
+        bounce = mix(bounce, vec3(.09, .10, .045), wet.amount);
     }
     if (fringe.w > 0.0) {
         // World UVs do not restart at the bank, deck or rim. Height, pools, pigment and relief all come from the PTEX.

@@ -62,8 +62,8 @@ final class VulkanWater {
     int vertexFloats() { return patches.stream().mapToInt(p -> p.vertices.length).reduce(0, Math::addExact); }
     int indexCount() { return patches.stream().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
 
-    VulkanMaterials.Water pack(Sink sink) {
-        if (patches.isEmpty()) { return null; }
+    VulkanMaterials.Water pack(Sink sink, boolean wetland) {
+        if (patches.isEmpty()) { return wetland ? water(0, 0, null) : null; }
         var atlas = fields.size() == 1 ? fields.getFirst() : GpuWaterShader.Field.atlas(fields);
         for (var patch : patches) {
             var data = patch.vertices();
@@ -74,13 +74,18 @@ final class VulkanWater {
             }
             sink.water(patch.owner(), data, patch.indices());
         }
+        return water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()));
+    }
+
+    /** Surface pools share the ripple mip chain even on boards without any open water. */
+    private static VulkanMaterials.Water water(int width, int height, ByteBuffer field) {
         int size = GpuWaterShader.DETAIL_SIZE;
         var levels = GpuTextureCompression.boxLevels(GpuWaterShader.prepareDetail().join(), size, size, false);
         int bytes = 0;
         for (var level : levels) { bytes += level.length; }
         var detail = ByteBuffer.allocate(bytes);
         for (var level : levels) { detail.put(level); }
-        return new VulkanMaterials.Water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()), size, detail.flip());
+        return new VulkanMaterials.Water(width, height, field, size, detail.flip());
     }
 
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {

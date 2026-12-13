@@ -15,13 +15,13 @@ vec3 groundBounce(vec3 light) {
 // Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
 #ifdef COVER_PASS
 vec3 boardBlade(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float tip) {
-    const float metal = 0.0;
+    const float metal = 0.0, film = 0.0;
     float occlusion = mix(.80, 1.0, clamp(tip, 0.0, 1.0));
 #else
-vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal, float occlusion) {
+vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal, float occlusion, float film) {
 #endif
     vec3 L = normalize(-u_light[2].xyz);
-    vec3 f0 = mix(vec3(0.04), base, metal);
+    vec3 f0 = mix(vec3(mix(.04, .02037, film)), base, metal);
     vec3 diffuse = base * (1.0 - metal);
     float nv = max(0.0, dot(N, V));
     vec3 compensation = specularMultiscatter(nv, rough, f0);

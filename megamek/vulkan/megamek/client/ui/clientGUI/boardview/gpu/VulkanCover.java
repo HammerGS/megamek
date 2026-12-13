@@ -25,7 +25,7 @@ final class VulkanCover implements AutoCloseable {
     private final int[] first;
     private final VulkanTarget map;
     private final VulkanMeshPass[] passes;
-    private VulkanMeshPass ground, fields;
+    private VulkanMeshPass ground, soil;
     private VulkanBuffer templates;
     private int indexBytes;
     private boolean visible;
@@ -43,12 +43,13 @@ final class VulkanCover implements AutoCloseable {
         push[30] = wind.z;
         push[31] = 1;
         // Create compatible pipelines at installation. Defer the full images until a view actually shows cover.
-        map = VulkanTarget.sampled(gpu, 1, 1);
+        map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields() ? VulkanTarget.sampled(gpu, 1, 1) : null;
         try {
-            ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, shader("map.vert"), shader("map.frag"), false);
-            if (plan.fields()) {
-                fields = new VulkanMeshPass(gpu, cache, renderPass, materials, meshVertex, shader("fields.frag"), false);
+            if (plan.needsSoil()) {
+                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, meshVertex, shader("soil.frag"), false);
             }
+            if (map == null) { return; }
+            ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, shader("map.vert"), shader("map.frag"), false);
             var fragment = shader("cover.frag");
             for (var layer : plan.layers) {
                 if (!plan.has(layer.kind)) { continue; }
@@ -95,7 +96,7 @@ final class VulkanCover implements AutoCloseable {
     void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, VulkanScene.Picking picking, BoardCamera board,
           int afterRoad, int opaque, int water, float seconds) {
         visible = false;
-        if (board.tactical()) { return; }
+        if (map == null || board.tactical()) { return; }
         var switches = picking.settings().switches();
         plan.prepare(picking.scene(), board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
         if (!plan.mapped) { return; }
@@ -127,7 +128,7 @@ final class VulkanCover implements AutoCloseable {
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    VulkanMeshPass fields() { return fields; }
+    VulkanMeshPass soil() { return soil; }
     int redraws() { return redraws; }
 
     void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
@@ -148,8 +149,8 @@ final class VulkanCover implements AutoCloseable {
     public void close() {
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
-        if (fields != null) { fields.close(); }
+        if (soil != null) { soil.close(); }
         if (ground != null) { ground.close(); }
-        map.close();
+        if (map != null) { map.close(); }
     }
 }

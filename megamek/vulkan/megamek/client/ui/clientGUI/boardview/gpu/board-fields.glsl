@@ -1,12 +1,13 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// Dry land tops. The caller supplies world derivatives before any material branches or coverage tests.
-void fieldSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V,
+layout(binding=7) uniform sampler2DArray u_detail;
+
+// World derivatives are captured before the coverage tests. Only open pools receive a water film.
+float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
-    if (face.z <= .65) { return; }
     vec4 cover, fringe;
     float tundra;
     biomeCover(worldMetres, face, false, 99.0, 0.0, length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
-    if (fringe.x < .0001) { return; }
+    if (max(fringe.x, fringe.y + fringe.z) < .0001) { return 0.0; }
 
     pixelMetres = max(max(length(dx), length(dy)), 1e-4);
     float broad, grain;
@@ -21,18 +22,40 @@ void fieldSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V,
     float lod = .5 * log2(max(1.0, max(dot(dx.xy, dx.xy), dot(dy.xy, dy.xy)) * texels * texels));
     float wideLod = max(0.0, lod - log2(2.37));
     float height = mix(textureLod(u_albedo, uv, lod).a, textureLod(u_albedo, wide, wideLod).a, broad);
-    FieldFloor field = fieldFloor(worldMetres.xy, dx.xy, dy.xy, pixelMetres, V.z,
-          cover.x, fringe.x, broad, grain, base.a, height);
-    if (field.amount > 0.0) {
-        base.rgb = mix(base.rgb, field.color, field.amount);
-        vec3 finish = mix(textureLod(u_finish, uv, lod).rgb, textureLod(u_finish, wide, wideLod).rgb, broad);
-        orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
-        // Only the first repeat contributes relief. Its tangent axes are world +X and -Y.
-        vec2 xy = textureLod(u_normal, uv, lod).rg * 2.0 - 1.0;
-        float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
-        vec3 soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
-        N = normalize(mix(N, soilNormal, field.amount));
+    // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
+    vec2 xy = textureLod(u_normal, uv, lod).rg * 2.0 - 1.0;
+    float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
+    vec3 soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
+    if (fringe.x > 0.0) {
+        FieldFloor field = fieldFloor(worldMetres.xy, dx.xy, dy.xy, pixelMetres, V.z,
+              cover.x, fringe.x, broad, grain, base.a, height);
+        if (field.amount > 0.0) {
+            base.rgb = mix(base.rgb, field.color, field.amount);
+            vec3 finish = mix(textureLod(u_finish, uv, lod).rgb, textureLod(u_finish, wide, wideLod).rgb, broad);
+            orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
+            N = normalize(mix(N, soilNormal, field.amount));
+        }
+        N = normalize(N + vec3(field.slope, 0.0));
+        orm.r *= field.cavity;
     }
-    N = normalize(N + vec3(field.slope, 0.0));
-    orm.r *= field.cavity;
+    if (fringe.y + fringe.z <= 0.0) { return 0.0; }
+    // The terrain mesh currently has no shoreline or draining-lip distances.
+    WetlandFloor wet = wetlandFloor(worldMetres, dx, dy, face, false, 99.0, 99.0, sand, cover, fringe,
+          broad, grain, base.a, height, base.rgb, orm.g, orm.r);
+    orm.b *= 1.0 - wet.amount;
+    if (wet.pool < 1.0) {
+        N = normalize(mix(N, soilNormal, wet.amount * (1.0 - sand)));
+        N = normalize(N - wet.slope);
+    }
+    if (wet.pool > 0.0) {
+        vec2 ripple = vec2(0.0);
+        float visible = 1.0 - smoothstep(.15, .55, pixelMetres);
+        if (visible > 0.0) {
+            vec2 drift = u_waterWind.xy * (u_levelClock * .015);
+            vec2 detail = textureGrad(u_detail, vec3(worldMetres.xy * .20 - drift, 0.0), dx.xy * .20, dy.xy * .20).rg - .5;
+            ripple = wetlandRipple(worldMetres.xy, wet.bare, u_waterWind.z, u_levelClock, detail) * visible;
+        }
+        N = normalize(mix(N, normalize(vec3(-ripple, 1.0)), wet.pool));
+    }
+    return wet.pool;
 }
