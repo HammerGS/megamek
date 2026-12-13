@@ -43,8 +43,7 @@ vec3 incident(vec2 pixel) {
 void main() {
     bool fall = surface.x == 1.0;
     bool cut = surface.x == 2.0;
-    bool ortho = all(equal(vec3(u_view[0][3], u_view[1][3], u_view[2][3]), vec3(0.0)));
-    vec3 V = normalize(ortho ? -vec3(u_view[0][2], u_view[1][2], u_view[2][2]) : u_eye - world);
+    vec3 V = towardEye(world);
     vec3 L = normalize(-u_light[2].xyz);
     vec3 N = normalize(direction);
     vec2 p = world.xy / WATER_WIDTH;
@@ -144,7 +143,7 @@ void main() {
         float fresnel = specularAlbedo(max(dot(N, V), 0.0), rough, f0).r;
         vec3 reflection = environmentRadiance(reflect(-V, N), rough, vec3(.14, .11, .09), sky);
         float glint = pointReflectance(N, L, V, rough, f0).r;
-        if (ortho) {
+        if (orthographicView()) {
             // A level orthographic lake can reflect the sun across the whole screen.
             float knee = .225 * max(L.z, 0.0);
             if (glint > knee) glint = knee + knee * (glint - knee) / glint;

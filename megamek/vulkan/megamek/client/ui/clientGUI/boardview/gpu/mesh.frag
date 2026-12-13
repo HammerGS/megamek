@@ -111,7 +111,7 @@ void main() {
     vec4 clip = u_view * point;
     gl_FragDepth = max(gl_FragCoord.z, 0.5 * (clip.z / clip.w + 1.0));
     lightPosition = vec3(dot(u_light[0], point), dot(u_light[1], point), dot(u_light[2], point));
-    vec3 V = normalize(u_eye - point.xyz);
+    vec3 V = towardEye(point.xyz);
     vec3 meanNormal = (shape.xyz * 255.0 - 128.0) / 127.0;
     float coherence = min(1.0, length(meanNormal));
     vec3 N = coherence > 1e-5 ? impostorNormal(meanNormal) : normalize(direction);
@@ -145,7 +145,7 @@ void main() {
         base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
         xy = textureLod(u_normal, uv, lod).rg;
     }
-    vec3 V = normalize(u_eye - world);
+    vec3 V = towardEye(world);
     vec3 wx = dFdx(world), wy = dFdy(world);
     vec3 face = visibleFace(wx, wy, V);
     vec3 N = normalize(direction);

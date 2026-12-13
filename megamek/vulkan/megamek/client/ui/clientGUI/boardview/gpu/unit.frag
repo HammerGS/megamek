@@ -17,9 +17,10 @@ void main() {
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
     vec3 dx = dFdx(world), dy = dFdy(world);
     float mode = token.y;
+    vec3 V = towardEye(world);
     vec3 linear;
     if (mode == 2.0) {
-        float facing = abs(dot(normalize(direction), normalize(u_eye - world)));
+        float facing = abs(dot(normalize(direction), V));
         linear = thermalColor(token.z, relative, facing);
     } else {
         linear = pigment;
@@ -28,7 +29,6 @@ void main() {
         }
         // Tactical icons and sensor glyphs keep their authored colors.
         if (mode == 0.0) {
-            vec3 V = normalize(u_eye - world);
             vec3 face = visibleFace(dx, dy, V);
             vec3 N = normalize(direction);
             N = shadingNormal(dot(N, face) < 0.0 ? -N : N, face, V);

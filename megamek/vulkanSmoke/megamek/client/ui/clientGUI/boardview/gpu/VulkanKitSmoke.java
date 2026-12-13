@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.function.BiConsumer;
@@ -114,6 +115,7 @@ public final class VulkanKitSmoke {
                         var reference = gl == null ? null : gl.compare(view, textures);
                         try {
                             KitPixels.verify(label, WIDTH, HEIGHT, readback.mapped(), reference, view.objects, output);
+                            if (i == 0) { verifyParallelView(commands, target, mesh, readback, batch, view); }
                             if (i == 6) {
                                 verifyUpdates(gpu, compute, commands, target, mesh, readback, view, frames[i].bounds(), offsets);
                             }
@@ -137,6 +139,24 @@ public final class VulkanKitSmoke {
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();
         commands.await();
+    }
+
+    // Moving the nominal eye without changing an orthographic projection must leave every view ray parallel.
+    private static void verifyParallelView(VulkanCommands commands, VulkanTarget target, VulkanMeshPass mesh,
+          VulkanBuffer readback, VulkanIndexedBatch batch, KitView view) {
+        var pixels = readback.mapped();
+        byte[] before = new byte[pixels.remaining()];
+        pixels.duplicate().get(before);
+        float[] shifted = view.camera.clone();
+        shifted[16] += 10_000;
+        var cmd = commands.begin();
+        target.begin(cmd);
+        mesh.bind(cmd, WIDTH, HEIGHT, shifted);
+        batch.draw(cmd, mesh);
+        target.end(cmd);
+        read(cmd, target, readback, commands);
+        int change = pixels.mismatch(ByteBuffer.wrap(before));
+        if (change >= 0) { throw new AssertionError("Orthographic eye affected attachment byte " + change); }
     }
 
     /** Split the last two trees into a separate draw. The reference image already contains every tree ID. */

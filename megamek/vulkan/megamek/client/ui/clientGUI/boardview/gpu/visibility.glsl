@@ -4,6 +4,15 @@ layout(binding=3)
 #endif
 uniform sampler2D u_shadow;
 
+bool orthographicView() {
+    return all(equal(vec3(u_view[0][3], u_view[1][3], u_view[2][3]), vec3(0.0)));
+}
+
+// The board projection uses OpenGL clip depth before the vertex shader remaps it to Vulkan.
+vec3 towardEye(vec3 point) {
+    return normalize(orthographicView() ? -vec3(u_view[0][2], u_view[1][2], u_view[2][2]) : u_eye - point);
+}
+
 // Four depth comparisons combined using the subtexel position, including on portability devices.
 float visibility(float NoL) {
     vec3 q = lightPosition * 0.5 + 0.5;
