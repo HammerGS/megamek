@@ -1,10 +1,13 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.ArrayDeque;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuScarPainter.axis;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuScarPainter.component;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuScarPainter.u;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuScarPainter.v;
+
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -34,6 +37,7 @@ import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ShortArray;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuScarPainter.Key;
 import megamek.common.board.Coords;
 
 /**
@@ -61,10 +65,9 @@ final class GpuSurfaceScars implements Disposable {
         Receiver owner() { return new Receiver(coords, -1, prop, -1); }
     }
     record Source(Receiver receiver, Renderable view) { }
-    private record Key(Receiver receiver, int axis, int x, int y, int z) { }
-    private static final int MAX_PENDING = 64;
     private final GpuGroundDamage damage;
-    private final ArrayDeque<GpuGroundDamage.Impact> pending = new ArrayDeque<>();
+    private final GpuScarPainter painter;
+    private final HashSet<Page> rebuild = new HashSet<>();
     private final Map<Receiver, Geometry> geometry = new HashMap<>();
     private final Map<Key, Page> tiles = new HashMap<>();
     /** A recoloured object's patch keeps its placement's colours (userData), which a merged page cannot carry. */
@@ -72,7 +75,10 @@ final class GpuSurfaceScars implements Disposable {
     private int boardId = Integer.MIN_VALUE;
     private long geometryRevision = Long.MIN_VALUE;
 
-    GpuSurfaceScars(GpuGroundDamage damage) { this.damage = damage; }
+    GpuSurfaceScars(GpuGroundDamage damage) {
+        this.damage = damage;
+        painter = new GpuScarPainter(damage);
+    }
 
     static VertexAttributes attributes(VertexAttributes source) {
         List<VertexAttribute> attributes = new ArrayList<>();
@@ -181,10 +187,7 @@ final class GpuSurfaceScars implements Disposable {
         }
     }
 
-    void add(GpuGroundDamage.Impact impact) {
-        if (pending.size() == MAX_PENDING) { pending.removeFirst(); }
-        pending.addLast(impact);
-    }
+    void add(GpuGroundDamage.Impact impact) { painter.add(impact); }
 
     /** CPU projection is limited to new impacts. Camera movement only selects already-uploaded ranges. */
     void prepare(BiFunction<Vector3, Float, List<Source>> sources, Function<Receiver, List<Source>> resolve, long revision) {
@@ -208,122 +211,17 @@ final class GpuSurfaceScars implements Disposable {
             for (Page page : tiles.values()) { if (changed.contains(page.key.receiver())) { page.build(); } }
         }
         geometryRevision = revision;
-        for (int i = 0; i < 2 && !pending.isEmpty(); i++) { paint(pending.removeFirst(), sources); }
-    }
-
-    private void paint(GpuGroundDamage.Impact impact, BiFunction<Vector3, Float, List<Source>> sources) {
-        var candidates = sources.apply(impact.point(), impact.radius());
-        var contact = impact.attack().landscapeContact(impact.point());
-        Vector3 normal = contact != null && contact.surface().face() != null ? normal(contact.surface().face()) : null;
-        List<Geometry> receivers = new ArrayList<>();
-        float nearest = Float.POSITIVE_INFINITY;
-        for (Source source : candidates) {
-            Geometry mesh = geometry.get(source.receiver());
-            if (mesh == null || !mesh.same(source)) { mesh = new Geometry(source); }
-            receivers.add(mesh);
-            if (contact == null || contact.surface().face() == null) {
-                for (int i = 0; i < mesh.indices.length; i += 3) {
-                    var a = mesh.point(i); var b = mesh.point(i + 1); var c = mesh.point(i + 2);
-                    var candidate = b.cpy().sub(a).crs(c.cpy().sub(a)).nor();
-                    // A collapsed triangle has no plane and would win every distance comparison with zero.
-                    if (candidate.isZero()) { continue; }
-                    float distance = Math.abs(candidate.dot(impact.point().cpy().sub(a)));
-                    if (distance < nearest && com.badlogic.gdx.math.Intersector.isPointInTriangle(impact.point(), a, b, c)) {
-                        nearest = distance; normal = candidate;
-                    }
-                }
+        if (!painter.pending()) { return; }
+        painter.prepare((point, radius) -> {
+            List<Geometry> receivers = new ArrayList<>();
+            for (var source : sources.apply(point, radius)) {
+                Geometry mesh = geometry.get(source.receiver());
+                receivers.add(mesh != null && mesh.same(source) ? mesh : new Geometry(source));
             }
-        }
-        if (normal == null || normal.isZero()) { return; }
-        var style = impact.style(normal);
-        float radius = impact.radius(style);
-        var brush = damage.brush(style, radius, impact.strength(), impact.key().hashCode());
-        if (brush == null) { return; }
-        Vector3 along = impact.incoming().mulAdd(normal, -impact.incoming().dot(normal));
-        if (along.len2() < .000001f) { along = new Vector3(0, 0, 1).crs(normal); }
-        if (along.len2() < .000001f) { along.set(1, 0, 0); }
-        along.nor();
-        Vector3 across = normal.cpy().crs(along).nor();
-        float size = damage.tileWorldSize();
-        Map<Page, BitSet> painted = new HashMap<>();
-        var rebuild = new HashSet<Page>();
-        var a = new Vector3(); var b = new Vector3(); var c = new Vector3(); var facing = new Vector3();
-        var bounds = new BoundingBox();
-        for (Geometry mesh : receivers) {
-            for (int i = 0; i < mesh.indices.length; i += 3) {
-                mesh.point(i, a); mesh.point(i + 1, b); mesh.point(i + 2, c);
-                bounds.inf().ext(a).ext(b).ext(c);
-                var center = impact.point();
-                if (bounds.min.x > center.x + radius || bounds.max.x < center.x - radius
-                      || bounds.min.y > center.y + radius || bounds.max.y < center.y - radius
-                      || bounds.min.z > center.z + radius || bounds.max.z < center.z - radius) { continue; }
-                facing.set(b).sub(a).crs(c.x - a.x, c.y - a.y, c.z - a.z).nor();
-                if (facing.dot(normal) < .15f) { continue; }
-                int axis = axis(facing);
-                for (int x = cell(Math.max(bounds.min.x, center.x - radius), size); x <= cell(Math.min(bounds.max.x, center.x + radius), size); x++) {
-                    for (int y = cell(Math.max(bounds.min.y, center.y - radius), size); y <= cell(Math.min(bounds.max.y, center.y + radius), size); y++) {
-                        for (int z = cell(Math.max(bounds.min.z, center.z - radius), size); z <= cell(Math.min(bounds.max.z, center.z + radius), size); z++) {
-                            var owner = mesh.source.receiver();
-                            // Mesh/material ranges are implementation details, not separate paint surfaces.
-                            Key key = new Key(owner.owner(), axis, x, y, z);
-                            Page page = tiles.get(key);
-                            if (page == null) { page = new Page(key); }
-                            BitSet written = painted.computeIfAbsent(page, ignored -> new BitSet());
-                            raster(page, a, b, c, impact.point(), along, across, normal, radius, brush, written);
-                            if (page.image != null) {
-                                if (tiles.put(key, page) == null || geometry.get(mesh.source.receiver()) != mesh) { rebuild.add(page); }
-                                geometry.put(mesh.source.receiver(), mesh);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            return receivers;
+        });
         rebuild.forEach(Page::build);
-        painted.forEach((page, written) -> { if (!written.isEmpty()) { damage.changed(page.image); } });
-    }
-
-    private void raster(Page page, Vector3 a, Vector3 b, Vector3 c, Vector3 center, Vector3 along, Vector3 across,
-          Vector3 normal, float radius, GpuGroundDamage.Brush brush, BitSet written) {
-        int axis = page.key.axis() % 3;
-        float size = damage.tileWorldSize(), density = GpuGroundDamage.TILE_INTERIOR / size;
-        Vector3 base = new Vector3(page.key.x() * size, page.key.y() * size, page.key.z() * size);
-        float au = u(a, axis), av = v(a, axis), bu = u(b, axis), bv = v(b, axis), cu = u(c, axis), cv = v(c, axis);
-        float determinant = (bv - cv) * (au - cu) + (cu - bu) * (av - cv);
-        if (Math.abs(determinant) < .000001f) { return; }
-        int border = GpuGroundDamage.TILE_BORDER, maximum = GpuGroundDamage.TILE_SIZE - 1;
-        // The neighbouring projection needs valid filter samples beyond the shared triangle edge too.
-        float padding = 2 / density / Math.abs(determinant);
-        float padA = padding * (float) Math.hypot(bu - cu, bv - cv);
-        float padB = padding * (float) Math.hypot(cu - au, cv - av);
-        float padC = padding * (float) Math.hypot(au - bu, av - bv);
-        int x0 = Math.max(0, (int) Math.floor((Math.min(au, Math.min(bu, cu)) - u(base, axis)) * density) + border - 2);
-        int x1 = Math.min(maximum, (int) Math.ceil((Math.max(au, Math.max(bu, cu)) - u(base, axis)) * density) + border + 2);
-        int y0 = Math.max(0, (int) Math.floor((Math.min(av, Math.min(bv, cv)) - v(base, axis)) * density) + border - 2);
-        int y1 = Math.min(maximum, (int) Math.ceil((Math.max(av, Math.max(bv, cv)) - v(base, axis)) * density) + border + 2);
-        Vector3 world = new Vector3(), delta = new Vector3();
-        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
-            int index = y * GpuGroundDamage.TILE_SIZE + x;
-            if (written.get(index)) { continue; }
-            float pu = u(base, axis) + (x - border + .5f) / density, pv = v(base, axis) + (y - border + .5f) / density;
-            float wa = ((bv - cv) * (pu - cu) + (cu - bu) * (pv - cv)) / determinant;
-            float wb = ((cv - av) * (pu - cu) + (au - cu) * (pv - cv)) / determinant, wc = 1 - wa - wb;
-            if (wa < -padA || wb < -padB || wc < -padC) { continue; }
-            world.set(a).scl(wa).mulAdd(b, wb).mulAdd(c, wc);
-            float depth = component(world, axis) - component(base, axis);
-            // The normal-axis cell also needs a filtering border where a deformed wall crosses it.
-            if (depth < -border / density || depth > size + border / density) { continue; }
-            delta.set(world).sub(center);
-            if (Math.abs(delta.dot(normal)) > radius) { continue; }
-            int sample = brush.sample(delta.dot(along) / radius, delta.dot(across) / (radius * brush.aspect()));
-            if ((sample >>> 24) * brush.strength() < 1) { continue; }
-            if (page.image == null) {
-                page.image = damage.surfaceTile();
-                if (page.image == null) { return; }
-            }
-            GpuGroundDamage.blend(page.image, x, y, sample, brush.strength());
-            written.set(index);
-        }
+        rebuild.clear();
     }
 
     /**
@@ -345,12 +243,12 @@ final class GpuSurfaceScars implements Disposable {
 
     private final class Page {
         final Key key;
-        GpuGroundDamage.Tile image;
+        final GpuGroundDamage.Tile image;
         final Array<Renderable> parts = new Array<>();
         final BoundingBox bounds = new BoundingBox();
         final FloatArray points = new FloatArray();
         int triangles;
-        Page(Key key) { this.key = key; }
+        Page(Key key) { this.key = key; image = painter.tiles().get(key); }
 
         boolean receives(Receiver receiver) { return key.receiver().coords().equals(receiver.coords()) && key.receiver().prop() == receiver.prop(); }
         void clearMesh() { parts.forEach(part -> part.meshPart.mesh.dispose()); parts.clear(); points.clear(); triangles = 0; }
@@ -416,7 +314,7 @@ final class GpuSurfaceScars implements Disposable {
         }
     }
 
-    private static final class Geometry {
+    private final class Geometry implements GpuScarPainter.Triangles {
         final Source source;
         final VertexAttributes attributes;
         final float[] vertices;
@@ -459,8 +357,18 @@ final class GpuSurfaceScars implements Disposable {
             int at = Short.toUnsignedInt(indices[index]) * stride;
             return Arrays.copyOfRange(vertices, at, at + stride);
         }
-        Vector3 point(int index) { return point(index, new Vector3()); }
-        Vector3 point(int index, Vector3 result) {
+        @Override public Receiver receiver() { return source.receiver(); }
+        @Override public int size() { return indices.length; }
+        @Override public void painted(Key key) {
+            var page = tiles.get(key);
+            if (page == null) {
+                page = new Page(key);
+                tiles.put(key, page);
+                rebuild.add(page);
+            }
+            if (geometry.put(receiver(), this) != this) { rebuild.add(page); }
+        }
+        @Override public Vector3 point(int index, Vector3 result) {
             int at = Short.toUnsignedInt(indices[index]) * stride + position;
             return result.set(vertices[at], vertices[at + 1], vertices[at + 2]);
         }
@@ -493,19 +401,8 @@ final class GpuSurfaceScars implements Disposable {
         return result;
     }
 
-    private static Vector3 normal(BoardSurface.Face face) { return face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a())).nor(); }
-    private static int axis(Vector3 normal) {
-        int axis = Math.abs(normal.x) >= Math.abs(normal.y) && Math.abs(normal.x) >= Math.abs(normal.z) ? 0
-              : Math.abs(normal.y) >= Math.abs(normal.z) ? 1 : 2;
-        return axis + (component(normal, axis) < 0 ? 3 : 0);
-    }
-    private static int cell(float coordinate, float size) { return (int) Math.floor(coordinate / size); }
-    private static float component(Vector3 point, int axis) { return axis == 0 ? point.x : axis == 1 ? point.y : point.z; }
-    private static float u(Vector3 point, int axis) { return axis == 0 ? point.y : point.x; }
-    private static float v(Vector3 point, int axis) { return axis == 2 ? point.y : point.z; }
-
     @Override public void dispose() {
-        batches.dispose(); tiles.values().forEach(Page::clearMesh); tiles.clear(); geometry.clear(); pending.clear();
+        batches.dispose(); tiles.values().forEach(Page::clearMesh); tiles.clear(); geometry.clear(); rebuild.clear(); painter.clear();
         geometryRevision = Long.MIN_VALUE;
     }
 }

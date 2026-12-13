@@ -612,8 +612,8 @@ final class GpuGroundDamage implements Disposable {
     }
 
     Brush brush(Style style, float radius, float strength, int seed) {
-        var art = brushes.get(style);
-        if (art == null || art.levels().isEmpty()) { return null; }
+        var art = brushes.computeIfAbsent(style, GpuGroundDamage::loadBrush);
+        if (art.levels().isEmpty()) { return null; }
         var levels = art.levels();
         int lod = 0;
         float diameter = 2 * radius * TILE_INTERIOR / tileWorldSize;
