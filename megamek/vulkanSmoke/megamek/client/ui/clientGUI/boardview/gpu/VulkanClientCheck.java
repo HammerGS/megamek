@@ -72,13 +72,13 @@ final class VulkanClientCheck {
             }
         };
         var game = client.getGame();
-        var fixture = VulkanUnitFixture.capture(input, game);
-        movement.destination(fixture.movement().path().getFirst().coords());
-        var local = game.getEntity(fixture.id()).getOwner();
+        var actors = VulkanUnitFixture.setup(input, game);
+        movement.destination(actors.mover().getPosition());
+        actors.placeClient(game);
+        var local = actors.mover().getOwner();
         client.setLocalPlayerNumber(local.getId());
-        first = fixture.id();
-        second = fixture.initial().units().stream().mapToInt(BoardScene.Unit::id)
-              .filter(id -> id != first && game.getEntity(id).getOwnerId() == local.getId()).findFirst().orElseThrow();
+        first = actors.mover().getId();
+        second = actors.friend().getId();
         new MegaMekGUI().createController();
         keys = MegaMekGUI.getKeyDispatcher();
         gui = new VulkanTestClientGUI(client, keys);

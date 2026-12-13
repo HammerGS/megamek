@@ -45,11 +45,23 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
         return motion;
     }
 
-    static VulkanUnitFixture capture(File input) throws Exception {
-        return capture(input, new Game());
+    /** The live client needs only the actors and final positions. It creates its own board source. */
+    record Setup(Entity mover, Entity friend, Entity enemy, Coords to, Coords contact) {
+        void sensors(Game game) {
+            game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
+            game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
+            enemy.setHidden(false);
+            enemy.addBeenDetectedBy(mover.getOwner());
+        }
+
+        void placeClient(Game game) {
+            sensors(game);
+            walk(game, enemy, contact);
+            walk(game, mover, to);
+        }
     }
 
-    static VulkanUnitFixture capture(File input, Game game) throws Exception {
+    static Setup setup(File input, Game game) throws Exception {
         var board = GpuBoardWindow.loadPreview(input);
         game.setBoard(board);
         game.setPhase(GamePhase.MOVEMENT);
@@ -71,6 +83,20 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
         var contact = positions.get(3);
         var approach = positions.get(4);
         var enemy = deploy(game, atlas, 3, opponent, approach, approach.direction(contact));
+        return new Setup(mover, friend, enemy, to, contact);
+    }
+
+    static VulkanUnitFixture capture(File input) throws Exception {
+        var game = new Game();
+        var actors = setup(input, game);
+        var mover = actors.mover();
+        var friend = actors.friend();
+        var enemy = actors.enemy();
+        var from = mover.getPosition();
+        var to = actors.to();
+        var approach = enemy.getPosition();
+        var contact = actors.contact();
+        var local = mover.getOwner();
         int id = mover.getId();
         try (var view = new BoardClientState(game, null, null, 0, null)) {
             view.setLocalPlayer(local);
@@ -93,11 +119,8 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
                     throw new AssertionError("Hidden opponent is still visible");
                 }
 
-                game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
-                game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
                 enemy.setPosition(approach);
-                enemy.setHidden(false);
-                enemy.addBeenDetectedBy(local);
+                actors.sensors(game);
                 source.refresh();
                 var blip = BoardScene.Pixels.copy(view.getRadarBlipImage());
                 var spotted = source.takeFrame();
