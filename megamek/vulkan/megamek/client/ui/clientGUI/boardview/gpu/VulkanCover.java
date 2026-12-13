@@ -8,7 +8,6 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 import java.io.IOException;
 import java.util.Locale;
 
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
@@ -30,7 +29,6 @@ final class VulkanCover implements AutoCloseable {
     private boolean visible;
     private boolean grass = true;
     private int redraws;
-    private float gustRate, gustOffset;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
           GroundCoverPlan plan, int structureDraws) throws IOException {
@@ -91,27 +89,20 @@ final class VulkanCover implements AutoCloseable {
         }
     }
 
-    void wind(float strength, double seconds) {
-        // Preserve the phase of an existing gust when the speed changes in the live controls.
-        float rate = BoardAtmosphere.Effects.gustRate(strength);
-        gustOffset = (float) ((gustOffset + (gustRate - rate) * seconds) % MathUtils.PI2);
-        gustRate = rate;
-    }
-
     void setGrass(boolean enabled, float height) {
         grass = enabled;
         push[28] = height;
     }
 
     void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, VulkanScene.Picking picking, BoardCamera board,
-          int afterRoad, int opaque, int water, float seconds) {
+          int afterRoad, int opaque, int water, float phase) {
         visible = false;
         if (map == null || board.tactical()) { return; }
         var switches = picking.settings().switches();
         plan.prepare(picking.scene(), board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
         if (!plan.mapped) { return; }
         visible = true;
-        push[27] = (seconds * gustRate + gustOffset) % MathUtils.PI2;
+        push[27] = phase;
         if (!window.fit(plan.minX, plan.minY, plan.maxX, plan.maxY, plan.resurveyed)) { return; }
         if (redraws++ == 0) { map.resize(SIZE, SIZE); }
         push[20] = window.originX;

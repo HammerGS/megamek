@@ -33,7 +33,7 @@ final class VulkanBoardLoop {
     private BiConsumer<VulkanBoardSession, BoardSource.Frame> presented = (view, frame) -> { };
     private UnaryOperator<BoardAtmosphere.Settings> lighting = UnaryOperator.identity();
     private boolean eid;
-    private double seconds;
+    private VulkanBoardRenderer.Time time;
 
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
@@ -115,7 +115,7 @@ final class VulkanBoardLoop {
         while (!source.isClosed() && timeline.scene() != null) {
             var scene = timeline.scene();
             var sky = timeline.atmosphere();
-            if (timeline.replaced()) { seconds = 0; }
+            if (timeline.replaced()) { time = null; }
             long began = System.nanoTime();
             var state = boardState();
             var revision = load(view, new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
@@ -237,7 +237,7 @@ final class VulkanBoardLoop {
         BoardAtmosphere.Settings sky = null;
         var settings = TerrainSettings.current();
         board.eid(eid && !camera.tactical());
-        board.advance(seconds);
+        if (time != null) { board.resume(time); }
         boolean first = true;
         long visibleRevision = Long.MIN_VALUE;
         while (poll(view)) {
@@ -255,7 +255,7 @@ final class VulkanBoardLoop {
             if (!matches(installed, settings, state) || !updateUnits(view, first)) {
                 source.setHover(null);
                 eid = board.eid();
-                seconds = board.seconds();
+                time = board.time();
                 return true;
             }
             if (visibleRevision != camera.revision()) {

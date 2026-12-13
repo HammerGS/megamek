@@ -5,6 +5,7 @@ import java.awt.Rectangle;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -68,7 +69,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final int meshDraws, opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
-    private double seconds;
+    private double seconds, gust;
+    private float gustRate;
     private long pointerView;
     private int pointerX, pointerY, pointerWidth, pointerHeight, pointerPoses;
     private Ray pointer;
@@ -165,7 +167,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         worldSun = sun;
         worldLight = VulkanCamera.illumination(lighting, settings);
         if (!space) { sky = palette(settings); }
-        if (cover != null) { cover.wind(settings.effects().wind(), seconds); }
+        gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
         if (combat != null) { combat.atmosphere(settings, lighting); }
     }
 
@@ -308,8 +310,20 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    double seconds() { return seconds; }
-    void advance(double elapsed) { seconds += elapsed; }
+    /** Retain both clocks through terrain edits. A wind speed change must not move the current wave. */
+    record Time(double seconds, double gust) { }
+
+    Time time() { return new Time(seconds, gust); }
+
+    void resume(Time time) {
+        seconds = time.seconds();
+        gust = time.gust();
+    }
+
+    void advance(double elapsed) {
+        seconds += elapsed;
+        gust = (gust + elapsed * gustRate) % MathUtils.PI2;
+    }
 
     @Override
     public void accept(VkCommandBuffer cmd, VulkanTarget target) {
@@ -339,7 +353,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             cast(cmd, nearLight, nearShadow);
         }
         if (!eid && cover != null) {
-            cover.prepare(cmd, batch, picking, board, afterRoad, opaqueDraws, waterDraws, seconds);
+            // Explicit samples may use a different time from the presentation clock.
+            float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
+            cover.prepare(cmd, batch, picking, board, afterRoad, opaqueDraws, waterDraws, phase);
         }
         detail(cmd, seconds);
         if (grouped) {
