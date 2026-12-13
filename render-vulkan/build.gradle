@@ -9,6 +9,8 @@ java {
 dependencies {
     api project(':render-engine')
     api 'org.lwjgl:lwjgl-vulkan:3.3.3'
+    // Only VulkanWindow uses GLFW. Desktop hosts provide the bindings and native libraries.
+    compileOnly 'org.lwjgl:lwjgl-glfw:3.3.3'
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
 }

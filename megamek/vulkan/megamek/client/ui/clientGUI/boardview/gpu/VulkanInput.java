@@ -11,6 +11,7 @@ import java.util.function.BiConsumer;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.util.KeyCommandBind;
 import org.lwjgl.system.Callback;
+import org.megamek.render.vulkan.VulkanWindow;
 
 /** GLFW gestures for the standalone board. The board camera owns the pose, framing and motion. */
 final class VulkanInput implements AutoCloseable {

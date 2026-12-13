@@ -33,6 +33,7 @@ configurations {
 
 dependencies {
     vulkanImplementation project(':render-vulkan')
+    vulkanImplementation 'org.lwjgl:lwjgl-glfw:3.3.3'
     vulkanCompilerImplementation project(':render-engine')
     vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)

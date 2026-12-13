@@ -36,7 +36,8 @@ public final class VulkanKitSmoke {
         long built = System.nanoTime();
         var textures = VulkanTextures.pack(frames);
         long packed = System.nanoTime();
-        try (var window = present ? new VulkanWindow(WIDTH, HEIGHT, Boolean.getBoolean("showWindow")) : null;
+        boolean show = Boolean.getBoolean("showWindow");
+        try (var window = present ? VulkanWindow.standalone("MegaMek kits", WIDTH, HEIGHT, show) : null;
               var gpu = present ? window.openDevice(filter) : VulkanDevice.open(filter);
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);

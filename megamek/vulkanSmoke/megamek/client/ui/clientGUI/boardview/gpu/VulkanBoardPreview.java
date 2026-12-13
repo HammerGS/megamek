@@ -43,7 +43,7 @@ public final class VulkanBoardPreview {
         boolean visible = Boolean.getBoolean("showWindow");
         boolean present = visible || Boolean.getBoolean("present");
         boolean eid = Boolean.getBoolean("eid");
-        try (var window = present ? new VulkanWindow(WIDTH, HEIGHT, false) : null) {
+        try (var window = present ? VulkanWindow.standalone("MegaMek", WIDTH, HEIGHT, false) : null) {
             var camera = VulkanMapPreview.camera(scene, window);
             VulkanBoardSession.run(args[0], window, camera, prepare(scene, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), view -> {

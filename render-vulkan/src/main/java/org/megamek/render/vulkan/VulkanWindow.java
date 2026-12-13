@@ -1,22 +1,27 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
-package megamek.client.ui.clientGUI.boardview.gpu;
+package org.megamek.render.vulkan;
 
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.glfw.GLFWVulkan.*;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
-import org.megamek.render.vulkan.VulkanDevice;
-import org.megamek.render.vulkan.VulkanSwapchain;
-import org.megamek.render.vulkan.VulkanTarget;
 
-/** Standalone GLFW host on the main thread. Close the presentation device and its surface before this window. */
-final class VulkanWindow implements AutoCloseable {
+/** Main-thread GLFW window. Close its presentation device and surface before closing this wrapper. */
+public final class VulkanWindow implements AutoCloseable {
     private final int[] pixelWidth = new int[1], pixelHeight = new int[1];
+    private final boolean ownsGlfw;
     private long window;
     private boolean needsMapping;
 
-    VulkanWindow(int width, int height, boolean visible) {
+    private VulkanWindow(long window, boolean ownsGlfw) {
+        this.window = window;
+        this.ownsGlfw = ownsGlfw;
+        glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
+    }
+
+    /** Own GLFW for this process. A hidden Wayland window is shown on first poll to allow FIFO presentation. */
+    public static VulkanWindow standalone(String title, int width, int height, boolean visible) {
         // GLFW must resolve instance functions through the same loader as LWJGL, including bundled MoltenVK.
         long loader = VK.getFunctionProvider().getFunctionAddress("vkGetInstanceProcAddr");
         if (loader == 0) { throw new IllegalStateException("Missing vkGetInstanceProcAddr"); }
@@ -26,18 +31,30 @@ final class VulkanWindow implements AutoCloseable {
             if (!glfwVulkanSupported()) { throw failure("No Vulkan driver found by GLFW"); }
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
             glfwWindowHint(GLFW_VISIBLE, visible ? GLFW_TRUE : GLFW_FALSE);
-            // An unmapped Wayland surface can block FIFO presentation after the first frame.
-            needsMapping = !visible && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
-            window = glfwCreateWindow(width, height, "MegaMek", 0, 0);
-            if (window == 0) { throw failure("Create Vulkan window"); }
-            glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
+            long handle = glfwCreateWindow(width, height, title, 0, 0);
+            if (handle == 0) { throw failure("Create Vulkan window"); }
+            var result = new VulkanWindow(handle, true);
+            result.needsMapping = !visible && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
+            return result;
         } catch (RuntimeException | Error failure) {
             glfwTerminate();
             throw failure;
         }
     }
 
-    VulkanDevice openDevice(String filter) {
+    /**
+     * Borrow a live GLFW_NO_API window. The host initializes GLFW with the same Vulkan loader as LWJGL,
+     * controls visibility (including mapping before presentation on Wayland) and retains ownership.
+     */
+    public static VulkanWindow attach(long handle) {
+        if (handle == 0 || glfwGetWindowAttrib(handle, GLFW_CLIENT_API) != GLFW_NO_API) {
+            throw new IllegalArgumentException("Expected a GLFW_NO_API window");
+        }
+        return new VulkanWindow(handle, false);
+    }
+
+    public VulkanDevice openDevice(String filter) {
+        requireOpen();
         var required = glfwGetRequiredInstanceExtensions();
         if (required == null) { throw failure("Query Vulkan surface extensions"); }
         String[] names = new String[required.remaining()];
@@ -47,30 +64,37 @@ final class VulkanWindow implements AutoCloseable {
         return VulkanDevice.open(filter, names, instance -> {
             try (var stack = MemoryStack.stackPush()) {
                 var surface = stack.mallocLong(1);
-                VulkanDevice.check(glfwCreateWindowSurface(instance, window, null, surface), "Create GLFW surface");
+                VulkanDevice.check(glfwCreateWindowSurface(instance, handle(), null, surface), "Create GLFW surface");
                 return surface.get(0);
             }
         });
     }
 
-    long handle() { return window; }
-    void show() {
-        glfwShowWindow(window);
+    private void requireOpen() {
+        if (window == 0) { throw new IllegalStateException("Closed Vulkan window"); }
+    }
+
+    public long handle() { requireOpen(); return window; }
+
+    public void show() {
+        glfwShowWindow(handle());
         needsMapping = false;
     }
-    void title(String name) { glfwSetWindowTitle(window, name); }
-    int width() { return pixelWidth[0]; }
-    int height() { return pixelHeight[0]; }
+
+    public void title(String name) { glfwSetWindowTitle(handle(), name); }
+    public int width() { requireOpen(); return pixelWidth[0]; }
+    public int height() { requireOpen(); return pixelHeight[0]; }
 
     private boolean drawable() {
         return width() > 0 && height() > 0 && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE;
     }
 
     /** Wait through minimization. Retire old target images only on an actual framebuffer size change. */
-    boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
+    public boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
+        requireOpen();
         if (needsMapping) { show(); }
         glfwPollEvents();
-        while (!glfwWindowShouldClose(window)) {
+        while (!glfwWindowShouldClose(handle())) {
             glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
             if (drawable()) {
                 if (target.width() != width() || target.height() != height()) {
@@ -85,10 +109,10 @@ final class VulkanWindow implements AutoCloseable {
     }
 
     /** Request a size in window coordinates. Framebuffer pixels can differ on high-DPI displays. */
-    void resize(int width, int height) {
-        glfwSetWindowSize(window, width, height);
+    public void resize(int width, int height) {
+        glfwSetWindowSize(handle(), width, height);
         glfwPollEvents();
-        glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
+        glfwGetFramebufferSize(handle(), pixelWidth, pixelHeight);
     }
 
     private static IllegalStateException failure(String action) {
@@ -102,10 +126,14 @@ final class VulkanWindow implements AutoCloseable {
 
     @Override
     public void close() {
-        if (window != 0) {
-            glfwDestroyWindow(window);
-            window = 0;
-            glfwTerminate();
+        long handle = window;
+        window = 0;
+        if (ownsGlfw && handle != 0) {
+            try {
+                glfwDestroyWindow(handle);
+            } finally {
+                glfwTerminate();
+            }
         }
     }
 }
