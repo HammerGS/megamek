@@ -22,9 +22,11 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
@@ -34,7 +36,7 @@ import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 
 /**
- * GL-thread ownership of shared unit assets. Failed or absent assets fall back without breaking the board. While the
+ * View-owned unit assets. Failed or absent assets fall back without breaking the board. While the
  * board shows (setDisplayMode's deferred) a unit's assembly waits for its assets, which the common pool decodes into
  * plain data; {@link #pump} makes their Models and assembles the waiting units in a budget a frame, the unit's meeple
  * standing meanwhile ({@link #pending}).
@@ -47,6 +49,7 @@ final class GpuUnitModels implements Disposable {
 
     private static final MMLogger LOGGER = MMLogger.create(GpuUnitModels.class);
     private final Path root;
+    private final boolean cpuOnly;
     /** Recipes and catalogs, parsed on the pool (a unit's hint) or here; read from both. */
     private final Map<Path, CompletableFuture<JsonValue>> descriptors = new ConcurrentHashMap<>();
     private final Map<Path, ModularAsset> modular = new HashMap<>();
@@ -132,13 +135,23 @@ final class GpuUnitModels implements Disposable {
         private Pending() { super(null, null, false, false); }
     }
 
+    /** Same module cache and assembly as the GL view, with CPU meshes for picking and upload by another renderer. */
+    static GpuUnitModels cpu() {
+        return new GpuUnitModels(Configuration.dataDir().toPath().resolve("models"), true);
+    }
+
     GpuUnitModels() {
         this(Configuration.dataDir().toPath().resolve("models"));
     }
 
     /** Review tests may use a separate asset root; the game always uses its deployed models directory. */
     GpuUnitModels(Path root) {
+        this(root, false);
+    }
+
+    private GpuUnitModels(Path root, boolean cpuOnly) {
         this.root = root.toAbsolutePath().normalize();
+        this.cpuOnly = cpuOnly;
     }
 
     /** The library owns Model disposal. Callers create independent ModelInstances, which share its buffers. */
@@ -237,7 +250,50 @@ final class GpuUnitModels implements Disposable {
         }
     }
 
-    /** A decoded asset's Models: GL, render thread. */
+    /** Keep libGDX's node, material and transform loading. Only the mesh storage differs from a GL model. */
+    private static final class CpuModel extends Model {
+        CpuModel(ModelData geometry) {
+            if (!(geometry instanceof RigidGlb.Data data) || !data.images.isEmpty()
+                  || !data.alphaTests.isEmpty() || !data.blends.isEmpty()) {
+                throw new IllegalArgumentException("Expected an opaque, untextured unit mesh");
+            }
+            try {
+                load(data, file -> { throw new IllegalArgumentException("Unsupported unit texture " + file); });
+                for (var material : materials) {
+                    if ("bark".equals(material.id)) {
+                        throw new IllegalArgumentException("Bark requires a board texture");
+                    }
+                    var surface = data.surfaces.get(material.id);
+                    material.set(new GpuLinearColors(), new GpuModelMaterial(surface.roughness(), surface.metallic(), null));
+                }
+            } catch (RuntimeException | Error failure) {
+                dispose();
+                throw failure;
+            }
+        }
+
+        @Override
+        protected void convertMesh(ModelMesh source) {
+            int count = 0;
+            for (var part : source.parts) { count = Math.addExact(count, part.indices.length); }
+            var mesh = new Mesh(Mesh.VertexDataType.VertexArray, true, source.vertices.length / RigidGlb.STRIDE,
+                  count, source.attributes);
+            manageDisposable(mesh);
+            meshes.add(mesh);
+            mesh.setVertices(source.vertices);
+            var indices = mesh.getIndicesBuffer(true).clear();
+            for (var part : source.parts) {
+                meshParts.add(new MeshPart(part.id, mesh, indices.position(), part.indices.length, part.primitiveType));
+                indices.put(part.indices);
+            }
+            indices.flip();
+            for (var part : meshParts) {
+                if (part.mesh == mesh) { part.update(); }
+            }
+        }
+    }
+
+    /** A decoded asset's Models, created once on the owning render thread. */
     private ModularAsset create(Decoded decoded) {
         List<Model> levels = new java.util.ArrayList<>();
         try {
@@ -246,6 +302,10 @@ final class GpuUnitModels implements Disposable {
                 int previous = decoded.levels().indexOf(geometry);
                 if (previous < level) {
                     levels.add(levels.get(previous));
+                    continue;
+                }
+                if (cpuOnly) {
+                    levels.add(new CpuModel(geometry));
                     continue;
                 }
                 Model model = ModelTextures.create(geometry, modelTextures, (filename, color) ->
@@ -265,7 +325,7 @@ final class GpuUnitModels implements Disposable {
                 }
             }
             return new ModularAsset(decoded.descriptor(), List.copyOf(levels), decoded.triangles());
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | Error error) {
             new HashSet<>(levels).forEach(Model::dispose);
             throw error;
         }
