@@ -16,7 +16,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 /** One instance of the client HUD, with Scene2D drawing directly into the Vulkan UI pass. */
 final class VulkanBattleHud implements AutoCloseable {
     private final VulkanTarget target;
-    private final BoardCamera camera;
+    final BoardCamera camera;
     private final GpuBoardSource source;
     final GpuBoardKeys keys;
     private final VulkanSprites sprites;
@@ -90,6 +90,7 @@ final class VulkanBattleHud implements AutoCloseable {
     void prepare(BoardSource.Frame next, VulkanUnits models, GpuBoardClicks.Pick pointer, boolean playing,
           float elapsed, float factor) {
         services.begin(elapsed);
+        tuning.saveUiScale();
         if (width != target.width() || height != target.height() || scale != factor) {
             width = target.width();
             height = target.height();

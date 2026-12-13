@@ -24,6 +24,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private final long cache;
     private final VulkanTarget target;
     private final BoardCamera camera;
+    private final UnitDisplayMode initialMode;
     private VulkanUi batch;
     private VulkanShapes outline, bands;
     private float[] projection;
@@ -43,12 +44,16 @@ final class VulkanBoardUi implements AutoCloseable {
     private int width, height;
     private float scale;
 
-    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target, BoardCamera camera) {
+    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target, BoardCamera camera, UnitDisplayMode gameplay) {
         this.gpu = gpu;
         this.cache = cache;
         this.target = target;
         this.camera = camera;
+        initialMode = gameplay == null ? UnitDisplayMode.DEFAULT : gameplay;
     }
+
+    /** Reinstall terrain with the current selection, including a launch override before the HUD opens. */
+    UnitDisplayMode unitDisplayMode() { return battle == null ? initialMode : battle.tuning.unitDisplayMode(); }
 
     VulkanUi.Layer panel() { return panel; }
 
@@ -192,6 +197,7 @@ final class VulkanBoardUi implements AutoCloseable {
         var chain = view.chain();
         if (battle == null) {
             battle = new VulkanBattleHud(gpu, cache, target, window, camera, game, history);
+            battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
             battle.tuning.onVsync(chain::vsync);
             if (host != null) { host.gameHud(battle.hud, battle::cameraCommand); }

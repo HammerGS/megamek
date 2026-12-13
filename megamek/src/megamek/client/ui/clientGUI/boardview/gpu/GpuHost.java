@@ -5,6 +5,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
@@ -111,6 +112,8 @@ public final class GpuHost {
     private static volatile Runnable idle;
     private static volatile Application application;
     private static volatile long windowHandle;
+    /** A request belongs to one window. Its owner can restore it even while rendering is suspended. */
+    private static volatile AtomicBoolean standaloneFocus;
     /** Whether a window ever opened in this run; a failure before then means OpenGL itself could not start. */
     private static volatile boolean everOpened;
     /** The window's client area in GLFW screen coordinates, followed every frame; null while it is closed. */
@@ -126,6 +129,9 @@ public final class GpuHost {
     private static GpuAssets assets;
     /** Shows over every scene while programs link in the background; made when it first shows. */
     private static LinkMarker marker;
+    private static boolean standaloneFocused;
+    private static final int[] WINDOW_X = new int[1], WINDOW_Y = new int[1];
+    private static final int[] WINDOW_WIDTH = new int[1], WINDOW_HEIGHT = new int[1];
     private static GpuWindowBounds startBounds;
     private static GpuWindowBounds normalBounds;
     private static GpuWindowBounds publishedBounds;
@@ -340,6 +346,11 @@ public final class GpuHost {
 
     /** Any thread: brings the window to the front and gives it the keyboard. */
     public static void focus() {
+        AtomicBoolean request = standaloneFocus;
+        if (request != null) {
+            request.set(true);
+            return;
+        }
         if (!(application instanceof Lwjgl3Application)) { return; }
         post(() -> {
             if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
@@ -351,6 +362,53 @@ public final class GpuHost {
                 window.focusWindow();
             }
         });
+    }
+
+    /** GPU thread. Only the live client registers a window, so an offscreen check stays hidden. */
+    static void beginStandaloneWindow(long handle, GpuWindowBounds bounds) {
+        windowHandle = handle;
+        normalBounds = publishedBounds = bounds;
+        framesSinceSave = 0;
+        standaloneFocused = false;
+        standaloneFocus = new AtomicBoolean();
+    }
+
+    /** Pump after native events, before waiting for a drawable frame or servicing the HUD queue. */
+    static void standaloneEvents() {
+        AtomicBoolean request = standaloneFocus;
+        if (request == null) { return; }
+        long handle = windowHandle;
+        boolean minimized = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE;
+        if (!minimized && GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_VISIBLE) != GLFW.GLFW_TRUE) { return; }
+        boolean focused = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE;
+        if (focused != standaloneFocused) {
+            standaloneFocused = focused;
+            Scene scene = current;
+            if (scene != null) {
+                if (focused) { scene.focusGained(); }
+                else { scene.focusLost(); }
+            }
+        }
+        if (request.get() && request.getAndSet(false) && (minimized || !focused)) {
+            if (GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND) {
+                GLFW.glfwRequestWindowAttention(handle);
+            } else {
+                if (minimized) { GLFW.glfwRestoreWindow(handle); }
+                GLFW.glfwFocusWindow(handle);
+            }
+        }
+        if (!minimized) { sampleBounds(handle); }
+        saveBounds(false);
+    }
+
+    static void endStandaloneWindow() {
+        standaloneFocus = null;
+        try {
+            trackBounds(true);
+        } finally {
+            windowHandle = 0;
+            clientBounds = null;
+        }
     }
 
     private static void startThread() {
@@ -420,6 +478,7 @@ public final class GpuHost {
             startBounds = loadBounds();
             normalBounds = startBounds;
             publishedBounds = startBounds;
+            framesSinceSave = 0;
             Lwjgl3ApplicationConfiguration configuration = GpuBoardWindow.configuration(true);
             configuration.setWindowedMode(startBounds.width(), startBounds.height());
             if (!startBounds.centred()) {
@@ -597,36 +656,54 @@ public final class GpuHost {
      * minimized, so a maximized window keeps the size it restores to, and a minimized one does not save the far-off
      * position Windows reports for it.
      */
-    private static void trackBounds() {
-        if (!(Gdx.graphics instanceof Lwjgl3Graphics graphics)) {
-            return;
+    private static void trackBounds(boolean flush) {
+        long handle = windowHandle;
+        if (handle == 0) { return; }
+        if (GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_FALSE
+              && GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_VISIBLE) == GLFW.GLFW_TRUE) {
+            sampleBounds(handle);
         }
-        Lwjgl3Window window = graphics.getWindow();
-        if (window == null || window.isIconified()) {
-            return;
-        }
-        long handle = window.getWindowHandle();
-        int[] width = new int[1];
-        int[] height = new int[1];
-        GLFW.glfwGetWindowSize(handle, width, height);
-        Rectangle client = new Rectangle(window.getPositionX(), window.getPositionY(), width[0], height[0]);
-        clientBounds = client;
+        saveBounds(flush);
+    }
 
-        // Fullscreen keeps the windowed bounds it returns to, which are also what the next start opens.
-        if (boundsKept || graphics.isFullscreen() || ++framesSinceSave < BOUNDS_SAVE_FRAMES) {
-            return;
-        }
+    private static void saveBounds(boolean flush) {
+        if (boundsKept || (!flush && ++framesSinceSave < BOUNDS_SAVE_FRAMES)) { return; }
         framesSinceSave = 0;
-        boolean maximized = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE;
-        GpuWindowBounds normal = normalBounds;
-        if (!maximized) {
-            normal = new GpuWindowBounds(client.x, client.y, client.width, client.height, false);
-            normalBounds = normal;
-        }
-        GpuWindowBounds saved = new GpuWindowBounds(normal.x(), normal.y(), normal.width(), normal.height(), maximized);
+        GpuWindowBounds saved = normalBounds;
         if (!saved.equals(publishedBounds)) {
             publishedBounds = saved;
             SwingUtilities.invokeLater(() -> saved.save(GUIPreferences.getInstance()));
+        }
+    }
+
+    private static void sampleBounds(long handle) {
+        GLFW.glfwGetWindowSize(handle, WINDOW_WIDTH, WINDOW_HEIGHT);
+        int width = WINDOW_WIDTH[0], height = WINDOW_HEIGHT[0];
+        if (width <= 0 || height <= 0) { return; }
+        GpuWindowBounds normal = normalBounds;
+        int x = normal.x(), y = normal.y();
+        // Wayland leaves global placement to the compositor, so keep the last known desktop position.
+        if (GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND) {
+            GLFW.glfwGetWindowPos(handle, WINDOW_X, WINDOW_Y);
+            x = WINDOW_X[0];
+            y = WINDOW_Y[0];
+            Rectangle previous = clientBounds;
+            if (previous == null || previous.x != x || previous.y != y
+                  || previous.width != width || previous.height != height) {
+                clientBounds = new Rectangle(x, y, width, height);
+            }
+        }
+
+        // Fullscreen keeps the windowed bounds it returns to, which are also what the next start opens.
+        if (boundsKept || GLFW.glfwGetWindowMonitor(handle) != 0) { return; }
+        boolean maximized = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE;
+        if (maximized) {
+            if (!normal.maximized()) {
+                normalBounds = new GpuWindowBounds(normal.x(), normal.y(), normal.width(), normal.height(), true);
+            }
+        } else if (normal.maximized() || x != normal.x() || y != normal.y()
+              || width != normal.width() || height != normal.height()) {
+            normalBounds = new GpuWindowBounds(x, y, width, height, false);
         }
     }
 
@@ -677,6 +754,7 @@ public final class GpuHost {
                 Scene next = wanted();
                 if (next != null && next != fallback && next.standalone() != null) {
                     // Leave this request pending. A cancellation during disposal must never start its runner.
+                    trackBounds(true);
                     handoff = true;
                     Gdx.app.exit();
                     return;
@@ -693,7 +771,7 @@ public final class GpuHost {
                     return;
                 }
             }
-            trackBounds();
+            trackBounds(false);
             if (listener != null) {
                 try {
                     listener.render();

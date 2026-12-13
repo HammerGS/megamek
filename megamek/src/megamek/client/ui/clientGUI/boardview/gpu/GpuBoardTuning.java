@@ -1316,6 +1316,10 @@ final class GpuBoardTuning {
         return unitDisplayMode.getSelected();
     }
 
+    void setUnitDisplayMode(UnitDisplayMode mode) {
+        unitDisplayMode.setSelected(mode);
+    }
+
     boolean grass() {
         return grass.isChecked();
     }

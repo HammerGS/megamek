@@ -47,7 +47,13 @@ public final class VulkanClient {
                 }
             }
             if (bounds.maximized()) { glfwMaximizeWindow(handle); }
-            new VulkanBoardLoop(window, 0, start).play(game, System.getProperty("megamek.vulkan.device", ""));
+            GpuHost.beginStandaloneWindow(handle, bounds);
+            try {
+                new VulkanBoardLoop(window, 0, start).play(game, System.getProperty("megamek.vulkan.device", ""),
+                      false, UnitDisplayMode.DEFAULT);
+            } finally {
+                GpuHost.endStandaloneWindow();
+            }
         } catch (IOException failure) {
             throw new UncheckedIOException("Could not open the Vulkan board", failure);
         }

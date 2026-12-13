@@ -44,10 +44,10 @@ final class VulkanBoardLoop {
         timeline = new VulkanPlayback(camera);
     }
 
-    void play(GpuBoardWindow game, String device) throws IOException {
+    int play(GpuBoardWindow game, String device, boolean offsets, UnitDisplayMode mode) throws IOException {
         host = game;
         try {
-            run(device, false, host.startStandalone(window.handle()), UnitDisplayMode.DEFAULT);
+            return run(device, offsets, host.startStandalone(window.handle()), mode);
         } finally {
             host.endStandalone();
         }
@@ -91,7 +91,9 @@ final class VulkanBoardLoop {
             if (!host.gameRequested()) { return false; }
             view.input().block(host.inputBlocked());
         }
-        if (window.pollEvents()) { return true; }
+        boolean open = window.pollEvents();
+        if (host != null) { GpuHost.standaloneEvents(); }
+        if (open) { return true; }
         if (!openingGame && !(source instanceof GpuBoardSource)) { return false; }
         glfwSetWindowShouldClose(window.handle(), false);
         if (host != null) { host.closeRequested(); }
@@ -235,9 +237,10 @@ final class VulkanBoardLoop {
         var state = boardState();
         var sky = timeline.atmosphere();
         var settings = TerrainSettings.current();
-        board.eid(eid);
+        board.eid(eid && !camera.tactical());
         board.advance(seconds);
         boolean first = true;
+        long visibleRevision = Long.MIN_VALUE;
         while (poll(view)) {
             var preferences = source.uiPreferences();
             float preference = preferences.scale();
@@ -251,6 +254,10 @@ final class VulkanBoardLoop {
                 seconds = board.seconds();
                 return true;
             }
+            if (visibleRevision != camera.revision()) {
+                source.setVisibleArea(camera.visibleArea(timeline.scene()));
+                visibleRevision = camera.revision();
+            }
             var size = window.metrics();
             var overlays = preferences.overlays();
             boolean map = !source.isGameplay() && !source.isEditor();
@@ -263,7 +270,11 @@ final class VulkanBoardLoop {
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 battle.prepare(frame, view.units(), pick, timeline.busy(), elapsed, factor);
-                board.eid(battle.tuning.wireframe());
+                var tuning = battle.tuning;
+                tuning.syncCamera();
+                view.display(tuning.unitDisplayMode());
+                board.setGrass(tuning.grass(), tuning.grassHeight());
+                board.eid(tuning.wireframe());
                 var hud = battle.hud.state;
                 var current = timeline.presented();
                 view.units().marks(view.ui().bands(), current, hud, battle.hovered(), pick.coords());

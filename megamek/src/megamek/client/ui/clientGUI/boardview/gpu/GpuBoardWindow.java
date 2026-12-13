@@ -1773,7 +1773,7 @@ public final class GpuBoardWindow {
     }
 
     /** Any thread, no monitor: the board source of this client's native window, or null without one. */
-    private static @Nullable GpuBoardSource sourceFor(AbstractClientGUI gui) {
+    static @Nullable GpuBoardSource sourceFor(AbstractClientGUI gui) {
         GpuBoardWindow window = active;
         return window == null || window.gui != gui || !(window.source instanceof GpuBoardSource game) ? null : game;
     }

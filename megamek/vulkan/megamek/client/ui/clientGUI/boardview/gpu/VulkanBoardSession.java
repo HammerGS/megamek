@@ -36,7 +36,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
               var combat = new VulkanCombat();
               var damage = new VulkanDamage(gpu);
-              var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera);
+              var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera, gameplay);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, combat, damage);
@@ -72,7 +72,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
-                  var units = new VulkanUnits(revision.picking(), gameplay == null ? UnitDisplayMode.DEFAULT : gameplay);
+                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode());
                   var shadow = new VulkanShadow(gpu, 2048, dynamic);
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic);
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
