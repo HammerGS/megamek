@@ -24,7 +24,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private final IdentityHashMap<VkCommandBuffer, Bindings> frames = new IdentityHashMap<>();
     private Bindings base, current;
     private final VkDevice device;
-    private final VulkanBuffer terrainParams;
+    private final int parameterBytes;
     private final Plane[] planes;
     private final boolean acceptsArtwork;
     private final VulkanImage[] images;
@@ -144,8 +144,7 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create layer sampler");
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
-            terrainParams = new VulkanBuffer(gpu, (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + extra) * Float.BYTES,
-                  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+            parameterBytes = (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(GROUND_FILTER + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -179,11 +178,7 @@ public final class VulkanMaterials implements AutoCloseable {
     public void overlay(VkCommandBuffer cmd, VulkanLayerAtlas atlas, float[] parameters, int[] directory) {
         if (parameters.length != OVERLAY_FLOATS) { throw new IllegalArgumentException("Expected six overlay vectors"); }
         var image = atlas.image();
-        current = frames.get(cmd);
-        if (current == null) {
-            current = new Bindings(image);
-            frames.put(cmd, current);
-        }
+        current = slot(cmd, image);
         // The header changes with the simulation. The optional directory is immutable until more pages are added.
         if (current.directory != directory) {
             var params = VulkanBuffer.fit(gpu, current.params, (OVERLAY_FLOATS + directory.length) * Integer.BYTES,
@@ -199,10 +194,36 @@ public final class VulkanMaterials implements AutoCloseable {
         current.params.mapped().asFloatBuffer().put(parameters);
     }
 
+    private Bindings slot(VkCommandBuffer cmd, VulkanImage image) {
+        var frame = frames.get(cmd);
+        if (frame == null) {
+            frame = new Bindings(image);
+            frames.put(cmd, frame);
+        }
+        return frame;
+    }
+
     public void clearOverlay() { current = base; }
+
+    /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
+    public void lighting(VkCommandBuffer cmd, float[] light, float[] camera) {
+        if (current == base) {
+            current = slot(cmd, null);
+            if (current.image != null) {
+                current.params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
+                current.write(null);
+            }
+        }
+        var target = current.board.mapped().asFloatBuffer();
+        target.position(TERRAIN_FLOATS + 4).put(light);
+        if (target.hasRemaining()) { target.put(camera, 20, 12); }
+    }
+
+    private static final float[] EMPTY_OVERLAY = new float[OVERLAY_FLOATS];
 
     private final class Bindings implements AutoCloseable {
         private int[] directory;
+        private VulkanBuffer board;
         private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private long pool, set;
@@ -223,7 +244,9 @@ public final class VulkanMaterials implements AutoCloseable {
                 check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                       .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate materials");
                 set = result.get(0);
-                params.mapped().asFloatBuffer().put(new float[OVERLAY_FLOATS]);
+                params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
+                board = new VulkanBuffer(gpu, parameterBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+                if (base != null) { board.mapped().put(0, base.board.mapped(), 0, parameterBytes); }
                 write(image);
             } catch (RuntimeException | Error failure) {
                 close();
@@ -239,7 +262,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     var write = writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
                     if (i == PARAMS || i == OVERLAY_PARAMS) {
-                        var buffer = i == PARAMS ? terrainParams : params;
+                        var buffer = i == PARAMS ? board : params;
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
                     } else if (i >= MESH_FILTER) {
                         long filter = i == GROUND_FILTER && groundSampler != 0 ? groundSampler : sampler;
@@ -264,6 +287,7 @@ public final class VulkanMaterials implements AutoCloseable {
         @Override
         public void close() {
             vkDestroyDescriptorPool(device, pool, null);
+            if (board != null) { board.close(); }
             params.close();
         }
     }
@@ -284,7 +308,8 @@ public final class VulkanMaterials implements AutoCloseable {
           int overlaySlot, Cover cover) {
         if (light.length != LIGHT_FLOATS) { throw new IllegalArgumentException("Expected two lighting vectors"); }
         if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
-        var target = terrainParams.mapped().asFloatBuffer();
+        clearFrames();
+        var target = base.board.mapped().asFloatBuffer();
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(light);
@@ -451,7 +476,6 @@ public final class VulkanMaterials implements AutoCloseable {
         vkDestroySampler(device, maskSampler, null);
         vkDestroySampler(device, overlaySampler, null);
         layout = sampler = groundSampler = shadowSampler = maskSampler = overlaySampler = 0;
-        if (terrainParams != null) { terrainParams.close(); }
         for (var image : images) { if (image != null) { image.close(); } }
     }
 }

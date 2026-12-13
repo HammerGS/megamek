@@ -346,7 +346,7 @@ final class VulkanUnits implements AutoCloseable {
         return true;
     }
 
-    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds) {
+    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds, boolean refit) {
         if (batch == null) {
             // A deployment zone can be visible before the first unit is placed.
             tactical = camera.tactical();
@@ -399,10 +399,10 @@ final class VulkanUnits implements AutoCloseable {
             if (!pending.isEmpty()) { finishCombat(attacks); }
             dirty = false;
         }
-        boolean changed = false;
+        boolean changed = false, relight = refit;
+        if (refit) { previous.setBounds(0, 0, 0, 0); }
         if (rebuild || sensors != null && sensors.used > 0) {
             if (sensors != null) { faceSensors(camera, seconds); }
-            boolean relight = false;
             for (var run : runs) {
                 if ((!rebuild && run != sensors.run) || !run.changed()) { continue; }
                 if (!changed) { batch.beginUpdates(cmd); }
@@ -413,9 +413,9 @@ final class VulkanUnits implements AutoCloseable {
             }
             if (rebuild || changed) { poseRevision++; }
             if (changed) { batch.endUpdates(cmd); }
-            if (relight) { shadows(cmd, frame); }
         }
-        if (visible && (changed || !Arrays.equals(culledPlanes, frame.planes))) {
+        if (relight) { shadows(cmd, frame); }
+        if (visible && (changed || relight || !Arrays.equals(culledPlanes, frame.planes))) {
             batch.cullPrefix(cmd, frame.planes, 0, drawCount(), 0);
             System.arraycopy(frame.planes, 0, culledPlanes, 0, culledPlanes.length);
         }

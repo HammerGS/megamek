@@ -28,6 +28,11 @@ import org.megamek.render.vulkan.VulkanUploads;
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
     static final int SKY_FLOATS = 8;
     private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS);
+    private static final float[] TACTICAL_LIGHT = VulkanCamera.illumination(BoardAtmosphere.TACTICAL,
+          BoardAtmosphere.DEFAULTS.exposure());
+    private static final Vector3 TACTICAL_SUN = new Vector3(BoardAtmosphere.TACTICAL.direction()).scl(-1);
+    private final Vector3 lightCenter, worldSun;
+    private final float[] worldLight;
     private final VulkanBackground background;
     private final BoardAtmosphere.Settings atmosphere;
     private final float[] sky;
@@ -97,7 +102,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 System.arraycopy(renderer.camera.camera, 20, revision.cover().parameters(), 0, 12);
             }
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
-                  VulkanCamera.illumination(lighting, settings.exposure()), BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
+                  renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
             var cmd = uploads.finish();
             renderer.shadow(cmd);
             uploads.submit();
@@ -144,8 +149,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         groups = revision.groups();
         masks = new float[groups.length * 4];
         var box = revision.box();
-        var sun = new Vector3(lighting.direction()).scl(-1);
-        camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
+        worldLight = VulkanCamera.illumination(lighting, atmosphere.exposure());
+        worldSun = new Vector3(lighting.direction()).scl(-1);
+        lightCenter = box.getCenter(new Vector3());
+        camera.light(lightCenter, box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), worldSun);
         int casters = 0;
         for (var group : groups) { casters |= group.casters(shadow.size() / camera.lightSpan()); }
         fieldCasters = casters;
@@ -262,7 +269,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private void shadow(VkCommandBuffer cmd) {
-        tacticalShadow = board.tactical();
+        if (tacticalShadow != board.tactical()) {
+            tacticalShadow = board.tactical();
+            camera.light(lightCenter, camera.lightSpan(), tacticalShadow ? TACTICAL_SUN : worldSun);
+        }
         var shadowLod = new VulkanLod();
         shadowLod.update(shadow.size() / camera.lightSpan(), 0, false);
         trees.shadow(cmd, batch);
@@ -295,8 +305,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
-        // Tactical hides scatter. Refit only on a view change, before restoring the camera's visible runs.
-        if (!eid && fieldCasters != 0 && tacticalShadow != board.tactical()) { shadow(cmd); }
+        // Tactical has its own fixed sun even on bare boards with no scatter.
+        boolean refit = !eid && tacticalShadow != board.tactical();
+        if (refit) { shadow(cmd); }
         if (!eid && cover != null) {
             cover.prepare(cmd, batch, picking, board, afterRoad, opaqueDraws, waterDraws, seconds);
         }
@@ -308,9 +319,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         } else {
             batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began());
         }
-        units.update(cmd, board, camera, eid, seconds);
+        units.update(cmd, board, camera, eid, seconds, refit);
         if (combat != null) { combat.collect(board, units, damage); }
         damage.bind(cmd, materials, combat);
+        materials.lighting(cmd, tacticalShadow ? TACTICAL_LIGHT : worldLight, camera.camera);
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
