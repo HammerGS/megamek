@@ -145,6 +145,7 @@ tasks.register('vulkanPreview', JavaExec) {
         }
         args providers.gradleProperty('vulkanDevice').getOrElse('')
         if (board) {
+            systemProperty 'checkLifetime', providers.gradleProperty('checkLifetime').getOrElse('0')
             systemProperty 'checkScatter', providers.gradleProperty('checkScatter').getOrElse('')
             systemProperty 'checkCover', providers.gradleProperty('checkCover').getOrElse('')
             dependsOn 'stageVulkanBoardConfig'

@@ -346,8 +346,13 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    private void releaseAttachments() {
+    /** Retire refraction copies after the last submission that reads them has finished. */
+    public void releaseSnapshot() {
         if (snapshot != null) { snapshot.close(); snapshot = null; }
+    }
+
+    private void releaseAttachments() {
+        releaseSnapshot();
         if (vertexSamples != null) { vertexSamples.close(); vertexSamples = null; }
         vkDestroyFramebuffer(device, uiFramebuffer, null);
         vkDestroyFramebuffer(device, framebuffer, null);

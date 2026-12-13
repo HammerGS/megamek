@@ -44,6 +44,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui) {
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, boolean gameplay,
               Frames frames) throws IOException {
+            // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
+            boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
+            if (!refractive) { target.releaseSnapshot(); }
             if (revision == null) {
                 return frames.run(new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui));
             }
@@ -63,9 +66,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var impostors = revision.opaqueDraws() == revision.meshDraws() ? null
                         : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                               shader("impostor.vert"), shader("impostor.frag"), false);
-                  var water = revision.water() == null || revision.water().field() == null ? null
-                        : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                        materials, vertex, shader("water.frag"), false, target.snapshotLayout());
+                  var water = refractive ? new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
+                        materials, vertex, shader("water.frag"), false, target.snapshotLayout()) : null;
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
                   var tokens = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),

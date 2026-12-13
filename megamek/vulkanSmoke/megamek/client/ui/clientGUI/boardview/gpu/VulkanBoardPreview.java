@@ -67,6 +67,11 @@ public final class VulkanBoardPreview {
             }
             var camera = VulkanMapPreview.camera(scene, window, 1);
             camera.reset(scene);
+            int cycles = Integer.getInteger("checkLifetime", 0);
+            if (cycles > 0) {
+                VulkanLifetimeCheck.verify(args[0], camera, () -> prepare(fixture, camera), cycles);
+                return;
+            }
             VulkanBoardSession.run(args[0], window, camera, () -> prepare(fixture, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), false, view -> {
                       if (present) {

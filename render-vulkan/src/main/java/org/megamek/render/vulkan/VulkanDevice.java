@@ -45,6 +45,8 @@ public final class VulkanDevice implements AutoCloseable {
     private boolean indirectFirstInstance;
     private int indirectLimit;
     private int[] memoryTypes;
+    private int allocations;
+    private long imageBytes, bufferBytes, localBytes, peakBytes;
 
     private VulkanDevice() { }
 
@@ -294,6 +296,49 @@ public final class VulkanDevice implements AutoCloseable {
             check(vkCreateShaderModule(device, VkShaderModuleCreateInfo.calloc(stack).sType$Default()
                   .pCode(code), null, result), "Create shader module");
             return result.get(0);
+        }
+    }
+
+    /**
+     * Explicit device allocations only. Local bytes overlap the image and buffer totals and can be shared RAM.
+     * Excludes swapchain images, driver caches and Java-owned direct buffers.
+     */
+    public record MemoryUsage(int count, long imageBytes, long bufferBytes, long localBytes) {
+        public long bytes() { return imageBytes + bufferBytes; }
+    }
+
+    public MemoryUsage memoryUsage() { return new MemoryUsage(allocations, imageBytes, bufferBytes, localBytes); }
+    public long peakAllocationBytes() { return peakBytes; }
+
+    /** One device-thread owner accounts for the driver's required size, including alignment and padding. */
+    final class Allocation implements AutoCloseable {
+        private final long bytes;
+        private final boolean image, local;
+        private long handle;
+
+        Allocation(VkMemoryAllocateInfo info, boolean image, MemoryStack stack) {
+            this.image = image;
+            bytes = info.allocationSize();
+            local = (memoryTypes[info.memoryTypeIndex()] & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0;
+            var result = stack.mallocLong(1);
+            check(vkAllocateMemory(device, info, null, result), image ? "Allocate image" : "Allocate buffer");
+            handle = result.get(0);
+            allocations++;
+            if (image) { imageBytes += bytes; } else { bufferBytes += bytes; }
+            if (local) { localBytes += bytes; }
+            peakBytes = Math.max(peakBytes, imageBytes + bufferBytes);
+        }
+
+        long handle() { return handle; }
+
+        @Override
+        public void close() {
+            if (handle == 0) { return; }
+            vkFreeMemory(device, handle, null);
+            handle = 0;
+            allocations--;
+            if (image) { imageBytes -= bytes; } else { bufferBytes -= bytes; }
+            if (local) { localBytes -= bytes; }
         }
     }
 

@@ -14,7 +14,8 @@ import org.lwjgl.vulkan.*;
 public final class VulkanBuffer implements AutoCloseable {
     private final VkDevice device;
     private final int size;
-    private long handle, memory;
+    private long handle;
+    private VulkanDevice.Allocation memory;
     private ByteBuffer mapped;
 
     public VulkanBuffer(VulkanDevice gpu, int bytes, int usage, boolean host) {
@@ -35,12 +36,11 @@ public final class VulkanBuffer implements AutoCloseable {
             int preferred = readback ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
             var allocation = VkMemoryAllocateInfo.calloc(stack).sType$Default().allocationSize(requirements.size())
                   .memoryTypeIndex(gpu.memoryType(requirements.memoryTypeBits(), flags, preferred));
-            check(vkAllocateMemory(device, allocation, null, result), "Allocate buffer");
-            memory = result.get(0);
-            check(vkBindBufferMemory(device, handle, memory, 0), "Bind buffer");
+            memory = gpu.new Allocation(allocation, false, stack);
+            check(vkBindBufferMemory(device, handle, memory.handle(), 0), "Bind buffer");
             if (host) {
                 var address = stack.mallocPointer(1);
-                check(vkMapMemory(device, memory, 0, bytes, 0, address), "Map buffer");
+                check(vkMapMemory(device, memory.handle(), 0, bytes, 0, address), "Map buffer");
                 mapped = MemoryUtil.memByteBuffer(address.get(0), bytes);
             }
         } catch (RuntimeException | Error failure) {
@@ -61,9 +61,10 @@ public final class VulkanBuffer implements AutoCloseable {
 
     @Override
     public void close() {
-        if (mapped != null) { vkUnmapMemory(device, memory); mapped = null; }
+        if (handle == 0) { return; }
+        if (mapped != null) { vkUnmapMemory(device, memory.handle()); mapped = null; }
         vkDestroyBuffer(device, handle, null);
-        vkFreeMemory(device, memory, null);
-        handle = memory = 0;
+        if (memory != null) { memory.close(); }
+        handle = 0;
     }
 }

@@ -10,7 +10,8 @@ import org.lwjgl.vulkan.*;
 /** One device-local 2D image, its dedicated memory and its full views. Passes own all layout transitions. */
 final class VulkanImage implements AutoCloseable {
     private final VkDevice device;
-    private long handle, memory, view, alternateView;
+    private long handle, view, alternateView;
+    private VulkanDevice.Allocation memory;
 
     VulkanImage(VulkanDevice gpu, int width, int height, int format, int usage, int aspect) {
         this(gpu, width, height, format, usage, aspect, VK_FORMAT_UNDEFINED);
@@ -56,9 +57,8 @@ final class VulkanImage implements AutoCloseable {
             var allocation = VkMemoryAllocateInfo.calloc(stack).sType$Default().allocationSize(requirements.size())
                   .memoryTypeIndex(gpu.memoryType(requirements.memoryTypeBits(), VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
                   .pNext(VkMemoryDedicatedAllocateInfo.calloc(stack).sType$Default().image(handle));
-            check(vkAllocateMemory(device, allocation, null, result), "Allocate image");
-            memory = result.get(0);
-            check(vkBindImageMemory(device, handle, memory, 0), "Bind image");
+            memory = gpu.new Allocation(allocation, true, stack);
+            check(vkBindImageMemory(device, handle, memory.handle(), 0), "Bind image");
 
             var viewInfo = VkImageViewCreateInfo.calloc(stack).sType$Default().image(handle).format(format)
                   .viewType(viewType);
@@ -86,7 +86,7 @@ final class VulkanImage implements AutoCloseable {
         if (alternateView != 0) { vkDestroyImageView(device, alternateView, null); }
         vkDestroyImageView(device, view, null);
         vkDestroyImage(device, handle, null);
-        vkFreeMemory(device, memory, null);
-        alternateView = view = handle = memory = 0;
+        if (memory != null) { memory.close(); }
+        alternateView = view = handle = 0;
     }
 }
