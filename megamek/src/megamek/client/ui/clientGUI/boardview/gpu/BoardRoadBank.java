@@ -199,13 +199,28 @@ final class BoardRoadBank {
         return Float.isNaN(inside) ? outside : inside;
     }
 
+    /** Local to one mesh operation. The same bank may also be sampled concurrently by FieldRoads. */
+    private final class HeightScratch {
+        private final boolean[] inside = new boolean[grades.size()];
+        private final float[] beds = new float[banks.size()];
+        private final float[] limits = new float[banks.size()];
+        private final float[] distances = new float[banks.size()];
+        private final float[] nearby = new float[2 * banks.size()];
+        private final float[] point = new float[2];
+    }
+
     /** The ground height at a point that stood at height z. */
     float height(float x, float y, float z) {
-        boolean[] inside = new boolean[grades.size()];
+        return height(x, y, z, new HeightScratch());
+    }
+
+    private float height(float x, float y, float z, HeightScratch scratch) {
+        boolean[] inside = scratch.inside;
         boolean reserved = false;
         for (int i = 0; i < inside.length; i++) { reserved |= inside[i] = grades.get(i).contains(x, y); }
         int count = banks.size();
-        float[] beds = new float[count], limits = new float[count], distances = new float[count], nearby = new float[2 * count];
+        float[] beds = scratch.beds, limits = scratch.limits, distances = scratch.distances, nearby = scratch.nearby;
+        float[] q = scratch.point;
         // Reserved ground follows only the roads reserving it: a bank beside another road never lifts it over this one.
         float nearest = Float.POSITIVE_INFINITY, lowest = Float.POSITIVE_INFINITY;
         for (int i = 0; i < count; i++) {
@@ -214,7 +229,7 @@ final class BoardRoadBank {
             if (x < bank.minX() || x > bank.maxX() || y < bank.minY() || y > bank.maxY()
                   || reserved && !inside[bank.index()]) { continue; }
             BoardRoadGrade grade = bank.grade();
-            float[] q = new float[2];
+            q[0] = q[1] = 0;
             float d = inside[bank.index()] ? 0 : distance(grade.outline(), x, y, q);
             beds[i] = d == 0 ? grade.height(x, y) : grade.height(q[0], q[1]);
             distances[i] = d;
@@ -353,6 +368,7 @@ final class BoardRoadBank {
         }
         Map<Cut, Vector3> cuts = new HashMap<>();
         Map<Vector3, Vector3> moved = new IdentityHashMap<>();
+        var scratch = new HeightScratch();
         List<BoardSurface.Face> result = new ArrayList<>(faces.size());
         List<BoardSurface.Face> pieces = new ArrayList<>();
         for (var face : faces) {
@@ -371,7 +387,7 @@ final class BoardRoadBank {
                     corners[i] = moved.computeIfAbsent(p, key -> {
                         // The board's cut stands on the board's floor, which no bank lifts.
                         if (key.z <= floor + 1e-4f * scale) { return key; }
-                        float z = height(key.x, key.y, key.z);
+                        float z = height(key.x, key.y, key.z, scratch);
                         return Math.abs(z - key.z) < 1e-4f * scale ? key : new Vector3(key.x, key.y, z);
                     });
                     changed |= corners[i] != p;
@@ -398,7 +414,7 @@ final class BoardRoadBank {
             // A poured face and the board's cut keep their own normal (BoardRelief#framed, a shade with a texture
             // frame): the normal averaged over the faces meeting at the point would take the road's above it.
             boolean framed = shade != null && !Float.isNaN(shade.projection());
-            relief.reshade(from, to, framed ? null : ground ? normal(from) : normals.get(to));
+            relief.reshade(from, to, framed ? null : ground ? normal(from, scratch) : normals.get(to));
         }
         cut.addAll(cuts.values());
         return result;
@@ -427,6 +443,7 @@ final class BoardRoadBank {
 
     /** Moves every vertex of the faces in place by the field, without splitting any face or changing the list. */
     void move(List<BoardSurface.Face> faces, Vector3[] rim) {
+        var scratch = new HeightScratch();
         Set<Vector3> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         // The shore can reach inland into a road bank. Its grid cuts along the unsplit bed must stay on
         // the straight edge between the moved endpoints, even where the bank curves between them.
@@ -440,14 +457,14 @@ final class BoardRoadBank {
                 for (Vector3 p : cut) {
                     float t = sample.set(p).sub(a).dot(delta) / length2;
                     if (t > 0 && t < 1 && sample.set(a).mulAdd(delta, t).dst2(p) <= tolerance * tolerance && seen.add(p)) {
-                        p.z = lerp(height(a.x, a.y, a.z), height(b.x, b.y, b.z), t);
+                        p.z = lerp(height(a.x, a.y, a.z, scratch), height(b.x, b.y, b.z, scratch), t);
                     }
                 }
             }
         }
         for (var face : faces) {
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
-                if (seen.add(p)) { p.z = height(p.x, p.y, p.z); }
+                if (seen.add(p)) { p.z = height(p.x, p.y, p.z, scratch); }
             }
         }
     }
@@ -474,10 +491,10 @@ final class BoardRoadBank {
     private static float dst2(Vector3 p, float x, float y) { return (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); }
 
     /** The field's normal at a ground point: the gradient of the height it moves level ground to. */
-    private Vector3 normal(Vector3 p) {
+    private Vector3 normal(Vector3 p, HeightScratch scratch) {
         float e = .5f * scale;
-        float dx = height(p.x + e, p.y, p.z) - height(p.x - e, p.y, p.z);
-        float dy = height(p.x, p.y + e, p.z) - height(p.x, p.y - e, p.z);
+        float dx = height(p.x + e, p.y, p.z, scratch) - height(p.x - e, p.y, p.z, scratch);
+        float dy = height(p.x, p.y + e, p.z, scratch) - height(p.x, p.y - e, p.z, scratch);
         return new Vector3(-dx / (2 * e), -dy / (2 * e), 1).nor();
     }
 

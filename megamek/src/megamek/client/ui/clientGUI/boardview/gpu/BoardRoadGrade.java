@@ -125,9 +125,9 @@ final class BoardRoadGrade {
             }
         }
         poured = crossing && !natural;
-        track = road != null && BoardRoad.trackBed(scene, tile);
         bed = road == null ? null : road.terrainBed(scene, tile);
-        region = region(scene, tile, road, arms);
+        track = bed != road;
+        region = region(scene);
         outline = outline(region);
         var box = region.getBounds2D();
         bounds = new float[] { (float) box.getMinX(), (float) box.getMinY(), (float) box.getMaxX(), (float) box.getMaxY() };
@@ -212,15 +212,14 @@ final class BoardRoadGrade {
         // Classic's water column shows its liquid only.
         if (tile == null || !eased && tile.liquid().present()) { return null; }
         var grades = Cache.of(scene).grades;
-        long key = (long) tile.coords().getX() << 33 | (long) tile.coords().getY() << 1 | (eased ? 1 : 0);
-        Optional<BoardRoadGrade> known = grades.get(key);
-        if (known == null) {
+        // Adjacent terrain workers request the same grade. Build it once and spread the keys by tile index.
+        int key = (tile.coords().getX() * scene.height() + tile.coords().getY()) * 2 + (eased ? 1 : 0);
+        return grades.computeIfAbsent(key, ignored -> {
             int arms = arms(scene, tile);
-            known = arms == 0 && !BoardRoad.carriageway(tile) ? Optional.empty()
-                  : Optional.of(new BoardRoadGrade(scene, tile, arms, BoardRoad.carriageway(tile), eased));
-            grades.putIfAbsent(key, known);
-        }
-        return known.orElse(null);
+            boolean carriageway = BoardRoad.carriageway(tile);
+            return arms == 0 && !carriageway ? Optional.empty()
+                  : Optional.of(new BoardRoadGrade(scene, tile, arms, carriageway, eased));
+        }).orElse(null);
     }
 
     /**
@@ -237,7 +236,7 @@ final class BoardRoadGrade {
      * sample. A grade reads only the ground's own inputs ({@link BoardScene.Tile.Ground}) and its routes, never what
      * stands on it, so every scene of one ground shares them, and they last as long as that ground does.
      */
-    record Cache(float scale, float level, Map<Long, Optional<BoardRoadGrade>> grades,
+    record Cache(float scale, float level, Map<Integer, Optional<BoardRoadGrade>> grades,
           Map<Coords, BoardSurface.RoadMesh> roads) {
         Cache() {
             this(BoardGeometry.hexScale(), BoardGeometry.level(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
@@ -533,10 +532,10 @@ final class BoardRoadGrade {
      * carries the road on across its edge, so beside the deck the mouth's full width stays reserved a little further.
      * An apron reserves straight lanes.
      */
-    private Area region(BoardScene scene, BoardScene.Tile tile, BoardRoad road, int arms) {
+    private Area region(BoardScene scene) {
         Area local;
-        if (road != null) {
-            local = road.terrainBed(scene, tile).footprint(BoardRoad.SHOULDER);
+        if (bed != null) {
+            local = bed.footprint(BoardRoad.SHOULDER);
             Area ext = new Area(hexagon(1));
             for (int d = 0; d < 6; d++) {
                 if ((arms & 1 << d) != 0) { ext.add(new Area(strip(d))); }

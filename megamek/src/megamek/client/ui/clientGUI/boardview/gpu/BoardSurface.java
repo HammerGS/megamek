@@ -4344,15 +4344,16 @@ final class BoardSurface {
         }
         // The cut points the faces use, by cell.
         float cell = 4 * BoardGeometry.hexScale(), tolerance = .001f * BoardGeometry.hexScale();
-        Map<List<Integer>, List<Vector3>> points = new HashMap<>();
+        record Cell(int x, int y) { }
+        Map<Cell, List<Vector3>> points = new HashMap<>();
         for (Vector3 v : cuts) {
             if (used.contains(v)) {
-                points.computeIfAbsent(List.of((int) Math.floor(v.x / cell), (int) Math.floor(v.y / cell)),
+                points.computeIfAbsent(new Cell((int) Math.floor(v.x / cell), (int) Math.floor(v.y / cell)),
                       k -> new ArrayList<>()).add(v);
             }
         }
         for (Vector3 v : across) {
-            points.computeIfAbsent(List.of((int) Math.floor(v.x / cell), (int) Math.floor(v.y / cell)),
+            points.computeIfAbsent(new Cell((int) Math.floor(v.x / cell), (int) Math.floor(v.y / cell)),
                   k -> new ArrayList<>()).add(v);
         }
         if (points.isEmpty()) { return; }
@@ -4363,23 +4364,31 @@ final class BoardSurface {
         points.values().forEach(list -> list.sort(Comparator.<Vector3>comparingDouble(v -> v.x)
               .thenComparingDouble(v -> v.y).thenComparingDouble(v -> v.z)));
         Map<Face, List<Face>> split = new IdentityHashMap<>();
+        List<Vector3> ring = new ArrayList<>();
+        var inside = new TreeMap<Float, Vector3>();
+        Set<Spot> taken = new HashSet<>();
+        Vector3 d = new Vector3(), offset = new Vector3();
         for (var f : all) {
-            List<Vector3> ring = new ArrayList<>();
+            ring.clear();
             for (int i = 0; i < 3; i++) {
-                Vector3 p = corner(f, i), q = corner(f, i + 1), d = new Vector3(q).sub(p);
+                Vector3 p = corner(f, i), q = corner(f, i + 1);
                 ring.add(p);
-                TreeMap<Float, Vector3> inside = new TreeMap<>();
-                Set<Spot> taken = new HashSet<>(List.of(new Spot(p), new Spot(q)));
+                if (uses.get(side(f, i)) != 1) { continue; }
+                d.set(q).sub(p);
+                inside.clear();
+                taken.clear();
+                taken.add(new Spot(p));
+                taken.add(new Spot(q));
                 for (int x = (int) Math.floor(Math.min(p.x, q.x) / cell);
-                      uses.get(side(f, i)) == 1 && x <= Math.floor(Math.max(p.x, q.x) / cell); x++) {
+                      x <= Math.floor(Math.max(p.x, q.x) / cell); x++) {
                     for (int y = (int) Math.floor(Math.min(p.y, q.y) / cell);
                           y <= Math.floor(Math.max(p.y, q.y) / cell); y++) {
-                        for (Vector3 v : points.getOrDefault(List.of(x, y), List.of())) {
-                            float u = new Vector3(v).sub(p).dot(d) / d.len2();
+                        for (Vector3 v : points.getOrDefault(new Cell(x, y), List.of())) {
+                            float u = offset.set(v).sub(p).dot(d) / d.len2();
                             // A neighbour's point only where it lies on the edge itself: one a hair off a sloped edge
                             // would cut slivers whose float normals point anywhere.
                             float limit = neighbours.contains(v) ? tolerance / 100 : tolerance;
-                            if (u > 0 && u < 1 && new Vector3(p).mulAdd(d, u).dst(v) <= limit
+                            if (u > 0 && u < 1 && offset.set(p).mulAdd(d, u).dst(v) <= limit
                                   && v.dst(p) > 10 * tolerance && v.dst(q) > 10 * tolerance
                                   && taken.add(new Spot(v))) { inside.put(u, v); }
                         }

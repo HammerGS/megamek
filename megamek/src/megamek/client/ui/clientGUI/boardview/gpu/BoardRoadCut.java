@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -403,20 +404,24 @@ final class BoardRoadCut {
      */
     private List<Point[]> withoutRowCrossings(List<Point[]> triangles, Map<Float, List<Float>> ends, Set<Point> bends,
           int source, Set<Point> failed) {
-        List<Point[]> result = new ArrayList<>(triangles);
-        Set<Point> points = new java.util.LinkedHashSet<>();
-        for (Point[] t : triangles) { points.addAll(List.of(t)); }
-        for (Point v : points) {
-            if (end(v, ends) || bends.contains(v)) { continue; }
-            Map<Point, Point> next = new HashMap<>();
-            List<Point[]> fan = new ArrayList<>();
-            for (Point[] t : result) {
-                for (int i = 0; i < 3; i++) {
-                    if (t[i].equals(v)) {
-                        next.put(t[(i + 1) % 3], t[(i + 2) % 3]);
-                        fan.add(t);
-                    }
+        // Keep both the sweep's point order and the current face order. Replacing a fan only changes its neighbours.
+        Map<Point, List<Point[]>> fans = new LinkedHashMap<>();
+        for (Point[] t : triangles) {
+            for (Point p : t) {
+                if (!bends.contains(p) && !end(p, ends)) {
+                    fans.computeIfAbsent(p, ignored -> new ArrayList<>()).add(t);
                 }
+            }
+        }
+        if (fans.isEmpty()) { return triangles; }
+        Set<Point[]> result = new LinkedHashSet<>(triangles);
+        for (var entry : fans.entrySet()) {
+            Point v = entry.getKey();
+            var fan = entry.getValue();
+            Map<Point, Point> next = new HashMap<>();
+            for (Point[] t : fan) {
+                int i = t[0].equals(v) ? 0 : t[1].equals(v) ? 1 : 2;
+                next.put(t[(i + 1) % 3], t[(i + 2) % 3]);
             }
             Point start = next.keySet().stream().filter(w -> !next.containsValue(w)).findFirst().orElse(null);
             List<Point> ring = new ArrayList<>();
@@ -445,10 +450,22 @@ final class BoardRoadCut {
                 failed.add(v);
                 continue;
             }
-            result.removeAll(fan);
-            result.addAll(joined);
+            for (Point[] t : fan) {
+                result.remove(t);
+                for (Point p : t) {
+                    var adjacent = fans.get(p);
+                    if (adjacent != null && adjacent != fan) { adjacent.remove(t); }
+                }
+            }
+            for (Point[] t : joined) {
+                result.add(t);
+                for (Point p : t) {
+                    var adjacent = fans.get(p);
+                    if (adjacent != null) { adjacent.add(t); }
+                }
+            }
         }
-        return result;
+        return new ArrayList<>(result);
     }
 
     /** Whether faces lie on a source's surface: at their middles and the middles of their edges, within .001 of a hex. */
@@ -468,7 +485,10 @@ final class BoardRoadCut {
 
     /** Whether a point of the sweep is one of its segments' own ends (else a row's crossing of a side). */
     private boolean end(Point p, Map<Float, List<Float>> ends) {
-        return ends.getOrDefault(p.y(), List.of()).stream().anyMatch(x -> Math.abs(x - p.x()) <= 4 * epsilon);
+        for (float x : ends.getOrDefault(p.y(), List.of())) {
+            if (Math.abs(x - p.x()) <= 4 * epsilon) { return true; }
+        }
+        return false;
     }
 
     /**
