@@ -4,6 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.IOException;
 import java.util.List;
 
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.Group;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.common.Player;
@@ -18,11 +20,12 @@ import megamek.common.units.EntityMovementType;
 
 /** A local client's movement turn. Only the packet transport is replaced. */
 final class VulkanMovementCheck {
-    private enum Step { START, WALK, PLAN, CLEAR, REPLAN, DONE }
+    private enum Step { PRONE, RISK, TIP, RESET, START, WALK, PLAN, FACE, CLEAR, REPLAN, DONE }
 
     private Coords destination;
-    private int actor, frames;
-    private Step step = Step.START;
+    private int actor, frames, facing;
+    private Entity unit;
+    private Step step = Step.PRONE;
     private MovementDisplay display;
     private volatile Packet sent;
     private int sends;
@@ -37,7 +40,9 @@ final class VulkanMovementCheck {
         actor = id;
         var client = gui.getClient();
         var game = client.getGame();
-        var unit = game.getEntity(id);
+        unit = game.getEntity(id);
+        // The first plan includes a real piloting roll for standing up.
+        unit.setProne(true);
         unit.moved = EntityMovementType.MOVE_NONE;
         unit.setDone(false);
         unit.setFacing(unit.getPosition().direction(destination));
@@ -69,11 +74,23 @@ final class VulkanMovementCheck {
             VulkanUiCheck.onSwing(this::verifySent);
             return true;
         }
-        if (!GpuBoardClicks.planning(frame) || plan.entityId() != actor || frame.status().actorId() != actor) {
+        // The phase change can animate the unit falling. Finish playback before issuing a command.
+        var state = session.input().battle().hud.state;
+        if (state.history.running()) {
+            state.history.skip();
+            return false;
+        }
+        if (!GpuBoardClicks.planning(frame) || plan.entityId() != actor || frame.status().actorId() != actor
+              || state.turnLocked(frame.status())) {
             return false;
         }
         switch (step) {
+            case PRONE -> {
+                VulkanClientCheck.pickHex(session, destination);
+                step = Step.RISK;
+            }
             case START -> {
+                if (plan.traits().stand() != null) { break; }
                 VulkanClientCheck.button(session, "dock-mode-walk");
                 step = Step.WALK;
             }
@@ -82,6 +99,37 @@ final class VulkanMovementCheck {
                     VulkanClientCheck.pickHex(session, destination);
                     step = Step.PLAN;
                 }
+            }
+            case RISK -> {
+                if (plan.rolls().isEmpty()) { break; }
+                Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
+                if (rolls.getChildren().isEmpty() || !rolls.getChildren().first().isVisible()) {
+                    throw new AssertionError("Plotted piloting roll has no board label");
+                }
+                var plate = rolls.getChildren().first();
+                var point = plate.localToScreenCoordinates(new Vector2(plate.getWidth() / 2, plate.getHeight() / 2));
+                var metrics = session.window().metrics();
+                session.input().move(point.x / metrics.ratioX(), point.y / metrics.ratioY());
+                step = Step.TIP;
+            }
+            case TIP -> {
+                if (!session.input().battle().stage().getRoot().findActor("route-rolls-card").isVisible()) { break; }
+                VulkanClientCheck.capture(session, "client-risk");
+                VulkanClientCheck.button(session, "dock-clear-route");
+                step = Step.RESET;
+            }
+            case RESET -> {
+                if (!plan.route().isEmpty()) { break; }
+                Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
+                if (rolls.getChildren().first().isVisible()
+                      || session.input().battle().stage().getRoot().findActor("route-rolls-card").isVisible()) {
+                    throw new AssertionError("Clearing the path left its risk label or tooltip");
+                }
+                VulkanUiCheck.onSwing(() -> {
+                    unit.setProne(false);
+                    display.selectEntity(actor);
+                });
+                step = Step.START;
             }
             case PLAN, REPLAN -> {
                 if (plan.route().isEmpty()) { break; }
@@ -92,12 +140,30 @@ final class VulkanMovementCheck {
                 VulkanUiCheck.onSwing(() -> verifyPath(display.getPlannedMovement()));
                 if (step == Step.PLAN) {
                     VulkanClientCheck.capture(session, "client-move");
-                    VulkanClientCheck.button(session, "dock-clear-route");
-                    step = Step.CLEAR;
+                    facing = (plan.facing() + 1) % 6;
+                    Coords aim = destination.translated(facing);
+                    if (VulkanClientCheck.hexPoint(session, aim, false) == null) {
+                        facing = (plan.facing() + 5) % 6;
+                        aim = destination.translated(facing);
+                    }
+                    VulkanClientCheck.endDrag(session, VulkanClientCheck.beginDrag(session, destination, aim));
+                    step = Step.FACE;
                 } else {
                     VulkanClientCheck.button(session, "dock-main", "move-confirm-done");
                     step = Step.DONE;
                 }
+            }
+            case FACE -> {
+                if (plan.facing() != facing) { break; }
+                VulkanUiCheck.onSwing(() -> {
+                    MovePath path = display.getPlannedMovement();
+                    if (path.getFinalFacing() != facing || !destination.equals(path.getFinalCoords())
+                          || path.getMpUsed() != 2 || !path.isMoveLegal()) {
+                        throw new AssertionError("Dragging the route end did not turn in place");
+                    }
+                });
+                VulkanClientCheck.button(session, "dock-clear-route");
+                step = Step.CLEAR;
             }
             case CLEAR -> {
                 if (plan.route().isEmpty()) {

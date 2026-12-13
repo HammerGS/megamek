@@ -101,8 +101,6 @@ class GpuBattleView extends ApplicationAdapter {
     private static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
     /** How near the board area's edge (unscaled window pixels) a route's drag scrolls the board ({@link #edgePan}). */
     private static final float EDGE_PAN_MARGIN = 48;
-    /** How long (ms) a drag-aimed deployment waits for its placement to show before it gives up turning the unit. */
-    private static final long PLACEMENT_WAIT = 1500;
     /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
     static final float ZOOM_STEP = 1.2f;
     /** Degrees a middle drag orbits the camera per layout unit, on the board and on the minimap (C.4). */
@@ -1031,7 +1029,6 @@ class GpuBattleView extends ApplicationAdapter {
             BoardCameraControls.move(boardCamera, keys.held.values(), Gdx.graphics.getDeltaTime() * cameraSpeed);
             boardInput.autoPan(Gdx.graphics.getDeltaTime());
         }
-        boardInput.settlePlacement();
         if (changedTiles || hoverCameraRevision != boardCamera.revision()) {
             source.setVisibleArea(boardCamera.visibleArea(scene));
         }
@@ -1494,7 +1491,8 @@ class GpuBattleView extends ApplicationAdapter {
                 hud.arrivals(arrivalCues(frame.scene() != null));
                 hud.incoming(incomingCues(frame.scene() != null));
                 hud.boardTags(boardTags(frame.scene() != null));
-                hud.routeRolls(routeRolls(frame.scene() != null));
+                hud.routeRolls(GpuBoardTagProjection.routeRolls(scene, frame, hud.state, boardCamera,
+                      ui.stage(), layoutScale));
             }
             ui.update(frame, view, dialog(), source.uiPreferences());
         }
@@ -1728,7 +1726,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** The fewest stage units between hex centres for the Damage overlay's numbers to stay readable. */
     private static final float DAMAGE_NUMBER_SPACING = 30;
     /** The fewest stage units between hex centres for the bot role marks' names. */
-    private static final float BOT_TAG_SPACING = 14;
+    private static final float BOT_TAG_SPACING = GpuBoardTagProjection.MIN_SPACING;
 
     /**
      * The board's tags on each hex the camera shows, where its centre lies in stage units (y up): the Damage overlay's
@@ -1745,9 +1743,10 @@ class GpuBattleView extends ApplicationAdapter {
         float stage = ui.stage().getWidth() / camera.viewportWidth;
         float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage;
         List<GpuBoardTags.Tag> shown = new ArrayList<>();
+        var projection = new GpuBoardTagProjection(scene, camera, stage);
         if (hexPixels >= DAMAGE_NUMBER_SPACING) {
             for (Map.Entry<Coords, Integer> number : numbers.entrySet()) {
-                Vector2 at = onStage(camera, stage, number.getKey(), 0);
+                Vector2 at = projection.onStage(ui.stage(), number.getKey(), 0);
                 if (at != null) {
                     shown.add(new GpuBoardTags.Tag(at, Integer.toString(number.getValue()), false));
                 }
@@ -1756,82 +1755,13 @@ class GpuBattleView extends ApplicationAdapter {
         if (hexPixels >= BOT_TAG_SPACING) {
             for (GpuBoardOverlay.HexTag tag : botTags) {
                 // beside the hex, clear of its ring
-                Vector2 at = onStage(camera, stage, tag.hex(), BoardGeometry.WIDTH / 2);
+                Vector2 at = projection.onStage(ui.stage(), tag.hex(), BoardGeometry.WIDTH / 2);
                 if (at != null) {
                     shown.add(new GpuBoardTags.Tag(at, tag.text(), true, tag.number(), tag.rgb()));
                 }
             }
         }
         return shown;
-    }
-
-    /**
-     * The rolls the planned route needs, in amber, each plate just beside its hex's centre on the route's line: to the
-     * line's upper side (its right where the line runs up the screen), or right of the hex where no line passes.
-     */
-    private List<GpuBoardTags.Tag> routeRolls(boolean drawn) {
-        List<GpuMovePlan.Roll> rolls = overlay.routeRolls();
-        if (!drawn || scene == null || rolls.isEmpty()) {
-            return List.of();
-        }
-        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
-        float stage = ui.stage().getWidth() / camera.viewportWidth;
-        if (UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage < BOT_TAG_SPACING) {
-            return List.of();
-        }
-        List<Coords> line = overlay.routeLine();
-        List<GpuBoardTags.Tag> shown = new ArrayList<>();
-        for (GpuMovePlan.Roll roll : rolls) {
-            Vector2 at = onStage(camera, stage, roll.coords(), 0);
-            if (at != null) {
-                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
-                      awayFromLine(line, roll.coords(), at), roll));
-            }
-        }
-        return shown;
-    }
-
-    /**
-     * The stage direction from the route's line at {@code hex} (on the stage at {@code at}) toward the side its plate
-     * stands on: across the line between the hex's neighbours on it, upward, or right where the line runs up the
-     * screen; right where the hex has no neighbour on the line.
-     */
-    private Vector2 awayFromLine(List<Coords> line, Coords hex, Vector2 at) {
-        int index = line.indexOf(hex);
-        Vector2 before = index > 0 ? stagePoint(line.get(index - 1)) : null;
-        Vector2 after = index >= 0 && index < line.size() - 1 ? stagePoint(line.get(index + 1)) : null;
-        Vector2 along = new Vector2(after == null ? at : after).sub(before == null ? at : before);
-        if (along.isZero(1)) {
-            return new Vector2(1, 0);
-        }
-        Vector2 away = new Vector2(-along.y, along.x).nor();
-        if (away.y < -ROLL_SIDEWAYS || (Math.abs(away.y) <= ROLL_SIDEWAYS && away.x < 0)) {
-            away.scl(-1);
-        }
-        return away;
-    }
-
-    /** How flat the route's line may run up the screen for its roll plates to stand right of it rather than above. */
-    private static final float ROLL_SIDEWAYS = .2f;
-
-    /**
-     * Where {@code coords}' centre, {@code east} world units east of it, lies on the stage (y up); null off the board
-     * or off the stage.
-     */
-    private Vector2 onStage(com.badlogic.gdx.graphics.Camera camera, float stage, Coords coords, float east) {
-        if (scene.tile(coords) == null) {
-            return null;
-        }
-        Vector3 hex = new Vector3(BoardGeometry.centerX(coords) + east, BoardGeometry.centerY(coords),
-              BoardTacticalGeometry.floatingZ(scene, coords));
-        Vector2 at = GpuNameplates.project(camera, hex);
-        if (at == null) {
-            return null;
-        }
-        at.scl(stage);
-        float width = ui.stage().getWidth();
-        float height = ui.stage().getHeight();
-        return at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height ? at : null;
     }
 
     /**
@@ -1880,22 +1810,13 @@ class GpuBattleView extends ApplicationAdapter {
 
     /** The hex's centre on the plane of the hex annotations, in world units. */
     private Vector3 hexPoint(Coords coords) {
-        return new Vector3(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords),
-              BoardTacticalGeometry.floatingZ(scene, coords));
+        return GpuBoardTagProjection.hexPoint(scene, coords);
     }
 
     /** Where a world point lies in stage units (y up); a point behind the camera lies far out in its direction. */
     private Vector2 stagePoint(Vector3 hex) {
-        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
-        float stage = ui.stage().getWidth() / camera.viewportWidth;
-        Vector2 at = GpuNameplates.project(camera, hex);
-        if (at == null) {
-            Vector3 toward = hex.sub(camera.position);
-            Vector3 right = new Vector3(camera.direction).crs(camera.up).nor();
-            at = new Vector2(toward.dot(right), toward.dot(camera.up)).nor().scl(1e5f)
-                  .add(camera.viewportWidth / 2, camera.viewportHeight / 2);
-        }
-        return at.scl(stage);
+        var camera = boardCamera.camera;
+        return GpuBoardTagProjection.stagePoint(camera, ui.stage().getWidth() / camera.viewportWidth, hex);
     }
 
     /**
@@ -3283,32 +3204,12 @@ class GpuBattleView extends ApplicationAdapter {
         /** B+click samples a whole hex; releasing B before the mouse must not invoke the active tool. */
         private boolean brushPickerGesture;
         /**
-         * Deployment's turning drag: a left press on the hex of the unit just placed; its drag turns the unit toward
-         * each hex it crosses ({@code facingFrom} is that unit's hex, {@code facedHex} the last one it faced).
-         */
-        private Coords facingFrom;
-        private Coords facedHex;
-        /**
-         * A left press on the hex where the deployment ghost stands: a release there places the unit as a click does,
-         * while a drag holds the ghost there and turns its silhouette toward the pointer ({@code placingAim}, the hex
-         * last aimed at); the release places it and then turns it that way.
-         */
-        private Coords placingFrom;
-        private Coords placingAim;
-        /**
          * A left press on an allied bot's waypoint flag the Bot orders overlay shows: its drag carries the waypoint to
          * the hex under the pointer ({@code waypointTo}), where the release moves it; a release without a drag is a
          * click, which opens the flag's popover.
          */
         private GpuBots.Waypoint waypointGrab;
         private Coords waypointTo;
-        /**
-         * A placement a drag aimed: once the unit stands on {@code pendingHex} it turns toward {@code pendingAim}.
-         * Dropped by the next press, or {@link #PLACEMENT_WAIT} after the release while no dialog asks anything.
-         */
-        private Coords pendingHex;
-        private Coords pendingAim;
-        private long pendingSince;
         /**
          * A Select press that grabbed no selected item: its drag draws a selection box (Shift adds, Ctrl removes) and a
          * release without a drag is a click. Only a press on the selection, or inside a selected object's outline,
@@ -3580,7 +3481,7 @@ class GpuBattleView extends ApplicationAdapter {
                 cancelRoute();
                 return true;
             }
-            if (button == Input.Buttons.RIGHT && boardGesture && placingFrom != null) {
+            if (button == Input.Buttons.RIGHT && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
                 // A right click while the ghost is aimed drops the placement.
                 reset();
                 return true;
@@ -3588,7 +3489,6 @@ class GpuBattleView extends ApplicationAdapter {
             if (boardGesture || ui.hit(x, y)) {
                 return false;
             }
-            dropPendingPlacement();
             dragX = x;
             dragY = y;
             startX = x;
@@ -3609,11 +3509,8 @@ class GpuBattleView extends ApplicationAdapter {
                   && !hud.picking()) {
                 Pick press = pickSelection(x, y);
                 Coords pressed = press.coords();
-                facingFrom = hud.facesFrom(pressed) ? pressed : null;
-                facedHex = null;
-                placingFrom = facingFrom == null && placingGhost != null && pressed != null
-                      && pressed.equals(placingHex) && hud.deployTurns() ? pressed : null;
-                waypointGrab = facingFrom == null && placingFrom == null && press.entityId() == Entity.NONE
+                boolean turning = hud.facing.begin(pressed, placingHex, gestureModifiers);
+                waypointGrab = !turning && press.entityId() == Entity.NONE
                       ? hud.waypointFlag(pressed) : null;
                 waypointTo = null;
             }
@@ -3659,14 +3556,9 @@ class GpuBattleView extends ApplicationAdapter {
             if (!dragged && Math.abs(x - startX) + Math.abs(y - startY) < BoardCameraControls.DRAG_THRESHOLD * layoutScale) {
                 return true;
             }
-            if (placingFrom != null && ui instanceof GpuHud hud) {
-                // Press-and-drag on the ghost: it stays on its hex and its silhouette faces the hex under the pointer.
+            if (ui instanceof GpuHud hud && hud.facing.active()) {
                 dragged = true;
-                Coords at = ui.hit(x, y) ? null : pick(x, y);
-                if (at != null && !at.equals(placingFrom) && !at.equals(placingAim)) {
-                    placingAim = at;
-                    hud.pinPlacement(placingFrom, placingFrom.direction(at));
-                }
+                hud.facing.drag(ui.hit(x, y) ? null : pick(x, y));
                 return true;
             }
             if (waypointGrab != null) {
@@ -3681,17 +3573,6 @@ class GpuBattleView extends ApplicationAdapter {
                 hovered = at;
                 source.setHover(at);
                 cursor(SystemCursor.Hand);
-                return true;
-            }
-            if (facingFrom != null && ui instanceof GpuHud hud) {
-                // Deployment's turning drag: the placed unit faces the hex under the pointer; the release clicks nothing.
-                dragged = true;
-                Coords at = ui.hit(x, y) ? null : pick(x, y);
-                if (at != null && !at.equals(facingFrom) && !at.equals(facedHex)
-                      && hud.facesFrom(facingFrom, facedHex != null)) {
-                    facedHex = at;
-                    hud.faceToward(facingFrom, at);
-                }
                 return true;
             }
             // Past the threshold a gesture is a drag: a left one does nothing more and cancels its click (C.4). An orbit
@@ -3753,14 +3634,8 @@ class GpuBattleView extends ApplicationAdapter {
                 reset();
                 return true;
             }
-            // The release of an aimed ghost places the unit; it turns as aimed once the placement shows.
-            if (placingFrom != null && dragged && ui instanceof GpuHud hud) {
-                hud.boardClick(placingFrom, Entity.NONE, Input.Buttons.LEFT, gestureModifiers, startX, startY, Float.NaN);
-                if (placingAim != null) {
-                    pendingHex = placingFrom;
-                    pendingAim = placingAim;
-                    pendingSince = TimeUtils.millis();
-                }
+            if (dragged && ui instanceof GpuHud hud && hud.facing.placing()) {
+                hud.facing.place(gestureModifiers, startX, startY);
                 reset();
                 return true;
             }
@@ -3808,13 +3683,7 @@ class GpuBattleView extends ApplicationAdapter {
             boardGesture = false;
             measurementGesture = false;
             brushPickerGesture = false;
-            facingFrom = null;
-            facedHex = null;
-            if (placingAim != null && pendingHex == null && ui instanceof GpuHud hud) {
-                hud.unpinPlacement();
-            }
-            placingFrom = null;
-            placingAim = null;
+            if (ui instanceof GpuHud hud) { hud.facing.interrupt(); }
             waypointGrab = null;
             waypointTo = null;
             // The window can lose focus while it still shows the loading screen, before the markers exist.
@@ -3851,32 +3720,6 @@ class GpuBattleView extends ApplicationAdapter {
         void interrupt() {
             if (drawingRoute()) { cancelRoute(); }
             else { reset(); }
-        }
-
-        /**
-         * Each frame: an aimed placement turns its unit once the unit stands on its hex; it is dropped after
-         * {@link #PLACEMENT_WAIT} without that, the wait held while a dialog (an elevation choice) asks the player.
-         */
-        void settlePlacement() {
-            if (pendingHex == null || !(ui instanceof GpuHud hud)) {
-                return;
-            }
-            if (hud.facesFrom(pendingHex)) {
-                hud.faceToward(pendingAim);
-                dropPendingPlacement();
-            } else if (hud.isModal()) {
-                pendingSince = TimeUtils.millis();
-            } else if (TimeUtils.timeSinceMillis(pendingSince) > PLACEMENT_WAIT) {
-                dropPendingPlacement();
-            }
-        }
-
-        private void dropPendingPlacement() {
-            if (pendingHex != null && ui instanceof GpuHud hud) {
-                hud.unpinPlacement();
-            }
-            pendingHex = null;
-            pendingAim = null;
         }
 
         /**
@@ -4024,7 +3867,7 @@ class GpuBattleView extends ApplicationAdapter {
                 return true;
             }
             // Esc while the deployment ghost is aimed drops the placement before its release places it.
-            if (key == Input.Keys.ESCAPE && boardGesture && placingFrom != null) {
+            if (key == Input.Keys.ESCAPE && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
                 reset();
                 return true;
             }

@@ -211,20 +211,18 @@ final class VulkanClientCheck {
             if (step == 0 && actor == first) {
                 verifyActor(first);
                 next = nextButton(session);
-                // Hold Next on the original actor while an actual board pick changes the selection.
-                if (!battle.stage().touchDown((int) next.x, (int) next.y, 0, Input.Buttons.LEFT)) {
-                    throw new AssertionError("Next did not accept a press");
-                }
-                pick(session, second);
+                // Change actor while Next is held. Its eventual release must not advance again.
+                pointer(session, (int) next.x, (int) next.y, GLFW_PRESS);
+                key(session, GLFW_KEY_TAB);
                 step++;
             } else if (step == 1 && actor == second) {
-                if (battle.stage().touchUp((int) next.x, (int) next.y, 0, Input.Buttons.LEFT)) {
-                    throw new AssertionError("Next retained touch focus across a change of actor");
-                }
+                pointer(session, (int) next.x, (int) next.y, GLFW_RELEASE);
                 verifyActor(second);
                 capture(session, "client-turn");
                 next = nextButton(session);
                 click(session, (int) next.x, (int) next.y);
+                // A pick queued on the previous actor's frame must not undo Next.
+                pick(session, second);
                 step++;
             } else if (step == 2 && actor == first) {
                 verifyActor(first);
@@ -369,7 +367,30 @@ final class VulkanClientCheck {
     }
 
     static void pickHex(VulkanBoardSession session, Coords destination) {
+        var point = hexPoint(session, destination, true);
+        if (point == null) { throw new AssertionError("Could not pick clear destination " + destination); }
+        click(session, (int) point.x, (int) point.y);
+    }
+
+    /** Press and aim using the same two GLFW callbacks as the live window. The caller can hold across frames. */
+    static Vector2 beginDrag(VulkanBoardSession session, Coords from, Coords to) {
+        var start = hexPoint(session, from, false);
+        var end = hexPoint(session, to, false);
+        if (start == null || end == null) { throw new AssertionError("No exposed drag from " + from + " to " + to); }
+        pointer(session, (int) start.x, (int) start.y, GLFW_PRESS);
+        var metrics = session.window().metrics();
+        end.set((end.x + .5f) / metrics.ratioX(), (end.y + .5f) / metrics.ratioY());
+        session.input().move(end.x, end.y);
+        return end;
+    }
+
+    static void endDrag(VulkanBoardSession session, Vector2 end) {
+        session.input().button(end.x, end.y, Input.Buttons.LEFT, GLFW_RELEASE, 0);
+    }
+
+    static Vector2 hexPoint(VulkanBoardSession session, Coords destination, boolean clear) {
         var board = session.board();
+        if (board.scene().tile(destination) == null) { return null; }
         var metrics = session.window().metrics();
         int w = metrics.pixelWidth(), h = metrics.pixelHeight();
         float elevation = board.scene().tile(destination).elevation();
@@ -381,14 +402,13 @@ final class VulkanClientCheck {
             if (corner >= 0) { point.lerp(BoardGeometry.corner(destination, elevation, corner), .55f); }
             point.prj(projection);
             int x = (int) ((1 + point.x) * w / 2), y = (int) ((1 - point.y) * h / 2);
-            if (session.input().battle().hud.hit(x, y)) { continue; }
+            if (x < 0 || x >= w || y < 0 || y >= h || session.input().battle().hud.hit(x, y)) { continue; }
             var hit = board.selection(x, y, w, h);
-            if (destination.equals(hit.coords()) && hit.entityId() == Entity.NONE) {
-                click(session, x, y);
-                return;
+            if (destination.equals(hit.coords()) && (!clear || hit.entityId() == Entity.NONE)) {
+                return new Vector2(x, y);
             }
         }
-        throw new AssertionError("Could not pick clear destination " + destination);
+        return null;
     }
 
     private static void click(VulkanBoardSession session, int x, int y) {

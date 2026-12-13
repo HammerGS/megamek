@@ -7,6 +7,7 @@ import java.util.Objects;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanSprites;
@@ -105,9 +106,7 @@ final class VulkanBattleHud implements AutoCloseable {
         if (frame != null && frame != next) {
             var was = frame.status();
             var now = next.status();
-            if (frame.boardGeneration() != next.boardGeneration() || was.actorId() != now.actorId()
-                  || was.turnIndex() != now.turnIndex() || was.phase() != now.phase() || was.round() != now.round()
-                  || was.myTurn() != now.myTurn() || placementChanged(was, now)) {
+            if (!GpuBoardClicks.sameTurn(frame, next) || placementChanged(was, now)) {
                 stage().cancelTouchFocus();
                 hud.clicks.cancelClick();
             }
@@ -131,6 +130,8 @@ final class VulkanBattleHud implements AutoCloseable {
 
     int hovered() { return hovered; }
 
+    Coords placingHex() { return units == null ? null : units.placingHex(); }
+
     /** The just-recorded unit pass owns this frame's poses. Place labels and controls against those same poses. */
     void draw(VkCommandBuffer cmd) {
         if (frame == null) { return; }
@@ -138,6 +139,8 @@ final class VulkanBattleHud implements AutoCloseable {
               : units.hudView(camera, stage().getWidth(), scale, busy, pick, hovered, frame.panels().fire());
         sprites.clear();
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
+            hud.routeRolls(GpuBoardTagProjection.routeRolls(units == null ? null : units.scene(), frame, hud.state,
+                  camera, stage(), scale));
             hud.update(frame, view, source.dialog(), source.uiPreferences());
             if (hud.isModal()) { keys.cancel(source); }
             hud.draw();

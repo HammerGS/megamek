@@ -1,9 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
+
 import java.io.IOException;
 import java.util.List;
 
+import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.common.Player;
@@ -18,9 +24,12 @@ import megamek.common.units.Entity;
 
 /** Exercise a real deployment turn on the same local client and renderer as the movement check. */
 final class VulkanDeploymentCheck {
-    private enum Step { OUTSIDE, PREVIEW, PLACE, CLEAR, REPLACE, TURN, DONE }
+    private enum Step { OUTSIDE, PREVIEW, AIM, PLACE, CLEAR, REPLACE, FACE, TURN, DONE }
+    private enum Release { ESCAPE, RIGHT_CLICK, PLACE }
 
     private Step step = Step.OUTSIDE;
+    private Release release = Release.ESCAPE;
+    private Vector2 drag;
     private GpuBoardSource source;
     private DeploymentDisplay display;
     private Entity unit;
@@ -78,7 +87,8 @@ final class VulkanDeploymentCheck {
     boolean presented(VulkanBoardSession session, BoardSource.Frame frame) throws IOException {
         var status = frame.status();
         if (++frames > 90) {
-            throw new AssertionError("Deployment stalled at " + step + ", actor " + status.actorId());
+            throw new AssertionError("Deployment stalled at " + step + " (" + release + "), actor " + status.actorId()
+                  + ", expected facing " + facing);
         }
         if (deployment != null) {
             if (step != Step.DONE) { throw new AssertionError("Premature deployment at " + step); }
@@ -96,22 +106,41 @@ final class VulkanDeploymentCheck {
                     throw new AssertionError("Wrong deployment zone or ghost outside it");
                 }
                 verifyEmpty(session);
-                // Hidden GLFW windows have no pointer. Publish the hover, then use real Vulkan picks for both clicks.
+                // Publish stationary hovers for hidden windows. All drags use the real board picks.
                 source.setHover(first);
                 VulkanUiCheck.onSwing(source::refresh);
                 step = Step.PREVIEW;
             }
-            case PREVIEW -> {
-                var ghost = session.board().scene().units().stream().filter(u -> u.id() == actor).findFirst();
-                if (ghost.isEmpty()) { break; }
-                if (!UnitPlacement.placingPreview(ghost.get(), status)
-                      || !first.equals(ghost.get().location().coords())) {
-                    throw new AssertionError("Missing deployment preview at " + first);
-                }
+            case PREVIEW, AIM -> {
                 verifyEmpty(session);
-                VulkanClientCheck.capture(session, "client-deploy-preview");
-                VulkanClientCheck.pickHex(session, first);
-                step = Step.PLACE;
+                // Switching hexes after each cancellation proves the preview was unpinned.
+                Coords origin = release == Release.RIGHT_CLICK ? second : first;
+                var ghost = session.board().scene().units().stream().filter(u -> u.id() == actor).findFirst();
+                if (ghost.isEmpty() || !origin.equals(ghost.get().location().coords())) { break; }
+                if (!UnitPlacement.placingPreview(ghost.get(), status)) {
+                    throw new AssertionError("Missing deployment preview at " + origin);
+                }
+                if (step == Step.PREVIEW) {
+                    if (release == Release.ESCAPE) { VulkanClientCheck.capture(session, "client-deploy-preview"); }
+                    aim(session, origin, (int) ghost.get().location().facing());
+                    step = Step.AIM;
+                } else if (ghost.get().location().facing() == facing) {
+                    if (release == Release.ESCAPE) {
+                        VulkanClientCheck.key(session, GLFW_KEY_ESCAPE);
+                    } else if (release == Release.RIGHT_CLICK) {
+                        session.input().button(drag.x, drag.y, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
+                        session.input().button(drag.x, drag.y, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
+                    }
+                    VulkanClientCheck.endDrag(session, drag);
+                    if (release == Release.PLACE) {
+                        step = Step.PLACE;
+                    } else {
+                        release = release == Release.ESCAPE ? Release.RIGHT_CLICK : Release.PLACE;
+                        source.setHover(release == Release.RIGHT_CLICK ? second : first);
+                        step = Step.PREVIEW;
+                    }
+                }
+                VulkanUiCheck.onSwing(source::refresh);
             }
             case PLACE, REPLACE -> {
                 if (current.position() == null) { break; }
@@ -119,7 +148,10 @@ final class VulkanDeploymentCheck {
                 if (!expected.equals(current.position())) {
                     throw new AssertionError("Expected deployment at " + expected + ", got " + current.position());
                 }
+                // The board holds the aimed pose while the actual placement and turn run on the EDT.
+                if (step == Step.PLACE && current.facing() != facing) { break; }
                 VulkanUiCheck.onSwing(() -> {
+                    if (unit.getFacing() != current.facing()) { throw new AssertionError("Wrong placement facing"); }
                     if (unit.isDeployed() || !expected.equals(unit.getPosition()) || !display.getButDone().isEnabled()) {
                         throw new AssertionError("Placement must await confirmation");
                     }
@@ -129,9 +161,8 @@ final class VulkanDeploymentCheck {
                     VulkanClientCheck.button(session, "deploy-confirm-clear");
                     step = Step.CLEAR;
                 } else {
-                    facing = (current.facing() + 1) % 6;
-                    VulkanClientCheck.button(session, "deploy-confirm-turn-right");
-                    step = Step.TURN;
+                    aim(session, second, current.facing());
+                    step = Step.FACE;
                 }
             }
             case CLEAR -> {
@@ -141,18 +172,39 @@ final class VulkanDeploymentCheck {
                     step = Step.REPLACE;
                 }
             }
-            case TURN -> {
+            case FACE, TURN -> {
                 if (current.facing() != facing) { break; }
                 VulkanUiCheck.onSwing(() -> {
-                    if (sends != 0 || unit.getFacing() != facing) { throw new AssertionError("Wrong placement turn"); }
+                    if (sends != 0 || unit.getFacing() != facing || !second.equals(unit.getPosition())) {
+                        throw new AssertionError("Wrong placement turn");
+                    }
                 });
-                VulkanClientCheck.capture(session, "client-deploy");
-                VulkanClientCheck.button(session, "deploy-confirm-done");
-                step = Step.DONE;
+                if (step == Step.FACE) {
+                    VulkanClientCheck.endDrag(session, drag);
+                    facing = (current.facing() + 1) % 6;
+                    VulkanClientCheck.button(session, "deploy-confirm-turn-right");
+                    step = Step.TURN;
+                } else {
+                    VulkanClientCheck.capture(session, "client-deploy");
+                    VulkanClientCheck.button(session, "deploy-confirm-done");
+                    step = Step.DONE;
+                }
             }
             case DONE -> { }
         }
         return false;
+    }
+
+    private void aim(VulkanBoardSession session, Coords origin, int previous) {
+        for (var to : origin.allAdjacent()) {
+            int direction = origin.direction(to);
+            if (direction != previous && VulkanClientCheck.hexPoint(session, to, false) != null) {
+                facing = direction;
+                drag = VulkanClientCheck.beginDrag(session, origin, to);
+                return;
+            }
+        }
+        throw new AssertionError("No visible alternative facing from " + origin);
     }
 
     private void verifyEmpty(VulkanBoardSession session) throws IOException {

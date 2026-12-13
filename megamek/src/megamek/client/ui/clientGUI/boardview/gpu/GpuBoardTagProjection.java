@@ -1,0 +1,103 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import megamek.client.ui.gdx.UiTheme;
+import megamek.common.board.Coords;
+
+/** Places hex labels in stage units (y up) against the board and camera used to draw the route. */
+record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
+    static final float MIN_SPACING = 14;
+    /** When a route runs almost vertically on screen, put its rolls on the right. */
+    private static final float ROLL_SIDEWAYS = .2f;
+
+    /** Use the current plan and selection so a cleared route immediately loses its plates and hover card. */
+    static List<GpuBoardTags.Tag> routeRolls(BoardScene scene, BoardSource.Frame frame, GpuHudState state,
+          BoardCamera board, Stage view, float layoutScale) {
+        var move = frame.panels().move();
+        if (scene == null || frame.scene() == null || move.rolls().isEmpty() || !GpuMovePlan.drawsRoute(move)
+              || state.turnLocked(frame.status())) {
+            return List.of();
+        }
+        float stage = view.getWidth() / board.camera.viewportWidth;
+        if (UnitScreenScale.hexPixels(board.camera.zoom, layoutScale) * stage < MIN_SPACING) {
+            return List.of();
+        }
+        var projection = new GpuBoardTagProjection(scene, board.camera, stage);
+        List<Coords> line = projection.routeLine(move);
+        List<GpuBoardTags.Tag> shown = new ArrayList<>();
+        for (GpuMovePlan.Roll roll : move.rolls()) {
+            if (roll.boardId() != scene.boardId()) { continue; }
+            Vector2 at = projection.onStage(view, roll.coords(), 0);
+            if (at != null) {
+                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
+                      projection.awayFromLine(line, roll.coords(), at), roll));
+            }
+        }
+        return shown;
+    }
+
+    /** The hexes of the line on this board, starting with the moving unit. A turn stays on the same hex. */
+    private List<Coords> routeLine(GpuMovePlan.Snapshot move) {
+        if (move.route().isEmpty()) { return List.of(); }
+        List<Coords> line = new ArrayList<>();
+        scene.units().stream().filter(unit -> unit.id() == move.entityId()).findFirst()
+              .ifPresent(unit -> line.add(unit.location().coords()));
+        for (GpuMovePlan.Step step : move.route()) {
+            if (step.boardId() == scene.boardId() && (line.isEmpty() || !line.getLast().equals(step.coords()))) {
+                line.add(step.coords());
+            }
+        }
+        return line;
+    }
+
+    /** Place the plate across the line through its neighbouring hexes, above the line or on its right. */
+    private Vector2 awayFromLine(List<Coords> line, Coords hex, Vector2 at) {
+        int index = line.indexOf(hex);
+        Vector2 before = index > 0 ? stagePoint(camera, stage, hexPoint(scene, line.get(index - 1))) : null;
+        Vector2 after = index >= 0 && index < line.size() - 1
+              ? stagePoint(camera, stage, hexPoint(scene, line.get(index + 1))) : null;
+        Vector2 along = new Vector2(after == null ? at : after).sub(before == null ? at : before);
+        if (along.isZero(1)) {
+            return new Vector2(1, 0);
+        }
+        Vector2 away = new Vector2(-along.y, along.x).nor();
+        if (away.y < -ROLL_SIDEWAYS || (Math.abs(away.y) <= ROLL_SIDEWAYS && away.x < 0)) {
+            away.scl(-1);
+        }
+        return away;
+    }
+
+    /** Null off the board, behind the camera or outside the stage. */
+    Vector2 onStage(Stage view, Coords coords, float east) {
+        if (scene.tile(coords) == null) { return null; }
+        Vector2 at = GpuNameplates.project(camera, hexPoint(scene, coords).add(east, 0, 0));
+        if (at == null) { return null; }
+        at.scl(stage);
+        return at.x >= 0 && at.y >= 0 && at.x <= view.getWidth() && at.y <= view.getHeight() ? at : null;
+    }
+
+    /** The hex's centre on the plane of the hex annotations, in world units. */
+    static Vector3 hexPoint(BoardScene scene, Coords coords) {
+        return new Vector3(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords),
+              BoardTacticalGeometry.floatingZ(scene, coords));
+    }
+
+    /** A point behind the camera lies far out in its direction so offscreen headings remain meaningful. */
+    static Vector2 stagePoint(Camera camera, float stage, Vector3 hex) {
+        Vector2 at = GpuNameplates.project(camera, hex);
+        if (at == null) {
+            Vector3 toward = hex.sub(camera.position);
+            Vector3 right = new Vector3(camera.direction).crs(camera.up).nor();
+            at = new Vector2(toward.dot(right), toward.dot(camera.up)).nor().scl(1e5f)
+                  .add(camera.viewportWidth / 2, camera.viewportHeight / 2);
+        }
+        return at.scl(stage);
+    }
+}

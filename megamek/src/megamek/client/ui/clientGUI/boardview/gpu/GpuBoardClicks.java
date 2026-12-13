@@ -71,6 +71,17 @@ final class GpuBoardClicks {
         }
     }
 
+    /** An outstanding gesture belongs to the actor and board on which it started. */
+    static boolean sameTurn(BoardSource.Frame before, BoardSource.Frame after) {
+        if (before == null || after == null) { return false; }
+        var was = before.status();
+        var now = after.status();
+        return before.boardGeneration() == after.boardGeneration() && was.actorId() == now.actorId()
+              && was.turnIndex() == now.turnIndex() && was.phase() == now.phase() && was.round() == now.round()
+              && was.myTurn() == now.myTurn() && (before.scene() == after.scene()
+              || before.scene() != null && after.scene() != null && before.scene().boardId() == after.scene().boardId());
+    }
+
     /** Two plain left clicks on the same hex of the same board form a pair. A third starts a new pair. */
     boolean doubleClick(Coords coords, boolean plain, long boardGeneration) {
         long now = TimeUtils.millis();

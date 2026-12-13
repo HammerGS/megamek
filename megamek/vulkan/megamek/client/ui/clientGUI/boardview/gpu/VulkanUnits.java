@@ -113,6 +113,8 @@ final class VulkanUnits implements AutoCloseable {
     void clearMarks() { marks = null; }
 
     int modelsDrawn() { return modelsDrawn; }
+
+    Coords placingHex() { return preview == null || placing == null ? null : placing.location().coords(); }
     int modelDraws() { return models == null ? 0 : models.draws(); }
     int uploadedRuns() { return uploadedRuns; }
     int shadowPasses() { return shadowPasses; }

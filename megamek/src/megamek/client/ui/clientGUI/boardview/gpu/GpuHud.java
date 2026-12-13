@@ -169,6 +169,7 @@ final class GpuHud implements GpuBoardHud {
     final GpuHudState state;
     private final GpuBoardSource source;
     final GpuBoardClicks clicks;
+    final GpuBoardFacing facing = new GpuBoardFacing(this);
     private final GpuDeployHeight deployHeight;
     private final GpuHudKit kit;
     private final GpuContextMenu contextMenu;
@@ -502,6 +503,7 @@ final class GpuHud implements GpuBoardHud {
         layout();
         fadeForCamera();
         keepModalFocus();
+        facing.update(inputs.frame());
     }
 
     /** Whether the player pans, orbits or turns the camera this frame; GpuBattleView reports it before the update. */
@@ -920,6 +922,7 @@ final class GpuHud implements GpuBoardHud {
     /** The window lost the focus: no key is held any more. */
     @Override
     public void focusLost() {
+        facing.interrupt();
         if (!toggledNameplates()) {
             state.allNameplates = false;
         }
@@ -1184,6 +1187,7 @@ final class GpuHud implements GpuBoardHud {
      */
     @Override
     public void boardPress() {
+        facing.cancel();
         if (inputs != null && inputs.dialog() == null) {
             stage.setKeyboardFocus(null);
             contextMenu.cancel();
@@ -1607,6 +1611,7 @@ final class GpuHud implements GpuBoardHud {
 
     @Override
     public void dispose() {
+        facing.cancel();
         components.forEach(Component::dispose);
         stage.dispose();
         kit.dispose();
