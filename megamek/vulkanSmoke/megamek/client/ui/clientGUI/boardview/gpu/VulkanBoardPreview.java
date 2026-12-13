@@ -88,11 +88,11 @@ public final class VulkanBoardPreview {
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
-              var shadow = new VulkanShadow(gpu, 2048);
-              var units = new VulkanUnits(revision.picking());
-              var materials = materials(gpu, shadow, revision, units.artwork());
               var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                     shader(shaders, "compact"), shader(shaders, "cull"));
+              var units = new VulkanUnits(revision.picking());
+              var shadow = new VulkanShadow(gpu, 2048, !units.empty());
+              var materials = materials(gpu, shadow, revision, units.artwork());
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                     shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -106,8 +106,10 @@ public final class VulkanBoardPreview {
                     materials, shader(shaders, "eid.vert"), shader(shaders, "eid.frag"), visibility.vertexLayout());
               var tokens = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
                     materials, shader(shaders, "unit.vert"), shader(shaders, "unit.frag"));
+              var unitDepth = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
+                    materials, shader(shaders, "unit-shadow.vert"), null);
               var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                    depth, impostors, water, edges, tokens, units, Boolean.getBoolean("explicitOffsets"))) {
+                    depth, impostors, water, edges, tokens, unitDepth, units, Boolean.getBoolean("explicitOffsets"))) {
             // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
             revision = null;
             System.out.printf("%s, %d upload bytes, %d staging bytes, pipeline cache loaded %s saved %s%n", gpu.name(),

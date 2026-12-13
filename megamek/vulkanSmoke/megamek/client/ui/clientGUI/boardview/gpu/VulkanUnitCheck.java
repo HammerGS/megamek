@@ -30,6 +30,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         camera.setTactical(false, before);
         camera.look(from.cpy().lerp(to, .5f), BoardGeometry.width() / 220);
         try {
+            // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
+            var empty = before.withUnits(List.of());
+            board.units(empty, playback);
+            var image = render(board, target, commands, readback, 0);
+            var clean = ByteBuffer.allocate(image.remaining()).order(image.order()).put(image.duplicate()).flip();
             playback.accept(List.of(new BoardScene.SceneUpdate(before)), before, ignored -> false);
             int id = fixture.id();
             var start = check.frame(playback, before, id, from, null);
@@ -52,6 +57,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             // Artwork need not be centered on its feet. Its projected offset should follow a straight, level walk.
             start.checkOffset(moving);
             start.checkOffset(end);
+            check.shadows(clean, after.tiles().size());
+            board.units(empty, playback);
+            if (clean.mismatch(render(board, target, commands, readback, 0)) >= 0) {
+                throw new AssertionError("Unit removal left a shadow, ID or depth change");
+            }
 
             board.eid(true);
             var thermal = check.frame(playback, after, id, to, path.resolve(name + "-units-thermal.png"));
@@ -138,6 +148,21 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Unit " + unit.id() + " drawn away from its pose by " + dx + ", " + dy);
         }
         return new Footprint(dx, dy, count, sample, colors);
+    }
+
+    private void shadows(ByteBuffer clean, int tiles) {
+        var pixels = readback.mapped();
+        int size = target.width() * target.height(), shaded = 0;
+        for (int p = 0; p < size; p++) {
+            int id = pixels.getInt(4 * (size + p));
+            if (id <= 0 || id > tiles || clean.getInt(4 * (size + p)) != id) { continue; }
+            if (clean.getInt(4 * (2 * size + p)) != pixels.getInt(4 * (2 * size + p))) {
+                throw new AssertionError("Shadow changed board depth");
+            }
+            if ((clean.get(4 * p + 1) & 255) - (pixels.get(4 * p + 1) & 255) > 8) { shaded++; }
+        }
+        if (shaded < 32) { throw new AssertionError("Missing unit shadows on the board"); }
+        System.out.println("Unit shadows darkened " + shaded + " board pixels");
     }
 
     private void conceal(UnitPlayback playback, BoardScene scene, Footprint last) {

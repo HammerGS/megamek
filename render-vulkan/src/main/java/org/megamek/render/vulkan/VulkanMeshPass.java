@@ -43,10 +43,10 @@ public final class VulkanMeshPass implements AutoCloseable {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, Input.WIREFRAME);
     }
 
-    /** All four instance columns are needed for units that tilt, bank or fall. */
+    /** All four instance columns are needed for tilted units. Their solid shadow uses only the vertex stage. */
     public static VulkanMeshPass units(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment) {
-        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.UNIT);
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, fragment == null, 0, Input.UNIT);
     }
 
     boolean wireframe() { return wireframe; }
@@ -68,11 +68,14 @@ public final class VulkanMeshPass implements AutoCloseable {
             layout = result.get(0);
 
             vert = VulkanDevice.shaderModule(device, vertex);
-            frag = VulkanDevice.shaderModule(device, fragment);
-            var stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+            boolean solidDepth = depthOnly && input == Input.UNIT;
+            var stages = VkPipelineShaderStageCreateInfo.calloc(solidDepth ? 1 : 2, stack);
             var main = stack.UTF8("main");
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(main);
-            stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
+            if (!solidDepth) {
+                frag = VulkanDevice.shaderModule(device, fragment);
+                stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
+            }
 
             var bindings = VkVertexInputBindingDescription.calloc(2, stack);
             bindings.get(0).binding(0).stride(wireframe ? Integer.BYTES : 16 * Float.BYTES)
@@ -94,7 +97,11 @@ public final class VulkanMeshPass implements AutoCloseable {
             if (input == Input.UNIT) {
                 attributes.get(instance + 3).binding(1).location(13).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             }
-            if (depthOnly) {
+            if (solidDepth) {
+                // Just the position and the four transform records.
+                for (int i = 0; i < 4; i++) { attributes.get(i + 1).set(attributes.get(instance + i)); }
+                attributes.limit(5);
+            } else if (depthOnly) {
                 // The cutout shadow pass uses neither normal nor object ID.
                 attributes.get(1).set(attributes.get(6));
                 attributes.limit(6);

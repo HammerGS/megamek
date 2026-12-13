@@ -112,6 +112,7 @@ public final class VulkanShaders {
                 compile(compiler, options, output, "eid.vert", shaderc_vertex_shader, mesh("eid.vert", true, false));
                 compile(compiler, options, output, "eid.frag", shaderc_fragment_shader, mesh("eid.frag", true, false));
                 compile(compiler, options, output, "unit.vert", shaderc_vertex_shader, mesh("unit.vert", true, false));
+                compile(compiler, options, output, "unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
                 compile(compiler, options, output, "unit.frag", shaderc_fragment_shader, mesh("unit.frag", true, false));
             } finally {
                 shaderc_compile_options_release(options);

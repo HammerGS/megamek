@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
 
+import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -46,9 +47,12 @@ final class VulkanCamera {
         GpuIndirectInstances.sidePlanes(sun, lightPlanes);
     }
 
+    void shadowArea(BoundingBox box, int size, Rectangle area) {
+        project(sun, box, size, size, 0, area);
+    }
+
     /** Conservative framebuffer bounds, including the furthest displaced texture read and edge rounding. */
-    void project(BoardCamera board, BoundingBox box, int width, int height, int radius, Rectangle area) {
-        var view = board.camera;
+    void project(Camera view, BoundingBox box, int width, int height, int radius, Rectangle area) {
         float left = width, top = height, right = 0, bottom = 0;
         for (int i = 0; i < 8; i++) {
             corner.set((i & 1) == 0 ? box.min.x : box.max.x, (i & 2) == 0 ? box.min.y : box.max.y,

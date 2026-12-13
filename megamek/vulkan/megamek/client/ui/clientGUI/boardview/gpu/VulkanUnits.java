@@ -3,12 +3,14 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.megamek.render.InstancePass.*;
 
+import java.awt.Rectangle;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
@@ -19,6 +21,7 @@ import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
+import org.megamek.render.vulkan.VulkanShadow;
 import org.megamek.render.vulkan.VulkanUploads;
 
 /** A revision's artwork and CPU picking meshes. Only the poses of the currently presented units reach the GPU. */
@@ -47,6 +50,10 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanMaterials.Artwork artwork;
     private VulkanScene.Batch geometry;
     private VulkanIndexedBatch batch;
+    private VulkanShadow shadow;
+    private VulkanMeshPass depth;
+    private final BoundingBox casters = new BoundingBox();
+    private final Rectangle previous = new Rectangle();
     private BoardScene scene;
     private UnitPlayback playback = new UnitPlayback();
     private boolean dirty = true, tactical, eid, overhead;
@@ -120,8 +127,11 @@ final class VulkanUnits implements AutoCloseable {
 
     int uploadBytes(VulkanDevice gpu) { return geometry == null ? 0 : geometry.uploadBytes(gpu); }
 
-    void upload(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads, boolean offsets) {
+    void upload(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads, boolean offsets,
+          VulkanShadow shadow, VulkanMeshPass depth) {
         if (geometry == null) { return; }
+        this.shadow = shadow;
+        this.depth = depth;
         batch = geometry.upload(gpu, visibility, uploads, offsets);
         geometry = null;
         artwork = null;
@@ -134,7 +144,7 @@ final class VulkanUnits implements AutoCloseable {
         dirty = true;
     }
 
-    void update(VkCommandBuffer cmd, BoardCamera camera, float[] planes, boolean thermal, float seconds) {
+    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds) {
         if (batch == null) { return; }
         float factor = camera.tactical() ? 1 : UnitScreenScale.factor(UnitScreenScale.hexPixels(camera.camera.zoom, 1));
         if (dirty || growth != factor || tactical != camera.tactical() || eid != thermal
@@ -143,6 +153,7 @@ final class VulkanUnits implements AutoCloseable {
             tactical = camera.tactical();
             overhead = camera.isTopDown();
             eid = thermal;
+            casters.inf();
             for (var group : groups.values()) {
                 Arrays.fill(group.shown, 0, group.used, null);
                 group.used = 0;
@@ -166,9 +177,29 @@ final class VulkanUnits implements AutoCloseable {
                 batch.updateRun(cmd, draw++, group.first, group.poses.length, group.records, group.used * INSTANCE_FLOATS);
             }
             batch.endUpdates(cmd);
+            shadows(cmd, frame);
             dirty = false;
         }
-        batch.cull(cmd, planes, 0);
+        batch.cull(cmd, frame.planes, 0);
+    }
+
+    /** Restore only the old footprint. A stationary unit never requires a second light pass. */
+    private void shadows(VkCommandBuffer cmd, VulkanCamera frame) {
+        if (previous.isEmpty() && !casters.isValid()) { return; }
+        if (casters.isValid()) {
+            batch.cull(cmd, frame.lightPlanes, 0);
+            VulkanInstancePass.beforeDraw(cmd);
+        }
+        shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
+        if (casters.isValid()) {
+            depth.bind(cmd, shadow.size(), shadow.size(), frame.camera);
+            batch.draw(cmd, depth);
+            frame.shadowArea(casters, shadow.size(), previous);
+        } else {
+            previous.setBounds(0, 0, 0, 0);
+        }
+        shadow.end(cmd);
+        if (casters.isValid()) { VulkanInstancePass.beforeRewrite(cmd); }
     }
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
@@ -192,6 +223,7 @@ final class VulkanUnits implements AutoCloseable {
             var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
                   travel.facing(), playback.conversion(), overhead);
             UnitScreenScale.grow(placement, instance, anchor, growth);
+            if (!eid && !tactical) { casters.ext(UnitBounds.world(instance)); }
         }
         var m = instance.transform;
         int at = slot * INSTANCE_FLOATS;

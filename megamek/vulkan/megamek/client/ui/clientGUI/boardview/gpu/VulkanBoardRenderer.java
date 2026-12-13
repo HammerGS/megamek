@@ -42,7 +42,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
-          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, boolean offsets) {
+          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanUnits units,
+          boolean offsets) {
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
@@ -53,10 +54,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
-            units.upload(gpu, visibility, uploads, offsets);
+            units.upload(gpu, visibility, uploads, offsets, shadow, unitDepth);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
                   units, bytes, uploads.stagingBytes());
-            renderer.shadow(uploads.finish(), shadow, depth);
+            var cmd = uploads.finish();
+            renderer.shadow(cmd, shadow, depth);
+            if (!units.empty()) { shadow.save(cmd); }
             uploads.submit();
             return renderer;
         } catch (RuntimeException | Error failure) {
@@ -148,7 +151,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         } else {
             batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
         }
-        units.update(cmd, board, camera.planes, eid, seconds);
+        units.update(cmd, board, camera, eid, seconds);
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
@@ -160,7 +163,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (timings != null) { timings.mark(cmd); }
         snapshot.setBounds(0, 0, 0, 0);
         if (!eid && waterDraws > 0) {
-            camera.project(board, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
+            camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
             if (!snapshot.isEmpty()) {
                 long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
                 water.bind(cmd, target.width(), target.height(), camera.camera, set);
