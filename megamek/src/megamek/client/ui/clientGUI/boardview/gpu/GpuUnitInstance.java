@@ -136,10 +136,22 @@ final class GpuUnitInstance extends ModelInstance {
         if (detailParts.removeAll(removed)) { detailRevision++; }
     }
 
+    boolean hidden(Node node) {
+        var attachment = attachments.get(node);
+        return attachment != null && attachment.hidden;
+    }
+
+    /** Flattened draws observe the same attachment visibility as traversal of the live rig. */
+    boolean visible(Node node) {
+        for (Node at = node; at != null; at = at.getParent()) {
+            if (hidden(at)) { return false; }
+        }
+        return true;
+    }
+
     @Override
     protected void getRenderables(Node node, Array<Renderable> renderables, Pool<Renderable> pool) {
-        var attachment = attachments.get(node);
-        if (attachment == null || !attachment.hidden) { super.getRenderables(node, renderables, pool); }
+        if (!hidden(node)) { super.getRenderables(node, renderables, pool); }
     }
 
     static void renderDepth(ModelBatch batch, ModelInstance instance) {
