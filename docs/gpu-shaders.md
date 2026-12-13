@@ -350,8 +350,8 @@ and the crops' plants stay out: they shade about 1.55 fragments per visible pixe
 about 1 ms on the Farmland board's views and cost about 1 ms on Mesa City's grass. `GpuDepthPrepassSmokeTest` checks the
 parity and shader edits; `GpuDepthPrepassBenchmarkSmokeTest` times it.
 
-Ambient occlusion (`GpuAmbientOcclusion`; the Display page's Ambient occlusion, off until switched on, and its
-strength) darkens the sky light where the relief and the trees hide the sky. It runs between the depth pre-pass, which
+Ambient occlusion (`GpuAmbientOcclusion`) darkens the sky light where the relief and the trees hide the sky.
+High enables it by default. The Display page lets players toggle it. It runs between the depth pre-pass, which
 also draws the relief while it is on, and the opaque colour draws: ground-truth ambient occlusion (Jimenez et al. 2016,
 `ambient-occlusion-horizon.frag`) at half resolution from the pre-pass depth, with normals from that depth, two
 directions of four steps on each side within 4 m, a cell of the board's sky visibility, which covers the farther

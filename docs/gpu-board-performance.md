@@ -21,17 +21,17 @@ The preset is derived from the values. `BOARD_QUALITY` stores the preset (defaul
 set picking Custom restores; a choice saved before the switches migrates (a High of before keeps the player's five
 options, a Low or Medium of before keeps its level and takes "High with those options" as its Custom set). A view's
 terrain holds its set (`GpuTerrain.setSwitches`) and hands it on; builds read the set their request captured
-(`TerrainSettings`). `-Dmegamek.gpu.switches=MEDIUM` (or `HIGH;AMBIENT_OCCLUSION=1`, ...) is the set of every view and
+(`TerrainSettings`). `-Dmegamek.gpu.switches=MEDIUM` (or `HIGH;AMBIENT_OCCLUSION=0`, ...) is the set of every view and
 of a terrain given none in that JVM, for tests. Quality leaves the render resolution to its own slider. Low and Medium
 share their programs, so a switch between them links nothing; a change of a define or program switch rebuilds the
-shaders behind the loading stage. High's shaders are unchanged: `mediumQualityFlag` (`CHEAPER_SHADING`) is off.
+shaders behind the loading stage.
 
-Today's values: High has every shading switch of before on except high shadows, tessellation and AO (the former
-options' defaults); Medium and Low have cheaper shading and the relief pre-pass on, detail scale 3, terrain filtering
+High enables high shadows, specular anti-aliasing, terrain parallax and ambient occlusion (AO). Tessellation stays
+off in all three presets. Medium and Low have cheaper shading and the relief pre-pass on, detail scale 3, terrain filtering
 x2. Medium draws 60% of the meadow's blades, Low none and 75% of a field's plants, each survivor wider
 by the root of that (the Grass blades option keeps its choice, disabled). Medium, against High:
 
-- **Switches off:** high shadows, specular anti-aliasing, parallax, tessellation and AO.
+- **Switches off:** high shadows, specular anti-aliasing, parallax and AO.
 - **Light:** no environment table reads (analytic split sum, mobile GGX, fallback sky at .9), reflection reusing the
   face's sky unless wet or metallic, one bilinear sun shadow comparison, thin tissue's far side lit by the ground.
   These pay together: reverted one at a time each looks free, reverted as a set they cost about 1 ms of 9.
@@ -70,8 +70,9 @@ close / moving:
 | 96x102 MesaCity1 | 1.16 / 1.58 / 1.59 | 1.20 / 1.56 / 1.67 |
 | 16x17 Grassland 2 | 1.58 / 1.70 / 1.75 | 1.69 / 1.89 / 1.91 |
 
-High there carries AO on and parallax on, a player's settings. Against the game's defaults (AO off), Medium gains: Kozice
-1.65 / 1.66 / 1.72, Fire And Ice 1.53 / 1.55 / 1.55, Trainjob 1.50 / 1.52 / 1.60, MesaCity 1.05 / 1.45 / 1.39.
+The table uses High with AO and parallax enabled. With AO disabled on High, the measured gains for Medium were
+1.65 / 1.66 / 1.72 on Kozice, 1.53 / 1.55 / 1.55 on Fire And Ice, 1.50 / 1.52 / 1.60 on Trainjob and
+1.05 / 1.45 / 1.39 on MesaCity.
 
 Limits:
 
