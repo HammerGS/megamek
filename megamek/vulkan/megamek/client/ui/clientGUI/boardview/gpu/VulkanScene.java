@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,30 +34,37 @@ import org.megamek.render.vulkan.VulkanWireframe;
 /** One CPU revision of the board. Its graphics arrays can be released after staging. */
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
-          Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
+          Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings,
+          List<VulkanBuildingPick.Group> structures) {
+        Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, Map<Coords, BoardBridge.Shape> bridges,
+              List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
+            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings));
+        }
+
         record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
 
         BoardGeometry.Hit hit(Ray ray) {
             var ground = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
-            return structures(ray, ground, true);
+            return structures(ray, ground, VulkanBuildingPick.Query.IMPACT);
         }
 
         Pointed pointed(Ray ray) {
             var ground = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
-            var surface = structures(ray, ground, true);
+            var surface = structures(ray, ground, VulkanBuildingPick.Query.SELECTION);
             // A pier or antenna can stand in front of another hex. Both rays share the terrain intersection.
             var support = buildings.isEmpty() && (surface == null || !"bridge".equals(surface.receiver()))
-                  ? surface : structures(ray, ground, false);
+                  ? surface : structures(ray, ground, VulkanBuildingPick.Query.FLOOR);
             return new Pointed(surface, support);
         }
 
-        private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, boolean visible) {
+        private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query) {
+            boolean visible = query != VulkanBuildingPick.Query.FLOOR;
             for (var entry : bridges.entrySet()) {
                 var span = entry.getValue().pick(scene, entry.getKey(), ray, visible,
                       nearest == null ? Float.POSITIVE_INFINITY : nearest.distance());
                 if (span != null) { nearest = span; }
             }
-            for (var building : buildings) { nearest = building.pick(ray, visible, nearest); }
+            for (var group : structures) { nearest = group.pick(buildings, ray, query, nearest); }
             return nearest;
         }
     }
@@ -92,6 +100,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final VulkanTrees trees = new VulkanTrees();
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
     private final List<VulkanBuildingPick> buildings = new ArrayList<>();
+    private final Map<VulkanModel, VulkanBuildingPick.Faces> pickMeshes = new IdentityHashMap<>();
+    private String receiver;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
     private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
@@ -449,12 +459,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void prop(FloatArray output, Coords at, Matrix4 transform, VulkanModel model, int mask) {
         place(output, at, transform);
         int first = output.size - InstancePass.INSTANCE_FLOATS;
+        output.items[first + 12] = -1; // Negative x marks structures for surface damage.
         output.items[first + 15] = groups.size();
         float[] sphere = model.bounds();
         center.set(sphere[0], sphere[1], sphere[2]).mul(transform);
         float radius = sphere[3] * Math.max(Math.abs(output.items[first + 3]), output.items[first + 6]);
         chunk.hasStructures = true;
         chunk.box.ext(center, radius);
+        // Each near part once, including standard pipes. Fine pipe tessellation and distant LODs are alternatives.
+        if (receiver != null && (mask & VulkanLod.NEAR) != 0) {
+            var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
+            buildings.add(new VulkanBuildingPick(at, transform, receiver, model.box(), faces));
+        }
         // Fit a label to the complete near assembly, independent of the view's current detail level.
         if ((mask & (VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR))) != 0) {
             structure.ext(model.box(), transform);
@@ -462,7 +478,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
+    public void beginStructure(BoardScene.Feature feature) { receiver = BoardFeatures.receiver(feature); }
+
+    @Override
     public void endStructure(Coords at) {
+        receiver = null;
         if (!structure.isValid()) { return; }
         roof(at, structure);
         structure.inf();

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.math.Intersector;
@@ -10,30 +11,81 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 
-/** A clipped cell selects its visible shell. Only the authored roof and exposed floors can support a unit. */
-final class VulkanBuildingPick {
-    private final Coords owner;
-    private final Matrix4 transform, inverse;
-    private final BoundingBox bounds;
-    private final Faces shell, floors;
-    private final List<Vector3> roof;
+/** Borrowed near geometry, independent of camera LOD. Distinguish authored roof helpers from the visible shell. */
+record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox bounds, Faces shell,
+      List<Vector3> roof, Faces floors) {
+    enum Query { IMPACT, SELECTION, FLOOR }
+
+    VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell) {
+        this(owner, new Matrix4(transform), receiver, new BoundingBox(box).mul(transform), shell, null, null);
+    }
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors) {
-        this.owner = owner;
-        this.transform = new Matrix4(transform);
-        inverse = new Matrix4(transform).inv();
-        this.shell = Faces.of(shell);
-        this.floors = floors == null ? null : Faces.of(floors);
-        this.roof = roof;
-        bounds = new BoundingBox(shell.box());
+        this(owner, new Matrix4(transform), roof == null ? "ground" : "building",
+              new BoundingBox(shell.box()), Faces.of(shell), roof, floors == null ? null : Faces.of(floors));
         if (floors != null) { bounds.ext(floors.box()); }
-        // Support helpers can extend past the visible shell.
         if (roof != null) { roof.forEach(bounds::ext); }
         bounds.mul(transform);
     }
 
+    /** Parts of one hex are emitted consecutively. Reject a whole plant or kit before testing its individual pieces. */
+    static List<Group> groups(List<VulkanBuildingPick> parts) {
+        var result = new ArrayList<Group>();
+        for (int first = 0; first < parts.size(); ) {
+            var part = parts.get(first);
+            var box = new BoundingBox(part.bounds);
+            int end = first + 1;
+            while (end < parts.size()) {
+                var next = parts.get(end);
+                if (!part.owner.equals(next.owner) || !part.receiver.equals(next.receiver)) { break; }
+                box.ext(next.bounds);
+                end++;
+            }
+            result.add(new Group(first, end, box, part.receiver));
+            first = end;
+        }
+        return List.copyOf(result);
+    }
+
+    record Group(int first, int end, BoundingBox bounds, String receiver) {
+        BoardGeometry.Hit pick(List<VulkanBuildingPick> parts, Ray ray, Query query, BoardGeometry.Hit nearest) {
+            // GpuTerrain.selectionHit looks through industry. Physical trajectories still strike the machines.
+            if (query != Query.IMPACT && "industrial".equals(receiver)
+                  || query == Query.FLOOR && !"building".equals(receiver)
+                  || !Intersector.intersectRayBoundsFast(ray, bounds)) { return nearest; }
+            var inverse = new Matrix4();
+            var local = new Ray();
+            var hit = new Vector3();
+            float distance = nearest == null ? Float.POSITIVE_INFINITY : nearest.distance();
+            for (int i = first; i < end; i++) {
+                var part = parts.get(i);
+                if (!Intersector.intersectRayBoundsFast(ray, part.bounds)) { continue; }
+                inverse.set(part.transform).inv();
+                local.origin.set(ray.origin).mul(inverse);
+                local.direction.set(ray.direction).rot(inverse).nor();
+                float t = part.distance(local, query, hit);
+                if (Float.isFinite(t)) {
+                    distance = Math.min(distance, ray.origin.dst2(local.getEndPoint(hit, t).mul(part.transform)));
+                }
+            }
+            if (!Float.isFinite(distance) || nearest != null && distance >= nearest.distance()) { return nearest; }
+            return new BoardGeometry.Hit(parts.get(first).owner, distance, false, receiver);
+        }
+    }
+
+    private float distance(Ray local, Query query, Vector3 hit) {
+        float t = Float.POSITIVE_INFINITY;
+        if (query != Query.FLOOR || roof == null) {
+            t = shell.distance(local);
+        } else if (!roof.isEmpty() && Intersector.intersectRayTriangles(local, roof, hit)) {
+            t = local.origin.dst(hit);
+        }
+        if (floors != null) { t = Math.min(t, floors.distance(local)); }
+        return t;
+    }
+
     /** Retain the welded indices and positions alone after upload. */
-    private record Faces(float[] xyz, int[] indices) {
+    record Faces(float[] xyz, int[] indices) {
         static Faces of(VulkanModel model) {
             var positions = new float[model.vertices().length / RigidGlb.STRIDE * 3];
             for (int at = 0, src = 0; at < positions.length; at += 3, src += RigidGlb.STRIDE) {
@@ -42,7 +94,7 @@ final class VulkanBuildingPick {
             return new Faces(positions, model.indices());
         }
 
-        private Vector3 vertex(int index, Vector3 target) {
+        Vector3 vertex(int index, Vector3 target) {
             int at = 3 * indices[index];
             return target.set(xyz[at], xyz[at + 1], xyz[at + 2]);
         }
@@ -73,22 +125,5 @@ final class VulkanBuildingPick {
             }
             return nearest;
         }
-    }
-
-    BoardGeometry.Hit pick(Ray ray, boolean visible, BoardGeometry.Hit nearest) {
-        if ((!visible && roof == null) || !Intersector.intersectRayBoundsFast(ray, bounds)) { return nearest; }
-        var local = new Ray();
-        local.origin.set(ray.origin).mul(inverse);
-        local.direction.set(ray.direction).rot(inverse).nor();
-        var hit = new Vector3();
-        float t = visible ? shell.distance(local) : Float.POSITIVE_INFINITY;
-        if (!visible && !roof.isEmpty() && Intersector.intersectRayTriangles(local, roof, hit)) {
-            t = local.origin.dst(hit);
-        }
-        if (floors != null) { t = Math.min(t, floors.distance(local)); }
-        if (!Float.isFinite(t)) { return nearest; }
-        float distance = ray.origin.dst2(local.getEndPoint(hit, t).mul(transform));
-        if (nearest != null && distance >= nearest.distance()) { return nearest; }
-        return new BoardGeometry.Hit(owner, distance, false, roof == null ? "ground" : "building");
     }
 }

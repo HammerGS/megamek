@@ -31,6 +31,7 @@ final class VulkanProps {
         VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
         /** Borrow the exact near models for picking. Props have no roof, closed buildings have no floors. */
         void authored(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors);
+        void beginStructure(BoardScene.Feature feature);
         void endStructure(Coords owner);
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
@@ -107,11 +108,13 @@ final class VulkanProps {
                         if (transform != null) { shrub(owner, BoardScatter.plantAsset(tile.surface()), transform); }
                     }
                 } else if (BoardIndustrial.supports(feature)) {
+                    sink.beginStructure(feature);
                     place(owner, feature, surface, 1, false);
                     industrial(owner, BoardIndustrial.layout(scene, tile));
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
+                    sink.beginStructure(feature);
                     var key = new KitKey(feature.asset(), feature.footprintScale());
                     place(owner, feature, surface, 1, true);
                     buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature);

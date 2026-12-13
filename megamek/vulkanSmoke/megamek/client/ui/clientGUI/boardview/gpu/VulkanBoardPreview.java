@@ -841,14 +841,14 @@ public final class VulkanBoardPreview {
                 }
                 continue;
             }
-            if (hit == null || "bridge".equals(hit.receiver()) || wet != (hit.face() == null)) { continue; }
+            if (hit == null || !"ground".equals(hit.receiver()) || wet != (hit.face() == null)) { continue; }
             // BoardGeometry reports squared distance from the near plane. Keep interior ground, away from
             // cliff and shore triangles which may extend into a neighbouring hex's picking footprint.
             var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
             var point = ray.origin.mulAdd(ray.direction, (float) Math.sqrt(hit.distance()));
             if (point.dst(center) > BoardGeometry.width() * .25f) { continue; }
-            // The ID attachment includes props, but terrain picking passes through them. Establish visibility
-            // from the depth attachment independently of the ID, including for overhanging trees and roofs.
+            // The ID attachment includes props. Establish ground visibility from the depth attachment
+            // independently of the ID, including for overhanging trees and roofs.
             int p = y * WIDTH + x;
             float elevation = point.z;
             float depth = depth(camera, point);
