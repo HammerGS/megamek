@@ -66,6 +66,12 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     /** What a turn on the board can be at a hex of the owed path: free, for thrust, or none. */
     enum Mark { FREE, THRUST, NONE }
 
+    /** This flight with other actions. */
+    GpuFlight withActions(GpuFlightActions changed) {
+        return new GpuFlight(start, velocity, left, thrust, safe, max, togo, scale, flown, turnLeft, turnRight, owed,
+              exit, rolls, fuel, fuelUsed, changed);
+    }
+
     /** A map edge the flight leaves by. */
     enum Edge {
         NORTH, EAST, SOUTH, WEST;
@@ -93,8 +99,11 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     /** Where the owed hexes leave the map: the edge, from which hex, and the hexes of velocity left unused. */
     record Exit(Edge edge, Coords from, int unused) { }
 
-    /** Why the server would ask the pilot for a control roll after the move; LANDING is the Land slot's own. */
-    enum Risk { STALL, OVER_SI, DOUBLE_VELOCITY, DIVE, HOVER, LANDING }
+    /**
+     * Why the server would ask the pilot for a control roll after the move; LANDING is the Land slot's own, RAM the
+     * ramming attack's to-hit roll.
+     */
+    enum Risk { STALL, OVER_SI, DOUBLE_VELOCITY, DIVE, HOVER, LANDING, RAM }
 
     /** A control roll the move brings: its cause and target ({@link TargetRoll} values for none or impossible). */
     record Roll(Risk risk, int target) {

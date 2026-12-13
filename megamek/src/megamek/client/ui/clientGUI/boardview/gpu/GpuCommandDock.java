@@ -640,7 +640,7 @@ final class GpuCommandDock implements GpuHud.Component {
         onChange(hover, () -> run(HOVER));
         ram = flightAction("ram", "GpuBoard.hud.flight.act.ram", "dock-ram", false);
         ramTip = ui.tip(ram);
-        onChange(ram, () -> run(RAM));
+        onChange(ram, () -> source.moves().ram());
         launch = flightAction("rocket", "GpuBoard.hud.flight.act.launch", "dock-launch", false);
         launchTip = ui.tip(launch);
         onChange(launch, () -> run(LAUNCH));
@@ -1574,8 +1574,13 @@ final class GpuCommandDock implements GpuHud.Component {
         if (shown.elevation()) {
             showElevation(move);
         }
+        GpuFlightActions.Ramming ramming = flight.actions().ramming();
         if (flight.actions().landing().armed() != null) {
-            holdForLanding();
+            hold(text("GpuBoard.hud.flight.landHeld"), List.of(land, verticalLand));
+        } else if (ramming.picking()) {
+            hold(text("GpuBoard.hud.flight.ramPicking"), List.of(ram));
+        } else if (ramming.armed() != null) {
+            hold(text("GpuBoard.hud.flight.ramHeld"), List.of(ram));
         }
         if (entering) {
             note(null, UiTheme.MUTED, "info");
@@ -1586,6 +1591,12 @@ final class GpuCommandDock implements GpuHud.Component {
             if (landing.armed() != null) {
                 GpuFlightActions.Approach approach = landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND);
                 main(text("GpuBoard.hud.flight.landNow", approach.label(), approach.odds()), enabled(done()));
+            } else if (ramming.armed() != null) {
+                GpuFlightActions.Ram armed = ramming.armed();
+                main(text("GpuBoard.hud.flight.ramNow", armed.name(), armed.label(), armed.odds()), enabled(done()));
+            } else if (ramming.picking()) {
+                main(text("GpuBoard.hud.flight.ramPick"), false);
+                tip(main, mainTip, text("GpuBoard.hud.flight.ramPickTip"));
             } else if (flyingOff(flight)) {
                 BoardScene.Command off = command(FLY_OFF);
                 main(off == null ? text("GpuBoard.hud.flight.flyOff") : off.label(), enabled(off));
@@ -1623,18 +1634,19 @@ final class GpuCommandDock implements GpuHud.Component {
     }
 
     /**
-     * An armed landing ends the move, so the flight's other controls wait, each saying Undo flies on instead; the
-     * evade preview goes with them.
+     * An armed landing or ram ends the move, and picking a ram's target holds the flight, so its other controls wait,
+     * each saying why ({@code held}), all but {@code kept}; the evade preview goes with them.
      */
-    private void holdForLanding() {
-        String held = text("GpuBoard.hud.flight.landHeld");
+    private void hold(String held, List<UiButton> kept) {
         List<UiButton> buttons = List.of(decelerate, accelerate, turnLeft, turnRight, goUp, goDown, maneuver, evade,
-              hover, ram, launch);
+              land, verticalLand, hover, ram, launch);
         List<TextTooltip> tips = List.of(decelerateTip, accelerateTip, turnLeftTip, turnRightTip, goUpTip, goDownTip,
-              maneuverTip, evadeTip, hoverTip, ramTip, launchTip);
+              maneuverTip, evadeTip, landTip, verticalLandTip, hoverTip, ramTip, launchTip);
         for (int i = 0; i < buttons.size(); i++) {
-            buttons.get(i).setDisabled(true);
-            tips.get(i).getActor().setText(held);
+            if (!kept.contains(buttons.get(i))) {
+                buttons.get(i).setDisabled(true);
+                tips.get(i).getActor().setText(held);
+            }
         }
         evadePreview = 0;
     }
@@ -1672,7 +1684,8 @@ final class GpuCommandDock implements GpuHud.Component {
             slots.add(EVADE);
         }
         slots.addAll(landingSlots(actions.landing()));
-        if (command(RAM) != null) {
+        // MegaMek's Ram may be disabled once its step is plotted, so a ram in progress keeps its slot itself.
+        if (command(RAM) != null || actions.ramming().picking() || actions.ramming().armed() != null) {
             slots.add(RAM);
         }
         if (actions.carrier() && command(LAUNCH) != null) {
@@ -1773,15 +1786,37 @@ final class GpuCommandDock implements GpuHud.Component {
               : enabled(hoverCommand) ? "GpuBoard.hud.flight.act.hoverReady" : "GpuBoard.hud.flight.act.unavailable"));
         hoverTip.getActor().setText(hoverCommand == null ? "" : hoverCommand.label());
         BoardScene.Command ramCommand = command(RAM);
-        ram.setDisabled(!enabled(ramCommand));
-        actionSub(ram, text(enabled(ramCommand) ? "GpuBoard.hud.flight.act.ramReady"
-              : "GpuBoard.hud.flight.act.unavailable"));
-        ramTip.getActor().setText(ramCommand == null ? "" : ramCommand.label());
+        showRam(actions.ramming(), ramCommand);
         BoardScene.Command launchCommand = command(LAUNCH);
         launch.setDisabled(actions.carried() == 0 || !enabled(launchCommand));
         actionSub(launch, actions.carried() == 0 ? text("GpuBoard.hud.flight.act.launchNone")
               : text("GpuBoard.hud.flight.act.launchReady", actions.carried()));
         launchTip.getActor().setText(launchCommand == null ? "" : launchCommand.label());
+    }
+
+    /**
+     * Ram (mock 7): pressed while the map picks its target, saying how many it can reach, and once armed, naming it;
+     * a second click leaves the ram either way. Otherwise ready while MegaMek offers it.
+     */
+    private void showRam(GpuFlightActions.Ramming ramming, @Nullable BoardScene.Command command) {
+        GpuFlightActions.Ram armed = ramming.armed();
+        ram.pressed(ramming.picking() || armed != null);
+        if (armed != null) {
+            ram.setDisabled(false);
+            actionSub(ram, text("GpuBoard.hud.flight.act.ramArmed", armed.name(), armed.label()));
+            ramTip.getActor().setText(text("GpuBoard.hud.flight.act.ramArmedTip"));
+        } else if (ramming.picking()) {
+            ram.setDisabled(false);
+            int able = ramming.able();
+            actionSub(ram, able == 0 ? text("GpuBoard.hud.flight.act.ramNone")
+                  : text("GpuBoard.hud.flight.act.ramInReach", able));
+            ramTip.getActor().setText(text("GpuBoard.hud.flight.act.ramPickingTip"));
+        } else {
+            ram.setDisabled(!enabled(command));
+            actionSub(ram, text(enabled(command) ? "GpuBoard.hud.flight.act.ramReady"
+                  : "GpuBoard.hud.flight.act.unavailable"));
+            ramTip.getActor().setText(command == null ? "" : command.label());
+        }
     }
 
     /**
@@ -1878,16 +1913,23 @@ final class GpuCommandDock implements GpuHud.Component {
     }
 
     /**
-     * The flight's note, the most pressing first: an armed landing, a stall, the control rolls the move brings, evading
-     * (what it costs the unit {@code name}), the overthrust that makes rolls harder, leaving the map, then where it may
-     * turn.
+     * The flight's note, the most pressing first: an armed landing or ram, picking a ram's target, a stall, the control
+     * rolls the move brings, evading (what it costs the unit {@code name}), the overthrust that makes rolls harder,
+     * leaving the map, then where it may turn.
      */
     private void showFlightNote(GpuFlight flight, String name) {
         List<GpuFlight.Roll> rolls = flight.rolls().stream()
               .filter(roll -> roll.risk() != GpuFlight.Risk.STALL).toList();
         GpuFlightActions.Evade evading = flight.actions().evade();
+        GpuFlightActions.Ramming ramming = flight.actions().ramming();
         if (flight.actions().landing().armed() != null) {
             note(text("GpuBoard.hud.flight.noteLand", name), UiTheme.MINT, "land");
+        } else if (ramming.armed() != null) {
+            note(text("GpuBoard.hud.flight.noteRam", ramming.armed().deals(), ramming.armed().takes()), UiTheme.AMBER,
+                  "ram");
+        } else if (ramming.picking()) {
+            note(text(ramming.able() == 0 ? "GpuBoard.hud.flight.noteRamNone" : "GpuBoard.hud.flight.noteRamPick"),
+                  UiTheme.MINT, "ram");
         } else if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
         } else if (flight.actions().facing() != ManeuverType.MAN_NONE) {
@@ -1929,14 +1971,18 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** Whether the flight stands at the map's edge with hexes still owed: its main button flies it off. */
     private static boolean flyingOff(GpuFlight flight) {
-        return flight.left() > 0 && flight.owed().isEmpty() && flight.exit() != null
-              && flight.actions().landing().armed() == null;
+        return flight.left() > 0 && flight.owed().isEmpty() && flight.exit() != null && !ends(flight);
     }
 
     /** Whether the secondary button is Fly on: hexes are owed straight ahead of a unit that entered and won't land. */
     private static boolean flyingOn(@Nullable GpuFlight flight, boolean entering) {
-        return flight != null && !entering && flight.left() > 0 && !flight.owed().isEmpty()
-              && flight.actions().landing().armed() == null;
+        return flight != null && !entering && flight.left() > 0 && !flight.owed().isEmpty() && !ends(flight);
+    }
+
+    /** Whether the flight's move ends where it is (an armed landing or ram) or waits for a ram's target. */
+    private static boolean ends(GpuFlight flight) {
+        GpuFlightActions.Ramming ramming = flight.actions().ramming();
+        return flight.actions().landing().armed() != null || ramming.picking() || ramming.armed() != null;
     }
 
     /**

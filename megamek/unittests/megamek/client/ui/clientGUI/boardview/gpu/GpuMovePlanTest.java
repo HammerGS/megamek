@@ -990,6 +990,64 @@ class GpuMovePlanTest {
     }
 
     /**
+     * Ram (mock 7): the map picks the target. An enemy fighter 2 hexes ahead that moved can be rammed, one that has
+     * not moved yet can't, and each gets its plate; a click on the near one arms the ram, and one Undo flies on instead.
+     */
+    @Test
+    void aRamPicksItsTargetOnTheMapAndOneUndoDisarmsIt() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectAirborneFighter(moving);
+            Coords near = fighter.getPosition().translated(0, 2);
+            addEnemyFighter(moving, 11, near, true);
+            addEnemyFighter(moving, 12, fighter.getPosition().translated(0, 4), false);
+            GpuMovePlan plan = plan(moving);
+
+            plan.ram();
+            GpuFlightActions.Ramming picking = shown(moving).traits().flight().actions().ramming();
+            assertTrue(picking.picking());
+            assertEquals(2, picking.targets().size());
+            assertEquals(1, picking.able(), "Only the one that moved");
+            GpuFlightActions.Ram target = picking.targets().getFirst();
+            assertEquals(11, target.id(), "Able targets first");
+            assertTrue(target.deals() > 0 && target.takes() > 0);
+            assertNotNull(picking.targets().getLast().why());
+            assertEquals(2, shown(moving).rolls().size(), "A plate on each");
+
+            megamekClick(moving, near);
+            GpuFlightActions.Ramming armed = shown(moving).traits().flight().actions().ramming();
+            assertFalse(armed.picking());
+            assertNotNull(armed.armed());
+            assertEquals(11, armed.armed().id());
+            assertTrue(onSwing(() -> moving.display.getPlannedMovement().contains(MoveStepType.RAM)));
+
+            plan.undo();
+            GpuFlightActions.Ramming undone = shown(moving).traits().flight().actions().ramming();
+            assertNull(undone.armed(), "One Undo disarms it");
+            assertFalse(undone.picking());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /** Leaving a ram while it picks its target restores the flight it had plotted. */
+    @Test
+    void leavingARamWhilePickingKeepsTheFlight() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectAirborneFighter(moving);
+            addEnemyFighter(moving, 11, fighter.getPosition().translated(0, 2), true);
+            flyTo(moving, fighter.getPosition().translated(0, 1));
+            GpuMovePlan plan = plan(moving);
+            int flown = onSwing(() -> moving.display.getPlannedMovement().length());
+            assertTrue(flown > 0);
+
+            plan.ram();
+            assertTrue(shown(moving).traits().flight().actions().ramming().picking());
+            plan.leaveRam();
+            assertFalse(shown(moving).traits().flight().actions().ramming().picking());
+            assertEquals(flown, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /**
      * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
      * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
      * drag that swings back spends nothing.
@@ -1718,6 +1776,33 @@ class GpuMovePlanTest {
         ((IAero) fighter).setNextVelocity(3);
         fighter.setAltitude(1);
         return select(moving, fighter, 5, start);
+    }
+
+    /**
+     * An opponent's Cheetah at {@link #selectAirborneFighter}'s altitude at the hex, done moving or not (a ram's
+     * target must be); the opponent joins on its own team the first time.
+     */
+    private static void addEnemyFighter(GpuMovementFixture moving, int id, Coords hex, boolean done) throws Exception {
+        Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        onSwing(() -> {
+            Game game = moving.board.game;
+            if (game.getPlayer(OPPONENT) == null) {
+                Player opponent = new Player(OPPONENT, "Opponent");
+                opponent.setTeam(2);
+                game.addPlayer(OPPONENT, opponent);
+            }
+            enemy.setId(id);
+            enemy.setOwner(game.getPlayer(OPPONENT));
+            ((IAero) enemy).setCurrentVelocity(2);
+            enemy.setAltitude(5);
+            enemy.setPosition(hex);
+            enemy.setFacing(3);
+            enemy.setDeployed(true);
+            enemy.setDone(done);
+            game.addEntity(enemy, false);
+            moving.board.source.refresh();
+            return null;
+        });
     }
 
     /** A Bulldog Medium Tank with a Combat Vehicle Escape Pod in the rear, selected in the display at TANK. */

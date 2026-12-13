@@ -2899,7 +2899,7 @@ final class GpuBoardSource implements BoardSource {
     public void click(Coords coords, boolean doubleClick, int modifiers) {
         SwingUtilities.invokeLater(() -> {
             if (acceptsInput()) {
-                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers), true);
+                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers), coords, true);
                 refresh();
             }
         });
@@ -2937,7 +2937,7 @@ final class GpuBoardSource implements BoardSource {
 
     public void hover(Coords coords, int modifiers) {
         SwingUtilities.invokeLater(() -> {
-            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers), false); }
+            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers), coords, false); }
         });
     }
 

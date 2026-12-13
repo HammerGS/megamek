@@ -58,6 +58,7 @@ import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
+import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
@@ -1126,8 +1127,7 @@ class GpuCommandDockSmokeTest {
             click(hud, button(dock, "dock-evade"));
             verify(moves).evade(true);
             click(hud, button(dock, "dock-ram"));
-            assertEquals(List.of("MoveRam"), ran);
-            ran.clear();
+            verify(moves).ram();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
             assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
@@ -1233,6 +1233,49 @@ class GpuCommandDockSmokeTest {
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-flight-land").dispose();
             click(hud, button(dock, "dock-land"));
+            assertEquals(List.of(DONE), ran);
+            ran.clear();
+
+            // Picking a ram's target (mock 7): Ram is pressed and counts what is in reach, the main button waits for
+            // the map's click, and the flight's other controls hold.
+            GpuFlightActions.Ram lucifer = new GpuFlightActions.Ram(11, "Lucifer", new Coords(4, 2), 0, 8, 42, 9,
+                  null);
+            GpuFlightActions.Ram sparrow = new GpuFlightActions.Ram(12, "Sparrowhawk", new Coords(6, 1), 0,
+                  TargetRoll.IMPOSSIBLE, 0, 0, "Target must be done with movement");
+            GpuFlightActions picking = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable,
+                  GpuFlightActions.Landing.NONE, false, 0, ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Ramming(true, List.of(lucifer, sparrow), null));
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 2, picking), aeroCommands));
+            assertTrue(button(dock, "dock-ram").isChecked(), "pressed while picking");
+            assertFalse(button(dock, "dock-ram").isDisabled(), "a second click leaves the ram");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.ramInReach", 1), sub(dock, "dock-ram"));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.ramPick")),
+                  button(dock, "dock-main").getText().toString());
+            assertTrue(button(dock, "dock-main").isDisabled());
+            assertNull(dock.find("dock-secondary"), "no Fly on while it picks");
+            for (String held : List.of("dock-accelerate", "dock-turn-left", "dock-evade")) {
+                assertTrue(button(dock, held).isDisabled(), held + " waits while it picks");
+            }
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-ram-pick").dispose();
+
+            // Armed: Ram names the target and roll, the main button rams, and the note gives the damage both ways.
+            GpuFlightActions ramming = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable,
+                  GpuFlightActions.Landing.NONE, false, 0, ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Ramming(false, List.of(), lucifer));
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  List.of(), null, List.of(), 40, 2, ramming), aeroCommands));
+            assertTrue(button(dock, "dock-ram").isChecked(), "pressed while armed");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.ramArmed", "Lucifer", "8+"),
+                  sub(dock, "dock-ram"));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.ramNow", "Lucifer", "8+",
+                  lucifer.odds())), button(dock, "dock-main").getText().toString());
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteRam", 42, 9), label(dock, "dock-stand-note"));
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-ram").dispose();
+            click(hud, button(dock, "dock-main"));
             assertEquals(List.of(DONE), ran);
             ran.clear();
 

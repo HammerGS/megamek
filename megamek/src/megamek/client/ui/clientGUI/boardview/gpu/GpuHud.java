@@ -1047,6 +1047,9 @@ final class GpuHud implements GpuBoardHud {
             return true;
         } else if (dock.releaseChosen()) {
             return true;
+        } else if (ramming(inputs)) {
+            // A flight's ram: Esc leaves the pick, or disarms the ram, where CANCEL would clear the whole flight.
+            source.moves().leaveRam();
         } else if (swingMovement(inputs)) {
             return false;
         } else if (state.inspected != Entity.NONE) {
@@ -1061,6 +1064,16 @@ final class GpuHud implements GpuBoardHud {
             state.dialog = GpuHudState.Dialog.MENU;
         }
         return true;
+    }
+
+    /** The local movement turn of a flight that picks its ram's target or has one armed. */
+    private static boolean ramming(Inputs inputs) {
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        GpuFlight flight = move.traits().flight();
+        GpuFlightActions.Ramming ramming = (flight == null) ? GpuFlightActions.Ramming.NONE
+              : flight.actions().ramming();
+        return inputs.frame().status().myTurn() && inputs.frame().status().phase().isMovement() && move.active()
+              && (ramming.picking() || ramming.armed() != null);
     }
 
     /**
