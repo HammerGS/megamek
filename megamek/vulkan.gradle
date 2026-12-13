@@ -55,7 +55,12 @@ tasks.register('bakeVulkanShaders', JavaExec) {
     classpath = sourceSets.vulkanCompiler.runtimeClasspath
     mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanShaders'
     outputs.dir(shaders)
-    args shaders.get().dir('megamek/client/ui/clientGUI/boardview/gpu/spv').asFile
+    def output = shaders.get().dir('megamek/client/ui/clientGUI/boardview/gpu/spv')
+    args output.asFile
+    // A bake is a complete set. Omit renamed or retired binaries from incremental preview JARs.
+    doFirst {
+        output.asFileTree.matching { include '*.spv' }.each { java.nio.file.Files.delete(it.toPath()) }
+    }
 }
 
 // The map source starts a real Game, whose milestone loader reads mmconf relative to the working directory.
