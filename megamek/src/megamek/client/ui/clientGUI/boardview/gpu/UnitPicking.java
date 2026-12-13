@@ -142,7 +142,12 @@ final class UnitPicking {
         if (Math.abs(world.det()) < .0000001f) {
             return Float.POSITIVE_INFINITY;
         }
-        Ray local = new Ray(ray.origin, ray.direction).mul(new Matrix4(world).inv());
+        // Transform the direction as a vector. Subtracting two distant transformed points loses
+        // enough precision to miss narrow silhouettes with a long camera ray.
+        var inverse = new Matrix4(world).inv();
+        Ray local = new Ray();
+        local.origin.set(ray.origin).mul(inverse);
+        local.direction.set(ray.direction).rot(inverse).nor();
         Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
         float nearest = Float.POSITIVE_INFINITY;
         for (var part : node.parts) {

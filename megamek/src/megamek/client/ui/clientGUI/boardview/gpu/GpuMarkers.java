@@ -412,7 +412,7 @@ final class GpuMarkers implements Disposable {
         };
     }
 
-    private static Color color(int rgb) {
+    static Color color(int rgb) {
         Color color = new Color();
         Color.rgb888ToColor(color, rgb);
         return color;

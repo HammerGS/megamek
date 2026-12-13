@@ -58,6 +58,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             start.checkOffset(moving);
             start.checkOffset(end);
             check.shadows(clean, after.tiles().size());
+            check.contactOnly(clean, after, playback);
             board.units(empty, playback);
             if (clean.mismatch(render(board, target, commands, readback, 0)) >= 0) {
                 throw new AssertionError("Unit removal left a shadow, ID or depth change");
@@ -102,7 +103,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var pixels = render(board, target, commands, readback, 0);
         if (output != null) { save(pixels, output); }
         Footprint result = null;
-        if (shown.units().size() != 2) { throw new AssertionError("Expected two visible units"); }
+        if (shown.units().size() != 3) { throw new AssertionError("Expected two units and a contact"); }
         for (int i = 0; i < shown.units().size(); i++) {
             var unit = shown.units().get(i);
             var point = unit.id() == id ? expected : center(unit.location());
@@ -115,7 +116,12 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
 
     private Footprint footprint(ByteBuffer pixels, int expected, BoardScene.Unit unit, Vector3 point) {
         int w = target.width(), h = target.height(), size = w * h;
-        var ndc = point.cpy().prj(camera.camera.combined);
+        var ndc = point.cpy();
+        if (unit.sensorContact()) {
+            float height = BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES;
+            ndc.z += .5f * (BoardGeometry.hexScale() + height * (1 + GpuMarkers.THICKNESS_RATIO));
+        }
+        ndc.prj(camera.camera.combined);
         float x = (1 + ndc.x) * .5f * w, y = (1 - ndc.y) * .5f * h;
         float nearest = Float.POSITIVE_INFINITY;
         int count = 0, sample = -1, colors = 0;
@@ -125,6 +131,13 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             if (pixels.getInt(offset) != expected) { continue; }
             float z = pixels.getFloat(4 * (2 * size + p));
             if (!(z > 0 && z < 1)) { throw new AssertionError("Invalid unit depth " + z); }
+            if (unit.sensorContact()) {
+                int rgb = (pixels.get(4 * p) & 255) << 16 | (pixels.get(4 * p + 1) & 255) << 8
+                      | (pixels.get(4 * p + 2) & 255);
+                if (rgb != GpuMarkers.SENSOR_RGB) {
+                    throw new AssertionError("Unexpected contact tint #" + Integer.toHexString(rgb));
+                }
+            }
             count++;
             colors = 31 * colors + pixels.getInt(4 * p);
             int px = p % w, py = p / w;
@@ -142,12 +155,32 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         if (sample < 0 || count < 64) { throw new AssertionError("Missing visible unit " + unit.id()); }
         var hit = board.pickUnit(sample % w, sample / w, w, h);
-        if (hit == null || hit.id() != unit.id()) { throw new AssertionError("Wrong unit pick for " + unit.id()); }
+        if (!unit.equals(hit)) {
+            throw new AssertionError("Wrong unit pick for " + unit.id() + " at " + sample % w + "," + sample / w
+                  + " projected " + x + "," + y + " got " + (hit == null ? "null" : hit.id()));
+        }
         float dx = (float) sumX / count + .5f - x, dy = (float) sumY / count + .5f - y;
         if (Math.hypot(dx, dy) > .45f * BoardGeometry.width() / camera.camera.zoom) {
             throw new AssertionError("Unit " + unit.id() + " drawn away from its pose by " + dx + ", " + dy);
         }
         return new Footprint(dx, dy, count, sample, colors);
+    }
+
+    private void contactOnly(ByteBuffer clean, BoardScene scene, UnitPlayback playback) {
+        var contact = scene.units().stream().filter(BoardScene.Unit::sensorContact).findFirst().orElseThrow();
+        board.units(scene.withUnits(List.of(contact)), playback);
+        var pixels = render(board, target, commands, readback, 0);
+        int size = target.width() * target.height(), id = scene.tiles().size() + 1;
+        for (int p = 0; p < size; p++) {
+            if (pixels.getInt(4 * (size + p)) == id) { continue; }
+            if (pixels.getInt(4 * p) != clean.getInt(4 * p)) {
+                throw new AssertionError("Contact changed the unoccupied board at pixel " + p);
+            }
+        }
+        var front = footprint(pixels, id, contact, center(contact.location()));
+        pixels = render(board, target, commands, readback, GpuMarkers.SPIN_PERIOD_SECONDS / 2);
+        var back = footprint(pixels, id, contact, center(contact.location()));
+        System.out.printf("Anonymous contact verified, %d front and %d back pixels%n", front.count, back.count);
     }
 
     private void shadows(ByteBuffer clean, int tiles) {
@@ -171,8 +204,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
               new BoardScene.Concealed(unit.id(), scene.boardId())).toList();
         playback.accept(events, empty, ignored -> false);
         board.units(playback.present(empty), playback);
-        var pixels = render(board, target, commands, readback, 0);
         int w = target.width(), h = target.height(), size = w * h;
+        if (board.pickUnit(last.sample % w, last.sample / w, w, h) != null) {
+            throw new AssertionError("Concealed unit is pickable before the next frame");
+        }
+        var pixels = render(board, target, commands, readback, 0);
         for (int p = 0; p < size; p++) {
             if (pixels.getInt(4 * (size + p)) > empty.tiles().size()) {
                 throw new AssertionError("Concealed unit ID remained at pixel " + p);

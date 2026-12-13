@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Vector;
 import javax.swing.JPanel;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.common.Player;
 import megamek.common.board.Board;
@@ -19,7 +20,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.UnitLocation;
 
-/** A live board source captures both sides of one movement packet on the EDT. */
+/** A live board source captures a sensor update and a friendly walk on the EDT. */
 record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movement movement, int id) {
     static VulkanUnitFixture capture(File input) throws Exception {
         var game = new Game();
@@ -41,27 +42,44 @@ record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movemen
         var atlas = new File(System.getProperty("megamek.vulkan.unitFixture"));
         var mover = deploy(game, atlas, 1, local, from, facing);
         var friend = deploy(game, atlas, 2, local, positions.get(2), facing);
-        var enemy = deploy(game, atlas, 3, opponent, positions.get(3), facing);
+        var contact = positions.get(3);
+        var approach = positions.get(4);
+        var enemy = deploy(game, atlas, 3, opponent, approach, approach.direction(contact));
         int id = mover.getId();
         try (var view = new BoardClientState(game, null, null, 0, null)) {
             view.setLocalPlayer(local);
             var panel = new JPanel();
             try (var source = new GpuBoardSource(view, () -> panel)) {
                 var initial = source.takeFrame().scene();
-                if (initial.units().stream().noneMatch(unit -> unit.id() == enemy.getId())) {
+                if (initial.units().stream().noneMatch(unit -> unit.id() == enemy.getId() && !unit.sensorContact())) {
                     throw new AssertionError("Opponent missing before concealment");
                 }
                 enemy.setHidden(true);
                 source.refresh();
-                var before = source.takeFrame().scene();
+                var hidden = source.takeFrame().scene();
+                if (hidden.units().stream().anyMatch(unit -> unit.id() == enemy.getId())) {
+                    throw new AssertionError("Hidden opponent is still visible");
+                }
+
+                game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
+                game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
+                enemy.setHidden(false);
+                enemy.addBeenDetectedBy(local);
+                source.refresh();
+                var blip = BoardScene.Pixels.copy(view.getRadarBlipImage());
+                verifyContact(source.takeFrame().scene(), enemy, blip);
+                walk(game, enemy, contact);
+                var detected = source.takeFrame();
+                if (!detected.movements().isEmpty()) {
+                    throw new AssertionError("Anonymous contact exposed its path");
+                }
+                var before = detected.scene();
+                verifyContact(before, enemy, blip);
                 var artwork = verify(before, mover, friend);
 
-                mover.moved = EntityMovementType.MOVE_WALK;
-                mover.setPosition(to);
-                var path = new Vector<>(List.of(new UnitLocation(id, from, facing, 0, before.boardId()),
-                      new UnitLocation(id, to, facing, 0, before.boardId())));
-                game.fireGameEvent(new GameEntityChangeEvent(game, mover, path));
+                walk(game, mover, to);
                 var frame = source.takeFrame();
+                verifyContact(frame.scene(), enemy, blip);
                 if (!artwork.equals(verify(frame.scene(), mover, friend))) {
                     throw new AssertionError("A straight walk changed the captured unit artwork");
                 }
@@ -75,6 +93,15 @@ record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movemen
                 return new VulkanUnitFixture(before, frame.scene(), moves.getFirst(), id);
             }
         }
+    }
+
+    private static void walk(Game game, Entity unit, Coords to) {
+        int id = unit.getId(), facing = unit.getFacing(), board = unit.getBoardId();
+        var path = new Vector<>(List.of(new UnitLocation(id, unit.getPosition(), facing, 0, board),
+              new UnitLocation(id, to, facing, 0, board)));
+        unit.moved = EntityMovementType.MOVE_WALK;
+        unit.setPosition(to);
+        game.fireGameEvent(new GameEntityChangeEvent(game, unit, path));
     }
 
     private static Entity deploy(Game game, File file, int id, Player owner, Coords at, int facing) throws Exception {
@@ -94,21 +121,40 @@ record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movemen
         for (var at : board.getCenter().allAtDistanceOrLess(8)) {
             var floor = board.getHex(at);
             if (floor == null || !floor.isClear() || floor.hasBridge()) { continue; }
-            var open = at.allAdjacent().stream().filter(coords -> {
-                var hex = board.getHex(coords);
-                return hex != null && hex.isClear() && !hex.hasBridge() && hex.getLevel() == floor.getLevel();
-            }).toList();
-            if (open.size() >= 4) {
-                return List.of(at, open.getFirst(), open.get(open.size() / 2), open.getLast());
+            var open = at.allAdjacent().stream().filter(c -> clear(board, c, floor.getLevel())).toList();
+            if (open.size() < 4) { continue; }
+            var contact = open.getLast();
+            var friend = open.get(open.size() / 2);
+            for (var approach : contact.allAdjacent()) {
+                if (!approach.equals(at) && !approach.equals(friend) && !approach.equals(open.getFirst())
+                      && clear(board, approach, floor.getLevel())) {
+                    return List.of(at, open.getFirst(), friend, contact, approach);
+                }
             }
         }
         throw new IllegalArgumentException("Unit check needs a level clearing near the board center");
     }
 
+    private static boolean clear(Board board, Coords coords, int level) {
+        var hex = board.getHex(coords);
+        return hex != null && hex.isClear() && !hex.hasBridge() && hex.getLevel() == level;
+    }
+
+    private static void verifyContact(BoardScene scene, Entity enemy, BoardScene.Pixels blip) {
+        var unit = scene.units().stream().filter(u -> u.id() == enemy.getId()).findFirst().orElseThrow();
+        var at = enemy.getPosition();
+        if (!unit.sensorContact() || unit.model() != null || unit.heat() != -1 || unit.height() != 1
+              || !unit.name().equals(Messages.getString("BoardView1.sensorReturn")) || !blip.equals(unit.image())
+              || !unit.location().equals(new BoardScene.Waypoint(at, scene.tile(at).elevation(), 0))
+              || !unit.footprint().equals(List.of(at)) || (unit.outlineRgb() & 0xffffff) != GpuMarkers.SENSOR_RGB) {
+            throw new AssertionError("Expected an anonymous sensor contact at " + at);
+        }
+    }
+
     private static BoardScene.Pixels verify(BoardScene scene, Entity mover, Entity friend) {
         var artwork = image(scene, mover);
-        if (scene.units().size() != 2 || !artwork.equals(image(scene, friend))) {
-            throw new AssertionError("Expected only two friendly units with the same artwork");
+        if (scene.units().size() != 3 || !artwork.equals(image(scene, friend))) {
+            throw new AssertionError("Expected two friendly units with the same artwork and one sensor contact");
         }
         return artwork;
     }

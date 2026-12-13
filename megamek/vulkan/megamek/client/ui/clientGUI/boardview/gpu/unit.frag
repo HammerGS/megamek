@@ -23,7 +23,7 @@ void main() {
         linear = thermalColor(token.z, relative, facing);
     } else {
         linear = pigment;
-        if (token.x >= 0.0) {
+        if (token.x >= 0.0 && mode != 3.0) {
             linear *= textureGrad(u_artwork, vec3(texCoord, token.x), du, dv).rgb;
         }
         // Tactical icons and sensor glyphs keep their authored colors.

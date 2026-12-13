@@ -105,10 +105,17 @@ final class VulkanUnits implements AutoCloseable {
             var local = UnitBounds.local(token.visual().instance);
             float sx = 2 / Math.max(.001f, local.getWidth());
             float sy = 2 / Math.max(.001f, local.getHeight());
+            var tint = image == contact ? GpuColor.linear(GpuMarkers.color(GpuMarkers.SENSOR_RGB)) : null;
             float[] data = token.vertices();
             for (int i = 0; i < data.length; i += 16) {
                 data[i + 6] *= (float) image.width() / artwork.width();
                 data[i + 7] *= (float) image.height() / artwork.height();
+                if (tint != null) {
+                    // Both faces and the rim of a spinning contact carry the same solid marker color.
+                    data[i + 8] = tint.r;
+                    data[i + 9] = tint.g;
+                    data[i + 10] = tint.b;
+                }
                 data[i + 12] = (data[i] - local.getCenterX()) * sx;
                 data[i + 13] = (data[i + 1] - local.getCenterY()) * sy;
                 data[i + 14] = data[i + 2] / MeepleVisual.HEIGHT;
