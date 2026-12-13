@@ -95,6 +95,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                               shader("impostor.vert"), shader("impostor.frag"), false);
                   var water = refractive ? new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
                         materials, vertex, shader("water.frag"), false, target.snapshotLayout()) : null;
+                  var glass = revision.glassDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
+                        target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
                   var tokens = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
@@ -107,7 +109,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         target.renderPass(), materials, revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad(), crust);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
-                        depth, impostors, volcanic, magma, waves, water, edges, tokens, unitDepth, ghost, units, cover,
+                        depth, impostors, volcanic, magma, waves, water, glass, edges, tokens, unitDepth, ghost, units, cover,
                         background, dynamic ? combat : null, damage, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();

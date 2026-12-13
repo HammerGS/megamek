@@ -1647,10 +1647,22 @@ final class BoardMultiHexBuilding {
         return Math.clamp(frequency, 4, 16);
     }
 
+    record Near(RigidGlb.Data opaque, RigidGlb.Data glass) { }
+
+    /** Clip the detailed shell once when both passes are needed. */
+    static Near near(Layout layout) {
+        var mesh = mesh(layout, 0);
+        return new Near(model(layout, 0, mesh), panes(layout, mesh));
+    }
+
     /** The hex's share at a level of detail, without its transparent materials ({@link #glass}), with its gear. */
     static RigidGlb.Data model(Layout layout, int lod) {
         if (lod < 0 || lod >= RigidGlb.LEVELS) { throw new IllegalArgumentException("Invalid multi-hex building LOD: " + lod); }
-        var data = mesh(layout, Math.min(lod, LODS - 1)).data(layout + "-lod" + lod, false);
+        return model(layout, lod, mesh(layout, Math.min(lod, LODS - 1)));
+    }
+
+    private static RigidGlb.Data model(Layout layout, int lod, GeneratedMesh mesh) {
+        var data = mesh.data(layout + "-lod" + lod, false);
         // Painted envelope and frame only: glazing, roof/decks, lights and bare equipment retain their finish.
         data.buildingPaint.addAll(Set.of(WALL, FRAME));
         var kit = equipment();
@@ -1671,8 +1683,9 @@ final class BoardMultiHexBuilding {
      * The share's transparent materials ({@link GodotMaterial#blended}), drawn after everything opaque without casting
      * shadows; null without any. One level: glass panes keep their shape at every distance.
      */
-    static RigidGlb.Data glass(Layout layout) {
-        var mesh = mesh(layout, 0);
+    static RigidGlb.Data glass(Layout layout) { return panes(layout, mesh(layout, 0)); }
+
+    private static RigidGlb.Data panes(Layout layout, GeneratedMesh mesh) {
         return mesh.has(true) ? mesh.data(layout + "-glass", true) : null;
     }
 

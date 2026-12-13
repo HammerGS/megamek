@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, OVERLAY }
+    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, TRANSLUCENT, OVERLAY }
     private final boolean wireframe, template, overlay;
     private long layout, pipeline;
 
@@ -54,6 +54,12 @@ public final class VulkanMeshPass implements AutoCloseable {
     public static VulkanMeshPass units(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment) {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, fragment == null, 0, Input.UNIT);
+    }
+
+    /** Front surfaces in linear light, with the existing depth test and no depth or ID writes. */
+    public static VulkanMeshPass translucent(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.TRANSLUCENT);
     }
 
     /** One indexed model with position and normal, blended in linear light without touching IDs or depth. */
@@ -130,13 +136,14 @@ public final class VulkanMeshPass implements AutoCloseable {
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
-            var outputs = depthOnly ? null : VulkanGraphicsPipeline.opaque(stack);
-            if (overlay) {
-                depth = null;
-                outputs = VulkanGraphicsPipeline.premultiplied(stack);
-            }
+            boolean translucent = input == Input.TRANSLUCENT;
+            if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
+            if (overlay) { depth = null; }
+            var outputs = depthOnly ? null : overlay || translucent
+                  ? VulkanGraphicsPipeline.premultiplied(stack) : VulkanGraphicsPipeline.opaque(stack);
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
-                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs);
+                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs,
+                  translucent ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -177,6 +184,12 @@ public final class VulkanMeshPass implements AutoCloseable {
         var values = stack.mallocFloat(CAMERA_BYTES / Float.BYTES);
         values.put(0, parameters, 0, values.capacity());
         vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, values);
+    }
+
+    /** Begin the transparent world pass. The caller records draws and ends the target. */
+    public void beginTranslucent(VkCommandBuffer cmd, VulkanTarget target, float[] camera) {
+        target.beginLines(cmd);
+        bind(cmd, target.width(), target.height(), camera);
     }
 
     void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices) {

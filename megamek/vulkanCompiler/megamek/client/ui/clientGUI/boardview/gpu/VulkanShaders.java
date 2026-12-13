@@ -111,6 +111,7 @@ public final class VulkanShaders {
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
             }
+            if (file.equals("glass.frag")) { return prefix + source.replace("MODEL_LIGHTING", lighting); }
             if (file.equals("magma.frag")) {
                 String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-flow.glsl"));
                 return prefix + source.replace("MODEL_LIGHTING",
@@ -192,7 +193,7 @@ public final class VulkanShaders {
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
-                  "crust.frag", "soil-crust.frag" }) {
+                  "crust.frag", "soil-crust.frag", "glass.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

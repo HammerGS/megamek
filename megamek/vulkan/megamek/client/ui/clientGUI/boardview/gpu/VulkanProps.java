@@ -29,6 +29,7 @@ final class VulkanProps {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
         VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
+        void glass(Coords owner, RigidGlb.Data model, Matrix4 transform);
         /** Borrow the exact near models for picking. Props have no roof, closed buildings have no floors. */
         void authored(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors);
         void beginStructure(BoardScene.Feature feature);
@@ -111,6 +112,12 @@ final class VulkanProps {
                     sink.beginStructure(feature);
                     place(owner, feature, surface, 1, false);
                     industrial(owner, BoardIndustrial.layout(scene, tile));
+                    sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
+                      && BoardMultiHexBuilding.supports(feature.asset())) {
+                    sink.beginStructure(feature);
+                    place(owner, feature, surface, 1, true);
+                    multiHex(owner, BoardMultiHexBuilding.layout(scene, tile, feature));
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
@@ -207,6 +214,17 @@ final class VulkanProps {
         if (first <= 1 && (end >= 1 || end == last)) { mask |= VulkanLod.MIDDLE; }
         if (end == last) { mask |= VulkanLod.FAR | VulkanLod.MACHINES; }
         return mask;
+    }
+
+    private void multiHex(Coords owner, BoardMultiHexBuilding.Layout layout) {
+        int last = BoardMultiHexBuilding.LODS - 1;
+        var near = BoardMultiHexBuilding.near(layout);
+        var glass = near.glass();
+        sink.unique(owner, near.opaque(), world, levelMask(0, 0, last));
+        for (int lod = 1; lod <= last; lod++) {
+            sink.unique(owner, BoardMultiHexBuilding.model(layout, lod), world, levelMask(lod, lod, last));
+        }
+        if (glass != null) { sink.glass(owner, glass, world); }
     }
 
     private void industrial(Coords owner, BoardIndustrial.Layout layout) {
