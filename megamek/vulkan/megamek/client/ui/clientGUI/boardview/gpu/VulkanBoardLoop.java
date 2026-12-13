@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -13,32 +14,39 @@ import org.megamek.render.vulkan.VulkanWindow;
 
 /** The source publishes on Swing. Only the window thread advances the timeline and installs revisions. */
 final class VulkanBoardLoop {
-    private final BoardSource source;
+    private BoardSource source;
     private final VulkanWindow window;
     private final VulkanPlayback timeline = new VulkanPlayback();
     private final BoardCamera camera;
-    private final GpuBoardClicks clicks;
+    private GpuBoardClicks clicks;
     private final int limit;
     private final long start;
     private int shown, installations;
     private boolean loadingShown;
     private boolean eid;
     private double seconds;
-
-    VulkanBoardLoop(BoardSource source, VulkanWindow window, int limit, long start) {
-        this.source = source;
-        clicks = source instanceof GpuBoardSource game
-              ? new GpuBoardClicks(game, new GpuHudState(timeline.history)) : null;
+    VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
         this.limit = limit;
         this.start = start;
-        timeline.take(source, 0);
-        camera = VulkanMapPreview.camera(timeline.scene(), window, source.uiPreferences().scale());
+        camera = VulkanMapPreview.camera(null, window, 1);
     }
 
-    int run(String filter, boolean offsets) throws IOException {
-        VulkanBoardSession.run(filter, window, VulkanTarget.Mode.DISPLAY, camera, this::prepare, true, offsets,
-              source.isGameplay(), this::frames);
+    int run(String filter, boolean offsets, Future<? extends BoardSource> opening, boolean gameplay) throws IOException {
+        VulkanBoardSession.run(filter, window, VulkanTarget.Mode.DISPLAY, camera, view -> {
+            if (source == null) {
+                source = await(view, opening, null);
+                if (source == null) { return null; }
+                if (source instanceof GpuBoardSource game) {
+                    clicks = new GpuBoardClicks(game, new GpuHudState(timeline.history));
+                }
+                timeline.take(source, 0);
+                var size = window.metrics();
+                camera.resize(window.width(), window.height(), timeline.scene(),
+                      size.drawable() ? size.framebufferScale(source.uiPreferences().scale()) : 1);
+            }
+            return prepare(view);
+        }, true, offsets, gameplay, this::frames);
         if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
         System.out.printf("Presented %d preview frames across %d board installation%s%n", shown, installations,
               installations == 1 ? "" : "s");
@@ -68,34 +76,37 @@ final class VulkanBoardLoop {
         return null;
     }
 
-    /** Keep GLFW and Vulkan on the owner thread. Consume the next publication only once the job has drained. */
     private VulkanScene.Revision load(VulkanBoardSession view, VulkanScene.Load job) throws IOException {
         try (var loader = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Vulkan board loader").factory())) {
-            var ready = loader.submit(job::build);
             try {
-                while (!source.isClosed() && window.pollEvents()) {
-                    if (!ready.isDone() && window.updateTarget(view.target(), view.chain())) {
-                        float scale = window.metrics().framebufferScale(source.uiPreferences().scale());
-                        view.ui().loading(job.progress.snapshot(), scale);
-                        if (view.present() && !loadingShown) {
-                            loadingShown = true;
-                            if (limit <= 0) { window.show(); }
-                            System.out.printf("First loading frame in %.1f ms%n", (System.nanoTime() - start) / 1e6);
-                        }
-                    }
-                    try {
-                        return ready.get(60, TimeUnit.MILLISECONDS);
-                    } catch (TimeoutException waiting) {
-                        // Poll for resize, Escape or close without spinning or delaying a completed job.
-                    }
-                }
-                return null;
+                return await(view, loader.submit(job::build), job.progress);
             } finally {
                 // Terrain uses nested fork/join tasks. Cancel cooperatively and let the executor drain them.
                 job.cancel();
-                view.ui().clear();
-                view.input().clearPick(window);
             }
+        }
+    }
+
+    /** Only the window owner services input, resize and presentation while Swing or the terrain worker prepares data. */
+    private <T> T await(VulkanBoardSession view, Future<T> ready, TerrainLoadProgress progress) throws IOException {
+        try {
+            while ((source == null || !source.isClosed()) && window.pollEvents()) {
+                if (!ready.isDone() && window.updateTarget(view.target(), view.chain())) {
+                    float scale = window.metrics().framebufferScale(source == null ? 1 : source.uiPreferences().scale());
+                    view.ui().loading(progress == null ? null : progress.snapshot(), scale);
+                    if (view.present() && !loadingShown) {
+                        loadingShown = true;
+                        if (limit <= 0) { window.show(); }
+                        System.out.printf("First loading frame in %.1f ms%n", (System.nanoTime() - start) / 1e6);
+                    }
+                }
+                try {
+                    return ready.get(60, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException waiting) {
+                    // Poll for resize, Escape or close without spinning or delaying a completed job.
+                }
+            }
+            return null;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted loading board", interrupted);
@@ -103,6 +114,9 @@ final class VulkanBoardLoop {
             if (failed.getCause() instanceof Error error) { throw error; }
             if (failed.getCause() instanceof RuntimeException cause) { throw cause; }
             throw new IOException("Cannot load board", failed.getCause());
+        } finally {
+            view.ui().clear();
+            view.input().clearPick(window);
         }
     }
 
@@ -120,6 +134,7 @@ final class VulkanBoardLoop {
     }
 
     private boolean frames(VulkanBoardSession view) throws IOException {
+        if (source == null) { return false; }
         if (limit <= 0 && !loadingShown && shown == 0 && view.board() != null) { window.show(); }
         var board = view.board();
         if (board == null) {

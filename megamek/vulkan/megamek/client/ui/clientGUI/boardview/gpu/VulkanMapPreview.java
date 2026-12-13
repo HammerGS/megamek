@@ -5,7 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.FutureTask;
+import java.util.concurrent.CompletableFuture;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -27,14 +27,15 @@ public final class VulkanMapPreview {
         System.getProperties().putIfAbsent("org.lwjgl.system.stackSize", "256");
         long start = System.nanoTime();
         Path input = board(args[0]);
-        var capture = new FutureTask<>(() -> open(input.toFile()));
-        SwingUtilities.invokeAndWait(capture);
+        var capture = CompletableFuture.supplyAsync(() -> open(input.toFile()), SwingUtilities::invokeLater);
         int limit = Integer.getInteger("megamek.vulkan.previewFrames", 0);
         String filter = System.getProperty("megamek.vulkan.device", "");
-        try (var source = capture.get();
-              var window = VulkanWindow.standalone("MegaMek - " + input.getFileName(), WIDTH, HEIGHT, false)) {
-            var loop = new VulkanBoardLoop(source, window, limit, start);
-            loop.run(filter, false);
+        try (var window = VulkanWindow.standalone("MegaMek - " + input.getFileName(), WIDTH, HEIGHT, false)) {
+            var loop = new VulkanBoardLoop(window, limit, start);
+            loop.run(filter, false, capture, false);
+        } finally {
+            // Closing during map capture still retires the source and its Swing timer when capture finishes.
+            capture.thenAcceptAsync(GpuMapSource::close, SwingUtilities::invokeLater);
         }
     }
 

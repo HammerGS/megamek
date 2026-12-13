@@ -32,10 +32,10 @@ final class VulkanUpdateCheck implements BoardSource {
 
     static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets) throws Exception {
         var capture = new FutureTask<>(() -> new VulkanUpdateCheck(fixture));
-        SwingUtilities.invokeAndWait(capture);
+        SwingUtilities.invokeLater(capture);
+        var loop = new VulkanBoardLoop(window, 16, System.nanoTime());
+        int revisions = loop.run(filter, offsets, capture, true);
         var source = capture.get();
-        var loop = new VulkanBoardLoop(source, window, 16, System.nanoTime());
-        int revisions = loop.run(filter, offsets);
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
               || revisions != 2) {
             throw new AssertionError("Live updates lost a publication or rebuilt unexpected terrain: " + revisions);

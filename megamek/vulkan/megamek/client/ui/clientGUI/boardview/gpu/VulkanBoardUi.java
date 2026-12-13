@@ -95,7 +95,9 @@ final class VulkanBoardUi implements AutoCloseable {
         initialize();
         if (loadingFont == null) { loadingFont = face(UiDefaults.ROBOTO); }
         int w = target.width(), h = target.height();
-        String text = step.total() > 1 ? step.text() : Messages.getString("GpuBoard.loading." + step.task());
+        boolean measured = step != null && step.total() > 1;
+        String text = step == null ? Messages.getString("GpuBoard.previewLoading")
+              : measured ? step.text() : Messages.getString("GpuBoard.loading." + step.task());
         if (text.equals(card) && width == w && height == h && scale == factor) { return; }
         panel.clear();
         var font = loadingFont.deriveFont(17 * factor);
@@ -109,7 +111,7 @@ final class VulkanBoardUi implements AutoCloseable {
         float span = Math.min(w * .86f, 520 * factor);
         float fit = Math.min(1, span / Math.max(1, label.width()));
         label.draw(Math.round((w - label.width() * fit) / 2), h / 2, fit, argb8888(UiDefaults.TEXT), panel);
-        if (step.total() > 1) {
+        if (measured) {
             float x = (w - span) / 2, y = h * .5f + 21 * factor;
             float thickness = Math.max(1, 3 * factor);
             panel.rectangle(x, y, span, thickness, argb8888(UiDefaults.LINE));
