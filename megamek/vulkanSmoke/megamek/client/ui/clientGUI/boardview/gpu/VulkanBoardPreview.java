@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardSmoke.shader;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import static org.lwjgl.vulkan.VK11.*;
 
 import java.awt.image.BufferedImage;
@@ -33,7 +33,7 @@ public final class VulkanBoardPreview {
     public static void main(String[] args) throws Exception {
         GdxNativesLoader.load();
         Configuration.setDataDir(new File(System.getProperty("megamek.vulkan.data")));
-        Path input = Configuration.dataDir().toPath().resolve("boards").resolve(args[2]);
+        Path input = Configuration.dataDir().toPath().resolve("boards").resolve(args[1]);
         if (!Files.isRegularFile(input)) { throw new IOException("Missing board " + input); }
         long start = System.nanoTime();
         var capture = new FutureTask<>(() -> {
@@ -55,7 +55,7 @@ public final class VulkanBoardPreview {
         long loaded = System.nanoTime();
         System.out.printf("Board %s, %dx%d, %d features, load %.1f ms%n", input.getFileName(), scene.width(),
               scene.height(), scene.tiles().stream().mapToInt(tile -> tile.features().size()).sum(), (loaded - start) / 1e6);
-        run(Path.of(args[0]), args[1], camera, prepare(scene, camera), input.getFileName().toString(), fixture);
+        run(args[0], camera, prepare(scene, camera), input.getFileName().toString(), fixture);
     }
 
     private static VulkanScene.Revision prepare(BoardScene scene, BoardCamera camera) {
@@ -77,7 +77,7 @@ public final class VulkanBoardPreview {
         return revision;
     }
 
-    private static void run(Path shaders, String filter, BoardCamera camera, VulkanScene.Revision revision,
+    private static void run(String filter, BoardCamera camera, VulkanScene.Revision revision,
           String name, VulkanUnitFixture fixture) throws IOException {
         boolean visible = Boolean.getBoolean("showWindow");
         boolean eid = Boolean.getBoolean("eid");
@@ -89,25 +89,25 @@ public final class VulkanBoardPreview {
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
-                    shader(shaders, "compact"), shader(shaders, "cull"));
+                    shader("compact"), shader("cull"));
               var units = new VulkanUnits(revision.picking());
               var shadow = new VulkanShadow(gpu, 2048, !units.empty());
               var materials = materials(gpu, shadow, revision, units.artwork());
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                    shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
+                    shader("mesh.vert"), shader("mesh.frag"), false);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
-                    shader(shaders, "shadow.vert"), shader(shaders, "shadow.frag"), true);
+                    shader("shadow.vert"), shader("shadow.frag"), true);
               var impostors = revision.opaqueDraws() == revision.meshDraws() ? null
                     : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                          shader(shaders, "impostor.vert"), shader(shaders, "impostor.frag"), false);
+                          shader("impostor.vert"), shader("impostor.frag"), false);
               var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                    materials, shader(shaders, "mesh.vert"), shader(shaders, "water.frag"), false, target.snapshotLayout());
+                    materials, shader("mesh.vert"), shader("water.frag"), false, target.snapshotLayout());
               var edges = !visible && !eid && units.empty() ? null : VulkanMeshPass.wireframe(gpu, cache.handle(), target.renderPass(),
-                    materials, shader(shaders, "eid.vert"), shader(shaders, "eid.frag"), visibility.vertexLayout());
+                    materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
               var tokens = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
-                    materials, shader(shaders, "unit.vert"), shader(shaders, "unit.frag"));
+                    materials, shader("unit.vert"), shader("unit.frag"));
               var unitDepth = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
-                    materials, shader(shaders, "unit-shadow.vert"), null);
+                    materials, shader("unit-shadow.vert"), null);
               var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
                     depth, impostors, water, edges, tokens, unitDepth, units, Boolean.getBoolean("explicitOffsets"))) {
             // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.

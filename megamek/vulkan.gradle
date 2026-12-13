@@ -8,23 +8,30 @@ sourceSets {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
+    vulkanCompiler {
+        java.srcDirs = ['vulkanCompiler']
+        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output
+    }
     vulkanSmoke {
         java.srcDirs = ['vulkanSmoke']
         resources.srcDirs = ['vulkanSmoke']
-        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
-        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output
+        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output
     }
 }
 configurations {
     vulkanImplementation.extendsFrom implementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
+    vulkanCompilerImplementation.extendsFrom vulkanImplementation
+    vulkanCompilerRuntimeOnly.extendsFrom vulkanRuntimeOnly
     vulkanSmokeImplementation.extendsFrom vulkanImplementation
     vulkanSmokeRuntimeOnly.extendsFrom vulkanRuntimeOnly
 }
 
 dependencies {
     vulkanImplementation project(':render-vulkan')
-    vulkanSmokeImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
+    vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
     def arch = System.getProperty('os.arch')
     def platform = os.startsWith('windows') ? 'windows' : (os.contains('mac') || os.contains('darwin')) ? 'macos' : 'linux'
@@ -33,17 +40,17 @@ dependencies {
         // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
         vulkanRuntimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
     }
-    vulkanSmokeRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
+    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
 }
 
-def shaders = layout.buildDirectory.dir('vulkan/shaders')
+def shaders = layout.buildDirectory.dir('generated/vulkanShaders')
 tasks.register('bakeVulkanShaders', JavaExec) {
     group = 'build'
     description = 'Build board compute and graphics shaders as Vulkan SPIR-V.'
-    classpath = sourceSets.vulkanSmoke.runtimeClasspath
+    classpath = sourceSets.vulkanCompiler.runtimeClasspath
     mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanShaders'
     outputs.dir(shaders)
-    args shaders.get().asFile
+    args shaders.get().dir('megamek/client/ui/clientGUI/boardview/gpu/spv').asFile
 }
 
 // The map source starts a real Game, whose milestone loader reads mmconf relative to the working directory.
@@ -73,7 +80,7 @@ tasks.register('stageVulkanBoardConfig', Copy) {
         // Isolate test log rotation from the running client.
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
-        classpath = sourceSets.vulkanSmoke.runtimeClasspath
+        classpath = sourceSets.vulkanSmoke.runtimeClasspath + files(shaders)
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
@@ -81,7 +88,7 @@ tasks.register('stageVulkanBoardConfig', Copy) {
         for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
-        args shaders.get().asFile, providers.gradleProperty('vulkanDevice').getOrElse('')
+        args providers.gradleProperty('vulkanDevice').getOrElse('')
         if (board) {
             dependsOn 'stageVulkanBoardConfig'
             if (providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {

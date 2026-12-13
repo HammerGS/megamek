@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardSmoke.shader;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
@@ -21,8 +21,7 @@ public final class VulkanKitSmoke {
     private VulkanKitSmoke() { }
 
     public static void main(String[] args) throws IOException {
-        Path shaders = Path.of(args[0]);
-        String filter = args.length > 1 ? args[1] : "";
+        String filter = args.length > 0 ? args[0] : "";
         boolean present = Boolean.getBoolean("present");
         boolean compare = !present && Boolean.getBoolean("compareOpenGl");
         long start = System.nanoTime();
@@ -45,11 +44,11 @@ public final class VulkanKitSmoke {
               var shadow = new VulkanShadow(gpu, 2048);
               var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, textures.layers(), shadow);
               var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 2,
-                    shader(shaders, "compact"), shader(shaders, "cull"));
+                    shader("compact"), shader("cull"));
               var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                    shader(shaders, "mesh.vert"), shader(shaders, "mesh.frag"), false);
+                    shader("mesh.vert"), shader("mesh.frag"), false);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
-                    shader(shaders, "shadow.vert"), shader(shaders, "shadow.frag"), true);
+                    shader("shadow.vert"), shader("shadow.frag"), true);
               var gl = compare ? new GlKitReference(VulkanShaders.mesh("mesh.vert", false, false),
                     VulkanShaders.mesh("mesh.frag", false, false), VulkanShaders.mesh("mesh.vert", false, true),
                     VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size()) : null;

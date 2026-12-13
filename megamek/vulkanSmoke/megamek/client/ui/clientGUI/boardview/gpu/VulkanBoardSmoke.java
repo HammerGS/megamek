@@ -2,14 +2,11 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.InstanceFixture.*;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 
 import org.megamek.render.InstancePass;
@@ -24,21 +21,15 @@ public final class VulkanBoardSmoke {
     private VulkanBoardSmoke() { }
 
     public static void main(String[] args) throws IOException {
-        var shaders = Path.of(args[0]);
-        try (var gpu = VulkanDevice.open(args.length > 1 ? args[1] : "");
+        try (var gpu = VulkanDevice.open(args.length > 0 ? args[0] : "");
               // Each fixture uses three descriptor sets, freed with the pass.
               var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 9,
-                    shader(shaders, "compact"), shader(shaders, "cull"))) {
+                    shader("compact"), shader("cull"))) {
             System.out.println("Vulkan " + gpu.name() + ", portability subset " + gpu.portability());
             verify(gpu.name(), data -> run(gpu, pass, data, 0, 0, 0));
             verifyMasks(gpu, pass);
         }
         if (Boolean.getBoolean("compareOpenGl")) { OpenGlInstanceCheck.run(); }
-    }
-
-    static ByteBuffer shader(Path dir, String name) throws IOException {
-        byte[] bytes = Files.readAllBytes(dir.resolve(name + ".spv"));
-        return ByteBuffer.allocateDirect(bytes.length).order(ByteOrder.nativeOrder()).put(bytes).flip();
     }
 
     /** A draws a transition and an entirely omitted command. B draws the settled current level. */
