@@ -17,6 +17,9 @@ public final class VulkanWindow implements AutoCloseable {
     private final boolean ownsGlfw;
     private long window;
     private boolean needsMapping;
+    private Boolean requestedFullscreen;
+    private int normalX, normalY, normalWidth, normalHeight;
+    private boolean maximized;
 
     private VulkanWindow(long window, boolean ownsGlfw) {
         this.window = window;
@@ -89,6 +92,76 @@ public final class VulkanWindow implements AutoCloseable {
     public int width() { return metrics().pixelWidth(); }
     public int height() { return metrics().pixelHeight(); }
 
+    /** Include pending changes so repeated toggles before the next frame cancel each other. */
+    public boolean fullscreen() {
+        requireOpen();
+        return requestedFullscreen != null ? requestedFullscreen : glfwGetWindowMonitor(window) != 0;
+    }
+
+    /** Safe from an input callback. Switch monitors only after event dispatch has returned. */
+    public void fullscreen(boolean enabled) {
+        requireOpen();
+        requestedFullscreen = enabled;
+    }
+
+    private void applyFullscreen(boolean enabled) {
+        requestedFullscreen = null;
+        long monitor = glfwGetWindowMonitor(window);
+        if (enabled == (monitor != 0)) { return; }
+        int[] x = { 0 }, y = { 0 };
+        if (enabled) {
+            maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+            if (maximized) { glfwRestoreWindow(window); }
+            // GLFW window positions and sizes are in screen coordinates, including on Retina displays.
+            boolean wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
+            if (!wayland) { glfwGetWindowPos(window, x, y); }
+            glfwGetWindowSize(window, logicalWidth, logicalHeight);
+            normalX = x[0];
+            normalY = y[0];
+            normalWidth = logicalWidth[0];
+            normalHeight = logicalHeight[0];
+            // Wayland does not expose global placement. Its compositor decides the restored position.
+            monitor = wayland ? glfwGetPrimaryMonitor() : currentMonitor();
+            var mode = monitor == 0 ? null : glfwGetVideoMode(monitor);
+            if (mode != null) {
+                glfwSetWindowMonitor(window, monitor, 0, 0, mode.width(), mode.height(), mode.refreshRate());
+            }
+        } else {
+            if (normalWidth == 0) {
+                // A borrowed window may already be fullscreen when attached.
+                glfwGetMonitorWorkarea(monitor, x, y, logicalWidth, logicalHeight);
+                normalX = x[0];
+                normalY = y[0];
+                normalWidth = logicalWidth[0];
+                normalHeight = logicalHeight[0];
+            }
+            glfwSetWindowMonitor(window, 0, normalX, normalY, normalWidth, normalHeight, GLFW_DONT_CARE);
+        }
+        if (maximized && glfwGetWindowMonitor(window) == 0) { glfwMaximizeWindow(window); }
+    }
+
+    /** Prefer the monitor containing the largest part of the client area, with the primary winning ties. */
+    private long currentMonitor() {
+        var monitors = glfwGetMonitors();
+        if (monitors == null) { return 0; }
+        long best = 0, largest = -1;
+        int[] x = new int[1], y = new int[1];
+        for (int i = 0; i < monitors.limit(); i++) {
+            long monitor = monitors.get(i);
+            var mode = glfwGetVideoMode(monitor);
+            if (mode == null) { continue; }
+            glfwGetMonitorPos(monitor, x, y);
+            int w = Math.min(normalX + normalWidth, x[0] + mode.width()) - Math.max(normalX, x[0]);
+            int h = Math.min(normalY + normalHeight, y[0] + mode.height()) - Math.max(normalY, y[0]);
+            long area = (long) Math.max(w, 0) * Math.max(h, 0);
+            if (area > largest) {
+                best = monitor;
+                largest = area;
+            }
+        }
+        return best;
+    }
+
     /** Last window and framebuffer measurements. An unchanged monitor and size reuse the same snapshot. */
     public WindowMetrics metrics() { requireOpen(); return metrics; }
 
@@ -115,6 +188,7 @@ public final class VulkanWindow implements AutoCloseable {
     public boolean updateTarget(VulkanTarget target, VulkanSwapchain swapchain) {
         requireOpen();
         if (needsMapping) { show(); }
+        if (requestedFullscreen != null) { applyFullscreen(requestedFullscreen); }
         measure();
         if (!metrics.drawable() || glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_FALSE) { return false; }
         if (target.width() != width() || target.height() != height()) {

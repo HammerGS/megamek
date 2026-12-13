@@ -476,6 +476,7 @@ class GpuBattleView extends ApplicationAdapter {
         tuning = new GpuBoardTuning(theme.skin, source, boardCamera);
         // The switch resizes and redraws the window: after the HUD's event, not inside it.
         tuning.onDisplayMode(fullscreen -> Gdx.app.postRunnable(() -> setFullscreen(fullscreen)));
+        tuning.onVsync(enabled -> pace(false));
         // Before the scene renderers: the atmosphere starts with the board's conditions, as the first frame sets them.
         tuning.useScenario(source.scenarioAtmosphere(), true);
         createSceneRenderers();

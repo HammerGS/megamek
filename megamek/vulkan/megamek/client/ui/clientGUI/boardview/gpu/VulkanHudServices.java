@@ -91,7 +91,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     }
 
     /** DefaultLwjgl3Input's key map without its OpenGL window and callback installation. */
-    private static int gdxKey(int key) {
+    static int gdxKey(int key) {
         if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z) { return Input.Keys.A + key - GLFW_KEY_A; }
         if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) { return Input.Keys.NUM_0 + key - GLFW_KEY_0; }
         if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) { return Input.Keys.NUMPAD_0 + key - GLFW_KEY_KP_0; }

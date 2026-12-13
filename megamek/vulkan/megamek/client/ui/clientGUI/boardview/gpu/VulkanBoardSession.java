@@ -36,7 +36,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
               var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
-              var input = window == null ? null : new VulkanInput(window.handle(), camera)) {
+              var input = window == null ? null : new VulkanInput(window, camera)) {
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {

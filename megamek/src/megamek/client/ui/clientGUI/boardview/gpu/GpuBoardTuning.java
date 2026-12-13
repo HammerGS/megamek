@@ -109,6 +109,7 @@ final class GpuBoardTuning {
     /** Windowed or Fullscreen; the view switches the window and shows its state here every frame. */
     private final SelectBox<String> displayMode;
     private Consumer<Boolean> displayModeChange = fullscreen -> { };
+    private Consumer<Boolean> vsyncChange = enabled -> { };
     private GpuAtmosphereControls.Editor conditionsEditor;
     private Consumer<Runnable> materialPalette;
     private final List<Control> renderResolution;
@@ -199,11 +200,11 @@ final class GpuBoardTuning {
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera) {
-        this(skin, source, camera, false);
+        this(skin, source, camera, Gdx.graphics != null && GpuWireframe.supported());
     }
 
-    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean vulkan) {
-        supportsWireframe = vulkan || Gdx.graphics != null && GpuWireframe.supported();
+    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe) {
+        this.supportsWireframe = supportsWireframe;
         this.camera = camera;
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
@@ -256,18 +257,13 @@ final class GpuBoardTuning {
         displayMode = choice(skin, "Display mode", "tuning-display-mode", new String[] { "Windowed", "Fullscreen" },
               this::applyDisplayMode);
         vsync = checkbox(skin, "VSync", "tuning-vsync");
-        // The window's own preference, shown once here and then left to the user; Defaults never touches it.
-        // The Vulkan window currently uses a windowed FIFO swapchain.
-        displayMode.setDisabled(vulkan);
-        vsync.setDisabled(vulkan);
-        vsync.setChecked(vulkan || GpuBoardWindow.DEFAULT_VSYNC);
-        vsync.addListener(new TextTooltip("Synchronize with the monitor's refresh rate. Off leaves rendering uncapped.",
+        vsync.setChecked(GpuBoardWindow.DEFAULT_VSYNC);
+        vsync.addListener(new TextTooltip("Synchronize with the monitor's refresh rate.",
               skin, "menu"));
         vsync.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                Gdx.graphics.setVSync(vsync.isChecked());
-                Gdx.graphics.setForegroundFPS(0);
+                if (!syncing) { vsyncChange.accept(vsync.isChecked()); }
             }
         });
         renderResolution = controls(skin, List.of(new Knob("Render resolution", 50, 100, 10, "%.0f%%")),
@@ -1124,6 +1120,17 @@ final class GpuBoardTuning {
 
     /** The Display page's VSync choice, which the window follows while a board shows (GpuBattleView#pace). */
     boolean vsync() { return vsync.isChecked(); }
+
+    void onVsync(Consumer<Boolean> change) { vsyncChange = change; }
+
+    /** A surface can support only synchronized presentation. Reflect its actual mode without reapplying it. */
+    void showVsync(boolean enabled, boolean adjustable) {
+        vsync.setDisabled(!adjustable);
+        if (vsync.isChecked() == enabled) { return; }
+        syncing = true;
+        vsync.setChecked(enabled);
+        syncing = false;
+    }
 
     /** Sets the window's conditions editor, which "Planetary conditions..." opens. */
     void conditionsEditor(GpuAtmosphereControls.Editor editor) {

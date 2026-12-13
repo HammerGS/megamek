@@ -269,7 +269,14 @@ public final class VulkanKitSmoke {
             commands.submit(); // Static shadow, once per revision. Subsequent draws use the same queue.
             for (int i = 0; i < frames + 20 && shown < frames; i++) {
                 if (!window.poll(output, swapchain)) { return false; }
-                if (swapchain.present(output, render)) { shown++; }
+                boolean sync = shown < 1 || shown >= 3;
+                swapchain.vsync(sync);
+                if (swapchain.present(output, render)) {
+                    if (swapchain.vsync() != (sync || !swapchain.vsyncAdjustable())) {
+                        throw new AssertionError("Unexpected presentation mode on frame " + shown);
+                    }
+                    shown++;
+                }
             }
             if (shown != frames) { throw new IllegalStateException("Swapchain did not recover on resize"); }
             System.out.printf("Presented %d frames at %d x %d%n", shown, window.width(), window.height());

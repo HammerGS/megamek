@@ -12,6 +12,7 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
 import org.lwjgl.system.Callback;
+import org.lwjgl.system.Platform;
 import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanWindow;
 
@@ -29,13 +30,13 @@ final class VulkanInput implements AutoCloseable {
     private final double[] x = new double[1], y = new double[1];
     private GpuBoardClicks.Pick hover;
     private boolean resetClick;
-    private int button = -1;
+    private int button = -1, fullscreenKey = -1;
     private boolean dragged, orbiting, clicked, escape;
     private int pressModifiers, clickModifiers;
     private double previous, lastX, lastY, panX, panY, orbitX, orbitY, wheel, clickX, clickY;
 
-    VulkanInput(long window, BoardCamera camera) {
-        this.window = window;
+    VulkanInput(VulkanWindow host, BoardCamera camera) {
+        window = host.handle();
         this.camera = camera;
         previous = glfwGetTime();
         try {
@@ -64,7 +65,7 @@ final class VulkanInput implements AutoCloseable {
                 }
                 wheel -= vertical;
             });
-            glfwSetKeyCallback(window, this::key);
+            glfwSetKeyCallback(window, (handle, key, scan, action, mods) -> key(host, key, action, mods));
             glfwSetCharCallback(window, (handle, codepoint) -> {
                 if (battle != null) {
                     for (char c : Character.toChars(codepoint)) { battle.hud.keyTyped(c); }
@@ -73,6 +74,7 @@ final class VulkanInput implements AutoCloseable {
             glfwSetWindowFocusCallback(window, (handle, focused) -> {
                 if (!focused) {
                     release();
+                    fullscreenKey = -1;
                     held.clear();
                     presses.clear();
                     if (battle != null) {
@@ -185,8 +187,19 @@ final class VulkanInput implements AutoCloseable {
         dragged = orbiting = false;
     }
 
-    private void key(long window, int key, int scan, int action, int mods) {
-        if (battle != null && battle.services.key(battle.hud, key, action, modifiers(mods)) && action != GLFW_RELEASE) {
+    private void key(VulkanWindow host, int key, int action, int mods) {
+        int mask = modifiers(mods);
+        if (action == GLFW_PRESS && GpuBattleView.isFullscreenSwitch(VulkanHudServices.gdxKey(key), mask,
+              Platform.get() == Platform.MACOSX)) {
+            fullscreenKey = key;
+            host.fullscreen(!host.fullscreen());
+            return;
+        }
+        if (key != GLFW_KEY_UNKNOWN && key == fullscreenKey) {
+            if (action == GLFW_RELEASE) { fullscreenKey = -1; }
+            return;
+        }
+        if (battle != null && battle.services.key(battle.hud, key, action, mask) && action != GLFW_RELEASE) {
             return;
         }
         if (action == GLFW_REPEAT) { return; }

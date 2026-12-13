@@ -31,12 +31,15 @@ public final class VulkanSwapchain implements AutoCloseable {
     private long[] images, ready;
     private boolean dirty = true;
     private boolean suboptimal;
+    private boolean sync = true;
+    private int alternative, activeMode = VK_PRESENT_MODE_FIFO_KHR;
 
     public VulkanSwapchain(VulkanDevice gpu) {
         if (gpu.surface() == 0) { throw new IllegalArgumentException("No window surface"); }
         this.gpu = gpu;
         device = gpu.handle();
         try (var stack = MemoryStack.stackPush()) {
+            alternative = unpacedMode(stack);
             var properties = VkFormatProperties.malloc(stack);
             vkGetPhysicalDeviceFormatProperties(gpu.physical(), SOURCE, properties);
             filter = (properties.optimalTilingFeatures() & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0
@@ -59,6 +62,35 @@ public final class VulkanSwapchain implements AutoCloseable {
 
     public int width() { return width; }
     public int height() { return height; }
+
+    /** Effective setting for the next presentation, including the FIFO-only surface fallback. */
+    public boolean vsync() { return selectedMode() == VK_PRESENT_MODE_FIFO_KHR; }
+
+    public boolean vsyncAdjustable() { return alternative != VK_PRESENT_MODE_FIFO_KHR; }
+
+    /** Defer the change to the next acquisition. A second toggle can cancel it without a rebuild. */
+    public void vsync(boolean enabled) { sync = enabled; }
+
+    private int selectedMode() { return sync ? VK_PRESENT_MODE_FIFO_KHR : alternative; }
+
+    // IMMEDIATE allows tearing. MAILBOX keeps the compositor synchronized while letting the producer run ahead.
+    private int unpacedMode(MemoryStack stack) {
+        var count = stack.ints(0);
+        check(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu.physical(), gpu.surface(), count, null),
+              "Count surface present modes");
+        if (count.get(0) == 0) { return VK_PRESENT_MODE_FIFO_KHR; }
+        var modes = stack.mallocInt(count.get(0));
+        int status = vkGetPhysicalDeviceSurfacePresentModesKHR(gpu.physical(), gpu.surface(), count, modes);
+        // If the set grew between calls, the returned subset is still valid. Refresh on the next rebuild.
+        if (status != VK_INCOMPLETE) { check(status, "Read surface present modes"); }
+        int fallback = VK_PRESENT_MODE_FIFO_KHR;
+        for (int i = 0; i < count.get(0); i++) {
+            int mode = modes.get(i);
+            if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) { return mode; }
+            if (mode == VK_PRESENT_MODE_MAILBOX_KHR) { fallback = mode; }
+        }
+        return fallback;
+    }
 
     private long semaphore() {
         try (var stack = MemoryStack.stackPush()) {
@@ -119,6 +151,7 @@ public final class VulkanSwapchain implements AutoCloseable {
             if (format == VK_FORMAT_UNDEFINED || (caps.supportedUsageFlags() & VK_IMAGE_USAGE_TRANSFER_DST_BIT) == 0) {
                 throw new IllegalStateException("Surface no longer supports an SDR blit");
             }
+            alternative = unpacedMode(stack);
             int count = Math.max(caps.minImageCount(), SLOTS + 1);
             if (caps.maxImageCount() > 0) { count = Math.min(count, caps.maxImageCount()); }
             var info = VkSwapchainCreateInfoKHR.calloc(stack).sType$Default().surface(gpu.surface())
@@ -126,7 +159,7 @@ public final class VulkanSwapchain implements AutoCloseable {
                   .imageArrayLayers(1).imageUsage(VK_IMAGE_USAGE_TRANSFER_DST_BIT)
                   .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE).preTransform(caps.currentTransform())
                   .compositeAlpha(Integer.lowestOneBit(caps.supportedCompositeAlpha()))
-                  .presentMode(VK_PRESENT_MODE_FIFO_KHR).clipped(true).oldSwapchain(swapchain);
+                  .presentMode(selectedMode()).clipped(true).oldSwapchain(swapchain);
             info.imageExtent().set(w, h);
             var result = stack.mallocLong(1);
             drain();
@@ -149,6 +182,7 @@ public final class VulkanSwapchain implements AutoCloseable {
                 images[i] = handles.get(i);
                 ready[i] = semaphore();
             }
+            activeMode = info.presentMode();
             width = w;
             height = h;
             requestedWidth = framebufferWidth;
@@ -171,7 +205,8 @@ public final class VulkanSwapchain implements AutoCloseable {
             return false;
         }
         try (var stack = MemoryStack.stackPush()) {
-            if (dirty || framebufferWidth != requestedWidth || framebufferHeight != requestedHeight) {
+            if (dirty || selectedMode() != activeMode || framebufferWidth != requestedWidth
+                  || framebufferHeight != requestedHeight) {
                 if (!resize(framebufferWidth, framebufferHeight)) { return false; }
             }
             awaitSlot(slot);

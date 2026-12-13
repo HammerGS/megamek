@@ -171,7 +171,7 @@ final class VulkanBoardLoop {
 
     private void loadingDialog(VulkanBoardSession view, float scale) throws IOException {
         if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
-            var battle = view.ui().battle(window, game, timeline.history);
+            var battle = view.ui().battle(view, game, timeline.history);
             battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, false, 0, scale);
             view.input().battle(battle);
         } else {
@@ -224,7 +224,7 @@ final class VulkanBoardLoop {
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", factor, frame.panels().los());
             if (source instanceof GpuBoardSource game) {
-                var battle = view.ui().battle(window, game, timeline.history);
+                var battle = view.ui().battle(view, game, timeline.history);
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 boolean busy = timeline.running() || timeline.playback.reviewing() || timeline.history.replaying();
