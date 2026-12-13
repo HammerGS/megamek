@@ -63,7 +63,7 @@ public final class VulkanBoardPreview {
         var scene = fixture.initial();
         // Each live window samples a time in the scenario's daylight range. Pin only the diagnostic clock
         // so comparisons across drivers see the same sun, shadows and water reflections.
-        var sky = fixture.atmosphere();
+        var sky = fixture.start().scenarioAtmosphere();
         String hour = System.getProperty("megamek.vulkan.profileHour");
         var fixed = new BoardAtmosphere.Settings(hour == null ? BoardAtmosphere.DEFAULTS.hour() : Float.parseFloat(hour),
               sky.clouds(), sky.fog(), sky.groundLayerHeight(), sky.haze(), sky.exposure(), sky.effects(), sky.pressure(),

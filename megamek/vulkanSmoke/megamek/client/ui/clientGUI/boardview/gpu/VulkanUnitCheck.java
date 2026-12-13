@@ -95,7 +95,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     private void visibility(VulkanUnitFixture fixture, VulkanUnits units) throws IOException {
         var playback = new UnitPlayback();
         var initial = fixture.initial();
-        var hidden = fixture.hidden();
+        var hidden = fixture.concealed().scene();
         var contact = fixture.before().units().stream().filter(BoardScene.Unit::sensorContact).findFirst().orElseThrow();
         var enemy = initial.units().stream().filter(u -> u.id() == contact.id()).findFirst().orElseThrow();
         var from = center(enemy.location());
@@ -103,21 +103,45 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         try (var vacant = new VulkanUnits(empty)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
         }
+        VulkanUnitFixture.accept(playback, fixture.start());
         var shown = frame(playback, initial, enemy.id(), from, null);
+        VulkanUnitFixture.accept(playback, fixture.tracked());
+        var speed = UnitMotion.Speed.NORMAL;
+        playback.advance(0, speed);
+        var motion = playback.motions.get(enemy.id());
+        if (motion == null || !motion.isMoving()) { throw new AssertionError("Opponent never started moving"); }
+        playback.advance(.5 * motion.remainingSeconds() / speed.rate, speed);
+        var moving = fixture.tracked().scene();
+        var position = motion.surfacePosition(moving);
+        if (!motion.isMoving() || position.epsilonEquals(from, .001f)) {
+            throw new AssertionError("Expected an intermediate pose at concealment");
+        }
+        var visible = frame(playback, moving, enemy.id(), position, null);
+        VulkanUnitFixture.accept(playback, fixture.concealed());
         int w = target.width(), h = target.height();
-        if (!board.units(hidden, playback) || board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
+        if (playback.motions.containsKey(enemy.id()) || !board.units(playback.present(hidden), playback)
+              || board.pickUnit(visible.sample % w, visible.sample / w, w, h) != null) {
             throw new AssertionError("Opponent remained pickable after concealment");
         }
         var concealed = copyFrame();
-        if (board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
+        if (board.pickUnit(visible.sample % w, visible.sample / w, w, h) != null
+              || board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
             throw new AssertionError("Concealed opponent retained a pick");
         }
+        VulkanUnitFixture.accept(playback, fixture.blip());
+        frame(playback, fixture.blip().scene(), contact.id(), from, null);
+        VulkanUnitFixture.accept(playback, fixture.detected());
+        playback.advance(0, speed);
+        if (playback.motions.containsKey(contact.id())) { throw new AssertionError("Animated an anonymous path"); }
         frame(playback, fixture.before(), contact.id(), center(contact.location()), null);
         steady(units, fixture.before(), playback);
         board.units(hidden, playback);
         if (concealed.mismatch(render(board, target, commands, readback, 0)) >= 0) {
             throw new AssertionError("A sensor contact left color, depth or ID changes after concealment");
         }
+        // Replay the original publication after the simulated return to the identified state.
+        playback.clear();
+        VulkanUnitFixture.accept(playback, fixture.start());
         var restored = frame(playback, initial, enemy.id(), from, null);
         if (!shown.equals(restored)) { throw new AssertionError("Opponent did not regain its identified appearance"); }
         System.out.println("Verified identified, hidden, anonymous and restored unit visibility");

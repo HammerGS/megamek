@@ -20,21 +20,32 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.UnitLocation;
 
-/** A live board source captures a sensor update and a friendly walk on the EDT. */
-record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene before, BoardScene after,
-      BoardScene.Movement movement, int id, BoardAtmosphere.Settings atmosphere) {
-    VulkanUnitFixture(BoardSource.Frame map) {
-        this(map.scene(), null, map.scene(), null, null, -1, map.scenarioAtmosphere());
+/** Ordered EDT publications from a real map or a game with concealment, sensor updates and a walk. */
+record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, BoardSource.Frame concealed,
+      BoardSource.Frame blip, BoardSource.Frame detected, BoardSource.Frame walked, int id) {
+    VulkanUnitFixture(BoardSource.Frame map) { this(map, null, null, null, map, null, -1); }
+
+    BoardScene initial() { return start.scene(); }
+    BoardScene before() { return detected.scene(); }
+    BoardScene after() { return walked.scene(); }
+    BoardScene.Movement movement() { return walked == null ? null : walked.movements().getFirst(); }
+
+    static void accept(UnitPlayback playback, BoardSource.Frame frame) {
+        playback.accept(frame.timeline(), frame.scene(), ignored -> false);
     }
 
     UnitPlayback timeline() {
         var playback = new UnitPlayback();
-        playback.accept(List.of(new BoardScene.SceneUpdate(before)), before, ignored -> false);
+        accept(playback, start);
+        accept(playback, tracked);
+        accept(playback, concealed);
+        accept(playback, blip);
+        accept(playback, detected);
         return playback;
     }
 
     UnitMotion startWalk(UnitPlayback playback) {
-        playback.accept(List.of(movement, new BoardScene.SceneUpdate(after)), after, ignored -> false);
+        accept(playback, walked);
         playback.advance(0, UnitMotion.Speed.NORMAL);
         var motion = playback.motions.get(id);
         if (motion == null || !motion.isMoving()) { throw new AssertionError("No walk queued"); }
@@ -74,20 +85,27 @@ record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene befor
                 if (initial.units().stream().noneMatch(unit -> unit.id() == enemy.getId() && !unit.sensorContact())) {
                     throw new AssertionError("Opponent missing before concealment");
                 }
+                walk(game, enemy, contact);
+                var tracked = source.takeFrame();
+                if (tracked.movements().size() != 1 || tracked.movements().getFirst().entityId() != enemy.getId()) {
+                    throw new AssertionError("Expected the identified opponent's walk before concealment");
+                }
                 enemy.setHidden(true);
                 source.refresh();
-                var hidden = source.takeFrame().scene();
-                if (hidden.units().stream().anyMatch(unit -> unit.id() == enemy.getId())) {
+                var hidden = source.takeFrame();
+                if (hidden.scene().units().stream().anyMatch(unit -> unit.id() == enemy.getId())) {
                     throw new AssertionError("Hidden opponent is still visible");
                 }
 
                 game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
                 game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
+                enemy.setPosition(approach);
                 enemy.setHidden(false);
                 enemy.addBeenDetectedBy(local);
                 source.refresh();
                 var blip = BoardScene.Pixels.copy(view.getRadarBlipImage());
-                verifyContact(source.takeFrame().scene(), enemy, blip);
+                var spotted = source.takeFrame();
+                verifyContact(spotted.scene(), enemy, blip);
                 walk(game, enemy, contact);
                 var detected = source.takeFrame();
                 if (!detected.movements().isEmpty()) {
@@ -110,8 +128,7 @@ record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene befor
                       || !moves.getFirst().path().getLast().coords().equals(to)) {
                     throw new AssertionError("Expected a single visible walk from " + from + " to " + to);
                 }
-                return new VulkanUnitFixture(initial, hidden, before, frame.scene(), moves.getFirst(), id,
-                      initialFrame.scenarioAtmosphere());
+                return new VulkanUnitFixture(initialFrame, tracked, hidden, spotted, detected, frame, id);
             }
         }
     }
