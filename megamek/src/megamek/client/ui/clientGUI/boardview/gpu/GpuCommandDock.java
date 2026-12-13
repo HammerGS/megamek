@@ -97,15 +97,31 @@ final class GpuCommandDock implements GpuHud.Component {
      * subtitle.
      */
     record More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
-          List<GpuDeploySetup.Tile> setup) {
+          List<GpuDeploySetup.Tile> setup, List<GpuFlightActions.Maneuver> maneuvers) {
         More {
             items = List.copyOf(items);
             commands = List.copyOf(commands);
             setup = List.copyOf(setup);
+            maneuvers = List.copyOf(maneuvers);
+        }
+
+        More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
+              List<GpuDeploySetup.Tile> setup) {
+            this(title, subtitle, items, commands, setup, List.of());
         }
 
         More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands) {
             this(title, subtitle, items, commands, List.of());
+        }
+
+        /** The flight's maneuver picker: its cards, under a line with the rule they share. */
+        static More maneuvers(List<GpuFlightActions.Maneuver> maneuvers) {
+            return new More(text("GpuBoard.hud.flight.picker.title"),
+                  text("GpuBoard.hud.flight.picker.rule"), List.of(), List.of(), List.of(), maneuvers);
+        }
+
+        boolean picksManeuver() {
+            return !maneuvers.isEmpty();
         }
     }
 
@@ -482,7 +498,7 @@ final class GpuCommandDock implements GpuHud.Component {
         more = button("hud", "more", null, null, "dock-more");
         more.pad(0, 8, 0, 8);
         onChange(more, this::openMore);
-        drawer = new GpuMoreDrawer(ui, this::chooseSetup);
+        drawer = new GpuMoreDrawer(ui, this::chooseSetup, type -> source.moves().maneuver(type));
 
         // Movement: .b.mode buttons at 14 units with their MP, the tall squares and the undo square.
         plainStyle = ui.skin.get("hud", TextButton.TextButtonStyle.class);
@@ -602,7 +618,7 @@ final class GpuCommandDock implements GpuHud.Component {
         meters.add(flown).growX().uniformX().minWidth(0).padLeft(18);
         maneuver = flightAction("maneuver", "GpuBoard.hud.flight.act.maneuver", "dock-maneuver", true);
         maneuverTip = ui.tip(maneuver);
-        onChange(maneuver, () -> run(MANEUVER));
+        onChange(maneuver, this::openManeuvers);
         evade = flightAction("evade", "GpuBoard.hud.flight.act.evade", "dock-evade", false);
         evadeTip = ui.tip(evade);
         // MegaMek never re-enables its Evade after an undo, so the dock plans it itself.
@@ -963,7 +979,7 @@ final class GpuCommandDock implements GpuHud.Component {
             root.validate();
         }
         if (variant == Variant.STATUS || variant == Variant.GAME) { drawer.close(); }
-        drawer.update(drawer.isOpen() ? more() : null);
+        drawer.update(!drawer.isOpen() ? null : drawer.isPicking() ? maneuvers() : more());
     }
 
     /** The variant of the phase and turn (plan C.2). */
@@ -2707,6 +2723,32 @@ final class GpuCommandDock implements GpuHud.Component {
     /** The More panel, which the HUD places beside or above the dock. */
     GpuMoreDrawer drawer() {
         return drawer;
+    }
+
+    /** The Maneuver button: the flight's maneuver picker in the panel that slides out of the dock. */
+    private void openManeuvers() {
+        More content = maneuvers();
+        if (content == null) {
+            drawer.close();
+        } else {
+            menu.cancel();
+            drawer.toggle(content);
+        }
+    }
+
+    /**
+     * The maneuver picker of the shown flight, or null while it can't pick one: it has no maneuvers, one is planned,
+     * or MegaMek offers none now.
+     */
+    More maneuvers() {
+        GpuFlight flight = (inputs == null) || (variant != Variant.FLIGHT) ? null
+              : inputs.frame().panels().move().traits().flight();
+        BoardScene.Command command = command(MANEUVER);
+        if ((flight == null) || flight.actions().maneuvers().isEmpty()
+              || (flight.actions().planned() != ManeuverType.MAN_NONE) || !enabled(command)) {
+            return null;
+        }
+        return More.maneuvers(flight.actions().maneuvers());
     }
 
     /**

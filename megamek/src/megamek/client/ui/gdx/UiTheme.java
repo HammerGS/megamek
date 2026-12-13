@@ -253,7 +253,13 @@ public final class UiTheme implements Disposable {
           // The flight's actions row: u_turn_left (a maneuver), blur_on (evading), flight_land, vertical_align_bottom
           // (a vertical landing), vertical_align_center (hovering) and swords (ramming)
           Map.entry("maneuver", 0xEBA1), Map.entry("evade", 0xE3A5), Map.entry("land", 0xE904),
-          Map.entry("vertical-land", 0xE258), Map.entry("hover", 0xE259), Map.entry("ram", 0xF889));
+          Map.entry("vertical-land", 0xE258), Map.entry("hover", 0xE259), Map.entry("ram", 0xF889),
+          // The maneuver picker's cards, by ManeuverType: repeat (a loop), trending_up (Immelmann), trending_down
+          // (Split-S), swap_vert (hammerhead), flip (half roll), autorenew (barrel roll), turn_slight_left and
+          // turn_slight_right (side-slips) and vertical_align_top (VIFF)
+          Map.entry("maneuver-1", 0xE040), Map.entry("maneuver-2", 0xE8E5), Map.entry("maneuver-3", 0xE8E3),
+          Map.entry("maneuver-4", 0xE0C3), Map.entry("maneuver-5", 0xE3E8), Map.entry("maneuver-6", 0xE028),
+          Map.entry("maneuver-7", 0xEBA4), Map.entry("maneuver-8", 0xEB9A), Map.entry("maneuver-9", 0xE25A));
     /**
      * Icons the prototype draws filled. The shipped font has no filled named instance, so their outlines are closed:
      * every texel that the glyph's outline encloses becomes opaque.

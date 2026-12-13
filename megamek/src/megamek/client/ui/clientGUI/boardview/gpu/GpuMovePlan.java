@@ -31,6 +31,7 @@ import megamek.client.ui.widget.MegaMekButton;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
 import megamek.common.TargetRollModifier;
+import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.MoveStepType;
@@ -788,6 +789,79 @@ final class GpuMovePlan implements AutoCloseable {
             }
             md.plotPath(evading);
         });
+    }
+
+    /**
+     * A flight makes a maneuver (TW p. 84): its steps at the path's end, as MegaMek's addManeuver plots them. An
+     * Immelmann or a Split-S keeps its facing until it is turned. One Undo takes the whole maneuver back; one that leaves
+     * the path illegal is not plotted.
+     */
+    void maneuver(int type) {
+        flight(md -> {
+            MovePath path = md.getPlannedMovement();
+            Entity entity = path.getEntity();
+            Board board = source.currentView().game.getBoard(entity);
+            MovePath made = maneuvered(path, type, (board != null) && board.isGround());
+            if (made == null) {
+                toast(md, "GpuBoard.hud.flight.man.refused", GpuFlightActions.name(type));
+                return;
+            }
+            MovePath before = path.clone();
+            md.plotPath(made);
+            flownFrom = before;
+            flownTo = key(md);
+            flownTurns = false;
+        });
+    }
+
+    /** {@code path} with maneuver {@code type}'s steps (MovementDisplay.addManeuver), or null when illegal. */
+    static @Nullable MovePath maneuvered(MovePath path, int type, boolean ground) {
+        if (path.contains(MoveStepType.MANEUVER) || !path.getEntity().isAero()) {
+            return null;
+        }
+        MovePath made = path.clone();
+        made.addManeuver(type);
+        switch (type) {
+            case ManeuverType.MAN_LOOP -> made.addStep(MoveStepType.LOOP, true, true, type);
+            case ManeuverType.MAN_IMMELMAN -> {
+                for (MoveStepType step : List.of(MoveStepType.UP, MoveStepType.UP, MoveStepType.DEC,
+                      MoveStepType.DEC)) {
+                    made.addStep(step, true, true, type);
+                }
+            }
+            case ManeuverType.MAN_SPLIT_S -> {
+                for (MoveStepType step : List.of(MoveStepType.DOWN, MoveStepType.DOWN, MoveStepType.ACC)) {
+                    made.addStep(step, true, true, type);
+                }
+            }
+            case ManeuverType.MAN_HAMMERHEAD -> made.addStep(MoveStepType.YAW, true, true, type);
+            case ManeuverType.MAN_HALF_ROLL -> made.addStep(MoveStepType.ROLL, true, true, type);
+            case ManeuverType.MAN_BARREL_ROLL -> made.addStep(MoveStepType.DEC, true, true, type);
+            case ManeuverType.MAN_SIDE_SLIP_LEFT, ManeuverType.MAN_SIDE_SLIP_RIGHT -> {
+                MoveStepType slide = type == ManeuverType.MAN_SIDE_SLIP_LEFT ? MoveStepType.LATERAL_LEFT
+                      : MoveStepType.LATERAL_RIGHT;
+                // A ground map slides 8 hexes, then flies 8 straight (TW p. 85).
+                int hexes = ground ? 8 : 1;
+                for (int i = 0; i < hexes; i++) {
+                    made.addStep(slide, true, true, type);
+                }
+                for (int i = 0; ground && (i < 8); i++) {
+                    made.addStep(MoveStepType.FORWARDS, true, true, type);
+                }
+            }
+            case ManeuverType.MAN_VIFF -> {
+                MoveStep last = made.getLastStep();
+                int velocity = last == null ? ((IAero) path.getEntity()).getCurrentVelocity() : last.getVelocityLeft();
+                for (int i = 0; i < velocity; i++) {
+                    made.addStep(MoveStepType.DEC, true, true, type);
+                }
+                made.addStep(MoveStepType.UP);
+            }
+            default -> {
+                return null;
+            }
+        }
+        return made.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL ? null : made;
     }
 
     /**

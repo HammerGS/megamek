@@ -1049,7 +1049,13 @@ class GpuCommandDockSmokeTest {
             List<GpuFlightActions.Maneuver> maneuvers = List.of(
                   new GpuFlightActions.Maneuver(ManeuverType.MAN_LOOP, 4, 6, "Needs velocity 4 · now 3"),
                   new GpuFlightActions.Maneuver(ManeuverType.MAN_IMMELMAN, 4, 6, null),
-                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SPLIT_S, 2, 7, null));
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SPLIT_S, 2, 7, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_HAMMERHEAD, 3, 8, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_HALF_ROLL, 1, 4, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_BARREL_ROLL, 1, 5, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SIDE_SLIP_LEFT, 1, 5, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SIDE_SLIP_RIGHT, 1, 5, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_VIFF, 5, 7, "VSTOL units only"));
             GpuFlightActions actions = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, high, false,
                   0);
             GpuFlight flying = new GpuFlight(3, 4, 4, 1, 5, 8, 40, 16, 24, new GpuFlight.Turn(true, 1, null, null),
@@ -1083,7 +1089,7 @@ class GpuCommandDockSmokeTest {
             assertEquals(Messages.getString("GpuBoard.hud.flight.foot", "N") + " · "
                   + Messages.getString("GpuBoard.hud.flight.fuelBurns", 40, 2), label(dock, "dock-foot"));
             assertFalse(button(dock, "dock-maneuver").isDisabled());
-            assertEquals(Messages.getString("GpuBoard.hud.flight.act.maneuverOpen", 2, 3), sub(dock, "dock-maneuver"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.maneuverOpen", 7, 9), sub(dock, "dock-maneuver"));
             assertFalse(button(dock, "dock-evade").isDisabled());
             assertEquals(Messages.getString("GpuBoard.hud.flight.act.evadeSub", 2, 3), sub(dock, "dock-evade"));
             assertTrue(button(dock, "dock-land").isDisabled());
@@ -1125,6 +1131,34 @@ class GpuCommandDockSmokeTest {
             show(hud, dock, aero);
             assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
             click(hud, button(dock, "dock-more"));
+
+            // Maneuver opens the picker in the same panel: a card per maneuver, a closed one says why in coral; an open
+            // one plots it and closes the panel. More switches the panel back to its commands.
+            click(hud, button(dock, "dock-maneuver"));
+            show(hud, dock, aero);
+            assertTrue(dock.dock().drawer().isOpen() && dock.dock().drawer().isPicking());
+            assertEquals(9, names(dock.drawer(), "dock-maneuver-").size());
+            UiButton loopCard = dock.drawer().findActor("dock-maneuver-1");
+            assertTrue(loopCard.isDisabled());
+            assertTrue(texts(loopCard).contains("Needs velocity 4 · now 3"), texts(loopCard).toString());
+            UiButton immelmannCard = dock.drawer().findActor("dock-maneuver-2");
+            assertFalse(immelmannCard.isDisabled());
+            assertTrue(texts(immelmannCard).contains(GpuFlightActions.effect(ManeuverType.MAN_IMMELMAN, true)));
+            assertTrue(texts(immelmannCard).contains(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.card.roll",
+                  6))), texts(immelmannCard).toString());
+            hud.capture("g6-movement-flight-maneuvers").dispose();
+            click(hud, button(dock, "dock-more"));
+            show(hud, dock, aero);
+            assertFalse(dock.dock().drawer().isPicking(), "More shows its commands in the open panel");
+            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
+            click(hud, button(dock, "dock-maneuver"));
+            show(hud, dock, aero);
+            click(hud, dock.drawer().findActor("dock-maneuver-1"));
+            verify(moves, never()).maneuver(ManeuverType.MAN_LOOP);
+            click(hud, dock.drawer().findActor("dock-maneuver-2"));
+            verify(moves).maneuver(ManeuverType.MAN_IMMELMAN);
+            show(hud, dock, aero);
+            assertFalse(dock.dock().drawer().isOpen(), "Picking one closes the panel");
 
             // Evading: the toggle is on in amber, the thrust caption and the note say what it costs.
             GpuFlight evading = new GpuFlight(3, 4, 4, 3, 5, 8, 40, 16, 24, flying.turnLeft(), flying.turnRight(),
@@ -2073,10 +2107,13 @@ class GpuCommandDockSmokeTest {
         dock.menu().update(inputs);
         slot.setBounds(x, metrics.gap(), width, slot.getPrefHeight());
         slot.validate();
-        // This component harness gives the drawer two columns beside the dock. GpuHudInputTest checks the HUD's
-        // actual placement and overflow at narrow and wide window sizes.
-        drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(), GpuMoreDrawer.width(2),
-              Math.max(slot.getHeight(), dock.dock().drawer().height(2)));
+        // This component harness gives the drawer two columns beside the dock, or the picker's own columns.
+        // GpuHudInputTest checks the HUD's actual placement and overflow at narrow and wide window sizes.
+        GpuMoreDrawer more = dock.dock().drawer();
+        int columns = more.isPicking() ? more.columnsAt(slot.getHeight()) : 2;
+        drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(),
+              more.isPicking() ? more.widthFor(columns) : GpuMoreDrawer.width(2),
+              Math.max(slot.getHeight(), more.height(columns)));
         drawer.act(.2f);
         dock.dock().layoutConfirmation(hud.width(), hud.height());
         hud.draw();

@@ -866,6 +866,36 @@ class GpuMovePlanTest {
     }
 
     /**
+     * A maneuver plots its steps as MegaMek's addManeuver does: a Split-S at altitude 5 dives 2 and speeds up. It is
+     * then the turn's maneuver, and one Undo takes all its steps back. A loop at velocity 3 is refused and leaves the
+     * path as it was.
+     */
+    @Test
+    void aManeuverPlotsItsStepsAndOneUndoTakesItBack() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            assertTrue(shown(moving).traits().flight().actions().maneuvers().get(ManeuverType.MAN_SPLIT_S - 1).able());
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+
+            plan.maneuver(ManeuverType.MAN_LOOP);
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "A loop needs velocity 4");
+
+            plan.maneuver(ManeuverType.MAN_SPLIT_S);
+            assertTrue(onSwing(() -> moving.display.getPlannedMovement().contains(MoveStepType.MANEUVER)));
+            assertEquals(length + 4, onSwing(() -> moving.display.getPlannedMovement().length()),
+                  "Maneuver, down, down and accelerate");
+            GpuFlight split = shown(moving).traits().flight();
+            assertEquals(ManeuverType.MAN_SPLIT_S, split.actions().planned());
+            assertEquals(3, shown(moving).traits().elevation(), "It dives 2 levels");
+
+            plan.undo();
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "One Undo takes it back");
+            assertEquals(ManeuverType.MAN_NONE, shown(moving).traits().flight().actions().planned());
+        }
+    }
+
+    /**
      * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
      * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
      * drag that swings back spends nothing.

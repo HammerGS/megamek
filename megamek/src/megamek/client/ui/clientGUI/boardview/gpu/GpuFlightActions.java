@@ -40,10 +40,15 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
     }
 
     /**
-     * A maneuver: its {@link ManeuverType}, its thrust and control roll target at the path's end and, when it can't
-     * be made, why.
+     * A maneuver: its {@link ManeuverType}, its thrust and control roll target at the path's end, what it does and,
+     * when it can't be made, why.
      */
-    record Maneuver(int type, int thrust, int target, @Nullable String why) {
+    record Maneuver(int type, int thrust, int target, String effect, @Nullable String why) {
+        /** A maneuver as it reads on a ground map. */
+        Maneuver(int type, int thrust, int target, @Nullable String why) {
+            this(type, thrust, target, GpuFlightActions.effect(type, true), why);
+        }
+
         boolean able() {
             return why == null;
         }
@@ -78,6 +83,15 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
     /** A maneuver's name, "Immelmann". */
     static String name(int type) {
         return Messages.getString("GpuBoard.hud.flight.man." + type);
+    }
+
+    /**
+     * What a maneuver does, as MovementDisplay.addManeuver plots it: a side-slip on a ground map slides 8 hexes and
+     * flies 8 straight (TW p. 85), elsewhere one hex.
+     */
+    static String effect(int type, boolean ground) {
+        boolean slip = (type == ManeuverType.MAN_SIDE_SLIP_LEFT) || (type == ManeuverType.MAN_SIDE_SLIP_RIGHT);
+        return Messages.getString("GpuBoard.hud.flight.man." + type + (slip && ground ? ".effectGround" : ".effect"));
     }
 
     /** The actions of {@code aero} at the end of {@code path}. */
@@ -137,7 +151,7 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
             } else {
                 why = null;
             }
-            maneuvers.add(new Maneuver(type, thrust, roll.getValue(), why));
+            maneuvers.add(new Maneuver(type, thrust, roll.getValue(), effect(type, board.isGround()), why));
         }
         return maneuvers;
     }
