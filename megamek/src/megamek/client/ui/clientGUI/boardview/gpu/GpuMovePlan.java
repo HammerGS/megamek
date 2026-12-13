@@ -614,7 +614,11 @@ final class GpuMovePlan implements AutoCloseable {
     void turn(int direction) {
         command(md -> face(md, (md.getPlannedMovement().getFinalFacing() + (direction < 0 ? 5 : 1)) % 6));
         steer(md -> {
-            if (md.getPlannedMovement().getFinalCoords() == null) {
+            MovePath path = md.getPlannedMovement();
+            if (path.getFinalCoords() == null) {
+                return;
+            }
+            if (faceManeuver(md, (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6)) {
                 return;
             }
             if (direction < 0) {
@@ -623,6 +627,37 @@ final class GpuMovePlan implements AutoCloseable {
                 md.turnRight();
             }
         });
+    }
+
+    /**
+     * EDT: an Immelmann or Split-S whose facing is open comes out facing {@code wanted}: its own turns at the path's
+     * end are replaced by maneuver turns (free, as MovementDisplay's rotatePathfinder plots them), and Undo still takes
+     * the whole maneuver back. False when no such maneuver ends the path.
+     */
+    private boolean faceManeuver(MovementDisplay md, int wanted) {
+        MovePath path = md.getPlannedMovement();
+        int type = GpuFlightActions.facing(path);
+        if (type == ManeuverType.MAN_NONE) {
+            return false;
+        }
+        boolean whole = (flownFrom != null) && key(md).equals(flownTo);
+        // MegaMek removes a maneuver whole, so it is plotted again and turned (MovementDisplay.addManeuver)
+        MovePath facing = path.clone();
+        facing.removeLastStep();
+        Board board = source.currentView().game.getBoard(path.getEntity());
+        facing = maneuvered(facing, type, (board != null) && board.isGround());
+        if (facing == null) {
+            return true;
+        }
+        facing.rotatePathfinder(wanted, true, type);
+        if (facing.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+            return true;
+        }
+        md.plotPath(facing);
+        if (whole) {
+            flownTo = key(md);
+        }
+        return true;
     }
 
     /**
@@ -654,6 +689,9 @@ final class GpuMovePlan implements AutoCloseable {
             }
             boolean continuing = flownTurns && (flownFrom != null) && key(md).equals(flownTo);
             boolean flew = false;
+            if (((from == null) || from.equals(end)) && !hex.equals(end) && faceManeuver(md, end.direction(hex))) {
+                return;
+            }
             if ((from != null) && !from.equals(end)) {
                 MovePath ahead = flies(path.getEntity()) ? flownTo(path, from) : null;
                 if (ahead == null) {
@@ -1803,7 +1841,8 @@ final class GpuMovePlan implements AutoCloseable {
 
     /**
      * The path's rolls by hex, in path order: each hex's targets after "PSR" or, for an aerospace unit, "Control". A
-     * roll that can't fail shows none; one that can't succeed reads "fails".
+     * roll that can't fail shows none; one that can't succeed reads "fails". A maneuver's hex leads with its name and
+     * thrust, with or without a roll.
      */
     private static List<Roll> rolls(MovePath path, Entity entity, List<SharedUtility.PathRoll> pathRolls) {
         record Place(Coords coords, int boardId) { }
@@ -1829,9 +1868,29 @@ final class GpuMovePlan implements AutoCloseable {
         boolean aero = entity.isAero();
         String key = aero ? "GpuBoard.hud.roll.control" : "GpuBoard.hud.roll.psr";
         String title = Messages.getString(aero ? "GpuBoard.hud.roll.cardControl" : "GpuBoard.hud.roll.cardPsr");
-        List<Roll> rolls = new ArrayList<>(targets.size());
-        targets.forEach((place, values) -> rolls.add(new Roll(place.coords(), place.boardId(),
-              Messages.getString(key, String.join(", ", values)), title, checks.get(place))));
+        MoveStep maneuver = null;
+        for (MoveStep step : path.getStepVector()) {
+            if ((step.getType() == MoveStepType.MANEUVER) && (step.getPosition() != null)) {
+                maneuver = step;
+                break;
+            }
+        }
+        Place flown = (maneuver == null) ? null : new Place(maneuver.getPosition(), maneuver.getBoardId());
+        if (flown != null) {
+            checks.putIfAbsent(flown, List.of());
+        }
+        List<Roll> rolls = new ArrayList<>(checks.size());
+        for (Place place : checks.keySet()) {
+            List<String> values = targets.getOrDefault(place, List.of());
+            String text = values.isEmpty() ? "" : Messages.getString(key, String.join(", ", values));
+            if (place.equals(flown)) {
+                // The maneuver's plate names it and its thrust, where MegaMek flies it (mock 6)
+                String named = Messages.getString("GpuBoard.hud.roll.maneuver",
+                      GpuFlightActions.name(maneuver.getManeuverType()), maneuver.getMp());
+                text = text.isEmpty() ? named : named + " · " + text;
+            }
+            rolls.add(new Roll(place.coords(), place.boardId(), text, title, checks.get(place)));
+        }
         return List.copyOf(rolls);
     }
 

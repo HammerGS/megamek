@@ -1175,6 +1175,16 @@ class GpuCommandDockSmokeTest {
             click(hud, button(dock, "dock-evade"));
             verify(moves).evade(false);
 
+            // After a Split-S its facing is open: the mint note says the turns are free until it flies on.
+            GpuFlight.Turn free = new GpuFlight.Turn(true, 0, null, null);
+            GpuFlight facing = new GpuFlight(3, 4, 4, 3, 5, 8, 40, 16, 24, free, free,
+                  owed, null, List.of(), 40, 2, new GpuFlightActions(maneuvers, ManeuverType.MAN_SPLIT_S,
+                  evadable, high, false, 0, ManeuverType.MAN_SPLIT_S));
+            show(hud, dock, flight(facing, aeroCommands));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteFacing",
+                  GpuFlightActions.name(ManeuverType.MAN_SPLIT_S)), label(dock, "dock-stand-note"));
+            hud.capture("g6-movement-flight-facing").dispose();
+
             // At the north edge with velocity left: the main button flies off.
             GpuFlight edge = new GpuFlight(3, 3, 1, 0, 5, 8, 10, 16, 38, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
                   List.of(), new GpuFlight.Exit(GpuFlight.Edge.NORTH, new Coords(4, 0), 10), List.of(), -1, -1);

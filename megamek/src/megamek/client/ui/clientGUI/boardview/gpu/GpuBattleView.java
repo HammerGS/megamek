@@ -1802,7 +1802,7 @@ class GpuBattleView extends ApplicationAdapter {
             Vector2 at = onStage(camera, stage, roll.coords(), 0);
             if (at != null) {
                 shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
-                      awayFromLine(line, roll.coords(), at), roll));
+                      awayFromLine(line, roll.coords(), at), roll.checks().isEmpty() ? null : roll));
             }
         }
         return shown;

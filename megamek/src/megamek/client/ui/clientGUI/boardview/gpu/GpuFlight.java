@@ -7,6 +7,7 @@ import java.util.Locale;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
+import megamek.common.ManeuverType;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
@@ -266,7 +267,13 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
             return Turn.NONE;
         }
         MovePath turned = path.clone();
-        turned.addStep(type);
+        int facing = GpuFlightActions.facing(path);
+        if (facing != ManeuverType.MAN_NONE) {
+            // An Immelmann or Split-S comes out facing any way: its turns are maneuver steps, free.
+            turned.addStep(type, true, true, facing);
+        } else {
+            turned.addStep(type);
+        }
         int cost = turned.getMpUsed() - path.getMpUsed();
         if (turned.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL) {
             return new Turn(true, cost, null, null);

@@ -20,6 +20,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.ManeuverType;
 import megamek.common.board.Coords;
 
 /**
@@ -124,11 +125,14 @@ final class GpuMoveConfirm implements GpuHud.Component {
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         boolean flight = move.traits().flight() != null;
         // A flight turns by MegaMek's Turn, which only some aerospace units have (not a spheroid in atmosphere), and
-        // only where its straight hexes allow one: until then its turn arrows hide. A ground unit turns where its
-        // facing matters (not infantry whose weapons all fire around it).
+        // only where its straight hexes allow one: until then its turn arrows hide. An Immelmann or Split-S turns to
+        // any facing for free until it flies on. A ground unit turns where its facing matters (not infantry whose
+        // weapons all fire around it).
         BoardScene.Command turn = flight ? command(TURN) : null;
-        boolean turning = ghost != null && (flight ? usable(turn) && (move.traits().flight().turnLeft().able()
-              || move.traits().flight().turnRight().able()) : move.facingMatters());
+        GpuFlight flying = move.traits().flight();
+        boolean turning = ghost != null && (flight ? (usable(turn)
+              || flying.actions().facing() != ManeuverType.MAN_NONE)
+              && (flying.turnLeft().able() || flying.turnRight().able()) : move.facingMatters());
         chip.setVisible(ghost != null);
         if (!turning) {
             turns.hide();

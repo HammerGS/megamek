@@ -1821,6 +1821,9 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuFlightActions.Evade evading = flight.actions().evade();
         if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
+        } else if (flight.actions().facing() != ManeuverType.MAN_NONE) {
+            note(text("GpuBoard.hud.flight.noteFacing", GpuFlightActions.name(flight.actions().facing())),
+                  UiTheme.MINT, "turn-right");
         } else if (!rolls.isEmpty()) {
             GpuFlight.Roll roll = rolls.getFirst();
             String note = text("GpuBoard.hud.flight.roll." + roll.risk().name().toLowerCase(Locale.ROOT),

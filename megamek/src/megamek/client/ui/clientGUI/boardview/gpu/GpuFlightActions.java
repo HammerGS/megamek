@@ -27,16 +27,23 @@ import megamek.common.units.Jumpship;
  * maneuvers (TW p. 84), evading, landing and launching. {@code maneuvers} has one entry per maneuver, empty where the
  * unit has none (a spheroid, a space map); {@code planned} is the maneuver the path makes ({@link ManeuverType}
  * constants). {@code landing} says how it may land and hover, and {@code carried} the units it could launch now,
- * {@code carrier} whether it has bays or collars at all.
+ * {@code carrier} whether it has bays or collars at all. {@code facing} is the Immelmann or Split-S whose facing is
+ * still open at the path's end, any facing for free (MAN_NONE otherwise).
  */
 record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
-      int carried) {
+      int carried, int facing) {
 
     static final GpuFlightActions NONE = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE, Evade.NONE,
           Landing.NONE, false, 0);
 
     GpuFlightActions {
         maneuvers = List.copyOf(maneuvers);
+    }
+
+    /** Actions without an open maneuver facing. */
+    GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
+          int carried) {
+        this(maneuvers, planned, evade, landing, carrier, carried, ManeuverType.MAN_NONE);
     }
 
     /**
@@ -114,7 +121,26 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
         boolean carrier = !entity.getFighterBays().isEmpty() || !entity.getDockingCollars().isEmpty();
         Landing landing = new Landing(altitude(entity, game), aero.canLandHorizontally(), aero.canLandVertically(),
               aero.isVSTOL() && (board != null) && !board.isSpace(), path.contains(MoveStepType.HOVER));
-        return new GpuFlightActions(maneuvers, planned, evade(entity, path), landing, carrier, carried);
+        return new GpuFlightActions(maneuvers, planned, evade(entity, path), landing, carrier, carried, facing(path));
+    }
+
+    /**
+     * The Immelmann or Split-S whose facing is still open: its steps end the path, followed only by its own turns
+     * (MovementDisplay turns them with rotatePathfinder as maneuver steps, free). MAN_NONE once it flew on.
+     */
+    static int facing(MovePath path) {
+        List<MoveStep> steps = path.getStepVector();
+        for (int i = steps.size() - 1; i >= 0; i--) {
+            MoveStep step = steps.get(i);
+            boolean turn = (step.getType() == MoveStepType.TURN_LEFT) || (step.getType() == MoveStepType.TURN_RIGHT);
+            if (turn && step.isManeuver()) {
+                continue;
+            }
+            int type = step.isManeuver() ? step.getManeuverType() : ManeuverType.MAN_NONE;
+            return (type == ManeuverType.MAN_IMMELMAN) || (type == ManeuverType.MAN_SPLIT_S) ? type
+                  : ManeuverType.MAN_NONE;
+        }
+        return ManeuverType.MAN_NONE;
     }
 
     /**

@@ -896,6 +896,39 @@ class GpuMovePlanTest {
     }
 
     /**
+     * After a Split-S the facing it comes out on is open: a turn there is one of its own free steps and leaves it open,
+     * the route's plate at its hex names it and its thrust, and one Undo still takes the whole maneuver back.
+     */
+    @Test
+    void aSplitSTurnsFreeToItsFacingAndItsPlateNamesIt() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            int length = onSwing(() -> moving.display.getPlannedMovement().length());
+            plan.maneuver(ManeuverType.MAN_SPLIT_S);
+            GpuMovePlan.Snapshot split = shown(moving);
+            assertEquals(ManeuverType.MAN_SPLIT_S, split.traits().flight().actions().facing());
+            String name = GpuFlightActions.name(ManeuverType.MAN_SPLIT_S);
+            assertTrue(split.rolls().stream().anyMatch(roll -> roll.text().startsWith(name + " · ")),
+                  "The plate names the maneuver");
+            int used = onSwing(() -> moving.display.getPlannedMovement().getMpUsed());
+
+            plan.turn(1);
+            plan.turn(1);
+            GpuMovePlan.Snapshot turned = shown(moving);
+            assertEquals((split.facing() + 2) % 6, turned.facing(), "Two turns right");
+            assertEquals(used, (int) onSwing(() -> moving.display.getPlannedMovement().getMpUsed()), "Free");
+            assertEquals(ManeuverType.MAN_SPLIT_S, turned.traits().flight().actions().facing(), "Still open");
+            plan.turn(-1);
+            assertEquals((split.facing() + 1) % 6, shown(moving).facing(), "A turn back replaces one");
+            assertEquals(length + 5, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            plan.undo();
+            assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "One Undo takes it back");
+        }
+    }
+
+    /**
      * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
      * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
      * drag that swings back spends nothing.
