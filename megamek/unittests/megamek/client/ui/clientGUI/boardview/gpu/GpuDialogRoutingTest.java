@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -46,6 +47,27 @@ import org.mockito.MockedStatic;
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(120)
 class GpuDialogRoutingTest {
+
+    @Test
+    void multiChoiceReturnsOrderedRowsOrNullWithoutConstructingWindows() throws Exception {
+        ClientGUI gui = GpuDialogFixture.routingClient();
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            GpuDialogFixture.present(gui, fixture.view, fixture.source);
+            try {
+                int windows = java.awt.Window.getWindows().length;
+                java.util.concurrent.Callable<int[]> choose = () -> gui.doChoiceDialog("Unload", "Select units",
+                      "First", "Second", "Third");
+                var chosen = GpuDialogFixture.ask(fixture.source, choose,
+                      new DialogAnswer(0, List.of(2, 0), null, false, List.of()));
+                assertEquals(DialogKind.MULTI, chosen.request().kind());
+                assertArrayEquals(new int[] { 0, 2 }, chosen.result());
+                assertNull(GpuDialogFixture.ask(fixture.source, choose, 0, false).result());
+                assertNull(GpuDialogFixture.ask(fixture.source, choose,
+                      new DialogAnswer(1, List.of(1), null, false, List.of())).result());
+                assertEquals(windows, java.awt.Window.getWindows().length);
+            } finally { GpuDialogFixture.dismiss(); }
+        }
+    }
 
     @Test
     void rooftopDeploymentChoiceReturnsSelectionAndCancelWithoutConstructingSwingWindows() throws Exception {

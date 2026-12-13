@@ -1996,6 +1996,13 @@ public class ClientGUI extends AbstractClientGUI
      *       <code>null</code> value is returned.
      */
     public @Nullable int[] doChoiceDialog(String title, String question, String... choices) {
+        if (choices.length == 0) { return null; }
+        var rows = Arrays.stream(choices).map(label -> new DialogRow(label, "", null, true)).toList();
+        var answer = askRows(question, title, rows, true, List.of(), null,
+              List.of(Messages.getString("Okay"), Messages.getString("Cancel")), 1);
+        if (answer != null) {
+            return answer.selected().isEmpty() ? null : answer.selected().stream().mapToInt(Integer::intValue).toArray();
+        }
         ChoiceDialog choice = new ChoiceDialog(frame, title, question, choices);
         choice.setVisible(true);
         return choice.getChoices();
@@ -3681,10 +3688,9 @@ public class ClientGUI extends AbstractClientGUI
                     List<Integer> criticalWeapons = gameCFREvent.getBuildingWeaponIds();
                     List<String> criticalChoices = criticalWeapons.stream()
                           .map(id -> id + ": " + criticalBuilding.getEquipment(id).getDesc()).toList();
-                    input = (String) JOptionPane.showInputDialog(frame,
-                          Messages.getString("BuildingCriticalWeaponDialog.message"),
+                    input = (String) input(Messages.getString("BuildingCriticalWeaponDialog.message"),
                           Messages.getString("BuildingCriticalWeaponDialog.title"),
-                          JOptionPane.QUESTION_MESSAGE, null, criticalChoices.toArray(), criticalChoices.getFirst());
+                          JOptionPane.QUESTION_MESSAGE, criticalChoices.toArray(), criticalChoices.getFirst());
                     client.sendBuildingWeaponCFRResponse(criticalBuilding.getId(),
                           criticalWeapons.get(Math.max(0, criticalChoices.indexOf(input))));
                     break;
