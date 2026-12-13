@@ -807,7 +807,16 @@ class BoardRoadSingleLaneTest {
         var root = Configuration.dataDir().toPath().resolve("models/board");
         var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
               .stream().distinct().toList();
-        assertEquals(2, levels.size(), "Near and far meshes, as the STOP sign has");
+        assertTrue(levels.size() >= 2, "Expected distinct near and far meshes for " + asset);
+        int previous = Integer.MAX_VALUE;
+        for (var level : levels) {
+            int triangles = 0;
+            for (var mesh : level.meshes) {
+                for (var part : mesh.parts) { triangles += part.indices.length / 3; }
+            }
+            assertTrue(triangles > 0 && triangles < previous, "Expected a simpler mesh at " + level.id);
+            previous = triangles;
+        }
     }
     /** A single-lane hub at J, its arms single lanes running in across {@code entrances} and out across the rest of {@code exits}. */
     private static Board hub(int exits, int entrances) {
