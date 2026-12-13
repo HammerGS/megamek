@@ -1,7 +1,13 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef VK_BOARD
 layout(std140, binding=5) uniform Board {
+#ifdef MAGMA_PASS
+    vec4 u_magmaFieldMap;
+    vec4 u_magmaParams;
+    vec4 reserved[2];
+#else
     vec4 u_retention[4];
+#endif
     vec4 u_terrain[64];
     vec4 u_boardScale;
     vec4 u_illumination[2];

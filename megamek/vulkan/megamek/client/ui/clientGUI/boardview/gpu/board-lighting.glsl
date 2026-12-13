@@ -38,6 +38,10 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     float incidence = dot(face, L);
     vec3 matte = diffuseReflectance(N, L, V, rough, f0) * diffuse;
     vec3 sheen = surfaceReflectance(N, L, V, rough, f0) * compensation * float(incidence > 0.0);
+#ifdef MAGMA_PASS
+    // Only the matte cooling skin responds to the sun. Heat is added after shadowing.
+    return ambient * occlusion + directLight(incidence) * matte;
+#else
 #ifdef COVER_PASS
     // Light transmitted through the leaf sees the reverse normal and reverse view.
     matte = .85 * matte + .15 * diffuseReflectance(-N, L, -V, rough, f0) * diffuse;
@@ -46,4 +50,5 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 indirect = (ambient + reflection) * occlusion;
 #endif
     return indirect + directLight(incidence) * (matte + sheen);
+#endif
 }

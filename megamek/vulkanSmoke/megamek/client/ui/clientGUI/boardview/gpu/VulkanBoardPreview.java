@@ -756,9 +756,10 @@ public final class VulkanBoardPreview {
                 throw new AssertionError("Replaying the same frame changed a pixel");
             }
         }
-        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d bridge picks, "
+        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d lava picks, %d bridge picks, "
                     + "%d animated pixels, %d refraction pixels%n",
-              path, ids.cardinality(), covered, picks.ground(), picks.water(), picks.bridges(), animated, board.snapshotPixels());
+              path, ids.cardinality(), covered, picks.ground(), picks.water(), picks.lava(), picks.bridges(),
+              animated, board.snapshotPixels());
     }
 
     private static int verifyWater(BoardScene scene, ByteBuffer first, ByteBuffer later) {
@@ -782,7 +783,7 @@ public final class VulkanBoardPreview {
         return changed;
     }
 
-    record Picks(int ground, int water, int bridges) { }
+    record Picks(int ground, int water, int lava, int bridges) { }
 
     /** Compare against view distance independently of the Vulkan matrix. The shared projection's rounded
      * far depth cannot distinguish a thin concrete slab from the ground beneath it in perspective. */
@@ -808,14 +809,14 @@ public final class VulkanBoardPreview {
           ByteBuffer pixels) {
         int count = WIDTH * HEIGHT;
         int stride = Math.ceilDiv(scene.tiles().size(), 192);
-        int open = 0, verified = 0, water = 0, pools = 0, bridges = 0;
+        int open = 0, verified = 0, water = 0, pools = 0, lava = 0, molten = 0, bridges = 0;
         for (int i = 0; i < scene.tiles().size(); i++) {
             var tile = scene.tiles().get(i);
-            if (tile.backdrop().present() || tile.liquid().molten() || tile.frozen()) { continue; }
+            if (tile.backdrop().present() || tile.frozen()) { continue; }
             boolean wet = tile.liquid().present();
             var bridge = BoardBridge.standing(tile);
             boolean deck = bridge != null && bridge.elevation() > 0 && !board.eid();
-            if (!deck && (wet ? board.eid() : i % stride != stride / 2)) { continue; }
+            if (!deck && (wet ? board.eid() && !tile.liquid().molten() : i % stride != stride / 2)) { continue; }
             var center = BoardGeometry.center(tile.coords(), tile.groundLevel());
             if (deck) { center.z = BoardBridge.deckZ(tile); }
             else if (wet) { center.z = BoardGeometry.waterZ(tile); }
@@ -866,9 +867,10 @@ public final class VulkanBoardPreview {
             // the neighbouring building's thin raised slab even when the ray hits the ground below it.
             float z = pixels.getFloat(4 * (2 * count + p));
             if (wet) {
-                pools++;
+                if (tile.liquid().molten()) { molten++; } else { pools++; }
                 if (z < depth - tolerance) {
-                    throw new AssertionError("Missing water over " + hit.coords() + ": expected depth " + depth + ", got " + z);
+                    throw new AssertionError("Missing " + tile.liquid().kind() + " over " + hit.coords()
+                          + ": expected depth " + depth + ", got " + z);
                 }
             }
             if (Math.abs(depth - z) > tolerance) { continue; }
@@ -878,14 +880,17 @@ public final class VulkanBoardPreview {
                 throw new AssertionError("Ground pick at (" + x + ", " + y + ") returned " + hit.coords()
                       + " (ID " + expected + "), rendered ID " + actual);
             }
-            if (wet) { water++; } else { verified++; }
+            if (tile.liquid().molten()) { lava++; }
+            else if (wet) { water++; }
+            else { verified++; }
         }
         // A broken ray or projection must not silently discard every sample on a board with open ground.
         if (verified < Math.min(8, Math.ceilDiv(open, 16))) {
             throw new AssertionError("Only " + verified + " ground picks verified for " + open + " open samples");
         }
         if (pools >= 8 && water == 0) { throw new AssertionError("No water picks verified for " + pools + " pools"); }
-        return new Picks(verified, water, bridges);
+        if (molten >= 8 && lava == 0) { throw new AssertionError("No molten surface picks verified"); }
+        return new Picks(verified, water, lava, bridges);
     }
 
     private static boolean adjacentId(ByteBuffer pixels, int index, int expected) {

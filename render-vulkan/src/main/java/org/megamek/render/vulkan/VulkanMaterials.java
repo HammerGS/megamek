@@ -71,12 +71,12 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Upload once before first draw. The optional third array contains one byte per texel. */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow) {
-        this(gpu, size, levels, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1);
+        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1);
     }
 
     /** Reserve the artwork binding on an empty scene that may receive its first sprites later. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow,
-          int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
+          VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
           boolean reserveArtwork, Cover cover, float anisotropy) {
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
@@ -85,7 +85,7 @@ public final class VulkanMaterials implements AutoCloseable {
         acceptsArtwork = artwork != null || reserveArtwork;
         planes = new Plane[HEXES + 1];
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
-        planes[1] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_UNORM);
+        planes[1] = new Plane(size, size, levels, dataLayers, VK_FORMAT_R8G8B8A8_UNORM);
         if (metalLayers > 0) { planes[2] = new Plane(size, size, levels, metalLayers, VK_FORMAT_R8_UNORM); }
         if (maskWidth != 0 || maskHeight != 0 || maskLayers != 0) {
             planes[MASK] = new Plane(maskWidth, maskHeight, 1, maskLayers, VK_FORMAT_R8_UNORM);
@@ -94,8 +94,10 @@ public final class VulkanMaterials implements AutoCloseable {
             if (water.field != null) {
                 planes[FIELD] = new Plane(water.width, water.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
             }
-            int mips = Integer.SIZE - Integer.numberOfLeadingZeros(water.size);
-            planes[DETAIL] = new Plane(water.size, water.size, mips, 1, VK_FORMAT_R8G8B8A8_UNORM);
+            if (water.detail != null) {
+                int mips = Integer.SIZE - Integer.numberOfLeadingZeros(water.size);
+                planes[DETAIL] = new Plane(water.size, water.size, mips, 1, VK_FORMAT_R8G8B8A8_UNORM);
+            }
         }
         if (atlas != null) {
             planes[ATLAS] = new Plane(atlas.width, atlas.height, atlas.levels, atlas.layers, VK_FORMAT_R8G8B8A8_SRGB);
@@ -341,7 +343,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if ((metal == null) != (planes[2] == null)
               || (cover == null) != (planes[NOISE] == null)
               || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
-              || (water == null) != (planes[DETAIL] == null)
+              || (water == null || water.detail == null) != (planes[DETAIL] == null)
               || (water == null || water.field == null) != (planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
               || (atlas == null) != (planes[ATLAS] == null)

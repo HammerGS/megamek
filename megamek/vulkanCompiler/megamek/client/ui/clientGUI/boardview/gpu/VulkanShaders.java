@@ -105,6 +105,11 @@ public final class VulkanShaders {
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
             }
+            if (file.equals("magma.frag")) {
+                String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-flow.glsl"));
+                return prefix + source.replace("MODEL_LIGHTING",
+                      String.join("\n", lighting, read("liquid-flow.glsl"), molten));
+            }
             lighting += "\n" + read("model-frame.glsl");
             if (impostor) {
                 prefix += "#define IMPOSTOR_PASS\n";
@@ -174,7 +179,7 @@ public final class VulkanShaders {
                 compiler.compile(name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
-            for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "eid.vert", "eid.frag",
+            for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));

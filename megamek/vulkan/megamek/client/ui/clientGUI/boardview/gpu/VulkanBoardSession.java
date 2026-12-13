@@ -69,17 +69,23 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             if (dynamic) { combat.prepare(gpu, cache.handle(), target); }
             var vertex = shader("mesh.vert");
+            var lava = revision.magma();
+            float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode());
                   var shadow = new VulkanShadow(gpu, 2048, dynamic);
-                  var materials = materials(gpu, shadow, revision, units.artwork(), dynamic);
+                  var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy);
+                  var molten = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(), 1, 3, 0,
+                        shadow, 0, 0, 0, lava.field(), null, null, false, null, anisotropy);
+                  var magma = molten == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
+                        molten, vertex, shader("magma.frag"), false);
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                         vertex, shader("mesh.frag"), false);
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
                         shader("shadow.vert"), shader("shadow.frag"), true);
-                  var impostors = revision.opaqueDraws() == revision.meshDraws() ? null
+                  var impostors = revision.firstMagma() == revision.meshDraws() ? null
                         : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                               shader("impostor.vert"), shader("impostor.frag"), false);
                   var water = refractive ? new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
@@ -95,8 +101,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var cover = revision.cover().hexes() == null ? null : new VulkanCover(gpu, cache.handle(),
                         target.renderPass(), materials, revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad());
-                  var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                        depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background,
+                  var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
+                        depth, impostors, magma, water, edges, tokens, unitDepth, ghost, units, cover, background,
                         dynamic ? combat : null, damage, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
@@ -124,13 +130,12 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     }
 
     private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
-          VulkanMaterials.Artwork artwork, boolean dynamic) {
+          VulkanMaterials.Artwork artwork, boolean dynamic, float anisotropy) {
         var masks = revision.masks();
         return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(),
-              revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
+              revision.textures().layers(), revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(),
-              revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY));
+              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy);
     }
 
     /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */

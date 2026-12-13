@@ -1,8 +1,10 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Moving pools and falls: two-phase advection, convection and orange molten heat.
+#ifndef VK_BOARD
 uniform float u_magmaTime; // gravity-scaled flow time, advanced once by the board's shared animation
 uniform sampler2D u_magmaOcean; // shared inverse FFT: RG slope, BA horizontal displacement in metres
 uniform float u_magmaOceanScale;
+#endif
 const float MAGMA_CYCLE = 4.0;
 // The molten pattern spans larger, readable rafts. Solid crust retains its authored 12 m repeat.
 float magmaRepeatMetres() { return 24.0; }

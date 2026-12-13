@@ -49,7 +49,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float[] masks;
     private boolean perspective, grouped;
     private int scatter;
-    private final VulkanMeshPass mesh, impostors, water, edges, tokens;
+    private final VulkanMeshPass mesh, impostors, magma, water, edges, tokens;
     private final VulkanUnits units;
     private final VulkanMaterials materials;
     private final VulkanDamage damage;
@@ -66,11 +66,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
     private boolean eid;
-    private final int meshDraws, opaqueDraws, waterDraws;
+    private final int meshDraws, firstMagma, opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
-    private double seconds, gust;
-    private float gustRate;
+    private double seconds, gust, magmaTime;
+    private float gustRate, magmaRate;
     private long pointerView;
     private int pointerX, pointerY, pointerWidth, pointerHeight, pointerPoses;
     private Ray pointer;
@@ -84,13 +84,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final int stagingBytes;
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
-          VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
+          VulkanScene.Revision revision, VulkanInstancePass visibility, VulkanMeshPass mesh,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanMeshPass water,
           VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
           VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanCombat combat,
           VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
+        var materials = mesh.materials();
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
+        if (magma != null) { bytes += magma.materials().uploadBytes(); }
         if (combat != null) { bytes += combat.uploadBytes(); }
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
@@ -100,12 +102,20 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var masks = revision.masks();
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
+            if (magma != null) {
+                var lava = revision.magma();
+                magma.materials().upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
+            }
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
-            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, water, edges, tokens,
-                  units, cover, background, shadow, depth, materials, damage, bytes, uploads.stagingBytes(), combat);
+            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, water, edges, tokens,
+                  units, cover, background, shadow, depth, damage, bytes, uploads.stagingBytes(), combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
+            if (magma != null) {
+                magma.materials().parameters(revision.magma().parameters(), BoardGeometry.width(), BoardGeometry.level(),
+                      renderer.worldLight, BoardRelief.metres(1), -1, null);
+            }
             var cmd = uploads.finish();
             renderer.shadow(cmd);
             uploads.submit();
@@ -117,16 +127,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
+          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanMeshPass water, VulkanMeshPass edges,
           VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanMaterials materials, VulkanDamage damage,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanDamage damage,
           long bytes, int stagingBytes, VulkanCombat combat) {
         this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.background = background;
-        this.materials = materials;
+        materials = mesh.materials();
         this.damage = damage;
         this.combat = combat;
         space = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
@@ -141,6 +151,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         afterRoad = revision.afterRoad();
         this.impostors = impostors;
         meshDraws = revision.meshDraws();
+        this.magma = magma;
+        firstMagma = revision.firstMagma();
         this.water = water;
         waterBox = revision.waterBox();
         opaqueDraws = revision.opaqueDraws();
@@ -167,6 +179,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         worldSun = sun;
         worldLight = VulkanCamera.illumination(lighting, settings);
         if (!space) { sky = palette(settings); }
+        magmaRate = (float) Math.sqrt(settings.gravity());
         gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
         if (combat != null) { combat.atmosphere(settings, lighting); }
     }
@@ -306,22 +319,25 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         map.begin(cmd);
         depth.bind(cmd, map.size(), map.size(), light.camera);
         batch.draw(cmd, depth, 0, meshDraws);
+        if (magma != null) { batch.draw(cmd, depth, firstMagma, opaqueDraws - firstMagma); }
         map.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    /** Retain both clocks through terrain edits. A wind speed change must not move the current wave. */
-    record Time(double seconds, double gust) { }
+    /** Preserve accumulated motion through terrain edits and changes to wind or gravity. */
+    record Time(double seconds, double gust, double magma) { }
 
-    Time time() { return new Time(seconds, gust); }
+    Time time() { return new Time(seconds, gust, magmaTime); }
 
     void resume(Time time) {
         seconds = time.seconds();
         gust = time.gust();
+        magmaTime = time.magma();
     }
 
     void advance(double elapsed) {
         seconds += elapsed;
+        magmaTime += elapsed * magmaRate;
         gust = (gust + elapsed * gustRate) % MathUtils.PI2;
     }
 
@@ -355,7 +371,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && cover != null) {
             // Explicit samples may use a different time from the presentation clock.
             float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
-            cover.prepare(cmd, batch, picking, board, afterRoad, opaqueDraws, waterDraws, phase);
+            cover.prepare(cmd, batch, picking, board, afterRoad, firstMagma,
+                  opaqueDraws - firstMagma + waterDraws, phase);
         }
         detail(cmd, seconds);
         if (grouped) {
@@ -369,7 +386,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
               !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit);
         if (combat != null) { combat.collect(board, units, damage); }
         damage.bind(cmd, materials, combat);
-        materials.lighting(cmd, tacticalShadow ? TACTICAL_LIGHT : worldLight, camera.camera, nearShadow, shadowCrop);
+        var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
+        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop);
+        if (magma != null && !eid) {
+            magma.materials().clearOverlay();
+            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop);
+        }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
@@ -452,7 +474,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         calls += batch.draw(cmd, mesh, first, meshDraws - first);
         if (drawsImpostors()) {
             impostors.bind(cmd, target.width(), target.height(), camera.camera);
-            calls += batch.draw(cmd, impostors, meshDraws, opaqueDraws - meshDraws);
+            calls += batch.draw(cmd, impostors, meshDraws, firstMagma - meshDraws);
+        }
+        if (magma != null) {
+            float clock = camera.camera[19];
+            camera.camera[19] = (float) (magmaTime + (clock - (float) seconds) * magmaRate);
+            magma.bind(cmd, target.width(), target.height(), camera.camera);
+            camera.camera[19] = clock;
+            calls += batch.draw(cmd, magma, firstMagma, opaqueDraws - firstMagma);
         }
         if (cover != null) { cover.draw(cmd, target, board, camera); }
         return calls;

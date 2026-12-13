@@ -1,10 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Shared volcanic material evaluation for liquid sheets and terrain-boundary palettes.
+#ifndef VK_BOARD
 // FULL_SIZE_MAPS
 uniform vec4 u_magmaLayers; // this set's layers (GpuAssets.magmaLayers): colour, then normal, surface and heat
-#define MAGMA_NORMAL u_magmaLayers.y
-#define MAGMA_SURFACE u_magmaLayers.z // height, roughness, AO, relief UV / .1
-#define MAGMA_HEAT u_magmaLayers.w // molten: linear emission RGB, original heat A; crust: heat R, crack glow A
 #ifdef magmaEmissionMapFlag
 uniform float u_magmaEmissionScale;
 #endif
@@ -13,6 +11,10 @@ uniform float u_magmaEmissionScale;
 uniform float u_magmaCoverage;
 uniform sampler2D u_magmaField; // the lava's liquid field: R signed bank distance, BA world XY current
 uniform vec4 u_magmaFieldMap;   // world XY to field UV; zero without a field
+#endif
+#define MAGMA_NORMAL u_magmaLayers.y
+#define MAGMA_SURFACE u_magmaLayers.z // height, roughness, AO, relief UV / .1
+#define MAGMA_HEAT u_magmaLayers.w // molten: linear emission RGB, original heat A; crust: heat R, crack glow A
 // Hex widths either side of a lava bank over which the melt chills into a skin and the cooled bank still glows.
 const float MAGMA_MARGIN = .08;
 struct Volcanic {
@@ -34,7 +36,12 @@ float magmaTileMetres() { return magmaRepeatMetres() * u_magmaCoverage; }
 vec4 magmaTexel(float layer, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(u_fullSizeData, vec3(uv, layer), dx, dy); }
 
 vec4 magmaField(vec2 world) {
-    return texture(u_magmaField, world * u_magmaFieldMap.xy + u_magmaFieldMap.zw);
+    vec2 uv = world * u_magmaFieldMap.xy + u_magmaFieldMap.zw;
+#ifdef VK_BOARD
+    return textureLod(u_magmaField, vec3(uv, 0.0), 0.0);
+#else
+    return texture(u_magmaField, uv);
+#endif
 }
 
 // Signed distance to the lava's nearest bank in hex widths, positive over the melt, clamped to +-0.4.

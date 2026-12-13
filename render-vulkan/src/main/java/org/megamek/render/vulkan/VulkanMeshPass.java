@@ -143,6 +143,9 @@ public final class VulkanMeshPass implements AutoCloseable {
         }
     }
 
+    /** Borrowed material set bound by this pass. */
+    public VulkanMaterials materials() { return materials; }
+
     public void bind(VkCommandBuffer cmd, int width, int height, float[] camera) {
         bind(cmd, width, height, camera, 0);
     }

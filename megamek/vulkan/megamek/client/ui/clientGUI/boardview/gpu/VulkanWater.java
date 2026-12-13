@@ -16,7 +16,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanMaterials;
 
-/** Open water from the same finished surfaces used by board picking. No graphics context is required. */
+/** Liquid sheets from the same finished surfaces used by board picking. No graphics context is required. */
 final class VulkanWater {
     static final int REFRACTION_PIXELS = 16;
 
@@ -30,6 +30,7 @@ final class VulkanWater {
     // xyz, normal, sheet UV, drop, fray or cut depth, agitation or sheet height, palette, mode and field map.
     private static final int STRIDE = 16;
     private static final int SURFACE = 0, FALL = 1, CUT = 2;
+    private final boolean molten;
     private final List<GpuWaterShader.Field.Prepared> fields = new ArrayList<>();
     private final List<Patch> patches = new ArrayList<>();
     private final Map<Vector3, Integer> indices = new HashMap<>();
@@ -40,17 +41,19 @@ final class VulkanWater {
     private List<GpuWaterShader.Impact> impacts;
     private GpuWaterShader.Field.Prepared field;
 
+    VulkanWater(boolean molten) { this.molten = molten; }
+
     void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
-        field = prepared.water();
+        field = molten ? prepared.lava() : prepared.water();
         if (field == null) { return; }
-        GpuWaterShader.prepareDetail();
+        if (!molten) { GpuWaterShader.prepareDetail(); }
         // Keep the pixels only. Pools retain the chunk's surface builders.
         fields.add(new GpuWaterShader.Field.Prepared(field.width(), field.height(), field.spacing(),
               field.firstX(), field.firstY(), field.pixels(), null));
-        boolean hasFalls = prepared.surfaces().values().stream().anyMatch(s -> !s.waterfalls.isEmpty());
+        boolean hasFalls = !molten && prepared.surfaces().values().stream().anyMatch(s -> !s.waterfalls.isEmpty());
         for (var owner : owners) {
             var tile = scene.tile(owner);
-            if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten()) { continue; }
+            if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten() != molten) { continue; }
             var surface = prepared.surfaces().get(owner);
             if (surface == null || (surface.water.isEmpty() && surface.waterFaces.isEmpty())) { continue; }
             impacts = hasFalls ? GpuWaterShader.impacts(scene, tile, prepared.surfaces()::get) : List.of();
@@ -64,17 +67,28 @@ final class VulkanWater {
 
     VulkanMaterials.Water pack(Sink sink, boolean wetland) {
         if (patches.isEmpty()) { return wetland ? water(0, 0, null) : null; }
+        var atlas = pack(sink);
+        return water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()));
+    }
+
+    VulkanMagma magma(Sink sink, GpuAssets assets) {
+        return patches.isEmpty() ? null : VulkanMagma.prepare(assets, pack(sink));
+    }
+
+    private GpuWaterShader.Field.Prepared pack(Sink sink) {
         var atlas = fields.size() == 1 ? fields.getFirst() : GpuWaterShader.Field.atlas(fields);
         for (var patch : patches) {
             var data = patch.vertices();
-            for (int i = 0; i < data.length; i += STRIDE) {
-                data[i + 13] = 1 / atlas.spacing();
-                data[i + 14] = atlas.firstX();
-                data[i + 15] = atlas.firstY();
+            if (!molten) {
+                for (int i = 0; i < data.length; i += STRIDE) {
+                    data[i + 13] = 1 / atlas.spacing();
+                    data[i + 14] = atlas.firstX();
+                    data[i + 15] = atlas.firstY();
+                }
             }
             sink.water(patch.owner(), data, patch.indices());
         }
-        return water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()));
+        return atlas;
     }
 
     /** Surface pools share the ripple mip chain even on boards without any open water. */
@@ -90,7 +104,7 @@ final class VulkanWater {
 
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {
         // Preserve real openings in ice and the canonical banks and channel heights. Only the wave lattice is visual.
-        var faces = GpuWaterWaves.faces(picking.water(), surface.lod());
+        var faces = molten ? picking.water() : GpuWaterWaves.faces(picking.water(), surface.lod());
         var normals = BoardSurface.vertexNormals(faces);
         var cuts = surface.cutFaces;
         boolean falling = !tile.frozen() && !picking.waterfalls().isEmpty();
@@ -108,7 +122,7 @@ final class VulkanWater {
         if (order.length == 0) { return; }
         vertices = new float[STRIDE * (normals.size() + 3 * cuts.size() + (falling ? falls.getNumVertices() : 0))];
         next = 0;
-        palette = GpuWaterShader.palette(tile.liquid());
+        palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
         top = BoardGeometry.waterZ(tile);
         indices.clear();
         int at = 0;
@@ -118,9 +132,10 @@ final class VulkanWater {
             order[at++] = index(face.c(), normals);
         }
         for (var face : cuts) {
-            order[at++] = vertex(face.a(), Vector3.Z, CUT);
-            order[at++] = vertex(face.b(), Vector3.Z, CUT);
-            order[at++] = vertex(face.c(), Vector3.Z, CUT);
+            var normal = molten ? face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a())).nor() : Vector3.Z;
+            order[at++] = vertex(face.a(), normal, CUT);
+            order[at++] = vertex(face.b(), normal, CUT);
+            order[at++] = vertex(face.c(), normal, CUT);
         }
         if (falling) {
             short[] local = new short[falls.getNumIndices()];
@@ -130,6 +145,8 @@ final class VulkanWater {
             for (int i = next * STRIDE; i < vertices.length; i += STRIDE) {
                 vertices[i + 11] = palette;
                 vertices[i + 12] = FALL;
+                // The shared shadow pass treats material.z as an alpha cutoff.
+                if (molten) { vertices[i + 14] = 0; }
             }
             falls.clear();
         }
@@ -153,6 +170,7 @@ final class VulkanWater {
         vertices[i + 3] = normal.x;
         vertices[i + 4] = normal.y;
         vertices[i + 5] = normal.z;
+        if (molten) { return next++; }
         if (mode == CUT) {
             vertices[i + 9] = Math.clamp((top - p.z) / BoardGeometry.level(), 0, GpuWaterShader.DEPTH_RANGE);
         } else {

@@ -117,8 +117,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
-          VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
+          float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int firstMagma,
+          int opaqueDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
           Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover,
           GroundCoverPlan planting) { }
 
@@ -203,7 +203,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
-        var water = new VulkanWater();
+        var water = new VulkanWater(false);
+        var magma = new VulkanWater(true);
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
@@ -221,6 +222,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(prepared);
             water.collect(scene, prepared, owners);
+            magma.collect(scene, prepared, owners);
             load.progress.advance();
         };
         // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
@@ -249,7 +251,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
               floor, settings);
-        return builder.finish(hits, roads, water, load);
+        return builder.finish(hits, roads, water, magma, load);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -657,10 +659,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Reserve the final arrays before the road atlas expands the compact coats into full vertices. */
-    private List<VulkanModel.Material> reserveMeshes(VulkanRoads roads, VulkanWater water) {
+    private List<VulkanModel.Material> reserveMeshes(VulkanRoads roads, VulkanWater water, VulkanWater magma) {
         var materials = new ArrayList<VulkanModel.Material>();
         int vertexFloats = Math.addExact(vertices.size, Math.addExact(roads.vertexFloats(), water.vertexFloats()));
         int indexCount = Math.addExact(indices.size, Math.addExact(roads.indexCount(), water.indexCount()));
+        vertexFloats = Math.addExact(vertexFloats, magma.vertexFloats());
+        indexCount = Math.addExact(indexCount, magma.indexCount());
         for (var group : placements) {
             var model = group.model();
             model.ranges().forEach(range -> materials.add(range.material()));
@@ -680,13 +684,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return materials;
     }
 
-    private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, Load load) {
+    private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load) {
         load.check();
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         endHex();
         int firstRoad = draws.size();
         load.progress.begin("roads", 1);
-        var materials = reserveMeshes(roads, water);
+        var materials = reserveMeshes(roads, water, magma);
         var atlas = roads.pack(this);
         endHex();
         int afterRoad = draws.size();
@@ -759,9 +763,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendTrees(textures, true);
         treeModels.clear();
         // Opaque and refractive ranges share one staging allocation, arena, visibility pass and command stream.
-        int opaqueDraws = draws.size();
+        int firstMagma = draws.size();
         firstIndex = indices.size;
         load.check();
+        var molten = magma.magma(this, assets);
+        endHex();
+        // Only refracting sheets need a copy of the underlying color and depth.
+        waterBox.inf();
+        int opaqueDraws = draws.size();
         var liquid = water.pack(this, planting.wetland());
         endHex();
         int[] jobs = new int[draws.size() * InstancePass.JOB_WORDS];
@@ -784,7 +793,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (props != null) { props.ext(span.bounds()); }
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
-              meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
+              meshDraws, firstMagma, opaqueDraws, molten, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
               Map.copyOf(roofs), atmosphere, groundCover, planting);
     }
 }
