@@ -188,7 +188,7 @@ final class GpuEnvironmentLighting extends Attribute implements Disposable {
     /** The atlas, made with the sky visibility's volume when a program is built, before its setters bind textures. */
     Texture texture() {
         if (original != null) { return original.texture(); }
-        if (GpuSkyVisibility.STRENGTH > 0) { skyVisibility().texture(); }
+        if (BoardSkyVisibility.STRENGTH > 0) { skyVisibility().texture(); }
         if (texture == null) {
             texture = GpuColorTexture.linear(pixels(GpuLightingEnvironment.ATLAS_SIZE, GpuLightingEnvironment.ATLAS_SIZE),
                   GpuLightingEnvironment.ATLAS_SIZE, GpuLightingEnvironment.ATLAS_SIZE, false);

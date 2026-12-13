@@ -15,13 +15,15 @@ import org.lwjgl.vulkan.*;
 public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
-    private static final int WIND_OFFSET = TERRAIN_FLOATS + 8, LIGHT_OFFSET = WIND_OFFSET + 4;
+    private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 4;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
     // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
     // between unit artwork and ground metadata. The artwork upload plane is independent of binding 10.
     private static final int CLOUD = 10;
+    // MASK indexes the upload planes only. Binding 4 holds the horizon. Coats use binding 6, shared with liquids.
+    private static final int SKY = 4;
     // Upload index only. The water pass reuses the impostor atlas and shape bindings for waves and exposure.
     private static final int EXPOSURE = HEXES + 1;
     private final VulkanWaveField ocean;
@@ -29,6 +31,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int OVERLAY_FLOATS = 24;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
+    private final Sky sky;
     private final VulkanMaterials detail;
     private final IdentityHashMap<VkCommandBuffer, Bindings> frames = new IdentityHashMap<>();
     private Bindings base, current;
@@ -39,6 +42,13 @@ public final class VulkanMaterials implements AutoCloseable {
     private final VulkanImage[] images;
     private int uploadBytes;
     private long layout, sampler, groundSampler, shadowSampler, maskSampler, overlaySampler;
+
+    /** Borrowed sky volume and its world origin, strength, inverse extents and cell width. */
+    public record Sky(VulkanSkyVisibility volume, float[] mapping) {
+        public Sky {
+            if (mapping.length != 8) { throw new IllegalArgumentException("Invalid sky transform"); }
+        }
+    }
 
     /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
     public record Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail, Exposure exposure) { }
@@ -82,8 +92,9 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Upload once before first draw. The optional third array contains one byte per texel. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow) {
-        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null, null);
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow,
+          Sky sky) {
+        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null, null, sky);
     }
 
     /**
@@ -92,10 +103,11 @@ public final class VulkanMaterials implements AutoCloseable {
      */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
           VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean) {
+          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky) {
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
         this.shadow = shadow;
+        this.sky = sky;
         this.detail = detail;
         device = gpu.handle();
         acceptsArtwork = artwork != null || reserveArtwork;
@@ -335,6 +347,9 @@ public final class VulkanMaterials implements AutoCloseable {
                               .imageView(i == ATLAS ? ocean.view() : images[EXPOSURE].view())
                               .sampler(i == ATLAS ? sampler : maskSampler)
                               .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                    } else if (i == SKY) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(sky.volume.view())
+                              .sampler(sky.volume.sampler()).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
                     } else if (i == CLOUD && clouds != null) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(clouds.view())
                               .sampler(overlaySampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
@@ -346,7 +361,8 @@ public final class VulkanMaterials implements AutoCloseable {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
                         var texture = i == OVERLAY ? image : images[i];
                         if (i == HEXES && destination == units) { texture = images[ARTWORK]; }
-                        long filter = i == OVERLAY ? overlaySampler : (i == MASK || i == FIELD) && texture != null
+                        if (i == FIELD && destination != water && images[MASK] != null) { texture = images[MASK]; }
+                        long filter = i == OVERLAY ? overlaySampler : i == FIELD && texture != null
                               ? maskSampler : sampler;
                         if (extra != null) {
                             if (i == FIELD) {
@@ -395,7 +411,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(exposureMap);
-        target.put(0).put(0).put(0).put(1).put(light);
+        target.put(sky.mapping).put(0).put(0).put(0).put(1).put(light);
         target.put(EMPTY_CROP).put(CLEAR_SKY);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }

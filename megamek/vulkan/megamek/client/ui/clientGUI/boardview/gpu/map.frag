@@ -4,7 +4,7 @@ layout(location=1) in vec3 direction;
 layout(location=2) in vec4 weights;
 layout(location=3) flat in float maskLayer;
 layout(location=4) flat in uint owner;
-layout(binding=4) uniform sampler2DArray u_mask;
+layout(binding=6) uniform sampler2DArray u_mask;
 layout(location=0) out vec4 growth;
 layout(location=1) out uint outID;
 

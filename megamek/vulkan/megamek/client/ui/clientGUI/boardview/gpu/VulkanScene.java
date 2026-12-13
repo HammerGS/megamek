@@ -118,7 +118,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int firstMagma,
           int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox,
           VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
-          VulkanMaterials.Cover cover, GroundCoverPlan planting) { }
+          VulkanMaterials.Cover cover, GroundCoverPlan planting, BoardSkyVisibility.Field sky) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -236,6 +236,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             packing.advance();
             load.progress.finish();
         };
+        BoardSkyVisibility.Field sky;
         // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
         try (var workers = TerrainSettings.workers(GpuTerrain.DEFAULT_WORKERS)) {
             // Kit generation uses this same pool. Finish it before parallel terrain jobs contend for
@@ -246,6 +247,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 GpuBuilding.readKits(tile);
                 load.progress.task.advance();
             }))).join();
+            // Sample the terrain and building footprints alongside the chunks. The GPU searches the horizons.
+            var heights = workers.submit(() -> settings.call(() -> scene.tiles().isEmpty()
+                  || BoardSkyVisibility.STRENGTH == 0 ? null : BoardSkyVisibility.field(scene)));
             load.progress.task.begin("sections", load.progress.count());
             ForkJoinTask<GpuTerrain.Prepared> previous = null;
             for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
@@ -260,10 +264,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 }
             }
             if (previous != null) { emit.accept(previous.join()); }
+            sky = heights.join();
         }
         var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
               floor, settings);
-        return builder.finish(hits, roads, water, magma, load);
+        return builder.finish(hits, roads, water, magma, load, sky);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -837,7 +842,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         pass.clear();
     }
 
-    private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load) {
+    private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load,
+          BoardSkyVisibility.Field sky) {
         load.check();
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         endHex();
@@ -954,6 +960,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox,
               trees, groups.toArray(VulkanLod.Group[]::new),
-              Map.copyOf(roofs), atmosphere, groundCover, planting);
+              Map.copyOf(roofs), atmosphere, groundCover, planting, sky);
     }
 }

@@ -7,6 +7,9 @@ layout(std140, binding=5) uniform Board {
     vec4 u_terrain[64];
     vec4 u_boardScale;
     vec4 u_waterExposureMap;
+    vec3 u_skyVisibilityOrigin;
+    float u_skyVisibilityStrength;
+    vec4 u_skyVisibilityScale;
     vec4 u_seaWind; // Eased bearing XY, strength and storm gain.
     vec4 u_illumination[2];
     vec3 u_wind;

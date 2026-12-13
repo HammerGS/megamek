@@ -30,7 +30,7 @@ uniform sampler2DArray u_albedo;
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 #ifdef VK_BOARD
-layout(binding=4)
+layout(binding=6)
 #endif
 uniform sampler2DArray u_mask;
 #endif
@@ -727,7 +727,8 @@ void main() {
     vec3 incidence = mix(NoL, wrapped, wrap) + max(0.0, -dot(N, L)) * through;
     vec3 sunlight = sunlightAt(point.xyz);
     vec3 sun = ((1.0 - f0) * diffuse * incidence + specular) * coherence * directLight(sunlight, NoL);
-    vec3 sky = environmentRadiance(N, 1.0, groundBounce(sunlight, L), u_illumination[1].rgb);
+    vec3 ground = groundBounce(sunlight, L);
+    vec3 sky = shelteredSky(point.xyz, N, ground, environmentRadiance(N, 1.0, ground, u_illumination[1].rgb));
     vec3 linear = sun + (diffuse + f0) * sky * orm.r;
 #else
 #ifdef SOIL_PASS

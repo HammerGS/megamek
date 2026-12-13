@@ -233,6 +233,7 @@ void main() {
             vec3 cloud = .5 * (sky + groundBounce(source, L)) + .25 * source;
             reflection += coverage * (.5 + .5 * reflected.z) * (cloud - .9 * sky);
         }
+        reflection = shelteredSky(world, reflected, ground, reflection);
         float glint = pointReflectance(N, L, V, rough, f0).r;
         if (orthographicView()) {
             // A level orthographic lake can reflect the sun across the whole screen.

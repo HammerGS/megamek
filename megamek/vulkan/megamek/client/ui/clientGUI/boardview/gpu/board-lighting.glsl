@@ -28,6 +28,14 @@ vec3 groundBounce(vec3 sunlight, vec3 light) {
     return GROUND_ALBEDO * (u_illumination[1].rgb + sunlight * max(light.z, 0.0));
 }
 
+// When relief blocks the sky, substitute a shaded wall reflecting ambient light. Ground bounce below
+// the horizon is unchanged. Evaluate the diffuse and reflected directions separately on glossy surfaces.
+vec3 shelteredSky(vec3 position, vec3 direction, vec3 ground, vec3 open) {
+    float visible = skyVisibility(position, direction);
+    vec3 hidden = mix(ground, GROUND_ALBEDO * u_illumination[1].rgb, .5 + .5 * direction.z);
+    return mix(min(open, hidden), open, visible);
+}
+
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
 // Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
 #ifdef COVER_PASS
@@ -45,12 +53,16 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 sunlight = sunlightAt(world);
     vec3 ground = groundBounce(sunlight, L);
     vec3 sky = u_illumination[1].rgb;
-    vec3 incoming = environmentRadiance(N, 1.0, ground, sky);
+    vec3 incoming = shelteredSky(world, N, ground, environmentRadiance(N, 1.0, ground, sky));
 #ifdef COVER_PASS
     incoming = mix(incoming, ground, .15);
 #endif
-    vec3 ambient = incoming * (1.0 - specularAlbedo(nv, rough, f0)) * diffuse;
-    vec3 reflection = environmentSpecular(N, V, rough, f0, ground, sky) * compensation;
+    vec3 specular = specularAlbedo(nv, rough, f0);
+    vec3 ambient = incoming * (1.0 - specular) * diffuse;
+    vec3 reflected = reflect(-V, N);
+    vec3 radiance = environmentRadiance(reflected, rough, ground, sky);
+    vec3 reflection = nv > 0.0 ? shelteredSky(world, reflected, ground, radiance) * specular * compensation
+          : vec3(0.0);
     // Smooth normals own the matte response, including where a submerged bank crosses the light horizon.
     // The actual triangle still sets the shadow bias and blocks reflections from its reverse side.
     float incidence = dot(face, L);

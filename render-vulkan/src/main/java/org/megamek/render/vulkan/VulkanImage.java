@@ -7,7 +7,7 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
-/** One device-local 2D image, its dedicated memory and its full views. */
+/** One device-local image, its dedicated memory and its full views. */
 final class VulkanImage implements AutoCloseable {
     private final VkDevice device;
     private final int width, height, levels, format;
@@ -47,6 +47,13 @@ final class VulkanImage implements AutoCloseable {
               Integer.SIZE - Integer.numberOfLeadingZeros(side), layers, VK_FORMAT_UNDEFINED);
     }
 
+    static VulkanImage volume(VulkanDevice gpu, int width, int height, int depth) {
+        int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+              | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        return new VulkanImage(gpu, width, height, VK_FORMAT_R8G8B8A8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+              VK_IMAGE_VIEW_TYPE_3D, 1, depth, VK_FORMAT_UNDEFINED);
+    }
+
     static VulkanImage sprite(VulkanDevice gpu, int width, int height, int levels, int format) {
         int usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (levels > 1) { usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; }
@@ -55,30 +62,34 @@ final class VulkanImage implements AutoCloseable {
     }
 
     private VulkanImage(VulkanDevice gpu, int width, int height, int format, int usage, int aspect,
-          int viewType, int levels, int layers, int alternateFormat) {
+          int viewType, int levels, int slices, int alternateFormat) {
+        int type = viewType == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+        int depth = type == VK_IMAGE_TYPE_3D ? slices : 1;
+        int layers = type == VK_IMAGE_TYPE_3D ? 1 : slices;
         device = gpu.handle();
         this.width = width;
         this.height = height;
         this.levels = levels;
         this.format = format;
-        if (width < 1 || height < 1 || layers < 1 || levels < 1
+        if (width < 1 || height < 1 || slices < 1 || levels < 1
               || levels > Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(width, height))) {
             throw new IllegalArgumentException("Invalid image dimensions or mip count");
         }
         try (var stack = MemoryStack.stackPush()) {
             int flags = alternateFormat == VK_FORMAT_UNDEFINED ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
             var limits = VkImageFormatProperties.malloc(stack);
-            check(vkGetPhysicalDeviceImageFormatProperties(gpu.physical(), format, VK_IMAGE_TYPE_2D,
+            check(vkGetPhysicalDeviceImageFormatProperties(gpu.physical(), format, type,
                   VK_IMAGE_TILING_OPTIMAL, usage, flags, limits), "Check Vulkan image format " + format);
             if (width > limits.maxExtent().width() || height > limits.maxExtent().height()
-                  || levels > limits.maxMipLevels() || layers > limits.maxArrayLayers()) {
+                  || depth > limits.maxExtent().depth() || levels > limits.maxMipLevels()
+                  || layers > limits.maxArrayLayers()) {
                 throw new IllegalArgumentException("Image exceeds device limits for format " + format
-                      + " (" + width + "x" + height + ", " + layers + " layers, " + levels + " mips)");
+                      + " (" + width + "x" + height + "x" + depth + ", " + layers + " layers, " + levels + " mips)");
             }
-            var info = VkImageCreateInfo.calloc(stack).sType$Default().imageType(VK_IMAGE_TYPE_2D)
+            var info = VkImageCreateInfo.calloc(stack).sType$Default().imageType(type)
                   .flags(flags).format(format).mipLevels(levels).arrayLayers(layers).samples(VK_SAMPLE_COUNT_1_BIT)
                   .tiling(VK_IMAGE_TILING_OPTIMAL).usage(usage).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            info.extent().set(width, height, 1);
+            info.extent().set(width, height, depth);
             var result = stack.mallocLong(1);
             check(vkCreateImage(device, info, null, result), "Create image");
             handle = result.get(0);

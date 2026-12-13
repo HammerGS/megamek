@@ -203,6 +203,7 @@ public final class VulkanBoardPreview {
             }
             // Profiling advances wind, waves and cloud drift. Finish every fixed-clock capture first.
             if (Boolean.getBoolean("checkWeather")) {
+                VulkanSkyCheck.verify(view, readback);
                 board.eid(false);
                 camera.setTactical(false, scene);
                 camera.reset(scene);

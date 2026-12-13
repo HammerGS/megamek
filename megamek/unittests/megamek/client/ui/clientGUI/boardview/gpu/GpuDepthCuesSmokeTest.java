@@ -106,9 +106,9 @@ class GpuDepthCuesSmokeTest {
                     }
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                     // The canyon from above darkened 3.6% at full strength: the volume reaches the image.
-                    if (GpuSkyVisibility.STRENGTH > 0) {
+                    if (BoardSkyVisibility.STRENGTH > 0) {
                         double open = brightness(new File(output, "top-off.png"));
-                        assertTrue(brightness(new File(output, "top-sky.png")) < open * (1 - .02 * GpuSkyVisibility.STRENGTH),
+                        assertTrue(brightness(new File(output, "top-sky.png")) < open * (1 - .02 * BoardSkyVisibility.STRENGTH),
                               "The relief's sky occlusion darkens the canyon");
                     }
                 } catch (Throwable error) {
@@ -155,12 +155,12 @@ class GpuDepthCuesSmokeTest {
                             GpuBoardTestUi.present(view);
                             var sky = (GpuSkyVisibility) GpuTestSupport.field(view, "skyVisibility");
                             assertEquals(GpuDepthCues.STRENGTH, GpuTestSupport.<Object>field(atmosphere, "depthCueStrength"));
-                            assertEquals(GpuSkyVisibility.STRENGTH, GpuTestSupport.<Object>field(sky, "strength"));
+                            assertEquals(BoardSkyVisibility.STRENGTH, GpuTestSupport.<Object>field(sky, "strength"));
                             GpuBoardTestUi.capture(new File(output, "battle-view-on.png"));
                             GpuBoardTestUi.pressTuning(GpuBoardTestUi.tuning(view, "tuning-depth-cues"));
                             GpuBoardTestUi.present(view);
                             assertEquals(0f, GpuTestSupport.<Object>field(atmosphere, "depthCueStrength"));
-                            assertEquals(GpuSkyVisibility.STRENGTH, GpuTestSupport.<Object>field(sky, "strength"),
+                            assertEquals(BoardSkyVisibility.STRENGTH, GpuTestSupport.<Object>field(sky, "strength"),
                                   "Sky occlusion is lighting");
                             GpuBoardTestUi.capture(new File(output, "battle-view-off.png"));
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
