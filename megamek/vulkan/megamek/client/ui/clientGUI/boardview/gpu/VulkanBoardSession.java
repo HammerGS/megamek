@@ -108,8 +108,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     boolean poll() { return window.poll(target, chain); }
 
-    float update() {
-        float elapsed = input.update(target.width(), target.height(), board);
+    float update(float preference) {
+        float elapsed = input.update(window.metrics(), preference, board);
         board.advance(elapsed);
         return elapsed;
     }

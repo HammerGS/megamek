@@ -1,9 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import javax.swing.SwingUtilities;
 
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -12,6 +13,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanUpdateCheck implements BoardSource {
     private final ArrayDeque<Frame> queued = new ArrayDeque<>();
     private final VulkanUnitFixture fixture;
+    private final UiPreferences preferences = UiPreferences.capture();
     private Frame taken;
     private boolean walking, concealed, replaced;
 
@@ -28,8 +30,10 @@ final class VulkanUpdateCheck implements BoardSource {
               missing, missing, next, next));
     }
 
-    static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets) throws IOException {
-        var source = new VulkanUpdateCheck(fixture);
+    static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets) throws Exception {
+        var capture = new FutureTask<>(() -> new VulkanUpdateCheck(fixture));
+        SwingUtilities.invokeAndWait(capture);
+        var source = capture.get();
         var loop = new VulkanBoardLoop(source, window, 16, System.nanoTime());
         int revisions = loop.run(filter, offsets);
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
@@ -61,7 +65,7 @@ final class VulkanUpdateCheck implements BoardSource {
     @Override public boolean isClosed() { return false; }
     @Override public void close() { }
     @Override public void refresh() { throw new AssertionError(); }
-    @Override public UiPreferences uiPreferences() { throw new AssertionError(); }
+    @Override public UiPreferences uiPreferences() { return preferences; }
     @Override public GpuAtmosphereControls atmosphere() { throw new AssertionError(); }
     @Override public void setHover(Coords coords) { throw new AssertionError(); }
     @Override public void inspect(Coords coords) { throw new AssertionError(); }

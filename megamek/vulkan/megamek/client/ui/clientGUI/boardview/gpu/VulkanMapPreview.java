@@ -52,14 +52,14 @@ public final class VulkanMapPreview {
         return new GpuMapSource(game, null, null);
     }
 
-    static BoardCamera camera(BoardScene scene, VulkanWindow window) {
+    static BoardCamera camera(BoardScene scene, VulkanWindow window, float preference) {
         var camera = new BoardCamera();
         if (window == null) {
             camera.resize(WIDTH, HEIGHT);
         } else {
-            VulkanInput.prepareCamera(window, scene, camera);
+            var metrics = window.metrics();
+            camera.resize(window.width(), window.height(), scene, metrics.drawable() ? metrics.framebufferScale(preference) : 1);
         }
-        camera.reset(scene);
         return camera;
     }
 }

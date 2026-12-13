@@ -6,10 +6,14 @@ import static org.lwjgl.glfw.GLFWVulkan.*;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
+import org.megamek.render.WindowMetrics;
 
 /** Main-thread GLFW window. Close its presentation device and surface before closing this wrapper. */
 public final class VulkanWindow implements AutoCloseable {
     private final int[] pixelWidth = new int[1], pixelHeight = new int[1];
+    private final int[] logicalWidth = new int[1], logicalHeight = new int[1];
+    private final float[] dpiX = new float[1], dpiY = new float[1];
+    private WindowMetrics metrics;
     private final boolean ownsGlfw;
     private long window;
     private boolean needsMapping;
@@ -17,7 +21,7 @@ public final class VulkanWindow implements AutoCloseable {
     private VulkanWindow(long window, boolean ownsGlfw) {
         this.window = window;
         this.ownsGlfw = ownsGlfw;
-        glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
+        measure();
     }
 
     /** Own GLFW for this process. A hidden Wayland window is shown on first poll to allow FIFO presentation. */
@@ -82,11 +86,22 @@ public final class VulkanWindow implements AutoCloseable {
     }
 
     public void title(String name) { glfwSetWindowTitle(handle(), name); }
-    public int width() { requireOpen(); return pixelWidth[0]; }
-    public int height() { requireOpen(); return pixelHeight[0]; }
+    public int width() { return metrics().pixelWidth(); }
+    public int height() { return metrics().pixelHeight(); }
 
-    private boolean drawable() {
-        return width() > 0 && height() > 0 && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE;
+    /** Last window and framebuffer measurements. An unchanged monitor and size reuse the same snapshot. */
+    public WindowMetrics metrics() { requireOpen(); return metrics; }
+
+    private void measure() {
+        glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
+        glfwGetWindowSize(window, logicalWidth, logicalHeight);
+        glfwGetWindowContentScale(window, dpiX, dpiY);
+        float dpi = Math.max(dpiX[0], dpiY[0]);
+        if (metrics == null || metrics.width() != logicalWidth[0] || metrics.height() != logicalHeight[0]
+              || metrics.pixelWidth() != pixelWidth[0] || metrics.pixelHeight() != pixelHeight[0]
+              || metrics.contentScale() != dpi) {
+            metrics = new WindowMetrics(logicalWidth[0], logicalHeight[0], pixelWidth[0], pixelHeight[0], dpi);
+        }
     }
 
     /** Process pending input without waiting for a drawable surface, including between loading jobs. */
@@ -102,8 +117,8 @@ public final class VulkanWindow implements AutoCloseable {
         if (needsMapping) { show(); }
         if (!pollEvents()) { return false; }
         do {
-            glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
-            if (drawable()) {
+            measure();
+            if (metrics.drawable() && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE) {
                 if (target.width() != width() || target.height() != height()) {
                     swapchain.await();
                     target.resize(width(), height());
@@ -119,7 +134,8 @@ public final class VulkanWindow implements AutoCloseable {
     public void resize(int width, int height) {
         glfwSetWindowSize(handle(), width, height);
         glfwPollEvents();
-        glfwGetFramebufferSize(handle(), pixelWidth, pixelHeight);
+        requireOpen();
+        measure();
     }
 
     private static IllegalStateException failure(String action) {

@@ -2,6 +2,7 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
+import org.megamek.render.WindowMetrics;
 
 /**
  * The one logical-pixel scale of every native window: stage units per logical pixel, so that a unit is one CSS pixel of
@@ -27,11 +28,6 @@ public final class DisplayScale {
      * The preference is a share of that fitted scale, so each of its steps shows; it never enlarges past the fit.
      */
     public static float calculate(int width, int height, float dpiScale, float pixelRatio, float preference) {
-        // Retina already scales logical pixels; Windows commonly reports framebuffer-sized window coordinates.
-        float dpi = Math.max(1, dpiScale) / Math.max(1, pixelRatio);
-        float resolution = Math.min(width / 1600f, height / 1000f);
-        float available = Math.min(width / 960f, height / 640f);
-        float fitted = Math.min(Math.max(dpi, resolution), available);
-        return Math.max(0.01f, Math.min(fitted * preference, available));
+        return WindowMetrics.uiScale(width, height, dpiScale, pixelRatio, preference);
     }
 }

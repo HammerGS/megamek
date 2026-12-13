@@ -24,18 +24,14 @@ final class VulkanBoardLoop {
         this.limit = limit;
         this.start = start;
         timeline.take(source, 0);
-        camera = new BoardCamera();
-        if (timeline.scene() == null) {
-            camera.resize(window.width(), window.height());
-        } else {
-            VulkanInput.prepareCamera(window, timeline.scene(), camera);
-        }
+        camera = VulkanMapPreview.camera(timeline.scene(), window, source.uiPreferences().scale());
     }
 
     int run(String filter, boolean offsets) throws IOException {
         VulkanBoardSession.run(filter, window, camera, this::prepare, true, offsets, source.isGameplay(), this::frames);
         if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
-        System.out.println("Presented " + shown + " preview frames across " + installations + " board installations");
+        System.out.printf("Presented %d preview frames across %d board installation%s%n", shown, installations,
+              installations == 1 ? "" : "s");
         return installations;
     }
 
@@ -93,7 +89,7 @@ final class VulkanBoardLoop {
         board.advance(seconds);
         boolean first = true;
         while (!source.isClosed() && view.poll()) {
-            float elapsed = view.update();
+            float elapsed = view.update(source.uiPreferences().scale());
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
             if (!matches(installed, sky, settings) || !updateUnits(view, first)) {

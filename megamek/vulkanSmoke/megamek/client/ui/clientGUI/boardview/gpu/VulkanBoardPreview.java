@@ -55,7 +55,8 @@ public final class VulkanBoardPreview {
                 VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
                 return;
             }
-            var camera = VulkanMapPreview.camera(scene, window);
+            var camera = VulkanMapPreview.camera(scene, window, 1);
+            camera.reset(scene);
             VulkanBoardSession.run(args[0], window, camera, () -> prepare(fixture, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), false, view -> {
                       if (present) {
@@ -225,7 +226,7 @@ public final class VulkanBoardPreview {
         if (visible) { window.show(); }
         int shown = 0, advanced = -1;
         while (view.poll()) {
-            float elapsed = view.update();
+            float elapsed = view.update(1);
             if (!visible && shown < 8) { camera.orbit(.5f, 0); }
             if (timeline != null && timeline.running() && (visible || advanced != shown)) {
                 // The hidden resize test must cross the walk even on fast or heavily loaded machines.

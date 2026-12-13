@@ -7,9 +7,9 @@ import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
 
-import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.util.KeyCommandBind;
 import org.lwjgl.system.Callback;
+import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** GLFW gestures for the standalone board. The board camera owns the pose, framing and motion. */
@@ -19,38 +19,11 @@ final class VulkanInput implements AutoCloseable {
     private BoardScene.Unit named;
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
-    private final Viewport viewport = new Viewport();
+    private float logicalScale = 1, scale;
     private final double[] x = new double[1], y = new double[1];
     private int button = -1;
     private boolean dragged, orbiting, clicked;
     private double previous, lastX, lastY, panX, panY, orbitX, orbitY, wheel, clickX, clickY;
-
-    /** Size the first camera from the window's framebuffer before terrain detail is chosen. */
-    static void prepareCamera(VulkanWindow window, BoardScene scene, BoardCamera camera) {
-        new Viewport().resize(window.handle(), window.width(), window.height(), scene, camera);
-    }
-
-    /** GLFW reports cursor positions in window coordinates, but the camera works in framebuffer pixels. */
-    private static final class Viewport {
-        private final int[] width = new int[1], height = new int[1];
-        private final float[] dpiX = new float[1], dpiY = new float[1];
-        private float sx, sy, scale, logicalScale = 1;
-
-        boolean resize(long window, int framebufferWidth, int framebufferHeight, BoardScene scene, BoardCamera camera) {
-            glfwGetWindowSize(window, width, height);
-            if (framebufferWidth <= 0 || framebufferHeight <= 0 || width[0] <= 0 || height[0] <= 0) { return false; }
-            sx = (float) framebufferWidth / width[0];
-            sy = (float) framebufferHeight / height[0];
-            glfwGetWindowContentScale(window, dpiX, dpiY);
-            logicalScale = DisplayScale.calculate(width[0], height[0], Math.max(dpiX[0], dpiY[0]), sx, 1);
-            if (scale != sx * logicalScale || camera.camera.viewportWidth != framebufferWidth
-                  || camera.camera.viewportHeight != framebufferHeight) {
-                scale = sx * logicalScale;
-                camera.resize(framebufferWidth, framebufferHeight, scene, scale);
-            }
-            return true;
-        }
-    }
 
     VulkanInput(long window, BoardCamera camera) {
         this.window = window;
@@ -99,7 +72,7 @@ final class VulkanInput implements AutoCloseable {
     private void drag(double x, double y) {
         if (button == -1) { return; }
         double dx = x - lastX, dy = y - lastY;
-        if (!dragged && Math.abs(dx) + Math.abs(dy) < BoardCameraControls.DRAG_THRESHOLD * viewport.logicalScale) {
+        if (!dragged && Math.abs(dx) + Math.abs(dy) < BoardCameraControls.DRAG_THRESHOLD * logicalScale) {
             return;
         }
         boolean capture = !dragged && orbiting;
@@ -152,10 +125,15 @@ final class VulkanInput implements AutoCloseable {
      * Apply input in framebuffer pixels and return the camera's elapsed time for the board animation clock.
      * Picks use a top-left origin and zoom uses bottom-left.
      */
-    float update(int framebufferWidth, int framebufferHeight, VulkanBoardRenderer board) {
+    float update(WindowMetrics viewport, float preference, VulkanBoardRenderer board) {
         var scene = board.scene();
-        if (!viewport.resize(window, framebufferWidth, framebufferHeight, scene, camera)) { return 0; }
-        float sx = viewport.sx, sy = viewport.sy, scale = viewport.scale;
+        float sx = viewport.ratioX(), sy = viewport.ratioY();
+        logicalScale = viewport.uiScale(preference);
+        if (scale != sx * logicalScale || camera.camera.viewportWidth != viewport.pixelWidth()
+              || camera.camera.viewportHeight != viewport.pixelHeight()) {
+            scale = sx * logicalScale;
+            camera.resize(viewport.pixelWidth(), viewport.pixelHeight(), scene, scale);
+        }
         double now = glfwGetTime();
         float elapsed = (float) Math.min(now - previous, .1);
         previous = now;
@@ -203,7 +181,7 @@ final class VulkanInput implements AutoCloseable {
                 camera.zoom(factor);
             } else {
                 glfwGetCursorPos(window, x, y);
-                camera.zoomAt(factor, (float) (x[0] * sx), framebufferHeight - (float) (y[0] * sy));
+                camera.zoomAt(factor, (float) (x[0] * sx), viewport.pixelHeight() - (float) (y[0] * sy));
             }
             wheel = 0;
         }
@@ -228,8 +206,8 @@ final class VulkanInput implements AutoCloseable {
         }
         if (!clicked) { return; }
         clicked = false;
-        if (clickX < 0 || clickX >= viewport.width[0] || clickY < 0 || clickY >= viewport.height[0]) { return; }
-        int x = (int) (clickX * viewport.sx), y = (int) (clickY * viewport.sy);
+        int x = host.metrics().pixelX(clickX), y = host.metrics().pixelY(clickY);
+        if (x < 0 || y < 0) { return; }
         named = board.pickUnit(x, y, host.width(), host.height());
         if (named != null) {
             host.title("MegaMek - " + named.name());
