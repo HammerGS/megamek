@@ -43,7 +43,7 @@ public final class VulkanDevice implements AutoCloseable {
     private String name;
     private boolean portability;
     private boolean indirectFirstInstance;
-    private int indirectLimit;
+    private int indirectLimit, maxImageArrayLayers;
     private float maxAnisotropy;
     private int[] memoryTypes;
     private int allocations;
@@ -81,6 +81,7 @@ public final class VulkanDevice implements AutoCloseable {
     public boolean indirectFirstInstance() { return indirectFirstInstance; }
     public int indirectLimit() { return indirectLimit; }
     public float maxAnisotropy() { return maxAnisotropy; }
+    public int maxImageArrayLayers() { return maxImageArrayLayers; }
     public VkQueue queue() { return queue; }
     public int family() { return family; }
     public long storageAlignment() { return alignment; }
@@ -200,6 +201,7 @@ public final class VulkanDevice implements AutoCloseable {
                 family = index;
                 alignment = limits.minStorageBufferOffsetAlignment();
                 maxAnisotropy = limits.maxSamplerAnisotropy();
+                maxImageArrayLayers = limits.maxImageArrayLayers();
                 indirectLimit = (int) Math.min(Integer.MAX_VALUE, Integer.toUnsignedLong(limits.maxDrawIndirectCount()));
                 if (properties.deviceType() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) { break; }
             }
