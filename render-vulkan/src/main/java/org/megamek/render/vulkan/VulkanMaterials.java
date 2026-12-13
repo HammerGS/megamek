@@ -18,6 +18,9 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
+    // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
+    // between unit artwork and ground metadata. The artwork upload plane is independent of binding 10.
+    private static final int CLOUD = 10;
     private static final int OVERLAY_FLOATS = 24;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -153,7 +156,7 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create layer sampler");
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
-            parameterBytes = (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + EMPTY_CROP.length + extra) * Float.BYTES;
+            parameterBytes = (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + EMPTY_CROP.length + CLEAR_SKY.length + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(NEAR_SHADOW + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -174,6 +177,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     long layout() { return layout; }
     long set() { return current.set; }
+    long unitSet() { return acceptsArtwork ? current.units : current.set; }
     long groundSet() { return detail == null ? current.set : current.ground; }
 
     private static int type(int i) {
@@ -216,7 +220,8 @@ public final class VulkanMaterials implements AutoCloseable {
     public void clearOverlay() { current = base; }
 
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
-    public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop) {
+    public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop,
+          VulkanCloudField clouds, float[] projection) {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
@@ -225,15 +230,17 @@ public final class VulkanMaterials implements AutoCloseable {
             }
         }
         // Until the first close view, both bindings borrow the board map. Never rewrite another frame's set.
-        if (near != null && current.near != near) {
-            current.near = near;
+        if ((near != null && current.near != near) || (clouds != null && current.clouds != clouds)) {
+            if (near != null) { current.near = near; }
+            if (clouds != null) { current.clouds = clouds; }
             current.write(current.image);
         }
         var target = current.board.mapped().asFloatBuffer();
-        target.position(TERRAIN_FLOATS + 4).put(light).put(crop);
+        target.position(TERRAIN_FLOATS + 4).put(light).put(crop).put(clouds == null ? CLEAR_SKY : projection);
         if (target.hasRemaining()) { target.put(camera, 20, 12); }
     }
 
+    private static final float[] CLEAR_SKY = new float[16];
     private static final float[] EMPTY_CROP = new float[8];
     private static final float[] EMPTY_OVERLAY = new float[OVERLAY_FLOATS];
 
@@ -243,13 +250,14 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-        private long pool, set, ground;
+        private VulkanCloudField clouds;
+        private long pool, set, ground, units;
         private VulkanImage image;
 
         Bindings(VulkanImage image) {
             try (var stack = MemoryStack.stackPush()) {
                 var result = stack.mallocLong(1);
-                int count = detail == null ? 1 : 2;
+                int count = 1 + (detail == null ? 0 : 1) + (acceptsArtwork ? 1 : 0);
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
                 sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count);
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
@@ -260,11 +268,13 @@ public final class VulkanMaterials implements AutoCloseable {
                       .pPoolSizes(sizes), null, result), "Create material pool");
                 pool = result.get(0);
                 var sets = stack.mallocLong(count);
-                var layouts = detail == null ? stack.longs(layout) : stack.longs(layout, layout);
+                var layouts = stack.mallocLong(count);
+                for (int i = 0; i < count; i++) { layouts.put(i, layout); }
                 check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                       .descriptorPool(pool).pSetLayouts(layouts), sets), "Allocate materials");
                 set = sets.get(0);
                 if (detail != null) { ground = sets.get(1); }
+                if (acceptsArtwork) { units = sets.get(count - 1); }
                 params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
                 board = new VulkanBuffer(gpu, parameterBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
                 if (base != null) { board.mapped().put(0, base.board.mapped(), 0, parameterBytes); }
@@ -279,6 +289,7 @@ public final class VulkanMaterials implements AutoCloseable {
             image = layer;
             write(set, null);
             if (detail != null) { write(ground, detail); }
+            if (acceptsArtwork) { write(units, null); }
         }
 
         private void write(long destination, VulkanMaterials extra) {
@@ -293,13 +304,17 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else if (i == MESH_FILTER || i == GROUND_FILTER) {
                         long filter = i == GROUND_FILTER && groundSampler != 0 ? groundSampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
-                    } else if (i == SHADOW || i == NEAR_SHADOW) {
+                    } else if (i == CLOUD && clouds != null) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(clouds.view())
+                              .sampler(overlaySampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                    } else if (i == SHADOW || i == NEAR_SHADOW || i == CLOUD) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(i == SHADOW ? shadow.view() : near.view())
                               .sampler(shadowSampler)
                               .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
                     } else {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
                         var texture = i == OVERLAY ? image : images[i];
+                        if (i == HEXES && destination == units) { texture = images[ARTWORK]; }
                         long filter = i == OVERLAY ? overlaySampler : (i == MASK || i == FIELD) && texture != null
                               ? maskSampler : sampler;
                         if (extra != null) {
@@ -349,7 +364,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(light);
-        target.put(EMPTY_CROP);
+        target.put(EMPTY_CROP).put(CLEAR_SKY);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

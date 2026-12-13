@@ -186,6 +186,8 @@ public final class VulkanBoardPreview {
                     profile(gpu, board, target, commands, label, null);
                     save(render(board, target, commands, readback, 0), path.resolve(name + "-" + label + ".png"));
                 }
+                board.atmosphere(VulkanWeatherCheck.CLOUDS);
+                save(render(board, target, commands, readback, 0), path.resolve(name + "-clouds.png"));
                 board.atmosphere(lighting(fixture.start().scenarioAtmosphere()));
             }
             if (Boolean.getBoolean("checkFlight")) {
@@ -210,6 +212,14 @@ public final class VulkanBoardPreview {
                 board.eid(true);
                 camera.reset(scene);
                 profile(gpu, board, target, commands, "eid-orbit", camera);
+            }
+            // Run the wind integral last so the timing sample count cannot affect any capture.
+            if (Boolean.getBoolean("checkWeather") && Integer.getInteger("profileFrames", 0) > 0) {
+                board.eid(false);
+                camera.setTactical(false, scene);
+                camera.reset(scene);
+                board.atmosphere(VulkanWeatherCheck.CLOUDS);
+                profile(gpu, board, target, commands, "clouds", null);
             }
         }
     }
@@ -652,6 +662,7 @@ public final class VulkanBoardPreview {
         long[] cull = new long[count], opaque = new long[count], water = new long[count];
         int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
         boolean refracts = false;
+        boolean movingClouds = view.equals("clouds");
         try (var second = new VulkanCommands(gpu);
               var even = new VulkanTimings(gpu, first, 3);
               var odd = new VulkanTimings(gpu, second, 3)) {
@@ -679,6 +690,8 @@ public final class VulkanBoardPreview {
                     motion.update();
                 }
                 long start = System.nanoTime();
+                // Cloud advection follows the live wind integral, independent of the explicit animation time.
+                if (movingClouds) { board.advance(1.0 / 60); }
                 int calls = board.render(commands.begin(), target, (frame + 30) / 60f, timer);
                 commands.submit();
                 if (frame >= 0) {

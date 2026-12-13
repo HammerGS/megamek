@@ -10,16 +10,22 @@ vec3 exposed(vec3 radiance) {
     return shoulder(radiance * u_illumination[1].w);
 }
 
-vec3 directLight(float incidence) {
-    return u_illumination[0].rgb * mix(1.0, visibility(max(incidence, 0.0)), u_illumination[0].w);
+// Sample once per receiver. The broad shadow also reaches the ground bounce and water column,
+// while geometry visibility affects only the direct lobe.
+vec3 sunlightAt(vec3 position) {
+#ifdef VK_BOARD
+    return u_illumination[0].rgb * cloudTransmission(position);
+#else
+    return u_illumination[0].rgb;
+#endif
 }
 
-vec3 sunOnGround(vec3 light) {
-    return u_illumination[0].rgb * max(light.z, 0.0);
+vec3 directLight(vec3 sunlight, float incidence) {
+    return sunlight * mix(1.0, visibility(max(incidence, 0.0)), u_illumination[0].w);
 }
 
-vec3 groundBounce(vec3 light) {
-    return GROUND_ALBEDO * (u_illumination[1].rgb + sunOnGround(light));
+vec3 groundBounce(vec3 sunlight, vec3 light) {
+    return GROUND_ALBEDO * (u_illumination[1].rgb + sunlight * max(light.z, 0.0));
 }
 
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
@@ -36,7 +42,8 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 diffuse = base * (1.0 - metal);
     float nv = max(0.0, dot(N, V));
     vec3 compensation = specularMultiscatter(nv, rough, f0);
-    vec3 ground = groundBounce(L);
+    vec3 sunlight = sunlightAt(world);
+    vec3 ground = groundBounce(sunlight, L);
     vec3 sky = u_illumination[1].rgb;
     vec3 incoming = environmentRadiance(N, 1.0, ground, sky);
 #ifdef COVER_PASS
@@ -55,7 +62,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
 #endif
 #ifdef MAGMA_PASS
     // Only the matte cooling skin responds to the sun. Heat is added after shadowing.
-    return ambient * occlusion + directLight(incidence) * matte;
+    return ambient * occlusion + directLight(sunlight, incidence) * matte;
 #else
 #ifdef COVER_PASS
     // Light transmitted through the leaf sees the reverse normal and reverse view.
@@ -64,14 +71,14 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
 #else
     vec3 indirect = (ambient + reflection) * occlusion;
 #endif
-    vec3 sun = directLight(incidence);
+    vec3 sun = directLight(sunlight, incidence);
 #ifdef SOIL_PASS
     sun *= clamp(abs(dot(N, L)) + 2.0 * terrainCavity * terrainCavity - 1.0, 0.0, 1.0);
     if (bedDepth > 0.0) {
         // A bank shadows direct light on the bed. Scattered daylight comes from the water column,
         // so applying the same shadow to it would outline the bed triangles through the water.
         float focus = 1.0 + caustic;
-        vec3 scattered = sky * occlusion + sunOnGround(L) * focus;
+        vec3 scattered = sky * occlusion + sunlight * max(L.z, 0.0) * focus;
         return submergedLight(indirect + sun * focus * (matte + sheen), base, scattered, bedDepth);
     }
 #endif

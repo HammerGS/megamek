@@ -7,7 +7,7 @@ layout(location=4) in vec3 relative;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=7) flat in vec3 token;
-layout(binding=10) uniform sampler2DArray u_artwork;
+layout(binding=12) uniform sampler2DArray u_artwork;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 // UNIT_LIGHTING

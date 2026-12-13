@@ -11,6 +11,7 @@ layout(std140, binding=5) uniform Board {
     float u_wetness;
     vec4 u_shadowCrop; // Light clip XY offset, scale, near weight.
     vec4 u_shadowBlend; // Focus in scaled light space and inner/outer radii.
+    mat4 u_cloudProjection; // Zero for a clear or tactical sky.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

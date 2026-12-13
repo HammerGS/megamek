@@ -137,7 +137,7 @@ final class GpuAtmosphere implements Disposable {
         }
 
         float cloudShadowStrength(float cover) {
-            return cover <= 0 ? 0 : MathUtils.lerp(minCloudShadow, maxCloudShadow, MathUtils.clamp(cover, 0, 1));
+            return BoardClouds.shadowStrength(cover, minCloudShadow, maxCloudShadow);
         }
     }
 

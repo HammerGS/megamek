@@ -49,7 +49,8 @@ void main() {
     vec3 N = normalize(direction);
     vec2 p = world.xy / WATER_WIDTH;
     // Capture gradients together before rejecting coverage or choosing the surface program.
-    vec3 face = visibleFace(dFdx(world), dFdy(world), V);
+    vec3 wxWorld = dFdx(world), wyWorld = dFdy(world);
+    vec3 face = visibleFace(wxWorld, wyWorld, V);
     float variance = normalVariance(dFdx(N), dFdy(N));
     vec2 planeSlope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
     vec2 dx = dFdx(p), dy = dFdy(p);
@@ -87,7 +88,8 @@ void main() {
     if (cut && !gl_FrontFacing) discard;
     waterCoast = fall ? 0.0 : 1.0 - flowing;
     vec4 palette = waterPalette(tint.w);
-    vec3 sun = directLight(dot(face, L));
+    vec3 sunlight = sunlightAt(world);
+    vec3 sun = directLight(sunlight, dot(face, L));
     vec3 sky = u_illumination[1].rgb;
     vec3 light = sky + sun * max(L.z, 0.0);
     vec3 color;
@@ -162,7 +164,17 @@ void main() {
         rough = max(rough, antialiasedRoughness(.16, variance));
         const vec3 f0 = vec3(.02037);
         float fresnel = specularAlbedo(max(dot(N, V), 0.0), rough, f0).r;
-        vec3 reflection = environmentRadiance(reflect(-V, N), rough, groundBounce(L), sky);
+        vec3 reflected = reflect(-V, N);
+        vec3 ground = groundBounce(sunlight, L);
+        vec3 reflection = environmentRadiance(reflected, rough, ground, sky);
+        if (u_cloudEnabled > .5 && reflected.z > .02) {
+            float coverage = reflectedClouds(world, reflected, rough, wxWorld, wyWorld);
+            // Isotropic scattering from sky, ground and the unoccluded source. Match the analytic
+            // environment's upper-hemisphere fraction without shading the cloud by its own shadow.
+            vec3 source = u_illumination[0].rgb;
+            vec3 cloud = .5 * (sky + groundBounce(source, L)) + .25 * source;
+            reflection += coverage * (.5 + .5 * reflected.z) * (cloud - .9 * sky);
+        }
         float glint = pointReflectance(N, L, V, rough, f0).r;
         if (orthographicView()) {
             // A level orthographic lake can reflect the sun across the whole screen.

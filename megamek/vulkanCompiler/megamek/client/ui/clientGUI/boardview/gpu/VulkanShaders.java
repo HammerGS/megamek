@@ -114,6 +114,7 @@ public final class VulkanShaders {
                   + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl")
                   + (file.equals("cover.frag") ? "" : "\n" + read("board-parameters.glsl"))
                   + (soil ? "\n" + read("water-bed.glsl") : "")
+                  + (vulkan ? "\n" + read("cloud-shadow.glsl") : "")
                   + "\n" + read("visibility.glsl") + "\n" + read("board-lighting.glsl");
             if (file.equals("cover.frag")) { return prefix + source.replace("// COVER_LIGHTING", lighting); }
             if (file.equals("unit.frag")) {
@@ -185,6 +186,8 @@ public final class VulkanShaders {
             compiler.compile("backdrop.vert", shaderc_vertex_shader, String.join("\n", "#version 450",
                   read("tone-curve.glsl"), read("backdrop-color.glsl"), read("backdrop.vert")));
             compiler.compile("backdrop.frag", shaderc_fragment_shader, read("backdrop.frag"));
+            compiler.compile("cloud-field", shaderc_compute_shader,
+                  read("cloud-field.glsl").replace("// CLOUD_INTEGRATION", read("cloud-integration.glsl")));
             compiler.compile("ground-weather.vert", shaderc_vertex_shader, read("ground-weather.vert"));
             compiler.compile("ground-weather.frag", shaderc_fragment_shader, read("ground-weather.frag").replace(
                   "// WEATHER", String.join("\n", read("tone-curve.glsl"), read("ground-layer.glsl"),

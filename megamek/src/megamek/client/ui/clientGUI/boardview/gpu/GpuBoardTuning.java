@@ -1083,6 +1083,10 @@ final class GpuBoardTuning {
               ? atmosphere.gravity() : Float.NaN;
     }
 
+    float cloudShadowStrength(float cover) {
+        return BoardClouds.shadowStrength(cover, value(rendering, 1), value(rendering, 2));
+    }
+
     float fogHeightVariation() { return value(rendering, 4); }
     float fogDensityVariation() { return value(rendering, 5); }
     float fogCalmDrift() { return value(rendering, 8); }

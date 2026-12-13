@@ -80,7 +80,7 @@ class GpuCloudsTest {
         for (float cover : new float[] { 0.0001f, 0.35f, 1 }) {
             var cloudy = new BoardAtmosphere.Settings(13, cover, 0, 2.5f, 0, 0);
             assertEquals(0, cloudy.effects().wind());
-            var motion = new GpuClouds.Motion();
+            var motion = new BoardClouds.Motion();
             motion.advance(cloudy.effects(), 0.1f);
             assertTrue(motion.offset.y > 0, "Even minimal cloud cover moves with initially calm wind");
             var breezy = new BoardAtmosphere.Settings(13, cover, 0, 2.5f, 0, 0,
@@ -140,7 +140,7 @@ class GpuCloudsTest {
     @ParameterizedTest
     @CsvSource({ "0, 0.054", "0.1, 0.0666", "0.5, 0.117", "1, 0.18" })
     void windIsIntegratedContinuouslyWithMinimumCloudDrift(float wind, float distancePerSecond) {
-        var motion = new GpuClouds.Motion();
+        var motion = new BoardClouds.Motion();
         var north = new BoardAtmosphere.Effects(0, 0, 0, 0, 0, wind, 0);
         for (int frame = 0; frame < 60; frame++) { motion.advance(north, 1f / 60); }
         assertEquals(0, motion.offset.x, 0.0001f);

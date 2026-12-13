@@ -35,6 +35,13 @@ final class VulkanImage implements AutoCloseable {
               VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers, VK_FORMAT_UNDEFINED);
     }
 
+    static VulkanImage field(VulkanDevice gpu, int side) {
+        int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+              | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        return new VulkanImage(gpu, side, side, VK_FORMAT_R8G8B8A8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+              VK_IMAGE_VIEW_TYPE_2D, Integer.SIZE - Integer.numberOfLeadingZeros(side), 1, VK_FORMAT_UNDEFINED);
+    }
+
     static VulkanImage sprite(VulkanDevice gpu, int width, int height, int levels, int format) {
         int usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (levels > 1) { usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; }
@@ -88,6 +95,11 @@ final class VulkanImage implements AutoCloseable {
                 check(vkCreateImageView(device, viewInfo.format(alternateFormat), null, result),
                       "Create alternate view");
                 alternateView = result.get(0);
+            } else if (levels > 1 && (usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0) {
+                // A storage image writes only the base level. Sampling uses the complete mip chain.
+                viewInfo.subresourceRange().levelCount(1);
+                check(vkCreateImageView(device, viewInfo, null, result), "Create storage view");
+                alternateView = result.get(0);
             }
         } catch (RuntimeException | Error failure) {
             close();
@@ -120,7 +132,7 @@ final class VulkanImage implements AutoCloseable {
               .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
               .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
               .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
-        var range = barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+        barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
               .layerCount(1).levelCount(levels);
         int source = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
         if (uploaded) {
@@ -134,6 +146,13 @@ final class VulkanImage implements AutoCloseable {
         copy.imageExtent().set(width, height, 1);
         vkCmdCopyBufferToImage(cmd, staging, handle,
               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        mipmaps(stack, cmd, barrier);
+        uploaded = true;
+    }
+
+    /** The base level is ready and the entire image is in transfer destination layout. */
+    void mipmaps(MemoryStack stack, VkCommandBuffer cmd, VkImageMemoryBarrier.Buffer barrier) {
+        var range = barrier.subresourceRange();
         if (levels > 1) {
             barrier.oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                   .newLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
@@ -158,15 +177,15 @@ final class VulkanImage implements AutoCloseable {
         }
         range.baseMipLevel(levels - 1).levelCount(1);
         readable(cmd, barrier, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        uploaded = true;
     }
 
-    private static void readable(VkCommandBuffer cmd, VkImageMemoryBarrier.Buffer barrier, int oldLayout) {
+    private void readable(VkCommandBuffer cmd, VkImageMemoryBarrier.Buffer barrier, int oldLayout) {
         barrier.oldLayout(oldLayout).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
               .srcAccessMask(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
               .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-              0, null, null, barrier);
+        int consumers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        if (format == VK_FORMAT_R8G8_UNORM) { consumers |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; }
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, consumers, 0, null, null, barrier);
     }
 
     @Override

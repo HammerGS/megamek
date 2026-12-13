@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -15,8 +16,10 @@ import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Check the rendered air column against the visible lake surface, independently of riverbed depth. */
+/** Check cloud shadows and the rendered air column above a lake, independently of riverbed depth. */
 final class VulkanWeatherCheck {
+    static final BoardAtmosphere.Settings CLOUDS = new BoardAtmosphere.Settings(13, .6f, 0, 2, 0, 0,
+          new BoardAtmosphere.Effects(0, 0, 0, 0, 0, 1, 90));
     private static final Coords CENTER = new Coords(4, 4);
     private static final int WIDTH = 640;
     private static final int HEIGHT = 480;
@@ -71,6 +74,7 @@ final class VulkanWeatherCheck {
                     checkGeometry(clear, later);
                     if (Arrays.equals(first, later)) { throw new AssertionError("Missing precipitation " + kind); }
                 }
+                checkClouds(view, readback, clear);
                 if (!Arrays.equals(clear, frame(view, readback, BoardAtmosphere.DEFAULTS, 0))) {
                     throw new AssertionError("Clear weather did not restore scene");
                 }
@@ -78,6 +82,41 @@ final class VulkanWeatherCheck {
             }
             return lakes.hasNext();
         });
+    }
+
+    /** Advance the wind while keeping both surface animation clocks frozen. A global dimmer cannot
+     * uncover one part of the shore while shading another. */
+    private static void checkClouds(VulkanBoardSession view, VulkanBuffer readback, int[] clear) {
+        var first = frame(view, readback, CLOUDS, 0);
+        for (int step = 0; step < 40; step++) { view.board().advance(.1); }
+        var later = frame(view, readback, CLOUDS, 0);
+        checkGeometry(clear, first);
+        checkGeometry(clear, later);
+        if (!Arrays.equals(later, frame(view, readback, CLOUDS, 0))) {
+            throw new AssertionError("Cloud shadows changed at a fixed clock");
+        }
+
+        var scene = view.board().scene();
+        var wet = new BitSet();
+        for (var tile : scene.tiles()) {
+            if (tile.liquid().present()) { wet.set(VulkanScene.id(scene, tile.coords())); }
+        }
+        int sun = 0, shade = 0, water = 0;
+        for (int p = 0; p < COUNT; p++) {
+            int owner = first[COUNT + p];
+            if (owner == 0) { continue; }
+            // Green is common to the sand and water. Ignore single-code rounding differences.
+            int change = ((later[p] >>> 8) & 255) - ((first[p] >>> 8) & 255);
+            if (Math.abs(change) < 2) { continue; }
+            if (wet.get(owner)) { water++; }
+            else if (change > 0) { sun++; }
+            else { shade++; }
+        }
+        System.out.printf("Cloud motion brightened %d and shaded %d dry pixels, changed %d water pixels%n",
+              sun, shade, water);
+        if (sun < 32 || shade < 32 || water < 32) {
+            throw new AssertionError("Expected moving cloud shadows on both sand and water");
+        }
     }
 
     private static int[] frame(VulkanBoardSession view, VulkanBuffer readback, BoardAtmosphere.Settings settings,

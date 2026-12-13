@@ -4,12 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanCloudField;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanVolumes;
 
 /** Ground weather and foreground precipitation share the session clock across terrain edits. */
 final class VulkanWeather {
     final VulkanVolumes volumes;
+    final BoardClouds clouds = new BoardClouds();
+    private final VulkanCloudField field;
+    private boolean cloudy, direct;
     private final VulkanPrecipitation precipitation;
     private final GpuAtmosphere.GroundMotion drift = new GpuAtmosphere.GroundMotion();
     private final Matrix4 inverse = new Matrix4();
@@ -18,13 +22,20 @@ final class VulkanWeather {
     private float calmDrift = GpuAtmosphere.FOG_CALM_DRIFT;
     private boolean scattering;
 
-    VulkanWeather(VulkanVolumes volumes, VulkanPrecipitation precipitation) {
+    VulkanWeather(VulkanVolumes volumes, VulkanCloudField field, VulkanPrecipitation precipitation) {
         this.volumes = volumes;
+        this.field = field;
         this.precipitation = precipitation;
     }
 
     void configure(BoardScene scene, BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting,
           boolean space) {
+        direct = lighting.hasDirectLight();
+        cloudy = !space && settings.clouds() > 0;
+        if (cloudy) {
+            clouds.configure(settings, lighting, scene,
+                  GpuAtmosphere.Options.DEFAULTS.cloudShadowStrength(settings.clouds()));
+        }
         var effects = settings.effects();
         scattering = settings.fog() > 0 || settings.haze() > 0 || effects.sand() > 0;
         float exposure = lighting.exposure(settings.exposure());
@@ -65,13 +76,22 @@ final class VulkanWeather {
         layer[31] = GpuAtmosphere.MAX_SAND_OPACITY;
     }
 
+    VulkanCloudField prepareClouds(VkCommandBuffer cmd, boolean water) {
+        if (!cloudy || (!water && (!direct || clouds.strength() == 0))) { return null; }
+        field.update(cmd, clouds.parameters, water);
+        return field;
+    }
+
     void tune(GpuBoardTuning tuning) {
+        if (cloudy) { clouds.strength(tuning.cloudShadowStrength(clouds.cover())); }
+        if (!scattering) { return; }
         layer[8] = tuning.fogHeightVariation() * BoardGeometry.level();
         layer[9] = tuning.fogDensityVariation();
         calmDrift = tuning.fogCalmDrift();
     }
 
     void advance(BoardAtmosphere.Effects effects, float elapsed) {
+        if (cloudy) { clouds.advance(effects, elapsed); }
         if (scattering) { drift.advance(effects, elapsed, calmDrift); }
     }
 

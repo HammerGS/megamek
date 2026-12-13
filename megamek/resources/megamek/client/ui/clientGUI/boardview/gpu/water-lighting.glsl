@@ -72,27 +72,8 @@ vec3 waterEnvironmentReflection(vec3 normal, vec3 view, float roughness, WaterLi
 #if defined(cloudShadowFlag) && defined(environmentLightingFlag) && defined(lightingFlag)
     // Imported panoramas retain their own sky. This is an optional approximation of the procedural cloud layer.
     if (u_waterEffects > 0.0 && u_cloudReflection > .5 && u_environmentImage.x < .5 && reflected.z > .02) {
-        float base = -u_cloudProjection[3][2] / u_cloudProjection[2][2];
-        float height = base - v_cloudPosition.z;
-        vec3 overhead = v_cloudPosition + reflected * (max(height, 0.0) / reflected.z);
-        vec2 uv = (u_cloudProjection * vec4(overhead, 1.0)).xy;
-        if (height > 0.0 && min(uv.x, uv.y) > 0.0 && max(uv.x, uv.y) < 1.0) {
-            // A GGX-alpha cone projected to a horizontal layer. Near the horizon its footprint widens quadratically.
-            // This mip approximation blurs opacity, not a second reflected image or a per-pixel volume march.
-            vec2 scale = vec2(u_cloudProjection[0][0], u_cloudProjection[1][1]);
-            float cone = height * roughness * roughness / (reflected.z * reflected.z);
-            // Differentiate P.xy + (base - P.z) * R.xy/R.z at the local reflected direction.
-            // Keeping dP.z matters on vertical sheets, even when their horizontal pixel footprint is nearly zero.
-            vec2 raySlope = reflected.xy / reflected.z;
-            vec2 projectedDx = waterPositionDx.xy - raySlope * waterPositionDx.z;
-            vec2 projectedDy = waterPositionDy.xy - raySlope * waterPositionDy.z;
-            vec2 footprint = (abs(projectedDx) + abs(projectedDy) + vec2(cone)) * abs(scale);
-            vec2 texels = footprint * vec2(textureSize(u_cloudShadow, 0));
-            float lod = max(0.0, log2(max(max(texels.x, texels.y), 1.0)));
-            float coverage = textureLod(u_cloudShadow, uv, lod).g;
-            vec2 border = smoothstep(vec2(0.0), max(footprint, 1.0 / vec2(textureSize(u_cloudShadow, 0))),
-                  min(uv, 1.0 - uv));
-            coverage *= border.x * border.y * smoothstep(.02, .12, reflected.z);
+        float coverage = reflectedClouds(v_cloudPosition, reflected, roughness, waterPositionDx, waterPositionDy);
+        if (coverage > 0.0) {
             // A unit-albedo isotropic slab source. The upper-hemisphere angular mean of H+(S-H)*sqrt(z)
             // is (H+2*S)/3. Ground uses the existing neutral bounce; neither receiver shadows nor lava light it.
             vec3 skyMean = (u_environmentHorizon + 2.0 * u_environmentSky) / 3.0;

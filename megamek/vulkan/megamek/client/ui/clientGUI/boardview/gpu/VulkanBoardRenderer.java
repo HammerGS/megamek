@@ -195,7 +195,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     void tuneWeather(GpuBoardTuning tuning) {
-        if (atmosphere.fog() > 0) { weather.tune(tuning); }
+        weather.tune(tuning);
     }
 
     void eid(boolean enabled) {
@@ -420,12 +420,18 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (combat != null) { combat.collect(board, units, damage); }
         damage.bind(cmd, materials, combat);
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
-        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop);
+        snapshot.setBounds(0, 0, 0, 0);
+        if (!eid && waterDraws > 0) {
+            camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
+        }
+        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
+        float[] projection = weather.clouds.projection.val;
+        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection);
         if (magma != null && !eid) {
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
-            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop);
+            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
@@ -439,17 +445,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
-        snapshot.setBounds(0, 0, 0, 0);
-        if (!eid && waterDraws > 0) {
-            camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
-            if (!snapshot.isEmpty()) {
-                long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
-                camera.camera[19] = liquidSeconds;
-                water.bind(cmd, target.width(), target.height(), camera.camera, set);
-                camera.camera[19] = seconds;
-                calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
-                target.end(cmd);
-            }
+        if (!snapshot.isEmpty()) {
+            long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
+            camera.camera[19] = liquidSeconds;
+            water.bind(cmd, target.width(), target.height(), camera.camera, set);
+            camera.camera[19] = seconds;
+            calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
+            target.end(cmd);
         }
         if (!eid && glass != null) {
             glass.beginTranslucent(cmd, target, camera.camera);

@@ -74,6 +74,8 @@ public final class VulkanVolumes implements AutoCloseable {
     }
 
     long layout() { return layout; }
+    long noiseView() { return noise.view(); }
+    long noiseSampler() { return sampler; }
     public int uploadBytes() { return noise.uploaded() ? 0 : SIDE * SIDE * 2; }
 
     public void upload(VulkanUploads uploads, byte[] rg) {
