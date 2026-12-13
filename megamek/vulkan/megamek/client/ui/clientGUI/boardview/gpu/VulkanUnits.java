@@ -37,6 +37,7 @@ final class VulkanUnits implements AutoCloseable {
         final VulkanUnitRun run;
         final GpuUnitInstance[] poses, active;
         final BoardScene.Unit[] shown;
+        final Vector3[] positions;
         int used, required;
 
         Group(GpuUnitModel model, VulkanUnitRun run) {
@@ -45,6 +46,7 @@ final class VulkanUnits implements AutoCloseable {
             poses = new GpuUnitInstance[run.capacity];
             active = new GpuUnitInstance[run.capacity];
             shown = new BoardScene.Unit[run.capacity];
+            positions = new Vector3[run.capacity];
         }
     }
 
@@ -60,7 +62,7 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanMarks marks;
     private BoardScene.Pixels contact;
     private Group sensors;
-    private Vector3[] supports;
+    private GpuHudProjection projection;
     private final float[] culledPlanes = new float[PLANE_FLOATS];
     private VulkanMaterials.Artwork artwork;
     private VulkanScene.Batch geometry;
@@ -151,10 +153,7 @@ final class VulkanUnits implements AutoCloseable {
             var group = new Group(token.visual(), new VulkanUnitRun(runs, count,
                   vertices.size / 16, indices.size, token.indices().length, token.radius()));
             groups.put(image, group);
-            if (image == contact) {
-                sensors = group;
-                supports = new Vector3[count];
-            }
+            if (image == contact) { sensors = group; }
             var local = UnitBounds.local(token.visual().instance);
             float sx = 2 / Math.max(.001f, local.getWidth());
             float sy = 2 / Math.max(.001f, local.getHeight());
@@ -313,6 +312,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         poseView = camera.revision();
         if (rebuild) {
+            projection = null;
             modelsDrawn = 0;
             growth = factor;
             tactical = camera.tactical();
@@ -324,6 +324,7 @@ final class VulkanUnits implements AutoCloseable {
             for (var group : groups.values()) {
                 Arrays.fill(group.active, 0, group.used, null);
                 Arrays.fill(group.shown, 0, group.used, null);
+                Arrays.fill(group.positions, 0, group.used, null);
                 group.used = 0;
             }
             preview = null;
@@ -391,6 +392,7 @@ final class VulkanUnits implements AutoCloseable {
         int slot = group.used;
         if (unit != placing) {
             group.shown[slot] = unit;
+            group.positions[slot] = travel.position();
             group.used++;
         }
         var position = travel.position();
@@ -410,9 +412,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
         var instance = group.poses[slot];
-        if (unit.sensorContact()) {
-            supports[slot] = position;
-        } else {
+        if (!unit.sensorContact()) {
             var placement = travel.placement();
             var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
                   travel.facing(), playback.conversion(), overhead);
@@ -452,7 +452,7 @@ final class VulkanUnits implements AutoCloseable {
     private void faceSensors(BoardCamera camera, float seconds) {
         for (int i = 0; i < sensors.used; i++) {
             var m = sensors.poses[i].transform;
-            GpuMarkers.transform(m, camera.camera, supports[i], seconds,
+            GpuMarkers.transform(m, camera.camera, sensors.positions[i], seconds,
                   BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES, .5f * BoardGeometry.hexScale());
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
             sensors.run.transform(i, m, 3, 0);
@@ -473,6 +473,38 @@ final class VulkanUnits implements AutoCloseable {
         var run = preview.run;
         batch.drawOverlay(cmd, target, ghost, run.start, run.length, run.vertex, ghostPush);
         return calls + 1;
+    }
+
+    /** Use the poses selected for this draw. Stacked labels follow their displaced tokens, unlike the rings. */
+    GpuHud.HudView hudView(BoardCamera camera, float stageWidth, float scale, boolean busy, GpuBoardClicks.Pick hovered,
+          int hoveredUnit, GpuFireOrders.Snapshot fire) {
+        if (projection == null || !projection.matches(scene, camera, stageWidth, scale)) {
+            projection = new GpuHudProjection(scene, camera, stageWidth, scale);
+            if (visible && !dirty) {
+                for (var group : groups.values()) {
+                    for (int slot = 0; slot < group.used; slot++) {
+                        var unit = group.shown[slot];
+                        if (unit.part() > 0) { continue; }
+                        var position = group.positions[slot];
+                        projection.unit(unit, position, hudAnchor(camera, unit, group.active[slot], position));
+                    }
+                }
+            }
+        }
+        return projection.view(busy, hovered.coords(), hoveredUnit, fire);
+    }
+
+    private Vector3 hudAnchor(BoardCamera camera, BoardScene.Unit unit, GpuUnitInstance instance, Vector3 position) {
+        if (tactical) {
+            var north = GpuUnitBases.oval(scene, unit).rim(0);
+            return position.cpy().add(north.x, north.y, 0);
+        }
+        if (unit.sensorContact()) {
+            // The centre of a spinning contact stays fixed, even as its mesh turns.
+            float size = BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES;
+            return GpuMarkers.center(position, size, .5f * BoardGeometry.hexScale()).mulAdd(camera.camera.up, size / 2);
+        }
+        return instance.visual().anchor(instance, camera.camera);
     }
 
     int poseRevision() { return poseRevision; }
@@ -513,7 +545,7 @@ final class VulkanUnits implements AutoCloseable {
         preview = null;
         placing = null;
         sensors = null;
-        supports = null;
+        projection = null;
         picking.clear();
         if (marks != null) { marks.clearPoses(); }
         groups.values().forEach(group -> group.model.dispose());

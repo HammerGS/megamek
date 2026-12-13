@@ -26,14 +26,11 @@ sourceSets {
 configurations {
     vulkanImplementation.extendsFrom implementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
-    // Shared client classes still reference LWJGL3 window listeners. Keep the backend and GLFW, but omit
-    // the desktop client's other native services from the standalone viewer. GL comparisons use vulkanSmoke.
+    // The battle HUD uses the shared FreeType skin. GL comparisons alone need the OpenGL bindings.
     vulkanRuntimeClasspath {
         ['opengl', 'openal', 'stb', 'jemalloc', 'jawt', 'nfd'].each { name ->
             exclude group: 'org.lwjgl', module: "lwjgl-${name}"
         }
-        exclude group: 'com.badlogicgames.gdx', module: 'gdx-freetype'
-        exclude group: 'com.badlogicgames.gdx', module: 'gdx-freetype-platform'
     }
     vulkanCompilerCompileOnly.extendsFrom vulkanImplementation
     vulkanSmokeImplementation.extendsFrom vulkanImplementation

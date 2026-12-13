@@ -64,13 +64,12 @@ final class VulkanClickCheck {
               idle.reports(), status, idle.panels());
     }
 
-    Deployment verify(VulkanUiCheck frames, BoardCamera camera, VulkanPlayback timeline, int sample, int id,
-          Path prompt) throws IOException {
+    Deployment verify(VulkanUiCheck frames, VulkanPlayback timeline, int sample, int id,
+          Path actorImage) throws IOException {
         var session = frames.view();
         int w = session.target().width(), h = session.target().height();
         var unit = session.board().pickUnit(sample % w, sample / w, w, h);
         if (unit == null || unit.id() != id) { throw new AssertionError("Lost the settled unit pick"); }
-        var ray = VulkanCamera.ray(camera, sample % w, sample / w, w, h);
         var hover = session.board().selection(sample % w, sample / w, w, h);
         if (hover.entityId() != id || !unit.location().coords().equals(hover.coords())
               || !Float.isNaN(hover.pointedZ())) {
@@ -81,24 +80,17 @@ final class VulkanClickCheck {
             var state = new GpuHudState(timeline.history);
             var clicks = new GpuBoardClicks(source, state);
             clicks.update(idle, false);
-            int focus = state.focus();
-            new VulkanPromptCheck(frames, source).verify(prompt, () -> {
-                if (!VulkanInput.route(source, clicks, idle, session.board(), unit, 0, ray) || state.focus() != focus) {
-                    throw new AssertionError("Prompt leaked a unit pick");
-                }
-            });
-            VulkanInput.route(source, clicks, idle, session.board(), unit, 0, ray);
+            clicks.leftClick(idle, hover.coords(), hover.entityId(), 0, hover.pointedZ(), false);
             if (state.focus() != id || idle.status().myTurn()) { throw new AssertionError("Missing local focus"); }
             clicks.update(turn, false);
-            frames.glow(turn, state, true, prompt.resolveSibling(prompt.getFileName().toString()
-                  .replace("-prompt.png", "-actor.png")));
+            frames.glow(turn, state, true, actorImage);
             clicks.update(turn, true);
-            VulkanInput.route(source, clicks, turn, session.board(), unit, 0, ray);
+            clicks.leftClick(turn, hover.coords(), hover.entityId(), 0, hover.pointedZ(), false);
             clicks.update(turn, false);
             VulkanUiCheck.onSwing(() -> {
                 if (!selected.isEmpty()) { throw new AssertionError("Sent a selection before the click " + selected); }
             });
-            VulkanInput.route(source, clicks, turn, session.board(), unit, 0, ray);
+            clicks.leftClick(turn, hover.coords(), hover.entityId(), 0, hover.pointedZ(), false);
             VulkanUiCheck.onSwing(() -> {
                 if (!selected.equals(List.of(id))) {
                     throw new AssertionError("Expected one board selection " + selected);

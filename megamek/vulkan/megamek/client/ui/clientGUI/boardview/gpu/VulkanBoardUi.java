@@ -7,7 +7,6 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.Arrays;
 
 import megamek.client.ui.Messages;
@@ -32,13 +31,12 @@ final class VulkanBoardUi implements AutoCloseable {
     private float top = Float.NaN;
     private GlyphAtlas atlas;
     private Font regular;
-    private VulkanUi.Layer projected, measurement, panel, modal;
-    private final ArrayDeque<VulkanPrompt> prompts = new ArrayDeque<>();
+    private VulkanUi.Layer projected, measurement, panel;
     private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
     private final float[] rulerView = new float[16];
     private VulkanHexLabels labels;
     private VulkanMapCard map;
-    private VulkanTurnStrip turn;
+    private VulkanBattleHud battle;
     private VulkanMovePath path;
     private String card = "";
     private int width, height;
@@ -60,12 +58,8 @@ final class VulkanBoardUi implements AutoCloseable {
             panel.projection(null);
             measurement.clear();
         }
-        if (turn != null) {
-            turn.clear();
-            path.clear();
-        }
-        if (modal != null) { modal.clear(); }
-        if (!prompts.isEmpty()) { prompts.peek().invalidate(); }
+        if (path != null) { path.clear(); }
+        if (battle != null) { battle.clear(); }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
         if (outline != null) { outline.clear(); }
@@ -112,7 +106,6 @@ final class VulkanBoardUi implements AutoCloseable {
         path = new VulkanMovePath(batch.addLayer());
         measurement = batch.addLayer();
         panel = batch.addLayer();
-        turn = new VulkanTurnStrip(batch);
     }
 
     /** A loading frame has no scene or camera labels. Report only measured progress within the current task. */
@@ -168,14 +161,14 @@ final class VulkanBoardUi implements AutoCloseable {
                 moved = true;
                 System.arraycopy(view, 0, rulerView, 0, view.length);
             }
-            text = same ? card : VulkanRuler.card(los);
+            if (battle == null) { text = same ? card : VulkanRuler.card(los); }
         } else if (ruler.open()) {
             measurement.clear();
             panel.projection(null);
         }
         ruler = los;
         if (card.equals(text) && (text.isEmpty() || (width == w && height == h && scale == factor))) {
-            if (moved) { map.avoid(panel, line, w, h); }
+            if (moved && !text.isEmpty()) { map.avoid(panel, line, w, h); }
             return;
         }
         panel.clear();
@@ -190,58 +183,23 @@ final class VulkanBoardUi implements AutoCloseable {
         scale = factor;
     }
 
-    VulkanTurnStrip turn(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, GpuHudState hud,
-          int hovered, float factor) throws IOException {
+    VulkanBattleHud battle(VulkanWindow window, GpuBoardSource game, GpuPlaybackHistory history) throws IOException {
+        if (battle == null) { battle = new VulkanBattleHud(gpu, cache, target, window, camera, game, history); }
+        return battle;
+    }
+
+    void route(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
+          float factor) throws IOException {
         initialize();
+        var colors = game.uiPreferences().movementColors();
+        var shown = frame.withScene(board.scene());
         try {
-            gameplay(board, frame, game, hud, hovered, factor);
+            path.update(atlas, regular(), camera, shown, hovered, colors, target.width(), target.height(), factor, board.picking());
         } catch (GlyphAtlas.Full full) {
             clear();
             atlas.reset();
-            gameplay(board, frame, game, hud, hovered, factor);
+            path.update(atlas, regular(), camera, shown, hovered, colors, target.width(), target.height(), factor, board.picking());
         }
-        return turn;
-    }
-
-    private void gameplay(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, GpuHudState hud,
-          int hovered, float factor) throws IOException {
-        int w = target.width(), h = target.height();
-        path.update(atlas, regular(), camera, frame.withScene(board.scene()), hovered, game.uiPreferences().movementColors(),
-              w, h, factor, board.picking());
-        turn.update(atlas, regular(), frame, hud, w, h, factor);
-        turn.dock().update(atlas, regular(), frame, hud, game, w, h, factor);
-    }
-
-    /** Keep an outer prompt's checkbox, scroll and selection while a nested Swing request is active. */
-    VulkanPrompt prompt(GpuBoardSource source, float factor) throws IOException {
-        var request = source.dialog();
-        if (request == null) {
-            if (!prompts.isEmpty()) {
-                prompts.clear();
-                modal.clear();
-            }
-            return null;
-        }
-        initialize();
-        if (modal == null) { modal = batch.addLayer(); }
-        if (prompts.isEmpty() || prompts.peek().request != request) {
-            while (!prompts.isEmpty() && (prompts.peek().request.id() > request.id() || prompts.peek().answered())) {
-                prompts.pop();
-            }
-            if (prompts.isEmpty() || prompts.peek().request != request) {
-                prompts.push(new VulkanPrompt(source, request));
-            }
-            prompts.peek().invalidate();
-        }
-        var current = prompts.peek();
-        try {
-            current.draw(modal, atlas, regular(), target.width(), target.height(), factor);
-        } catch (GlyphAtlas.Full full) {
-            clear();
-            atlas.reset();
-            current.draw(modal, atlas, regular(), target.width(), target.height(), factor);
-        }
-        return current;
     }
 
     /** One depth-tested world batch survives board replacements. The installed unit renderer borrows it. */
@@ -277,10 +235,12 @@ final class VulkanBoardUi implements AutoCloseable {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target); }
+        if (battle != null) { battle.draw(cmd); }
     }
 
     @Override
     public void close() {
+        if (battle != null) { battle.close(); }
         if (bands != null) { bands.close(); }
         if (outline != null) { outline.close(); }
         if (batch != null) { batch.close(); }

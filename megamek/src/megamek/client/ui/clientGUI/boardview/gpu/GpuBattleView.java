@@ -97,8 +97,6 @@ class GpuBattleView extends ApplicationAdapter {
     static final boolean BULLET_TIME = false;
     /** Slow the lead-in to a ranged death; infantry dies with its last trooper. */
     static final boolean DRAMATIC_DEATH = true;
-    /** unit's screen rectangle is .55 of a hex wide. */
-    private static final float UNIT_RECT_WIDTH = .55f;
     /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
     private static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
     /** How near the board area's edge (unscaled window pixels) a route's drag scrolls the board ({@link #edgePan}). */
@@ -1915,55 +1913,19 @@ class GpuBattleView extends ApplicationAdapter {
      * that is no unit is anchored on its hex's centre, on the plane of the hex annotations.
      */
     private GpuHud.HudView hudView(boolean drawn, GpuFireOrders.Snapshot fire) {
-        Map<Integer, Rectangle> rects = new HashMap<>();
-        Map<Integer, Vector2> heads = new HashMap<>();
-        Map<Integer, Vector2> positions = new HashMap<>();
-        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale);
-        boolean based = boardCamera.tactical();
-        float width = hexPixels * UNIT_RECT_WIDTH;
-        // Stage units per viewport pixel: the HUD's stage spans the board camera's viewport.
-        float stage = ui.stage().getWidth() / boardCamera.camera.viewportWidth;
-        for (Map.Entry<BoardScene.Unit, Vector3> entry : unitAnchors.entrySet()) {
-            UnitFootprint.Pose pose = unitFootprints.get(entry.getKey());
-            if (!drawn || entry.getKey().part() > 0 || pose == null
-                  || unitGhosts.containsKey(unitInstances.get(entry.getKey().id() + ":" + entry.getKey().part()))) {
-                continue;
-            }
-            int id = entry.getKey().id();
-            positions.put(id, new Vector2(pose.position().x, pose.position().y));
-            Vector2 head = GpuNameplates.project(boardCamera.camera, entry.getValue());
-            Vector2 ground = GpuNameplates.project(boardCamera.camera, pose.position());
-            if (head == null || ground == null) {
-                continue;
-            }
-            heads.put(id, head.scl(stage));
-            ground.scl(stage);
-            if (based) {
-                // The square around the base's oval, whose centre lies off a unit's position when its hexes do.
-                var oval = GpuUnitBases.oval(scene, entry.getKey());
-                Vector2 center = GpuNameplates.project(boardCamera.camera, pose.position().cpy().add(oval.x(), oval.y(), 0));
-                if (center == null) { continue; }
-                float pixels = hexPixels / BoardGeometry.width();
-                float across = 2 * oval.halfWidth() * pixels;
-                float up = 2 * oval.halfHeight() * pixels;
-                center.scl(stage);
-                rects.put(id, new Rectangle(center.x - across / 2, center.y - up / 2, across, up));
-            } else {
-                rects.put(id, new Rectangle(Math.min(ground.x, head.x) - width / 2, Math.min(ground.y, head.y),
-                      Math.abs(head.x - ground.x) + width, Math.abs(head.y - ground.y)));
+        var projection = new GpuHudProjection(drawn ? scene : null, boardCamera, ui.stage().getWidth(), layoutScale);
+        if (drawn) {
+            for (var entry : unitAnchors.entrySet()) {
+                var unit = entry.getKey();
+                var pose = unitFootprints.get(unit);
+                if (unit.part() > 0 || pose == null
+                      || unitGhosts.containsKey(unitInstances.get(unit.id() + ":" + unit.part()))) {
+                    continue;
+                }
+                projection.unit(unit, pose.position(), entry.getValue());
             }
         }
-        Map<TargetKey, Vector2> targets = new HashMap<>();
-        fire.hexes().forEach((target, hex) -> {
-            Vector2 head = drawn && scene != null && scene.tile(hex) != null ? GpuNameplates.project(boardCamera.camera,
-                  new Vector3(BoardGeometry.centerX(hex), BoardGeometry.centerY(hex),
-                        BoardTacticalGeometry.floatingZ(scene, hex))) : null;
-            if (head != null) {
-                targets.put(target, head.scl(stage));
-            }
-        });
-        return new GpuHud.HudView(boardCamera.tactical(), playbackBusy(), rects, heads, positions, hovered,
-              pointedUnit(), targets);
+        return projection.view(playbackBusy(), hovered, pointedUnit(), fire);
     }
 
     /**

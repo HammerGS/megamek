@@ -1,0 +1,134 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.io.IOException;
+import java.util.Objects;
+
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import megamek.client.ui.gdx.UiKit;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanSprites;
+import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanWindow;
+
+/** One instance of the client HUD, with Scene2D drawing directly into the Vulkan UI pass. */
+final class VulkanBattleHud implements AutoCloseable {
+    private final VulkanTarget target;
+    private final BoardCamera camera;
+    private final GpuBoardSource source;
+    private final VulkanSprites sprites;
+    private final VulkanHudBatch batch;
+    private final VulkanHudTextures textures;
+    final VulkanHudServices services;
+    private final GpuBoardSkin theme;
+    final GpuHud hud;
+    final GpuBoardTuning tuning;
+    private BoardSource.Frame frame;
+    private VulkanUnits units;
+    private GpuBoardClicks.Pick pick;
+    private int hovered;
+    private boolean busy;
+    private float scale;
+    private int width, height;
+
+    VulkanBattleHud(VulkanDevice gpu, long cache, VulkanTarget target, VulkanWindow window, BoardCamera camera,
+          GpuBoardSource source, GpuPlaybackHistory history) throws IOException {
+        this.target = target;
+        this.camera = camera;
+        this.source = source;
+        sprites = new VulkanSprites(gpu, cache, target);
+        VulkanHudServices installed = null;
+        GpuBoardSkin created = null;
+        try {
+            batch = new VulkanHudBatch(sprites);
+            textures = new VulkanHudTextures(sprites, batch);
+            installed = new VulkanHudServices(window, textures.api());
+            created = new GpuBoardSkin();
+            tuning = new GpuBoardTuning(created.skin, source, camera, true);
+            tuning.useScenario(source.scenarioAtmosphere(), true);
+            hud = new GpuHud(source, created.skin, batch, camera, tuning, history);
+            services = installed;
+            theme = created;
+        } catch (RuntimeException | Error failure) {
+            if (created != null) { created.release(); }
+            if (installed != null) { installed.close(); }
+            sprites.close();
+            throw failure;
+        }
+    }
+
+    Stage stage() { return hud.stage(); }
+
+    void clear() {
+        frame = null;
+        units = null;
+        hud.focusLost();
+        services.reset();
+    }
+
+    void prepare(BoardSource.Frame next, VulkanUnits models, GpuBoardClicks.Pick pointer, boolean playing,
+          float elapsed, float factor) {
+        services.begin(elapsed);
+        if (width != target.width() || height != target.height() || scale != factor) {
+            width = target.width();
+            height = target.height();
+            scale = factor;
+            batch.resize(width, height);
+            theme.uiTheme().wantScale(factor);
+            hud.resize(width, height, factor);
+        }
+        if (theme.uiTheme().settle()) { UiKit.relayout(stage().getRoot()); }
+        if (frame != null && frame != next) {
+            var was = frame.status();
+            var now = next.status();
+            if (frame.boardGeneration() != next.boardGeneration() || was.actorId() != now.actorId()
+                  || was.turnIndex() != now.turnIndex() || was.phase() != now.phase() || was.round() != now.round()
+                  || was.myTurn() != now.myTurn() || placementChanged(was, now)) {
+                stage().cancelTouchFocus();
+                hud.clicks.cancelClick();
+            }
+        }
+        frame = next;
+        units = models;
+        busy = playing;
+        pick = pointer;
+        hud.updateState(next, playing, source.dialog());
+        hovered = hud.clicks.clickedUnit(next, pick.coords(), pick.entityId());
+    }
+
+    private static boolean placementChanged(GpuBattleStatus.Snapshot was, GpuBattleStatus.Snapshot now) {
+        if (!now.phase().isDeployment()) { return false; }
+        var before = GpuHudState.unit(was, was.actorId());
+        var after = GpuHudState.unit(now, now.actorId());
+        if (before == null || after == null) { return before != after; }
+        return before.facing() != after.facing() || !Objects.equals(before.position(), after.position());
+    }
+
+    int hovered() { return hovered; }
+
+    /** The just-recorded unit pass owns this frame's poses. Place labels and controls against those same poses. */
+    void draw(VkCommandBuffer cmd) {
+        if (frame == null) { return; }
+        var view = units == null ? GpuHud.HudView.EMPTY
+              : units.hudView(camera, stage().getWidth(), scale, busy, pick, hovered, frame.panels().fire());
+        sprites.clear();
+        try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
+            hud.update(frame, view, source.dialog(), source.uiPreferences());
+            hud.draw();
+        }
+        textures.upload();
+        sprites.draw(cmd, target);
+    }
+
+    @Override
+    public void close() {
+        try (sprites; services) {
+            try {
+                hud.dispose();
+            } finally {
+                theme.release();
+            }
+        }
+    }
+}

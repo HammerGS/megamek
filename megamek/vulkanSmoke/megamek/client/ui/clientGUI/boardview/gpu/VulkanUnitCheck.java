@@ -70,8 +70,8 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             start.checkOffset(moving);
             start.checkOffset(end);
             var frames = new VulkanUiCheck(view, readback, check.copyFrame());
-            var deployment = fixture.input().verify(frames, camera, timeline, end.sample(), id,
-                  path.resolve(name + "-units-prompt.png"));
+            var deployment = fixture.input().verify(frames, timeline, end.sample(), id,
+                  path.resolve(name + "-units-actor.png"));
             check.shadows(clean, after.tiles().size());
             check.steady(units, after, playback);
             check.placement(fixture, deployment, units, clean);

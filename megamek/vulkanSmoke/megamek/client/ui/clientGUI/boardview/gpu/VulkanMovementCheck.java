@@ -74,7 +74,7 @@ final class VulkanMovementCheck {
         }
         switch (step) {
             case START -> {
-                VulkanClientCheck.button(session, "walk");
+                VulkanClientCheck.button(session, "dock-mode-walk");
                 step = Step.WALK;
             }
             case WALK -> {
@@ -92,10 +92,10 @@ final class VulkanMovementCheck {
                 VulkanUiCheck.onSwing(() -> verifyPath(display.getPlannedMovement()));
                 if (step == Step.PLAN) {
                     VulkanClientCheck.capture(session, "client-move");
-                    VulkanClientCheck.button(session, "clear");
+                    VulkanClientCheck.button(session, "dock-clear-route");
                     step = Step.CLEAR;
                 } else {
-                    VulkanClientCheck.button(session, "done");
+                    VulkanClientCheck.button(session, "dock-main", "move-confirm-done");
                     step = Step.DONE;
                 }
             }

@@ -100,6 +100,7 @@ final class GpuBoardTuning {
     private final BoardCamera camera;
     private final CheckBox firstPerson;
     private final CheckBox wireframe;
+    private final boolean supportsWireframe;
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
     private final CheckBox normalMaps;
@@ -198,6 +199,11 @@ final class GpuBoardTuning {
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera) {
+        this(skin, source, camera, false);
+    }
+
+    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean vulkan) {
+        supportsWireframe = vulkan || Gdx.graphics != null && GpuWireframe.supported();
         this.camera = camera;
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
@@ -251,7 +257,10 @@ final class GpuBoardTuning {
               this::applyDisplayMode);
         vsync = checkbox(skin, "VSync", "tuning-vsync");
         // The window's own preference, shown once here and then left to the user; Defaults never touches it.
-        vsync.setChecked(GpuBoardWindow.DEFAULT_VSYNC);
+        // The Vulkan window currently uses a windowed FIFO swapchain.
+        displayMode.setDisabled(vulkan);
+        vsync.setDisabled(vulkan);
+        vsync.setChecked(vulkan || GpuBoardWindow.DEFAULT_VSYNC);
         vsync.addListener(new TextTooltip("Synchronize with the monitor's refresh rate. Off leaves rendering uncapped.",
               skin, "menu"));
         vsync.addListener(new ChangeListener() {
@@ -967,6 +976,8 @@ final class GpuBoardTuning {
     boolean wireframe() {
         return wireframe.isChecked();
     }
+
+    boolean supportsWireframe() { return supportsWireframe; }
 
     void setWireframe(boolean on) {
         wireframe.setChecked(on);

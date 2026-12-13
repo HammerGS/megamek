@@ -2,7 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -19,7 +20,10 @@ import java.util.concurrent.FutureTask;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.ui.Button;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
@@ -45,7 +49,7 @@ final class VulkanClientCheck {
     private final VulkanDeploymentCheck deployment = new VulkanDeploymentCheck();
     private int first, second, frames, step;
     private FutureTask<Object> choice;
-    private int previousButton;
+    private Vector2 next;
 
     static void verify(File input, String device, boolean offsets) throws IOException {
         var check = new VulkanClientCheck();
@@ -56,8 +60,8 @@ final class VulkanClientCheck {
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);
             int installed = loop.run(device, offsets, opening, UnitDisplayMode.MODELS);
-            if (installed != 1 || check.step != 8) { throw new AssertionError("Client stopped at " + check.step); }
-            System.out.println("Verified Vulkan selection, stale and modal click guards, Next pending, native prompt, movement and deployment");
+            if (installed != 1 || check.step != 9) { throw new AssertionError("Client stopped at " + check.step); }
+            System.out.println("Verified Vulkan selection, stale and modal click guards, Next, shared HUD prompt, movement and deployment");
         } finally {
             VulkanUiCheck.onSwing(check::close);
         }
@@ -105,28 +109,29 @@ final class VulkanClientCheck {
 
     private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
         try {
-            if (step < 6 && ++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
-            if (step < 6 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
+            if (step < 7 && ++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
+            if (step < 7 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
                 throw new AssertionError("Expected a local turn with two identified units");
             }
             int actor = frame.status().actorId();
-            var size = session.window().metrics();
-            var strip = session.input().turn();
-            int x = (int) strip.buttonX(), y = (int) strip.buttonY();
+            var battle = session.input().battle();
             if (step == 0 && frames > 2 && actor == first) {
-                previousButton = strip.hit(x, y);
                 verifyActor(first);
+                next = nextButton(session);
+                // Hold Next on the original actor while an actual board pick changes the selection.
+                if (!battle.stage().touchDown((int) next.x, (int) next.y, 0, Input.Buttons.LEFT)) {
+                    throw new AssertionError("Next did not accept a press");
+                }
                 pick(session);
                 step++;
             } else if (step == 1 && actor == second) {
-                verifyActor(second);
-                if (previousButton <= 0 || strip.hit(x, y) <= 0 || previousButton == strip.hit(x, y)) {
-                    throw new AssertionError("Stale or disabled Next button for " + frame.actorName());
+                if (battle.stage().touchUp((int) next.x, (int) next.y, 0, Input.Buttons.LEFT)) {
+                    throw new AssertionError("Next retained touch focus across a change of actor");
                 }
-                capture(session, "client-turn");
-                if (!strip.click(previousButton, x, y)) { throw new AssertionError("Stale click reached the board"); }
                 verifyActor(second);
-                session.input().click((x + .5) / size.ratioX(), (y + .5) / size.ratioY(), 0);
+                capture(session, "client-turn");
+                next = nextButton(session);
+                click(session, (int) next.x, (int) next.y);
                 step++;
             } else if (step == 2 && actor == first) {
                 verifyActor(first);
@@ -134,27 +139,34 @@ final class VulkanClientCheck {
                       new String[] { "Ground", "Roof" }, "Ground"));
                 SwingUtilities.invokeLater(choice);
                 step++;
-            } else if (step == 3 && source.dialog() != null) {
-                session.input().click((x + .5) / size.ratioX(), (y + .5) / size.ratioY(), 0);
+            } else if (step == 3 && source.dialog() != null && battle.hud.isModal()) {
+                // The dialog's backdrop must intercept a click where Next was drawn.
+                click(session, (int) next.x, (int) next.y);
                 step++;
             } else if (step == 4) {
                 verifyActor(first);
                 capture(session, "client-prompt");
-                var prompt = session.ui().prompt(source, 1);
-                prompt.key(GLFW_KEY_DOWN);
-                prompt.key(GLFW_KEY_ENTER);
+                if (!battle.hud.isModal() || choice.isDone()) { throw new AssertionError("Lost the client prompt"); }
+                battle.services.key(battle.hud, GLFW_KEY_DOWN, GLFW_PRESS, 0);
+                battle.services.key(battle.hud, GLFW_KEY_DOWN, GLFW_RELEASE, 0);
+                next = buttonPoint(session, "modal-confirm");
+                pointer(session, (int) next.x, (int) next.y, GLFW_PRESS);
                 step++;
-            } else if (step == 5 && choice.isDone()) {
+            } else if (step == 5) {
+                if (choice.isDone()) { throw new AssertionError("Answered before release"); }
+                pointer(session, (int) next.x, (int) next.y, GLFW_RELEASE);
+                step++;
+            } else if (step == 6 && choice.isDone()) {
                 if (!"Roof".equals(choice.resultNow())) {
                     throw new AssertionError("The client did not receive its answer");
                 }
                 verifyActor(first);
                 VulkanUiCheck.onSwing(() -> movement.begin(gui, first));
                 step++;
-            } else if (step == 6 && movement.presented(session, frame)) {
+            } else if (step == 7 && movement.presented(session, frame)) {
                 VulkanUiCheck.onSwing(() -> deployment.begin(gui, first, source));
                 step++;
-            } else if (step == 7 && deployment.presented(session, frame)) {
+            } else if (step == 8 && deployment.presented(session, frame)) {
                 VulkanUiCheck.onSwing(source::close);
                 step++;
             }
@@ -193,11 +205,31 @@ final class VulkanClientCheck {
         }
     }
 
-    static void button(VulkanBoardSession session, String id) {
-        var dock = session.input().turn().dock();
-        int x = (int) dock.buttonX(id), y = (int) dock.buttonY(id);
-        if (x < 0 || y < 0) { throw new AssertionError("Missing or disabled phase control " + id); }
-        click(session, x, y);
+    private static Vector2 nextButton(VulkanBoardSession session) {
+        return buttonPoint(session, "forces-next", "forces-strip-next", "forces-rail-next");
+    }
+
+    static void button(VulkanBoardSession session, String... names) {
+        var point = buttonPoint(session, names);
+        click(session, (int) point.x, (int) point.y);
+    }
+
+    private static Vector2 buttonPoint(VulkanBoardSession session, String... names) {
+        for (String name : names) {
+            var point = visibleButton(session, name);
+            if (point != null) { return point; }
+        }
+        throw new AssertionError("No reachable HUD button " + String.join(" or ", names));
+    }
+
+    /** A hidden rail and a covered chip can both have live buttons. Check the actual Stage hit before clicking. */
+    static Vector2 visibleButton(VulkanBoardSession session, String name) {
+        var stage = session.input().battle().stage();
+        if (!(stage.getRoot().findActor(name) instanceof Button button) || button.isDisabled()) { return null; }
+        var point = button.localToStageCoordinates(new Vector2(button.getWidth() / 2, button.getHeight() / 2));
+        if (point.x < 0 || point.y < 0 || point.x >= stage.getWidth() || point.y >= stage.getHeight()) { return null; }
+        var hit = stage.hit(point.x, point.y, true);
+        return hit != null && hit.isDescendantOf(button) ? stage.stageToScreenCoordinates(point) : null;
     }
 
     static void pickHex(VulkanBoardSession session, Coords destination) {
@@ -213,6 +245,7 @@ final class VulkanClientCheck {
             if (corner >= 0) { point.lerp(BoardGeometry.corner(destination, elevation, corner), .55f); }
             point.prj(projection);
             int x = (int) ((1 + point.x) * w / 2), y = (int) ((1 - point.y) * h / 2);
+            if (session.input().battle().hud.hit(x, y)) { continue; }
             var hit = board.selection(x, y, w, h);
             if (destination.equals(hit.coords()) && hit.entityId() == Entity.NONE) {
                 click(session, x, y);
@@ -223,8 +256,13 @@ final class VulkanClientCheck {
     }
 
     private static void click(VulkanBoardSession session, int x, int y) {
+        pointer(session, x, y, GLFW_PRESS);
+        pointer(session, x, y, GLFW_RELEASE);
+    }
+
+    private static void pointer(VulkanBoardSession session, int x, int y, int action) {
         var metrics = session.window().metrics();
-        session.input().click((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), 0);
+        session.input().button((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), Input.Buttons.LEFT, action, 0);
     }
 
     /** Use the just-presented camera to find an interior hit and queue it in logical coordinates. */
@@ -232,11 +270,17 @@ final class VulkanClientCheck {
         var board = session.board();
         var unit = board.scene().units().stream().filter(u -> u.id() == second).findFirst().orElseThrow();
         var at = unit.location();
-        var p = BoardGeometry.center(at.coords(), at.elevation() + 1).prj(new Matrix4(board.projection()));
+        var projection = new Matrix4(board.projection());
         var metrics = session.window().metrics();
         int w = metrics.pixelWidth(), h = metrics.pixelHeight();
-        int x = (int) ((1 + p.x) * w / 2), y = (int) ((1 - p.y) * h / 2);
-        if (!unit.equals(board.pickUnit(x, y, w, h))) { throw new AssertionError("Actor pick missed at " + x + "," + y); }
-        session.input().click((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), 0);
+        for (float height : new float[] { 1, .5f, 1.5f }) {
+            var p = BoardGeometry.center(at.coords(), at.elevation() + height).prj(projection);
+            int x = (int) ((1 + p.x) * w / 2), y = (int) ((1 - p.y) * h / 2);
+            if (!session.input().battle().hud.hit(x, y) && unit.equals(board.pickUnit(x, y, w, h))) {
+                click(session, x, y);
+                return;
+            }
+        }
+        throw new AssertionError("No exposed unit pick for " + second);
     }
 }

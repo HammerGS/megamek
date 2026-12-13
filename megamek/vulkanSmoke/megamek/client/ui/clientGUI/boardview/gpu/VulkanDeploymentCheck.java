@@ -25,7 +25,7 @@ final class VulkanDeploymentCheck {
     private DeploymentDisplay display;
     private Entity unit;
     private Coords first, second, outside;
-    private int actor, frames, sends, facing, press;
+    private int actor, frames, sends, facing;
     private volatile Packet deployment;
 
     void begin(ClientGUI gui, int id, GpuBoardSource source) {
@@ -126,13 +126,11 @@ final class VulkanDeploymentCheck {
                 });
                 if (step == Step.PLACE) {
                     source.setHover(null);
-                    VulkanClientCheck.button(session, "clear");
+                    VulkanClientCheck.button(session, "deploy-confirm-clear");
                     step = Step.CLEAR;
                 } else {
-                    var strip = session.input().turn();
-                    press = strip.hit((int) strip.dock().buttonX("done"), (int) strip.dock().buttonY("done"));
                     facing = (current.facing() + 1) % 6;
-                    VulkanClientCheck.button(session, "right");
+                    VulkanClientCheck.button(session, "deploy-confirm-turn-right");
                     step = Step.TURN;
                 }
             }
@@ -145,16 +143,11 @@ final class VulkanDeploymentCheck {
             }
             case TURN -> {
                 if (current.facing() != facing) { break; }
-                var strip = session.input().turn();
-                int x = (int) strip.dock().buttonX("done"), y = (int) strip.dock().buttonY("done");
-                if (press >= VulkanTurnStrip.BACKGROUND || strip.hit(x, y) == press || !strip.click(press, x, y)) {
-                    throw new AssertionError("The old deployment press survived rotation");
-                }
                 VulkanUiCheck.onSwing(() -> {
                     if (sends != 0 || unit.getFacing() != facing) { throw new AssertionError("Wrong placement turn"); }
                 });
                 VulkanClientCheck.capture(session, "client-deploy");
-                VulkanClientCheck.button(session, "done");
+                VulkanClientCheck.button(session, "deploy-confirm-done");
                 step = Step.DONE;
             }
             case DONE -> { }
@@ -163,7 +156,7 @@ final class VulkanDeploymentCheck {
     }
 
     private void verifyEmpty(VulkanBoardSession session) throws IOException {
-        if (session.input().turn().dock().buttonX("done") >= 0) {
+        if (VulkanClientCheck.visibleButton(session, "deploy-confirm-done") != null) {
             throw new AssertionError("Deploy enabled without a placement");
         }
         VulkanUiCheck.onSwing(() -> {

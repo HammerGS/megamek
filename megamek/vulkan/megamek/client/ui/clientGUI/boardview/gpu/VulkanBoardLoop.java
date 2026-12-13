@@ -23,8 +23,6 @@ final class VulkanBoardLoop {
     private final VulkanWindow window;
     private final VulkanPlayback timeline;
     private final BoardCamera camera;
-    private GpuHudState hud;
-    private GpuBoardClicks clicks;
     private final int limit;
     private final long start;
     private int shown, installations;
@@ -59,10 +57,8 @@ final class VulkanBoardLoop {
                 openingGame = false;
                 if (source == null) { return null; }
                 if (source instanceof GpuBoardSource game) {
-                    game.dialogSupport(VulkanPrompt::supports);
+                    game.attachDialogs();
                     if (closeRequested) { game.quitGame(); }
-                    hud = new GpuHudState(timeline.history);
-                    clicks = new GpuBoardClicks(game, hud);
                 }
                 var size = window.metrics();
                 camera.resize(window.width(), window.height(), null,
@@ -133,7 +129,7 @@ final class VulkanBoardLoop {
                 if (!ready.isDone() && window.updateTarget(view.target(), view.chain())) {
                     float scale = window.metrics().framebufferScale(source == null ? 1 : source.uiPreferences().scale());
                     view.ui().loading(progress == null ? null : progress.snapshot(), scale);
-                    prompt(view, scale);
+                    loadingDialog(view, scale);
                     if (view.present() && !loadingShown) {
                         loadingShown = true;
                         if (limit == 0) { window.show(); }
@@ -173,13 +169,14 @@ final class VulkanBoardLoop {
         return true;
     }
 
-    private void prompt(VulkanBoardSession view, float scale) throws IOException {
-        if (!(source instanceof GpuBoardSource game)) { return; }
-        var active = view.ui().prompt(game, scale);
-        view.input().prompt(window, active);
-        if (active != null && limit == 0 && !loadingShown && shown == 0) {
-            loadingShown = true;
-            window.show();
+    private void loadingDialog(VulkanBoardSession view, float scale) throws IOException {
+        if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
+            var battle = view.ui().battle(window, game, timeline.history);
+            battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, false, 0, scale);
+            view.input().battle(battle);
+        } else {
+            if (view.input().battle() != null) { view.input().battle().clear(); }
+            view.input().battle(null);
         }
     }
 
@@ -194,7 +191,7 @@ final class VulkanBoardLoop {
             while (poll(view)) {
                 timeline.take(source, 0);
                 if (timeline.scene() != null) { return true; }
-                prompt(view, window.metrics().framebufferScale(source.uiPreferences().scale()));
+                loadingDialog(view, window.metrics().framebufferScale(source.uiPreferences().scale()));
                 if (view.present()) { presented.accept(view, timeline.frame()); }
             }
             return false;
@@ -227,18 +224,19 @@ final class VulkanBoardLoop {
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", factor, frame.panels().los());
             if (source instanceof GpuBoardSource game) {
-                clicks.update(frame, timeline.running());
-                var current = hud.presented(frame);
-                var shownFrame = current.withScene(board.scene());
+                var battle = view.ui().battle(window, game, timeline.history);
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
-                int hovered = clicks.clickedUnit(shownFrame, pick.coords(), pick.entityId());
-                view.units().marks(view.ui().bands(), shownFrame, hud, hovered, current.scene());
-                // A stationary scene can have new phase actions without replacing the renderer's unit data.
-                view.input().turn(view.ui().turn(board, current, game, hud, hovered, factor), size);
+                boolean busy = timeline.running() || timeline.playback.reviewing() || timeline.history.replaying();
+                battle.prepare(frame, view.units(), pick, busy, elapsed, factor);
+                board.eid(battle.tuning.wireframe());
+                var hud = battle.hud.state;
+                var current = hud.presented(frame);
+                view.units().marks(view.ui().bands(), current.withScene(board.scene()), hud, battle.hovered(), current.scene());
+                view.ui().route(board, current, game, battle.hovered(), factor);
+                view.input().battle(battle);
             }
-            prompt(view, factor);
-            if (!view.present(source, frame, clicks)) { continue; }
+            if (!view.present(source, frame)) { continue; }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
             presented.accept(view, frame);
             first = false;

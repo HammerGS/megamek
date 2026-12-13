@@ -117,15 +117,6 @@ final class GpuBoardClicks {
         return GpuBoardSource.isMeasurement(modifiers) ? modifiers : modifiers | frame.panels().los().pending();
     }
 
-    /** Apply a scene pick after local overlays and the ruler have declined it. */
-    void primary(BoardSource.Frame frame, Coords coords, int unitId, int modifiers, float pointedZ) {
-        if (frame.scene() == null || coords == null) { return; }
-        boolean twice = doubleClick(coords, modifiers == 0, frame.boardGeneration());
-        frame = state.presented(frame);
-        if (pickHex(frame, coords)) { return; }
-        leftClick(frame, coords, clickedUnit(frame, coords, unitId), modifiers, pointedZ, twice);
-    }
-
     boolean pickHex(BoardSource.Frame frame, Coords coords) {
         if (!picking(frame)) { return false; }
         source.players().pickHex(coords);

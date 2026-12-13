@@ -1,0 +1,244 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.glfw.GLFW.*;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import com.badlogic.gdx.Application;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.LifecycleListener;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
+import com.badlogic.gdx.graphics.Cursor.SystemCursor;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.utils.Clipboard;
+import com.badlogic.gdx.utils.GdxNativesLoader;
+import org.megamek.render.WindowMetrics;
+import org.megamek.render.vulkan.VulkanWindow;
+
+/** Desktop services used by the existing Scene2D widgets in the standalone Vulkan window. */
+final class VulkanHudServices implements AutoCloseable, Clipboard {
+    private final VulkanWindow window;
+    private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+    private final List<LifecycleListener> lifecycle = new ArrayList<>();
+    private final EnumMap<SystemCursor, Long> cursors = new EnumMap<>(SystemCursor.class);
+    private final BitSet keys = new BitSet();
+    private final BitSet buttons = new BitSet();
+    private WindowMetrics metrics;
+    private int x, y;
+    private long frame;
+    private float delta;
+
+    VulkanHudServices(VulkanWindow window, GL20 textures) {
+        this.window = window;
+        metrics = window.metrics();
+        GdxNativesLoader.load();
+        // Scene2D resolves these process-wide. Never replace another window's live backend.
+        if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
+        var application = service(Application.class);
+        var graphics = service(Graphics.class);
+        var input = service(Input.class);
+        Gdx.files = new Lwjgl3Files();
+        Gdx.gl = Gdx.gl20 = textures;
+        Gdx.graphics = graphics;
+        Gdx.input = input;
+        Gdx.app = application;
+    }
+
+    void begin(float elapsed) {
+        frame++;
+        delta = elapsed;
+        metrics = window.metrics();
+        for (Runnable task; (task = tasks.poll()) != null;) { task.run(); }
+    }
+
+    void pointer(int px, int py) { x = px; y = py; }
+    void button(int button, boolean down) { buttons.set(button, down); }
+    WindowMetrics metrics() { return metrics; }
+
+    /** Match LWJGL3 input. GLFW's character callback supplies printable text, but omits editing characters. */
+    boolean key(GpuHud hud, int glfwKey, int action, int awtModifiers) {
+        int code = gdxKey(glfwKey);
+        if (code == Input.Keys.UNKNOWN) { return false; }
+        if (action == GLFW_RELEASE) {
+            keys.clear(code);
+            return hud.keyUp(code, GpuBattleView.awtKey(code));
+        }
+        boolean handled = false;
+        if (action == GLFW_PRESS) {
+            keys.set(code);
+            handled = hud.keyDown(code, GpuBattleView.awtKey(code), awtModifiers);
+        } else if (action != GLFW_REPEAT || !keys.get(code)) {
+            return false;
+        }
+        // Repeats type text without firing a second game command. A focused field consumes both events.
+        char typed = switch (code) {
+            case Input.Keys.BACKSPACE -> '\b';
+            case Input.Keys.TAB -> '\t';
+            case Input.Keys.FORWARD_DEL -> 127;
+            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> '\n';
+            default -> 0;
+        };
+        if (typed != 0) { handled |= hud.keyTyped(typed); }
+        return handled;
+    }
+
+    /** DefaultLwjgl3Input's key map without its OpenGL window and callback installation. */
+    private static int gdxKey(int key) {
+        if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z) { return Input.Keys.A + key - GLFW_KEY_A; }
+        if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) { return Input.Keys.NUM_0 + key - GLFW_KEY_0; }
+        if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) { return Input.Keys.NUMPAD_0 + key - GLFW_KEY_KP_0; }
+        if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F12) { return Input.Keys.F1 + key - GLFW_KEY_F1; }
+        if (key >= GLFW_KEY_F13 && key <= GLFW_KEY_F24) { return Input.Keys.F13 + key - GLFW_KEY_F13; }
+        return switch (key) {
+            case GLFW_KEY_SPACE -> Input.Keys.SPACE;
+            case GLFW_KEY_APOSTROPHE -> Input.Keys.APOSTROPHE;
+            case GLFW_KEY_COMMA -> Input.Keys.COMMA;
+            case GLFW_KEY_MINUS -> Input.Keys.MINUS;
+            case GLFW_KEY_PERIOD -> Input.Keys.PERIOD;
+            case GLFW_KEY_SLASH -> Input.Keys.SLASH;
+            case GLFW_KEY_SEMICOLON -> Input.Keys.SEMICOLON;
+            case GLFW_KEY_EQUAL -> Input.Keys.EQUALS;
+            case GLFW_KEY_LEFT_BRACKET -> Input.Keys.LEFT_BRACKET;
+            case GLFW_KEY_BACKSLASH -> Input.Keys.BACKSLASH;
+            case GLFW_KEY_RIGHT_BRACKET -> Input.Keys.RIGHT_BRACKET;
+            case GLFW_KEY_GRAVE_ACCENT -> Input.Keys.GRAVE;
+            case GLFW_KEY_WORLD_1 -> Input.Keys.WORLD_1;
+            case GLFW_KEY_WORLD_2 -> Input.Keys.WORLD_2;
+            case GLFW_KEY_ESCAPE -> Input.Keys.ESCAPE;
+            case GLFW_KEY_ENTER -> Input.Keys.ENTER;
+            case GLFW_KEY_TAB -> Input.Keys.TAB;
+            case GLFW_KEY_BACKSPACE -> Input.Keys.BACKSPACE;
+            case GLFW_KEY_INSERT -> Input.Keys.INSERT;
+            case GLFW_KEY_DELETE -> Input.Keys.FORWARD_DEL;
+            case GLFW_KEY_RIGHT -> Input.Keys.RIGHT;
+            case GLFW_KEY_LEFT -> Input.Keys.LEFT;
+            case GLFW_KEY_DOWN -> Input.Keys.DOWN;
+            case GLFW_KEY_UP -> Input.Keys.UP;
+            case GLFW_KEY_PAGE_UP -> Input.Keys.PAGE_UP;
+            case GLFW_KEY_PAGE_DOWN -> Input.Keys.PAGE_DOWN;
+            case GLFW_KEY_HOME -> Input.Keys.HOME;
+            case GLFW_KEY_END -> Input.Keys.END;
+            case GLFW_KEY_CAPS_LOCK -> Input.Keys.CAPS_LOCK;
+            case GLFW_KEY_SCROLL_LOCK -> Input.Keys.SCROLL_LOCK;
+            case GLFW_KEY_NUM_LOCK -> Input.Keys.NUM_LOCK;
+            case GLFW_KEY_PRINT_SCREEN -> Input.Keys.PRINT_SCREEN;
+            case GLFW_KEY_PAUSE -> Input.Keys.PAUSE;
+            case GLFW_KEY_KP_DECIMAL -> Input.Keys.NUMPAD_DOT;
+            case GLFW_KEY_KP_DIVIDE -> Input.Keys.NUMPAD_DIVIDE;
+            case GLFW_KEY_KP_MULTIPLY -> Input.Keys.NUMPAD_MULTIPLY;
+            case GLFW_KEY_KP_SUBTRACT -> Input.Keys.NUMPAD_SUBTRACT;
+            case GLFW_KEY_KP_ADD -> Input.Keys.NUMPAD_ADD;
+            case GLFW_KEY_KP_ENTER -> Input.Keys.NUMPAD_ENTER;
+            case GLFW_KEY_KP_EQUAL -> Input.Keys.NUMPAD_EQUALS;
+            case GLFW_KEY_LEFT_SHIFT -> Input.Keys.SHIFT_LEFT;
+            case GLFW_KEY_LEFT_CONTROL -> Input.Keys.CONTROL_LEFT;
+            case GLFW_KEY_LEFT_ALT -> Input.Keys.ALT_LEFT;
+            case GLFW_KEY_RIGHT_SHIFT -> Input.Keys.SHIFT_RIGHT;
+            case GLFW_KEY_RIGHT_CONTROL -> Input.Keys.CONTROL_RIGHT;
+            case GLFW_KEY_RIGHT_ALT -> Input.Keys.ALT_RIGHT;
+            case GLFW_KEY_LEFT_SUPER, GLFW_KEY_RIGHT_SUPER -> Input.Keys.SYM;
+            case GLFW_KEY_MENU -> Input.Keys.MENU;
+            default -> Input.Keys.UNKNOWN;
+        };
+    }
+
+    void reset() {
+        keys.clear();
+        buttons.clear();
+    }
+
+    /** Only expose services backed by the current window. Unexpected calls must not silently do nothing. */
+    private <T> T service(Class<T> type) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (self, method, args) -> {
+            switch (method.getName()) {
+                case "hashCode": return System.identityHashCode(self);
+                case "equals": return self == args[0];
+                case "toString": return "Vulkan " + type.getSimpleName();
+                case "getType": return type == Application.class ? Application.ApplicationType.Desktop
+                      : Graphics.GraphicsType.LWJGL3;
+                case "getGraphics": return Gdx.graphics;
+                case "getFiles": return Gdx.files;
+                case "getInput": return Gdx.input;
+                case "getClipboard": return this;
+                case "getApplicationListener": return null;
+                case "postRunnable": tasks.add((Runnable) args[0]); return null;
+                case "addLifecycleListener": lifecycle.add((LifecycleListener) args[0]); return null;
+                case "removeLifecycleListener": lifecycle.remove(args[0]); return null;
+                case "getLogLevel": return Application.LOG_ERROR;
+                case "error", "log", "debug":
+                    System.getLogger((String) args[0]).log(System.Logger.Level.INFO, (String) args[1],
+                          args.length > 2 ? (Throwable) args[2] : null);
+                    return null;
+                case "exit": glfwSetWindowShouldClose(window.handle(), true); return null;
+                case "getWidth", "getBackBufferWidth": return metrics.pixelWidth();
+                case "getHeight", "getBackBufferHeight": return metrics.pixelHeight();
+                case "getBackBufferScale", "getDensity": return 1f;
+                case "getFrameId": return frame;
+                case "getDeltaTime", "getRawDeltaTime": return delta;
+                case "getFramesPerSecond": return delta <= 0 ? 0 : Math.round(1 / delta);
+                case "requestRendering": return null; // The board already presents continuously.
+                case "isContinuousRendering": return true;
+                case "getGL20": return Gdx.gl20;
+                case "getGL30", "getGL31", "getGL32": return null;
+                case "isGL30Available", "isGL31Available", "isGL32Available": return false;
+                // PixmapPacker uses glGenerateMipmap for this capability. Vulkan generates those levels.
+                case "supportsExtension": return "GL_ARB_framebuffer_object".equals(args[0]);
+                case "setOnscreenKeyboardVisible": return null; // Desktop GLFW uses the hardware keyboard.
+                case "setSystemCursor": cursor((SystemCursor) args[0]); return null;
+                case "getX": return x;
+                case "getY": return y;
+                case "isTouched": return !buttons.isEmpty();
+                case "isButtonPressed": return buttons.get((int) args[0]);
+                case "isKeyPressed": return (int) args[0] == Input.Keys.ANY_KEY ? !keys.isEmpty() : keys.get((int) args[0]);
+                case "getCurrentEventTime": return System.nanoTime();
+                default: throw new UnsupportedOperationException("Scene2D needs " + method);
+            }
+        }));
+    }
+
+    private void cursor(SystemCursor shape) {
+        long cursor = cursors.computeIfAbsent(shape, key -> glfwCreateStandardCursor(switch (key) {
+            case Hand -> GLFW_HAND_CURSOR;
+            case Ibeam -> GLFW_IBEAM_CURSOR;
+            case Crosshair -> GLFW_CROSSHAIR_CURSOR;
+            case HorizontalResize -> GLFW_HRESIZE_CURSOR;
+            case VerticalResize -> GLFW_VRESIZE_CURSOR;
+            default -> GLFW_ARROW_CURSOR;
+        }));
+        glfwSetCursor(window.handle(), cursor);
+    }
+
+    @Override
+    public String getContents() { return glfwGetClipboardString(window.handle()); }
+
+    @Override
+    public boolean hasContents() {
+        String text = getContents();
+        return text != null && !text.isEmpty();
+    }
+
+    @Override
+    public void setContents(String text) { glfwSetClipboardString(window.handle(), text); }
+
+    @Override
+    public void close() {
+        for (var listener : List.copyOf(lifecycle)) { listener.dispose(); }
+        glfwSetCursor(window.handle(), 0);
+        for (long cursor : cursors.values()) {
+            if (cursor != 0) { glfwDestroyCursor(cursor); }
+        }
+        Gdx.app = null;
+        Gdx.graphics = null;
+        Gdx.input = null;
+        Gdx.files = null;
+        Gdx.gl = Gdx.gl20 = null;
+    }
+}
