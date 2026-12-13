@@ -59,6 +59,49 @@ tasks.register('stageVulkanBoardConfig', Copy) {
     into layout.buildDirectory.dir('vulkan/mmconf')
 }
 
+// The regular client JAR is sealed. Package the viewer with the same game classes, never as a split package.
+def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
+def previewDir = layout.buildDirectory.dir('vulkan/preview')
+def previewLibraries = tasks.register('vulkanPreviewLibraries', Sync) {
+    from configurations.vulkanRuntimeClasspath
+    into previewDir.map { it.dir('lib') }
+}
+def previewJar = tasks.register('vulkanPreviewJar', Jar) {
+    group = 'build'
+    description = 'Package the Vulkan map viewer and its runtime libraries for this host.'
+    dependsOn previewLibraries
+    archiveFileName = 'MegaMekVulkanPreview.jar'
+    destinationDirectory = previewDir
+    from sourceSets.main.output
+    from sourceSets.vulkan.output.classesDirs
+    from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
+    manifest {
+        attributes 'Main-Class': previewMain, 'Sealed': true,
+                'Add-Opens': 'java.base/java.util java.base/java.util.concurrent',
+                'Class-Path': configurations.vulkanRuntimeClasspath.files.collect { "lib/${it.name}" }.join(' ')
+    }
+}
+
+tasks.register('vulkanPreview', JavaExec) {
+    group = 'application'
+    description = 'Open a map file with the standalone Vulkan viewer (-Pboard=path).'
+    dependsOn 'stageDataFiles', 'stageVulkanBoardConfig'
+    // Resolve dependencies through the packaged manifest, exactly as in an independent launch.
+    classpath = files(previewJar)
+    mainClass = previewMain
+    workingDir layout.buildDirectory.dir('vulkan').get().asFile
+    jvmArgs project.ext.mmJvmOptions
+    if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('mac')) {
+        jvmArgs '-XstartOnFirstThread'
+    }
+    systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
+    systemProperty 'megamek.vulkan.data', file('data').absolutePath
+    systemProperty 'megamek.gpu.textureCacheDir', layout.buildDirectory.dir('vulkan/cache/textures').get().asFile.absolutePath
+    systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
+    systemProperty 'megamek.vulkan.previewFrames', providers.gradleProperty('previewFrames').getOrElse('0')
+    args providers.gradleProperty('board').getOrElse('unofficial/Lanceman/16x17 Industrial Park 1.board')
+}
+
 ['vulkanSmoke', 'vulkanKits', 'vulkanWindow', 'vulkanBoard'].each { taskName ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'

@@ -355,6 +355,15 @@ public final class GpuBoardWindow {
         return board;
     }
 
+    static Game previewGame(Board board, PlanetaryConditions conditions) {
+        Game game = new Game();
+        game.setBoard(board);
+        game.setPhase(GamePhase.LOUNGE);
+        // Entering the lounge resets the temporary game's conditions, so apply the lobby copy afterwards.
+        game.setPlanetaryConditions(conditions);
+        return game;
+    }
+
     /** The preview owns a temporary game; the shared renderer supplies all terrain and camera controls. */
     public static synchronized void openPreview(Window owner, Board board) {
         openPreview(owner, board, new PlanetaryConditions());
@@ -388,11 +397,7 @@ public final class GpuBoardWindow {
             return;
         }
         try {
-            Game game = new Game();
-            game.setBoard(board);
-            game.setPhase(GamePhase.LOUNGE);
-            // Entering the lounge resets the temporary game's conditions, so apply the lobby copy afterwards.
-            game.setPlanetaryConditions(snapshot);
+            Game game = previewGame(board, snapshot);
             GpuBoardWindow window = new GpuBoardWindow(null, null, () -> null, owner, null, game);
             window.previewFile = file;
             start(window);

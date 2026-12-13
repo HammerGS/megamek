@@ -1,11 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview.HEIGHT;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview.WIDTH;
 import static org.lwjgl.vulkan.VK11.*;
 
 import java.awt.image.BufferedImage;
-import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -18,44 +18,44 @@ import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
-import megamek.common.Configuration;
-import megamek.common.game.Game;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.*;
 
 /** Run a board preview through the real map source. Only the offscreen checks read pixels back. */
 public final class VulkanBoardPreview {
-    private static final int WIDTH = 1440, HEIGHT = 960;
-
     private VulkanBoardPreview() { }
 
     public static void main(String[] args) throws Exception {
-        GdxNativesLoader.load();
-        Configuration.setDataDir(new File(System.getProperty("megamek.vulkan.data")));
-        Path input = Configuration.dataDir().toPath().resolve("boards").resolve(args[1]);
-        if (!Files.isRegularFile(input)) { throw new IOException("Missing board " + input); }
+        Path input = VulkanMapPreview.board(args[1]);
         long start = System.nanoTime();
         var capture = new FutureTask<>(() -> {
             if (System.getProperty("megamek.vulkan.unitFixture") != null) {
                 return VulkanUnitFixture.capture(input.toFile());
             }
-            var game = new Game();
-            game.setBoard(GpuBoardWindow.loadPreview(input.toFile()));
-            try (var source = new GpuMapSource(game, null, null)) {
-                return new VulkanUnitFixture(source.takeFrame().scene(), null, null, -1);
-            }
+            return new VulkanUnitFixture(VulkanMapPreview.capture(input.toFile()), null, null, -1);
         });
         SwingUtilities.invokeAndWait(capture);
         var fixture = capture.get();
         var scene = fixture.before();
-        var camera = new BoardCamera();
-        camera.resize(WIDTH, HEIGHT);
-        camera.reset(scene);
         long loaded = System.nanoTime();
         System.out.printf("Board %s, %dx%d, %d features, load %.1f ms%n", input.getFileName(), scene.width(),
               scene.height(), scene.tiles().stream().mapToInt(tile -> tile.features().size()).sum(), (loaded - start) / 1e6);
-        run(args[0], camera, prepare(scene, camera), input.getFileName().toString(), fixture);
+        boolean visible = Boolean.getBoolean("showWindow");
+        boolean present = visible || Boolean.getBoolean("present");
+        boolean eid = Boolean.getBoolean("eid");
+        try (var window = present ? new VulkanWindow(WIDTH, HEIGHT, false) : null) {
+            var camera = VulkanMapPreview.camera(scene, window);
+            VulkanBoardSession.run(args[0], window, camera, prepare(scene, camera), visible || eid,
+                  Boolean.getBoolean("explicitOffsets"), view -> {
+                      if (present) {
+                          view.board().eid(eid);
+                          present(view, camera, fixture, visible);
+                      } else {
+                          String name = input.getFileName().toString();
+                          verify(view, camera, fixture, name, eid);
+                      }
+                  });
+        }
     }
 
     private static VulkanScene.Revision prepare(BoardScene scene, BoardCamera camera) {
@@ -77,88 +77,45 @@ public final class VulkanBoardPreview {
         return revision;
     }
 
-    private static void run(String filter, BoardCamera camera, VulkanScene.Revision revision,
-          String name, VulkanUnitFixture fixture) throws IOException {
-        boolean visible = Boolean.getBoolean("showWindow");
-        boolean eid = Boolean.getBoolean("eid");
-        boolean present = visible || Boolean.getBoolean("present");
-        var scene = revision.picking().scene();
-        try (var window = present ? new VulkanWindow(WIDTH, HEIGHT, visible) : null;
-              var gpu = present ? window.openDevice(filter) : VulkanDevice.open(filter);
-              var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
-              var commands = new VulkanCommands(gpu);
-              var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
-              var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
-                    shader("compact"), shader("cull"));
-              var units = new VulkanUnits(revision.picking());
-              var shadow = new VulkanShadow(gpu, 2048, !units.empty());
-              var materials = materials(gpu, shadow, revision, units.artwork());
-              var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                    shader("mesh.vert"), shader("mesh.frag"), false);
-              var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
-                    shader("shadow.vert"), shader("shadow.frag"), true);
-              var impostors = revision.opaqueDraws() == revision.meshDraws() ? null
-                    : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                          shader("impostor.vert"), shader("impostor.frag"), false);
-              var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                    materials, shader("mesh.vert"), shader("water.frag"), false, target.snapshotLayout());
-              var edges = !visible && !eid && units.empty() ? null : VulkanMeshPass.wireframe(gpu, cache.handle(), target.renderPass(),
-                    materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
-              var tokens = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
-                    materials, shader("unit.vert"), shader("unit.frag"));
-              var unitDepth = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
-                    materials, shader("unit-shadow.vert"), null);
-              var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                    depth, impostors, water, edges, tokens, unitDepth, units, Boolean.getBoolean("explicitOffsets"))) {
-            // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
-            revision = null;
-            System.out.printf("%s, %d upload bytes, %d staging bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
-                  board.uploadBytes(), board.stagingBytes(), cache.loaded(), cache.save());
-            if (present) {
-                board.eid(eid);
-                present(window, gpu, target, board, camera, fixture, visible);
-            } else {
-                try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-                    var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
-                    Files.createDirectories(path);
-                    if (fixture.movement() != null) {
-                        VulkanUnitCheck.verify(board, target, commands, readback, fixture, camera, units, path, name);
-                        return;
-                    }
-                    profile(gpu, board, target, commands, "iso", null);
-                    capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
-                    if (eid) {
-                        VulkanEidCheck.verify(board, target, commands, readback, scene, camera, path, name);
-                    }
-                    camera.setTactical(true, scene);
-                    camera.fit(scene);
-                    profile(gpu, board, target, commands, "top", null);
-                    capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
-                    if (Boolean.getBoolean("checkLevels")) {
-                        sweep(board, target, commands, readback, scene, camera, path, name);
-                        camera.setIsometric(true);
-                        profile(gpu, board, target, commands, "orbit", camera);
-                    }
-                    if (eid && Integer.getInteger("profileFrames", 0) > 0) {
-                        board.eid(true);
-                        camera.reset(scene);
-                        profile(gpu, board, target, commands, "eid-orbit", camera);
-                    }
-                }
+    private static void verify(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture,
+          String name, boolean eid) throws IOException {
+        var scene = fixture.before();
+        var gpu = view.gpu();
+        var target = view.target();
+        var commands = view.commands();
+        var board = view.board();
+        try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
+            Files.createDirectories(path);
+            if (fixture.movement() != null) {
+                VulkanUnitCheck.verify(board, target, commands, readback, fixture, camera, view.units(), path, name);
+                return;
+            }
+            profile(gpu, board, target, commands, "iso", null);
+            capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            if (eid) {
+                VulkanEidCheck.verify(board, target, commands, readback, scene, camera, path, name);
+            }
+            camera.setTactical(true, scene);
+            camera.fit(scene);
+            profile(gpu, board, target, commands, "top", null);
+            capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
+            if (Boolean.getBoolean("checkLevels")) {
+                sweep(board, target, commands, readback, scene, camera, path, name);
+                camera.setIsometric(true);
+                profile(gpu, board, target, commands, "orbit", camera);
+            }
+            if (eid && Integer.getInteger("profileFrames", 0) > 0) {
+                board.eid(true);
+                camera.reset(scene);
+                profile(gpu, board, target, commands, "eid-orbit", camera);
             }
         }
     }
 
-    private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
-          VulkanMaterials.Artwork artwork) {
-        var masks = revision.masks();
-        return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(), shadow,
-              masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork);
-    }
-
-    private static void present(VulkanWindow window, VulkanDevice gpu, VulkanTarget target, VulkanBoardRenderer board,
-          BoardCamera camera, VulkanUnitFixture fixture, boolean visible) {
+    private static void present(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture, boolean visible) {
+        var window = view.window();
+        var board = view.board();
         var scene = fixture.before();
         var playback = fixture.movement() == null ? null : fixture.timeline();
         var motion = playback == null ? null : fixture.startWalk(playback);
@@ -170,49 +127,39 @@ public final class VulkanBoardPreview {
             camera.center(start.lerp(destination, .5f));
             camera.zoom(BoardGeometry.width() / (160 * camera.camera.zoom));
         }
-        try (var chain = new VulkanSwapchain(gpu);
-              var input = new VulkanInput(window.handle(), scene, camera, (x, y) -> {
-                  var unit = board.pickUnit(x, y, window.width(), window.height());
-                  if (unit != null) {
-                      window.title("MegaMek - " + unit.name());
-                      return;
-                  }
-                  var hit = board.pick(x, y, window.width(), window.height());
-                  window.title(hit == null ? "MegaMek" : "MegaMek - " + hit.coords().getBoardNum());
-              })) {
-            int shown = 0, advanced = -1;
-            while (window.poll(target, chain)) {
-                float elapsed = input.update(target.width(), target.height(), board);
-                if (!visible && shown < 8) { camera.orbit(.5f, 0); }
-                if (playback != null && playback.busy() && (visible || advanced != shown)) {
-                    // The hidden resize test must cross the walk even on fast or heavily loaded machines.
-                    advanced = shown;
-                    double step = visible ? elapsed : testStep;
-                    playback.advance(shown == 0 ? 0 : step, speed);
-                    board.units(playback.present(fixture.after()), playback);
-                }
-                if (!chain.present(target, board)) { continue; }
-                shown++;
-                if (!visible) {
-                    if (shown == 4) {
-                        if (motion != null && !motion.isMoving()) { throw new AssertionError("Walk skipped resize"); }
-                        window.resize(1024, 768);
-                    }
-                    if (shown == 8) {
-                        window.resize(WIDTH, HEIGHT);
-                        board.eid(false);
-                        camera.setTactical(true, scene);
-                    }
-                    if (shown == 12) { break; }
-                }
+        if (visible) { window.show(); }
+        int shown = 0, advanced = -1;
+        while (view.poll()) {
+            float elapsed = view.update();
+            if (!visible && shown < 8) { camera.orbit(.5f, 0); }
+            if (playback != null && playback.busy() && (visible || advanced != shown)) {
+                // The hidden resize test must cross the walk even on fast or heavily loaded machines.
+                advanced = shown;
+                double step = visible ? elapsed : testStep;
+                playback.advance(shown == 0 ? 0 : step, speed);
+                board.units(playback.present(fixture.after()), playback);
             }
-            if (!visible && motion != null && (motion.isMoving()
-                  || !motion.position().epsilonEquals(destination, .001f))) {
-                throw new AssertionError("Walk ended at " + motion.position() + " instead of " + destination
-                      + " after " + shown + " frames");
+            if (!view.present()) { continue; }
+            shown++;
+            if (!visible) {
+                if (shown == 4) {
+                    if (motion != null && !motion.isMoving()) { throw new AssertionError("Walk skipped resize"); }
+                    window.resize(1024, 768);
+                }
+                if (shown == 8) {
+                    window.resize(WIDTH, HEIGHT);
+                    board.eid(false);
+                    camera.setTactical(true, scene);
+                }
+                if (shown == 12) { break; }
             }
-            System.out.println("Presented " + shown + " board frames" + (motion == null ? "" : " with unit playback"));
         }
+        if (!visible && motion != null && (motion.isMoving()
+              || !motion.position().epsilonEquals(destination, .001f))) {
+            throw new AssertionError("Walk ended at " + motion.position() + " instead of " + destination
+                  + " after " + shown + " frames");
+        }
+        System.out.println("Presented " + shown + " board frames" + (motion == null ? "" : " with unit playback"));
     }
 
     /** Two command slots, like presentation. Sample on slot reuse, with no readback or present in the interval. */

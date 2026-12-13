@@ -14,6 +14,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanWindow implements AutoCloseable {
     private final int[] pixelWidth = new int[1], pixelHeight = new int[1];
     private long window;
+    private boolean needsMapping;
 
     VulkanWindow(int width, int height, boolean visible) {
         // GLFW must resolve instance functions through the same loader as LWJGL, including bundled MoltenVK.
@@ -25,6 +26,8 @@ final class VulkanWindow implements AutoCloseable {
             if (!glfwVulkanSupported()) { throw failure("No Vulkan driver found by GLFW"); }
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
             glfwWindowHint(GLFW_VISIBLE, visible ? GLFW_TRUE : GLFW_FALSE);
+            // An unmapped Wayland surface can block FIFO presentation after the first frame.
+            needsMapping = !visible && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             window = glfwCreateWindow(width, height, "MegaMek", 0, 0);
             if (window == 0) { throw failure("Create Vulkan window"); }
             glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
@@ -51,6 +54,10 @@ final class VulkanWindow implements AutoCloseable {
     }
 
     long handle() { return window; }
+    void show() {
+        glfwShowWindow(window);
+        needsMapping = false;
+    }
     void title(String name) { glfwSetWindowTitle(window, name); }
     int width() { return pixelWidth[0]; }
     int height() { return pixelHeight[0]; }
@@ -61,6 +68,7 @@ final class VulkanWindow implements AutoCloseable {
 
     /** Wait through minimization. Retire old target images only on an actual framebuffer size change. */
     boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
+        if (needsMapping) { show(); }
         glfwPollEvents();
         while (!glfwWindowShouldClose(window)) {
             glfwGetFramebufferSize(window, pixelWidth, pixelHeight);

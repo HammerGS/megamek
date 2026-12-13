@@ -32,7 +32,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final int meshDraws, opaqueDraws, waterDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
-    private final long started = System.nanoTime();
+    private double seconds;
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
 
@@ -133,9 +133,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
+    void advance(float elapsed) { seconds += elapsed; }
+
     @Override
     public void accept(VkCommandBuffer cmd, VulkanTarget target) {
-        render(cmd, target, (System.nanoTime() - started) * 1e-9f, null);
+        render(cmd, target, (float) seconds, null);
     }
 
     /** Return recorded indirect calls, independent of how many commands survive visibility culling. */
