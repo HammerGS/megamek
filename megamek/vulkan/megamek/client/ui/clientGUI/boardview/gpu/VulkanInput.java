@@ -5,6 +5,7 @@ import static org.lwjgl.glfw.GLFW.*;
 
 import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.EnumSet;
 
 import megamek.client.ui.util.KeyCommandBind;
@@ -21,6 +22,8 @@ final class VulkanInput implements AutoCloseable {
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
     private float logicalScale = 1, scale;
     private final double[] x = new double[1], y = new double[1];
+    private final float[] hoverView = new float[16];
+    private int pointerX = -1, pointerY = -1, pointerWidth, pointerHeight;
     private int button = -1;
     private boolean dragged, orbiting, clicked;
     private double previous, lastX, lastY, panX, panY, orbitX, orbitY, wheel, clickX, clickY;
@@ -188,7 +191,28 @@ final class VulkanInput implements AutoCloseable {
         return elapsed;
     }
 
+    /** A stationary pointer still crosses hexes when the camera moves. */
+    void hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board) {
+        int px = -1, py = -1;
+        if (!dragged && !camera.firstPerson() && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE) {
+            glfwGetCursorPos(window, x, y);
+            px = size.pixelX(x[0]);
+            py = size.pixelY(y[0]);
+        }
+        float[] view = camera.camera.combined.val;
+        if (px == pointerX && py == pointerY && size.pixelWidth() == pointerWidth && size.pixelHeight() == pointerHeight
+              && Arrays.equals(view, hoverView)) { return; }
+        System.arraycopy(view, 0, hoverView, 0, view.length);
+        pointerWidth = size.pixelWidth();
+        pointerHeight = size.pixelHeight();
+        pointerX = px;
+        pointerY = py;
+        var hit = px < 0 || py < 0 ? null : board.pick(px, py, pointerWidth, pointerHeight);
+        source.setHover(hit == null ? null : hit.coords());
+    }
+
     void clearPick(VulkanWindow host) {
+        pointerWidth = 0;
         clicked = false;
         release();
         presses.clear();

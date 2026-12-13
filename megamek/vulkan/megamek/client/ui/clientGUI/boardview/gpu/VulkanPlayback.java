@@ -10,6 +10,7 @@ final class VulkanPlayback {
     private boolean replaced, dirty;
 
     BoardScene scene() { return shown; }
+    String tooltip() { return frame.tooltip(); }
     boolean replaced() { return replaced; }
     boolean running() { return history.running(); }
     BoardAtmosphere.Settings atmosphere() { return frame.scenarioAtmosphere(); }

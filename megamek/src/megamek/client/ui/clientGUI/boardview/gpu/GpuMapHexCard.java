@@ -48,7 +48,7 @@ final class GpuMapHexCard {
         return true;
     }
 
-    private static String[] cells(String row) {
+    static String[] cells(String row) {
         int column = row.indexOf(GpuMapSource.COLUMN);
         return column < 0 ? new String[] { row, "" }
               : new String[] { row.substring(0, column), row.substring(column + 1) };

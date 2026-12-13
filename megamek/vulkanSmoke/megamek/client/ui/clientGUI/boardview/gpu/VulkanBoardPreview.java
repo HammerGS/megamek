@@ -37,6 +37,12 @@ public final class VulkanBoardPreview {
                 return VulkanUnitFixture.capture(input.toFile());
             }
             try (var source = VulkanMapPreview.open(input.toFile())) {
+                if (Boolean.getBoolean("checkUi")) {
+                    var tiles = source.takeFrame().scene().tiles();
+                    var tile = tiles.stream().filter(t -> t.cover().structure() > 0).findFirst().orElse(tiles.getFirst());
+                    source.setHover(tile.coords());
+                    source.refresh();
+                }
                 return new VulkanUnitFixture(source.takeFrame());
             }
         });
@@ -114,6 +120,9 @@ public final class VulkanBoardPreview {
             if (fixture.movement() != null) {
                 VulkanUnitCheck.verify(view, readback, fixture, camera, path, name);
                 return;
+            }
+            if (Boolean.getBoolean("checkUi")) {
+                VulkanUiCheck.verify(view, readback, path.resolve(name + "-card.png"), fixture.start().tooltip());
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
@@ -208,7 +217,8 @@ public final class VulkanBoardPreview {
         camera.look(4, 3);
     }
 
-    private static void present(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture, boolean visible) {
+    private static void present(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture, boolean visible)
+          throws IOException {
         var window = view.window();
         var board = view.board();
         var scene = fixture.before();
@@ -236,6 +246,9 @@ public final class VulkanBoardPreview {
                 if (!timeline.apply(board, false)) {
                     throw new AssertionError("Walk required a new artwork revision");
                 }
+            }
+            if (Boolean.getBoolean("checkUi")) {
+                view.ui().updateCard(fixture.start().tooltip(), window.width(), window.height(), shown < 4 ? 1 : 1.25f);
             }
             if (!view.present()) { continue; }
             shown++;

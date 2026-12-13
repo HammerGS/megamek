@@ -70,7 +70,7 @@ final class VulkanBoardLoop {
         return true;
     }
 
-    private boolean frames(VulkanBoardSession view) {
+    private boolean frames(VulkanBoardSession view) throws IOException {
         if (limit <= 0 && shown == 0 && view.board() != null) { window.show(); }
         var board = view.board();
         if (board == null) {
@@ -89,13 +89,20 @@ final class VulkanBoardLoop {
         board.advance(seconds);
         boolean first = true;
         while (!source.isClosed() && view.poll()) {
-            float elapsed = view.update(source.uiPreferences().scale());
+            float preference = source.uiPreferences().scale();
+            float elapsed = view.update(preference);
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
             if (!matches(installed, sky, settings) || !updateUnits(view, first)) {
                 eid = board.eid();
                 seconds = board.seconds();
                 return true;
+            }
+            if (!source.isGameplay() && !source.isEditor()) {
+                var size = window.metrics();
+                view.input().hover(source, size, board);
+                view.ui().updateCard(timeline.tooltip(), size.pixelWidth(), size.pixelHeight(),
+                      size.framebufferScale(preference));
             }
             if (!view.present()) { continue; }
             first = false;

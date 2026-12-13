@@ -5,13 +5,16 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
 /** One render thread keeps the device, window and frame slots through any number of scene installations. */
 record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarget target, VulkanBoardRenderer board,
-      VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input) {
+      VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input, VulkanBoardUi ui)
+      implements BiConsumer<VkCommandBuffer, VulkanTarget> {
     @FunctionalInterface
     interface Frames {
         /** Return true to retire this revision and prepare the next one. */
@@ -25,9 +28,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height);
+              var ui = new VulkanBoardUi(gpu, cache.handle(), target);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window.handle(), camera)) {
-            var host = new Host(gpu, cache, commands, target, window, chain, input, camera);
+            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui);
             while (host.install(prepare.get(), wireframe, offsets, gameplay, frames)) {
                 if (input != null) { input.clearPick(window); }
             }
@@ -36,11 +40,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     }
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
-          VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera) {
+          VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui) {
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, boolean gameplay,
               Frames frames) throws IOException {
             if (revision == null) {
-                return frames.run(new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input));
+                return frames.run(new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui));
             }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay || scene.units().stream().anyMatch(VulkanUnits::drawable);
@@ -80,7 +84,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                       eye, movement, camera.collisionRadius());
                 try {
                     camera.terrainChanged(scene);
-                    return frames.run(new VulkanBoardSession(gpu, commands, target, board, units, window, chain, input));
+                    return frames.run(new VulkanBoardSession(gpu, commands, target, board, units, window, chain, input, ui));
                 } finally {
                     camera.terrainHit = previousPicker;
                     camera.flightCollision = previousCollision;
@@ -114,15 +118,20 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         return elapsed;
     }
 
-    boolean present() {
+    @Override
+    public void accept(VkCommandBuffer cmd, VulkanTarget image) {
         if (board == null) {
-            return chain.present(target, (cmd, image) -> {
-                image.begin(cmd);
-                image.end(cmd);
-            });
+            image.begin(cmd);
+            image.end(cmd);
+        } else {
+            board.accept(cmd, image);
+            ui.draw(cmd);
         }
-        if (!chain.present(target, board)) { return false; }
-        input.pick(window, board);
+    }
+
+    boolean present() {
+        if (!chain.present(target, this)) { return false; }
+        if (board != null) { input.pick(window, board); }
         return true;
     }
 }
