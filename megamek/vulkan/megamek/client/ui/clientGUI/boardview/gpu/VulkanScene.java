@@ -124,6 +124,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
     private record Surface(VulkanModel.Material material, float scale, int index) { }
 
+    private static final float BANK_UP = .59f;
+
     private final BoardScene scene;
     private final GpuAssets assets = new GpuAssets();
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
@@ -291,12 +293,24 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void triangle(Coords at, VulkanGround.Layer material, Vector3 a, Vector3 b, Vector3 c,
           Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface) {
         beginHex(at);
-        var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         if (!prepareFace(a, b, c)) { return; }
-        crust |= material.family() >= BoardSurfaceBlend.CRUST;
-        point(a, na, layer, surface, material.family());
-        point(b, nb, layer, surface, material.family());
-        point(c, nc, layer, surface, material.family());
+        int family = material.family();
+        var sa = surface == null ? null : surface.relief.shade(a);
+        var sb = surface == null ? null : surface.relief.shade(b);
+        var sc = surface == null ? null : surface.relief.shade(c);
+        if (surface != null && naturalCliff(sa) && naturalCliff(sb) && naturalCliff(sc)
+              && bankSlope(na, nb, nc) && dryBank(surface.tile, family)) {
+            int main = bankPalette(family), ground = terrainSlot(family, false);
+            bankPoint(a, sa, main, ground);
+            bankPoint(b, sb, main, ground);
+            bankPoint(c, sc, main, ground);
+            return;
+        }
+        var layer = surfaces.computeIfAbsent(material.name(), this::surface);
+        crust |= family >= BoardSurfaceBlend.CRUST;
+        point(a, na, layer, surface, family, sa);
+        point(b, nb, layer, surface, family, sb);
+        point(c, nc, layer, surface, family, sc);
     }
 
     private boolean prepareFace(Vector3 a, Vector3 b, Vector3 c) {
@@ -335,13 +349,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         int family = material.family();
-        // GpuTerrain.shadeColor tags natural cliffs without a fixed projection with .5. Blend soil
-        // over the rounded shoulders of exposed river walls using the existing terrain palette.
-        if (a.color.b == .5f && family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal()
-              && planting.riverbed() && GpuTerrain.clearWater(scene.tile(at))
-              && Math.max(a.normal.z, Math.max(b.normal.z, c.normal.z)) > .59f) {
-            int main = terrainSlot(family, true) | family << 6 | family << 10;
-            int ground = terrainSlot(family, false);
+        // GpuTerrain.shadeColor tags unprojected cliffs with .5. Keep clipped wet rock and fixed panels intact.
+        if (a.color.b == .5f && bankSlope(a.normal, b.normal, c.normal)
+              && bankCover(scene.tile(at), family, b, c)) {
+            int main = bankPalette(family), ground = terrainSlot(family, false);
             bankPoint(a, main, ground);
             bankPoint(b, main, ground);
             bankPoint(c, main, ground);
@@ -354,11 +365,52 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         groundPoint(c, layer, family);
     }
 
-    private void bankPoint(VertexInfo v, int main, int ground) {
-        float soil = BoardRelief.smooth((v.normal.z - .59f) / .29f);
-        position(v.position, v.normal, 1 / metres, v.color.r);
+    private static boolean naturalCliff(BoardRelief.Shade shade) {
+        return shade != null && shade.kind() == BoardRelief.Kind.CLIFF && !Float.isFinite(shade.projection());
+    }
+
+    private boolean bankCover(BoardScene.Tile tile, int family, VertexInfo b, VertexInfo c) {
+        if (planting.riverbed() && GpuTerrain.clearWater(tile)) {
+            return family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal();
+        }
+        return b.color.b == .5f && c.color.b == .5f && dryBank(tile, family);
+    }
+
+    private static boolean dryBank(BoardScene.Tile tile, int family) {
+        return family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal()
+              && family != BoardScene.Surface.VOLCANO.ordinal() && BoardSurfaceBlend.natural(tile);
+    }
+
+    // BoardRelief shares normals across the rim and turns supported toes upwards. Use the same ramp
+    // on formed and clipped faces, leaving steep triangles on the single-material path.
+    private static boolean bankSlope(Vector3 a, Vector3 b, Vector3 c) {
+        return a != null && b != null && c != null && Math.max(a.z, Math.max(b.z, c.z)) > BANK_UP;
+    }
+
+    private int bankPalette(int family) {
+        return terrainSlot(family, true) | family << 6 | family << 10;
+    }
+
+    private void bankPosition(Vector3 p, Vector3 normal, float occlusion) {
+        float soil = BoardRelief.smooth((normal.z - BANK_UP) / .29f);
+        position(p, normal, 1 / metres, occlusion);
         vertices.add(1 - soil, soil, 0, 0);
-        profile(v, -2 - ground, main);
+    }
+
+    private void bankPoint(Vector3 p, BoardRelief.Shade shade, int main, int ground) {
+        bankPosition(p, shade.normal(), shade.occlusion());
+        if (planting.needsProfile()) {
+            vertices.add(-2 - ground, shade.foot(), 1 + Math.max(0, shade.rim()), -1 - main);
+        } else {
+            vertices.add(ground, 0, 0, -1 - main);
+        }
+        weld(p);
+    }
+
+    private void bankPoint(VertexInfo v, int main, int ground) {
+        bankPosition(v.position, v.normal, v.color.r);
+        if (planting.needsProfile()) { profile(v, -2 - ground, main); }
+        else { vertices.add(ground, 0, 0, -1 - main); }
         weld(v.position);
     }
 
@@ -402,8 +454,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     // Same tags as terrain-sculpt.frag. Store (rim, 0) on ground, (depth, 1 + height) on walls,
     // or (height above water, -1 clear / -2 other) on a shore. The offset distinguishes a cliff toe from a flat top.
     private void profile(VertexInfo v, int slots, int main) {
-        if (v.color.b < .125f && v.color.a < .25f) {
-            float water = (v.color.g * 255 - 64 + 8 * v.color.b) * BoardGeometry.level() - BoardGeometry.hexScale();
+        // GpuWaterCover stores a fractional level in blue bytes 224..254 on clipped rock. 255 is dry.
+        boolean wetRock = v.color.b >= .875f && v.color.b < .999f;
+        if (wetRock || (v.color.b < .125f && v.color.a < .25f)) {
+            float fraction = wetRock ? (v.color.b * 255 - 224) / 30 : 8 * v.color.b;
+            float water = (v.color.g * 255 - 64 + fraction) * BoardGeometry.level() - BoardGeometry.hexScale();
             // GpuTerrain.shoreTint reserves the first 16 alpha codes for clear water.
             vertices.add(slots, (v.position.z - water) / metres, v.color.a < 16 / 255f ? -1 : -2, -1 - main);
         } else if (v.color.b >= .375f && v.color.b < .625f) {
@@ -434,16 +489,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family) {
-        var shade = surface == null ? null : surface.relief.shade(p);
+    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family, BoardRelief.Shade shade) {
         position(p, n, layer.scale(), shade == null ? 1 : shade.occlusion());
         vertices.add(1, 1, 1, family);
         if (surface == null || !planting.needsProfile()) {
             single(layer);
         } else {
             boolean wall = shade != null && shade.kind().cliff();
-            if (surface.tile.liquid().present() && (shade == null || shade.kind() == BoardRelief.Kind.GROUND
-                  || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)) {
+            if (GpuTerrain.openWater(surface.tile) != null && (shade == null || shade.kind() == BoardRelief.Kind.GROUND
+                  || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF || shade.kind() == BoardRelief.Kind.ROCK)) {
                 float water = shade != null && shade.kind() == BoardRelief.Kind.GROUND
                       ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
                 boolean clear = GpuTerrain.clearWater(surface.tile);
@@ -653,7 +707,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
-    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle, int gravel) {
+    private int sedimentSlot(BoardScene.Surface family) {
+        String name = "terrain/surfaces/" + GpuTerrain.debrisMaterial(family);
+        int slot = surfaces.computeIfAbsent(name, this::surface).index();
+        terrainSlots = Math.max(terrainSlots, slot + 1);
+        return slot;
+    }
+
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
+          int gravel, int arid) {
         // Rain can start after installation even on a bare board. Only mapped biomes need the hex table.
         var noise = GpuWaterShader.rainNoisePixels();
         int size = noise.getWidth();
@@ -671,6 +733,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float[] params = new float[24 + 64 + 4];
         params[88] = mantle;
         params[89] = gravel;
+        params[90] = arid;
+        params[91] = BoardScene.Surface.DESERT.ordinal();
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
@@ -769,10 +833,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
             terrainSlots = Math.max(terrainSlots, soil.index() + 1);
         }
-        int gravel = -1;
+        int gravel = -1, arid = -1;
         if (planting.riverbed()) {
-            gravel = surfaces.computeIfAbsent("terrain/surfaces/dirt-debris", this::surface).index();
-            terrainSlots = Math.max(terrainSlots, gravel + 1);
+            gravel = sedimentSlot(BoardScene.Surface.DIRT);
+            if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.DESERT.ordinal(), false).name())) {
+                arid = sedimentSlot(BoardScene.Surface.DESERT);
+            }
         }
         int mantle = -1;
         var switches = picking.settings().switches();
@@ -796,7 +862,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled);
         load.check();
         load.progress.task.begin("meshes", 1);
-        var groundCover = cover(textures, switches, soil, mantle, gravel);
+        var groundCover = cover(textures, switches, soil, mantle, gravel, arid);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);

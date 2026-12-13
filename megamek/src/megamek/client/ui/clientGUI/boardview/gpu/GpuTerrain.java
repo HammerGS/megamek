@@ -2309,6 +2309,10 @@ final class GpuTerrain implements Disposable {
         return SCULPT_MATERIALS[family.ordinal()][0];
     }
 
+    static String debrisMaterial(BoardScene.Surface family) {
+        return SCULPT_MATERIALS[family.ordinal()][1];
+    }
+
     static String mantleMaterial(BoardScene.Surface family) {
         return SCULPT_MATERIALS[family.ordinal()][3];
     }

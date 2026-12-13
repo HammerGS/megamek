@@ -1,4 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+// A fixed turn for detail maps, so their wave trains cross the simulated ones. Fixed in the world: a map turning with
+// the wind would sweep across the whole board whenever the wind changed.
+const mat2 CROSSING = mat2(0.52, 0.85, -0.85, 0.52);
+
 // Light crosses the column down to the bed and back up to the board camera: optical path per level of depth.
 const float WATER_PATH = 1.7;
 // The surface never hides more than this share of what lies below it, so units stay readable in deep water. Beds
@@ -51,3 +55,11 @@ vec3 waterTransmission(vec4 palette, float levels) {
     return exp(-waterAbsorption(palette) * (optical * WATER_PATH));
 }
 vec3 waterTransmission(float palette, float levels) { return waterTransmission(waterPalette(palette), levels); }
+
+// What a submerged surface keeps of its own color: the hue its column passes, less the brightness the surface above
+// removes, which is all of it up to WATER_MAX_OPACITY.
+vec3 waterBedTint(vec4 palette, float levels) {
+    vec3 kept = waterTransmission(palette, levels);
+    return kept / max(max(max(kept.r, kept.g), kept.b), 1.0 - WATER_MAX_OPACITY);
+}
+vec3 waterBedTint(float palette, float levels) { return waterBedTint(waterPalette(palette), levels); }

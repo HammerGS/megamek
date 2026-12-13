@@ -702,13 +702,13 @@ void main() {
         // Every bed is tinted as running water's (water-optics.glsl), whatever its hex: still water hides the rest of
         // its bed itself, by its surface, pixel by pixel.
         waterCoast = 0.0;
-        // A river's bed is washed gravel, paler than the soil of its banks: the gain stands in for the washing.
-        float washed = mix(2.6, 1.0, beachSand);
-        vec3 bedTint = mix(waterBedTint(mixture, submerged) * mix(1.0, washed, smoothstep(0.0, .1, submerged)),
+        vec3 bedTint = mix(waterBedTint(mixture, submerged) * washedGravel(submerged, beachSand),
               toLinear(vec3(.92, .88, .73)), clamp(biomeDamp * 2.0, 0.0, 1.0));
         transmission = mix(vec3(1.0), bedTint, smoothstep(0.0, .12, -above));
         if (u_rainDetail > 0.0 && u_waterEffects > 0.0) {
-            caustic = waterBedCaustics(v_cloudPosition.xy * u_rainScale, submerged) * u_rainDetail * u_waterEffects;
+            mat2 footprint = mat2(worldDx.xy, worldDy.xy) * (u_metre * u_rainScale);
+            caustic = waterBedCaustics(u_surfaceNoise, v_cloudPosition.xy * u_rainScale, footprint,
+                  submerged, u_rainTime) * u_rainDetail * u_waterEffects;
         }
     }
     // 1 above the water, 0 on a submerged bed: the water surface draws the grid and takes the rain for it.

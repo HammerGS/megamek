@@ -226,7 +226,8 @@ class GpuShaderReloadTest {
               "color-space.glsl", "model.vert", "tree-instances.glsl", "water-spray.glsl", "cloud-surface.glsl",
               "model.frag", "model-surface.glsl", "model-frame.glsl", "model-colour-slots.glsl",
               "road-mask.vert", "terrain-blend.vert",
-              "ground-surface.glsl", "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl",
+              "ground-surface.glsl", "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl",
+              "water-river.glsl", "water-bed.glsl", "water-interactions.glsl",
               "terrain-road.frag", "water-fall.frag", "water-spray.frag", "water-cut.frag",
               "weather-particles.vert", "weather-particles.frag", "weather-rain.glsl", "weather-snow.glsl",
               "weather-hail.glsl", "weather-sand.glsl", "particles-smoke.glsl", "particles-fire.glsl", "particles-jet.glsl",
@@ -245,8 +246,10 @@ class GpuShaderReloadTest {
             case "road-mask.vert" -> GpuRoads.vertex(unitVertex());
             case "terrain-blend.vert" -> GpuSurfaceBlend.vertex(unitVertex());
             case "cloud-surface.glsl", "ground-surface.glsl" -> GpuTerrain.litFragment("terrain-normal.frag");
-            case "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl" ->
+            case "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl",
+                  "water-river.glsl" ->
                   GpuTerrain.litFragment("water-surface.frag");
+            case "water-bed.glsl" -> GpuTerrain.litFragment("terrain-sculpt.frag");
             case "terrain-road.frag", "water-fall.frag", "water-spray.frag", "water-cut.frag" -> GpuTerrain.litFragment(name);
             case "weather-particles.vert", "weather-particles.frag" -> GpuWeatherParticles.source(name, "weather-rain.glsl");
             case "weather-rain.glsl", "weather-snow.glsl", "weather-hail.glsl" ->

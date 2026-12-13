@@ -140,6 +140,7 @@ final class GpuShaderSource {
             case "ROAD_TRACK" -> "road-track.glsl";
             case "terrain-ground-color-functions" -> "terrain-ground-color.glsl";
             case "WATER_COLUMN" -> "water-column.glsl";
+            case "WATER_BED" -> "water-bed.glsl";
             case "WATER_CURRENT" -> "water-current.glsl";
             case "water-uniforms" -> "water-uniforms.glsl";
             case "water-wave-functions" -> "water-wave.glsl";
@@ -267,6 +268,7 @@ final class GpuShaderSource {
         if (source.contains("// water-pool-functions")) {
             functions += read("liquid-flow.glsl");
             functions += read("water-interactions.glsl");
+            functions += read("water-river.glsl");
             functions += read("water-pool.glsl");
         }
         return source.replace("void main() {", "// terrain-lighting-functions\n" + functions + "\nvoid main() {");

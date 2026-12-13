@@ -1,4 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef SOIL_PASS
+float bedDepth = 0.0, caustic = 0.0;
+#endif
 #ifdef CRUST_PASS
 float volcanic = 0.0;
 #endif
@@ -57,6 +60,14 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
 #else
     vec3 indirect = (ambient + reflection) * occlusion;
 #endif
-    return indirect + directLight(incidence) * (matte + sheen);
+    vec3 sun = directLight(incidence);
+#ifdef SOIL_PASS
+    if (bedDepth > 0.0) {
+        sun *= 1.0 + caustic;
+        vec3 scattered = sky * occlusion + sun * max(L.z, 0.0);
+        return submergedLight(indirect + sun * (matte + sheen), base, scattered, bedDepth);
+    }
+#endif
+    return indirect + sun * (matte + sheen);
 #endif
 }

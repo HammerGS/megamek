@@ -58,15 +58,34 @@ void main() {
     vec2 sheet = vec2(texCoord.x, drop * height);
     vec2 sheetDx = dFdx(sheet), sheetDy = dFdy(sheet);
 
-    if (cut && !gl_FrontFacing) discard;
+    // Evaluate the current's derivatives before choosing the sheet or pool. The masks keep
+    // sheets and board sections out of the turbulence and bank lookups.
+    bool pool = !fall && !cut;
     vec2 uv = (world.xy * surface.y - surface.zw) / vec2(textureSize(u_field, 0).xy);
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
     float shore = (field.r * 2.0 - 1.0) * .4;
-    // The mesh owns the shoreline. Filtering a coarse shore field must not punch holes in narrow channels.
     float depth = field.g * 4.0;
     vec2 current = waterSurfaceCurrent(field);
-    float running = waterFlowShare(current);
-    waterCoast = fall ? 0.0 : 1.0 - running;
+    float flowing = waterFlowShare(current);
+    float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
+    float descent = running * smoothstep(.025, .28, length(N.xy));
+    float agitation = pool ? tint.z : 0.0;
+    float detail = rainRippleDetail(dx, dy);
+    vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
+    LiquidFlow flow = liquidFlow(u_levelClock, 2.4, broad.g);
+    vec2 wx = CROSSING * dx, wy = CROSSING * dy;
+    vec2 drift = vec2(sin(u_levelClock * .47), cos(u_levelClock * .31)) * .025;
+    vec2 a = CROSSING * liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0) * 3.8 + drift;
+    vec2 b = CROSSING * liquidFlowUv(p, current, flow, 1, vec2(0.0), 0.0) * 3.8 + drift;
+    vec4 small = mix(riverSample(a, wx * 3.8, wy * 3.8), riverSample(b, wx * 3.8, wy * 3.8), flow.weight.y);
+    small *= mix(1.0, liquidFlowVariance(flow), flowing);
+    small.rg = small.rg * CROSSING;
+    vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
+    RiverDetail river = riverDetail(p, current, flow, flowing, running, descent, shore, fwidth(shore),
+          agitation, broad, small, uv, fieldPerHex);
+
+    if (cut && !gl_FrontFacing) discard;
+    waterCoast = fall ? 0.0 : 1.0 - flowing;
     vec4 palette = waterPalette(tint.w);
     vec3 sun = directLight(dot(face, L));
     vec3 sky = u_illumination[1].rgb;
@@ -83,6 +102,7 @@ void main() {
         float foam;
         float rough;
         float froth = 1.0;
+        float aerated = 0.0;
         if (fall) {
             // Crest speed 1.5 m/s. Flight time stretches the ribbons towards the foot of the fall.
             float fallen = sheet.y;
@@ -114,33 +134,29 @@ void main() {
             depth = mix(depth, .18 + .15 * streams.b, smoothstep(.0, .08, drop));
         } else {
             edge = smoothstep(0.0, .02, shore);
-            running *= smoothstep(0.0, .04, depth);
-            // Two phases restart at zero weight. Filter the original wave footprint, independent of resets.
-            const mat2 turn = mat2(.52, .85, -.85, .52);
-            vec2 drift = vec2(sin(u_levelClock * .47), cos(u_levelClock * .31)) * .025;
-            vec2 wx = turn * dx, wy = turn * dy;
-            vec3 swell = textureGrad(u_detail, vec3(turn * p * 1.65 + vec2(u_levelClock * .018, 0.0), 0.0),
-                  wx * 1.65, wy * 1.65).rgb - .5;
-            LiquidFlow flow = liquidFlow(u_levelClock, 2.4, dot(p, vec2(.061, .043)));
-            vec2 a = turn * liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0) * 3.8 + drift;
-            vec2 b = turn * liquidFlowUv(p, current, flow, 1, vec2(0.0), 0.0) * 3.8 + drift;
-            vec3 fine = mix(textureGrad(u_detail, vec3(a, 0.0), wx * 3.8, wy * 3.8).rgb,
-                  textureGrad(u_detail, vec3(b, 0.0), wx * 3.8, wy * 3.8).rgb, flow.weight.y) - .5;
-            fine *= mix(1.0, liquidFlowVariance(flow), running);
-            vec2 slope = swell.xy * (.22 * (1.0 - running)) + fine.xy * (.05 + .24 * running + .4 * tint.z);
-            vec2 waveSlope = slope * turn;
-            if (u_wetness > 0.0) { waveSlope += rainRippleField(p, rainRippleDetail(dx, dy)).xy; }
+            vec2 swell = riverSample(CROSSING * p * 1.65 + vec2(u_levelClock * .018, 0.0),
+                  wx * 1.65, wy * 1.65).rg * CROSSING * (.22 * (1.0 - flowing));
+            float channel = running * smoothstep(.0, .055, shore);
+            vec2 large = swell + river.rapid.rg * (.61 * running);
+            vec2 slope = swell + riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_wind.z);
+            if (u_wetness > 0.0) { slope += rainRippleField(p, detail).xy; }
+            vec3 broadNormal = normalize(N - vec3(large, 0.0));
             float slopeRoughness = waterSlopeRoughness(N);
-            N = normalize(N - vec3(waveSlope * edge, 0.0));
-            light += sun * (.55 * (max(dot(N, L), 0.0) - max(L.z, 0.0)));
-            float grain = fine.b + swell.b * .4;
-            float churn = 1.0 - smoothstep(.35, 2.4, tint.x + grain * .45);
-            float rapids = tint.z * smoothstep(.02, .38, grain);
-            foam = max(rapids, smoothstep(.27, .98, churn + grain * .65)) * smoothstep(.06, .45, depth);
-            froth += churn * (grain * .75 + .28);
+            N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .62 * descent * river.milk) - vec3(slope * edge, 0.0));
+            light += sun * (.8 * (max(dot(broadNormal, L), 0.0) - max(L.z, 0.0)));
+            light *= clamp(1.0 - dot(large, normalize(L.xy + vec2(0.0, .001))) * 1.1, .6, 1.4);
+
+            float churn = mix(.55, 1.0, detail);
+            float wash = foamCoverage(depth, shore);
+            float boil = 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
+            float landing = smoothstep(.27, .98, boil + small.b * .65) * boil;
+            foam = max(max(river.rapids, river.drift), landing) * churn * wash;
+            froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
+            aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
+                  boil * boil * .5) * churn * wash;
             vec2 footprint = (abs(dx) + abs(dy)) * 256.0;
-            rough = clamp(.16 + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
-            rough = max(rough, slopeRoughness);
+            rough = clamp(.16 + .04 * u_wind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
+            rough = max(rough, max(.22 * running, slopeRoughness));
         }
         N = shadingNormal(N, face, V);
         rough = max(rough, antialiasedRoughness(.16, variance));
@@ -155,10 +171,27 @@ void main() {
         }
         vec2 pixel = fall ? gl_FragCoord.xy : refractedPixel(refract(-V, N, .7502), depth * edge, planeSlope);
         vec3 bed = incident(pixel);
-        vec3 scatter = mix(waterShallows(palette), waterScatter(palette), smoothstep(.1, 1.6, depth));
-        vec3 column = mix(scatter * light, bed, waterTransmission(palette, depth));
+        vec3 white = toLinear(vec3(.94, .97, 1.0)) * light;
+        vec3 column;
+        if (fall) {
+            vec3 scatter = mix(waterShallows(palette), waterScatter(palette), smoothstep(.1, 1.6, depth));
+            column = mix(scatter * light, bed, waterTransmission(palette, depth));
+        } else {
+            vec3 body;
+            float opacity;
+            vec3 kept = waterTransmission(palette, depth);
+            waterBody(palette, depth, kept, waterScatter(palette), light, broad.r, .5, river.milk,
+                  small.b, running, body, opacity);
+            body = mix(body, white * .85, aerated);
+            opacity = mix(opacity, .85, aerated);
+            // The refraction snapshot also contains rocks and objects with no bank profile.
+            // Apply the column tint once, across the entire visible bed.
+            waterCoast = 0.0;
+            vec3 transmission = waterBedTint(palette, depth);
+            column = body + bed * transmission * (1.0 - opacity);
+        }
         vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0);
-        color = mix(bed, mix(water, toLinear(vec3(.94, .97, 1.0)) * light * froth, foam), edge);
+        color = mix(bed, mix(water, white * froth, foam), edge);
     }
     levelDissolve();
     outColor = vec4(toDisplay(exposed(color)), 1.0);

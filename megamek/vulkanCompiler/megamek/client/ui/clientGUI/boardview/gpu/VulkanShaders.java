@@ -106,6 +106,7 @@ public final class VulkanShaders {
             lighting = read("color-space.glsl") + "\n" + read("tone-curve.glsl") + "\n" + read("light-model.glsl")
                   + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl")
                   + (file.equals("cover.frag") ? "" : "\n" + read("board-parameters.glsl"))
+                  + (soil ? "\n" + read("water-bed.glsl") : "")
                   + "\n" + read("visibility.glsl") + "\n" + read("board-lighting.glsl");
             if (file.equals("cover.frag")) { return prefix + source.replace("// COVER_LIGHTING", lighting); }
             if (file.equals("unit.frag")) {
@@ -135,7 +136,7 @@ public final class VulkanShaders {
                       #define WATER_WIDTH u_boardScale.x
                       #define WATER_LEVEL u_boardScale.y
                       """ + read("liquid-flow.glsl") + "\n"
-                      + read("water-column.glsl") + "\n" + read("water-current.glsl");
+                      + read("water-column.glsl") + "\n" + read("water-current.glsl") + "\n" + read("water-river.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
                 if (vulkan) {

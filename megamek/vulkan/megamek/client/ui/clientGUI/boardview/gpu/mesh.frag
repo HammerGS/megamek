@@ -201,6 +201,17 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy) {
     return groundFinish(uv, grad, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
 }
 
+#ifdef SOIL_PASS
+vec4 riverGravel(float slot, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
+    vec4 gravel = u_terrain[int(slot)];
+    vec2 scale = vec2(1.0, -1.0) * (gravel.y * 1.8 / u_metre);
+    vec3 at = vec3(world.xy * scale, gravel.x);
+    mat2 grad = mat2(wx * scale, wy * scale);
+    finish = groundFinish(at, grad, xy) * vec3(1.0, gravel.zw);
+    return textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+}
+#endif
+
 vec2 groundPlane(vec3 p, vec3 n, int axis) {
     return axis == 2 ? vec2(p.x, -p.y) : vec2(axis == 0 ? p.y * sign(n.x) : -p.x * sign(n.y), -p.z);
 }
@@ -380,23 +391,35 @@ void main() {
         film = soil.x;
         damp = soil.y;
     }
+    float gravelCover = 0.0;
     // A washed bed follows the local water surface through a descent. Keep the material and its
     // normal fixed in world space as the current refracts them. Dry terrain skips both texture reads.
     if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5
           && bankProfile.x < .34 && slopeNormal.z > .32) {
-        vec4 gravel = u_terrain[int(u_gravelSlot)];
-        vec2 scale = vec2(1.0, -1.0) * (gravel.y * 1.8 / u_metre);
-        vec3 at = vec3(world.xy * scale, gravel.x);
-        mat2 grad = mat2(wx.xy * scale, wy.xy * scale);
-        vec4 stones = textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+        // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
+        float arid = 0.0;
+        if (u_aridGravel.x >= 0.0) {
+            ivec4 families = mixed ? (ivec4(int(-1.0 - surface.w)) >> ivec4(6, 10, 14, 18)) & 15
+                  : ivec4(int(round(tint.a)));
+            arid = dot(tint, vec4(equal(families, ivec4(int(u_aridGravel.y))))) / max(dot(tint, vec4(1.0)), .00001);
+        }
+        vec2 xy;
+        vec3 finish;
+        vec4 stones = riverGravel(arid >= 1.0 ? u_aridGravel.x : u_gravelSlot, wx.xy, wy.xy, finish, xy);
+        if (arid > 0.0 && arid < 1.0) {
+            vec2 otherXY;
+            vec3 otherFinish;
+            vec4 other = riverGravel(u_aridGravel.x, wx.xy, wy.xy, otherFinish, otherXY);
+            stones = mix(stones, other, arid);
+            finish = mix(finish, otherFinish, arid);
+            xy = mix(xy, otherXY, arid);
+        }
         float wash = (1.0 - smoothstep(-.08, .34, bankProfile.x)) * smoothstep(.32, .68, slopeNormal.z);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
-        vec2 xy;
-        vec3 finish = groundFinish(at, grad, xy) * vec3(1.0, gravel.zw);
         base = mix(base, stones, weight);
         orm = mix(orm, finish * vec3(texCoord.y, 1.0, 1.0), weight);
         N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight));
-        damp = max(damp, .68 * weight);
+        gravelCover = weight;
     }
 #endif
     vec3 emission = vec3(0.0);
@@ -469,6 +492,14 @@ void main() {
         orm.b *= 1.0 - scar.r;
         emission *= 1.0 - scar.r;
     }
+    float absorption = 0.0;
+#ifdef SOIL_PASS
+    if (bankProfile.y < 0.0) {
+        float margin = .65 * u_boardScale.x / (BOARD_HEX.x * u_metre);
+        absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
+              * (1.0 - smoothstep(0.0, .20, damp));
+    }
+#endif
     if (u_wetness > 0.0 && (projected || coat)) {
         if (coat) { rain = vec2(fract(-1.0 - surface.z) * 4.0, smoothstep(.2, .8, slopeNormal.z)); }
         float wet = u_wetness * rain.y;
@@ -493,8 +524,9 @@ void main() {
             }
         }
         film = max(film, coating * retention);
-        base.rgb = wetAlbedo(base.rgb, groundAbsorption(wet * (1.0 - saturated), rain.x));
+        absorption = max(absorption, groundAbsorption(wet * (1.0 - saturated), rain.x));
     }
+    if (absorption > 0.0) { base.rgb = wetAlbedo(base.rgb, absorption); }
     orm.g = mix(orm.g, .06, film);
     if (projected) {
 #ifdef CRUST_PASS
@@ -512,6 +544,17 @@ void main() {
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
         vec3 graded = levelGrade(base.rgb, level, 0.0, dry);
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
+        // Only the bed receives focused sunlight. Its refracted image stays attached to the actual
+        // ground, and a unit or bridge in front of the bed receives none of this extra light.
+        if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5 && bankProfile.x < 0.0) {
+            bedDepth = -bankProfile.x * u_metre / u_levelHeight;
+            base.rgb *= washedGravel(bedDepth, 1.0 - gravelCover);
+            mat2 footprint = mat2(wx.xy, wy.xy) / u_boardScale.x;
+            float detail = rainRippleDetail(footprint[0], footprint[1]);
+            if (detail > 0.0) {
+                caustic = waterBedCaustics(u_detail, world.xy / u_boardScale.x, footprint, bedDepth, u_levelClock) * detail;
+            }
+        }
 #else
         base.rgb = levelGrade(base.rgb, level);
 #endif

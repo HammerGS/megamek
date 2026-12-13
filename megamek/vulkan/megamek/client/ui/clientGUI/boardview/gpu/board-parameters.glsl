@@ -22,6 +22,7 @@ layout(std140, binding=5) uniform Board {
     vec4 u_land[16];
     float u_mantleSlot;
     float u_gravelSlot;
+    vec2 u_aridGravel; // sediment slot and family, shared by the floor and wall projections
 #endif
 };
 #if defined(COVER_PASS) || defined(SOIL_PASS)

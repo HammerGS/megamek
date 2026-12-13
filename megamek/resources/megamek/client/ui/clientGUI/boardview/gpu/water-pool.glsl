@@ -124,88 +124,10 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec4 small = ((texture(u_surfaceNoise, vec3(crossing * advectedA * 3.8 + driftB, WATER_DETAIL)) - 0.5) * weightA
           + (texture(u_surfaceNoise, vec3(crossing * advectedB * 3.8 + driftB, WATER_DETAIL)) - 0.5) * weightB) * preserve;
     small.rg = small.rg * crossing;
-    // Rapids churn in larger patches than ordinary current ripples, carried by the current alone. Still, agitated
-    // water (a lake's pouring lip) keeps a slow churn in the same restarting phases, whose patterns never overlap.
-    // Keep one clock and blend by agitation: multiplying time by local agitation would shear the texture at joins.
-    // Refresh a whole phase together. Scaling the new source offset by the local current stretches
-    // a tile through the narrow strip where bottom drag slows the water, leaving parallel lines.
-    vec2 stir = current + vec2(0.06, -0.06) * (1.0 - flowing);
-    vec2 stirA = liquidFlowUv(position, stir, flow, 0, vec2(.271, .173), 1.0);
-    vec2 stirB = liquidFlowUv(position, stir, flow, 1, vec2(.271, .173), 1.0) + .37;
-    vec2 rapidA = crossing * stirA * 1.8, rapidB = crossing * stirB * 1.8;
-    // Capture the complete advected footprint before the spatial skip, including current and phase variation.
-    vec2 rapidDxA = dFdx(rapidA), rapidDyA = dFdy(rapidA);
-    vec2 rapidDxB = dFdx(rapidB), rapidDyB = dFdy(rapidB);
-    vec4 rapidDetail = vec4(0.0);
-    vec2 capillary = vec2(0.0);
     float pixel = fwidth(shore);
-    // Running water carries foam downstream (drift) and air under it (milk, which lightens the water below).
-    float drift = 0.0, milk = 0.0, rapids = 0.0;
-    vec2 bedUV = crossing * position * .72;
-    vec2 bedDx = dFdx(bedUV), bedDy = dFdy(bedUV);
-    if (agitation > 0.0 || running > 0.0) {
-        vec4 first = textureGrad(u_surfaceNoise, vec3(rapidA, WATER_DETAIL), rapidDxA, rapidDyA) - 0.5;
-        vec4 second = textureGrad(u_surfaceNoise, vec3(rapidB, WATER_DETAIL), rapidDxB, rapidDyB) - 0.5;
-        rapidDetail = (first * weightA + second * weightB) * liquidFlowVariance(flow);
-        // Capillary ripples catch the light between foam trails. Filter both phases with their own
-        // footprints so the reflections settle into a broad sheen in the distance.
-        // The two crossing wave trains have different wavelengths. Bending their crests around
-        // larger waves breaks up regular reflection stripes on straight stretches of river.
-        vec4 fineA = textureGrad(u_surfaceNoise, vec3(rapidA * 11.3 + first.bg * .48, WATER_DETAIL),
-              rapidDxA * 11.3, rapidDyA * 11.3) - .5;
-        vec4 fineB = textureGrad(u_surfaceNoise, vec3(crossing * (rapidB * 14.7 + second.bg * .48), WATER_DETAIL),
-              crossing * rapidDxB * 14.7, crossing * rapidDyB * 14.7) - .5;
-        // Isotropic turbulence scatters the long, wind-aligned highlights on the ripple map.
-        capillary = (mix(fineA.gb, fineA.rg, .22) * weightA
-              + mix(fineB.bg, fineB.rg, .22) * crossing * weightB) * liquidFlowVariance(flow);
-        if (agitation > 0.0) {
-            // Standing riffles stay over the bed. The foam they shed travels through the riffles in two
-            // phases. Break each phase into strands before fading it, so a reset never switches a patch on.
-            vec4 bed = textureGrad(u_surfaceNoise, vec3(bedUV + .23, WATER_DETAIL), bedDx, bedDy) - .5;
-            // A constriction curls the current into narrow tongues. The bank controls their
-            // spacing, the bed holds their heads still, and moving ripples tear the tails into lace.
-            float lane = shore + bed.b * .066 + rapidDetail.b * .035 + small.b * .016;
-            float ribbon = 1.0 - smoothstep(.004, .041 + pixel, abs(lane - (.062 + .052 * agitation)));
-            float breaking = agitation * (.85 + bed.b * .97 + broad.b * .26 + .62 * ribbon);
-            vec2 streak = vec2(first.b, second.b) * .56 + small.b * .32 + .48 * breaking;
-            vec2 lace = vec2(fineA.a, fineB.a) * .23 + vec2(fineA.b, fineB.b) * .5;
-            vec2 cover = smoothstep(vec2(.30), vec2(.59), streak + lace);
-            rapids = dot(cover, flow.weight) * smoothstep(0.0, .61, breaking);
-            milk = smoothstep(.03, .92, breaking) * (.53 + .47 * rapids);
-            rapidDetail.rg += bed.rg * (.42 * descent);
-        }
-        if (running > 0.0 && shore < .22) {
-            // Foam has a cause. Where the current comes out of open water onto a bank, a bar or a rock (the bank is
-            // nearer here than a little way upstream) it piles up and trails along it, and in the lee of one (land
-            // a little way upstream) it gathers in the eddy: the outside of a bend, a point, a rock in the stream.
-            // The open channel carries none, and pays for none: only the water within reach of a bank comes here.
-            vec2 heading = current / max(length(current), 1e-5);
-            float upstream = (textureLod(u_waterField, rest * u_waterFieldMap.xy + u_waterFieldMap.zw
-                  - heading * u_waterFieldMap.xy * (.3 / u_rainScale), 0.0).r * 2.0 - 1.0) * SHORE_RANGE;
-            float fed = (1.0 - smoothstep(.06, .22, shore))
-                  * max(smoothstep(.05, .16, upstream - shore), 1.0 - smoothstep(-.1, -.03, upstream));
-            float driftEdge = mix(1.02, .52, fed) + .12 * (.5 - broad.b);
-            // Each phase's foam fades in and out whole, so the cover holds steady through the cycle. A dense core
-            // is rare; around it the foam is the lace the current draws out (the detail map's network), thicker
-            // towards the core.
-            vec2 patchy = vec2(first.b, second.b) * .8 + small.b * .2 + .5;
-            vec2 core = smoothstep(vec2(driftEdge), vec2(driftEdge + .14), patchy);
-            vec2 around = smoothstep(vec2(driftEdge - .3), vec2(driftEdge - .06), patchy);
-            vec2 strand = vec2(first.a, second.a) + small.a * .3;
-            vec2 net = smoothstep(vec2(.06) - .1 * around, vec2(.26) - .1 * around, strand);
-            // Beside a bank the shear draws what little foam the water carries into thin lines that follow the bank,
-            // wandering and broken; from afar they fade before they could shimmer.
-            float shear = smoothstep(.01, .03, shore) * (1.0 - smoothstep(.08, .2, shore));
-            float line = 1.0 - smoothstep(.05, .13, abs(fract(shore * 16.0 + rapidDetail.b * .9) - .5));
-            line *= shear * (1.0 - smoothstep(.3, .7, pixel * 16.0));
-            vec2 dash = smoothstep(vec2(.66 - .3 * fed), vec2(.80 - .3 * fed), patchy);
-            drift = dot(max(max(core, around * net * .9), dash * (line * .8)), vec2(weightA, weightB))
-                  * smoothstep(0.0, .3, running);
-            milk = max(milk, dot(smoothstep(vec2(driftEdge - .42), vec2(driftEdge + .04), patchy),
-                  vec2(weightA, weightB)) * running);
-        }
-    }
-    rapidDetail.rg = rapidDetail.rg * crossing;
+    RiverDetail river = riverDetail(position, current, flow, flowing, running, descent, shore, pixel, agitation,
+          broad, small, rest * u_waterFieldMap.xy + u_waterFieldMap.zw, u_waterFieldMap.xy / u_rainScale);
+    float drift = river.drift, milk = river.milk, rapids = river.rapids;
 
     // Wind waves: three cascades of one simulated sea at the undisplaced position. The same local exposure shapes
     // both geometry and shading; sheltered water must not regain an open sea's swell through a shading floor.
@@ -279,10 +201,8 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Their speed and strength ease into still water and over shallow shelves; coarse churn requires agitation.
     // A current raises its own waves: riffles a few metres long that travel with it and take the light.
     float channel = running * smoothstep(.0, .055, shore);
-    slope += (small.rg * (0.004 + 0.046 * u_waterWind.z + .24 * running + .20 * descent) * detail
-          + rapidDetail.rg * (.4 * agitation + .24 * running + .16 * descent)
-          + capillary * (channel * (.54 + rapidDetail.b * .80) + 1.12 * descent + .55 * agitation)) * effects;
-    broadSlope += rapidDetail.rg * (.61 * running * effects);
+    slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z) * effects;
+    broadSlope += river.rapid.rg * (.61 * running * effects);
     vec3 ripples = effects > 0.0 ? rainRippleField(position) * effects : vec3(0.0);
     slope += ripples.xy;
 
@@ -343,10 +263,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float whitecap = smoothstep(1.0 - .65 * whitecaps, 1.0 - .65 * whitecaps + laceEdge, mix(grainy, lace, .6))
           * smoothstep(0.0, .35, whitecaps) * mix(.55, 1.0, u_rainDetail);
     float foam = clamp(max(whitecap, max(max(rapids, drift), impact)) * churn, 0.0, 1.0);
-    // A thin wash over sand is mostly clear, with only a trace of foam. Use the actual water column so the
-    // effect fades around emerging bars and rocks instead of painting the old hex-shaped shoreline white.
-    float foamWater = falling ? 1.0 : mix(0.035, 1.0, smoothstep(0.06, 0.45, depth))
-          * smoothstep(0.0, 0.006, shore);
+    float foamWater = falling ? 1.0 : foamCoverage(depth, shore);
     foam *= foamWater * (1.0 - wetShore * .94);
     foam = max(foam, min(1.0, breaker * churn * smoothstep(0.0, .012 + pixel, shore)));
 
@@ -402,24 +319,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec3 body;
     float bodyAlpha;
     if (procedural) {
-        // The thin column of depth-zero water needs visible turquoise as well as absorption; ramp it within the
-        // shallows, not across whole game levels. The waterline still fades to clear. Cap opacity and let the bed
-        // take the rest of the absorption, so submerged units stay readable.
-        float column = max(1.0 - max(max(kept.r, kept.g), kept.b),
-              0.3 * smoothstep(0.0, 0.1, depth));
-        // Deep water varies a little in tone over a few hexes, as depth and silt do, and troughs run darker than
-        // the crests beside them.
-        vec3 deep = scatter * mix(0.86, 1.12, broad.r) * mix(0.8, 1.15, crest);
-        // Air carried under the drifting lace lightens the water towards its shallows' colour. Shallow water takes
-        // its colour from the bed seen through it; the surface adds only what a deepening column scatters back.
-        float deepening = smoothstep(0.1, 1.6, depth);
-        body = mix(waterShallows(mixture), deep, deepening * (1.0 - .35 * milk)) * facets * (column * deepening);
-        float veil = mix(WATER_MAX_OPACITY, WATER_COAST_OPACITY, waterCoast);
-        bodyAlpha = min(column, veil);
-        // Only a trace of fine suspended variation: broad bright/dark patches would look like giant river waves.
-        float clarity = 1.0 + .08 * small.b * running;
-        body *= clarity;
-        bodyAlpha = min(bodyAlpha * clarity, veil);
+        waterBody(mixture, depth, kept, scatter, facets, broad.r, crest, milk, small.b, running, body, bodyAlpha);
     } else {
         bodyAlpha = 1.0;
         body = materialReflectance(authored * tint) * facets;
