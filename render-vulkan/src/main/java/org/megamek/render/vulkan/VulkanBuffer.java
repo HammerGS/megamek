@@ -30,8 +30,11 @@ public final class VulkanBuffer implements AutoCloseable {
             vkGetBufferMemoryRequirements(device, handle, requirements);
             int flags = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
                   : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            // CPU readback scans whole images. Keep write-only upload buffers on the driver's default type.
+            boolean readback = host && (usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) != 0;
+            int preferred = readback ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
             var allocation = VkMemoryAllocateInfo.calloc(stack).sType$Default().allocationSize(requirements.size())
-                  .memoryTypeIndex(gpu.memoryType(requirements.memoryTypeBits(), flags));
+                  .memoryTypeIndex(gpu.memoryType(requirements.memoryTypeBits(), flags, preferred));
             check(vkAllocateMemory(device, allocation, null, result), "Allocate buffer");
             memory = result.get(0);
             check(vkBindBufferMemory(device, handle, memory, 0), "Bind buffer");

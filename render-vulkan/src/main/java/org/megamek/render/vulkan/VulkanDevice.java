@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package org.megamek.render.vulkan;
 
+import static org.lwjgl.vulkan.AMDDeviceCoherentMemory.VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD;
 import static org.lwjgl.vulkan.EXTSurfaceMaintenance1.VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME;
 import static org.lwjgl.vulkan.EXTSwapchainMaintenance1.VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
 import static org.lwjgl.vulkan.KHRGetSurfaceCapabilities2.VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME;
@@ -41,6 +42,7 @@ public final class VulkanDevice implements AutoCloseable {
     private boolean portability;
     private boolean indirectFirstInstance;
     private int indirectLimit;
+    private int[] memoryTypes;
 
     private VulkanDevice() { }
 
@@ -229,6 +231,10 @@ public final class VulkanDevice implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             var queues = VkDeviceQueueCreateInfo.calloc(1, stack).sType$Default()
                   .queueFamilyIndex(family).pQueuePriorities(stack.floats(1f));
+            var memory = VkPhysicalDeviceMemoryProperties.malloc(stack);
+            vkGetPhysicalDeviceMemoryProperties(physical, memory);
+            memoryTypes = new int[memory.memoryTypeCount()];
+            for (int i = 0; i < memoryTypes.length; i++) { memoryTypes[i] = memory.memoryTypes(i).propertyFlags(); }
             var available = VkPhysicalDeviceFeatures.malloc(stack);
             vkGetPhysicalDeviceFeatures(physical, available);
             indirectFirstInstance = available.drawIndirectFirstInstance();
@@ -277,16 +283,25 @@ public final class VulkanDevice implements AutoCloseable {
 
     /** Select only types allowed by the resource's memory requirements. */
     public int memoryType(int allowed, int flags) {
-        try (var stack = MemoryStack.stackPush()) {
-            var properties = VkPhysicalDeviceMemoryProperties.malloc(stack);
-            vkGetPhysicalDeviceMemoryProperties(physical, properties);
-            for (int i = 0; i < properties.memoryTypeCount(); i++) {
-                if ((allowed & (1 << i)) != 0 && (properties.memoryTypes(i).propertyFlags() & flags) == flags) {
-                    return i;
-                }
-            }
-            throw new IllegalStateException("No compatible Vulkan memory type for flags " + flags);
+        return memoryType(allowed, flags, 0);
+    }
+
+    int memoryType(int allowed, int flags, int preferred) {
+        return chooseMemoryType(memoryTypes, allowed, flags, preferred);
+    }
+
+    static int chooseMemoryType(int[] types, int allowed, int flags, int preferred) {
+        int fallback = -1;
+        for (int i = 0; i < types.length; i++) {
+            int type = types[i];
+            if ((allowed & (1 << i)) == 0 || (type & flags) != flags) { continue; }
+            // The device does not enable the optional deviceCoherentMemory feature.
+            if ((type & VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD) != 0) { continue; }
+            if ((type & preferred) == preferred) { return i; }
+            if (fallback < 0) { fallback = i; }
         }
+        if (fallback >= 0) { return fallback; }
+        throw new IllegalStateException("No compatible Vulkan memory type for flags " + flags);
     }
 
     public static void check(int status, String operation) {
