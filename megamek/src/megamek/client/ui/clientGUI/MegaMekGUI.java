@@ -81,8 +81,6 @@ import megamek.client.ui.dialogs.buttonDialogs.BotConfigDialog;
 import megamek.client.ui.dialogs.buttonDialogs.CommonSettingsDialog;
 import megamek.client.ui.dialogs.helpDialogs.HelpDialog;
 import megamek.client.ui.dialogs.helpDialogs.MMReadMeHelpDialog;
-import megamek.client.ui.dialogs.randomArmy.AbstractRandomArmyDialog;
-import megamek.client.ui.dialogs.randomArmy.MMMainMenuRandomArmyDialog;
 import megamek.client.ui.dialogs.releaseNotes.ReleaseNotes;
 import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.panels.skinEditor.SkinEditorMainGUIPanel;
@@ -126,7 +124,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
     private Server server;
     private IGameManager gameManager;
     private CommonSettingsDialog settingsDialog;
-    private AbstractRandomArmyDialog randomArmyDialog;
 
     private static MegaMekController controller;
 
@@ -689,12 +686,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
      * Suspends the start screen while {@code launched} is open, then calls unlaunch() once it closes.
      */
     private void launch(JFrame launched) {
-        // clean up disposable things
-        if (randomArmyDialog != null) {
-            randomArmyDialog.dispose();
-            randomArmyDialog = null;
-        }
-        // listen to new frame
         GpuStartWindow.suspendWhile(launched, this::unlaunch);
         if (!launched.isDisplayable()) {
             // A frame closes with windowClosed only once it has a native peer; the native lobby and board keep the
@@ -745,12 +736,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             case MAP_EDITOR -> showEditor();
             case OPEN_MAP -> showEditorOpen();
             case SKIN_EDITOR -> showSkinEditor();
-            case RANDOM_ARMY -> {
-                if (randomArmyDialog == null) {
-                    randomArmyDialog = new MMMainMenuRandomArmyDialog(frame);
-                }
-                randomArmyDialog.setVisible(true);
-            }
             case SETTINGS -> showSettings();
             case HELP_CONTENTS -> {
                 if (!GpuStartWindow.showHelp(Messages.getString("CommonMenuBar.HelpMenu"),

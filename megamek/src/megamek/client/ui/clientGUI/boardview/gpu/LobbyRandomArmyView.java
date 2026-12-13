@@ -122,7 +122,15 @@ final class LobbyRandomArmyView {
         /** Runs {@code work} on the Swing thread, then {@code then} back on the GPU thread. */
         void edt(Runnable work, Runnable then);
 
-        /** Swing thread: adds the hand to the game for the chosen player. */
+        /** The standalone generator saves the hand without a game or recipient. */
+        default boolean saveOnly() {
+            return false;
+        }
+
+        /** Releases assets owned by this generator. */
+        default void closed() { }
+
+        /** Swing thread: adds the hand to the game or opens the standalone unit list saver. */
         void add(RandomArmyForm form);
 
         /**
@@ -442,9 +450,10 @@ final class LobbyRandomArmyView {
             rebuild();
         });
         clear.setName("army-clear");
-        add = dialog.primary(Messages.getString("Lobby.randomArmy.add"), this::confirm);
+        String action = host.saveOnly() ? "ChatLounge.butSaveList" : "Lobby.randomArmy.add";
+        add = dialog.primary(Messages.getString(action), this::confirm);
         add.setName("army-add");
-        dialog.cancelButton(Messages.getString("Cancel.text")).setName("army-cancel");
+        dialog.cancelButton(Messages.getString(host.saveOnly() ? "Close" : "Cancel.text")).setName("army-cancel");
         browser.locate(form.table());
         fillBrowser();
         mode(Mode.ofSwingTab(host.lastTab()));
@@ -1040,7 +1049,7 @@ final class LobbyRandomArmyView {
               format(form.tonnage())));
         boolean forcing = mode == Mode.FORCE;
         boolean hasHand = forcing ? forcePane != null && forcePane.canAdd() : !form.cards().isEmpty();
-        add.setDisabled(busy || !hasHand || form.playerName() == null);
+        add.setDisabled(busy || !hasHand || (!host.saveOnly() && form.playerName() == null));
         roll.setDisabled(busy || !form.canRoll());
         clear.setDisabled(busy || (forcing && (forcePane == null || factions == null || factions.force().empty())));
         for (UiButton control : cardControls) {
@@ -1078,6 +1087,10 @@ final class LobbyRandomArmyView {
                 return;
             }
             ForceGeneratorForm force = factions.force();
+            if (host.saveOnly()) {
+                host.exportForce(force);
+                return;
+            }
             busy = true;
             refresh();
             host.edt(() -> host.addForce(force, form), close);
@@ -1088,7 +1101,10 @@ final class LobbyRandomArmyView {
         }
         busy = true;
         refresh();
-        host.edt(() -> host.add(form), close);
+        host.edt(() -> host.add(form), host.saveOnly() ? () -> {
+            busy = false;
+            refresh();
+        } : close);
     }
 
     // ---- For the probe and the tests ----

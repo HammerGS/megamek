@@ -351,7 +351,10 @@ final class LobbyNativeDialogs {
     LobbyRandomArmyView randomArmy(RandomArmyForm form, RatBrowser browser, LobbyRandomArmyView.Generators generators,
           Function<String, Drawable> sprites, LobbyRandomArmyView.Host host) {
         UiDialog dialog = begin(Messages.getString("Lobby.randomArmy.title"), OPTIONS_WIDTH, false,
-              () -> randomArmyView = null);
+              () -> {
+                  randomArmyView = null;
+                  host.closed();
+              });
         randomArmyView = new LobbyRandomArmyView(kit, dialog, form, browser, generators,
               bodyWidth(dialog, OPTIONS_WIDTH), sprites, host, this::close);
         show(dialog);

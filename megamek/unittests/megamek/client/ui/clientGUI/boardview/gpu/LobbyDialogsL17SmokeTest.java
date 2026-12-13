@@ -230,6 +230,57 @@ class LobbyDialogsL17SmokeTest {
     }
 
     @Test
+    void standaloneArmySavesWithoutARecipientAndKeepsTheCards() {
+        UiTestStage.run(ui -> {
+            MekSummary unit = new MekSummary();
+            unit.setName("Unit A");
+            unit.setChassis("Unit");
+            unit.setModel("A");
+            RandomArmyForm form = new RandomArmyForm(List.of("Table"), "Table", List.of(),
+                  (count, table) -> List.of(unit));
+            form.count(1);
+            RatBrowser browser = new RatBrowser(new RatBrowser.Folder("RATs", List.of(), List.of("Table")));
+            LobbyNativeDialogs dialogs = new LobbyNativeDialogs(ui.kit, ui.stage, false);
+            List<MekSummary> saved = new ArrayList<>();
+            dialogs.randomArmy(form, browser, generators(), key -> null, new LobbyRandomArmyView.Host() {
+                @Override
+                public void edt(Runnable work, Runnable then) {
+                    work.run();
+                    then.run();
+                }
+
+                @Override
+                public boolean saveOnly() {
+                    return true;
+                }
+
+                @Override
+                public void add(RandomArmyForm hand) {
+                    saved.addAll(hand.army());
+                }
+
+                @Override
+                public void sprites(List<MekSummary> units) { }
+
+                @Override
+                public void factions(Consumer<LobbyRandomArmyView.Factions> ready) { }
+
+                @Override
+                public void remember(FactionChoice factions, int unitType) { }
+            });
+            ui.draw();
+            assertTrue(((UiButton) find(ui, "army-add")).isDisabled());
+            click(ui, find(ui, "army-roll"));
+            click(ui, find(ui, "army-add"));
+            assertEquals(List.of(unit), saved);
+            assertTrue(dialogs.isOpen());
+            assertEquals(saved, form.army());
+            assertFalse(((UiButton) find(ui, "army-add")).isDisabled());
+            dialogs.dispose();
+        });
+    }
+
+    @Test
     void theRandomArmyGeneratorsDealByTheirChoices() {
         UiTestStage.run(ui -> {
             RandomArmyForm form = new RandomArmyForm(List.of("Table"), "Table", List.of("Me"),

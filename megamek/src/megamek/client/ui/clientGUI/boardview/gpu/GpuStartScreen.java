@@ -570,7 +570,7 @@ final class GpuStartScreen extends ApplicationAdapter {
                 leftAligned(unitCacheItem);
                 UiKit.onChange(unitCacheItem, () -> showPage(Page.UNIT_CACHE));
                 items.add(unitCacheItem);
-                items.add(item("button-quiet", "StartScreen.randomArmy", Action.RANDOM_ARMY, null));
+                items.add(tool("StartScreen.randomArmy", () -> new StartRandomArmy(this).open()));
                 items.add(item("button-quiet", "StartScreen.skinEditor", Action.SKIN_EDITOR, null));
             } else if (shown == Page.MAIN) {
                 content.menu().forEach(entry -> items.add(menuItem(entry)));

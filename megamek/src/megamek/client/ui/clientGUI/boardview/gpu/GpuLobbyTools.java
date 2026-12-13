@@ -17,7 +17,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
@@ -555,13 +557,7 @@ final class GpuLobbyTools {
         Set<String> bots = gui().getLocalBots().keySet();
         List<String> players = UnitRecipients.availableTo(local, client().getGame().getPlayersList(), bots,
               !client().getGame().getPhase().isLounge(), recipient).stream().map(Player::getName).toList();
-        List<String> tables = new ArrayList<>();
-        generator.getRatList().forEachRemaining(tables::add);
-        RandomArmyForm form = new RandomArmyForm(tables, generator.getChosenRAT(), players,
-              (count, table) -> {
-                  generator.setChosenRAT(table);
-                  return generator.generate(count, table);
-              });
+        RandomArmyForm form = armyForm(generator, players);
         if (recipient != null) {
             form.player(players.indexOf(recipient.getName()));
         }
@@ -569,9 +565,7 @@ final class GpuLobbyTools {
         int year = client().getGame().getOptions().intOption(OptionsConstants.ALLOWED_YEAR);
         int lastTab = MathUtility.parseInt(
               GUIPreferences.getInstance().getRandomArmySetting(GUIPreferences.RND_ARMY_LAST_TAB), -1);
-        LobbyRandomArmyView.Generators generators = new LobbyRandomArmyView.Generators(
-              new BattleValueArmy(MekSummaryCache.getInstance()::getAllMeks, year),
-              new BalancedArmy(MekSummaryCache.getInstance()::getAllMeks));
+        LobbyRandomArmyView.Generators generators = armyGenerators(year);
         LobbyRandomArmyView.Host host = new LobbyRandomArmyView.Host() {
             @Override
             public void edt(Runnable work, Runnable then) {
@@ -585,7 +579,8 @@ final class GpuLobbyTools {
 
             @Override
             public void generate(ForceGeneratorForm force, Consumer<Boolean> done) {
-                generateForce(force, form.playerName(), done);
+                generateForce(this, force, () -> armyUnits(form.playerName()), () -> client().getGame().getOptions(),
+                      done);
             }
 
             @Override
@@ -653,6 +648,22 @@ final class GpuLobbyTools {
         open(dialogs -> dialogs.randomArmy(form, browser, generators, window::requisitionSprite, host));
     }
 
+    static RandomArmyForm armyForm(RandomUnitGenerator generator, List<String> players) {
+        List<String> tables = new ArrayList<>();
+        generator.getRatList().forEachRemaining(tables::add);
+        return new RandomArmyForm(tables, generator.getChosenRAT(), players,
+              (count, table) -> {
+                  generator.setChosenRAT(table);
+                  return generator.generate(count, table);
+              });
+    }
+
+    static LobbyRandomArmyView.Generators armyGenerators(int year) {
+        return new LobbyRandomArmyView.Generators(
+              new BattleValueArmy(MekSummaryCache.getInstance()::getAllMeks, year),
+              new BalancedArmy(MekSummaryCache.getInstance()::getAllMeks));
+    }
+
     /** Runs {@code then} once the RAT Generator has read its data, started here if it is not yet. */
     private void whenRatGeneratorReady(Runnable then) {
         RATGenerator generator = RATGenerator.getInstance();
@@ -676,7 +687,7 @@ final class GpuLobbyTools {
     }
 
     /** The faction table and formation generators for {@code year}, on the choices the Swing generator remembers. */
-    private static LobbyRandomArmyView.Factions factionGenerators(int year) {
+    static LobbyRandomArmyView.Factions factionGenerators(int year) {
         RATGenerator generator = RATGenerator.getInstance();
         generator.loadYear(year);
         GUIPreferences preferences = GUIPreferences.getInstance();
@@ -716,7 +727,7 @@ final class GpuLobbyTools {
     }
 
     /** Remembers the faction, command, rating and unit type for the next time, as the Swing generator does. */
-    private static void rememberFaction(FactionChoice factions, int unitType) {
+    static void rememberFaction(FactionChoice factions, int unitType) {
         GUIPreferences preferences = GUIPreferences.getInstance();
         preferences.setRandomArmySetting(GUIPreferences.RND_ARMY_LAST_FACTION,
               factions.faction() == null ? "" : factions.faction().getKey());
@@ -772,24 +783,24 @@ final class GpuLobbyTools {
         return UnitRecipients.mayAddUnitsTo(local, owner, gui().getLocalBots().keySet()) ? owner : local;
     }
 
+    private List<Entity> armyUnits(@Nullable String chosenName) {
+        Player owner = armyOwner(chosenName);
+        return client().getGame().getEntitiesVector().stream()
+              .filter(entity -> entity.getOwnerId() == owner.getId()).toList();
+    }
+
     /**
      * Rolls a force into the force generator's command, as the Swing generator does: described on the Swing thread
      * from what the chosen player already fields and the command's ships have spare, generated off it, folded in on
      * it; {@code done} hears on the GPU thread whether it found units.
      */
-    private void generateForce(ForceGeneratorForm force, @Nullable String chosenName, Consumer<Boolean> done) {
+    static void generateForce(LobbyRandomArmyView.Host host, ForceGeneratorForm force, Supplier<List<Entity>> units,
+          Supplier<GameOptions> gameOptions, Consumer<Boolean> done) {
         ForceDescriptor[] rolled = new ForceDescriptor[1];
         GameOptions[] options = new GameOptions[1];
-        edt(() -> {
-            Player owner = armyOwner(chosenName);
-            List<Entity> owned = new ArrayList<>();
-            for (Entity entity : client().getGame().getEntitiesVector()) {
-                if (entity.getOwnerId() == owner.getId()) {
-                    owned.add(entity);
-                }
-            }
-            options[0] = client().getGame().getOptions();
-            rolled[0] = force.build(ExistingLift.of(owned).plus(force.commandLift()));
+        host.edt(() -> {
+            options[0] = gameOptions.get();
+            rolled[0] = force.build(ExistingLift.of(units.get()).plus(force.commandLift()));
         }, () -> {
             if (rolled[0] == null) {
                 done.accept(false);
@@ -803,7 +814,7 @@ final class GpuLobbyTools {
                     rolled[0] = null;
                 }
                 boolean[] found = new boolean[1];
-                edt(() -> found[0] = rolled[0] != null && force.take(rolled[0]), () -> done.accept(found[0]));
+                host.edt(() -> found[0] = rolled[0] != null && force.take(rolled[0]), () -> done.accept(found[0]));
             }, "Force generator");
             worker.setDaemon(true);
             worker.start();
@@ -834,17 +845,22 @@ final class GpuLobbyTools {
 
     /** Writes the force generator's command to a unit list the player chooses. */
     private void exportForce(ForceGeneratorForm force) {
+        exportForce(force, window.files(), client().getGame().getOptions(), this::message);
+    }
+
+    static void exportForce(ForceGeneratorForm force, LobbyFiles files, GameOptions options,
+          BiConsumer<String, String> message) {
         String title = Messages.getString("ForceGeneratorDialog.exportMUL.title");
         if (force.included().isEmpty()) {
-            message(title, Messages.getString("ForceGeneratorDialog.exportMUL.empty"));
+            message.accept(title, Messages.getString("ForceGeneratorDialog.exportMUL.empty"));
             return;
         }
-        window.files().exportForce(force.exportName(), file -> {
+        files.exportForce(force.exportName(), file -> {
             try {
-                force.export(file, client().getGame().getOptions());
+                force.export(file, options);
             } catch (IOException | RuntimeException failure) {
                 LOGGER.error(failure, "The force generator's command could not be exported");
-                message(title, Messages.getString("ForceGeneratorDialog.exportMUL.error") + "\n"
+                message.accept(title, Messages.getString("ForceGeneratorDialog.exportMUL.error") + "\n"
                       + failure.getMessage());
             }
         });
@@ -1073,7 +1089,7 @@ final class GpuLobbyTools {
         return dossier(unit, unit.getCamouflageOrElseOwners());
     }
 
-    private LobbyReadoutView.Dossier dossier(Entity unit, Camouflage camouflage) {
+    static LobbyReadoutView.Dossier dossier(Entity unit, Camouflage camouflage) {
         BufferedImage sprite = GpuLobbyWindow.sprite(unit, camouflage);
         Player owner = unit.getOwner();
         String line = owner == null

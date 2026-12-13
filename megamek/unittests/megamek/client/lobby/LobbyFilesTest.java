@@ -29,6 +29,7 @@ import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;
 import megamek.common.loaders.MULParser;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.loaders.MekSummary;
 import megamek.common.options.BasicOption;
 import megamek.common.options.GameOptions;
 import megamek.common.options.IBasicOption;
@@ -261,6 +262,23 @@ class LobbyFilesTest {
         assertEquals(List.of(saved), read);
         assertEquals(2, done.get());
         assertEquals(folder.toFile().getAbsoluteFile(), files.ask(LobbyFiles.Route.LOAD_UNIT_LIST, null).directory());
+    }
+
+    @Test
+    void standaloneArmySavesWithoutAnOwnerAndCancellationPreservesTheHand() throws Exception {
+        MekSummary unit = new MekSummary();
+        unit.setSourceFile(new File("testresources/data/mekfiles/Atlas AS7-D.mtf"));
+        List<MekSummary> hand = List.of(unit, unit);
+        answer(null);
+        files.saveArmy(hand);
+        assertTrue(messages.isEmpty());
+        assertNull(asked.getFirst().name());
+        answer("army");
+        files.saveArmy(hand);
+        File saved = folder.resolve("army.mul").toFile();
+        assertEquals(2, new MULParser(saved, null).getEntities().size());
+        assertEquals(2, hand.size());
+        assertEquals(folder.toFile().getAbsoluteFile(), files.ask(LobbyFiles.Route.SAVE_UNIT_LIST, null).directory());
     }
 
     @Test

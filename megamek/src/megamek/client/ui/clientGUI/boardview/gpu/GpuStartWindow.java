@@ -67,7 +67,7 @@ public final class GpuStartWindow {
     /** What the start screen asks MegaMek to do; each runs on the Swing thread. */
     public enum Action {
         QUICK_LOAD, MAP_EDITOR, OPEN_MAP,
-        RANDOM_ARMY, SKIN_EDITOR, SETTINGS, HELP_CONTENTS, HELP_SKINNING, REPORT_BUG, COPY_SYSTEM_DATA, RESET_PROMPTS,
+        SKIN_EDITOR, SETTINGS, HELP_CONTENTS, HELP_SKINNING, REPORT_BUG, COPY_SYSTEM_DATA, RESET_PROMPTS,
         ABOUT, QUIT
     }
 
