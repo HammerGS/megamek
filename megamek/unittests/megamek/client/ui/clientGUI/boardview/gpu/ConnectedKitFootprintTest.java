@@ -30,6 +30,48 @@ class ConnectedKitFootprintTest {
     @BeforeAll
     static void natives() { GdxNativesLoader.load(); }
 
+    @Test
+    void squareLightBuildingKeepsItsPavingLedgesAndBalconyIntact() {
+        // The two-storey light building in MesaCity1. Probe the assembled kit, including bays clipped at the corners.
+        var kit = GpuBuilding.kit("buildings/standard/building-light-square");
+        var layout = ConnectedKit.placements(kit, 0, List.of("base1", "floor0", "roof0"), new int[6], 0);
+        var faces = triangles(kit, 0, layout);
+        float edge = (float) KitOutline.A;
+        var down = new Vector3(0, 0, -1);
+        var hit = new Vector3();
+        for (int angle = 0; angle < 360; angle += 90) {
+            // Below the first floor, either side of the mitre must meet exactly one paving surface above ground.
+            for (float x : new float[] { 1.25f, 1.75f }) {
+                var corner = new Ray(new Vector3(edge + x, edge + 3 - x, 15).rotate(Vector3.Z, angle), down);
+                int surfaces = 0;
+                for (int i = 0; i < faces.size(); i += 3) {
+                    if (Intersector.intersectRayTriangle(corner, faces.get(i), faces.get(i + 1), faces.get(i + 2), hit)
+                          && hit.z > .01f) {
+                        assertEquals(.3f, hit.z, .001f, "Unexpected geometry over the walkway at " + corner.origin);
+                        surfaces++;
+                    }
+                }
+                assertEquals(1, surfaces, "Missing or overlapping paving at " + corner.origin);
+            }
+            // The ledge must reach the recessed wall on both sides of the central pier.
+            for (int x : new int[] { -13, -5, 5, 13 }) {
+                var ledge = new Ray(new Vector3(x, edge - 1.8f, 19).rotate(Vector3.Z, angle), down);
+                assertTrue(Intersector.intersectRayTriangles(ledge, faces, hit));
+                assertEquals(KitOutline.LEVEL, hit.z, .001, "Broken ledge at " + ledge.origin);
+            }
+            // Sample just inside the five-unit border. A missing triangle exposes the lower roof membrane.
+            for (int along = -14; along <= 14; along += 2) {
+                var roof = new Ray(new Vector3(along + .13f, edge - 4.5f, 45).rotate(Vector3.Z, angle), down);
+                assertTrue(Intersector.intersectRayTriangles(roof, faces, hit));
+                assertEquals(2 * KitOutline.LEVEL + 1, hit.z, .001, "Broken roof border at " + roof.origin);
+            }
+        }
+        // Above the west balcony rail, the glass must close the opening before the south wall's mitre.
+        var balcony = new Ray(new Vector3(-25, -17.65f, 31), Vector3.X);
+        assertTrue(Intersector.intersectRayTriangles(balcony, faces, hit));
+        assertTrue(hit.x < hit.y, "Balcony opens into the adjacent window at " + hit);
+    }
+
     @ParameterizedTest
     @ValueSource(ints = { 4, 9 })
     void raisedStoreysKeepTheirConnectedFootprint(int height) {
@@ -215,8 +257,12 @@ class ConnectedKitFootprintTest {
     }
 
     private static List<Vector3> triangles(ConnectedKit.Kit kit, int lod, int height, int[] reach, boolean stepped) {
+        return triangles(kit, lod, ConnectedKit.placements(kit, lod, height, reach, 0, 0, stepped));
+    }
+
+    private static List<Vector3> triangles(ConnectedKit.Kit kit, int lod, List<ConnectedKit.Placement> layout) {
         List<Vector3> result = new ArrayList<>();
-        for (var piece : ConnectedKit.placements(kit, lod, height, reach, 0, 0, stepped)) {
+        for (var piece : layout) {
             var vertices = ConnectedKit.triangles(kit, lod, piece);
             for (int i = 0; i < vertices.size(); i += 3) {
                 Vector3 a = vertices.get(i), b = vertices.get(i + 1), c = vertices.get(i + 2);

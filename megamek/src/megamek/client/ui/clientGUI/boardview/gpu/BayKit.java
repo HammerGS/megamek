@@ -340,15 +340,18 @@ final class BayKit {
         List<GeneratedMesh.Keep> cut = piece.direction() != null ? KitOutline.sector(piece.direction()) : List.of();
         // Each side laid whole, so its bays repeat along it unbroken.
         List<KitOutline.Wall> sides = KitOutline.sides(piece.walls());
+        boolean isolated = piece.direction() == null && !piece.tags().contains("-link-");
+        double outlineScale = isolated ? footprintScale : 1;
         for (var wall : sides) {
-            double outlineScale = piece.direction() == null && !piece.tags().contains("-link-") ? footprintScale : 1;
             List<GeneratedMesh.Keep> keeps = keeps(wall, sides);
             KitOutline.Wall[] partners = square || piece.direction() == null ? new KitOutline.Wall[2]
                   : new KitOutline.Wall[] { partner(spec, piece.direction(), wall, true, turned(spec)),
                         partner(spec, piece.direction(), wall, false, turned(spec)) };
             double[] goesOn = facade(result, run, wall, keeps, modelled, lod, top ? ROOF_INSET : 0, ground, outlineScale,
                   wall.turn() > 0 ? corner(run, wall) : null, joints, cap, chamfer, cut, partners, spec.varyBays());
-            if (ground && spec.sidewalk() != null) { sidewalk(result, spec.sidewalk(), wall, keeps, goesOn[0], goesOn[1]); }
+            if (ground && spec.sidewalk() != null) {
+                sidewalk(result, spec.sidewalk(), wall, keeps, goesOn[0], goesOn[1], isolated);
+            }
         }
         // Closed modules: a module parted from the next at its joints has its own side along each, behind the grooves,
         // and a seamed roof a floor under its grooves. Where the next module does not meet it exactly, these show, never
@@ -990,18 +993,18 @@ final class BayKit {
     }
 
     /**
-     * The sidewalk out from a ground storey's wall, at kerb height (east and west facing a hair higher so two never meet
-     * in one plane), going on with the wall's facade; mitred.
+     * The strips around an isolated building meet exactly on their mitres. Keep them level to avoid opening a seam.
+     * Strips on connected pieces can overlap, so keep the east- and west-facing ones slightly higher there.
      */
     private static void sidewalk(GeneratedMesh result, Sidewalk walk, KitOutline.Wall wall, List<GeneratedMesh.Keep> wallKeeps,
-          double before, double after) {
+          double before, double after, boolean isolated) {
         double[] n = normal(wall.p(), wall.q()), u = KitOutline.direction(wall);
         double[] a = { wall.p()[0] - u[0] * before, wall.p()[1] - u[1] * before };
         double[] b = { wall.q()[0] + u[0] * after, wall.q()[1] + u[1] * after };
         var strip = new GeneratedMesh();
         flat(strip, board(walk.material()), List.of(a, b, new double[] { b[0] + n[0] * walk.width(), b[1] + n[1] * walk.width() },
               new double[] { a[0] + n[0] * walk.width(), a[1] + n[1] * walk.width() }),
-              walk.kerb() + (Math.abs(n[0]) > .5 ? .02 : 0), walk.repeat(), null);
+              walk.kerb() + (!isolated && Math.abs(n[0]) > .5 ? .02 : 0), walk.repeat(), null);
         // Mitred, never cut to the hex: a walkway reaching a little past it is fine (user, 2026-11-08).
         strip.moveClippedInto(result, wallKeeps);
     }
