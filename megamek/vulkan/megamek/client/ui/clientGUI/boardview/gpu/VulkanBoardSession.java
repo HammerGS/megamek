@@ -35,7 +35,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var background = new VulkanBackground(gpu, cache.handle(), target.renderPass(),
                     shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
               var volumes = new VulkanVolumes(gpu, cache.handle(), target,
-                    shader("ground-weather.vert"), shader("ground-weather.frag"));
+                    shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
               var horizons = new Horizons();
               var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target);

@@ -58,16 +58,7 @@ public final class VulkanCloudField implements AutoCloseable {
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(layout)).pPushConstantRanges(range), null, result), "Create cloud layout");
             pipelineLayout = result.get(0);
-            long module = VulkanDevice.shaderModule(device, shader);
-            try {
-                var stage = VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-                      .stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
-                check(vkCreateComputePipelines(device, cache, VkComputePipelineCreateInfo.calloc(1, stack)
-                      .sType$Default().stage(stage).layout(pipelineLayout), null, result), "Create cloud pipeline");
-                pipeline = result.get(0);
-            } finally {
-                vkDestroyShaderModule(device, module, null);
-            }
+            pipeline = VulkanDevice.computePipeline(device, cache, pipelineLayout, shader);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;

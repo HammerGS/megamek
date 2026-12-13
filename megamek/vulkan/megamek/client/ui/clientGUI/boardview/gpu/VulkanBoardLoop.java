@@ -298,6 +298,8 @@ final class VulkanBoardLoop {
                 tuning.syncCamera();
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.tuneWeather(tuning);
+                board.depthCues(tuning.depthCues());
+                board.vignette(tuning.vignette());
                 board.eid(tuning.wireframe());
                 if (source instanceof GpuBoardSource game) {
                     view.display(tuning.unitDisplayMode());
@@ -309,6 +311,9 @@ final class VulkanBoardLoop {
                     view.units().route(view.ui().route(board, current, game, battle.hovered(), factor));
                 }
                 view.input().battle(battle);
+            } else {
+                board.depthCues(preferences.display().depthCues());
+                board.vignette(preferences.display().vignette());
             }
             if (!view.present(source, frame)) { continue; }
             if (battle != null) { battle.services.frameRate.presented(System.nanoTime()); }

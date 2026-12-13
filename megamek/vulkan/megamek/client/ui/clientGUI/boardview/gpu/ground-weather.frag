@@ -1,7 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
 #define VK_BOARD
-layout(push_constant) uniform Camera { mat4 pixelToWorld; };
+// DEPTH_CUES
+layout(std430, binding=3) readonly buffer Focus { float distanceFromPivot; };
+layout(location=8) in vec2 edge;
 layout(input_attachment_index=0, binding=0) uniform subpassInput depthImage;
 layout(binding=1) uniform sampler2D u_layerNoise;
 layout(location=0) flat in vec4 layer[8];
@@ -31,8 +33,7 @@ vec3 pointAt(float depth) {
     return p.xyz / p.w;
 }
 
-void main() {
-    float depth = subpassLoad(depthImage).r;
+vec4 weather(float depth) {
     vec3 endpoint = pointAt(depth);
     // Use native reversed depth for positions. Only the plinth test needs the far-plane flag.
     bool plinth = groundBaseSide(endpoint, depth == 0.0 ? 1.0 : 0.0, u_fog.z);
@@ -43,7 +44,7 @@ void main() {
     u_boundsMax = vec3((u_groundBoard.x + 1.0) * hex.x * .75, hex.y, u_sand.z + 3.0 * u_sand.y);
     vec4 sand = vec4(0, 0, 0, 1);
     if (u_sand.x > 0.0) sand = sandColumn(origin, direction, groundSegment(origin, endpoint, direction));
-    if (plinth || (u_space > .5 && depth == 0.0)) discard;
+    if (plinth || (u_space > .5 && depth == 0.0)) return vec4(0.0);
     float fog = 0.0;
     if (u_fog.x + u_haze > 0.0) {
         u_boundsMax.z = u_fog.z + max((u_fog.y + u_fogVariation.x) * 3.0, u_haze > 0.0 ? u_fog.y * 6.0 : 0.0);
@@ -52,7 +53,28 @@ void main() {
     }
     // Sand lies under the fog. The loaded sRGB attachment blends this premultiplied layer in linear light.
     float alpha = 1.0 - sand.a * (1.0 - fog);
-    if (alpha <= 0.0) discard;
+    if (alpha <= 0.0) return vec4(0.0);
     vec3 light = mix(sand.rgb, u_fogColor, fog);
-    outColor = vec4(shoulder(light / alpha) * alpha, alpha);
+    return vec4(shoulder(light / alpha) * alpha, alpha);
+}
+
+void main() {
+    float depth = subpassLoad(depthImage).r;
+    vec4 color = vec4(0.0);
+    if (haze.a > 0.0 && depth > 0.0) {
+        float behind = pivotDistance(depth) - distanceFromPivot;
+        float alpha = haze.a * (1.0 - exp(-max(behind, 0.0) * lens.x));
+        color = vec4(shoulder(haze.rgb) * alpha, alpha);
+    }
+    if (lens.z > 0.0) {
+        vec4 air = weather(depth);
+        color = air + (1.0 - air.a) * color;
+    }
+    if (lens.w > 0.0) {
+        // Approximate the display-space vignette in linear light within the same blend.
+        float gain = pow(1.0 - .045 * dot(edge, edge), 2.2);
+        color = vec4(color.rgb * gain, 1.0 - (1.0 - color.a) * gain);
+    }
+    if (color.a <= 0.0) discard;
+    outColor = color;
 }

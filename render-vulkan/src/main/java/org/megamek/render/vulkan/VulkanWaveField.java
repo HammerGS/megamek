@@ -69,28 +69,14 @@ public final class VulkanWaveField implements AutoCloseable {
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(descriptors)).pPushConstantRanges(range), null, result), "Create wave layout");
             pipelineLayout = result.get(0);
-            pipeline = pipeline(stack, cache, fftShader);
+            pipeline = VulkanDevice.computePipeline(device, cache, pipelineLayout, fftShader);
             if (ocean) {
-                seedPipeline = pipeline(stack, cache, seedShader);
-                finishPipeline = pipeline(stack, cache, finishShader);
+                seedPipeline = VulkanDevice.computePipeline(device, cache, pipelineLayout, seedShader);
+                finishPipeline = VulkanDevice.computePipeline(device, cache, pipelineLayout, finishShader);
             }
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
-        }
-    }
-
-    private long pipeline(MemoryStack stack, long cache, ByteBuffer shader) {
-        long module = VulkanDevice.shaderModule(device, shader);
-        try {
-            var result = stack.mallocLong(1);
-            var stage = VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-                  .stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
-            check(vkCreateComputePipelines(device, cache, VkComputePipelineCreateInfo.calloc(1, stack)
-                  .sType$Default().stage(stage).layout(pipelineLayout), null, result), "Create wave pipeline");
-            return result.get(0);
-        } finally {
-            vkDestroyShaderModule(device, module, null);
         }
     }
 

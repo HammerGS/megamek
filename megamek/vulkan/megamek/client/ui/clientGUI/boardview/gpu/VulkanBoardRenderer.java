@@ -200,6 +200,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         weather.tune(tuning);
     }
 
+    void depthCues(boolean enabled) { weather.depthCues = enabled; }
+
+    void vignette(boolean enabled) { weather.vignette = enabled; }
+
     void eid(boolean enabled) {
         if (enabled) {
             if (edges == null) { throw new IllegalStateException("Wireframe pipeline unavailable"); }
@@ -467,9 +471,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             target.end(cmd);
         }
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
-        if (!eid && !board.tactical()) {
-            calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds);
-        }
+        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds,
+              !eid && !board.tactical());
         if (fieldOfView != null) {
             fieldOfView.draw(cmd, board, camera);
             calls++;

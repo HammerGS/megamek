@@ -65,7 +65,9 @@ public final class VulkanTarget implements AutoCloseable {
             for (int i = 0; i < images.length; i++) {
                 int usage = (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                       | (i == depthIndex ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-                if (!sampled && i == depthIndex) { usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT; }
+                if (!sampled && i == depthIndex) {
+                    usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+                }
                 images[i] = new VulkanImage(gpu, width, height, formats[i], usage, aspect(i),
                       !sampled && i == 0 ? UI_FORMATS[0] : VK_FORMAT_UNDEFINED);
                 views.put(i, images[i].view());

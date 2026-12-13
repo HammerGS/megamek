@@ -165,16 +165,7 @@ public final class VulkanSkyVisibility implements AutoCloseable {
                   .pSetLayouts(stack.longs(descriptors)).pPushConstantRanges(range), null, result),
                   "Create sky layout");
             layout = result.get(0);
-            long module = VulkanDevice.shaderModule(device, shader);
-            try {
-                var stage = VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-                      .stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
-                check(vkCreateComputePipelines(device, cache, VkComputePipelineCreateInfo.calloc(1, stack)
-                      .sType$Default().stage(stage).layout(layout), null, result), "Create sky search");
-                pipeline = result.get(0);
-            } finally {
-                vkDestroyShaderModule(device, module, null);
-            }
+            pipeline = VulkanDevice.computePipeline(device, cache, layout, shader);
         }
 
         @Override

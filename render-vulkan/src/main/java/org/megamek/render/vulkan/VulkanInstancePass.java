@@ -62,27 +62,11 @@ public final class VulkanInstancePass implements AutoCloseable {
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result), "Create instance layout");
             layout = result.get(0);
-            compact = pipeline(cache, compactCode);
-            cull = pipeline(cache, cullCode);
+            compact = VulkanDevice.computePipeline(device, cache, layout, compactCode);
+            cull = VulkanDevice.computePipeline(device, cache, layout, cullCode);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
-        }
-    }
-
-    private long pipeline(long cache, ByteBuffer code) {
-        try (var stack = MemoryStack.stackPush()) {
-            var result = stack.mallocLong(1);
-            long module = VulkanDevice.shaderModule(device, code);
-            try {
-                var stage = VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-                      .stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
-                check(vkCreateComputePipelines(device, cache, VkComputePipelineCreateInfo.calloc(1, stack)
-                      .sType$Default().stage(stage).layout(layout), null, result), "Create instance compute pipeline");
-                return result.get(0);
-            } finally {
-                vkDestroyShaderModule(device, module, null);
-            }
         }
     }
 

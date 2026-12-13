@@ -303,6 +303,21 @@ public final class VulkanDevice implements AutoCloseable {
         }
     }
 
+    /** The caller owns the pipeline. The shader module lives only for the duration of creation. */
+    static long computePipeline(VkDevice device, long cache, long layout, ByteBuffer code) {
+        long module = shaderModule(device, code);
+        try (var stack = MemoryStack.stackPush()) {
+            var result = stack.mallocLong(1);
+            var stage = VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
+                  .stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
+            check(vkCreateComputePipelines(device, cache, VkComputePipelineCreateInfo.calloc(1, stack)
+                  .sType$Default().stage(stage).layout(layout), null, result), "Create compute pipeline");
+            return result.get(0);
+        } finally {
+            vkDestroyShaderModule(device, module, null);
+        }
+    }
+
     /** Only during pipeline creation. The caller releases the module after the pipeline has been created. */
     static long shaderModule(VkDevice device, ByteBuffer code) {
         try (var stack = MemoryStack.stackPush()) {

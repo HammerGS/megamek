@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -21,6 +22,11 @@ final class VulkanWeather {
     private final GpuAtmosphere.GroundBounds bounds = new GpuAtmosphere.GroundBounds();
     private float calmDrift = GpuAtmosphere.FOG_CALM_DRIFT;
     private boolean scattering;
+    boolean depthCues, vignette;
+    private final Color haze = new Color();
+    private final float[] lens = new float[12];
+    private boolean focused;
+    private float elapsedFocus;
 
     VulkanWeather(VulkanVolumes volumes, VulkanCloudField field, VulkanPrecipitation precipitation) {
         this.volumes = volumes;
@@ -39,6 +45,10 @@ final class VulkanWeather {
         var effects = settings.effects();
         scattering = settings.fog() > 0 || settings.haze() > 0 || effects.sand() > 0;
         float exposure = lighting.exposure(settings.exposure());
+        BoardAtmosphere.depthHaze(lighting, settings.pressure().isVacuum(), haze);
+        lens[4] = haze.r * exposure;
+        lens[5] = haze.g * exposure;
+        lens[6] = haze.b * exposure;
         if (effects.hasParticles()) { precipitation.configure(effects, lighting, exposure); }
         if (!scattering) { return; }
         bounds.update(scene);
@@ -91,23 +101,43 @@ final class VulkanWeather {
     }
 
     void advance(BoardAtmosphere.Effects effects, float elapsed) {
+        if (focused) { elapsedFocus += elapsed; }
         if (cloudy) { clouds.advance(effects, elapsed); }
         if (scattering) { drift.advance(effects, elapsed, calmDrift); }
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,
-          BoardAtmosphere.Settings settings, float seconds) {
+          BoardAtmosphere.Settings settings, float seconds, boolean showWeather) {
         int calls = 0;
-        if (scattering) {
+        boolean measure = showWeather && depthCues;
+        boolean scatter = showWeather && scattering;
+        if (measure) {
+            var view = camera.camera;
+            lens[0] = view.far;
+            lens[1] = view.near - view.far;
+            lens[2] = view.pivotDepth;
+            lens[3] = view.perspective ? view.near / (view.far - view.near) : 0;
+            lens[8] = GpuDepthCues.inverseSpan(view);
+            lens[9] = GpuDepthCues.focusBlend(focused, elapsedFocus);
+        }
+        focused = measure;
+        elapsedFocus = 0;
+        if (scatter) {
             layer[16] = drift.fog.x;
             layer[17] = drift.fog.y;
             layer[18] = drift.sand.x;
             layer[19] = drift.sand.y;
             layer[26] = drift.grains;
-            volumes.draw(cmd, target, layer, VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height()));
+            VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height());
+        }
+        if (measure || scatter || vignette) {
+            lens[7] = measure ? GpuDepthCues.STRENGTH : 0;
+            lens[10] = scatter ? 1 : 0;
+            lens[11] = vignette ? 1 : 0;
+            volumes.draw(cmd, target, layer, inverse.val, lens, measure);
             calls++;
         }
-        if (settings.effects().hasParticles()) {
+        if (showWeather && settings.effects().hasParticles()) {
             calls += precipitation.draw(cmd, target, camera, projection, scene, settings.effects(), seconds);
         }
         return calls;

@@ -207,6 +207,12 @@ public final class VulkanBoardPreview {
                 board.eid(false);
                 camera.setTactical(false, scene);
                 camera.reset(scene);
+                board.depthCues(true);
+                board.vignette(true);
+                save(render(board, target, commands, readback, 0), path.resolve(name + "-lens.png"));
+                profile(gpu, board, target, commands, "lens", null);
+                board.depthCues(false);
+                board.vignette(false);
                 record Weather(String label, BoardAtmosphere.Settings sky) { }
                 var views = List.of(
                       new Weather("sand", new BoardAtmosphere.Settings(13, 0, 0, 3, 0, 0,
@@ -232,6 +238,7 @@ public final class VulkanBoardPreview {
                         profile(gpu, board, target, commands, weather.label(), null);
                     }
                 }
+                VulkanDepthCuesCheck.verify(view, camera, readback, eid);
             }
         }
     }
@@ -674,7 +681,7 @@ public final class VulkanBoardPreview {
         long[] cull = new long[count], opaque = new long[count], water = new long[count];
         int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
         boolean refracts = false;
-        boolean movingClouds = view.equals("clouds");
+        boolean advanceWeather = view.equals("clouds") || view.equals("lens");
         try (var second = new VulkanCommands(gpu);
               var even = new VulkanTimings(gpu, first, 3);
               var odd = new VulkanTimings(gpu, second, 3)) {
@@ -702,8 +709,8 @@ public final class VulkanBoardPreview {
                     motion.update();
                 }
                 long start = System.nanoTime();
-                // Cloud advection follows the live wind integral, independent of the explicit animation time.
-                if (movingClouds) { board.advance(1.0 / 60); }
+                // Cloud advection and focus easing follow the live frame delta.
+                if (advanceWeather) { board.advance(1.0 / 60); }
                 int calls = board.render(commands.begin(), target, (frame + 30) / 60f, timer);
                 commands.submit();
                 if (frame >= 0) {

@@ -195,9 +195,12 @@ public final class VulkanShaders {
             compiler.compile("sky-volume", shaderc_compute_shader, read("sky-volume.glsl"));
             compiler.compile("cloud-field", shaderc_compute_shader,
                   read("cloud-field.glsl").replace("// CLOUD_INTEGRATION", read("cloud-integration.glsl")));
+            var cues = read("depth-cues.glsl");
+            compiler.compile("depth-focus", shaderc_compute_shader, read("depth-focus.glsl").replace("// DEPTH_CUES", cues));
             compiler.compile("ground-weather.vert", shaderc_vertex_shader, read("ground-weather.vert"));
-            compiler.compile("ground-weather.frag", shaderc_fragment_shader, read("ground-weather.frag").replace(
-                  "// WEATHER", String.join("\n", read("tone-curve.glsl"), read("ground-layer.glsl"),
+            compiler.compile("ground-weather.frag", shaderc_fragment_shader, read("ground-weather.frag")
+                  .replace("// DEPTH_CUES", cues)
+                  .replace("// WEATHER", String.join("\n", read("tone-curve.glsl"), read("ground-layer.glsl"),
                         read("weather-fog.glsl"), read("weather-sand.glsl"))));
             var falling = read("weather-particles.vert").replace("#version 330 core", "#version 450\n#define VK_BOARD");
             var particle = read("weather-particles.frag").replace("#version 330 core", "#version 450\n#define VK_BOARD")
