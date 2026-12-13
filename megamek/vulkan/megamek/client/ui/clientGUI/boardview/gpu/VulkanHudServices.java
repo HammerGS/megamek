@@ -4,11 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.lwjgl.glfw.GLFW.*;
 
 import java.lang.reflect.Proxy;
-import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
@@ -28,7 +27,8 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanHudServices implements AutoCloseable, Clipboard {
     private final VulkanWindow window;
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
-    private final List<LifecycleListener> lifecycle = new ArrayList<>();
+    // The libGDX timer unregisters itself on its own thread while the window disposes the same listeners.
+    private final CopyOnWriteArrayList<LifecycleListener> lifecycle = new CopyOnWriteArrayList<>();
     private final EnumMap<SystemCursor, Long> cursors = new EnumMap<>(SystemCursor.class);
     private SystemCursor current = SystemCursor.Arrow;
     private SystemCursor widget = SystemCursor.Arrow;
@@ -250,7 +250,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     public void close() {
         GpuHost.standaloneApplication(null);
         try {
-            for (var listener : List.copyOf(lifecycle)) { listener.dispose(); }
+            for (var listener : lifecycle) { listener.dispose(); }
         } finally {
             try {
                 glfwSetCursor(window.handle(), 0);
