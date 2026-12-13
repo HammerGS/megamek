@@ -1,9 +1,13 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
+import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
+
 import java.io.IOException;
 import java.util.List;
 
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -20,10 +24,14 @@ import megamek.common.units.EntityMovementType;
 
 /** A local client's movement turn. Only the packet transport is replaced. */
 final class VulkanMovementCheck {
-    private enum Step { PRONE, RISK, TIP, RESET, START, WALK, PLAN, FACE, CLEAR, REPLAN, DONE }
+    private enum Step {
+        PRONE, RISK, TIP, RESET, OVERLAYS, ENABLE, DAMAGE, DISABLE, HIDE, START, WALK, PLAN, MAP, TURN, FACE,
+        CLEAR, REPLAN, DONE
+    }
 
     private Coords destination;
     private int actor, frames, facing;
+    private boolean openedMap;
     private Entity unit;
     private Step step = Step.PRONE;
     private MovementDisplay display;
@@ -129,9 +137,49 @@ final class VulkanMovementCheck {
                     unit.setProne(false);
                     display.selectEntity(actor);
                 });
+                step = Step.OVERLAYS;
+            }
+            case OVERLAYS -> {
+                if (plan.traits().stand() != null) { break; }
+                VulkanClientCheck.button(session, "utility-overlays");
+                step = Step.ENABLE;
+            }
+            case ENABLE -> {
+                VulkanClientCheck.button(session, "overlay-damage");
+                VulkanClientCheck.button(session, "utility-overlays");
+                step = Step.DAMAGE;
+            }
+            case DAMAGE -> {
+                var numbers = session.units().damageNumbers();
+                var sight = frame.scene().fieldOfView();
+                if (numbers.isEmpty() || !sight.active()) { break; }
+                var record = state.presentedRecord(actor);
+                var origin = state.presented(actor).position();
+                for (var entry : numbers.entrySet()) {
+                    Coords hex = entry.getKey();
+                    int index = hex.getX() * sight.height() + hex.getY();
+                    if (origin.equals(hex) || !sight.hexes().get(index).hasLineOfSight()
+                          || Math.round(record.damage().get(origin.distance(hex))) != entry.getValue()) {
+                        throw new AssertionError("Unexpected damage label at " + hex);
+                    }
+                }
+                if (!damageLabelVisible(session)) { throw new AssertionError("No damage labels on stage"); }
+                VulkanClientCheck.capture(session, "client-damage");
+                VulkanClientCheck.button(session, "utility-overlays");
+                step = Step.DISABLE;
+            }
+            case DISABLE -> {
+                VulkanClientCheck.button(session, "overlay-damage");
+                VulkanClientCheck.button(session, "utility-overlays");
+                step = Step.HIDE;
+            }
+            case HIDE -> {
+                if (damageLabelVisible(session) || !session.units().damageNumbers().isEmpty()) {
+                    throw new AssertionError("Damage overlay persisted after being disabled");
+                }
                 step = Step.START;
             }
-            case PLAN, REPLAN -> {
+            case PLAN, MAP, TURN, REPLAN -> {
                 if (plan.route().isEmpty()) { break; }
                 if (!plan.legal() || plan.cost() != 1 || plan.type() != EntityMovementType.MOVE_WALK
                       || !destination.equals(plan.destination()) || !destination.equals(plan.route().getLast().coords())) {
@@ -140,6 +188,18 @@ final class VulkanMovementCheck {
                 VulkanUiCheck.onSwing(() -> verifyPath(display.getPlannedMovement()));
                 if (step == Step.PLAN) {
                     VulkanClientCheck.capture(session, "client-move");
+                    openedMap = VulkanClientCheck.visibleButton(session, "minimap-canvas") == null;
+                    if (openedMap) { VulkanClientCheck.button(session, "utility-map"); }
+                    step = Step.MAP;
+                } else if (step == Step.MAP) {
+                    var map = VulkanClientCheck.visibleButton(session, "minimap-canvas");
+                    if (map == null) { break; }
+                    VulkanClientCheck.capture(session, "client-minimap");
+                    orbit(session, map);
+                    if (openedMap) { VulkanClientCheck.button(session, "minimap-close"); }
+                    step = Step.TURN;
+                } else if (step == Step.TURN) {
+                    if (openedMap && VulkanClientCheck.visibleButton(session, "minimap-canvas") != null) { break; }
                     facing = (plan.facing() + 1) % 6;
                     Coords aim = destination.translated(facing);
                     if (VulkanClientCheck.hexPoint(session, aim, false) == null) {
@@ -179,6 +239,24 @@ final class VulkanMovementCheck {
             case DONE -> { }
         }
         return false;
+    }
+
+    private static void orbit(VulkanBoardSession session, Vector2 point) {
+        var input = session.input();
+        var camera = input.battle().camera;
+        var size = session.window().metrics();
+        double x = (point.x + .5f) / size.ratioX(), y = (point.y + .5f) / size.ratioY();
+        float start = camera.azimuth();
+        input.button(x, y, Input.Buttons.MIDDLE, GLFW_PRESS, 0);
+        input.move(x + 32, y);
+        if (start == camera.azimuth()) { throw new AssertionError("Minimap orbit did not reach the camera"); }
+        input.move(x, y);
+        input.button(x, y, Input.Buttons.MIDDLE, GLFW_RELEASE, 0);
+    }
+
+    private static boolean damageLabelVisible(VulkanBoardSession session) {
+        Group labels = session.input().battle().stage().getRoot().findActor("board-tags");
+        return labels.getChildren().notEmpty() && labels.getChildren().first().isVisible();
     }
 
     private void verifySent() {

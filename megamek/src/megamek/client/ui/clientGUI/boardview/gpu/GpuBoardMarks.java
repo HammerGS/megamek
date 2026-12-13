@@ -47,6 +47,12 @@ final class GpuBoardMarks {
     interface Triangle {
         void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity);
 
+        default void fan(Vector3[] fill, Color color) {
+            for (int i = 1; i <= 6; i++) {
+                triangle(fill[0], fill[i], fill[i % 6 + 1], color, color.a);
+            }
+        }
+
         default void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, float opacity) {
             triangle(a, b, c, color, opacity);
             triangle(c, d, a, color, opacity);

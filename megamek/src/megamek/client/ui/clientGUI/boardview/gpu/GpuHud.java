@@ -195,6 +195,9 @@ final class GpuHud implements GpuBoardHud {
     private final GpuArrivalCues arrivalCues;
     private final GpuIncomingCues incomingCues;
     private final GpuBoardTags boardTags;
+    private Map<Coords, Integer> tagNumbers;
+    private List<GpuBoardTagProjection.HexTag> tagNames;
+    private long tagView = -1;
     private final GpuBoardTags routeRolls;
     /** The layer of Help, Menu, Players and the tuning panel: a focus in it is that dialog's Esc step. */
     private final Group dialogs;
@@ -465,6 +468,7 @@ final class GpuHud implements GpuBoardHud {
     @Override
     public void resize(int width, int height, float displayScale) {
         scale = displayScale;
+        tagView = -1;
         ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / displayScale);
         stage.getViewport().update(width, height, true);
         metrics = Metrics.of(stage.getWidth(), stage.getHeight());
@@ -603,9 +607,18 @@ final class GpuHud implements GpuBoardHud {
         incomingCues.cues(cues);
     }
 
-    /** The board's tags on the hexes the camera shows, before this frame's update. */
-    void boardTags(List<GpuBoardTags.Tag> tags) {
-        boardTags.tags(tags);
+    /** Immutable label sets are replaced when their contents or supporting terrain change. */
+    void boardTags(BoardScene scene, BoardCamera camera, Map<Coords, Integer> numbers,
+          List<GpuBoardTagProjection.HexTag> names) {
+        if (scene == null) {
+            numbers = Map.of();
+            names = List.of();
+        }
+        if (tagNumbers == numbers && tagNames == names && tagView == camera.revision()) { return; }
+        tagNumbers = numbers;
+        tagNames = names;
+        tagView = camera.revision();
+        boardTags.tags(GpuBoardTagProjection.boardTags(scene, camera, stage, scale, numbers, names));
     }
 
     /** The plates of the rolls the planned route needs, before this frame's update. */

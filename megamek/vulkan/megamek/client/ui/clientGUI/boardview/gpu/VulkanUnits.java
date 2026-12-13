@@ -115,6 +115,8 @@ final class VulkanUnits implements AutoCloseable {
               GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty());
     }
 
+    Map<Coords, Integer> damageNumbers() { return marks == null ? Map.of() : marks.damageNumbers(); }
+
     void clearMarks() { marks = null; }
 
     int modelsDrawn() { return modelsDrawn; }

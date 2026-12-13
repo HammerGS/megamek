@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Vector2;
@@ -13,9 +14,61 @@ import megamek.common.board.Coords;
 
 /** Places hex labels in stage units (y up) against the board and camera used to draw the route. */
 record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
-    static final float MIN_SPACING = 14;
+    private static final float MIN_SPACING = 14;
     /** When a route runs almost vertically on screen, put its rolls on the right. */
     private static final float ROLL_SIDEWAYS = .2f;
+
+    /**
+     * A name the board shows beside a hex; a fire mission hex's also carries its number in the mission ({@code 0} for
+     * none) in the bot's colour.
+     */
+    record HexTag(Coords hex, String text, int number, int rgb) {
+        HexTag(Coords hex, String text) {
+            this(hex, text, 0, 0);
+        }
+    }
+
+    /** The fewest stage units between hex centres for the Damage overlay's numbers to stay readable. */
+    private static final float DAMAGE_NUMBER_SPACING = 30;
+    /** The fewest stage units between hex centres for the bot role marks' names. */
+    private static final float BOT_TAG_SPACING = MIN_SPACING;
+
+    /**
+     * The board's tags on each hex the camera shows, where its centre lies in stage units (y up): the Damage overlay's
+     * expected damage on each hex, none while the hexes are too small on the screen for a number each, and the names
+     * of the selected bot lances' role marks beside their hexes.
+     */
+    static List<GpuBoardTags.Tag> boardTags(BoardScene scene, BoardCamera boardCamera, Stage view, float layoutScale,
+          Map<Coords, Integer> numbers, List<HexTag> botTags) {
+        if (scene == null || numbers.isEmpty() && botTags.isEmpty()) {
+            return List.of();
+        }
+        Camera camera = boardCamera.camera;
+        float stage = view.getWidth() / camera.viewportWidth;
+        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage;
+        if ((numbers.isEmpty() || hexPixels < DAMAGE_NUMBER_SPACING)
+              && (botTags.isEmpty() || hexPixels < BOT_TAG_SPACING)) { return List.of(); }
+        List<GpuBoardTags.Tag> shown = new ArrayList<>();
+        var projection = new GpuBoardTagProjection(scene, camera, stage);
+        if (hexPixels >= DAMAGE_NUMBER_SPACING) {
+            for (Map.Entry<Coords, Integer> number : numbers.entrySet()) {
+                Vector2 at = projection.onStage(view, number.getKey(), 0);
+                if (at != null) {
+                    shown.add(new GpuBoardTags.Tag(at, Integer.toString(number.getValue()), false));
+                }
+            }
+        }
+        if (hexPixels >= BOT_TAG_SPACING) {
+            for (HexTag tag : botTags) {
+                // beside the hex, clear of its ring
+                Vector2 at = projection.onStage(view, tag.hex(), BoardGeometry.WIDTH / 2);
+                if (at != null) {
+                    shown.add(new GpuBoardTags.Tag(at, tag.text(), true, tag.number(), tag.rgb()));
+                }
+            }
+        }
+        return shown;
+    }
 
     /** Use the current plan and selection so a cleared route immediately loses its plates and hover card. */
     static List<GpuBoardTags.Tag> routeRolls(BoardScene scene, BoardSource.Frame frame, GpuHudState state,
@@ -75,7 +128,7 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
     }
 
     /** Null off the board, behind the camera or outside the stage. */
-    Vector2 onStage(Stage view, Coords coords, float east) {
+    private Vector2 onStage(Stage view, Coords coords, float east) {
         if (scene.tile(coords) == null) { return null; }
         Vector2 at = GpuNameplates.project(camera, hexPoint(scene, coords).add(east, 0, 0));
         if (at == null) { return null; }

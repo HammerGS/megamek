@@ -7,11 +7,9 @@ import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -46,8 +44,8 @@ import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardTagProjection.HexTag;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
@@ -81,14 +79,6 @@ final class GpuBoardOverlay implements Disposable {
     private static final float DRIFT_DASH_HEXES = .16f;
     private static final float DRIFT_GAP_HEXES = .1f;
     private static final float DRIFT_HEAD_HEXES = .24f;
-    /** Deployment's reach bands: short mint, medium amber, long coral; a tint over each band and its border. */
-    private static final Color REACH_AMBER = new Color(1, .78f, .3f, 1);
-    private static final float REACH_TINT = .3f;
-    /** Weapons that reach further, artillery's map sheets, are left out of the bands. */
-    private static final int REACH_LIMIT = 30;
-    /** The index of each band in a record weapon's ranges (RangeType). */
-    private static final int SHORT = 1;
-    private static final int LONG = 3;
     /**
      * The bot routes' strength: all of them while no allied bot lance or unit is selected, else the selection's at
      * full strength and the others faded.
@@ -99,21 +89,6 @@ final class GpuBoardOverlay implements Disposable {
     private static final int ROUTE_CHEVRON_EVERY = 5;
     /** The selected bot route's pulse, against the plotted route's. */
     private static final float ROUTE_PULSE_SHARE = .7f;
-
-    /**
-     * The deploying unit's weapon reach (deployment's Ranges and Damage overlays): the hex it stands on or would be
-     * placed on, and the longest short, medium and long range of its usable weapons, in hexes. With its expected damage
-     * by range ({@code damage}, empty for the bands alone) each hex in reach shades by what the unit would deal there,
-     * on the hexes it would see only while {@code sight} computed its line of sight (an own unit's preview).
-     */
-    private record Reach(Coords from, int shortRange, int mediumRange, int longRange, List<Float> damage,
-          BoardFieldOfView sight) { }
-
-    /** The Damage overlay's heat: a hex's tint from its share of the unit's peak damage, low to high. */
-    private static final Color DAMAGE_LOW = new Color(1, .86f, .35f, 1);
-    private static final Color DAMAGE_HIGH = new Color(1, .2f, .16f, 1);
-    private static final float DAMAGE_TINT_MIN = .14f;
-    private static final float DAMAGE_TINT_MAX = .58f;
 
     private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider(),
           (camera, renderables) -> { });
@@ -129,8 +104,7 @@ final class GpuBoardOverlay implements Disposable {
     private ModelInstance movementMarkers;
     /** Deployment's reach bands, a mesh of their own: the preview moving them rebuilds only them. */
     private ModelInstance reachOverlay;
-    /** The reach and view the reach mesh shows. */
-    private Reach reachShown;
+    private final GpuBoardReach reach;
     private boolean reachTactical;
     /** The allied bots' routes, a mesh of their own: a new selection rebuilds only them. */
     private ModelInstance botRoutes;
@@ -146,11 +120,6 @@ final class GpuBoardOverlay implements Disposable {
     private boolean routesTactical;
     private Object routesTiles;
     private int routesRevision;
-    /** Each hex's fill draped over its surface, the centre then the six corners; kept while the terrain is. */
-    private final Map<Coords, Vector3[]> fills = new HashMap<>();
-    /** The terrain (by identity) and board geometry the fills lie on. */
-    private Object fillsTiles;
-    private int fillsRevision;
     private long builds;
     private final GpuBoardMarks marks = new GpuBoardMarks();
     /** The hexes artillery rounds in the air are coming down on, marked until each lands. */
@@ -162,8 +131,6 @@ final class GpuBoardOverlay implements Disposable {
     private GpuMovePlan.Snapshot move;
     private GpuFireOrders.Snapshot fire;
     private GpuPhysicalOptions.Snapshot physical;
-    /** Deployment's weapon reach on the board (#reach), or null while none shows. */
-    private Reach reach;
     /** The client's movement palette, captured on the EDT for both views and the route pulse. */
     private Map<GpuMovePlan.Band, Integer> movementColors = Map.of();
     private int hoveredUnit = Entity.NONE;
@@ -198,6 +165,7 @@ final class GpuBoardOverlay implements Disposable {
     /** The live view shares its installed ground with units and overlays; standalone previews may supply their own. */
     GpuBoardOverlay(ShaderProgram program, BoardSurface.Cache surfaces) {
         this.surfaces = surfaces;
+        reach = new GpuBoardReach(surfaces);
         shapes = new ShapeRenderer(5000, program);
         ghostLight.set(new ColorAttribute(ColorAttribute.AmbientLight, .6f, .6f, .6f, 1));
         ghostLight.add(new DirectionalLight().set(.5f, .5f, .5f, -.4f, .3f, -1));
@@ -205,11 +173,11 @@ final class GpuBoardOverlay implements Disposable {
 
     /** Switch ground-contact sampling with the installed terrain mode and rebuild draped marks once. */
     void columns(boolean value) {
-        if (columns != value) { columns = value; surfaces.columns(value); revision = -1; }
+        if (columns != value) { columns = value; surfaces.columns(value); terrainChanged(); }
     }
 
     /** Draped marks follow the installed geometry when a crater or a detail level finishes preparing. */
-    void terrainChanged() { revision = -1; }
+    void terrainChanged() { revision = -1; reach.invalidate(); }
 
     /**
      * Shows the frame's overlay. The marks are worked out again only when what they show changed: the scene's units,
@@ -232,11 +200,9 @@ final class GpuBoardOverlay implements Disposable {
         boolean same = sameDrawing(scene, frame.scene()) && panels.fire() == fire && panels.physical() == physical
               && view.tactical() == tactical;
         // A hovered unit hides the hover route (G3), so for the meshes only whether one is hovered counts.
-        Reach nextReach = reach(frame.scene(), frame.status(), state, view.hoveredUnit());
         boolean sameMeshes = same && panels.move() == move && preferences.movementColors().equals(movementColors)
               && (view.hoveredUnit() == Entity.NONE) == (hoveredUnit == Entity.NONE)
               && revision == BoardGeometry.revision();
-        reach = nextReach;
         scene = frame.scene();
         move = panels.move();
         fire = panels.fire();
@@ -246,7 +212,7 @@ final class GpuBoardOverlay implements Disposable {
         tactical = view.tactical();
         revision = BoardGeometry.revision();
         marks.update(frame, state, tactical, hoveredUnit);
-        updateReach();
+        updateReach(frame, state);
         GpuBotDock.Target selected = GpuBotDock.target(state);
         updateBotRoutes(panels.botRoutes(), GpuBotOrderMarks.withPlanned(panels.botGround(), state.plannedFire),
               selected == null ? Set.of() : Set.copyOf(selected.units()));
@@ -744,128 +710,21 @@ final class GpuBoardOverlay implements Disposable {
         return sink.end();
     }
 
-    /**
-     * Deployment's weapon reach on the board, only with the Damage overlay on: the enemy under the pointer's damage;
-     * else, in the local turn, the acting unit's damage where it sees, from where it stands, the pointer's preview or
-     * the hex it was placed on; else the clicked enemy's damage. A unit without a damage curve shows its range bands.
-     * Null when none of them is on the board with a usable weapon.
-     */
-    private static Reach reach(BoardScene scene, GpuBattleStatus.Snapshot status, GpuHudState state, int hovered) {
-        if (scene == null || !GpuHud.damagePhase(status)
-              || state.deployOverlay != GpuHudState.DeployOverlay.DAMAGE) {
-            return null;
-        }
-        Reach peeked = enemyReach(scene, state, hovered);
-        if (peeked != null) {
-            return peeked;
-        }
-        if (status.myTurn()) {
-            Reach own = reach(scene, status.actorId(), state.presentedRecord(status.actorId()), true,
-                  scene.fieldOfView());
-            if (own != null) {
-                return own;
-            }
-        }
-        return enemyReach(scene, state, state.inspected);
-    }
-
-    /** The damage reach of {@code id} when it is a listed, uncloaked unit not the player's; null otherwise. */
-    private static Reach enemyReach(BoardScene scene, GpuHudState state, int id) {
-        GpuBattleStatus.UnitStatus unit = state.presented(id);
-        if (unit == null || unit.side() == GpuBattleStatus.Side.OWN || unit.sensorContact()) {
-            return null;
-        }
-        return reach(scene, id, state.peekRecord.unitId() == id ? state.peekRecord : state.presentedRecord(id), true,
-              null);
-    }
-
-    /**
-     * {@code id}'s reach from its hex on the board by its {@code record}, with its damage curve when {@code damage}
-     * asks for it and the record has one; null off the board or without a weapon.
-     */
-    private static Reach reach(BoardScene scene, int id, GpuUnitRecord.Snapshot record, boolean damage,
-          BoardFieldOfView sight) {
-        if (record.unitId() != id) {
-            return null;
-        }
-        Coords from = null;
-        for (BoardScene.Unit unit : scene.units()) {
-            if (unit.id() == id && unit.attachment() == null && !unit.sensorContact()) {
-                from = unit.location().coords();
-                break;
-            }
-        }
-        if (from == null) {
-            return null;
-        }
-        int[] bands = bands(record);
-        if (damage && !record.damage().isEmpty()) {
-            return new Reach(from, bands[SHORT], bands[SHORT + 1], bands[LONG], record.damage(),
-                  sight == null || !sight.active() ? null : sight);
-        }
-        return bands[LONG] > 0 ? new Reach(from, bands[SHORT], bands[SHORT + 1], bands[LONG], List.of(), null) : null;
-    }
-
-    /**
-     * A record's short, medium and long reach in hexes (indexed SHORT to LONG): the farthest of its working direct-fire
-     * weapons in each band; long is 0 without one.
-     */
-    static int[] bands(GpuUnitRecord.Snapshot record) {
-        int[] bands = new int[LONG + 1];
-        for (GpuUnitRecord.RecordWeapon weapon : record.weapons()) {
-            List<Integer> ranges = weapon.ranges();
-            if (weapon.destroyed() || weapon.crippled() || ranges.size() <= LONG || ranges.get(LONG) > REACH_LIMIT) {
-                continue;
-            }
-            for (int band = SHORT; band <= LONG; band++) {
-                bands[band] = Math.max(bands[band], ranges.get(band));
-            }
-        }
-        return bands;
-    }
-
-    /** Rebuilds the reach mesh when the reach, the terrain, the view or the board geometry changed. */
-    private void updateReach() {
-        Object tiles = scene == null ? null : scene.tiles();
-        int geometry = BoardGeometry.revision();
-        if (tiles != fillsTiles || geometry != fillsRevision) {
-            fills.clear();
-            fillsTiles = tiles;
-            fillsRevision = geometry;
-            reachShown = null;
-        }
-        Reach next = scene == null ? null : reach;
-        if (Objects.equals(next, reachShown) && tactical == reachTactical) {
-            return;
-        }
-        reachShown = next;
+    private void updateReach(BoardSource.Frame frame, GpuHudState state) {
+        if (!reach.update(frame, state, hoveredUnit) && tactical == reachTactical) { return; }
         reachTactical = tactical;
-        damageNumbers = Map.of();
         if (reachOverlay != null) {
             reachOverlay.model.dispose();
             reachOverlay = null;
         }
-        if (next != null) {
-            radius = BoardGeometry.WIDTH / 2;
+        if (reach.visible()) {
             Sink sink = new Sink(material(tactical));
-            if (next.damage().isEmpty()) {
-                reachBands(sink);
-            } else {
-                reachDamage(sink);
-            }
+            reach.draw(sink);
             reachOverlay = sink.end();
         }
     }
 
-    /**
-     * A name the board shows beside a hex; a fire mission hex's also carries its number in the mission ({@code 0} for
-     * none) in the bot's colour.
-     */
-    record HexTag(Coords hex, String text, int number, int rgb) {
-        HexTag(Coords hex, String text) {
-            this(hex, text, 0, 0);
-        }
-    }
+    Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
 
     /**
      * The names the bot order marks carry: where a convoy leaves, each escort place, each fire mission hex and each
@@ -1019,7 +878,7 @@ final class GpuBoardOverlay implements Disposable {
     private boolean escortPlace(Sink sink, GpuBotOrderMarks.Place place, float strength, boolean selected) {
         Coords hex = place.place().hex();
         BoardScene.Tile tile = scene.tile(hex);
-        Vector3[] fill = fill(hex);
+        Vector3[] fill = reach.fill(hex);
         if (tile == null || fill == null) {
             return false;
         }
@@ -1209,7 +1068,7 @@ final class GpuBoardOverlay implements Disposable {
     private boolean scootHex(Sink sink, GpuBotOrderMarks.Scoot scoot, Set<Integer> selected, float strength,
           boolean chosen) {
         BoardScene.Tile tile = scene.tile(scoot.hex());
-        Vector3[] fill = fill(scoot.hex());
+        Vector3[] fill = reach.fill(scoot.hex());
         if (tile == null || fill == null) {
             return false;
         }
@@ -1275,121 +1134,6 @@ final class GpuBoardOverlay implements Disposable {
         if (lit != null && travelled > 0 && last != null) {
             lit.arrive(List.of(route.unitIds(), points), hexes, last, rgb(route.color().getRGB()));
         }
-    }
-    /**
-     * The Damage overlay: each hex in reach, but the unit's own, tinted from pale amber to red and more opaque by the
-     * unit's expected damage at its distance against the most it deals anywhere; a hex it would not see stays clear.
-     * The farthest reach has its border.
-     */
-    private void reachDamage(Sink sink) {
-        List<Float> curve = reach.damage();
-        float peak = 0;
-        for (float value : curve) {
-            peak = Math.max(peak, value);
-        }
-        if (peak <= 0) {
-            return;
-        }
-        Set<Coords> reached = new HashSet<>();
-        Map<Coords, Integer> numbers = new HashMap<>();
-        Color tint = new Color();
-        for (Coords coords : within(reach.from(), curve.size() - 1)) {
-            int distance = reach.from().distance(coords);
-            float value = distance == 0 ? 0 : curve.get(distance);
-            if (value <= 0) {
-                continue;
-            }
-            reached.add(coords);
-            if (!sees(reach.sight(), coords)) {
-                continue;
-            }
-            numbers.put(coords, Math.round(value));
-            Vector3[] fill = fill(coords);
-            if (fill != null) {
-                // Squared, so the falloff from the peak reads: most loadouts stay near it over the short ranges.
-                float share = (value / peak) * (value / peak);
-                tint.set(DAMAGE_LOW).lerp(DAMAGE_HIGH, share);
-                tint.a = MathUtils.lerp(DAMAGE_TINT_MIN, DAMAGE_TINT_MAX, share);
-                sink.fan(fill, tint.cpy());
-            }
-        }
-        if (!reached.isEmpty()) {
-            outline(scene, surfaces, sink, reached, .09f, true, alpha(DAMAGE_HIGH, 1));
-        }
-        damageNumbers = Map.copyOf(numbers);
-    }
-
-    /** The Damage overlay's expected damage on each hex it tints; empty while it shows none. */
-    private Map<Coords, Integer> damageNumbers = Map.of();
-
-    Map<Coords, Integer> damageNumbers() {
-        return damageNumbers;
-    }
-
-    /** Whether a line of sight reaches {@code coords}: always without a computed one ({@code sight} null). */
-    private static boolean sees(BoardFieldOfView sight, Coords coords) {
-        if (sight == null) {
-            return true;
-        }
-        int x = coords.getX();
-        int y = coords.getY();
-        if (x < 0 || y < 0 || x >= sight.width() || y >= sight.height()) {
-            return false;
-        }
-        return sight.hexes().get(x * sight.height() + y).hasLineOfSight();
-    }
-
-    /** The reach bands as tinted hexes, nearest first, each band with its border. */
-    private void reachBands(Sink sink) {
-        Set<Coords> near = within(reach.from(), reach.shortRange());
-        Set<Coords> middle = within(reach.from(), reach.mediumRange());
-        Set<Coords> far = within(reach.from(), reach.longRange());
-        Color[] colors = { MINT, REACH_AMBER, CORAL };
-        List<Set<Coords>> sets = List.of(near, middle, far);
-        for (int band = 0; band < sets.size(); band++) {
-            Color tint = alpha(colors[band], REACH_TINT);
-            for (Coords coords : sets.get(band)) {
-                if (band == 0 || !sets.get(band - 1).contains(coords)) {
-                    Vector3[] fill = fill(coords);
-                    if (fill != null) {
-                        sink.fan(fill, tint);
-                    }
-                }
-            }
-            if (!sets.get(band).isEmpty()) {
-                outline(scene, surfaces, sink, sets.get(band), .09f, band == sets.size() - 1, alpha(colors[band], 1));
-            }
-        }
-    }
-
-    /** A hex's fill over its surface, the centre then the six corners, or null off the board. */
-    private Vector3[] fill(Coords coords) {
-        Vector3[] fill = fills.get(coords);
-        if (fill == null) {
-            BoardScene.Tile tile = scene.tile(coords);
-            if (tile == null) {
-                return null;
-            }
-            fill = new Vector3[7];
-            fill[0] = on(tile, BoardGeometry.center(coords, 0), .015f);
-            System.arraycopy(corners(scene, surfaces, tile, 1, .015f, Float.NaN), 0, fill, 1, 6);
-            fills.put(coords, fill);
-        }
-        return fill;
-    }
-
-    /** The hexes at most {@code range} from {@code from}, on the board or off it. */
-    private static Set<Coords> within(Coords from, int range) {
-        Set<Coords> set = new HashSet<>();
-        for (int x = from.getX() - range; x <= from.getX() + range; x++) {
-            for (int y = from.getY() - range; y <= from.getY() + range; y++) {
-                Coords coords = new Coords(x, y);
-                if (from.distance(coords) <= range) {
-                    set.add(coords);
-                }
-            }
-        }
-        return set;
     }
 
     /**
@@ -1698,7 +1442,6 @@ final class GpuBoardOverlay implements Disposable {
             botRoutes.model.dispose();
             botRoutes = null;
         }
-        fills.clear();
         // The ghost owns no GL object: its meshes and textures are the shown model's.
         ghost = null;
         ghostSource = null;
@@ -1744,7 +1487,8 @@ final class GpuBoardOverlay implements Disposable {
         }
 
         /** A hex filled from its centre ({@code fill[0]}) to its six corners. */
-        void fan(Vector3[] fill, Color color) {
+        @Override
+        public void fan(Vector3[] fill, Color color) {
             MeshPartBuilder mesh = reserve(7);
             short center = mesh.vertex(fill[0], null, color, null);
             short first = mesh.vertex(fill[1], null, color, null);

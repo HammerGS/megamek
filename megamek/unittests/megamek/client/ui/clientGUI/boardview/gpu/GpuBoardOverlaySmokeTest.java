@@ -404,9 +404,9 @@ class GpuBoardOverlaySmokeTest {
                 assertNotNull(field.get(overlay), "the aimed and scoot hexes draw");
                 String barrage = Messages.getString("GpuBoard.hud.bots.artillery.BARRAGE");
                 assertEquals(List.of(
-                      new GpuBoardOverlay.HexTag(aimed, barrage, 1, 0xC04040),
-                      new GpuBoardOverlay.HexTag(second, barrage, 2, 0xC04040),
-                      new GpuBoardOverlay.HexTag(scoot, Messages.getString("GpuBoard.hud.botOrders.scoot"))),
+                      new GpuBoardTagProjection.HexTag(aimed, barrage, 1, 0xC04040),
+                      new GpuBoardTagProjection.HexTag(second, barrage, 2, 0xC04040),
+                      new GpuBoardTagProjection.HexTag(scoot, Messages.getString("GpuBoard.hud.botOrders.scoot"))),
                       overlay.botTags(), "every aimed hex names the order after its number, and the scoot hex is tagged");
                 assertEquals(2, overlay.strikes().size(), "fire comes down on both aimed hexes");
                 Coords third = second.translated(2);
@@ -416,10 +416,10 @@ class GpuBoardOverlaySmokeTest {
                 String volley = Messages.getString("GpuBoard.hud.bots.artillery.planned",
                       Messages.getString("GpuBoard.hud.bots.artillery.VOLLEY"));
                 assertEquals(List.of(
-                      new GpuBoardOverlay.HexTag(aimed, barrage, 1, 0xC04040),
-                      new GpuBoardOverlay.HexTag(second, volley, 1, 0xC04040),
-                      new GpuBoardOverlay.HexTag(third, volley, 2, 0xC04040),
-                      new GpuBoardOverlay.HexTag(scoot, Messages.getString("GpuBoard.hud.botOrders.scoot"))),
+                      new GpuBoardTagProjection.HexTag(aimed, barrage, 1, 0xC04040),
+                      new GpuBoardTagProjection.HexTag(second, volley, 1, 0xC04040),
+                      new GpuBoardTagProjection.HexTag(third, volley, 2, 0xC04040),
+                      new GpuBoardTagProjection.HexTag(scoot, Messages.getString("GpuBoard.hud.botOrders.scoot"))),
                       overlay.botTags(), "a planned hex is tagged as planned, over the fired mission's tag");
                 assertEquals(2, overlay.strikes().size(), "no fire comes down on a planned hex");
                 marks.invoke(overlay, List.of(), GpuBotOrderMarks.Ground.EMPTY, Set.of());

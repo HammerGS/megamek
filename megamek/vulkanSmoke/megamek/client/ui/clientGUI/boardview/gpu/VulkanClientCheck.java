@@ -359,7 +359,8 @@ final class VulkanClientCheck {
     /** A hidden rail and a covered chip can both have live buttons. Check the actual Stage hit before clicking. */
     static Vector2 visibleButton(VulkanBoardSession session, String name) {
         var stage = session.input().battle().stage();
-        if (!(stage.getRoot().findActor(name) instanceof Button button) || button.isDisabled()) { return null; }
+        var button = stage.getRoot().findActor(name);
+        if (button == null || button instanceof Button control && control.isDisabled()) { return null; }
         var point = button.localToStageCoordinates(new Vector2(button.getWidth() / 2, button.getHeight() / 2));
         if (point.x < 0 || point.y < 0 || point.x >= stage.getWidth() || point.y >= stage.getHeight()) { return null; }
         var hit = stage.hit(point.x, point.y, true);

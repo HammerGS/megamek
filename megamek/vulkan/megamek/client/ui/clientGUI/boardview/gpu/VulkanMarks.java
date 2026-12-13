@@ -17,7 +17,8 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
     private final VulkanTactical terrain;
-    private final VulkanShapes ranges, actions;
+    private final VulkanShapes ranges, actions, damage;
+    private final GpuBoardReach reach;
     private final float[] above = new float[16];
     private VulkanShapes output;
     private List<BoardScene.RangeBorder> borders = List.of();
@@ -42,6 +43,9 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         terrain = new VulkanTactical(bands.retainedTriangles(0), ground);
         ranges = bands.retainedTriangles(1);
         actions = bands.retainedTriangles(2);
+        damage = bands.retainedTriangles(3);
+        reach = new GpuBoardReach(surfaces);
+        damage.clear();
         ranges.clear();
         actions.clear();
     }
@@ -49,6 +53,10 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows) {
         var scene = presented.scene();
         terrain.update(scene, hex, !presented.panels().move().route().isEmpty());
+        if (reach.update(presented, hud, hovered)) {
+            begin(damage);
+            if (reach.visible()) { reach.draw(this); }
+        }
         if (!borders.equals(scene.rangeBorders())) {
             begin(ranges);
             for (var contour : BoardFiringGeometry.rangeContours(scene)) {
@@ -78,6 +86,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         marks.update(presented, hud, false, hovered);
     }
 
+    Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
+
     private void begin(VulkanShapes stream) {
         output = stream;
         output.clear();
@@ -105,6 +115,12 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean top) {
         int calls = terrain.draw(pass, camera, top);
         float[] view = camera.camera;
+        if (top) {
+            // Tactical overlays sit above the unit bases and never write scene depth.
+            System.arraycopy(view, 0, above, 0, 16);
+            for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
+        }
+        calls += pass.draw(damage, top ? above : view);
         calls += pass.draw(ranges, view);
         if (rebuild || overhead != top && physical.active()) {
             begin(actions);
@@ -114,11 +130,6 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             rebuild = false;
         }
         if (actions.triangleCount() > 0) {
-            if (top) {
-                // The tactical camera shows declarations over unit bases, without writing depth.
-                System.arraycopy(view, 0, above, 0, 16);
-                for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
-            }
             calls += pass.draw(actions, top ? above : view);
         }
         if (marks.empty()) { return calls; }

@@ -2,6 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -139,6 +141,8 @@ final class VulkanBattleHud implements AutoCloseable {
               : units.hudView(camera, stage().getWidth(), scale, busy, pick, hovered, frame.panels().fire());
         sprites.clear();
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
+            hud.boardTags(units == null ? null : units.scene(), camera,
+                  units == null ? Map.of() : units.damageNumbers(), List.of());
             hud.routeRolls(GpuBoardTagProjection.routeRolls(units == null ? null : units.scene(), frame, hud.state,
                   camera, stage(), scale));
             hud.update(frame, view, source.dialog(), source.uiPreferences());

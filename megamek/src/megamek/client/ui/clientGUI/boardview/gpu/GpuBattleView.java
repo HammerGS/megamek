@@ -1490,7 +1490,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (ui instanceof GpuHud hud) {
                 hud.arrivals(arrivalCues(frame.scene() != null));
                 hud.incoming(incomingCues(frame.scene() != null));
-                hud.boardTags(boardTags(frame.scene() != null));
+                hud.boardTags(frame.scene() == null ? null : scene, boardCamera, overlay.damageNumbers(), overlay.botTags());
                 hud.routeRolls(GpuBoardTagProjection.routeRolls(scene, frame, hud.state, boardCamera,
                       ui.stage(), layoutScale));
             }
@@ -1721,47 +1721,6 @@ class GpuBattleView extends ApplicationAdapter {
         lines.rectLine(a.x, a.y, b.x, b.y, BoardGeometry.hexScale());
         lines.end();
         lines.identity();
-    }
-
-    /** The fewest stage units between hex centres for the Damage overlay's numbers to stay readable. */
-    private static final float DAMAGE_NUMBER_SPACING = 30;
-    /** The fewest stage units between hex centres for the bot role marks' names. */
-    private static final float BOT_TAG_SPACING = GpuBoardTagProjection.MIN_SPACING;
-
-    /**
-     * The board's tags on each hex the camera shows, where its centre lies in stage units (y up): the Damage overlay's
-     * expected damage on each hex, none while the hexes are too small on the screen for a number each, and the names
-     * of the selected bot lances' role marks beside their hexes.
-     */
-    private List<GpuBoardTags.Tag> boardTags(boolean drawn) {
-        Map<Coords, Integer> numbers = overlay.damageNumbers();
-        List<GpuBoardOverlay.HexTag> botTags = overlay.botTags();
-        if (!drawn || scene == null || numbers.isEmpty() && botTags.isEmpty()) {
-            return List.of();
-        }
-        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
-        float stage = ui.stage().getWidth() / camera.viewportWidth;
-        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage;
-        List<GpuBoardTags.Tag> shown = new ArrayList<>();
-        var projection = new GpuBoardTagProjection(scene, camera, stage);
-        if (hexPixels >= DAMAGE_NUMBER_SPACING) {
-            for (Map.Entry<Coords, Integer> number : numbers.entrySet()) {
-                Vector2 at = projection.onStage(ui.stage(), number.getKey(), 0);
-                if (at != null) {
-                    shown.add(new GpuBoardTags.Tag(at, Integer.toString(number.getValue()), false));
-                }
-            }
-        }
-        if (hexPixels >= BOT_TAG_SPACING) {
-            for (GpuBoardOverlay.HexTag tag : botTags) {
-                // beside the hex, clear of its ring
-                Vector2 at = projection.onStage(ui.stage(), tag.hex(), BoardGeometry.WIDTH / 2);
-                if (at != null) {
-                    shown.add(new GpuBoardTags.Tag(at, tag.text(), true, tag.number(), tag.rgb()));
-                }
-            }
-        }
-        return shown;
     }
 
     /**
