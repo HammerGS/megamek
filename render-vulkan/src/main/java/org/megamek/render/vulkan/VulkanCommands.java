@@ -66,8 +66,8 @@ public final class VulkanCommands implements AutoCloseable {
 
     public void await() {
         if (submitted) {
-            submitted = false;
             check(vkWaitForFences(device, fence, true, -1L), "Wait for frame");
+            submitted = false;
         }
     }
 

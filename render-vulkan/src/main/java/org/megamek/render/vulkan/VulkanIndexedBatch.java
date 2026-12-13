@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Objects;
 
@@ -60,7 +61,10 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     public static int uploadBytes(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
           int[] parts, float[] bounds, int[] commands, VulkanWireframe wire) {
-        return layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire).visible;
+        var layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
+        // Buffer copies skip the padding between independently aligned destinations.
+        int words = vertices.length + indices.length + instances.length + jobs.length + parts.length + bounds.length;
+        return words * Integer.BYTES + (layout.visible - layout.commands);
     }
 
     /** Commands and part records follow InstancePass. Part W is the first output instance. */
@@ -85,21 +89,11 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         firstInstances[count] = instances.length / InstancePass.INSTANCE_FLOATS;
         offsets = explicitOffsets || !gpu.indirectFirstInstance() ? firstInstances : null;
         layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
-        var staging = uploads.reserve(layout.visible);
         arena = new VulkanBuffer(gpu, layout.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
               | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
               false);
         try {
-            var bytes = staging.mapped();
-            var floats = bytes.asFloatBuffer();
-            var words = bytes.asIntBuffer();
-            floats.put(0, vertices);
-            words.put(layout.indices / 4, indices);
-            floats.put(layout.source / 4, instances);
-            words.put(layout.runs / 4, jobs);
-            words.put(layout.groups / 4, parts);
-            floats.put(layout.spheres / 4, bounds);
-            words.put(layout.commands / 4, commands);
+            int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
             // Only disjoint, draw-ordered runs can be updated in place. Other layouts remain drawable.
             boolean ordered = jobs.length == count * InstancePass.JOB_WORDS;
             for (int i = count - 1; i >= 0; i--) {
@@ -112,14 +106,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
                 if (ordered && jobs[job + 3] == 0) { writable.set(i); }
                 int at = i * InstancePass.COMMAND_WORDS;
                 int instance = offsets == null ? first : 0;
-                words.put(layout.commands / 4 + at + 4, instance);
+                indirect[at + 4] = instance;
                 if (wire != null && i < wire.draws()) {
                     // DrawIndirect reads four words. Keep the indexed stride so the same cull writes its count.
-                    int edge = layout.edges / 4 + at;
-                    words.put(edge, commands[at]);
-                    words.put(edge + 1, 0);
-                    words.put(edge + 2, commands[at + 2]);
-                    words.put(edge + 3, instance);
+                    int edge = (layout.edges - layout.commands) / 4 + at;
+                    indirect[edge] = commands[at];
+                    indirect[edge + 2] = commands[at + 2];
+                    indirect[edge + 3] = instance;
                 }
             }
             if (!ordered) { writable.clear(); }
@@ -130,11 +123,29 @@ public final class VulkanIndexedBatch implements AutoCloseable {
                     pages[i] = visibility.vertices(slice(wire.base(i) * 16 * Float.BYTES, wire.vertices(i) * 16));
                 }
             }
-            uploads.copyTo(staging, arena);
+            upload(uploads, 0, vertices);
+            upload(uploads, layout.indices, indices);
+            upload(uploads, layout.source, instances);
+            upload(uploads, layout.runs, jobs);
+            upload(uploads, layout.groups, parts);
+            upload(uploads, layout.spheres, bounds);
+            upload(uploads, layout.commands, indirect);
         } catch (RuntimeException | Error failure) {
-            close();
+            try {
+                uploads.await();
+            } finally {
+                close();
+            }
             throw failure;
         }
+    }
+
+    private void upload(VulkanUploads uploads, int offset, float[] data) {
+        uploads.copyTo(arena, offset, data.length, (dst, first, count) -> dst.asFloatBuffer().put(data, first, count));
+    }
+
+    private void upload(VulkanUploads uploads, int offset, int[] data) {
+        uploads.copyTo(arena, offset, data.length, (dst, first, count) -> dst.asIntBuffer().put(data, first, count));
     }
 
     private long bindings(int offset, int draws, int floats, int jobs, int bounds) {

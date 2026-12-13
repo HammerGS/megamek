@@ -101,8 +101,8 @@ public final class VulkanBoardPreview {
                     depth, impostors, water, edges, Boolean.getBoolean("explicitOffsets"))) {
             // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
             revision = null;
-            System.out.printf("%s, %d upload bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
-                  board.uploadBytes(), cache.loaded(), cache.save());
+            System.out.printf("%s, %d upload bytes, %d staging bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
+                  board.uploadBytes(), board.stagingBytes(), cache.loaded(), cache.save());
             if (present) {
                 board.eid(eid);
                 present(window, gpu, target, board, camera, scene, visible);

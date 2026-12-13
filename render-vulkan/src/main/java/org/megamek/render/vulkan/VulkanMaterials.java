@@ -27,18 +27,24 @@ public final class VulkanMaterials implements AutoCloseable {
     public record Atlas(int width, int height, int levels, int layers, ByteBuffer color, ByteBuffer shape) { }
 
     private record Plane(int width, int height, int levels, int layers, int format) {
-        int bytes(int mip) {
-            int stride = switch (format) {
+        int stride() {
+            return switch (format) {
                 case VK_FORMAT_R8_UNORM -> 1;
                 case VK_FORMAT_R8G8_UNORM -> 2;
                 default -> 4;
             };
-            return Math.toIntExact((long) Math.max(1, width >> mip) * Math.max(1, height >> mip) * layers * stride);
         }
 
-        int bytes() {
+        int bytes(int mip) {
+            return Math.toIntExact((long) Math.max(1, width >> mip) * Math.max(1, height >> mip) * layers * stride());
+        }
+
+        int bytes(boolean staging) {
             int total = 0;
-            for (int mip = 0; mip < levels; mip++) { total = Math.addExact(total, bytes(mip)); }
+            for (int mip = 0; mip < levels; mip++) {
+                int size = bytes(mip);
+                total = Math.addExact(total, staging ? VulkanUploads.alignedBytes(size) : size);
+            }
             return total;
         }
     }
@@ -75,7 +81,7 @@ public final class VulkanMaterials implements AutoCloseable {
                 var p = planes[i];
                 if (p == null) { continue; }
                 images[i] = VulkanImage.materialArray(gpu, p.width, p.height, p.levels, p.layers, p.format);
-                bytes = Math.addExact(bytes, VulkanUploads.alignedBytes(p.bytes()));
+                bytes = Math.addExact(bytes, p.bytes(true));
             }
             uploadBytes = bytes;
             var result = stack.mallocLong(1);
@@ -165,8 +171,6 @@ public final class VulkanMaterials implements AutoCloseable {
             throw new IllegalArgumentException("Material data does not match the allocated planes");
         }
         try (var stack = MemoryStack.stackPush()) {
-            var staging = uploads.reserve(uploadBytes);
-            var cmd = staging.cmd();
             var transitions = VkImageMemoryBarrier.calloc(planes.length, stack);
             int count = 0;
             for (int i = 0; i < planes.length; i++) {
@@ -179,9 +183,8 @@ public final class VulkanMaterials implements AutoCloseable {
                       .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(p.levels).layerCount(p.layers);
             }
             transitions.limit(count);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   0, null, null, transitions);
-            int offset = 0;
             for (int i = 0; i < planes.length; i++) {
                 var p = planes[i];
                 if (p == null) { continue; }
@@ -196,26 +199,72 @@ public final class VulkanMaterials implements AutoCloseable {
                     case SHAPE -> atlas.shape;
                     default -> throw new IllegalStateException("Unknown plane " + i);
                 };
-                if (data.remaining() != p.bytes()) { throw new IllegalArgumentException("Invalid bytes at binding " + i); }
-                staging.mapped().put(offset, data, data.position(), data.remaining());
-                var regions = VkBufferImageCopy.calloc(p.levels, stack);
-                for (int mip = 0; mip < p.levels; mip++) {
-                    var region = regions.get(mip).bufferOffset(staging.offset() + offset);
-                    region.imageExtent().set(Math.max(1, p.width >> mip), Math.max(1, p.height >> mip), 1);
-                    region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).layerCount(p.layers);
-                    offset += p.bytes(mip);
+                if (data.remaining() != p.bytes(false)) {
+                    throw new IllegalArgumentException("Invalid bytes at binding " + i);
                 }
-                offset = VulkanUploads.alignedBytes(offset);
-                vkCmdCopyBufferToImage(cmd, staging.buffer(), images[i].handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
+                copyPlane(uploads, images[i].handle(), p, data, stack);
             }
             for (int i = 0; i < count; i++) {
                 transitions.get(i).oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                       .newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL).srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
                       .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             }
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                   0, null, null, transitions);
         }
+    }
+
+    private static void copyPlane(VulkanUploads uploads, long image, Plane p, ByteBuffer data, MemoryStack stack) {
+        int capacity = uploads.capacity() & -4;
+        if (capacity < 4) { throw new IllegalArgumentException("Staging buffer too small for an image"); }
+        var regions = VkBufferImageCopy.calloc(p.levels, stack);
+        int source = data.position();
+        int remaining = p.bytes(true);
+        int mip = 0;
+        while (remaining > capacity) {
+            // Stream the largest levels first. Each copy covers complete layers, rows, or part of one row.
+            int width = Math.max(1, p.width >> mip);
+            int height = Math.max(1, p.height >> mip);
+            int area = width * height;
+            int pixels = capacity / p.stride();
+            regions.limit(mip + 1).position(mip);
+            var region = regions.get(mip);
+            var sub = region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip);
+            for (int at = 0; at < area * p.layers;) {
+                int layer = at / area, y = at % area / width, x = at % width;
+                int layers = Math.min(p.layers - layer, Math.max(1, pixels / area));
+                int rows = Math.min(height - y, Math.max(1, pixels / width));
+                int columns = Math.min(width - x, pixels);
+                int count = layers * rows * columns;
+                int bytes = count * p.stride();
+                var range = uploads.reserve(bytes);
+                range.mapped().put(0, data, source, bytes);
+                region.bufferOffset(range.offset());
+                sub.baseArrayLayer(layer).layerCount(layers);
+                region.imageOffset().set(x, y, 0);
+                region.imageExtent().set(columns, rows, 1);
+                vkCmdCopyBufferToImage(range.cmd(), range.buffer(), image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
+                at += count;
+                source += bytes;
+            }
+            remaining -= VulkanUploads.alignedBytes(p.bytes(mip++));
+        }
+        if (remaining == 0) { return; }
+
+        // Submit all levels that fit together, normally the entire plane. Only the staging offsets need padding.
+        var range = uploads.reserve(remaining);
+        regions.limit(p.levels).position(mip);
+        int offset = 0;
+        for (; mip < p.levels; mip++) {
+            int bytes = p.bytes(mip);
+            range.mapped().put(offset, data, source, bytes);
+            var region = regions.get(mip).bufferOffset(range.offset() + offset);
+            region.imageExtent().set(Math.max(1, p.width >> mip), Math.max(1, p.height >> mip), 1);
+            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).layerCount(p.layers);
+            source += bytes;
+            offset += VulkanUploads.alignedBytes(bytes);
+        }
+        vkCmdCopyBufferToImage(range.cmd(), range.buffer(), image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
     }
 
     @Override
