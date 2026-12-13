@@ -18,10 +18,11 @@ public final class VulkanShadow implements AutoCloseable {
     private static final int MAP_ACCESS = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
           | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
-    private final VkDevice device;
+    private final VulkanDevice gpu;
     private final int size;
     private final VulkanImage depth;
     private VulkanBuffer cache;
+    private boolean cached;
     private long pass, overlay, framebuffer;
 
     public VulkanShadow(VulkanDevice gpu, int size) {
@@ -29,16 +30,13 @@ public final class VulkanShadow implements AutoCloseable {
     }
 
     public VulkanShadow(VulkanDevice gpu, int size, boolean dynamic) {
-        this.device = gpu.handle();
+        this.gpu = gpu;
+        var device = gpu.handle();
         this.size = size;
         int usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (dynamic) { usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT; }
         depth = new VulkanImage(gpu, size, size, FORMAT, usage, VK_IMAGE_ASPECT_DEPTH_BIT);
         try (var stack = MemoryStack.stackPush()) {
-            if (dynamic) {
-                cache = new VulkanBuffer(gpu, Math.multiplyExact(Math.multiplyExact(size, size), Float.BYTES),
-                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-            }
             var attachment = VkAttachmentDescription.calloc(1, stack).format(FORMAT).samples(VK_SAMPLE_COUNT_1_BIT)
                   .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR).storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                   .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -83,21 +81,28 @@ public final class VulkanShadow implements AutoCloseable {
     public long view() { return depth.view(); }
     public int size() { return size; }
 
-    public void begin(VkCommandBuffer cmd) { begin(cmd, pass); }
-
-    /** Save the static map after a refit. Both the image and its backup stay on the device. */
-    public void save(VkCommandBuffer cmd) {
-        if (cache == null) { throw new IllegalStateException("No dynamic shadow cache"); }
-        copy(cmd, true, 0, 0, size, size);
+    /** Refit the static map. Its depth stays intact until the first dynamic overlay. */
+    public void begin(VkCommandBuffer cmd) {
+        cached = false;
+        begin(cmd, pass);
     }
 
     /** Remove the previous casters, then draw the new poses anywhere in the map. */
     public void beginOverlay(VkCommandBuffer cmd, int x, int y, int width, int height) {
-        if (cache == null) { throw new IllegalStateException("No dynamic shadow cache"); }
-        if (width > 0 && height > 0) {
-            if (x < 0 || y < 0 || x > size - width || y > size - height) {
-                throw new IllegalArgumentException("Invalid shadow restore rectangle");
+        if (overlay == 0) { throw new IllegalStateException("No dynamic shadow pass"); }
+        boolean restore = width > 0 && height > 0;
+        if (restore && (x < 0 || y < 0 || x > size - width || y > size - height)) {
+            throw new IllegalArgumentException("Invalid shadow restore rectangle");
+        }
+        if (!cached) {
+            // Empty rosters and sensor contacts need no backup. A refit already erased the old casters.
+            if (cache == null) {
+                cache = new VulkanBuffer(gpu, Math.multiplyExact(Math.multiplyExact(size, size), Float.BYTES),
+                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
             }
+            copy(cmd, true, 0, 0, size, size);
+            cached = true;
+        } else if (restore) {
             copy(cmd, false, x, y, width, height);
         }
         begin(cmd, overlay);
@@ -152,6 +157,7 @@ public final class VulkanShadow implements AutoCloseable {
 
     @Override
     public void close() {
+        var device = gpu.handle();
         vkDestroyFramebuffer(device, framebuffer, null);
         vkDestroyRenderPass(device, overlay, null);
         vkDestroyRenderPass(device, pass, null);

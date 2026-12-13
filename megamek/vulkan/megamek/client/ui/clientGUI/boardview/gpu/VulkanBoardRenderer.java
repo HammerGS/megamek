@@ -173,7 +173,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         batch.draw(cmd, depth, 0, meshDraws);
         shadow.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
-        if (tokens != null) { shadow.save(cmd); }
     }
 
     double seconds() { return seconds; }

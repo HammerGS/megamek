@@ -35,7 +35,16 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         camera.setTactical(false, before);
         camera.look(from.cpy().lerp(to, .5f), BoardGeometry.width() / 220);
         try {
+            var contacts = before.units().stream().filter(BoardScene.Unit::sensorContact).toList();
+            if (!board.units(before.withUnits(contacts), playback)) {
+                throw new AssertionError("Contact artwork unavailable");
+            }
+            render(board, view.target(), view.commands(), readback, 0);
+            long sensorBytes = view.gpu().memoryUsage().bufferBytes();
             check.visibility(fixture, units);
+            long backup = view.gpu().memoryUsage().bufferBytes() - sensorBytes;
+            if (backup <= 0) { throw new AssertionError("Expected shadow backup on first caster"); }
+            System.out.printf("Deferred %d shadow bytes until first visible caster%n", backup);
             // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
             var empty = before.withUnits(List.of());
             board.units(empty, playback);
