@@ -70,13 +70,18 @@ final class VulkanInput implements AutoCloseable {
         } else if (action == GLFW_RELEASE && pressed == button) {
             if (!dragged && button == GLFW_MOUSE_BUTTON_LEFT) {
                 glfwGetCursorPos(window, x, y);
-                clickX = x[0];
-                clickY = y[0];
-                clicked = true;
-                clickModifiers = pressModifiers;
+                click(x[0], y[0], pressModifiers);
             }
             release();
         }
+    }
+
+    /** Logical window coordinates. Resolve the hit against the frame that actually gets presented. */
+    void click(double x, double y, int modifiers) {
+        clickX = x;
+        clickY = y;
+        clicked = true;
+        clickModifiers = modifiers;
     }
 
     private static int modifiers(int mods) {

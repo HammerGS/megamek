@@ -63,8 +63,16 @@ tasks.register('bakeVulkanShaders', JavaExec) {
     }
 }
 
+// The readout and audio defaults look up these two files relative to the working directory.
+tasks.register('stageVulkanClientData', Copy) {
+    dependsOn 'stageDataFiles'
+    from('data') { include 'universe/eras.xml', 'sounds/call.wav' }
+    into layout.buildDirectory.dir('vulkan/data')
+}
+
 // The map source starts a real Game, whose milestone loader reads mmconf relative to the working directory.
 tasks.register('stageVulkanBoardConfig', Copy) {
+    dependsOn 'stageVulkanClientData'
     from 'mmconf/milestoneReleases.yml'
     into layout.buildDirectory.dir('vulkan/mmconf')
 }
@@ -155,7 +163,9 @@ tasks.register('vulkanPreview', JavaExec) {
             systemProperty 'checkUpdates', updates
             def game = providers.gradleProperty('checkGame').getOrElse('false').toBoolean()
             systemProperty 'checkGame', game
-            if (updates || game || providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
+            def client = providers.gradleProperty('checkClient').getOrElse('false').toBoolean()
+            systemProperty 'checkClient', client
+            if (updates || game || client || providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
                 systemProperty 'megamek.vulkan.unitFixture', file('testresources/megamek/common/units/Atlas AS7-D.mtf').absolutePath
             }
             systemProperty 'profileFrames', providers.gradleProperty('profileFrames').getOrElse('0')

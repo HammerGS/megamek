@@ -215,6 +215,7 @@ final class GpuBoardSource implements BoardSource {
     /** Its newest unanswered dialog for the GL thread, read without any monitor and never part of a {@link Frame}. */
     private volatile GpuBoardWindow.DialogRequest dialog;
     private volatile Predicate<GpuBoardWindow.DialogRequest> dialogSupport = request -> true;
+    private Runnable detachDialogs;
     private long dialogSequence;
     private Frame frame;
     /** Packet-bounded presentation capture only; the game continues to apply its authoritative strike updates. */
@@ -2680,6 +2681,11 @@ final class GpuBoardSource implements BoardSource {
     /** A renderer can leave unsupported prompts to the client's Swing fallback before entering a nested loop. */
     void dialogSupport(Predicate<GpuBoardWindow.DialogRequest> supported) {
         dialogSupport = Objects.requireNonNull(supported);
+        onSwing(() -> {
+            if (closed || detachDialogs != null) { return; }
+            var gui = view.getClientgui();
+            if (gui != null) { detachDialogs = gui.attachBoardDialogs(this::ask); }
+        });
     }
 
     /**
@@ -2988,6 +2994,10 @@ final class GpuBoardSource implements BoardSource {
         if (closed) { return; }
         closed = true;
         // A closing window always releases the EDT: every pending ask returns the cancelled answer.
+        if (detachDialogs != null) {
+            detachDialogs.run();
+            detachDialogs = null;
+        }
         pendingDialogs.forEach(pending -> pending.complete(GpuBoardWindow.DialogAnswer.cancelled(pending.request)));
         timer.stop();
         view.setMovingUnits(false);

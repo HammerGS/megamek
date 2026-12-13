@@ -120,7 +120,8 @@ public class MegaMekController implements KeyEventDispatcher {
     public MegaMekController() {
         keyCmdSet = new HashSet<>();
         cmdActionMap = new HashMap<>();
-        keyRepeatTimer = new Timer("Key Repeat Timer");
+        // Key repeat must not keep a standalone client alive once its last window has closed.
+        keyRepeatTimer = new Timer("Key Repeat Timer", true);
         repeatingTasks = new HashMap<>();
     }
 

@@ -59,6 +59,7 @@ import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.filechooser.FileFilter;
@@ -376,6 +377,7 @@ public class ClientGUI extends AbstractClientGUI
      * asks nothing more: a Swing prompt would outlive the game and block the start screen.
      */
     private volatile boolean dead = false;
+    private @Nullable Function<DialogRequest, DialogAnswer> boardDialogs;
 
     /**
      * Map each phase to the name of the card for the main display area.
@@ -1983,6 +1985,20 @@ public class ClientGUI extends AbstractClientGUI
         logger.debug("[GameCommands] command bar visible={} in phase {}", phaseAllowsCommandBar, phase);
     }
 
+    /** Attach this client's own board on the event thread. Closing an old board must leave its successor attached. */
+    public Runnable attachBoardDialogs(Function<DialogRequest, DialogAnswer> handler) {
+        boardDialogs = Objects.requireNonNull(handler);
+        return () -> {
+            if (boardDialogs == handler) { boardDialogs = null; }
+        };
+    }
+
+    private @Nullable DialogAnswer routePrompt(DialogRequest request) {
+        if (boardDialogs == null) { return GpuBoardWindow.route(this, request); }
+        if (dead) { return DialogAnswer.cancelled(request); }
+        return SwingUtilities.isEventDispatchThread() ? boardDialogs.apply(request) : null;
+    }
+
     /**
      * Pops up a dialog box giving the player a series of choices that are not mutually exclusive.
      *
@@ -2052,9 +2068,9 @@ public class ClientGUI extends AbstractClientGUI
         }
         int defaultButton = (options == null) ? 0 : Arrays.asList(options).indexOf(initialValue);
         // the image goes as its file's bytes, which only a window that draws the dialog needs
-        String imageFile = ((image == null) || !GpuBoardWindow.drawsDialogsFor(this)) ? null
+        String imageFile = ((image == null) || (boardDialogs == null && !GpuBoardWindow.drawsDialogsFor(this))) ? null
               : ImageUtil.base64TextEncodeImage(image.getImage());
-        DialogAnswer answer = GpuBoardWindow.route(this, new DialogRequest(0, DialogKind.MESSAGE,
+        DialogAnswer answer = routePrompt(new DialogRequest(0, DialogKind.MESSAGE,
               Objects.requireNonNullElse(title, ""), text.toString(), monospace, buttons, defaultButton,
               JOptionPane.CLOSED_OPTION, List.of(), List.of(), (checkBox == null) ? "" : checkBox.getText(),
               (checkBox != null) && checkBox.isSelected(), null, null, null, List.of(), imageFile));
@@ -2130,7 +2146,7 @@ public class ClientGUI extends AbstractClientGUI
               (checkBox == null) ? "" : promptText(checkBox.getText()), (checkBox != null) && checkBox.isSelected(),
               null, null, max, List.of(), null, (clearRows == null) ? null
               : new ClearRows(promptText(clearRows.label()), promptText(clearRows.tip()), clearRows.rows()));
-        DialogAnswer answer = GpuBoardWindow.route(this, request);
+        DialogAnswer answer = routePrompt(request);
         if (answer == null) {
             return null;
         }
@@ -2212,7 +2228,7 @@ public class ClientGUI extends AbstractClientGUI
      */
     public @Nullable DialogAnswer askText(@Nullable String message, String title, String initialText,
           @Nullable Integer min, @Nullable Integer max, List<String> buttons, int cancelButton) {
-        DialogAnswer answer = GpuBoardWindow.route(this, new DialogRequest(0, DialogKind.INPUT, title,
+        DialogAnswer answer = routePrompt(new DialogRequest(0, DialogKind.INPUT, title,
               promptText(message), false, buttons, 0, cancelButton, List.of(), List.of(), "", false, initialText, min,
               max, List.of()));
         if (answer == null) {
@@ -2242,7 +2258,7 @@ public class ClientGUI extends AbstractClientGUI
               field.kind(), field.choices(), field.min(), field.max(), field.initial(), field.live())).toList();
         DialogRequest request = new DialogRequest(0, DialogKind.FORM, title, promptText(message), false, buttons, 0,
               cancelButton, List.of(), List.of(), "", false, null, null, null, shown);
-        DialogAnswer answer = GpuBoardWindow.route(this, request);
+        DialogAnswer answer = routePrompt(request);
         if (answer == null) {
             return null;
         }

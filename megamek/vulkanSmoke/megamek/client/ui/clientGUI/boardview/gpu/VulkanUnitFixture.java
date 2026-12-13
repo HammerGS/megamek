@@ -46,7 +46,10 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
     }
 
     static VulkanUnitFixture capture(File input) throws Exception {
-        var game = new Game();
+        return capture(input, new Game());
+    }
+
+    static VulkanUnitFixture capture(File input, Game game) throws Exception {
         var board = GpuBoardWindow.loadPreview(input);
         game.setBoard(board);
         game.setPhase(GamePhase.MOVEMENT);

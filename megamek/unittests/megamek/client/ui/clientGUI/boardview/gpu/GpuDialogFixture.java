@@ -184,7 +184,7 @@ final class GpuDialogFixture {
     }
 
     /** The client methods under test run their real code; every other client call answers the Mockito default. */
-    static final Set<String> ROUTED = Set.of("askNative", "askYesNo", "confirm", "option", "message",
+    static final Set<String> ROUTED = Set.of("attachBoardDialogs", "askNative", "askYesNo", "confirm", "option", "message",
           "doYesNoDialog", "doAlertDialog", "addToast", "askRows", "askText", "input", "doChoiceDialog", "askForm",
           "askEntry", "askSaveFirst");
 

@@ -49,6 +49,22 @@ import org.mockito.MockedStatic;
 class GpuDialogRoutingTest {
 
     @Test
+    void closingThePreviousBoardLeavesPromptsWithThisClientsNewBoard() throws Exception {
+        ClientGUI gui = GpuDialogFixture.routingClient();
+        GpuTestSupport.onSwing(() -> {
+            var previous = gui.attachBoardDialogs(request -> { throw new AssertionError("Stale board"); });
+            var current = gui.attachBoardDialogs(request -> new DialogAnswer(0, List.of(1), null, false, List.of()));
+            previous.run();
+            try {
+                assertEquals("Roof", gui.input("Choose a level", "Deploy", JOptionPane.QUESTION_MESSAGE,
+                      new String[] { "Ground", "Roof" }, "Ground"));
+            } finally { current.run(); }
+            assertNull(gui.askRows("Select", "Deploy", List.of(), false, List.of(), null, List.of("OK"), -1));
+            return null;
+        });
+    }
+
+    @Test
     void multiChoiceReturnsOrderedRowsOrNullWithoutConstructingWindows() throws Exception {
         ClientGUI gui = GpuDialogFixture.routingClient();
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
