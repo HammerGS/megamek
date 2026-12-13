@@ -24,7 +24,7 @@ vec4 terrainMaterial(vec4 m) {
     if (m.w >= 0.0 || m.x >= 0.0) { return m; }
     if (m.x == -1.0) {
         vec4 entry = u_terrain[int(-1.0 - m.w)];
-        return vec4(entry.zw, 0.0, entry.x);
+        return vec4(-1.0 - entry.z, entry.w, 0.0, entry.x);
     }
     int slots = int(-2.0 - m.x);
     return vec4(slots & 63, (slots >> 6) & 63, slots >> 12, m.w);

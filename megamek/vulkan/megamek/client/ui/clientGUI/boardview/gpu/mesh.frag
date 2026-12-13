@@ -53,9 +53,10 @@ vec3 materialAt(vec3 uv, float lod, out vec2 normal) {
 }
 // SOIL_SURFACE
 
+#ifdef VK_BOARD
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
-vec4 ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
+vec4 mixedGround(vec2 projected, float shift, float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
     ivec4 slots = ivec4(-1.0 - surface.w, surface.xyz);
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
     vec4 samples[4];
@@ -65,7 +66,7 @@ vec4 ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
         if (coverage[i] < .0001) { continue; }
         vec4 entry = u_terrain[slots[i]];
         levels[i] = 0.5 * log2(max(1.0, footprint * entry.y * entry.y));
-        samples[i] = textureLod(u_albedo, vec3(texCoord * entry.y, entry.x), levels[i]);
+        samples[i] = textureLod(u_albedo, vec3(projected * entry.y + shift, entry.x), levels[i]);
         height[i] = samples[i].a;
     }
     vec4 weights = materialWeights(coverage, height * .45);
@@ -76,7 +77,7 @@ vec4 ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
     for (int i = 0; i < 4; i++) {
         if (weights[i] <= 0.0) { continue; }
         vec4 entry = u_terrain[slots[i]];
-        vec3 uv = vec3(texCoord * entry.y, entry.x);
+        vec3 uv = vec3(projected * entry.y + shift, entry.x);
         vec3 pigment = weights[i] * samples[i].rgb;
 #ifdef SOIL_PASS
         if (slots[i] == int(u_coverParams.w)) { turf += vec4(pigment, weights[i]); }
@@ -88,6 +89,69 @@ vec4 ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
     }
     return turf;
 }
+
+vec3 groundNormal(vec3 n, vec2 xy, int axis) {
+    xy = xy * 2.0 - 1.0;
+    float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
+    if (axis == 2) { return vec3(n.x + xy.x, n.y - xy.y, n.z * z); }
+    if (axis == 0) { return vec3(n.x * z, n.y + xy.x * sign(n.x), n.z - xy.y); }
+    return vec3(n.x - xy.x * sign(n.y), n.y * z, n.z - xy.y);
+}
+
+vec3 groundLayer(vec2 p, float footprint, out vec4 pigment, out vec2 xy) {
+    float lod = .5 * log2(max(1.0, footprint));
+    vec3 uv = vec3(p, surface.w);
+    pigment = textureLod(u_albedo, uv, lod);
+    return materialAt(uv, lod, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+}
+
+// Project only the planes that contribute. Flat ground and vertical axis-aligned faces need a single sample set.
+// Derive the footprint from world gradients so changes of projection and material never enter the derivatives.
+vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal) {
+    float scale = texCoord.x;
+    float texels = scale * float(textureSize(u_albedo, 0).x);
+    // Single-layer tops bypass the wall and palette loops entirely.
+    if (surface.w >= 0.0 && n.z >= .87) {
+        float area = max(dot(wx.xy, wx.xy), dot(wy.xy, wy.xy)) * texels * texels;
+        vec2 xy;
+        orm = groundLayer(vec2(world.x, -world.y) * scale, area, color, xy);
+        normal = normalize(groundNormal(n, xy, 2));
+        return vec4(0.0);
+    }
+    float top = smoothstep(.25, .87, n.z);
+    vec2 axes = n.xy * n.xy;
+    axes *= axes;
+    float side = axes.x / max(axes.x + axes.y, .00001);
+    vec3 weights = vec3((1.0 - top) * side, (1.0 - top) * (1.0 - side), top);
+    vec4 turf = vec4(0.0);
+    color = vec4(0.0);
+    orm = vec3(0.0);
+    normal = vec3(0.0);
+    for (int axis = 0; axis < 3; axis++) {
+        float amount = weights[axis];
+        if (amount == 0.0) { continue; }
+        vec2 p = axis == 2 ? vec2(world.x, -world.y)
+              : vec2(axis == 0 ? world.y * sign(n.x) : -world.x * sign(n.y), -world.z);
+        vec2 dx = axis == 2 ? wx.xy : axis == 0 ? wx.yz : wx.xz;
+        vec2 dy = axis == 2 ? wy.xy : axis == 0 ? wy.yz : wy.xz;
+        float footprint = max(dot(dx, dx), dot(dy, dy)) * texels * texels;
+        float shift = axis == 1 ? .37 : 0.0;
+        vec4 pigment;
+        vec3 finish;
+        vec2 xy;
+        if (surface.w < 0.0) {
+            turf += amount * mixedGround(p * scale, shift, footprint, pigment, finish, xy);
+        } else {
+            finish = groundLayer(p * scale + shift, footprint, pigment, xy);
+        }
+        color += amount * pigment;
+        orm += amount * finish;
+        normal += amount * groundNormal(n, xy, axis);
+    }
+    normal = normalize(normal);
+    return turf;
+}
+#endif
 
 #endif
 layout(location=0) out vec4 outColor;
@@ -149,38 +213,42 @@ void main() {
     if (!coat) { base = textureLod(u_albedo, uv, lod) * tint; }
 #else
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
-    vec3 orm;
-    vec2 xy;
-    vec4 turf = vec4(0.0);
-    if (mixed) {
-        pixelMetres = sqrt(max(dot(du, du), dot(dv, dv)));
-        turf = ground(footprint, base, orm, xy);
-    } else {
-        base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
-        orm = materialAt(uv, lod, xy) * vec3(1.0, surface.xy);
-    }
     vec3 V = towardEye(world);
     vec3 wx = dFdx(world), wy = dFdy(world);
     vec3 face = visibleFace(wx, wy, V);
     vec3 slopeNormal = normalize(direction);
     vec3 N = slopeNormal;
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
-    vec3 tangent, bitangent;
-    if (modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
-        xy = xy * 2.0 - 1.0;
-        vec3 mapped = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
-        N = normalize(mat3(tangent, bitangent, N) * mapped);
+    vec3 orm;
+#ifdef VK_BOARD
+    bool projected = mixed || surface.x < 0.0;
+    vec4 turf = vec4(0.0);
+    if (projected) {
+        pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
+        turf = projectedGround(slopeNormal, wx, wy, base, orm, N);
+        orm.r *= texCoord.y;
+    } else
+#endif
+    {
+        vec2 xy;
+        base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
+        orm = materialAt(uv, lod, xy) * vec3(1.0, surface.xy);
+        vec3 tangent, bitangent;
+        if (modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
+            xy = xy * 2.0 - 1.0;
+            vec3 mapped = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+            N = normalize(mat3(tangent, bitangent, N) * mapped);
+        }
     }
     N *= side;
     float film = 0.0;
 #ifdef SOIL_PASS
     // Resolve the original terrain family even when other layers blend into it.
     int layer = mixed ? int(u_terrain[int(-1.0 - surface.w)].x) : int(surface.w);
-    int flags = layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
+    int flags = projected && layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
     // Sample the tone fields once per pixel even where several families blend by height.
     if (!mixed && (flags & 1) != 0) { turf = vec4(base.rgb, 1.0); }
     if (turf.a > 0.0) {
-        pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_metre;
         grassSurface(world / u_metre, turf, slopeNormal, base, orm, N);
     }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
@@ -188,6 +256,25 @@ void main() {
         float sand = (flags & 8) != 0 ? 1.0 : 0.0;
         film = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
         orm.g = mix(orm.g, .06, film);
+    }
+#endif
+#ifdef VK_BOARD
+    if (projected) {
+        float level = world.z / u_boardScale.y;
+#ifdef SOIL_PASS
+        float dry = 1.0;
+        if (bankProfile.y < 0.0) {
+            // The local water line sits one hexScale below its game level. Grade depth in levels.
+            float above = bankProfile.x * u_metre;
+            level = floor((world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight + .5);
+            dry = 1.0 - smoothstep(0.0, .25, -above / u_levelHeight);
+        }
+        float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
+        vec3 graded = levelGrade(base.rgb, level, 0.0, dry);
+        base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
+#else
+        base.rgb = levelGrade(base.rgb, level);
+#endif
     }
 #endif
     N = shadingNormal(N, face, V);

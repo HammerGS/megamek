@@ -62,7 +62,7 @@ public final class VulkanShaders {
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
-                  read("terrain-wetland.glsl"), read("terrain-ground-color.glsl"),
+                  read("terrain-wetland.glsl"),
                   read("terrain-weathering.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
@@ -118,6 +118,7 @@ public final class VulkanShaders {
                       + read("water-column.glsl") + "\n" + read("water-current.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
+                if (vulkan) { lighting += "\n" + read("terrain-ground-color.glsl"); }
             }
             String dissolve = read("level-dissolve.glsl")
                   .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");

@@ -231,19 +231,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface) {
         beginHex(at);
         var layer = surfaces.computeIfAbsent(material, this::surface);
-        int axis = projection(a, b, c);
-        if (axis < 0) { return; }
-        point(a, na, layer, axis, surface);
-        point(b, nb, layer, axis, surface);
-        point(c, nc, layer, axis, surface);
+        if (!prepareFace(a, b, c)) { return; }
+        point(a, na, layer, surface);
+        point(b, nb, layer, surface);
+        point(c, nc, layer, surface);
     }
 
-    private int projection(Vector3 a, Vector3 b, Vector3 c) {
+    private boolean prepareFace(Vector3 a, Vector3 b, Vector3 c) {
         face.set(b).sub(a).crs(edge.set(c).sub(a));
-        if (face.isZero()) { return -1; }
+        if (face.isZero()) { return false; }
         face.nor();
-        // Vertical faces retain metre scale along elevation. Adjacent top faces share their planar UVs.
-        return Math.abs(face.z) >= .5f ? 2 : Math.abs(face.x) >= Math.abs(face.y) ? 0 : 1;
+        return true;
     }
 
     @Override
@@ -259,35 +257,35 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return;
         }
         beginHex(at);
-        int axis = projection(a.position, b.position, c.position);
-        if (axis < 0) { return; }
+        if (!prepareFace(a.position, b.position, c.position)) { return; }
         int main = terrainSlot(base, wall), first = terrainSlot(palette.first(), wall);
         int second = terrainSlot(palette.second(), wall), third = terrainSlot(palette.third(), wall);
-        blendPoint(t.a(), palette, axis, main, first, second, third);
-        blendPoint(t.b(), palette, axis, main, first, second, third);
-        blendPoint(t.c(), palette, axis, main, first, second, third);
+        blendPoint(t.a(), palette, main, first, second, third);
+        blendPoint(t.b(), palette, main, first, second, third);
+        blendPoint(t.c(), palette, main, first, second, third);
     }
 
     @Override
     public void ground(Coords at, String material, VertexInfo a, VertexInfo b, VertexInfo c) {
         beginHex(at);
+        if (!prepareFace(a.position, b.position, c.position)) { return; }
         var layer = surfaces.computeIfAbsent(material, this::surface);
-        int axis = projection(a.position, b.position, c.position);
-        if (axis < 0) { return; }
-        groundPoint(a, layer, axis);
-        groundPoint(b, layer, axis);
-        groundPoint(c, layer, axis);
+        groundPoint(a, layer);
+        groundPoint(b, layer);
+        groundPoint(c, layer);
     }
 
-    private void groundPoint(VertexInfo v, Surface layer, int axis) {
-        if (!planting.needsSoil()) {
-            point(v.position, v.normal, layer, axis, null);
-            return;
-        }
-        position(v.position, v.normal, axis, layer.scale());
+    private void groundPoint(VertexInfo v, Surface layer) {
+        position(v.position, v.normal, layer.scale(), v.color.r);
         vertices.add(1, 1, 1, 1);
-        profile(v, -1, layer.index());
+        if (planting.needsSoil()) { profile(v, -1, layer.index()); }
+        else { single(layer); }
         weld(v.position);
+    }
+
+    // Negative roughness identifies projected ground in the lit pass. Authored mesh UVs remain untouched.
+    private void single(Surface layer) {
+        vertices.add(-1 - layer.material().roughness(), layer.material().metallic(), 0, layer.index());
     }
 
     private int terrainSlot(int family, boolean wall) {
@@ -296,11 +294,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return slot;
     }
 
-    private void blendPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette, int axis,
+    private void blendPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette,
           int main, int first, int second, int third) {
         var v = point.vertex();
         var cover = point.cover();
-        position(v.position, v.normal, axis, 1 / metres);
+        position(v.position, v.normal, 1 / metres, v.color.r);
         vertices.add(cover.weight(palette.base()), GpuSurfaceBlend.Triangle.slot(cover, palette.first(), palette),
               GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette),
               GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette));
@@ -348,13 +346,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void point(Vector3 p, Vector3 n, Surface layer, int axis, BoardSurface surface) {
-        position(p, n, axis, layer.scale());
+    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface) {
+        var shade = surface == null ? null : surface.relief.shade(p);
+        position(p, n, layer.scale(), shade == null ? 1 : shade.occlusion());
         vertices.add(1, 1, 1, 1);
         if (surface == null || !planting.needsSoil()) {
-            vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+            single(layer);
         } else {
-            var shade = surface.relief.shade(p);
             boolean wall = shade != null && shade.kind().cliff();
             if (surface.tile.liquid().present() && (shade == null || shade.kind() == BoardRelief.Kind.GROUND
                   || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)) {
@@ -369,13 +367,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(p);
     }
 
-    private void position(Vector3 p, Vector3 n, int axis, float scale) {
+    private void position(Vector3 p, Vector3 n, float scale, float occlusion) {
         if (n == null || n.isZero()) { n = face; }
-        float u = axis == 0 ? p.y : p.x;
-        float v = axis == 2 ? -p.y : -p.z;
         vertices.add(p.x, p.y, p.z);
         vertices.add(n.x, n.y, n.z);
-        vertices.add(u * scale, v * scale);
+        // The shader projects world position on the interpolated slope. Reuse the UV pair for scale and AO.
+        vertices.add(scale, occlusion);
     }
 
     private void weld(Vector3 p) {
