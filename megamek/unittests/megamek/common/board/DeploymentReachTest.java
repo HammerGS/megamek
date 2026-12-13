@@ -33,6 +33,7 @@
 package megamek.common.board;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -116,5 +117,35 @@ class DeploymentReachTest {
     @Test
     void aMapNotMadeYetTellsNothing() {
         assertTrue(DeploymentReach.hasLegalHex(game, List.of(new Board(0, 0)), submarine));
+    }
+
+    @Test
+    void theLobbyChecksTheBoardTheMapSettingsMakeBeforeTheGameHasIt() {
+        Game.rulesManager.getRulesGame().setWalkOnDeployment(false);
+        Game lobby = new Game();
+        lobby.setPhase(GamePhase.LOUNGE);
+        Player owner = new Player(0, "Owner");
+        owner.setStartingPos(Board.START_ANY);
+        lobby.addPlayer(0, owner);
+        Tank tracked = new Tank();
+        tracked.setId(2);
+        tracked.setOwner(owner);
+        tracked.setWeight(50);
+        tracked.setMovementMode(EntityMovementMode.TRACKED);
+        tracked.setStartingPos(Board.START_ANY);
+        lobby.addEntity(tracked);
+        Board game0 = lobby.getBoard(0);
+
+        Hex[] hexes = new Hex[SIZE * SIZE];
+        for (int index = 0; index < hexes.length; index++) {
+            hexes[index] = new Hex(0, "water:2", "");
+        }
+        Board probed = new Board(SIZE, SIZE, hexes);
+        probed.setBoardType(BoardType.GROUND);
+        assertFalse(DeploymentReach.hasLegalHex(lobby, List.of(probed), tracked), "deep water all over strands it");
+
+        probed.setHex(new Coords(7, 3), new Hex());
+        assertTrue(DeploymentReach.hasLegalHex(lobby, List.of(probed), tracked), "one dry hex is somewhere to stand");
+        assertSame(game0, lobby.getBoard(0), "the game keeps its own board");
     }
 }

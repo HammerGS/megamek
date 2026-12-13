@@ -72,25 +72,47 @@ public final class DeploymentReach {
         return hasLegalHex(game, game.getBoards().values(), entity);
     }
 
-    /** As {@link #hasLegalHex(Game, Entity)} on {@code boards}, such as the board a lobby's map settings make. */
+    /**
+     * As {@link #hasLegalHex(Game, Entity)} on {@code boards}, such as the board a lobby's map settings make. A board
+     * that is not yet {@code game}'s own stands in for the game's board of its ID while it is checked, since the unit
+     * reads hexes from its game; the game's board is put back afterward.
+     */
     public static boolean hasLegalHex(Game game, Collection<Board> boards, Entity entity) {
         boolean anyBoard = false;
         for (Board board : boards) {
-            if (board == null || board.getWidth() <= 0 || board.getHeight() <= 0) {
+            if (board == null || board.getWidth() <= 0 || board.getHeight() <= 0
+                  || !game.hasBoard(board.getBoardId())) {
                 continue;
             }
             anyBoard = true;
             if (entity.isBoardProhibited(board)) {
                 continue;
             }
-            for (int y = 0; y < board.getHeight(); y++) {
-                for (int x = 0; x < board.getWidth(); x++) {
-                    if (canDeployAt(game, board, entity, new Coords(x, y))) {
-                        return true;
-                    }
+            Board own = game.getBoard(board.getBoardId());
+            if (own != board) {
+                game.setBoard(board.getBoardId(), board);
+            }
+            try {
+                if (hasLegalHexOn(game, board, entity)) {
+                    return true;
+                }
+            } finally {
+                if (own != board) {
+                    game.setBoard(board.getBoardId(), own);
                 }
             }
         }
         return !anyBoard;
+    }
+
+    private static boolean hasLegalHexOn(Game game, Board board, Entity entity) {
+        for (int y = 0; y < board.getHeight(); y++) {
+            for (int x = 0; x < board.getWidth(); x++) {
+                if (canDeployAt(game, board, entity, new Coords(x, y))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
