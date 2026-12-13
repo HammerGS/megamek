@@ -36,10 +36,6 @@ public final class VulkanShaders {
         if (file.equals("unit.vert")) {
             return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n" + source;
         }
-        if (file.equals("unit.frag")) {
-            return prefix + source.replace("// UNIT_LIGHTING", read("color-space.glsl") + "\n"
-                  + read("light-model.glsl") + "\n" + read("visibility.glsl") + "\n" + read("unit-thermal.glsl"));
-        }
         if (file.endsWith(".vert")) {
             if (file.equals("impostor.vert") || file.equals("eid.vert")) {
                 source = source.replace("// IMPOSTOR_POSITION",
@@ -48,10 +44,16 @@ public final class VulkanShaders {
             return prefix + source.replace("INSTANCE_PLACE", placement());
         }
         if (file.equals("eid.frag")) { return prefix + source; }
-        String lighting = shadow ? "" : read("color-space.glsl") + "\n" + read("light-model.glsl") + "\n"
-              + read("model-frame.glsl");
+        String lighting = "";
         if (!shadow) {
-            lighting += "\n" + read("visibility.glsl");
+            // Retain the full direct GGX lobe. The analytic environment fit needs no lookup texture.
+            lighting = read("color-space.glsl") + "\n" + read("tone-curve.glsl") + "\n" + read("light-model.glsl")
+                  + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl") + "\n" + read("visibility.glsl")
+                  + "\n" + read("board-lighting.glsl");
+            if (file.equals("unit.frag")) {
+                return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
+            }
+            lighting += "\n" + read("model-frame.glsl");
             if (impostor) {
                 prefix += "#define IMPOSTOR_PASS\n";
                 lighting += "\n" + read("impostor-sample.glsl")
@@ -64,10 +66,9 @@ public final class VulkanShaders {
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += """
 
-                      layout(std140, binding=5) uniform Terrain { vec4 u_terrain[64]; vec4 u_boardScale; };
                       #define WATER_WIDTH u_boardScale.x
                       #define WATER_LEVEL u_boardScale.y
-                      """ + read("environment-lighting.glsl") + "\n" + read("liquid-flow.glsl") + "\n"
+                      """ + read("liquid-flow.glsl") + "\n"
                       + read("water-column.glsl") + "\n" + read("water-current.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");

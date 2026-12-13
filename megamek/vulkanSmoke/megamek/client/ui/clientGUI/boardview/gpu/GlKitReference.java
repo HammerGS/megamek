@@ -25,7 +25,7 @@ final class GlKitReference implements AutoCloseable {
     private int shadowProgram, shadowLight, shadowFramebuffer;
 
     GlKitReference(String vertex, String fragment, String shadowVertex, String shadowFragment,
-          int width, int height, int shadowSize) {
+          int width, int height, int shadowSize, float[] illumination) {
         this.width = width;
         this.height = height;
         this.shadowSize = shadowSize;
@@ -52,6 +52,7 @@ final class GlKitReference implements AutoCloseable {
             eye = glGetUniformLocation(program, "u_eye");
             light = glGetUniformLocation(program, "u_light[0]");
             levelClock = glGetUniformLocation(program, "u_levelClock");
+            glUniform4fv(glGetUniformLocation(program, "u_illumination[0]"), illumination);
             glUniform1i(glGetUniformLocation(program, "u_albedo"), 0);
             glUniform1i(glGetUniformLocation(program, "u_finish"), 1);
             glUniform1i(glGetUniformLocation(program, "u_shadow"), 2);

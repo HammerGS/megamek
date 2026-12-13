@@ -11,7 +11,8 @@ import org.lwjgl.vulkan.*;
 
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
-    private static final int TERRAIN_FLOATS = 64 * 4; // std140 vec4[64] at binding 5, followed by the board scale
+    // Binding 5 packs the terrain table, board scale and two lighting vectors in std140 layout.
+    private static final int TERRAIN_FLOATS = 64 * 4, LIGHT_FLOATS = 8;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private final VkDevice device;
     private final VulkanBuffer terrainParams;
@@ -107,8 +108,8 @@ public final class VulkanMaterials implements AutoCloseable {
                 check(vkCreateSampler(device, clamped, null, result), "Create mask sampler");
                 maskSampler = result.get(0);
             }
-            terrainParams = new VulkanBuffer(gpu, (TERRAIN_FLOATS + 4) * Float.BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
-            terrain(new float[0], 0, 0);
+            terrainParams = new VulkanBuffer(gpu, (TERRAIN_FLOATS + 4 + LIGHT_FLOATS) * Float.BYTES,
+                  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
             var bindings = VkDescriptorSetLayoutBinding.calloc(planes.length, stack);
             for (int i = 0; i < planes.length; i++) {
                 int type = i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -154,13 +155,14 @@ public final class VulkanMaterials implements AutoCloseable {
     long layout() { return layout; }
     long set() { return set; }
 
-    /** Set the terrain table before the first submission. Unused entries and kits default to zero. */
-    public void terrain(float[] entries, float hexWidth, float levelHeight) {
+    /** Set the board parameters before the first draw, or after all users of this buffer finish. */
+    public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light) {
+        if (light.length != LIGHT_FLOATS) { throw new IllegalArgumentException("Expected two lighting vectors"); }
         if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
         var target = terrainParams.mapped().asFloatBuffer();
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
-        target.put(hexWidth).put(levelHeight).put(0).put(0);
+        target.put(hexWidth).put(levelHeight).put(0).put(0).put(light);
     }
 
     /** Staging bytes for the complete array set, including padding for the next upload. */

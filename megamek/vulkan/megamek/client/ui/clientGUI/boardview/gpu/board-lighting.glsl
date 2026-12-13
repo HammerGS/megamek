@@ -1,0 +1,42 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef VK_BOARD
+layout(std140, binding=5) uniform Board {
+    vec4 u_terrain[64];
+    vec4 u_boardScale;
+    vec4 u_illumination[2];
+};
+#else
+uniform vec4 u_terrain[64], u_illumination[2];
+#endif
+
+vec3 exposed(vec3 radiance) {
+    return shoulder(radiance * u_illumination[1].w);
+}
+
+vec3 directLight(float incidence) {
+    return u_illumination[0].rgb * mix(1.0, visibility(max(incidence, 0.0)), u_illumination[0].w);
+}
+
+vec3 groundBounce(vec3 light) {
+    return GROUND_ALBEDO * (u_illumination[1].rgb + u_illumination[0].rgb * max(light.z, 0.0));
+}
+
+// The material's metallic share reflects the environment instead of contributing to the matte lobe.
+// Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
+vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal, float occlusion) {
+    vec3 L = normalize(-u_light[2].xyz);
+    vec3 f0 = mix(vec3(0.04), base, metal);
+    vec3 diffuse = base * (1.0 - metal);
+    float nv = max(0.0, dot(N, V));
+    vec3 compensation = specularMultiscatter(nv, rough, f0);
+    vec3 ground = groundBounce(L);
+    vec3 sky = u_illumination[1].rgb;
+    vec3 ambient = environmentRadiance(N, 1.0, ground, sky) * (1.0 - specularAlbedo(nv, rough, f0)) * diffuse;
+    vec3 reflection = environmentSpecular(N, V, rough, f0, ground, sky) * compensation;
+    // Smooth normals own the matte response, including where a submerged bank crosses the light horizon.
+    // The actual triangle still sets the shadow bias and blocks reflections from its reverse side.
+    float incidence = dot(face, L);
+    vec3 matte = diffuseReflectance(N, L, V, rough, f0) * diffuse;
+    vec3 sheen = surfaceReflectance(N, L, V, rough, f0) * compensation * float(incidence > 0.0);
+    return (ambient + reflection) * occlusion + directLight(incidence) * (matte + sheen);
+}

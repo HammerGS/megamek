@@ -49,7 +49,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
-          VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees) { }
+          VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, BoardAtmosphere.Settings atmosphere) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -78,7 +78,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private VulkanScene(BoardScene scene) { this.scene = scene; }
 
-    static Revision prepare(BoardScene scene, BoardCamera camera) {
+    static Revision prepare(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere) {
         var builder = new VulkanScene(scene);
         float pixels = BoardCamera.pixelsPerUnit(camera.camera);
         var lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
@@ -123,7 +123,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var atlas = roads.pack(builder);
         builder.endHex();
         return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(bridges), floor),
-              atlas, water, firstRoad);
+              atlas, water, firstRoad, atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -331,7 +331,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad) {
+    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad,
+          BoardAtmosphere.Settings atmosphere) {
         int afterRoad = draws.size();
         shared.clear();
         var materials = new ArrayList<VulkanModel.Material>();
@@ -404,6 +405,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
         var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
-              meshDraws, opaqueDraws, liquid, waterBox, trees);
+              meshDraws, opaqueDraws, liquid, waterBox, trees, atmosphere);
     }
 }

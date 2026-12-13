@@ -143,6 +143,8 @@ tasks.register('vulkanPreview', JavaExec) {
                 systemProperty 'megamek.vulkan.unitFixture', file('testresources/megamek/common/units/Atlas AS7-D.mtf').absolutePath
             }
             systemProperty 'profileFrames', providers.gradleProperty('profileFrames').getOrElse('0')
+            def hour = providers.gradleProperty('profileHour').orNull
+            if (hour != null) { systemProperty 'megamek.vulkan.profileHour', hour }
             def size = providers.gradleProperty('profileSize').orNull
             if (size != null) {
                 if (!(size ==~ /[1-9][0-9]*x[1-9][0-9]*/)) {

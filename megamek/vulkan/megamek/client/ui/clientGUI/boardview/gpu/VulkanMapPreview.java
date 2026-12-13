@@ -29,7 +29,8 @@ public final class VulkanMapPreview {
         Path input = board(args[0]);
         var capture = new FutureTask<>(() -> capture(input.toFile()));
         SwingUtilities.invokeAndWait(capture);
-        var scene = capture.get();
+        var frame = capture.get();
+        var scene = frame.scene();
         System.out.printf("Captured %s (%dx%d) in %.1f ms%n", input.getFileName(), scene.width(), scene.height(),
               (System.nanoTime() - start) / 1e6);
         // A bounded launch stays hidden on platforms that can present to unmapped windows.
@@ -37,7 +38,7 @@ public final class VulkanMapPreview {
         String filter = System.getProperty("megamek.vulkan.device", "");
         try (var window = VulkanWindow.standalone("MegaMek - " + input.getFileName(), WIDTH, HEIGHT, false)) {
             var camera = camera(scene, window);
-            VulkanBoardSession.run(filter, window, camera, prepare(scene, camera), true, false, view -> {
+            VulkanBoardSession.run(filter, window, camera, prepare(frame, camera), true, false, view -> {
                 int shown = 0;
                 if (limit <= 0) { window.show(); }
                 while (view.poll()) {
@@ -56,9 +57,9 @@ public final class VulkanMapPreview {
         }
     }
 
-    private static VulkanScene.Revision prepare(BoardScene scene, BoardCamera camera) {
+    private static VulkanScene.Revision prepare(BoardSource.Frame frame, BoardCamera camera) {
         long start = System.nanoTime();
-        var revision = VulkanScene.prepare(scene, camera);
+        var revision = VulkanScene.prepare(frame.scene(), camera, frame.scenarioAtmosphere());
         System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
               (System.nanoTime() - start) / 1e6, revision.textures().cachedLayers());
         return revision;
@@ -74,10 +75,10 @@ public final class VulkanMapPreview {
     }
 
     /** Capture and detach the map on the EDT before preparing its geometry on the render thread. */
-    static BoardScene capture(File file) {
+    static BoardSource.Frame capture(File file) {
         var game = GpuBoardWindow.previewGame(GpuBoardWindow.loadPreview(file), new PlanetaryConditions());
         try (var source = new GpuMapSource(game, null, null)) {
-            return source.takeFrame().scene();
+            return source.takeFrame();
         }
     }
 

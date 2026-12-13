@@ -41,11 +41,6 @@ MODEL_LIGHTING
 layout(binding=2)
 #endif
 uniform sampler2DArray u_normal;
-#ifdef VK_BOARD
-layout(std140, binding=5) uniform Terrain { vec4 u_terrain[64]; };
-#else
-uniform vec4 u_terrain[64];
-#endif
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
@@ -178,26 +173,25 @@ void main() {
 #endif
 #endif
 #ifndef SHADOW_PASS
+    float rough = antialiasedRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
+#ifdef IMPOSTOR_PASS
     vec3 L = normalize(-u_light[2].xyz);
     float NoL = max(dot(N, L), 0.0);
-    float rough = antialiasedRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
-    float metal = clamp(orm.b, 0.0, 1.0);
-    vec3 f0 = mix(vec3(0.04), base.rgb, metal);
-    vec3 diffuse = base.rgb * (1.0 - metal);
+    vec3 f0 = vec3(0.04);
+    vec3 diffuse = base.rgb;
     vec3 specular = surfaceReflectance(N, L, V, rough, f0);
-#ifdef IMPOSTOR_PASS
     // As in terrain-foliage.frag, widen the lobe of a texel averaging many different leaf directions.
     float wrap = 0.76 * clamp(5.0 * (1.0 - coherence), 0.0, 1.0);
     float wrapped = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
     vec3 through = min(vec3((1.0 - tint.g) * tint.a), (1.0 - diffuse) / max(diffuse, vec3(1e-4)));
     vec3 incidence = mix(NoL, wrapped, wrap) + max(0.0, -dot(N, L)) * through;
-    vec3 sun = ((1.0 - f0) * diffuse * incidence + specular) * coherence * (vec3(3.5, 3.3, 3.0) / PI);
+    vec3 sun = ((1.0 - f0) * diffuse * incidence + specular) * coherence * directLight(NoL);
+    vec3 sky = environmentRadiance(N, 1.0, groundBounce(L), u_illumination[1].rgb);
+    vec3 linear = sun + (diffuse + f0) * sky * orm.r;
 #else
-    vec3 sun = ((1.0 - f0) * diffuse * NoL + specular) * (vec3(3.5, 3.3, 3.0) / PI);
+    vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r);
 #endif
-    vec3 sky = mix(vec3(0.14, 0.11, 0.09), vec3(0.36, 0.46, 0.62), N.z * 0.5 + 0.5);
-    vec3 linear = sun * visibility(max(dot(face, L), 0.0)) + (diffuse + f0) * sky * orm.r;
-    outColor = vec4(toDisplay(linear / (1.0 + linear)), 1.0);
+    outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;
 #endif
 }

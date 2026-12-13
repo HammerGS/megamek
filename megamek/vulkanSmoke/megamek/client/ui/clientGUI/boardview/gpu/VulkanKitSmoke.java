@@ -35,6 +35,7 @@ public final class VulkanKitSmoke {
         }
         long built = System.nanoTime();
         var textures = VulkanTextures.pack(frames);
+        var light = VulkanCamera.illumination(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS), 0);
         long packed = System.nanoTime();
         boolean show = Boolean.getBoolean("showWindow");
         try (var window = present ? VulkanWindow.standalone("MegaMek kits", WIDTH, HEIGHT, show) : null;
@@ -53,10 +54,11 @@ public final class VulkanKitSmoke {
                     shader("shadow.vert"), shader("shadow.frag"), true);
               var gl = compare ? new GlKitReference(VulkanShaders.mesh("mesh.vert", false, false),
                     VulkanShaders.mesh("mesh.frag", false, false), VulkanShaders.mesh("mesh.vert", false, true),
-                    VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size()) : null;
+                    VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size(), light) : null;
               var swapchain = present ? new VulkanSwapchain(gpu) : null;
               var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            materials.parameters(new float[0], 0, 0, light);
             boolean offsets = Boolean.getBoolean("explicitOffsets");
             System.out.printf("%s, firstInstance %s, indirect limit %d, pipeline cache loaded %s, saved %s%n",
                   gpu.name(), gpu.indirectFirstInstance(), gpu.indirectLimit(), cache.loaded(), cache.save());

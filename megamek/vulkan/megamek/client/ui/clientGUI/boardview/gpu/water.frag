@@ -34,10 +34,11 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     return all(greaterThan(z, vec4(plane))) && all(lessThan(z, vec4(1.0))) ? sampleAt : here;
 }
 
-// mesh.frag stores display-encoded Reinhard colour in RGBA8. Undo both transforms before absorption.
+// Decode the RGBA8 snapshot before applying absorption. Bound saturated channels at the white code's
+// lower edge so the inverse shoulder cannot amplify quantization into bright streaks under the surface.
 vec3 incident(vec2 pixel) {
-    vec3 mapped = toLinear(textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb);
-    return mapped / max(1.0 - mapped, vec3(.01));
+    vec3 display = textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb;
+    return inverseShoulder(toLinear(min(display, vec3(254.51 / 255.0)))) / u_illumination[1].w;
 }
 
 void main() {
@@ -67,8 +68,8 @@ void main() {
     float running = waterFlowShare(current);
     waterCoast = fall ? 0.0 : 1.0 - running;
     vec4 palette = waterPalette(tint.w);
-    vec3 sun = vec3(3.5, 3.3, 3.0) / PI * visibility(max(dot(face, L), 0.0));
-    vec3 sky = vec3(.36, .46, .62);
+    vec3 sun = directLight(dot(face, L));
+    vec3 sky = u_illumination[1].rgb;
     vec3 light = sky + sun * max(L.z, 0.0);
     vec3 color;
     if (cut) {
@@ -141,7 +142,7 @@ void main() {
         rough = max(rough, antialiasedRoughness(.16, variance));
         const vec3 f0 = vec3(.02037);
         float fresnel = specularAlbedo(max(dot(N, V), 0.0), rough, f0).r;
-        vec3 reflection = environmentRadiance(reflect(-V, N), rough, vec3(.14, .11, .09), sky);
+        vec3 reflection = environmentRadiance(reflect(-V, N), rough, groundBounce(L), sky);
         float glint = pointReflectance(N, L, V, rough, f0).r;
         if (orthographicView()) {
             // A level orthographic lake can reflect the sun across the whole screen.
@@ -156,6 +157,6 @@ void main() {
         color = mix(bed, mix(water, toLinear(vec3(.94, .97, 1.0)) * light * froth, foam), edge);
     }
     levelDissolve();
-    outColor = vec4(toDisplay(color / (1.0 + color)), 1.0);
+    outColor = vec4(toDisplay(exposed(color)), 1.0);
     outID = objectID;
 }

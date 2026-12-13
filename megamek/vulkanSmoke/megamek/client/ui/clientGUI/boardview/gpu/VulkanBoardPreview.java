@@ -45,7 +45,7 @@ public final class VulkanBoardPreview {
         boolean eid = Boolean.getBoolean("eid");
         try (var window = present ? VulkanWindow.standalone("MegaMek", WIDTH, HEIGHT, false) : null) {
             var camera = VulkanMapPreview.camera(scene, window);
-            VulkanBoardSession.run(args[0], window, camera, prepare(scene, camera), visible || eid,
+            VulkanBoardSession.run(args[0], window, camera, prepare(fixture, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), view -> {
                       if (present) {
                           view.board().eid(eid);
@@ -58,9 +58,18 @@ public final class VulkanBoardPreview {
         }
     }
 
-    private static VulkanScene.Revision prepare(BoardScene scene, BoardCamera camera) {
+    private static VulkanScene.Revision prepare(VulkanUnitFixture fixture, BoardCamera camera) {
         long start = System.nanoTime();
-        var revision = VulkanScene.prepare(scene, camera);
+        var scene = fixture.initial();
+        // Each live window samples a time in the scenario's daylight range. Pin only the diagnostic clock
+        // so comparisons across drivers see the same sun, shadows and water reflections.
+        var sky = fixture.atmosphere();
+        String hour = System.getProperty("megamek.vulkan.profileHour");
+        var fixed = new BoardAtmosphere.Settings(hour == null ? BoardAtmosphere.DEFAULTS.hour() : Float.parseFloat(hour),
+              sky.clouds(), sky.fog(), sky.groundLayerHeight(), sky.haze(), sky.exposure(), sky.effects(), sky.pressure(),
+              sky.temperature(), sky.moonlight(), sky.taint(), sky.gravity());
+        System.out.printf("Lighting at %.2f h, exposure %.2f EV%n", fixed.hour(), fixed.exposure());
+        var revision = VulkanScene.prepare(scene, camera, fixed);
         var geometry = revision.batch();
         long prepared = System.nanoTime();
         var atlas = revision.textures().atlas();

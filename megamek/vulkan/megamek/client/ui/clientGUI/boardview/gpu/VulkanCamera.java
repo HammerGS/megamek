@@ -27,6 +27,13 @@ final class VulkanCamera {
         GpuIndirectInstances.sidePlanes(board.camera, planes);
     }
 
+    /** Linear irradiance divided by pi, with the shadow strength and exposure in the spare components. */
+    static float[] illumination(BoardAtmosphere.Lighting light, float stops) {
+        var sun = light.direct();
+        var sky = light.ambient();
+        return new float[] { sun.r, sun.g, sun.b, light.shadowStrength(), sky.r, sky.g, sky.b, light.exposure(stops) };
+    }
+
     float lightSpan() { return sun.viewportWidth; }
 
     void light(Vector3 center, float span, Vector3 directionToSun) {

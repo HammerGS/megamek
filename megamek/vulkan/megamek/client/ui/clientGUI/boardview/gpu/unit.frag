@@ -32,13 +32,7 @@ void main() {
             vec3 face = visibleFace(dx, dy, V);
             vec3 N = normalize(direction);
             N = shadingNormal(dot(N, face) < 0.0 ? -N : N, face, V);
-            vec3 L = normalize(-u_light[2].xyz);
-            vec3 f0 = vec3(0.04);
-            vec3 specular = surfaceReflectance(N, L, V, 0.85, f0);
-            vec3 sun = ((1.0 - f0) * linear * max(dot(N, L), 0.0) + specular) * (vec3(3.5, 3.3, 3.0) / PI);
-            vec3 sky = mix(vec3(0.14, 0.11, 0.09), vec3(0.36, 0.46, 0.62), N.z * 0.5 + 0.5);
-            linear = sun * visibility(max(dot(face, L), 0.0)) + (linear + f0) * sky;
-            linear /= 1.0 + linear;
+            linear = exposed(boardSurface(linear, N, face, V, 0.85, 0.0, 1.0));
         }
     }
     outColor = vec4(toDisplay(linear), 1.0);

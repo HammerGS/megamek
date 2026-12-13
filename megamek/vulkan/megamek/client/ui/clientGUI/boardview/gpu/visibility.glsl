@@ -24,11 +24,8 @@ float visibility(float NoL) {
     float ref = q.z - (0.35 + (1.0 - NoL) * 1.3) / size;
     vec2 p = q.xy * size - 0.5;
     vec2 f = fract(p);
-    vec2 uv = (floor(p) + 0.5) / size;
-    vec4 depths = vec4(textureLod(u_shadow, uv, 0.0).r,
-                       textureLodOffset(u_shadow, uv, 0.0, ivec2(1, 0)).r,
-                       textureLodOffset(u_shadow, uv, 0.0, ivec2(0, 1)).r,
-                       textureLodOffset(u_shadow, uv, 0.0, ivec2(1, 1)).r);
+    // Gather the footprint at its centre. Using q.xy directly can round across a texel before fract(p) does.
+    vec4 depths = textureGather(u_shadow, (floor(p) + 1.0) / size).wzxy;
     vec4 lit = step(vec4(ref), depths);
     return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
 }

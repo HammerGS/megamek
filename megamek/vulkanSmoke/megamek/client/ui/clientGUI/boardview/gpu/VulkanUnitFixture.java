@@ -22,8 +22,10 @@ import megamek.common.units.UnitLocation;
 
 /** A live board source captures a sensor update and a friendly walk on the EDT. */
 record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene before, BoardScene after,
-      BoardScene.Movement movement, int id) {
-    VulkanUnitFixture(BoardScene map) { this(map, null, map, null, null, -1); }
+      BoardScene.Movement movement, int id, BoardAtmosphere.Settings atmosphere) {
+    VulkanUnitFixture(BoardSource.Frame map) {
+        this(map.scene(), null, map.scene(), null, null, -1, map.scenarioAtmosphere());
+    }
 
     UnitPlayback timeline() {
         var playback = new UnitPlayback();
@@ -67,7 +69,8 @@ record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene befor
             view.setLocalPlayer(local);
             var panel = new JPanel();
             try (var source = new GpuBoardSource(view, () -> panel)) {
-                var initial = source.takeFrame().scene();
+                var initialFrame = source.takeFrame();
+                var initial = initialFrame.scene();
                 if (initial.units().stream().noneMatch(unit -> unit.id() == enemy.getId() && !unit.sensorContact())) {
                     throw new AssertionError("Opponent missing before concealment");
                 }
@@ -107,7 +110,8 @@ record VulkanUnitFixture(BoardScene initial, BoardScene hidden, BoardScene befor
                       || !moves.getFirst().path().getLast().coords().equals(to)) {
                     throw new AssertionError("Expected a single visible walk from " + from + " to " + to);
                 }
-                return new VulkanUnitFixture(initial, hidden, before, frame.scene(), moves.getFirst(), id);
+                return new VulkanUnitFixture(initial, hidden, before, frame.scene(), moves.getFirst(), id,
+                      initialFrame.scenarioAtmosphere());
             }
         }
     }

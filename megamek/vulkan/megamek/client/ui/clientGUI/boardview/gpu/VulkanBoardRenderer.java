@@ -50,13 +50,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             uploads.begin();
             var textures = revision.textures();
             var masks = revision.masks();
-            materials.terrain(revision.terrain(), BoardGeometry.width(), BoardGeometry.level());
+            var settings = revision.atmosphere();
+            var lighting = BoardAtmosphere.lighting(settings);
+            materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
+                  VulkanCamera.illumination(lighting, settings.exposure()));
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, shadow, unitDepth);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
-                  units, bytes, uploads.stagingBytes());
+                  units, bytes, uploads.stagingBytes(), lighting);
             var cmd = uploads.finish();
             renderer.shadow(cmd, shadow, depth);
             if (!units.empty()) { shadow.save(cmd); }
@@ -70,7 +73,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, long bytes, int stagingBytes) {
+          VulkanMeshPass tokens, VulkanUnits units, long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
@@ -90,7 +93,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         picking = revision.picking();
         trees = revision.trees();
         var box = revision.box();
-        var sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
+        var sun = new Vector3(lighting.direction()).scl(-1);
         camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
     }
 
