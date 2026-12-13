@@ -2101,9 +2101,7 @@ class GpuBattleView extends ApplicationAdapter {
         unitGhosts.clear();
         placingGhost = null;
         placingHex = null;
-        // Zoomed out, the 3D view's units grow to stay visible; the Tactical View's icons keep their size in the hex.
-        float growth = boardCamera.tactical() ? 1
-              : UnitScreenScale.factor(UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale));
+        float growth = boardCamera.unitGrowth();
         Set<String> keys = scene.units().stream().map(unit -> unit.id() + ":" + unit.part()).collect(Collectors.toSet());
         unitInstances.keySet().retainAll(keys);
         deadUnits.retainAll(keys);

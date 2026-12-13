@@ -381,6 +381,11 @@ final class BoardCamera {
         updateCamera();
     }
 
+    /** Keep units readable in logical pixels across displays. Tactical icons retain their size in the hex. */
+    float unitGrowth() {
+        return tactical() ? 1 : UnitScreenScale.factor(UnitScreenScale.hexPixels(camera.zoom, displayScale));
+    }
+
     boolean tactical() {
         return tacticalReturn != null;
     }

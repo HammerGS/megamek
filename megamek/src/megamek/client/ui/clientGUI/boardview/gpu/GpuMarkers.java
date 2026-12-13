@@ -456,7 +456,7 @@ final class GpuMarkers implements Disposable {
         out.scale(size / ART_SIZE, size / ART_SIZE, thickness).translate(0, 0, -0.5f);
     }
 
-    private static Vector3 center(Vector3 support, float size, float clearance) {
+    static Vector3 center(Vector3 support, float size, float clearance) {
         return new Vector3(support).add(0, 0, clearance + size * (1 + THICKNESS_RATIO) / 2);
     }
 

@@ -122,7 +122,7 @@ public final class VulkanBoardPreview {
                     var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
                     Files.createDirectories(path);
                     if (fixture.movement() != null) {
-                        VulkanUnitCheck.verify(board, target, commands, readback, fixture, camera, path, name);
+                        VulkanUnitCheck.verify(board, target, commands, readback, fixture, camera, units, path, name);
                         return;
                     }
                     profile(gpu, board, target, commands, "iso", null);

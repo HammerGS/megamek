@@ -18,7 +18,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands, VulkanBuffer readback,
       BoardCamera camera) {
     static void verify(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands, VulkanBuffer readback,
-          VulkanUnitFixture fixture, BoardCamera camera, Path path, String name) throws IOException {
+          VulkanUnitFixture fixture, BoardCamera camera, VulkanUnits units, Path path, String name) throws IOException {
         var check = new VulkanUnitCheck(board, target, commands, readback, camera);
         var before = fixture.before();
         var after = fixture.after();
@@ -58,6 +58,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             start.checkOffset(moving);
             start.checkOffset(end);
             check.shadows(clean, after.tiles().size());
+            check.steady(units, after, playback);
             check.contactOnly(clean, after, playback);
             board.units(empty, playback);
             if (clean.mismatch(render(board, target, commands, readback, 0)) >= 0) {
@@ -116,11 +117,8 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
 
     private Footprint footprint(ByteBuffer pixels, int expected, BoardScene.Unit unit, Vector3 point) {
         int w = target.width(), h = target.height(), size = w * h;
-        var ndc = point.cpy();
-        if (unit.sensorContact()) {
-            float height = BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES;
-            ndc.z += .5f * (BoardGeometry.hexScale() + height * (1 + GpuMarkers.THICKNESS_RATIO));
-        }
+        var ndc = unit.sensorContact() ? GpuMarkers.center(point,
+              BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES, .5f * BoardGeometry.hexScale()) : point.cpy();
         ndc.prj(camera.camera.combined);
         float x = (1 + ndc.x) * .5f * w, y = (1 - ndc.y) * .5f * h;
         float nearest = Float.POSITIVE_INFINITY;
@@ -164,6 +162,19 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Unit " + unit.id() + " drawn away from its pose by " + dx + ", " + dy);
         }
         return new Footprint(dx, dy, count, sample, colors);
+    }
+
+    private void steady(VulkanUnits units, BoardScene scene, UnitPlayback playback) {
+        int runs = units.uploadedRuns(), shadows = units.shadowPasses();
+        board.units(playback.present(scene), playback);
+        render(board, target, commands, readback, 0);
+        if (units.uploadedRuns() != runs || units.shadowPasses() != shadows) {
+            throw new AssertionError("Repeated presentation uploaded unit poses or refreshed shadows");
+        }
+        render(board, target, commands, readback, GpuMarkers.SPIN_PERIOD_SECONDS / 2);
+        if (units.uploadedRuns() != runs + 1 || units.shadowPasses() != shadows) {
+            throw new AssertionError("Spinning contact should only update its own instance run");
+        }
     }
 
     private void contactOnly(ByteBuffer clean, BoardScene scene, UnitPlayback playback) {
