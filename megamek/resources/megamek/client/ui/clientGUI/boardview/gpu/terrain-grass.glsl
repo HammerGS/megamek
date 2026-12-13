@@ -395,6 +395,13 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
           : tussock ? tundraSwardColor(stands, .2 + .8 * smoothstep(0.0, .7, t), tone) * mix(.6, 1.0, smoothstep(0.0, .35, t))
           // A lip's blades hang half under the sward above them, in the meadow's darker tones.
           : mix(toLinear(vec3(.24, .30, .10)), toLinear(vec3(.44, .48, .21)), tone * mix(1.0, .6, place.lean)), 1.0);
+    // Once the meadow is fully grown, shade the sheltered roots and round the sides of each broad blade.
+    if (grass && !sward && pixels > GRASS_FULL_PIXELS) {
+        float closeUp = smoothstep(GRASS_FULL_PIXELS, 3.0 * GRASS_FULL_PIXELS, pixels);
+        vec3 tipLight = mix(vec3(1.04, 1.15, .95), vec3(1.35, 1.16, .90), tone);
+        color.rgb *= mix(vec3(1.0), mix(vec3(.37, .45, .34), tipLight, t), closeUp);
+        normal = normalize(normal + closeUp * (.32 * samplePoint.x * side + .16 * t * vec3(direction, 0.0)));
+    }
     color.rgb = mix(color.rgb, toLinear(vec3(.18, .14, .08)), scar * .75);
     v_coverData = vec2(wheat ? 1.0 : grass || tussock ? .25 : 0.0, t);
     v_coverRoot = root.xy / u_worldMetre;
