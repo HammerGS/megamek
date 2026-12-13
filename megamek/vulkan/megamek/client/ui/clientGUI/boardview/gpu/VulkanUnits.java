@@ -87,7 +87,7 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanInstancePass visibility;
     private VulkanMaterials materials;
     private boolean offsets;
-    private VulkanShadow shadow;
+    private VulkanShadow shadow, nearShadow;
     private VulkanMeshPass depth, ghost;
     private GpuBattleStatus.Snapshot status;
     private BoardScene.Unit placing;
@@ -98,7 +98,7 @@ final class VulkanUnits implements AutoCloseable {
     private boolean hazard;
     private GpuMoveRoute.Ghost plotted;
     private final BoundingBox casters = new BoundingBox();
-    private final Rectangle previous = new Rectangle();
+    private final Rectangle previous = new Rectangle(), previousNear = new Rectangle(), footprint = new Rectangle();
     private BoardScene scene;
     private UnitPlayback playback = new UnitPlayback();
     private boolean dirty = true, tactical, eid, overhead, visible;
@@ -280,11 +280,8 @@ final class VulkanUnits implements AutoCloseable {
             uploadBatch(gpu, uploads);
             var cmd = uploads.finish();
             // New artwork may be entirely anonymous. It may never trigger another shadow draw.
-            if (!previous.isEmpty()) {
-                shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
-                shadow.end(cmd);
-                previous.setBounds(0, 0, 0, 0);
-            }
+            restore(cmd, shadow, previous);
+            restore(cmd, nearShadow, previousNear);
             uploads.submit();
         }
         System.out.printf("Replaced unit artwork, %d upload bytes in %.1f ms%n", bytes, (System.nanoTime() - start) / 1e6);
@@ -346,7 +343,17 @@ final class VulkanUnits implements AutoCloseable {
         return true;
     }
 
-    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds, boolean refit) {
+    private static void restore(VkCommandBuffer cmd, VulkanShadow map, Rectangle area) {
+        if (map != null && !area.isEmpty()) {
+            map.beginOverlay(cmd, area.x, area.y, area.width, area.height);
+            map.end(cmd);
+            area.setBounds(0, 0, 0, 0);
+        }
+    }
+
+    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
+          boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit) {
+        nearShadow = near;
         if (batch == null) {
             // A deployment zone can be visible before the first unit is placed.
             tactical = camera.tactical();
@@ -401,6 +408,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         boolean changed = false, relight = refit;
         if (refit) { previous.setBounds(0, 0, 0, 0); }
+        if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
         if (rebuild || sensors != null && sensors.used > 0) {
             if (sensors != null) { faceSensors(camera, seconds); }
             for (var run : runs) {
@@ -414,31 +422,30 @@ final class VulkanUnits implements AutoCloseable {
             if (rebuild || changed) { poseRevision++; }
             if (changed) { batch.endUpdates(cmd); }
         }
-        if (relight) { shadows(cmd, frame); }
-        if (visible && (changed || relight || !Arrays.equals(culledPlanes, frame.planes))) {
+        if (relight) { shadows(cmd, frame, shadow, previous); }
+        if (near != null && (relight || nearRefit)) { shadows(cmd, nearLight, near, previousNear); }
+        if (visible && (changed || relight || nearRefit || !Arrays.equals(culledPlanes, frame.planes))) {
             batch.cullPrefix(cmd, frame.planes, 0, drawCount(), 0);
             System.arraycopy(frame.planes, 0, culledPlanes, 0, culledPlanes.length);
         }
     }
 
     /** Restore only the old footprint. A stationary unit never requires a second light pass. */
-    private void shadows(VkCommandBuffer cmd, VulkanCamera frame) {
-        if (previous.isEmpty() && !casters.isValid()) { return; }
-        if (casters.isValid()) {
-            batch.cullPrefix(cmd, frame.lightPlanes, 0, drawCount(), 0);
-            VulkanInstancePass.beforeDraw(cmd);
+    private void shadows(VkCommandBuffer cmd, VulkanCamera frame, VulkanShadow shadow, Rectangle previous) {
+        if (casters.isValid()) { frame.shadowArea(casters, shadow.size(), footprint); }
+        if (!casters.isValid() || footprint.isEmpty()) {
+            restore(cmd, shadow, previous);
+            return;
         }
+        batch.cullPrefix(cmd, frame.lightPlanes, 0, drawCount(), 0);
+        VulkanInstancePass.beforeDraw(cmd);
         shadowPasses++;
         shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
-        if (casters.isValid()) {
-            depth.bind(cmd, shadow.size(), shadow.size(), frame.camera);
-            batch.draw(cmd, depth, 0, drawCount());
-            frame.shadowArea(casters, shadow.size(), previous);
-        } else {
-            previous.setBounds(0, 0, 0, 0);
-        }
+        depth.bind(cmd, shadow.size(), shadow.size(), frame.camera);
+        batch.draw(cmd, depth, 0, drawCount());
+        previous.setBounds(footprint);
         shadow.end(cmd);
-        if (casters.isValid()) { VulkanInstancePass.beforeRewrite(cmd); }
+        VulkanInstancePass.beforeRewrite(cmd);
     }
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,

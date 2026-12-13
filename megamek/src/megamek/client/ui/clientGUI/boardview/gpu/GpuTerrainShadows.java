@@ -83,11 +83,11 @@ final class GpuTerrainShadows implements Disposable {
      * The near map's texel in scene pixels at the view's focus: 0.11 m at the user's Mines 1 zoom, where one map fitted
      * to the view took 0.09 m top-down, 0.14 m at a 55 degree tilt and 0.28 m at 79.
      */
-    private static final float NEAR_PIXELS = 1.6f;
+    static final float NEAR_PIXELS = 1.6f;
     /** The outer map's side in near maps' sides: it holds what an orthographic view shows at its lowest tilt. */
     private static final float OUTER = 3;
     /** A map stays while the focus stays within this share of its side from its middle. */
-    private static final float NEAR_KEEP = .1f;
+    static final float NEAR_KEEP = .1f;
     // Each map's terrain without units and whether it holds its camera's; the cache whose terrain each half of the
     // texture holds under its units (null after a render no cache holds); refined chunks the outer map redraws once
     // refinement settles; whether both maps are one (the board-wide fit), drawn once.
@@ -452,8 +452,8 @@ final class GpuTerrainShadows implements Disposable {
             fitShadowCamera(view, layerFit, bounds, shadow.direction);
             if (shadowProjectionValid && canReuseShadowCamera(camera, layerFit)) { return true; }
             remember(camera, layerFit);
-            camera.viewportWidth = ladderExtent(layerFit.viewportWidth);
-            camera.viewportHeight = ladderExtent(layerFit.viewportHeight);
+            camera.viewportWidth = ladderExtent(layerFit.viewportWidth, resolution);
+            camera.viewportHeight = ladderExtent(layerFit.viewportHeight, resolution);
             snapShadowCamera(camera);
             return false;
         }
@@ -470,7 +470,7 @@ final class GpuTerrainShadows implements Disposable {
             return true;
         }
         remember(camera, layerFit);
-        camera.viewportWidth = camera.viewportHeight = ladderExtent(side);
+        camera.viewportWidth = camera.viewportHeight = ladderExtent(side, resolution);
         snapShadowCamera(camera);
         return false;
     }
@@ -908,12 +908,12 @@ final class GpuTerrainShadows implements Disposable {
     }
 
     /** Whether the light's extent across one axis still serves a fit needing {@code required} there. */
-    private static boolean keepsTexel(float current, float required) {
+    static boolean keepsTexel(float current, float required) {
         return current >= required * SHADOW_KEEP_SCALE && current <= required * SHADOW_MAX_SCALE;
     }
 
     /** The light's extent across one axis for a fit needing {@code required}: the guarded fit's, its texel on the ladder. */
-    private float ladderExtent(float required) {
+    static float ladderExtent(float required, int resolution) {
         double steps = Math.ceil(Math.log(required * SHADOW_GUARD_SCALE / resolution) / Math.log(2) * SHADOW_LADDER);
         return (float) Math.pow(2, steps / SHADOW_LADDER) * resolution;
     }

@@ -4,6 +4,8 @@ layout(std140, binding=5) uniform Board {
     vec4 u_terrain[64];
     vec4 u_boardScale;
     vec4 u_illumination[2];
+    vec4 u_shadowCrop; // Light clip XY offset, scale, near weight.
+    vec4 u_shadowBlend; // Focus in scaled light space and inner/outer radii.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

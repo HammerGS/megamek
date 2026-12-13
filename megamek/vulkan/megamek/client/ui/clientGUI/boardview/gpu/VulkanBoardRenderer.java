@@ -54,7 +54,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCover cover;
     private final VulkanShadow shadow;
     private final VulkanMeshPass depth;
-    private final int fieldCasters;
+    private final VulkanDevice gpu;
+    private final VulkanCamera nearLight = new VulkanCamera();
+    private final float[] shadowCrop = new float[8];
+    private VulkanShadow nearShadow;
     private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
     private boolean eid;
@@ -95,7 +98,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
-            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
+            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, water, edges, tokens,
                   units, cover, background, shadow, depth, materials, damage, bytes, uploads.stagingBytes(), lighting);
             renderer.combat = combat;
             if (revision.cover() != null) {
@@ -113,11 +116,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
     }
 
-    private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
+    private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
           VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMaterials materials, VulkanDamage damage,
           long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
+        this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
@@ -153,9 +157,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         worldSun = new Vector3(lighting.direction()).scl(-1);
         lightCenter = box.getCenter(new Vector3());
         camera.light(lightCenter, box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), worldSun);
-        int casters = 0;
-        for (var group : groups) { casters |= group.casters(shadow.size() / camera.lightSpan()); }
-        fieldCasters = casters;
     }
 
     void eid(boolean enabled) {
@@ -197,7 +198,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     boolean drawsImpostors() { return impostors != null && trees.active(meshDraws); }
 
     @Override
-    public void close() { batch.close(); }
+    public void close() {
+        if (nearShadow != null) { nearShadow.close(); }
+        batch.close();
+    }
 
     BoardScene scene() { return units.scene(); }
     VulkanScene.Picking picking() { return picking; }
@@ -273,15 +277,25 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             tacticalShadow = board.tactical();
             camera.light(lightCenter, camera.lightSpan(), tacticalShadow ? TACTICAL_SUN : worldSun);
         }
+        shadowCrop[2] = 0;
+        cast(cmd, camera, shadow);
+    }
+
+    private void cast(VkCommandBuffer cmd, VulkanCamera light, VulkanShadow map) {
+        float texels = map.size() / light.lightSpan();
+        int scatter = 0;
+        if (!tacticalShadow) {
+            for (var group : groups) { scatter |= group.casters(texels); }
+        }
         var shadowLod = new VulkanLod();
-        shadowLod.update(shadow.size() / camera.lightSpan(), 0, false);
+        shadowLod.update(texels, 0, false);
         trees.shadow(cmd, batch);
-        batch.cull(cmd, camera.lightPlanes, 0, shadowLod.casters(tacticalShadow ? 0 : fieldCasters), 0, 0);
+        batch.cull(cmd, light.lightPlanes, 0, shadowLod.casters(scatter), 0, 0);
         VulkanInstancePass.beforeDraw(cmd);
-        shadow.begin(cmd);
-        depth.bind(cmd, shadow.size(), shadow.size(), camera.camera);
+        map.begin(cmd);
+        depth.bind(cmd, map.size(), map.size(), light.camera);
         batch.draw(cmd, depth, 0, meshDraws);
-        shadow.end(cmd);
+        map.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
@@ -308,6 +322,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Tactical has its own fixed sun even on bare boards with no scatter.
         boolean refit = !eid && tacticalShadow != board.tactical();
         if (refit) { shadow(cmd); }
+        if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
+        boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
+              picking.settings().switches().on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
+        if (nearRefit) {
+            if (nearShadow == null) { nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null); }
+            cast(cmd, nearLight, nearShadow);
+        }
         if (!eid && cover != null) {
             cover.prepare(cmd, batch, picking, board, afterRoad, opaqueDraws, waterDraws, seconds);
         }
@@ -319,10 +340,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         } else {
             batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began());
         }
-        units.update(cmd, board, camera, eid, seconds, refit);
+        units.update(cmd, board, camera, eid, seconds, refit, nearLight,
+              !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit);
         if (combat != null) { combat.collect(board, units, damage); }
         damage.bind(cmd, materials, combat);
-        materials.lighting(cmd, tacticalShadow ? TACTICAL_LIGHT : worldLight, camera.camera);
+        materials.lighting(cmd, tacticalShadow ? TACTICAL_LIGHT : worldLight, camera.camera, nearShadow, shadowCrop);
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);

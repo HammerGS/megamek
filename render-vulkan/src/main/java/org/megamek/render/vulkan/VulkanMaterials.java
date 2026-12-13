@@ -17,7 +17,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int TERRAIN_FLOATS = 64 * 4, LIGHT_FLOATS = 8;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
-    private static final int MESH_FILTER = 15, GROUND_FILTER = 16;
+    private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
     private static final int OVERLAY_FLOATS = 24;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -144,8 +144,8 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create layer sampler");
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
-            parameterBytes = (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + extra) * Float.BYTES;
-            var bindings = VkDescriptorSetLayoutBinding.calloc(GROUND_FILTER + 1, stack);
+            parameterBytes = (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + EMPTY_CROP.length + extra) * Float.BYTES;
+            var bindings = VkDescriptorSetLayoutBinding.calloc(NEAR_SHADOW + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 if (cover != null && (i == PARAMS || i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
@@ -168,7 +168,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     private static int type(int i) {
         if (i < SHADOW) { return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; }
-        if (i >= MESH_FILTER) { return VK_DESCRIPTOR_TYPE_SAMPLER; }
+        if (i == MESH_FILTER || i == GROUND_FILTER) { return VK_DESCRIPTOR_TYPE_SAMPLER; }
         return i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
               : i == OVERLAY_PARAMS ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
               : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -206,7 +206,7 @@ public final class VulkanMaterials implements AutoCloseable {
     public void clearOverlay() { current = base; }
 
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
-    public void lighting(VkCommandBuffer cmd, float[] light, float[] camera) {
+    public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop) {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
@@ -214,16 +214,23 @@ public final class VulkanMaterials implements AutoCloseable {
                 current.write(null);
             }
         }
+        // Until the first close view, both bindings borrow the board map. Never rewrite another frame's set.
+        if (near != null && current.near != near) {
+            current.near = near;
+            current.write(current.image);
+        }
         var target = current.board.mapped().asFloatBuffer();
-        target.position(TERRAIN_FLOATS + 4).put(light);
+        target.position(TERRAIN_FLOATS + 4).put(light).put(crop);
         if (target.hasRemaining()) { target.put(camera, 20, 12); }
     }
 
+    private static final float[] EMPTY_CROP = new float[8];
     private static final float[] EMPTY_OVERLAY = new float[OVERLAY_FLOATS];
 
     private final class Bindings implements AutoCloseable {
         private int[] directory;
         private VulkanBuffer board;
+        private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private long pool, set;
@@ -233,7 +240,7 @@ public final class VulkanMaterials implements AutoCloseable {
             try (var stack = MemoryStack.stackPush()) {
                 var result = stack.mallocLong(1);
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
-                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(OVERLAY_PARAMS - 1 - SHADOW);
+                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(OVERLAY_PARAMS - SHADOW);
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
                 sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1);
                 sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW);
@@ -257,18 +264,19 @@ public final class VulkanMaterials implements AutoCloseable {
         void write(VulkanImage layer) {
             image = layer;
             try (var stack = MemoryStack.stackPush()) {
-                var writes = VkWriteDescriptorSet.calloc(GROUND_FILTER + 1, stack);
+                var writes = VkWriteDescriptorSet.calloc(NEAR_SHADOW + 1, stack);
                 for (int i = 0; i < writes.capacity(); i++) {
                     var write = writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
                     if (i == PARAMS || i == OVERLAY_PARAMS) {
                         var buffer = i == PARAMS ? board : params;
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
-                    } else if (i >= MESH_FILTER) {
+                    } else if (i == MESH_FILTER || i == GROUND_FILTER) {
                         long filter = i == GROUND_FILTER && groundSampler != 0 ? groundSampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
-                    } else if (i == SHADOW) {
-                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(shadow.view()).sampler(shadowSampler)
+                    } else if (i == SHADOW || i == NEAR_SHADOW) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(i == SHADOW ? shadow.view() : near.view())
+                              .sampler(shadowSampler)
                               .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
                     } else {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
@@ -313,6 +321,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(light);
+        target.put(EMPTY_CROP);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

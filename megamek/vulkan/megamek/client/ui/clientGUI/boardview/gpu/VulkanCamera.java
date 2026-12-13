@@ -60,6 +60,66 @@ final class VulkanCamera {
         sun.near = 0;
         sun.far = 2 * span;
         sun.update();
+        lightRows();
+    }
+
+    /**
+     * Crop the directional light in XY only. The full depth interval keeps off-camera casters, and the same
+     * transform maps the interpolated board shadow coordinate to this view without a second vertex varying.
+     */
+    boolean fitShadow(BoardCamera board, VulkanCamera whole, int size, boolean high, float[] crop) {
+        var view = board.camera;
+        float pixel = view.zoom;
+        if (board.firstPerson()) {
+            // Flight keeps the old orbit pivot for the return trip. Follow the ground in front of the eye instead.
+            corner.set(view.position).mulAdd(view.direction, 3 * BoardGeometry.width());
+            pixel = BoardCamera.worldUnitsPerPixel(view, corner);
+        } else {
+            corner.set(board.focus);
+        }
+        float required = size * GpuTerrainShadows.NEAR_PIXELS * pixel * (high ? .5f : 1);
+        float span = whole.lightSpan();
+        // Fade out before the two maps have the same resolution.
+        crop[3] = Math.clamp((span / required - 1.25f) * 2, 0, 1);
+        if (crop[3] == 0) {
+            crop[2] = 0;
+            return false;
+        }
+        var source = whole.sun;
+        corner.prj(source.combined);
+        boolean keep = crop[2] > 0 && GpuTerrainShadows.keepsTexel(lightSpan(), required);
+        float side = keep ? lightSpan() : GpuTerrainShadows.ladderExtent(required, size);
+        float scale = span / side;
+        // Blend about the actual focus, including while reusing a map. Across a snapped refit only the texel
+        // address changes. The outer radius leaves room for the full allowed move and the sample footprint.
+        crop[4] = corner.x * scale;
+        crop[5] = corner.y * scale;
+        float margin = 2 * GpuTerrainShadows.NEAR_KEEP;
+        crop[6] = .72f - margin;
+        crop[7] = .98f - margin;
+        if (keep && Math.abs(crop[4] + crop[0]) <= margin && Math.abs(crop[5] + crop[1]) <= margin) { return false; }
+        crop[0] = -Math.round(crop[4] * size * .5f) * (2f / size);
+        crop[1] = -Math.round(crop[5] * size * .5f) * (2f / size);
+        crop[2] = scale;
+        sun.viewportWidth = sun.viewportHeight = side;
+        sun.position.set(source.position);
+        sun.direction.set(source.direction);
+        sun.near = source.near;
+        sun.far = source.far;
+        float[] matrix = sun.combined.set(source.combined).val;
+        for (int col = 0; col < 16; col += 4) {
+            matrix[col] *= scale;
+            matrix[col + 1] *= scale;
+        }
+        matrix[12] += crop[0];
+        matrix[13] += crop[1];
+        sun.invProjectionView.set(sun.combined).inv();
+        sun.frustum.update(sun.invProjectionView);
+        lightRows();
+        return true;
+    }
+
+    private void lightRows() {
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 4; col++) {
                 camera[20 + row * 4 + col] = sun.combined.val[col * 4 + row];

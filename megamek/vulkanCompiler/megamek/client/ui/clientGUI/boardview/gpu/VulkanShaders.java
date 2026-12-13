@@ -98,9 +98,9 @@ public final class VulkanShaders {
         if (!shadow) {
             // Retain the full direct GGX lobe. The analytic environment fit needs no lookup texture.
             lighting = read("color-space.glsl") + "\n" + read("tone-curve.glsl") + "\n" + read("light-model.glsl")
-                  + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl") + "\n" + read("visibility.glsl")
+                  + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl")
                   + (file.equals("cover.frag") ? "" : "\n" + read("board-parameters.glsl"))
-                  + "\n" + read("board-lighting.glsl");
+                  + "\n" + read("visibility.glsl") + "\n" + read("board-lighting.glsl");
             if (file.equals("cover.frag")) { return prefix + source.replace("// COVER_LIGHTING", lighting); }
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
