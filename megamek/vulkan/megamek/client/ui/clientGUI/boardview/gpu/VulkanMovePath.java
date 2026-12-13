@@ -7,7 +7,6 @@ import java.util.Map;
 
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.Messages;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.megamek.render.GlyphAtlas;
@@ -15,8 +14,6 @@ import org.megamek.render.vulkan.VulkanUi;
 
 /** The plotted route stays visible through models and terrain, without changing board depth or pick IDs. */
 final class VulkanMovePath {
-    private static final int INK = 0xff17201e;
-    private static final int PAPER = 0xfff2f5f1;
     private final VulkanUi.Layer layer;
     private BoardSurface.Cache surfaces;
     private final float[] projection = new float[16];
@@ -28,7 +25,6 @@ final class VulkanMovePath {
     private Map<GpuMovePlan.Band, Integer> colors;
     private int revision, width, height;
     private float scale;
-    private boolean tactical;
 
     VulkanMovePath(VulkanUi.Layer layer) {
         this.layer = layer;
@@ -55,7 +51,7 @@ final class VulkanMovePath {
         boolean rebuild = installed != ground || revision != BoardGeometry.revision() || move != next
               || !GpuBoardMarks.sameDrawing(scene, frame.scene());
         if (!rebuild && width == this.width && height == this.height && scale == this.scale
-              && tactical == camera.tactical() && colors.equals(this.colors)
+              && colors.equals(this.colors)
               && Arrays.equals(projection, camera.camera.combined.val)) { return; }
         if (rebuild) {
             if (installed != ground) {
@@ -80,7 +76,6 @@ final class VulkanMovePath {
         this.width = width;
         this.height = height;
         this.scale = scale;
-        tactical = camera.tactical();
         layer.clear();
         if (path != null) { draw(atlas, regular); }
     }
@@ -112,41 +107,10 @@ final class VulkanMovePath {
         int white = path.legs().isEmpty() || path.strength() == 1 ? 0xffffffff : 0x80ffffff;
         line(project(arrow.left()), tip, stroke, white);
         line(project(arrow.right()), tip, stroke, white);
+        if (path.legs().isEmpty()) { return; }
         for (var pin : path.pins()) {
-            if (!path.legs().isEmpty()) { ring(pin.tile().coords(), pin.center(), .06f, .2f, 0xf2ffffff); }
-            if (move.planner() && move.destination() != null && path.arrival() != null) {
-                var at = project(pin.center());
-                if (at == null) { continue; }
-                float size = (tactical ? 1.5f : 1) * scale;
-                disc(dot, at, 20 * size, PAPER);
-                var label = atlas.layout(regular.deriveFont(Font.BOLD, 11 * size), Integer.toString(pin.number()));
-                text(label, at.x, at.y, INK);
-            }
+            ring(pin.tile().coords(), pin.center(), .06f, .2f, 0xf2ffffff);
         }
-        if (path.arrival() != null) { cost(atlas, regular); }
-    }
-
-    /** Only the phase display knows the full plotted cost. A hover preview has no budget calculation here. */
-    private void cost(GlyphAtlas atlas, Font regular) {
-        var at = project(path.center());
-        if (at == null || at.x < 0 || at.x >= width || at.y < 0 || at.y >= height) { return; }
-        String text = Messages.getString("GpuBoard.hud.dock.moveCost", move.cost(), move.budget());
-        if (move.facingMatters() && path.arrival().facing() >= 0) {
-            text += "  " + GpuHudKit.facing((int) path.arrival().facing());
-        }
-        var label = atlas.layout(regular.deriveFont(Font.BOLD, 13 * scale), text);
-        float w = label.width() + 16 * scale, h = 23 * scale;
-        float left = Math.max(0, Math.min(width - w, at.x - w / 2));
-        float offset = Math.max(13 * scale, radius(path.center())) + 5 * scale;
-        float top = at.y - offset - h;
-        if (top < 0) { top = at.y + offset; }
-        layer.rectangle(left, top, w, h, 0xee12181a);
-        layer.rectangle(left, top, 3 * scale, h, color(path.band()));
-        text(label, left + w / 2, top + h / 2, PAPER);
-    }
-
-    private void text(GlyphAtlas.Run run, float x, float y, int color) {
-        run.draw(Math.round(x - run.width() / 2), Math.round(y + (run.ascent() - run.descent()) / 2), 1, color, layer);
     }
 
     private int color(GpuMovePlan.Band band) {

@@ -26,7 +26,7 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
     }
 
     record Arrow(Vector3 tip, Vector3 left, Vector3 notch, Vector3 right) { }
-    record Pin(int number, BoardScene.Tile tile, Vector3 center) { }
+    record Pin(BoardScene.Tile tile, Vector3 center) { }
 
     /** Prefer a plotted route. The preview is half strength and disappears over a unit. */
     static GpuMoveRoute build(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
@@ -81,12 +81,11 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
             previous = at;
         }
         List<Pin> pins = new ArrayList<>(move.pins().size());
-        for (int i = 0; i < move.pins().size(); i++) {
-            var pin = move.pins().get(i);
+        for (var pin : move.pins()) {
             var tile = scene.tile(pin.coords());
             if (tile != null && pin.boardId() == scene.boardId()) {
                 var point = new BoardScene.Waypoint(pin.coords(), pin.level(), pin.facing());
-                pins.add(new Pin(i + 1, tile, markerCenter(scene, point)));
+                pins.add(new Pin(tile, markerCenter(scene, point)));
             }
         }
         Vector3 center = markerCenter(scene, destination);
