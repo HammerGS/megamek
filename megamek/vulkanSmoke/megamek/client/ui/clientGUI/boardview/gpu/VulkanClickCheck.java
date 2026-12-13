@@ -60,6 +60,11 @@ final class VulkanClickCheck {
         var unit = session.board().pickUnit(sample % w, sample / w, w, h);
         if (unit == null || unit.id() != id) { throw new AssertionError("Lost the settled unit pick"); }
         var ray = VulkanCamera.ray(camera, sample % w, sample / w, w, h);
+        var hover = session.board().selection(sample % w, sample / w, w, h);
+        if (hover.entityId() != id || !unit.location().coords().equals(hover.coords())
+              || !Float.isNaN(hover.pointedZ())) {
+            throw new AssertionError("Unit hover inherited the floor underneath " + hover);
+        }
         try {
             VulkanUiCheck.onSwing(this::open);
             var state = new GpuHudState(timeline.history);

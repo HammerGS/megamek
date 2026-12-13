@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.awt.event.InputEvent;
 import java.util.List;
 
+import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -69,6 +70,24 @@ final class GpuBoardClicks {
         clickedAt = now;
         generation = boardGeneration;
         return second;
+    }
+
+    void cancelClick() { clickedHex = null; }
+
+    /** A unit or marker owns the measurement height. The ring still marks the floor in its hex. */
+    record Pick(Coords coords, int entityId, float floorZ, boolean onTerrain) {
+        static final Pick NONE = new Pick(null, Entity.NONE, Float.NaN, false);
+
+        float pointedZ() { return onTerrain ? floorZ : Float.NaN; }
+
+        static Pick resolve(BoardScene scene, Ray ray, Coords coords, int entityId, boolean onTerrain,
+              BoardGeometry.Hit floor) {
+            if (coords == null) { return NONE; }
+            float z = floor != null && floor.coords().equals(coords)
+                  ? ray.origin.z + ray.direction.z * (float) Math.sqrt(floor.distance()) : Float.NaN;
+            if (entityId == Entity.NONE) { entityId = footprint(scene, coords, z); }
+            return new Pick(coords, entityId, z, onTerrain);
+        }
     }
 
     /** A footprint can only intercept a terrain pick on its own floor. */

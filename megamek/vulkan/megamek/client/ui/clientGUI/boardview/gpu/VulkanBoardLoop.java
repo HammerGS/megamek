@@ -25,6 +25,7 @@ final class VulkanBoardLoop {
     private boolean loadingShown;
     private boolean eid;
     private double seconds;
+
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
         this.limit = limit;
@@ -159,6 +160,7 @@ final class VulkanBoardLoop {
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
             if (!matches(installed, sky, settings) || !updateUnits(view, first)) {
+                source.setHover(null);
                 eid = board.eid();
                 seconds = board.seconds();
                 return true;
@@ -166,12 +168,12 @@ final class VulkanBoardLoop {
             var size = window.metrics();
             var overlays = preferences.overlays();
             boolean map = !source.isGameplay() && !source.isEditor();
-            if (map) { view.input().hover(source, size, board); }
             var frame = timeline.frame();
             if (clicks != null) { clicks.update(frame, timeline.running()); }
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
             if (!view.present(source, frame, clicks)) { continue; }
+            view.input().hover(source, size, board, timeline.playback.movement() != null);
             first = false;
             if (++shown == 1) {
                 System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),

@@ -15,7 +15,7 @@ final class VulkanUpdateCheck implements BoardSource {
     private final VulkanUnitFixture fixture;
     private final UiPreferences preferences = UiPreferences.capture();
     private Frame taken;
-    private boolean walking, concealed, replaced;
+    private boolean walking, concealed, replaced, hoverCleared;
 
     private VulkanUpdateCheck(VulkanUnitFixture fixture) {
         this.fixture = fixture;
@@ -37,7 +37,7 @@ final class VulkanUpdateCheck implements BoardSource {
         int revisions = loop.run(filter, offsets, capture, true);
         var source = capture.get();
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
-              || revisions != 2) {
+              || !source.hoverCleared || revisions != 2) {
             throw new AssertionError("Live updates lost a publication or rebuilt unexpected terrain: " + revisions);
         }
         System.out.println("Verified deployment, playback feedback, concealment, board loss and restoration");
@@ -67,6 +67,11 @@ final class VulkanUpdateCheck implements BoardSource {
     @Override public void refresh() { throw new AssertionError(); }
     @Override public UiPreferences uiPreferences() { return preferences; }
     @Override public GpuAtmosphereControls atmosphere() { throw new AssertionError(); }
-    @Override public void setHover(Coords coords) { throw new AssertionError(); }
+    @Override
+    public void setHover(Coords coords) {
+        hoverCleared |= coords == null;
+        if (coords != null && fixture.initial().tile(coords) == null) { throw new AssertionError("Invalid hover"); }
+    }
+
     @Override public void inspect(Coords coords) { throw new AssertionError(); }
 }

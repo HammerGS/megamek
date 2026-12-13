@@ -5,7 +5,6 @@ import static org.lwjgl.glfw.GLFW.*;
 
 import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
-import java.util.Arrays;
 import java.util.EnumSet;
 
 import com.badlogic.gdx.math.collision.Ray;
@@ -24,8 +23,8 @@ final class VulkanInput implements AutoCloseable {
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
     private float logicalScale = 1, scale;
     private final double[] x = new double[1], y = new double[1];
-    private final float[] hoverView = new float[16];
-    private int pointerX = -1, pointerY = -1, pointerWidth, pointerHeight;
+    private GpuBoardClicks.Pick hover;
+    private boolean resetClick;
     private int button = -1;
     private boolean dragged, orbiting, clicked, escape;
     private int pressModifiers, clickModifiers;
@@ -45,7 +44,8 @@ final class VulkanInput implements AutoCloseable {
                     release();
                     held.clear();
                     presses.clear();
-                    clicked = escape = false;
+                    discardClick();
+                    escape = false;
                     panX = panY = orbitX = orbitY = wheel = 0;
                 }
             });
@@ -205,29 +205,33 @@ final class VulkanInput implements AutoCloseable {
         return elapsed;
     }
 
-    /** A stationary pointer still crosses hexes when the camera moves. */
-    void hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board) {
+    /** Query only poses actually presented. Moving the camera or replacing units can change a stationary pick. */
+    GpuBoardClicks.Pick hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board, boolean moving) {
         int px = -1, py = -1;
-        if (!dragged && !camera.firstPerson() && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE) {
+        if (!moving && !dragged && !camera.firstPerson() && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
+              && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE
+              && (!(source instanceof GpuBoardSource game) || game.dialog() == null)) {
             glfwGetCursorPos(window, x, y);
             px = size.pixelX(x[0]);
             py = size.pixelY(y[0]);
         }
-        float[] view = camera.camera.combined.val;
-        if (px == pointerX && py == pointerY && size.pixelWidth() == pointerWidth && size.pixelHeight() == pointerHeight
-              && Arrays.equals(view, hoverView)) { return; }
-        System.arraycopy(view, 0, hoverView, 0, view.length);
-        pointerWidth = size.pixelWidth();
-        pointerHeight = size.pixelHeight();
-        pointerX = px;
-        pointerY = py;
-        var hit = px < 0 || py < 0 ? null : board.pick(px, py, pointerWidth, pointerHeight);
-        source.setHover(hit == null ? null : hit.coords());
+        var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
+        if (!next.equals(hover)) {
+            hover = next;
+            source.setHover(hover.coords(), hover.pointedZ());
+        }
+        return hover;
+    }
+
+    void discardClick() {
+        clicked = false;
+        resetClick = true;
     }
 
     void clearPick(VulkanWindow host) {
-        pointerWidth = 0;
-        clicked = escape = false;
+        hover = null;
+        discardClick();
+        escape = false;
         release();
         presses.clear();
         panX = panY = orbitX = orbitY = wheel = 0;
@@ -241,6 +245,8 @@ final class VulkanInput implements AutoCloseable {
     /** Resolve input only after recording this publication's poses, including any concealments. */
     void pick(VulkanWindow host, VulkanBoardRenderer board, BoardSource source, BoardSource.Frame frame,
           GpuBoardClicks clicks) {
+        if ((resetClick || escape) && clicks != null) { clicks.cancelClick(); }
+        resetClick = false;
         if (escape) {
             clicked = escape = false;
             if (frame != null && frame.panels().los().open()) {
@@ -258,7 +264,10 @@ final class VulkanInput implements AutoCloseable {
         if (!clicked) { return; }
         clicked = false;
         int x = host.metrics().pixelX(clickX), y = host.metrics().pixelY(clickY);
-        if (x < 0 || y < 0) { return; }
+        if (x < 0 || y < 0) {
+            if (clicks != null) { clicks.cancelClick(); }
+            return;
+        }
         named = board.pickUnit(x, y, host.width(), host.height());
         if (frame != null && route(source, clicks, frame, board, named, clickModifiers,
               VulkanCamera.ray(camera, x, y, host.width(), host.height()))) {
@@ -280,16 +289,17 @@ final class VulkanInput implements AutoCloseable {
         int gesture = GpuBoardClicks.clickModifiers(frame, modifiers);
         boolean measure = GpuBoardSource.isMeasurement(gesture);
         if (!measure && clicks == null) { return false; }
-        if (source instanceof GpuBoardSource game && game.dialog() != null) { return true; }
-        var hit = unit == null ? board.walkableHit(ray) : null;
-        if (unit == null && hit == null) { return measure; }
-        var coords = unit == null ? hit.coords() : unit.location().coords();
-        float z = hit == null ? Float.NaN : ray.origin.z + ray.direction.z * (float) Math.sqrt(hit.distance());
+        if (source instanceof GpuBoardSource game && game.dialog() != null) {
+            if (clicks != null) { clicks.cancelClick(); }
+            return true;
+        }
+        var pick = board.selection(ray, unit);
+        if (clicks != null && (measure || pick.coords() == null)) { clicks.cancelClick(); }
+        if (pick.coords() == null) { return measure; }
         if (measure) {
-            source.measure(coords, gesture, z);
+            source.measure(pick.coords(), gesture, pick.pointedZ());
         } else {
-            int id = unit == null ? GpuBoardClicks.footprint(board.scene(), coords, z) : unit.id();
-            clicks.primary(frame.withScene(board.scene()), coords, id, modifiers, z);
+            clicks.primary(frame.withScene(board.scene()), pick.coords(), pick.entityId(), modifiers, pick.pointedZ());
         }
         return measure;
     }

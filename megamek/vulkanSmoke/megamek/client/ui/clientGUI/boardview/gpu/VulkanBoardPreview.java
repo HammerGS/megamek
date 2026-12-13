@@ -806,6 +806,10 @@ public final class VulkanBoardPreview {
                     if (hit == null || !"bridge".equals(hit.receiver()) || !hit.coords().equals(tile.coords())) {
                         throw new AssertionError("Missed visible deck at " + tile.coords() + ", picked " + hit);
                     }
+                    var selection = board.selection(VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT), null);
+                    if (!tile.coords().equals(selection.coords()) || !Float.isFinite(selection.pointedZ())) {
+                        throw new AssertionError("Deck selection lost its walkable floor " + selection);
+                    }
                     bridges++;
                 }
                 continue;

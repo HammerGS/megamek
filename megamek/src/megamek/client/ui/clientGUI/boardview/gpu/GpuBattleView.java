@@ -66,6 +66,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardClicks.Pick;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
@@ -3591,16 +3592,6 @@ class GpuBattleView extends ApplicationAdapter {
         private record KeyPress(int code, int modifiers) { }
         private final Map<Integer, KeyPress> pressedKeys = new HashMap<>();
 
-        /**
-         * {@code floorZ}: the height of the walkable surface under the pointer in the picked hex ({@link
-         * GpuTerrain#walkableHit}), which the hover ring marks; NaN without one. {@code onTerrain}: no unit or marker
-         * takes priority over the terrain hit.
-         */
-        private record Pick(Coords coords, int entityId, float floorZ, boolean onTerrain) {
-            /** The height a click measures to: the ring's, or NaN (the unit's own) when a unit or marker takes it. */
-            float pointedZ() { return onTerrain ? floorZ : Float.NaN; }
-        }
-
         private void editorPointer(int x, int y, boolean drag) {
             if (scene == null || terrain == null) { return; }
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
@@ -3804,7 +3795,7 @@ class GpuBattleView extends ApplicationAdapter {
 
         private Pick pickSelection(int x, int y) {
             if (scene == null || reloadingAssets || assetReloadFailed) {
-                return new Pick(null, Entity.NONE, Float.NaN, false);
+                return Pick.NONE;
             }
             var pickedUnit = pickUnit(x, y);
             if (pickedUnit == null) {
@@ -3841,12 +3832,7 @@ class GpuBattleView extends ApplicationAdapter {
                 }
             }
             var floor = coords == null ? null : terrain.walkableHit(scene, ray);
-            float floorZ = floor != null && floor.coords().equals(coords)
-                  ? ray.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance())).z : Float.NaN;
-            if (entityId == Entity.NONE && coords != null) {
-                entityId = GpuBoardClicks.footprint(scene, coords, floorZ);
-            }
-            return new Pick(coords, entityId, floorZ, onTerrain);
+            return Pick.resolve(scene, ray, coords, entityId, onTerrain, floor);
         }
 
         @Override
@@ -4230,7 +4216,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (source.isEditor() && boardGesture && gestureButton == Input.Buttons.LEFT && !measurementGesture
                   && (editorGrab != null || editorHexGrab != null || rotationGrab != null || drawingRoute())) { return true; }
             boolean overHud = ui.hit(x, y);
-            Pick picked = overHud ? new Pick(null, Entity.NONE, Float.NaN, false) : pickSelection(x, y);
+            Pick picked = overHud ? Pick.NONE : pickSelection(x, y);
             hovered = picked.coords();
             hoveredUnit = picked.entityId();
             pointerOverHud = overHud;

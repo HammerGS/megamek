@@ -79,6 +79,7 @@ final class VulkanUnits implements AutoCloseable {
     private BoardScene scene;
     private UnitPlayback playback = new UnitPlayback();
     private boolean dirty = true, tactical, eid, overhead, visible;
+    private int poseRevision;
     private float growth;
     private int uploadedRuns, shadowPasses;
 
@@ -229,6 +230,7 @@ final class VulkanUnits implements AutoCloseable {
         scene = ready ? presented : presented.withUnits(List.of());
         playback = timeline;
         dirty = true;
+        poseRevision++;
         return ready;
     }
 
@@ -284,6 +286,7 @@ final class VulkanUnits implements AutoCloseable {
                 uploadedRuns++;
                 changed = true;
             }
+            if (rebuild || changed) { poseRevision++; }
             if (changed) { batch.endUpdates(cmd); }
             if (relight) { shadows(cmd, frame); }
         }
@@ -367,6 +370,8 @@ final class VulkanUnits implements AutoCloseable {
     int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline) {
         return visible ? batch.draw(cmd, pipeline) : 0;
     }
+
+    int poseRevision() { return poseRevision; }
 
     BoardScene.Unit pick(Ray ray) {
         // A concealment may arrive between input polling and recording the new poses.

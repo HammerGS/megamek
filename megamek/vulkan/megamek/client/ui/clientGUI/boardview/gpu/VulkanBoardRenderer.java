@@ -9,6 +9,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
+import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -45,6 +46,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
     private double seconds;
+    private long pointerView;
+    private int pointerX, pointerY, pointerWidth, pointerHeight, pointerPoses;
+    private Ray pointer;
+    private BoardGeometry.Hit surface, floor;
+    private GpuBoardClicks.Pick hovered;
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
     private final Map<Coords, BoundingBox> roofs;
@@ -159,7 +165,43 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return picking.hit(VulkanCamera.ray(board, x, y, width, height));
     }
 
-    BoardGeometry.Hit walkableHit(Ray ray) { return picking.hit(ray, false); }
+    /** Terrain stays fixed for this installation. A stationary pointer only needs to retest moving unit poses. */
+    GpuBoardClicks.Pick selection(int x, int y, int width, int height) {
+        if (pointer == null || x != pointerX || y != pointerY || width != pointerWidth || height != pointerHeight
+              || pointerView != board.revision()) {
+            pointer = VulkanCamera.ray(board, x, y, width, height);
+            pointerView = board.revision();
+            pointerWidth = width;
+            pointerHeight = height;
+            pointerX = x;
+            pointerY = y;
+            surface = picking.hit(pointer);
+            floor = walkable(pointer, surface);
+        } else if (pointerPoses == units.poseRevision()) {
+            return hovered;
+        }
+        pointerPoses = units.poseRevision();
+        hovered = selection(pointer, units.pick(pointer), surface, floor);
+        return hovered;
+    }
+
+    GpuBoardClicks.Pick selection(Ray ray, BoardScene.Unit unit) {
+        var hit = picking.hit(ray);
+        return selection(ray, unit, hit, walkable(ray, hit));
+    }
+
+    private BoardGeometry.Hit walkable(Ray ray, BoardGeometry.Hit hit) {
+        // A pier can intercept the pointer in front of a different walkable hex.
+        return hit != null && "bridge".equals(hit.receiver()) ? picking.hit(ray, false) : hit;
+    }
+
+    private GpuBoardClicks.Pick selection(Ray ray, BoardScene.Unit unit, BoardGeometry.Hit hit, BoardGeometry.Hit under) {
+        if (unit != null) {
+            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under);
+        }
+        return hit == null ? GpuBoardClicks.Pick.NONE
+              : GpuBoardClicks.Pick.resolve(scene(), ray, hit.coords(), Entity.NONE, true, under);
+    }
 
     private void shadow(VkCommandBuffer cmd) {
         tacticalShadow = board.tactical();

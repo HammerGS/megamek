@@ -124,14 +124,16 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Expected an intermediate pose at concealment");
         }
         var visible = frame(timeline, enemy.id(), position, null);
-        timeline.accept(fixture.concealed(), 0, false);
         int w = target.width(), h = target.height();
+        int x = visible.sample % w, y = visible.sample / w;
+        if (board.selection(x, y, w, h).entityId() != enemy.id()) { throw new AssertionError("Missing hover"); }
+        timeline.accept(fixture.concealed(), 0, false);
         if (playback.motions.containsKey(enemy.id()) || !timeline.apply(board, false)
-              || board.pickUnit(visible.sample % w, visible.sample / w, w, h) != null) {
+              || board.pickUnit(x, y, w, h) != null || board.selection(x, y, w, h).entityId() == enemy.id()) {
             throw new AssertionError("Opponent remained pickable after concealment");
         }
         var concealed = copyFrame();
-        if (board.pickUnit(visible.sample % w, visible.sample / w, w, h) != null
+        if (board.pickUnit(x, y, w, h) != null || board.selection(x, y, w, h).entityId() == enemy.id()
               || board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
             throw new AssertionError("Concealed opponent retained a pick");
         }
