@@ -26,7 +26,7 @@ enum BoardSwitch {
           "Rounds the sculpted banks and cliffs between their mesh points, so their outlines and the shadows they cast "
                 + "curve as the ground does. Up close it costs an integrated graphics chip a few milliseconds a frame. "
                 + "Needs OpenGL 4.0. Switching it rebuilds the board."),
-    AMBIENT_OCCLUSION("Ambient occlusion", 0, 1, 1, 0, 0, 0, Applies.PROGRAMS, null,
+    AMBIENT_OCCLUSION("Ambient occlusion", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
           "Darkens the sky light where the ground, the trees and the buildings hide the sky: cliff feet, hollows, the "
                 + "ground around trunks and along building walls. Sunlight is unchanged; units take no part. Switching "
                 + "it rebuilds the board's shaders."),

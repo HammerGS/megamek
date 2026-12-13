@@ -75,18 +75,19 @@ class GpuQualitySmokeTest {
                             assertFalse(GpuBoardTestUi.loading(view), "Low shares Medium's programs");
                         }
                         assertEquals(BoardSwitches.of(BoardSwitches.Preset.LOW), tuning.switches());
+                        assertFalse(occlusion.isChecked(), "Low leaves ambient occlusion off");
                         assertEquals(links, GpuGlsl.compilesAfterLoading() + GpuGlsl.deferredAfterLoading());
                         assertTrue(grass.isChecked() && grass.isDisabled(), "Low draws no meadow, keeping the choice");
 
                         quality.setSelected(BoardSwitches.Preset.HIGH);
                         assertFalse(grass.isDisabled());
-                        assertFalse(occlusion.isChecked(), "High's set has no ambient occlusion");
-                        occlusion.setChecked(true);
+                        assertTrue(occlusion.isChecked(), "High enables ambient occlusion");
+                        occlusion.setChecked(false);
                         resolution.setValue(70);
                         view.render();
                         assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected(), "A changed switch is Custom");
                         assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH)
-                              .with(BoardSwitch.AMBIENT_OCCLUSION, true), tuning.displaySettings().switches());
+                              .with(BoardSwitch.AMBIENT_OCCLUSION, false), tuning.displaySettings().switches());
 
                         quality.setSelected(BoardSwitches.Preset.MEDIUM);
                         for (int frame = 0; frame < 30; frame++) {
@@ -105,9 +106,9 @@ class GpuQualitySmokeTest {
                             view.render();
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                         }
-                        assertTrue(occlusion.isChecked(), "Custom brings the last Custom set back");
+                        assertFalse(occlusion.isChecked(), "Custom brings the last Custom set back");
                         assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH)
-                              .with(BoardSwitch.AMBIENT_OCCLUSION, true), tuning.switches());
+                              .with(BoardSwitch.AMBIENT_OCCLUSION, false), tuning.switches());
                         assertEquals(70, resolution.getValue());
                     } catch (Throwable error) {
                         failure.set(error);

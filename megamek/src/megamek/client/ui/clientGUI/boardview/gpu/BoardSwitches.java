@@ -34,7 +34,7 @@ final class BoardSwitches {
     }
 
     /**
-     * {@code -Dmegamek.gpu.switches=MEDIUM} or {@code HIGH;AMBIENT_OCCLUSION=1} or {@code MEDIUM;DETAIL_SCALE=1}: the set
+     * {@code -Dmegamek.gpu.switches=MEDIUM} or {@code HIGH;AMBIENT_OCCLUSION=0} or {@code MEDIUM;DETAIL_SCALE=1}: the set
      * of every view and of a terrain given none, in place of the saved choice, for tests and harnesses; never saved.
      */
     static final String PROPERTY = "megamek.gpu.switches";
@@ -124,7 +124,7 @@ final class BoardSwitches {
     }
 
     /**
-     * A set written by {@link #format}, or a preset's name followed by changes ("HIGH;AMBIENT_OCCLUSION=1"). Switches it
+     * A set written by {@link #format}, or a preset's name followed by changes ("HIGH;AMBIENT_OCCLUSION=0"). Switches it
      * does not name take Medium's values (or the named preset's); names it does not know are ignored.
      */
     static BoardSwitches parse(String text) {
