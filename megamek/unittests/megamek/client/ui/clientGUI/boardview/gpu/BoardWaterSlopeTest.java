@@ -430,6 +430,34 @@ class BoardWaterSlopeTest {
     }
 
     @Test
+    void koziceInletsMeetUnderwaterWithoutARidgeAcrossTheJunction() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        // 2202 and 2302 feed the same shallow reach at 2303. Follow both sides of their shared corner.
+        var at = new Coords(22, 2);
+        int n = BoardSurface.SHORE_SEGMENTS;
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var pool = new BoardSurface(scene, scene.tile(at), lod);
+            var rim = pool.waterGeometry().bedOutline();
+            var bed = pool.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            float depth = pool.outline.get(2 * n).z - rim[2 * n].z;
+            for (int side : new int[] { -1, 1 }) {
+                int sample = 2 * n + side;
+                var entry = pool.outline.get(sample);
+                int edge = sample / n;
+                var source = at.translated(BoardGeometry.edgeDirection(edge));
+                var upstream = new BoardSurface(scene, scene.tile(source), lod);
+                int opposite = (edge + 3) % 6;
+                var shared = upstream.waterGeometry().bedOutline()[(opposite + 1) * n - sample % n];
+                assertTrue(shared.epsilonEquals(rim[sample], .002f), "Shared bed at " + source + " / " + lod);
+                assertTrue(entry.z - rim[sample].z > depth * .5f, "Open junction narrowed to a film at " + entry);
+                var interior = new Vector3(entry).lerp(BoardGeometry.center(at, 0), BoardSurface.PLATEAU * .5f);
+                float bottom = BoardSurface.sampleHeight(bed, interior.x, interior.y, Float.NaN);
+                assertTrue(bottom < pool.waterHeight(interior.x, interior.y), "Exposed ridge at " + interior);
+            }
+        }
+    }
+
+    @Test
     void upstreamDepthSetsTheWidthAndWhitewaterOfEachDescent() {
         var high = new Coords(3, 3);
         for (int drop : new int[] { 1, 2 }) {

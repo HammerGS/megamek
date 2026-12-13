@@ -2276,7 +2276,6 @@ final class BoardSurface {
                             ? (full + depth(other)) / 2 : full;
                 int next = (edge + 1) % 6;
                 Vector3 a = waterline[edge * SHORE_SEGMENTS], b = waterline[next * SHORE_SEGMENTS];
-                rim[i] = mouthDepth(waterline[i], a, ends[edge], b, ends[next], middle);
                 if (gradedWater && waterSlope(tile, other) && tile.elevation() != other.elevation()) {
                     // The same section from either bank. A deep receiving pool cannot widen the incoming stream.
                     var upper = tile.elevation() > other.elevation() ? tile : other;
@@ -2284,10 +2283,13 @@ final class BoardSurface {
                     if (width < BoardGeometry.width() * .5f) {
                         float core = streamCore(edge, width, waterline[i]);
                         float film = BoardRelief.metres(upper.waterDepth() == 0 ? .08f : .4f);
-                        float thread = upper.waterDepth() == 0 ? Math.min(rim[i], BoardRelief.metres(2.6f)) : rim[i];
-                        rim[i] = BoardRelief.lerp(Math.min(rim[i], film), thread, core);
+                        float thread = upper.waterDepth() == 0 ? Math.min(middle, BoardRelief.metres(2.6f)) : middle;
+                        middle = BoardRelief.lerp(Math.min(middle, film), thread, core);
                     }
                 }
+                // Taper the channel before joining its ends. An open junction keeps its shared depth
+                // instead of rising to a thin film in one segment and pushing sandbars above the water.
+                rim[i] = mouthDepth(waterline[i], a, ends[edge], b, ends[next], middle);
             } else {
                 // A bank keeps no depth, but on the open stretch of a separated side the bed rises from its free end's.
                 rim[i] = Math.max(ends[edge], ends[(edge + 1) % 6]) * relief.stripDepth(waterline[i].x, waterline[i].y);
