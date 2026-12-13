@@ -97,6 +97,18 @@ def previewJar = tasks.register('vulkanPreviewJar', Jar) {
     }
 }
 
+// Development opt-in. The regular desktop host still owns the launcher, lobby, editor and fallback.
+tasks.register('vulkanClient', JavaExec) {
+    group = 'application'
+    description = 'Launch MegaMek with the experimental Vulkan game board on Windows and Linux.'
+    dependsOn 'stageDataFiles', 'bakeVulkanShaders'
+    classpath = sourceSets.main.runtimeClasspath + sourceSets.vulkan.runtimeClasspath + files(shaders)
+    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
+    jvmArgs project.ext.mmJvmOptions
+    systemProperty 'org.lwjgl.system.stackSize', 256
+    systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
+}
+
 tasks.register('vulkanPreview', JavaExec) {
     group = 'application'
     description = 'Open a map file with the standalone Vulkan viewer (-Pboard=path).'

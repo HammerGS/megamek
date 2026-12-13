@@ -14,12 +14,14 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
 
+import megamek.client.ui.util.LauncherReadySignal;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** The source publishes on Swing. Only the window thread advances the timeline and installs revisions. */
 final class VulkanBoardLoop {
     private BoardSource source;
+    private GpuBoardWindow host;
     private final VulkanWindow window;
     private final VulkanPlayback timeline;
     private final BoardCamera camera;
@@ -42,6 +44,15 @@ final class VulkanBoardLoop {
         timeline = new VulkanPlayback(camera);
     }
 
+    void play(GpuBoardWindow game, String device) throws IOException {
+        host = game;
+        try {
+            run(device, false, host.startStandalone(window.handle()), UnitDisplayMode.DEFAULT);
+        } finally {
+            host.endStandalone();
+        }
+    }
+
     /** A comparison host can fix the sun angle at load time without changing the client's scenario. */
     void lighting(UnaryOperator<BoardAtmosphere.Settings> override) { lighting = Objects.requireNonNull(override); }
 
@@ -57,7 +68,7 @@ final class VulkanBoardLoop {
                 openingGame = false;
                 if (source == null) { return null; }
                 if (source instanceof GpuBoardSource game) {
-                    game.attachDialogs();
+                    if (host == null) { game.attachDialogs(); }
                     if (closeRequested) { game.quitGame(); }
                 }
                 var size = window.metrics();
@@ -67,6 +78,7 @@ final class VulkanBoardLoop {
             }
             return prepare(view);
         }, true, offsets, gameplay, this::frames);
+        if (host != null) { return installations; }
         if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
         System.out.printf("Presented %d preview frames across %d board installation%s%n", shown, installations,
               installations == 1 ? "" : "s");
@@ -74,17 +86,22 @@ final class VulkanBoardLoop {
     }
 
     // A game window belongs to the client. It can request a save, then resume play if the player cancels.
-    private boolean events() {
+    private boolean events(VulkanBoardSession view) {
+        if (host != null) {
+            if (!host.gameRequested()) { return false; }
+            view.input().block(host.inputBlocked());
+        }
         if (window.pollEvents()) { return true; }
         if (!openingGame && !(source instanceof GpuBoardSource)) { return false; }
         glfwSetWindowShouldClose(window.handle(), false);
-        if (source instanceof GpuBoardSource game) { game.quitGame(); }
+        if (host != null) { host.closeRequested(); }
+        else if (source instanceof GpuBoardSource game) { game.quitGame(); }
         else { closeRequested = true; }
         return true;
     }
 
     private boolean poll(VulkanBoardSession view) {
-        while (!source.isClosed() && events()) {
+        while (!source.isClosed() && events(view)) {
             if (window.updateTarget(view.target(), view.chain())) { return true; }
             // Swing can end the session while minimized, without generating a GLFW event.
             glfwWaitEventsTimeout(.1);
@@ -102,7 +119,7 @@ final class VulkanBoardLoop {
             if (revision == null) { return null; }
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
-            if (source.isClosed() || !events()) { return null; }
+            if (source.isClosed() || !events(view)) { return null; }
             if (!matches(scene, sky, revision.picking().settings())) { continue; }
             System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
                   (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
@@ -125,14 +142,14 @@ final class VulkanBoardLoop {
     /** Only the window owner services input, resize and presentation while Swing or the terrain worker prepares data. */
     private <T> T await(VulkanBoardSession view, Future<T> ready, TerrainLoadProgress progress) throws IOException {
         try {
-            while ((source == null || !source.isClosed()) && events()) {
+            while ((source == null || !source.isClosed()) && events(view)) {
                 if (!ready.isDone() && window.updateTarget(view.target(), view.chain())) {
                     float scale = window.metrics().framebufferScale(source == null ? 1 : source.uiPreferences().scale());
                     view.ui().loading(progress == null ? null : progress.snapshot(), scale);
                     loadingDialog(view, scale);
                     if (view.present() && !loadingShown) {
                         loadingShown = true;
-                        if (limit == 0) { window.show(); }
+                        if (limit == 0) { showWindow(); }
                         System.out.printf("First loading frame in %.1f ms%n", (System.nanoTime() - start) / 1e6);
                     }
                 }
@@ -169,9 +186,15 @@ final class VulkanBoardLoop {
         return true;
     }
 
+    private VulkanBattleHud battle(VulkanBoardSession view, GpuBoardSource game) throws IOException {
+        var battle = view.ui().battle(view, game, timeline.history);
+        if (host != null) { host.gameHud(battle.hud); }
+        return battle;
+    }
+
     private void loadingDialog(VulkanBoardSession view, float scale) throws IOException {
         if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
-            var battle = view.ui().battle(view, game, timeline.history);
+            var battle = battle(view, game);
             battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, false, 0, scale);
             view.input().battle(battle);
         } else {
@@ -180,11 +203,16 @@ final class VulkanBoardLoop {
         }
     }
 
+    private void showWindow() {
+        window.show();
+        if (host != null) { LauncherReadySignal.nativeWindowOpened(); }
+    }
+
     private boolean frames(VulkanBoardSession view) throws IOException {
         if (source == null) { return false; }
         if (limit == 0 && !loadingShown && shown == 0) {
             loadingShown = true;
-            window.show();
+            showWindow();
         }
         var board = view.board();
         if (board == null) {
@@ -208,6 +236,7 @@ final class VulkanBoardLoop {
             var preferences = source.uiPreferences();
             float preference = preferences.scale();
             float elapsed = view.update(preference);
+            boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
             if (!matches(installed, sky, settings) || !updateUnits(view, first)) {
@@ -224,7 +253,7 @@ final class VulkanBoardLoop {
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", factor, frame.panels().los());
             if (source instanceof GpuBoardSource game) {
-                var battle = view.ui().battle(view, game, timeline.history);
+                var battle = battle(view, game);
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 boolean busy = timeline.running() || timeline.playback.reviewing() || timeline.history.replaying();
@@ -237,11 +266,12 @@ final class VulkanBoardLoop {
                 view.input().battle(battle);
             }
             if (!view.present(source, frame)) { continue; }
+            if (host != null) { host.boardDrawn(checkArtwork); }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
             presented.accept(view, frame);
             first = false;
             if (++shown == 1) {
-                System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),
+                System.out.printf("First Vulkan board frame %dx%d in %.1f ms%n", window.width(), window.height(),
                       (System.nanoTime() - start) / 1e6);
             }
             if (shown == limit) { break; }

@@ -44,7 +44,8 @@ import org.lwjgl.opengl.GL30;
 
 /**
  * MegaMek's one native (libGDX) window. It runs one scene at a time (the start screen, a game's board, the map
- * editor, a map preview or the UI library), and switching scenes keeps the window, its place and its OpenGL context.
+ * editor, a map preview or the UI library). OpenGL scenes share their window and context. A standalone scene
+ * takes the GPU thread after that window closes and releases its own window before the next scene starts.
  * When MegaMek runs its own start screen the window stays open from the greeting to Quit ({@link #keepOpen}); without
  * it (a game MekHQ starts) the window opens with a scene and closes when the scene ends, as before.
  *
@@ -66,6 +67,12 @@ public final class GpuHost {
     public interface Scene {
         /** GPU thread: the listener that draws the scene, made as the scene starts. */
         ApplicationListener listener();
+
+        /**
+         * A pure getter. The optional runner owns its window until it returns and must observe cancellation via
+         * {@link GpuHost#isShowing}. Release its backend even on failure so the regular listener can take over.
+         */
+        default Runnable standalone() { return null; }
 
         /** The window's title while the scene shows. */
         String title();
@@ -102,7 +109,7 @@ public final class GpuHost {
     private static Thread thread;
     private static volatile boolean keepOpen;
     private static volatile Runnable idle;
-    private static volatile Lwjgl3Application application;
+    private static volatile Application application;
     private static volatile long windowHandle;
     /** Whether a window ever opened in this run; a failure before then means OpenGL itself could not start. */
     private static volatile boolean everOpened;
@@ -150,7 +157,7 @@ public final class GpuHost {
      */
     static GpuBoardSkin skin() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread) { return null; }
+            if (Thread.currentThread() != thread || !(application instanceof Lwjgl3Application)) { return null; }
         }
         // The palette changed since the last scene (Settings, the UI library): a new skin, as refreshing this one's
         // tokens would leave the textures it replaces undisposed
@@ -171,7 +178,7 @@ public final class GpuHost {
      */
     static GpuAssets assets() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread) { return null; }
+            if (Thread.currentThread() != thread || !(application instanceof Lwjgl3Application)) { return null; }
         }
         if (assets == null) { assets = new GpuAssets(); }
         return assets;
@@ -260,7 +267,7 @@ public final class GpuHost {
                 SwingUtilities.invokeLater(GpuHost::idled);
             }
         }
-        Lwjgl3Application app = application;
+        Application app = application;
         if (app != null) {
             // Wakes the loop when it renders on demand
             app.postRunnable(() -> { });
@@ -300,9 +307,18 @@ public final class GpuHost {
         return everOpened;
     }
 
-    /** Any thread: runs {@code work} on the GPU thread, before the next frame; nothing while the window is closed. */
+    /** Publish the standalone window's event queue only while it owns this host's GPU thread. */
+    static void standaloneApplication(Application app) {
+        synchronized (LOCK) {
+            if (Thread.currentThread() == thread && current != null && !(application instanceof Lwjgl3Application)) {
+                application = app;
+            }
+        }
+    }
+
+    /** Any thread: runs {@code work} on the GPU thread before the next frame, or drops it while closed. */
     public static void post(Runnable work) {
-        Lwjgl3Application app = application;
+        Application app = application;
         if (app != null) {
             app.postRunnable(work);
         }
@@ -324,6 +340,7 @@ public final class GpuHost {
 
     /** Any thread: brings the window to the front and gives it the keyboard. */
     public static void focus() {
+        if (!(application instanceof Lwjgl3Application)) { return; }
         post(() -> {
             if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
                 Lwjgl3Window window = graphics.getWindow();
@@ -345,6 +362,60 @@ public final class GpuHost {
 
     private static void run() {
         Throwable failure = null;
+        try {
+            while (true) {
+                Scene next = wanted();
+                if (next == null && !keepOpen) { return; }
+                Runnable standalone = next == null ? null : next.standalone();
+                if (standalone != null && runStandalone(next, standalone)) { continue; }
+                Root root = new Root(standalone == null ? null : next);
+                runWindow(root);
+                if (!root.handoff) { return; }
+            }
+        } catch (RuntimeException | LinkageError error) {
+            failure = error;
+            try {
+                String detail = GpuGlsl.glfwError();
+                if (!detail.isEmpty()) {
+                    failure = new GdxRuntimeException(detail, error);
+                }
+            } catch (RuntimeException | LinkageError diagnosticFailure) {
+                error.addSuppressed(diagnosticFailure);
+            }
+        } finally {
+            closed(failure);
+        }
+    }
+
+    /** False only when the same request is still live and needs its OpenGL listener after a failed attempt. */
+    private static boolean runStandalone(Scene scene, Runnable runner) {
+        synchronized (LOCK) {
+            if (requested != scene) { return true; }
+            current = scene;
+        }
+        boolean failed = false;
+        try {
+            LOGGER.info("Standalone window scene starts: {}", scene.title());
+            runner.run();
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.warn(failure, "Standalone window failed, using OpenGL if the scene is still active");
+            failed = true;
+        } finally {
+            application = null;
+        }
+        synchronized (LOCK) {
+            current = null;
+            if (requested == scene) {
+                if (failed) { return false; }
+                requested = null;
+            }
+        }
+        scene.ended(null);
+        SwingUtilities.invokeLater(GpuHost::idled);
+        return true;
+    }
+
+    private static void runWindow(Root root) {
         try {
             startBounds = loadBounds();
             normalBounds = startBounds;
@@ -393,19 +464,9 @@ public final class GpuHost {
                     return !keepOpen;
                 }
             });
-            new Lwjgl3Application(new Root(), configuration);
-        } catch (RuntimeException | LinkageError error) {
-            failure = error;
-            try {
-                String detail = GpuGlsl.glfwError();
-                if (!detail.isEmpty()) {
-                    failure = new GdxRuntimeException(detail, error);
-                }
-            } catch (RuntimeException | LinkageError diagnosticFailure) {
-                error.addSuppressed(diagnosticFailure);
-            }
+            new Lwjgl3Application(root, configuration);
         } finally {
-            closed(failure);
+            releaseWindow();
         }
     }
 
@@ -424,10 +485,26 @@ public final class GpuHost {
         GLFrameBuffer.clearAllFrameBuffers(ended);
     }
 
-    /** The window's thread, as it ends: ends the scenes it leaves, or opens it again for one asked for meanwhile. */
-    private static void closed(Throwable failure) {
-        if (application != null) { forget(application); }
+    /** The LWJGL3 loop has already disposed its window and terminated GLFW before another backend starts. */
+    private static void releaseWindow() {
+        Application ended = application;
         application = null;
+        if (ended != null) {
+            forget(ended);
+            if (Gdx.app == ended) {
+                Gdx.app = null;
+                Gdx.graphics = null;
+                Gdx.input = null;
+                Gdx.audio = null;
+                Gdx.files = null;
+                Gdx.net = null;
+                Gdx.gl = Gdx.gl20 = null;
+                Gdx.gl30 = Gdx.gl31 = Gdx.gl32 = null;
+                org.lwjgl.opengl.GL.setCapabilities(null);
+                // LWJGL3 frees its error callback. Do not wrap or invoke that address on the next GLFW init.
+                GLFW.nglfwSetErrorCallback(0);
+            }
+        }
         windowHandle = 0;
         clientBounds = null;
         listener = null;
@@ -437,6 +514,10 @@ public final class GpuHost {
         marker = null;
         // No menu shows now (MekHQ goes on without the window): nothing warms until a window opens again.
         GpuShaderWarmup.close();
+    }
+
+    /** The window's thread, as it ends: ends the scenes it leaves, or opens it again for one asked for meanwhile. */
+    private static void closed(Throwable failure) {
         Scene shown;
         Scene waiting;
         synchronized (LOCK) {
@@ -471,7 +552,7 @@ public final class GpuHost {
         }
     }
 
-    private static GpuWindowBounds loadBounds() {
+    static GpuWindowBounds loadBounds() {
         GpuWindowBounds[] bounds = new GpuWindowBounds[1];
         try {
             SwingUtilities.invokeAndWait(() -> bounds[0] = GpuWindowBounds.load(GUIPreferences.getInstance()));
@@ -559,6 +640,12 @@ public final class GpuHost {
         /** The scene's own input, which {@link #GUARD} passes events to. */
         private static InputProcessor sceneInput;
         private static final InputProcessor GUARD = new Guard();
+        private Scene fallback;
+        private boolean handoff;
+
+        Root(Scene fallback) {
+            this.fallback = fallback;
+        }
 
         @Override
         public void create() {
@@ -587,11 +674,18 @@ public final class GpuHost {
                 stop(null);
             }
             if (current == null) {
-                Scene next;
+                Scene next = wanted();
+                if (next != null && next != fallback && next.standalone() != null) {
+                    // Leave this request pending. A cancellation during disposal must never start its runner.
+                    handoff = true;
+                    Gdx.app.exit();
+                    return;
+                }
                 synchronized (LOCK) {
-                    next = requested;
+                    if (requested != next) { return; }
                     current = next;
                 }
+                fallback = null;
                 if (next != null) {
                     start(next);
                 } else if (!keepOpen) {

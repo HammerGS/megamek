@@ -44,6 +44,7 @@ public final class VulkanDevice implements AutoCloseable {
     private boolean portability;
     private boolean indirectFirstInstance;
     private int indirectLimit;
+    private float maxAnisotropy;
     private int[] memoryTypes;
     private int allocations;
     private long imageBytes, bufferBytes, localBytes, peakBytes;
@@ -79,6 +80,7 @@ public final class VulkanDevice implements AutoCloseable {
     public VkPhysicalDevice physical() { return physical; }
     public boolean indirectFirstInstance() { return indirectFirstInstance; }
     public int indirectLimit() { return indirectLimit; }
+    public float maxAnisotropy() { return maxAnisotropy; }
     public VkQueue queue() { return queue; }
     public int family() { return family; }
     public long storageAlignment() { return alignment; }
@@ -197,6 +199,7 @@ public final class VulkanDevice implements AutoCloseable {
                 name = properties.deviceNameString();
                 family = index;
                 alignment = limits.minStorageBufferOffsetAlignment();
+                maxAnisotropy = limits.maxSamplerAnisotropy();
                 indirectLimit = (int) Math.min(Integer.MAX_VALUE, Integer.toUnsignedLong(limits.maxDrawIndirectCount()));
                 if (properties.deviceType() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) { break; }
             }
@@ -242,10 +245,11 @@ public final class VulkanDevice implements AutoCloseable {
             var available = VkPhysicalDeviceFeatures.malloc(stack);
             vkGetPhysicalDeviceFeatures(physical, available);
             indirectFirstInstance = available.drawIndirectFirstInstance();
+            if (!available.samplerAnisotropy()) { maxAnisotropy = 1; }
             boolean multi = available.multiDrawIndirect();
             if (!multi) { indirectLimit = 1; }
             var enabled = VkPhysicalDeviceFeatures.calloc(stack).drawIndirectFirstInstance(indirectFirstInstance)
-                  .multiDrawIndirect(multi);
+                  .multiDrawIndirect(multi).samplerAnisotropy(maxAnisotropy > 1);
             var info = VkDeviceCreateInfo.calloc(stack).sType$Default().pQueueCreateInfos(queues)
                   .pEnabledFeatures(enabled);
             var names = stack.mallocPointer(3);

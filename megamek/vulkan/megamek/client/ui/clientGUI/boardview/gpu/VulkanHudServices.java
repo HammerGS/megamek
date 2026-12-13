@@ -50,6 +50,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         Gdx.graphics = graphics;
         Gdx.input = input;
         Gdx.app = application;
+        GpuHost.standaloneApplication(application);
     }
 
     void begin(float elapsed) {
@@ -190,7 +191,8 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                 case "getGL30", "getGL31", "getGL32": return null;
                 case "isGL30Available", "isGL31Available", "isGL32Available": return false;
                 // PixmapPacker uses glGenerateMipmap for this capability. Vulkan generates those levels.
-                case "supportsExtension": return "GL_ARB_framebuffer_object".equals(args[0]);
+                case "supportsExtension":
+                    return "GL_ARB_framebuffer_object".equals(args[0]) || "GL_EXT_texture_filter_anisotropic".equals(args[0]);
                 case "setOnscreenKeyboardVisible": return null; // Desktop GLFW uses the hardware keyboard.
                 case "setSystemCursor": cursor((SystemCursor) args[0]); return null;
                 case "getX": return x;
@@ -230,15 +232,23 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
 
     @Override
     public void close() {
-        for (var listener : List.copyOf(lifecycle)) { listener.dispose(); }
-        glfwSetCursor(window.handle(), 0);
-        for (long cursor : cursors.values()) {
-            if (cursor != 0) { glfwDestroyCursor(cursor); }
+        GpuHost.standaloneApplication(null);
+        try {
+            for (var listener : List.copyOf(lifecycle)) { listener.dispose(); }
+        } finally {
+            try {
+                glfwSetCursor(window.handle(), 0);
+                for (long cursor : cursors.values()) {
+                    if (cursor != 0) { glfwDestroyCursor(cursor); }
+                }
+                GpuHost.forget(Gdx.app);
+            } finally {
+                Gdx.app = null;
+                Gdx.graphics = null;
+                Gdx.input = null;
+                Gdx.files = null;
+                Gdx.gl = Gdx.gl20 = null;
+            }
         }
-        Gdx.app = null;
-        Gdx.graphics = null;
-        Gdx.input = null;
-        Gdx.files = null;
-        Gdx.gl = Gdx.gl20 = null;
     }
 }

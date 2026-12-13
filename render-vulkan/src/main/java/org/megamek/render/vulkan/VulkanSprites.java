@@ -46,7 +46,8 @@ public final class VulkanSprites implements AutoCloseable {
     private final List<Run> runs = new ArrayList<>();
     private final List<Long> pools = new ArrayList<>();
     private final ArrayDeque<Long> free = new ArrayDeque<>();
-    private final long[] samplers = new long[8];
+    // Three low bits select filtering and wrapping. Upper bits select 1x through 16x anisotropy.
+    private final long[] samplers = new long[8 * 16];
     private long setLayout, layout, pipeline;
     private VulkanBuffer indices;
     private float[] vertices = new float[QUAD * 256];
@@ -86,18 +87,21 @@ public final class VulkanSprites implements AutoCloseable {
         }
     }
 
+    public int maxAnisotropy() { return Math.min(16, (int) gpu.maxAnisotropy()); }
+
     /**
      * Borrow tightly packed pixels through the first draw using this page. A coverage byte represents the alpha
      * of a white texel. The inclusive maximum mip level is clamped to the page dimensions. Zero disables mipmaps.
      */
     public void upload(int id, int width, int height, Format format, ByteBuffer pixels, int maxLevel,
-          boolean linear, boolean repeatU, boolean repeatV) {
+          boolean linear, boolean repeatU, boolean repeatV, int anisotropy) {
         if (width < 1 || height < 1 || maxLevel < 0) { throw new IllegalArgumentException("Invalid sprite page"); }
         int bytes = Math.multiplyExact(Math.multiplyExact(width, height), format.bytes);
         if (pixels.remaining() < bytes) { throw new IllegalArgumentException("Incomplete sprite pixels"); }
         int last = Integer.SIZE - 1 - Integer.numberOfLeadingZeros(Math.max(width, height));
         int levels = Math.min(maxLevel, last) + 1;
         int mode = (linear ? LINEAR : 0) | (repeatU ? REPEAT_U : 0) | (repeatV ? REPEAT_V : 0);
+        if (linear) { mode |= (Math.clamp(anisotropy, 1, maxAnisotropy()) - 1) << 3; }
         var page = textures.get(id);
         if (page == null || page.width != width || page.height != height
               || page.format != format || page.levels != levels || page.mode != mode) {
@@ -233,10 +237,12 @@ public final class VulkanSprites implements AutoCloseable {
             boolean linear = (mode & LINEAR) != 0;
             int filter = linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
             int clamp = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            int anisotropy = 1 + (mode >> 3);
             var info = VkSamplerCreateInfo.calloc(stack).sType$Default().minFilter(filter).magFilter(filter)
                   .addressModeU((mode & REPEAT_U) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
                   .addressModeV((mode & REPEAT_V) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
                   .mipmapMode(linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
+                  .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                   .maxLod(VK_LOD_CLAMP_NONE);
             check(vkCreateSampler(device, info, null, result), "Create sprite sampler");
             samplers[mode] = result.get(0);

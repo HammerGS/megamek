@@ -7,6 +7,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -23,6 +24,7 @@ final class VulkanHudTextures implements InvocationHandler {
     private static final class Page {
         final int id;
         int width, height, format;
+        int anisotropy = 1;
         int min = GL_NEAREST, mag = GL_NEAREST, maxLevel = Integer.MAX_VALUE;
         boolean mipmaps, repeatU, repeatV;
         ByteBuffer pixels;
@@ -61,7 +63,7 @@ final class VulkanHudTextures implements InvocationHandler {
         for (var page : pending) {
             var format = page.format == GL30.GL_RED ? VulkanSprites.Format.COVERAGE8 : VulkanSprites.Format.RGBA8;
             sprites.upload(page.id, page.width, page.height, format, page.pixels, page.mipLimit(),
-                  page.linear(), page.repeatU, page.repeatV);
+                  page.linear(), page.repeatU, page.repeatV, page.anisotropy);
         }
         pending.clear();
     }
@@ -72,6 +74,11 @@ final class VulkanHudTextures implements InvocationHandler {
             case "toString" -> { return "VulkanHudTextures"; }
             case "hashCode" -> { return System.identityHashCode(proxy); }
             case "equals" -> { return proxy == args[0]; }
+            case "glGetFloatv" -> {
+                require((int) args[0] == GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, method);
+                var result = (FloatBuffer) args[1];
+                result.put(result.position(), sprites.maxAnisotropy());
+            }
             case "glGenTexture" -> {
                 var page = new Page(++nextId);
                 pages.put(page.id, page);
@@ -152,6 +159,14 @@ final class VulkanHudTextures implements InvocationHandler {
                 }
                 if (key == GL_TEXTURE_WRAP_S) { page.repeatU = value == GL_REPEAT; }
                 else { page.repeatV = value == GL_REPEAT; }
+            }
+            case GL_TEXTURE_MAX_ANISOTROPY_EXT -> {
+                // The lobby's cached GL limit can differ from the presentation device's.
+                int level = Math.clamp(value, 1, sprites.maxAnisotropy());
+                if (page.anisotropy != level) {
+                    page.anisotropy = level;
+                    changed(page);
+                }
             }
             case GL30.GL_TEXTURE_MAX_LEVEL -> {
                 if (value < 0) { throw new IllegalArgumentException("Negative HUD mip level"); }
