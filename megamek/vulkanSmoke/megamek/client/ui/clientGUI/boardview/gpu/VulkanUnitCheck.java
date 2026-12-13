@@ -19,9 +19,11 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** Compare the visible unit IDs, picks and projected walk on the same playback clock. */
 record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands, VulkanBuffer readback,
       BoardCamera camera) {
-    static void verify(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands, VulkanBuffer readback,
-          VulkanUnitFixture fixture, BoardCamera camera, VulkanUnits units, Path path, String name) throws IOException {
-        var check = new VulkanUnitCheck(board, target, commands, readback, camera);
+    static void verify(VulkanBoardSession view, VulkanBuffer readback, VulkanUnitFixture fixture,
+          BoardCamera camera, Path path, String name) throws IOException {
+        var board = view.board();
+        var units = view.units();
+        var check = new VulkanUnitCheck(board, view.target(), view.commands(), readback, camera);
         var before = fixture.before();
         var after = fixture.after();
         var from = center(fixture.movement().path().getFirst());
@@ -59,15 +61,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             start.checkOffset(end);
             check.shadows(clean, after.tiles().size());
             check.steady(units, after, playback);
-            check.contactOnly(clean, after, playback);
-            var overflow = new ArrayList<>(after.units());
-            overflow.addAll(after.units());
-            if (board.units(after.withUnits(overflow), playback)) {
-                throw new AssertionError("Exceeded the installed pose capacity");
-            }
-            if (clean.mismatch(render(board, target, commands, readback, 0)) >= 0) {
-                throw new AssertionError("Unit removal left a shadow, ID or depth change");
-            }
+            check.replace(view, clean, after, playback);
 
             board.eid(true);
             var thermal = check.frame(timeline, id, to, path.resolve(name + "-units-thermal.png"));
@@ -247,9 +241,35 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
     }
 
-    private void contactOnly(ByteBuffer clean, BoardScene scene, UnitPlayback playback) {
+    private void replace(VulkanBoardSession view, ByteBuffer clean, BoardScene scene, UnitPlayback playback) {
+        var identified = copyFrame();
+        var overflow = new ArrayList<>(scene.units());
+        overflow.addAll(scene.units());
+        var larger = scene.withUnits(overflow);
+        if (board.units(larger, playback)) { throw new AssertionError("Exceeded the installed pose capacity"); }
+        if (clean.mismatch(render(board, target, commands, readback, 0)) >= 0) {
+            throw new AssertionError("Unit removal left a shadow, ID or depth change");
+        }
+        view.replaceUnits(larger);
+        if (!board.units(larger, playback)) { throw new AssertionError("Expanded unit batch did not fit"); }
+        if (!board.units(scene, playback) || identified.mismatch(render(board, target, commands, readback, 0)) >= 0) {
+            throw new AssertionError("Resizing the same artwork changed a visible pose or shadow");
+        }
         var contact = scene.units().stream().filter(BoardScene.Unit::sensorContact).findFirst().orElseThrow();
-        board.units(scene.withUnits(List.of(contact)), playback);
+        var anonymous = scene.withUnits(List.of(contact));
+        view.replaceUnits(anonymous);
+        contactOnly(clean, anonymous, playback);
+        if (board.units(scene, playback)) { throw new AssertionError("Unexpected identified artwork"); }
+        view.replaceUnits(scene);
+        if (!board.units(scene, playback) || identified.mismatch(render(board, target, commands, readback, 0)) >= 0) {
+            throw new AssertionError("Restoring identified artwork changed a pixel, ID or depth");
+        }
+        System.out.println("Verified artwork replacement, expanded capacity and old shadow removal");
+    }
+
+    private void contactOnly(ByteBuffer clean, BoardScene scene, UnitPlayback playback) {
+        var contact = scene.units().getFirst();
+        board.units(scene, playback);
         var pixels = render(board, target, commands, readback, 0);
         int size = target.width() * target.height(), id = scene.tiles().size() + 1;
         for (int p = 0; p < size; p++) {

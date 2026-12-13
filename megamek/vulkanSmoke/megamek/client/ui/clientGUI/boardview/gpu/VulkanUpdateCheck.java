@@ -33,7 +33,7 @@ final class VulkanUpdateCheck implements BoardSource {
         var loop = new VulkanBoardLoop(source, window, 16, System.nanoTime());
         int revisions = loop.run(filter, offsets);
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
-              || revisions != 3) {
+              || revisions != 2) {
             throw new AssertionError("Live updates lost a publication or rebuilt unexpected terrain: " + revisions);
         }
         System.out.println("Verified deployment, playback feedback, concealment, board loss and restoration");

@@ -60,12 +60,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
-            units.upload(gpu, visibility, uploads, offsets, shadow, unitDepth);
+            units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
                   units, bytes, uploads.stagingBytes(), lighting);
             var cmd = uploads.finish();
             renderer.shadow(cmd, shadow, depth);
-            if (!units.empty()) { shadow.save(cmd); }
+            if (tokens != null) { shadow.save(cmd); }
             uploads.submit();
             return renderer;
         } catch (RuntimeException | Error failure) {

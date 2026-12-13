@@ -19,7 +19,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     }
 
     static void run(String filter, VulkanWindow window, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
-          boolean wireframe, boolean offsets, Frames frames) throws IOException {
+          boolean wireframe, boolean offsets, boolean gameplay, Frames frames) throws IOException {
         int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
         try (var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
@@ -28,7 +28,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window.handle(), camera)) {
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera);
-            while (host.install(prepare.get(), wireframe, offsets, frames)) {
+            while (host.install(prepare.get(), wireframe, offsets, gameplay, frames)) {
                 if (input != null) { input.clearPick(window); }
             }
             System.out.printf("Vulkan pipeline cache loaded %s saved %s%n", cache.loaded(), cache.save());
@@ -37,18 +37,20 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera) {
-        boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, Frames frames) throws IOException {
+        boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, boolean gameplay,
+              Frames frames) throws IOException {
             if (revision == null) {
                 return frames.run(new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input));
             }
             var scene = revision.picking().scene();
+            boolean dynamic = gameplay || scene.units().stream().anyMatch(VulkanUnits::drawable);
             var vertex = shader("mesh.vert");
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
                   var units = new VulkanUnits(revision.picking());
-                  var shadow = new VulkanShadow(gpu, 2048, !units.empty());
-                  var materials = materials(gpu, shadow, revision, units.artwork());
+                  var shadow = new VulkanShadow(gpu, 2048, dynamic);
+                  var materials = materials(gpu, shadow, revision, units.artwork(), dynamic);
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                         vertex, shader("mesh.frag"), false);
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -58,18 +60,19 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                               shader("impostor.vert"), shader("impostor.frag"), false);
                   var water = revision.water() == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
                         materials, vertex, shader("water.frag"), false, target.snapshotLayout());
-                  var edges = !wireframe && units.empty() ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
+                  var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
-                  var tokens = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
+                  var tokens = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
                         materials, shader("unit.vert"), shader("unit.frag"));
-                  var unitDepth = units.empty() ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
+                  var unitDepth = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
                         materials, shader("unit-shadow.vert"), null);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
                         depth, impostors, water, edges, tokens, unitDepth, units, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;
-                System.out.printf("%s, %d upload bytes, %d staging bytes%n", gpu.name(), board.uploadBytes(), board.stagingBytes());
+                System.out.printf("%s, %d upload bytes, %d staging bytes%n", gpu.name(),
+                      board.uploadBytes(), board.stagingBytes());
                 var previousPicker = camera.terrainHit;
                 var previousCollision = camera.flightCollision;
                 camera.terrainHit = picking::hit;
@@ -90,11 +93,17 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     }
 
     private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
-          VulkanMaterials.Artwork artwork) {
+          VulkanMaterials.Artwork artwork, boolean dynamic) {
         var masks = revision.masks();
         return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(), shadow,
               masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork);
+              revision.water(), revision.textures().atlas(), artwork, dynamic);
+    }
+
+    void replaceUnits(BoardScene scene) {
+        if (chain != null) { chain.await(); }
+        commands.await();
+        units.replace(gpu, commands, scene);
     }
 
     boolean poll() { return window.poll(target, chain); }

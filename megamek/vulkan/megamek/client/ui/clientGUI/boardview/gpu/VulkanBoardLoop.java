@@ -33,7 +33,7 @@ final class VulkanBoardLoop {
     }
 
     int run(String filter, boolean offsets) throws IOException {
-        VulkanBoardSession.run(filter, window, camera, this::prepare, true, offsets, this::frames);
+        VulkanBoardSession.run(filter, window, camera, this::prepare, true, offsets, source.isGameplay(), this::frames);
         if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
         System.out.println("Presented " + shown + " preview frames across " + installations + " board installations");
         return installations;
@@ -66,6 +66,14 @@ final class VulkanBoardLoop {
               && Objects.equals(sky, timeline.atmosphere()) && settings.equals(TerrainSettings.capture());
     }
 
+    private boolean updateUnits(VulkanBoardSession view, boolean first) {
+        if (timeline.apply(view.board(), first)) { return true; }
+        if (!source.isGameplay()) { return false; }
+        view.replaceUnits(timeline.scene());
+        if (!timeline.apply(view.board(), true)) { throw new IllegalStateException("Unit upload did not fit"); }
+        return true;
+    }
+
     private boolean frames(VulkanBoardSession view) {
         if (limit <= 0 && shown == 0 && view.board() != null) { window.show(); }
         var board = view.board();
@@ -88,7 +96,7 @@ final class VulkanBoardLoop {
             float elapsed = view.update();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
-            if (!matches(installed, sky, settings) || !timeline.apply(board, first)) {
+            if (!matches(installed, sky, settings) || !updateUnits(view, first)) {
                 eid = board.eid();
                 seconds = board.seconds();
                 return true;

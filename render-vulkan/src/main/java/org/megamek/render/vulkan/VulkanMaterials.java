@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
+import java.util.function.IntFunction;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -18,7 +19,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private final VulkanBuffer terrainParams;
     private final Plane[] planes;
     private final VulkanImage[] images;
-    private final int uploadBytes;
+    private int uploadBytes;
     private long layout, pool, set, sampler, shadowSampler, maskSampler;
 
     /** World-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
@@ -28,7 +29,10 @@ public final class VulkanMaterials implements AutoCloseable {
     public record Atlas(int width, int height, int levels, int layers, ByteBuffer color, ByteBuffer shape) { }
 
     /** Unit artwork in a mipmapped sRGB texture array. */
-    public record Artwork(int width, int height, int levels, int layers, ByteBuffer pixels) { }
+    public record Artwork(int width, int height, int levels, int layers, ByteBuffer pixels) {
+        private Plane plane() { return new Plane(width, height, levels, layers, VK_FORMAT_R8G8B8A8_SRGB); }
+        public int uploadBytes() { return plane().bytes(true); }
+    }
 
     private record Plane(int width, int height, int levels, int layers, int format) {
         int stride() {
@@ -60,8 +64,14 @@ public final class VulkanMaterials implements AutoCloseable {
 
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
           int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork) {
+        this(gpu, size, levels, layers, shadow, maskWidth, maskHeight, maskLayers, water, atlas, artwork, false);
+    }
+
+    /** Reserve the artwork binding on an empty scene that may receive its first sprites later. */
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
+          int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork, boolean reserveArtwork) {
         device = gpu.handle();
-        int last = artwork != null ? ARTWORK : atlas != null ? SHAPE : water != null ? DETAIL : PARAMS;
+        int last = artwork != null || reserveArtwork ? ARTWORK : atlas != null ? SHAPE : water != null ? DETAIL : PARAMS;
         planes = new Plane[last + 1];
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
         planes[1] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_UNORM);
@@ -78,10 +88,7 @@ public final class VulkanMaterials implements AutoCloseable {
             planes[ATLAS] = new Plane(atlas.width, atlas.height, atlas.levels, atlas.layers, VK_FORMAT_R8G8B8A8_SRGB);
             planes[SHAPE] = new Plane(atlas.width, atlas.height, atlas.levels, atlas.layers, VK_FORMAT_R8G8B8A8_UNORM);
         }
-        if (artwork != null) {
-            planes[ARTWORK] = new Plane(artwork.width, artwork.height, artwork.levels, artwork.layers,
-                  VK_FORMAT_R8G8B8A8_SRGB);
-        }
+        if (artwork != null) { planes[ARTWORK] = artwork.plane(); }
         images = new VulkanImage[planes.length];
         try (var stack = MemoryStack.stackPush()) {
             int bytes = 0;
@@ -178,13 +185,56 @@ public final class VulkanMaterials implements AutoCloseable {
         if ((water == null) != (planes.length <= FIELD || planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
               || (atlas == null) != (planes.length <= ATLAS || planes[ATLAS] == null)
-              || (artwork == null) != (planes.length <= ARTWORK)) {
+              || (artwork == null) != (planes.length <= ARTWORK || planes[ARTWORK] == null)) {
             throw new IllegalArgumentException("Material data does not match the allocated planes");
         }
+        uploadPlanes(uploads, 0, i -> switch (i) {
+            case 0 -> albedo;
+            case 1 -> finish;
+            case 2 -> normal;
+            case MASK -> masks;
+            case FIELD -> water.field;
+            case DETAIL -> water.detail;
+            case ATLAS -> atlas.color;
+            case SHAPE -> atlas.shape;
+            case ARTWORK -> artwork.pixels;
+            default -> throw new IllegalStateException("Unknown plane " + i);
+        });
+    }
+
+    /** Record after all users of this set have retired. No material layout or pipeline changes. */
+    public void replaceArtwork(VulkanDevice gpu, VulkanUploads uploads, Artwork artwork) {
+        if (device != gpu.handle() || planes.length <= ARTWORK) {
+            throw new IllegalStateException("No artwork binding on this device");
+        }
+        var plane = artwork.plane();
+        if (artwork.pixels.remaining() != plane.bytes(false)) {
+            throw new IllegalArgumentException("Invalid artwork byte count");
+        }
+        if (!plane.equals(planes[ARTWORK])) {
+            var old = images[ARTWORK];
+            int bytes = planes[ARTWORK] == null ? 0 : planes[ARTWORK].bytes(true);
+            int total = Math.addExact(uploadBytes - bytes, plane.bytes(true));
+            images[ARTWORK] = VulkanImage.materialArray(gpu, plane.width, plane.height, plane.levels, plane.layers, plane.format);
+            planes[ARTWORK] = plane;
+            uploadBytes = total;
+            if (old != null) { old.close(); }
+            try (var stack = MemoryStack.stackPush()) {
+                var write = VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(set).dstBinding(ARTWORK)
+                      .descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                      .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(images[ARTWORK].view())
+                            .sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                vkUpdateDescriptorSets(device, write, null);
+            }
+        }
+        uploadPlanes(uploads, ARTWORK, i -> artwork.pixels);
+    }
+
+    private void uploadPlanes(VulkanUploads uploads, int first, IntFunction<ByteBuffer> pixels) {
         try (var stack = MemoryStack.stackPush()) {
-            var transitions = VkImageMemoryBarrier.calloc(planes.length, stack);
+            var transitions = VkImageMemoryBarrier.calloc(planes.length - first, stack);
             int count = 0;
-            for (int i = 0; i < planes.length; i++) {
+            for (int i = first; i < planes.length; i++) {
                 var p = planes[i];
                 if (p == null) { continue; }
                 transitions.get(count++).sType$Default().image(images[i].handle())
@@ -196,21 +246,10 @@ public final class VulkanMaterials implements AutoCloseable {
             transitions.limit(count);
             vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   0, null, null, transitions);
-            for (int i = 0; i < planes.length; i++) {
+            for (int i = first; i < planes.length; i++) {
                 var p = planes[i];
                 if (p == null) { continue; }
-                var data = switch (i) {
-                    case 0 -> albedo;
-                    case 1 -> finish;
-                    case 2 -> normal;
-                    case MASK -> masks;
-                    case FIELD -> water.field;
-                    case DETAIL -> water.detail;
-                    case ATLAS -> atlas.color;
-                    case SHAPE -> atlas.shape;
-                    case ARTWORK -> artwork.pixels;
-                    default -> throw new IllegalStateException("Unknown plane " + i);
-                };
+                var data = pixels.apply(i);
                 if (data.remaining() != p.bytes(false)) {
                     throw new IllegalArgumentException("Invalid bytes at binding " + i);
                 }

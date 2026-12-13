@@ -17,6 +17,7 @@ import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
@@ -68,6 +69,9 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanMaterials.Artwork artwork;
     private VulkanScene.Batch geometry;
     private VulkanIndexedBatch batch;
+    private VulkanInstancePass visibility;
+    private VulkanMaterials materials;
+    private boolean offsets;
     private VulkanShadow shadow;
     private VulkanMeshPass depth;
     private final BoundingBox casters = new BoundingBox();
@@ -83,7 +87,11 @@ final class VulkanUnits implements AutoCloseable {
 
     VulkanUnits(VulkanScene.Picking ground) {
         this.ground = ground;
-        scene = ground.scene();
+        prepare(ground.scene());
+    }
+
+    private void prepare(BoardScene next) {
+        scene = next;
         var counts = new LinkedHashMap<BoardScene.Pixels, Integer>();
         int drawable = 0;
         for (var unit : scene.units()) {
@@ -104,8 +112,12 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
+    static boolean drawable(BoardScene.Unit unit) {
+        return !unit.dead() && unit.attachment() == null && (unit.sensorContact() || unit.image() != null);
+    }
+
     private BoardScene.Pixels image(BoardScene.Unit unit) {
-        if (unit.dead() || unit.attachment() != null) { return null; }
+        if (!drawable(unit)) { return null; }
         return unit.sensorContact() ? sensorImage() : unit.image();
     }
 
@@ -166,18 +178,49 @@ final class VulkanUnits implements AutoCloseable {
 
     VulkanMaterials.Artwork artwork() { return artwork; }
     BoardScene scene() { return scene; }
-    boolean empty() { return groups.isEmpty(); }
 
     int uploadBytes(VulkanDevice gpu) { return geometry == null ? 0 : geometry.uploadBytes(gpu); }
 
     void upload(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads, boolean offsets,
-          VulkanShadow shadow, VulkanMeshPass depth) {
-        if (geometry == null) { return; }
+          VulkanMaterials materials, VulkanShadow shadow, VulkanMeshPass depth) {
+        this.visibility = visibility;
+        this.materials = materials;
+        this.offsets = offsets;
         this.shadow = shadow;
         this.depth = depth;
+        if (geometry != null) { uploadBatch(gpu, uploads); }
+    }
+
+    private void uploadBatch(VulkanDevice gpu, VulkanUploads uploads) {
         batch = geometry.upload(gpu, visibility, uploads, offsets);
         geometry = null;
         artwork = null;
+    }
+
+    /** Only after both frame slots retire. Keep the board, camera, pipelines and static shadow map. */
+    void replace(VulkanDevice gpu, VulkanCommands commands, BoardScene next) {
+        if (depth == null) { throw new IllegalStateException("No unit pipelines"); }
+        if (next.units().stream().noneMatch(VulkanUnits::drawable)) {
+            throw new IllegalArgumentException("Empty rosters require no artwork replacement");
+        }
+        long start = System.nanoTime();
+        releaseBatch();
+        prepare(next);
+        long bytes = (long) artwork.uploadBytes() + uploadBytes(gpu);
+        try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
+            uploads.begin();
+            materials.replaceArtwork(gpu, uploads, artwork);
+            uploadBatch(gpu, uploads);
+            var cmd = uploads.finish();
+            // New artwork may be entirely anonymous. It may never trigger another shadow draw.
+            if (!previous.isEmpty()) {
+                shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
+                shadow.end(cmd);
+                previous.setBounds(0, 0, 0, 0);
+            }
+            uploads.submit();
+        }
+        System.out.printf("Replaced unit artwork, %d upload bytes in %.1f ms%n", bytes, (System.nanoTime() - start) / 1e6);
     }
 
     /** A false result requests new artwork or more slots. Hide the old poses and shadows pending that revision. */
@@ -343,8 +386,17 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     @Override
-    public void close() {
-        if (batch != null) { batch.close(); }
+    public void close() { releaseBatch(); }
+
+    private void releaseBatch() {
+        if (batch != null) {
+            batch.close();
+            batch = null;
+        }
+        dirty = true;
+        visible = false;
+        sensors = null;
+        supports = null;
         picking.clear();
         groups.values().forEach(group -> group.model.dispose());
         groups.clear();

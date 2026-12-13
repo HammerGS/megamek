@@ -57,7 +57,7 @@ public final class VulkanBoardPreview {
             }
             var camera = VulkanMapPreview.camera(scene, window);
             VulkanBoardSession.run(args[0], window, camera, () -> prepare(fixture, camera), visible || eid,
-                  Boolean.getBoolean("explicitOffsets"), view -> {
+                  Boolean.getBoolean("explicitOffsets"), false, view -> {
                       if (present) {
                           view.board().eid(eid);
                           present(view, camera, fixture, visible);
@@ -111,7 +111,7 @@ public final class VulkanBoardPreview {
             if (System.getProperty("megamek.vulkan.width") != null) { path = path.resolve(WIDTH + "x" + HEIGHT); }
             Files.createDirectories(path);
             if (fixture.movement() != null) {
-                VulkanUnitCheck.verify(board, target, commands, readback, fixture, camera, view.units(), path, name);
+                VulkanUnitCheck.verify(view, readback, fixture, camera, path, name);
                 return;
             }
             profile(gpu, board, target, commands, "iso", null);
