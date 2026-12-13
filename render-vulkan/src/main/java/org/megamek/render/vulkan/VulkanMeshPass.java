@@ -21,6 +21,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final long materials;
+    private enum Input { MESH, WIREFRAME, UNIT }
     private final boolean wireframe;
     private long layout, pipeline;
 
@@ -32,21 +33,27 @@ public final class VulkanMeshPass implements AutoCloseable {
     /** Set 1, when present, belongs to the current target and is rebound after a resize. */
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long snapshotLayout) {
-        this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, false);
+        this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, Input.MESH);
     }
 
     /** Treat each index as a separate triangle corner. Set 1 supplies the original vertex storage buffer. */
     public static VulkanMeshPass wireframe(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, long vertexLayout) {
         if (vertexLayout == 0) { throw new IllegalArgumentException("Missing wireframe vertex layout"); }
-        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, true);
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, Input.WIREFRAME);
+    }
+
+    /** All four instance columns are needed for units that tilt, bank or fall. */
+    public static VulkanMeshPass units(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.UNIT);
     }
 
     boolean wireframe() { return wireframe; }
 
     private VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long set1Layout, boolean wireframe) {
-        this.wireframe = wireframe;
+          ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long set1Layout, Input input) {
+        wireframe = input == Input.WIREFRAME;
         materials = textures.set();
         device = gpu.handle();
         limit = gpu.indirectLimit();
@@ -72,7 +79,7 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
             bindings.get(1).binding(1).stride(INSTANCE_SIZE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             int instance = wireframe ? 1 : 5;
-            var attributes = VkVertexInputAttributeDescription.calloc(instance + 3, stack);
+            var attributes = VkVertexInputAttributeDescription.calloc(instance + (input == Input.UNIT ? 4 : 3), stack);
             attributes.get(0).binding(0).location(0).offset(0)
                   .format(wireframe ? VK_FORMAT_R32_UINT : VK_FORMAT_R32G32B32_SFLOAT);
             if (!wireframe) {
@@ -84,6 +91,9 @@ public final class VulkanMeshPass implements AutoCloseable {
             attributes.get(instance).binding(1).location(14).offset(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             attributes.get(instance + 1).binding(1).location(15).offset(16).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             attributes.get(instance + 2).binding(1).location(12).offset(48).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            if (input == Input.UNIT) {
+                attributes.get(instance + 3).binding(1).location(13).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            }
             if (depthOnly) {
                 // The cutout shadow pass uses neither normal nor object ID.
                 attributes.get(1).set(attributes.get(6));

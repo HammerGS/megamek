@@ -1,0 +1,43 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 color;
+layout(location=4) in vec4 shape;
+layout(location=14) in vec4 origin;
+layout(location=15) in vec4 basisX;
+layout(location=13) in vec4 basisY;
+layout(location=12) in vec4 basisZ;
+
+layout(location=0) out vec3 world;
+layout(location=1) out vec3 direction;
+layout(location=2) out vec2 texCoord;
+layout(location=3) flat out vec3 pigment;
+layout(location=4) out vec3 relative;
+layout(location=5) flat out uint objectID;
+layout(location=6) out vec3 lightPosition;
+layout(location=7) flat out vec3 token; // artwork layer (-1 on plain faces), mode, heat
+
+invariant gl_Position;
+void main() {
+    vec3 x = basisX.xyz, y = basisY.xyz, z = basisZ.xyz;
+    world = origin.xyz + mat3(x, y, z) * position;
+    // Cofactors handle nonuniform scaling and tipped tokens. Shading orients the visible side.
+    direction = mat3(cross(y, z), cross(z, x), cross(x, y)) * normal;
+    texCoord = uv;
+    pigment = color.rgb;
+    relative = shape.xyz;
+    objectID = uint(basisZ.w);
+    bool cap = normal.z > 0.5;
+    token = vec3(cap ? shape.w : -1.0, basisX.w, basisY.w);
+    vec4 p = vec4(world, 1.0);
+    lightPosition = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
+    vec4 clip = u_view * p;
+    clip.y = -clip.y;
+    clip.z = (clip.z + clip.w) * 0.5;
+    if (basisX.w == 1.0) {
+        // Walls and underside have their own vertices. Collapse those triangles for the flat icon.
+        clip.z = cap ? clip.z * ICON_DEPTH : -clip.w;
+    }
+    gl_Position = clip;
+}

@@ -84,6 +84,9 @@ tasks.register('stageVulkanBoardConfig', Copy) {
         args shaders.get().asFile, providers.gradleProperty('vulkanDevice').getOrElse('')
         if (board) {
             dependsOn 'stageVulkanBoardConfig'
+            if (providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
+                systemProperty 'megamek.vulkan.unitFixture', file('testresources/megamek/common/units/Atlas AS7-D.mtf').absolutePath
+            }
             systemProperty 'profileFrames', providers.gradleProperty('profileFrames').getOrElse('0')
             args providers.gradleProperty('board').getOrElse('unofficial/Lanceman/16x17 Industrial Park 1.board')
         }

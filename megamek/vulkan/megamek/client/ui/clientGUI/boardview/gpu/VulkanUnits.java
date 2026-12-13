@@ -1,0 +1,235 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.megamek.render.InstancePass.*;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.collision.Ray;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanIndexedBatch;
+import org.megamek.render.vulkan.VulkanInstancePass;
+import org.megamek.render.vulkan.VulkanMaterials;
+import org.megamek.render.vulkan.VulkanMeshPass;
+import org.megamek.render.vulkan.VulkanUploads;
+
+/** A revision's artwork and CPU picking meshes. Only the poses of the currently presented units reach the GPU. */
+final class VulkanUnits implements AutoCloseable {
+    private static final class Group {
+        final GpuUnitModel model;
+        final GpuUnitInstance[] poses;
+        final BoardScene.Unit[] shown;
+        final int first;
+        final float[] records;
+        int used;
+
+        Group(GpuUnitModel model, int count, int first) {
+            this.model = model;
+            this.first = first;
+            poses = new GpuUnitInstance[count];
+            shown = new BoardScene.Unit[count];
+            records = new float[count * INSTANCE_FLOATS];
+        }
+    }
+
+    private final VulkanScene.Picking ground;
+    private final Map<BoardScene.Pixels, Group> groups = new LinkedHashMap<>();
+    private final UnitPicking picking = new UnitPicking();
+    private BoardScene.Pixels contact;
+    private VulkanMaterials.Artwork artwork;
+    private VulkanScene.Batch geometry;
+    private VulkanIndexedBatch batch;
+    private BoardScene scene;
+    private UnitPlayback playback = new UnitPlayback();
+    private boolean dirty = true, tactical, eid, overhead;
+    private float growth;
+
+    VulkanUnits(VulkanScene.Picking ground) {
+        this.ground = ground;
+        scene = ground.scene();
+        var counts = new LinkedHashMap<BoardScene.Pixels, Integer>();
+        for (var unit : scene.units()) {
+            var image = image(unit);
+            if (image != null) { counts.merge(image, 1, Integer::sum); }
+        }
+        if (counts.isEmpty()) { return; }
+        try {
+            artwork = VulkanArtwork.pack(List.copyOf(counts.keySet()));
+            pack(counts);
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private BoardScene.Pixels image(BoardScene.Unit unit) {
+        if (unit.dead() || unit.attachment() != null) { return null; }
+        if (!unit.sensorContact()) { return unit.image(); }
+        if (contact == null) { contact = GpuMarkers.artwork(BoardMarker.Kind.SENSOR_CONTACT); }
+        return contact;
+    }
+
+    private void pack(Map<BoardScene.Pixels, Integer> counts) {
+        var vertices = new FloatArray();
+        var indices = new IntArray();
+        int draws = counts.size();
+        int[] jobs = new int[draws * JOB_WORDS], parts = new int[draws * PART_WORDS];
+        int[] commands = new int[draws * COMMAND_WORDS];
+        float[] bounds = new float[draws * 4];
+        int first = 0;
+        for (var entry : counts.entrySet()) {
+            var image = entry.getKey();
+            int draw = groups.size(), count = entry.getValue();
+            var token = VulkanToken.create(image);
+            groups.put(image, new Group(token.visual(), count, first));
+            writeJob(jobs, draw, first, first, 0);
+            writePart(parts, draw, draw, 1, draw, first);
+            writeCommand(commands, draw, token.indices().length, 0, indices.size, vertices.size / 16, first);
+            // Culling a sphere centred at the local origin needs only translation and maximum scale.
+            bounds[4 * draw + 3] = token.radius();
+            var local = UnitBounds.local(token.visual().instance);
+            float sx = 2 / Math.max(.001f, local.getWidth());
+            float sy = 2 / Math.max(.001f, local.getHeight());
+            float[] data = token.vertices();
+            for (int i = 0; i < data.length; i += 16) {
+                data[i + 6] *= (float) image.width() / artwork.width();
+                data[i + 7] *= (float) image.height() / artwork.height();
+                data[i + 12] = (data[i] - local.getCenterX()) * sx;
+                data[i + 13] = (data[i + 1] - local.getCenterY()) * sy;
+                data[i + 14] = data[i + 2] / MeepleVisual.HEIGHT;
+                data[i + 15] = draw;
+            }
+            vertices.addAll(data);
+            indices.addAll(token.indices());
+            first += count;
+        }
+        geometry = new VulkanScene.Batch(vertices.shrink(), indices.shrink(), new float[first * INSTANCE_FLOATS],
+              jobs, parts, bounds, commands, null);
+    }
+
+    VulkanMaterials.Artwork artwork() { return artwork; }
+    boolean empty() { return groups.isEmpty(); }
+
+    int uploadBytes(VulkanDevice gpu) { return geometry == null ? 0 : geometry.uploadBytes(gpu); }
+
+    void upload(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads, boolean offsets) {
+        if (geometry == null) { return; }
+        batch = geometry.upload(gpu, visibility, uploads, offsets);
+        geometry = null;
+        artwork = null;
+    }
+
+    /** Called by the owner of the game timeline on the render thread, after each playback advance. */
+    void present(BoardScene presented, UnitPlayback timeline) {
+        scene = presented;
+        playback = timeline;
+        dirty = true;
+    }
+
+    void update(VkCommandBuffer cmd, BoardCamera camera, float[] planes, boolean thermal, float seconds) {
+        if (batch == null) { return; }
+        float factor = camera.tactical() ? 1 : UnitScreenScale.factor(UnitScreenScale.hexPixels(camera.camera.zoom, 1));
+        if (dirty || growth != factor || tactical != camera.tactical() || eid != thermal
+              || overhead != camera.isTopDown() || contact != null) {
+            growth = factor;
+            tactical = camera.tactical();
+            overhead = camera.isTopDown();
+            eid = thermal;
+            for (var group : groups.values()) {
+                Arrays.fill(group.shown, 0, group.used, null);
+                group.used = 0;
+            }
+            var stacks = UnitPlacement.stackOffsets(scene, unit -> false);
+            int id = scene.tiles().size();
+            for (var unit : scene.units()) {
+                id++;
+                var image = image(unit);
+                if (image == null) { continue; }
+                var group = groups.get(image);
+                if (group == null || group.used == group.poses.length) {
+                    throw new IllegalStateException("Unit artwork requires a new scene revision");
+                }
+                var travel = UnitPlacement.travel(scene, unit, playback, stacks.get(unit.id()));
+                pose(camera, group, unit, travel, id, seconds);
+            }
+            batch.beginUpdates(cmd);
+            int draw = 0;
+            for (var group : groups.values()) {
+                batch.updateRun(cmd, draw++, group.first, group.poses.length, group.records, group.used * INSTANCE_FLOATS);
+            }
+            batch.endUpdates(cmd);
+            dirty = false;
+        }
+        batch.cull(cmd, planes, 0);
+    }
+
+    private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
+          int id, float seconds) {
+        int slot = group.used++;
+        if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
+        var instance = group.poses[slot];
+        group.shown[slot] = unit;
+        var position = travel.position();
+        var tile = scene.tile(unit.location().coords());
+        var under = BoardGeometry.tile(scene, position.x, position.y);
+        float deck = UnitPlacement.ground(scene, tile, under, position, travel.sample().airborne(unit),
+              ground.bridges()::get);
+        position.z += deck;
+        if (unit.sensorContact()) {
+            GpuMarkers.transform(instance.transform, camera.camera, position, seconds,
+                  BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES, .5f * BoardGeometry.hexScale());
+            instance.transform.scale(1, 1, 1 / MeepleVisual.HEIGHT);
+        } else {
+            var placement = travel.placement();
+            var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
+                  travel.facing(), playback.conversion(), overhead);
+            UnitScreenScale.grow(placement, instance, anchor, growth);
+        }
+        var m = instance.transform;
+        int at = slot * INSTANCE_FLOATS;
+        float[] records = group.records;
+        System.arraycopy(m.val, Matrix4.M03, records, at, 3);
+        records[at + 3] = Math.max(m.getScaleX(), Math.max(m.getScaleY(), m.getScaleZ()));
+        System.arraycopy(m.val, 0, records, at + 4, 12);
+        records[at + 7] = unit.sensorContact() ? 3 : eid ? 2 : tactical ? 1 : 0;
+        records[at + 11] = unit.sensorContact() ? 0 : GpuThermalUnits.intensity(unit.heat());
+        records[at + 15] = id;
+    }
+
+    int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline) {
+        return batch.draw(cmd, pipeline);
+    }
+
+    BoardScene.Unit pick(Ray ray) {
+        // A concealment may arrive between input polling and recording the new poses.
+        if (dirty) { return null; }
+        float nearest = Float.POSITIVE_INFINITY;
+        BoardScene.Unit picked = null;
+        for (var group : groups.values()) {
+            for (int i = 0; i < group.used; i++) {
+                float distance = picking.distance(group.poses[i], ray);
+                if (distance < nearest) {
+                    nearest = distance;
+                    picked = group.shown[i];
+                }
+            }
+        }
+        return picked;
+    }
+
+    @Override
+    public void close() {
+        if (batch != null) { batch.close(); }
+        picking.clear();
+        groups.values().forEach(group -> group.model.dispose());
+        groups.clear();
+    }
+}

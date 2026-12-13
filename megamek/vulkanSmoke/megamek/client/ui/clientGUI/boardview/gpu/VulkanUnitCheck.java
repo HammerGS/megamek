@@ -1,0 +1,160 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.render;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.List;
+
+import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Compare the visible unit IDs, picks and projected walk on the same playback clock. */
+record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands, VulkanBuffer readback,
+      BoardCamera camera) {
+    static void verify(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands, VulkanBuffer readback,
+          VulkanUnitFixture fixture, BoardCamera camera, Path path, String name) throws IOException {
+        var check = new VulkanUnitCheck(board, target, commands, readback, camera);
+        var before = fixture.before();
+        var after = fixture.after();
+        var from = center(fixture.movement().path().getFirst());
+        var to = center(fixture.movement().path().getLast());
+        var playback = new UnitPlayback();
+        boolean tactical = camera.tactical(), eid = board.eid();
+        board.eid(false);
+        camera.setTactical(false, before);
+        camera.look(from.cpy().lerp(to, .5f), BoardGeometry.width() / 220);
+        try {
+            playback.accept(List.of(new BoardScene.SceneUpdate(before)), before, ignored -> false);
+            int id = fixture.id();
+            var start = check.frame(playback, before, id, from, null);
+            var speed = UnitMotion.Speed.NORMAL;
+            playback.accept(List.of(fixture.movement(), new BoardScene.SceneUpdate(after)), after, ignored -> false);
+            playback.advance(0, speed);
+            var motion = playback.motions.get(id);
+            if (motion == null || !motion.isMoving()) { throw new AssertionError("No walk queued"); }
+            playback.advance(.5 * motion.remainingSeconds() / speed.rate, speed);
+            var position = motion.surfacePosition(after);
+            if (Math.min(position.dst(from), position.dst(to)) < from.dst(to) * .2f) {
+                throw new AssertionError("Walk skipped the intermediate pose");
+            }
+            var moving = check.frame(playback, after, id, position, path.resolve(name + "-units-walk.png"));
+            playback.advance(10, speed);
+            if (motion.isMoving() || !motion.position().epsilonEquals(to, .001f)) {
+                throw new AssertionError("Walk did not settle at " + to);
+            }
+            var end = check.frame(playback, after, id, to, path.resolve(name + "-units-iso.png"));
+            // Artwork need not be centered on its feet. Its projected offset should follow a straight, level walk.
+            start.checkOffset(moving);
+            start.checkOffset(end);
+
+            board.eid(true);
+            var thermal = check.frame(playback, after, id, to, path.resolve(name + "-units-thermal.png"));
+            end.checkOffset(thermal);
+            if (thermal.colors == end.colors) { throw new AssertionError("EID left ordinary unit colors"); }
+            board.eid(false);
+            camera.setTactical(true, after);
+            var top = check.frame(playback, after, id, to, path.resolve(name + "-units-top.png"));
+            check.conceal(playback, after, top);
+            System.out.printf("Unit %d verified, %d moving, %d settled, %d thermal, %d tactical pixels%n",
+                  id, moving.count, end.count, thermal.count, top.count);
+        } finally {
+            board.eid(false);
+            camera.setTactical(false, before);
+            camera.endLook(before);
+            camera.setTactical(tactical, before);
+            board.eid(eid);
+            board.units(before, new UnitPlayback());
+        }
+    }
+
+    private static Vector3 center(BoardScene.Waypoint point) {
+        return BoardGeometry.center(point.coords(), point.elevation());
+    }
+
+    private record Footprint(float dx, float dy, int count, int sample, int colors) {
+        void checkOffset(Footprint next) {
+            if (Math.hypot(next.dx - dx, next.dy - dy) > 12) {
+                throw new AssertionError("Unit pixels drifted from the projected pose: " + this + " to " + next);
+            }
+        }
+    }
+
+    private Footprint frame(UnitPlayback playback, BoardScene scene, int id, Vector3 expected, Path output)
+          throws IOException {
+        var shown = playback.present(scene);
+        board.units(shown, playback);
+        var pixels = render(board, target, commands, readback, 0);
+        if (output != null) { save(pixels, output); }
+        Footprint result = null;
+        if (shown.units().size() != 2) { throw new AssertionError("Expected two visible units"); }
+        for (int i = 0; i < shown.units().size(); i++) {
+            var unit = shown.units().get(i);
+            var point = unit.id() == id ? expected : center(unit.location());
+            var footprint = footprint(pixels, shown.tiles().size() + 1 + i, unit, point);
+            if (unit.id() == id) { result = footprint; }
+        }
+        if (result == null) { throw new AssertionError("Missing mover " + id); }
+        return result;
+    }
+
+    private Footprint footprint(ByteBuffer pixels, int expected, BoardScene.Unit unit, Vector3 point) {
+        int w = target.width(), h = target.height(), size = w * h;
+        var ndc = point.cpy().prj(camera.camera.combined);
+        float x = (1 + ndc.x) * .5f * w, y = (1 - ndc.y) * .5f * h;
+        float nearest = Float.POSITIVE_INFINITY;
+        int count = 0, sample = -1, colors = 0;
+        long sumX = 0, sumY = 0;
+        for (int p = 0; p < size; p++) {
+            int offset = 4 * (size + p);
+            if (pixels.getInt(offset) != expected) { continue; }
+            float z = pixels.getFloat(4 * (2 * size + p));
+            if (!(z > 0 && z < 1)) { throw new AssertionError("Invalid unit depth " + z); }
+            count++;
+            colors = 31 * colors + pixels.getInt(4 * p);
+            int px = p % w, py = p / w;
+            sumX += px;
+            sumY += py;
+            float dx = px + .5f - x, dy = py + .5f - y;
+            float distance = dx * dx + dy * dy;
+            // Pick an interior pixel on the drawn shape, keeping clear of alpha-tested silhouette edges.
+            if (distance < nearest && px > 0 && px < w - 1 && py > 0 && py < h - 1
+                  && pixels.getInt(offset - 4) == expected && pixels.getInt(offset + 4) == expected
+                  && pixels.getInt(offset - 4 * w) == expected && pixels.getInt(offset + 4 * w) == expected) {
+                sample = p;
+                nearest = distance;
+            }
+        }
+        if (sample < 0 || count < 64) { throw new AssertionError("Missing visible unit " + unit.id()); }
+        var hit = board.pickUnit(sample % w, sample / w, w, h);
+        if (hit == null || hit.id() != unit.id()) { throw new AssertionError("Wrong unit pick for " + unit.id()); }
+        float dx = (float) sumX / count + .5f - x, dy = (float) sumY / count + .5f - y;
+        if (Math.hypot(dx, dy) > .45f * BoardGeometry.width() / camera.camera.zoom) {
+            throw new AssertionError("Unit " + unit.id() + " drawn away from its pose by " + dx + ", " + dy);
+        }
+        return new Footprint(dx, dy, count, sample, colors);
+    }
+
+    private void conceal(UnitPlayback playback, BoardScene scene, Footprint last) {
+        var empty = scene.withUnits(List.of());
+        var events = scene.units().stream().<BoardScene.Animation>map(unit ->
+              new BoardScene.Concealed(unit.id(), scene.boardId())).toList();
+        playback.accept(events, empty, ignored -> false);
+        board.units(playback.present(empty), playback);
+        var pixels = render(board, target, commands, readback, 0);
+        int w = target.width(), h = target.height(), size = w * h;
+        for (int p = 0; p < size; p++) {
+            if (pixels.getInt(4 * (size + p)) > empty.tiles().size()) {
+                throw new AssertionError("Concealed unit ID remained at pixel " + p);
+            }
+        }
+        if (board.pickUnit(last.sample % w, last.sample / w, w, h) != null) {
+            throw new AssertionError("Concealed unit is still pickable");
+        }
+    }
+}

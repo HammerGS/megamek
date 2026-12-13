@@ -12,7 +12,7 @@ import org.lwjgl.vulkan.*;
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
     private static final int TERRAIN_FLOATS = 64 * 4; // std140 vec4[64] at binding 5, followed by the board scale
-    private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9;
+    private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private final VkDevice device;
     private final VulkanBuffer terrainParams;
     private final Plane[] planes;
@@ -25,6 +25,9 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Tree cutouts and linear object-space normal/depth, with independent resolution from board materials. */
     public record Atlas(int width, int height, int levels, int layers, ByteBuffer color, ByteBuffer shape) { }
+
+    /** Unit artwork in a mipmapped sRGB texture array. */
+    public record Artwork(int width, int height, int levels, int layers, ByteBuffer pixels) { }
 
     private record Plane(int width, int height, int levels, int layers, int format) {
         int stride() {
@@ -51,13 +54,13 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Upload once before first draw. Each level contains all layers, starting with the largest level. */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow) {
-        this(gpu, size, levels, layers, shadow, 0, 0, 0, null, null);
+        this(gpu, size, levels, layers, shadow, 0, 0, 0, null, null, null);
     }
 
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, VulkanShadow shadow,
-          int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas) {
+          int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork) {
         device = gpu.handle();
-        int last = atlas != null ? SHAPE : water != null ? DETAIL : PARAMS;
+        int last = artwork != null ? ARTWORK : atlas != null ? SHAPE : water != null ? DETAIL : PARAMS;
         planes = new Plane[last + 1];
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
         planes[1] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_UNORM);
@@ -73,6 +76,10 @@ public final class VulkanMaterials implements AutoCloseable {
         if (atlas != null) {
             planes[ATLAS] = new Plane(atlas.width, atlas.height, atlas.levels, atlas.layers, VK_FORMAT_R8G8B8A8_SRGB);
             planes[SHAPE] = new Plane(atlas.width, atlas.height, atlas.levels, atlas.layers, VK_FORMAT_R8G8B8A8_UNORM);
+        }
+        if (artwork != null) {
+            planes[ARTWORK] = new Plane(artwork.width, artwork.height, artwork.levels, artwork.layers,
+                  VK_FORMAT_R8G8B8A8_SRGB);
         }
         images = new VulkanImage[planes.length];
         try (var stack = MemoryStack.stackPush()) {
@@ -160,14 +167,16 @@ public final class VulkanMaterials implements AutoCloseable {
     public int uploadBytes() { return uploadBytes; }
 
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal) {
-        upload(uploads, albedo, finish, normal, null, null, null);
+        upload(uploads, albedo, finish, normal, null, null, null, null);
     }
 
     /** Record once before sampling. Each mip holds all layers, tightly packed. */
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer normal,
-          ByteBuffer masks, Water water, Atlas atlas) {
+          ByteBuffer masks, Water water, Atlas atlas, Artwork artwork) {
         if ((water == null) != (planes.length <= FIELD || planes[FIELD] == null)
-              || (masks == null) != (planes[MASK] == null) || (atlas == null) != (planes.length <= ATLAS)) {
+              || (masks == null) != (planes[MASK] == null)
+              || (atlas == null) != (planes.length <= ATLAS || planes[ATLAS] == null)
+              || (artwork == null) != (planes.length <= ARTWORK)) {
             throw new IllegalArgumentException("Material data does not match the allocated planes");
         }
         try (var stack = MemoryStack.stackPush()) {
@@ -197,6 +206,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     case DETAIL -> water.detail;
                     case ATLAS -> atlas.color;
                     case SHAPE -> atlas.shape;
+                    case ARTWORK -> artwork.pixels;
                     default -> throw new IllegalStateException("Unknown plane " + i);
                 };
                 if (data.remaining() != p.bytes(false)) {

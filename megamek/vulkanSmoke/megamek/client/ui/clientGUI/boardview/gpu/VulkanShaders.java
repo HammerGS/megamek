@@ -33,6 +33,13 @@ public final class VulkanShaders {
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
         boolean impostor = file.equals("impostor.frag");
         String source = read(impostor ? "mesh.frag" : file);
+        if (file.equals("unit.vert")) {
+            return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n" + source;
+        }
+        if (file.equals("unit.frag")) {
+            return prefix + source.replace("// UNIT_LIGHTING", read("color-space.glsl") + "\n"
+                  + read("light-model.glsl") + "\n" + read("visibility.glsl") + "\n" + read("unit-thermal.glsl"));
+        }
         if (file.endsWith(".vert")) {
             if (file.equals("impostor.vert") || file.equals("eid.vert")) {
                 source = source.replace("// IMPOSTOR_POSITION",
@@ -104,6 +111,8 @@ public final class VulkanShaders {
                 compile(compiler, options, output, "water.frag", shaderc_fragment_shader, mesh("water.frag", true, false));
                 compile(compiler, options, output, "eid.vert", shaderc_vertex_shader, mesh("eid.vert", true, false));
                 compile(compiler, options, output, "eid.frag", shaderc_fragment_shader, mesh("eid.frag", true, false));
+                compile(compiler, options, output, "unit.vert", shaderc_vertex_shader, mesh("unit.vert", true, false));
+                compile(compiler, options, output, "unit.frag", shaderc_fragment_shader, mesh("unit.frag", true, false));
             } finally {
                 shaderc_compile_options_release(options);
             }

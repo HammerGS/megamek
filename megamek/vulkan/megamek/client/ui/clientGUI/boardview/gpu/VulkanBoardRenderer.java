@@ -25,7 +25,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
-    private final VulkanMeshPass mesh, impostors, water, edges;
+    private final VulkanMeshPass mesh, impostors, water, edges, tokens;
+    private final VulkanUnits units;
     private final int firstRoad, afterRoad;
     private boolean eid;
     private final int meshDraws, opaqueDraws, waterDraws;
@@ -41,8 +42,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
-          VulkanMeshPass edges, boolean offsets) {
-        long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu);
+          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, boolean offsets) {
+        long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
             uploads.begin();
@@ -50,10 +51,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var masks = revision.masks();
             materials.terrain(revision.terrain(), BoardGeometry.width(), BoardGeometry.level());
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
-                  masks == null ? null : masks.pixels(), revision.water(), textures.atlas());
+                  masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
-            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, bytes,
-                  uploads.stagingBytes());
+            units.upload(gpu, visibility, uploads, offsets);
+            var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
+                  units, bytes, uploads.stagingBytes());
             renderer.shadow(uploads.finish(), shadow, depth);
             uploads.submit();
             return renderer;
@@ -64,13 +66,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges, long bytes,
-          int stagingBytes) {
+          VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
+          VulkanMeshPass tokens, VulkanUnits units, long bytes, int stagingBytes) {
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.mesh = mesh;
         this.edges = edges;
+        this.tokens = tokens;
+        this.units = units;
         firstRoad = revision.firstRoad();
         afterRoad = revision.afterRoad();
         this.impostors = impostors;
@@ -103,6 +107,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     @Override
     public void close() { batch.close(); }
+
+    void units(BoardScene presented, UnitPlayback playback) { units.present(presented, playback); }
+
+    BoardScene.Unit pickUnit(int x, int y, int width, int height) {
+        return units.pick(VulkanCamera.ray(board, x, y, width, height));
+    }
 
     BoardGeometry.Hit pick(int x, int y, int width, int height) {
         return picking.hit(VulkanCamera.ray(board, x, y, width, height));
@@ -138,9 +148,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         } else {
             batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
         }
+        units.update(cmd, board, camera.planes, eid, seconds);
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         int calls = eid ? wireframe(cmd, target) : shaded(cmd, target);
+        if (tokens != null) {
+            tokens.bind(cmd, target.width(), target.height(), camera.camera);
+            calls += units.draw(cmd, tokens);
+        }
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
         snapshot.setBounds(0, 0, 0, 0);

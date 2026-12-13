@@ -28,7 +28,8 @@ import org.megamek.render.vulkan.VulkanWireframe;
 
 /** One CPU revision of the board. Its graphics arrays can be released after staging. */
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
-    record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, float floor) {
+    record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
+          Map<Coords, BoardBridge.Shape> bridges, float floor) {
         BoardGeometry.Hit hit(Ray ray) {
             return BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
         }
@@ -89,12 +90,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
+        var bridges = new HashMap<Coords, BoardBridge.Shape>();
         var paint = BoardDecals.index(scene);
         Consumer<GpuTerrain.Prepared> emit = prepared -> {
             // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
             var owners = new ArrayList<>(prepared.topography().keySet());
             owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
             picking.putAll(prepared.topography());
+            bridges.putAll(prepared.bridgeShapes());
             VulkanGround.emit(scene, prepared, owners, builder);
             props.collect(scene, prepared, owners);
             roads.collect(prepared);
@@ -119,7 +122,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstRoad = builder.draws.size();
         var atlas = roads.pack(builder);
         builder.endHex();
-        return builder.finish(new Picking(scene, Map.copyOf(picking), floor), atlas, water, firstRoad);
+        return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(bridges), floor),
+              atlas, water, firstRoad);
     }
 
     static int id(BoardScene scene, Coords owner) {
