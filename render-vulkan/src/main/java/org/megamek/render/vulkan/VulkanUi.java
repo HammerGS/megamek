@@ -97,6 +97,7 @@ public final class VulkanUi implements AutoCloseable {
         private ByteBuffer instances = allocate(STRIDE * 128);
         private long revision;
         private float[] projection;
+        private boolean world, sceneDepth;
         private float z = 1;
 
         private Layer() { }
@@ -105,6 +106,15 @@ public final class VulkanUi implements AutoCloseable {
         public void projection(float[] matrix) {
             if (matrix != null && matrix.length != 16) { throw new IllegalArgumentException("Expected a 4x4 matrix"); }
             projection = matrix;
+            world = sceneDepth = false;
+        }
+
+        /** Borrow a Y-up world transform with reversed depth. The scene can occlude this layer without changing picks. */
+        public void worldProjection(float[] matrix, boolean sceneDepth) {
+            if (matrix.length < 16) { throw new IllegalArgumentException("Expected a 4x4 matrix"); }
+            projection = matrix;
+            world = true;
+            this.sceneDepth = sceneDepth;
         }
 
         /** World elevation with a custom transform, otherwise reversed depth in [0,1] for a pixel layer. */
@@ -175,9 +185,16 @@ public final class VulkanUi implements AutoCloseable {
                 var layer = layers.get(i);
                 if (layer.empty()) { continue; }
                 if (layer.projection != null) {
-                    matrix.put(0, layer.projection);
-                    // World-space glyphs use their height for placement but stay legible over terrain.
-                    for (int row = 2; row < 16; row += 4) { matrix.put(row, matrix.get(row + 1)); }
+                    matrix.put(0, layer.projection, 0, 16);
+                    if (layer.world) {
+                        // Glyphs run down from a baseline. Reflect input Y and clip-space output Y.
+                        for (int j = 0; j < 16; j++) {
+                            if ((j / 4 == 1) != (j % 4 == 1)) { matrix.put(j, -matrix.get(j)); }
+                        }
+                    }
+                    if (!layer.sceneDepth) {
+                        for (int row = 2; row < 16; row += 4) { matrix.put(row, matrix.get(row + 1)); }
+                    }
                 } else {
                     matrix.put(0, PIXELS).put(0, 2f / target.width()).put(5, 2f / target.height());
                 }

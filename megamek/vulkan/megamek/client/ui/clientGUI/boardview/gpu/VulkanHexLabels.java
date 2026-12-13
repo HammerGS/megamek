@@ -35,7 +35,7 @@ final class VulkanHexLabels {
           .thenComparingInt(Line::level).thenComparing(Line::size);
     private final Font font;
     private final float cap;
-    private final float[] previous = new float[16], projection = new float[16];
+    private final float[] previous = new float[16];
     private final Set<Coords> covered = new HashSet<>();
     private List<BoardScene.Unit> units;
     private List<BoardScene.Tile> tiles;
@@ -75,11 +75,8 @@ final class VulkanHexLabels {
         float[] view = camera.camera.combined.val;
         if (!rebuild && Arrays.equals(view, previous)) { return; }
         System.arraycopy(view, 0, previous, 0, view.length);
-        // Glyph coordinates run down from a baseline. Reflect the input Y and the clip-space output Y.
-        for (int i = 0; i < view.length; i++) {
-            projection[i] = (i / 4 == 1) != (i % 4 == 1) ? -view[i] : view[i];
-        }
-        layer.projection(projection);
+        // The renderer fills this frame's reversed-depth matrix after layout, before the UI draw.
+        layer.worldProjection(board.projection(), !camera.tactical() && !camera.isTopDown());
         var visible = camera.visibleArea(scene);
         if (!rebuild && area.contains(visible) && GpuHexText.readable(smallest, pixels)
               && !GpuHexText.readable(skipped, pixels)) { return; }
