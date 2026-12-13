@@ -27,6 +27,8 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanInput implements AutoCloseable {
     private final long window;
     private final BoardCamera camera;
+    private final UiCursorCapture orbitCursor = new UiCursorCapture();
+    private long inputFrame;
     private VulkanBattleHud battle;
     // GLFW events are delivered between frames. Resolve a new drag against the last presented board.
     private VulkanBoardRenderer shown;
@@ -246,11 +248,17 @@ final class VulkanInput implements AutoCloseable {
 
     private void drag(double x, double y) {
         if (button == -1) { return; }
-        double dx = x - lastX, dy = y - lastY;
-        if (!dragged && Math.abs(dx) + Math.abs(dy) < BoardCameraControls.DRAG_THRESHOLD * logicalScale) {
+        if (!dragged && Math.abs(x - lastX) + Math.abs(y - lastY) < BoardCameraControls.DRAG_THRESHOLD * logicalScale) {
             return;
         }
-        boolean capture = !dragged && orbiting;
+        if (orbiting) {
+            // GLFW_CURSOR_DISABLED can report its recentering as a large turn at the start of a drag.
+            if (!dragged) { orbitCursor.captureWindow(window, button, lastX, lastY, inputFrame); }
+            var at = orbitCursor.trustedWindow(x, y, inputFrame);
+            x = at.x;
+            y = at.y;
+        }
+        double dx = x - lastX, dy = y - lastY;
         dragged = true;
         lastX = x;
         lastY = y;
@@ -263,7 +271,6 @@ final class VulkanInput implements AutoCloseable {
         } else if (orbiting) {
             orbitX += dx;
             orbitY += dy;
-            if (capture) { glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED); }
         } else if (BoardCameraControls.cameraButton(button)) {
             panX += dx;
             panY += dy;
@@ -294,7 +301,7 @@ final class VulkanInput implements AutoCloseable {
         }
         button = -1;
         widget = minimap = measuring = false;
-        if (dragged && orbiting) { glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL); }
+        orbitCursor.release();
         dragged = orbiting = false;
     }
 
@@ -351,6 +358,7 @@ final class VulkanInput implements AutoCloseable {
      * Picks use a top-left origin and zoom uses bottom-left.
      */
     float update(WindowMetrics viewport, float preference, VulkanBoardRenderer board) {
+        inputFrame++;
         var scene = board.scene();
         float sx = viewport.ratioX(), sy = viewport.ratioY();
         logicalScale = viewport.uiScale(preference);

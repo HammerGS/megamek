@@ -22,7 +22,9 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.common.board.Coords;
+import org.lwjgl.glfw.GLFW;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.*;
 
@@ -534,11 +536,44 @@ public final class VulkanBoardPreview {
         camera.look(4, 3);
     }
 
+    /** A wheel zoom between two off-center drags must leave their equal and opposite turns in balance. */
+    private static void checkOrbit(VulkanBoardSession view, BoardCamera camera) {
+        var input = view.input();
+        var size = view.window().metrics();
+        input.update(size, 1, view.board());
+        float start = camera.azimuth(), tilt = camera.tilt();
+        float scale = size.uiScale(1);
+        for (int direction : new int[] { 1, -1 }) {
+            double x = size.width() * (direction > 0 ? .25 : .75), y = size.height() * .35;
+            if (direction < 0) {
+                camera.zoomAt(GpuBattleView.wheelZoom(-1), (float) x * size.ratioX(),
+                      (float) (size.height() - y) * size.ratioY());
+            }
+            input.button(x, y, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, GLFW.GLFW_PRESS, 0);
+            x += direction * 20 * scale;
+            input.move(x, y);
+            if (GLFW.glfwGetInputMode(view.window().handle(), GLFW.GLFW_CURSOR) != GLFW.GLFW_CURSOR_NORMAL) {
+                throw new AssertionError("Synthetic orbit captured the desktop cursor");
+            }
+            input.button(x, y, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, GLFW.GLFW_RELEASE, 0);
+            input.update(size, 1, view.board());
+            float expected = direction > 0 ? start + 20 * BoardCameraControls.ORBIT_DEGREES : start;
+            if (UiCursorCapture.active()) { throw new AssertionError("Orbit retained the cursor after release"); }
+            if (Math.abs(camera.azimuth() - expected) > .001f || camera.tilt() != tilt) {
+                throw new AssertionError("Off-center drag changed the view beyond the requested turn");
+            }
+        }
+    }
+
     private static void present(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture, boolean visible)
           throws IOException {
         var window = view.window();
         var board = view.board();
         var scene = fixture.before();
+        if (!visible) {
+            checkOrbit(view, camera);
+            camera.reset(scene);
+        }
         var timeline = fixture.movement() == null ? null : fixture.timeline();
         var motion = timeline == null ? null : fixture.startWalk(timeline);
         var settled = motion == null ? null : fixture.walked().withTimeline(List.of());

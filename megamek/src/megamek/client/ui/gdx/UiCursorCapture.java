@@ -91,18 +91,39 @@ public final class UiCursorCapture {
             this.unitsPerPixelY *= (float) graphics.getHeight() / Math.max(1, height[0]);
         }
         if (window != 0) {
-            GLFW.glfwGetCursorPos(window, cursorX, cursorY);
-            startX = lastCursorX = cursorX[0];
-            startY = lastCursorY = cursorY[0];
             live = Gdx.input.isTouched();
-            wraps = GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND;
             long frame = Gdx.graphics.getFrameId();
             // Direct GLFW events already start at the live cursor, unlike queued LWJGL3 events.
             captureFrame = Gdx.graphics instanceof GlfwGraphics ? -1 : frame;
-            // The return jump of a drag that has just ended may not have landed yet.
-            settle(frame);
-            if (wraps) { GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN); }
+            hide(frame);
+            startX = lastCursorX;
+            startY = lastCursorY;
         }
+    }
+
+    /** Direct GLFW drag in logical window coordinates, including viewers without a Scene2D stage.
+     * Return to the press on release, but measure motion from the live cursor as the drag crosses its threshold. */
+    public void captureWindow(long handle, int button, double pressX, double pressY, long frame) {
+        if (holder != null) { return; }
+        holder = this;
+        if (GLFW.glfwGetMouseButton(handle, button) != GLFW.GLFW_PRESS) { return; }
+        window = handle;
+        live = true;
+        unitsPerPixelX = unitsPerPixelY = 1;
+        startX = pressX;
+        startY = pressY;
+        point.set((float) pressX, (float) pressY);
+        hide(frame);
+    }
+
+    private void hide(long frame) {
+        GLFW.glfwGetCursorPos(window, cursorX, cursorY);
+        lastCursorX = cursorX[0];
+        lastCursorY = cursorY[0];
+        wraps = GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND;
+        // The return jump of a drag that has just ended may not have landed yet.
+        settle(frame);
+        if (wraps) { GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN); }
     }
 
     /**
@@ -129,6 +150,15 @@ public final class UiCursorCapture {
             startY -= (y - point.y) / unitsPerPixelY;
             return point.set(x, y);
         }
+        return read(frame);
+    }
+
+    /** Direct GLFW callbacks are synchronous with the press and release. */
+    public Vector2 trustedWindow(double x, double y, long frame) {
+        return holder == this && live ? read(frame) : point.set((float) x, (float) y);
+    }
+
+    private Vector2 read(long frame) {
         GLFW.glfwGetCursorPos(window, cursorX, cursorY);
         GLFW.glfwGetWindowSize(window, width, height);
         double dx = cursorX[0] - lastCursorX, dy = cursorY[0] - lastCursorY;
