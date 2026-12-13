@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
@@ -26,11 +27,13 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
+import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
+import megamek.common.planetaryConditions.PlanetaryConditions;
 
 /**
  * The board view's presentation settings as a model of Scene2D controls: the rows of a Board and an Atmosphere page,
@@ -101,6 +104,7 @@ final class GpuBoardTuning {
     private final CheckBox firstPerson;
     private final CheckBox wireframe;
     private final boolean supportsWireframe;
+    private final boolean vulkan;
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
     private final CheckBox normalMaps;
@@ -110,6 +114,7 @@ final class GpuBoardTuning {
     private final SelectBox<String> displayMode;
     private Consumer<Boolean> displayModeChange = fullscreen -> { };
     private Consumer<Boolean> vsyncChange = enabled -> { };
+    private final TextButton conditions;
     private GpuAtmosphereControls.Editor conditionsEditor;
     private Consumer<Runnable> materialPalette;
     private final List<Control> renderResolution;
@@ -204,7 +209,13 @@ final class GpuBoardTuning {
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe) {
+        this(skin, source, camera, supportsWireframe, null, null);
+    }
+
+    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe,
+          String vulkanVersion, String gpuName) {
         this.supportsWireframe = supportsWireframe;
+        vulkan = vulkanVersion != null;
         this.camera = camera;
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
@@ -359,12 +370,15 @@ final class GpuBoardTuning {
                 SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardGrass(enabled));
             }
         });
-        Label graphics = new Label("Graphics: " + GpuGlsl.description(), skin, "small");
+        String renderer = vulkan ? "Vulkan " + vulkanVersion : GpuGlsl.description();
+        Label graphics = new Label("Graphics: " + renderer, skin, "small");
         graphics.setName("tuning-graphics");
-        graphics.addListener(new TextTooltip("Detected when the board opens: the board compiles its shaders for the newest "
-              + "shading language the graphics driver offers, from GLSL 3.30 up to 4.60.", skin, "menu"));
+        graphics.addListener(new TextTooltip(vulkan
+              ? "The selected device supports this Vulkan version. The renderer targets Vulkan 1.1."
+              : "Detected when the board opens: the board compiles its shaders for the newest "
+                    + "shading language the graphics driver offers, from GLSL 3.30 up to 4.60.", skin, "menu"));
         rows.add(graphics).colspan(3).left().height(18).row();
-        if (!GpuGraphicsCard.cards().isEmpty()) {
+        if (!vulkan && !GpuGraphicsCard.cards().isEmpty()) {
             graphicsCard = choice(skin, "Graphics card", "tuning-graphics-card", GpuGraphicsCard.values(),
                   this::applyGraphicsCard);
             syncing = true;
@@ -372,10 +386,14 @@ final class GpuBoardTuning {
             syncing = false;
             graphicsCard.addListener(new TextTooltip("The card the board draws with. Windows keeps a program on the "
                   + "card it started with, so a change applies the next time MegaMek starts.", skin, "menu"));
-            cardInUse = new Label("", skin, "small");
+        }
+        if (vulkan || graphicsCard != null) {
+            cardInUse = new Label(vulkan ? "In use: " + gpuName : "", skin, "small");
             cardInUse.setName("tuning-graphics-card-in-use");
             cardInUse.setEllipsis(true);
             rows.add(cardInUse).colspan(3).left().minWidth(0).growX().height(18).row();
+        }
+        if (graphicsCard != null) {
             cardPending = new Label("Applies when MegaMek next starts", skin, "small");
             cardPending.setName("tuning-graphics-card-pending");
             rows.add(cardPending).colspan(3).left().height(18).row();
@@ -451,9 +469,9 @@ final class GpuBoardTuning {
         atmospheric = new Table();
         rows = atmospheric;
         rows.top().defaults().pad(0, 3, 0, 3);
-        TextButton conditions = new TextButton("Planetary conditions...", skin, "menu-control");
+        conditions = new TextButton("Planetary conditions...", skin, "menu-control");
         conditions.setName("tuning-planetary-conditions");
-        conditions.setDisabled(source == null);
+        conditions.setDisabled(source == null || vulkan);
         conditions.setProgrammaticChangeEvents(false);
         conditions.addListener(new TextTooltip("Edit the active visual planetary conditions. Apply always restores their values "
               + "and resets the extra atmosphere effects to their constants, even when conditions are unchanged.", skin, "menu"));
@@ -461,7 +479,7 @@ final class GpuBoardTuning {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
                 conditions.setChecked(false);
-                if (conditionsEditor == null) { return; }
+                if (source == null || conditionsEditor == null) { return; }
                 conditions.setDisabled(true);
                 var application = Gdx.app;
                 source.editPlanetaryConditions(conditionsEditor, settings -> application.postRunnable(() -> {
@@ -654,20 +672,23 @@ final class GpuBoardTuning {
         terrainProgress = new Label("", skin, "small");
         terrainProgress.setName("terrain-build-progress");
         rows.add(terrainProgress).colspan(3).left().row();
-        TextButton palette = new TextButton("Material palette...", skin, "menu-control");
-        palette.setName("tuning-material-palette");
-        palette.setProgrammaticChangeEvents(false);
-        palette.addListener(new TextTooltip("Every board material side by side on a tile, a cube or a sphere, as the "
-              + "game draws it from the files on disk.", skin, "menu"));
-        palette.addListener(new ChangeListener() {
-            @Override public void changed(ChangeEvent event, Actor actor) {
-                palette.setChecked(false);
-                if (materialPalette != null) {
-                    materialPalette.accept(source == null ? null : GpuBoardTuning.this::requestAssetReload);
+        // The material swatches render into an OpenGL framebuffer.
+        if (!vulkan) {
+            TextButton palette = new TextButton("Material palette...", skin, "menu-control");
+            palette.setName("tuning-material-palette");
+            palette.setProgrammaticChangeEvents(false);
+            palette.addListener(new TextTooltip("Every board material side by side on a tile, a cube or a sphere, as the "
+                  + "game draws it from the files on disk.", skin, "menu"));
+            palette.addListener(new ChangeListener() {
+                @Override public void changed(ChangeEvent event, Actor actor) {
+                    palette.setChecked(false);
+                    if (materialPalette != null) {
+                        materialPalette.accept(source == null ? null : GpuBoardTuning.this::requestAssetReload);
+                    }
                 }
-            }
-        });
-        rows.add(palette).colspan(3).left().row();
+            });
+            rows.add(palette).colspan(3).left().row();
+        }
         section(skin, "Hex joins");
         transitions = checkbox(skin, "Hex transitions", "tuning-transitions");
         transitions.addListener(new TextTooltip("Steps between hexes take room on both sides of their edge: slopes up to "
@@ -752,13 +773,15 @@ final class GpuBoardTuning {
                 restoreDefaults();
             }
         });
-        GpuShaderManager shaderEdits = GpuShaderManager.current();
+        GpuShaderManager shaderEdits = vulkan ? null : GpuShaderManager.current();
         editShaders = new TextButton("Edit shaders", skin, "menu-control");
         editShaders.setName("tuning-edit-shaders");
         editShaders.setDisabled(shaderEdits == null);
         editShaders.setProgrammaticChangeEvents(false);
-        editShaders.addListener(new TextTooltip("Edit GLSL with live preview on this board. "
-              + "Invalid edits keep the last working shaders; save only when you are ready.", skin, "menu"));
+        if (!vulkan) {
+            editShaders.addListener(new TextTooltip("Edit GLSL with live preview on this board. "
+                  + "Invalid edits keep the last working shaders; save only when you are ready.", skin, "menu"));
+        }
         editShaders.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -1132,9 +1155,43 @@ final class GpuBoardTuning {
         syncing = false;
     }
 
+    /** Build the form on the EDT and resolve the owning window's card on its render thread. */
+    void conditionsEditor(Supplier<LobbyNativeDialogs> dialogs) {
+        var application = Gdx.app;
+        conditionsEditor((initial, confirmed, closed) -> {
+            PlanetaryConditionsForm form = new PlanetaryConditionsForm(initial);
+            LobbyConditionsView.Host host = new LobbyConditionsView.Host() {
+                @Override
+                public void send(PlanetaryConditions conditions) {
+                    confirmed.accept(conditions);
+                }
+
+                @Override
+                public void edt(Runnable work, Runnable then) {
+                    SwingUtilities.invokeLater(() -> {
+                        try {
+                            work.run();
+                        } finally {
+                            application.postRunnable(then);
+                        }
+                    });
+                }
+            };
+            application.postRunnable(() -> {
+                LobbyNativeDialogs cards = dialogs.get();
+                if (cards == null) {
+                    closed.run();
+                } else {
+                    cards.conditions(form, host, closed);
+                }
+            });
+        });
+    }
+
     /** Sets the window's conditions editor, which "Planetary conditions..." opens. */
     void conditionsEditor(GpuAtmosphereControls.Editor editor) {
         conditionsEditor = editor;
+        conditions.setDisabled(editor == null);
     }
 
     /**
@@ -1209,9 +1266,10 @@ final class GpuBoardTuning {
         for (BoardSwitch s : BoardSwitch.values()) {
             String name = "tuning-" + s.name().toLowerCase(Locale.ROOT).replace('_', '-');
             if (s.toggle()) {
-                // A compact-ground rule keeps its box off the page while the compact ground is off: it still holds the value.
-                CheckBox box = GroundFamilies.Rule.has(s) && !GroundFamilies.ON ? newCheckbox(skin, s.label, name)
-                      : checkbox(skin, s.label, name);
+                // Hidden controls still hold their preset values.
+                boolean hidden = (GroundFamilies.Rule.has(s) && !GroundFamilies.ON)
+                      || (vulkan && s == BoardSwitch.TESSELLATION);
+                CheckBox box = hidden ? newCheckbox(skin, s.label, name) : checkbox(skin, s.label, name);
                 box.addListener(new TextTooltip(s.help, skin, "menu"));
                 box.addListener(new ChangeListener() {
                     @Override
@@ -1272,7 +1330,7 @@ final class GpuBoardTuning {
         grass.setDisabled(!meadow);
         grassHeight.getFirst().slider().setDisabled(!meadow || !grass.isChecked());
         // OpenGL 4.0 and later: every Mac's 4.1, current Windows and Linux drivers' 4.6.
-        switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(!GpuTessellation.available());
+        switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(vulkan || !GpuTessellation.available());
     }
 
     private void applyAntiAliasing() {

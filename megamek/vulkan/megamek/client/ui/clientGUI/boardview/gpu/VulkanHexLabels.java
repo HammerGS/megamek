@@ -17,7 +17,7 @@ import megamek.common.board.Coords;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.vulkan.VulkanUi;
 
-/** Tactical labels follow the board projection, without relying on depth or writing to the picking buffers. */
+/** Captured hex labels follow the board projection without writing to the picking buffers. */
 final class VulkanHexLabels {
     private record Line(boolean roof, int level, float size, float x, float y, float scale, int ink,
           GlyphAtlas.Run fill, GlyphAtlas.Run outline) {
@@ -41,7 +41,7 @@ final class VulkanHexLabels {
     private List<BoardScene.Tile> tiles;
     private Rectangle area;
     private float smallest, skipped;
-    private boolean types, outlines;
+    private boolean tactical, types, outlines;
 
     VulkanHexLabels() throws IOException {
         font = VulkanBoardUi.face("Noto Sans/NotoSans-Regular.ttf").deriveFont((float) GpuBoardSkin.FONT_RESOLUTION);
@@ -58,10 +58,10 @@ final class VulkanHexLabels {
     }
 
     void update(VulkanUi.Layer layer, GlyphAtlas atlas, VulkanBoardRenderer board, BoardCamera camera,
-          boolean hexTypes, boolean outlined) {
-        var scene = board.scene();
-        boolean rebuild = tiles != scene.tiles() || hexTypes != types || outlined != outlines;
-        if (units != scene.units()) {
+          BoardScene scene, boolean hexTypes, boolean outlined) {
+        boolean rebuild = tiles != scene.tiles() || camera.tactical() != tactical
+              || hexTypes != types || outlined != outlines;
+        if (camera.tactical() && units != scene.units()) {
             var positions = new HashSet<Coords>();
             for (var unit : scene.units()) { positions.addAll(unit.footprint()); }
             if (!positions.equals(covered)) {
@@ -87,6 +87,7 @@ final class VulkanHexLabels {
         visible.grow(4, 4);
         area = visible.intersection(new Rectangle(0, 0, scene.width(), scene.height()));
         tiles = scene.tiles();
+        tactical = camera.tactical();
         types = hexTypes;
         outlines = outlined;
         smallest = Float.POSITIVE_INFINITY;
@@ -95,7 +96,8 @@ final class VulkanHexLabels {
         for (int x = area.x; x < area.x + area.width; x++) {
             for (int y = area.y; y < area.y + area.height; y++) {
                 var tile = scene.tile(x, y);
-                for (var label : GpuHexText.labels(tile, true, types, covered.contains(tile.coords()))) {
+                boolean occupied = tactical && covered.contains(tile.coords());
+                for (var label : GpuHexText.labels(tile, tactical, types, occupied)) {
                     layout(lines, atlas, board, tile, label, pixels);
                 }
             }

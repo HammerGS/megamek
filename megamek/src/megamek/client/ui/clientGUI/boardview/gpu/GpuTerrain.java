@@ -4956,7 +4956,7 @@ final class GpuTerrain implements Disposable {
     }
 
     /** Whether a build from {@code next} would draw the same as {@code tiles}'; {@code columns} for a Classic build. */
-    private static boolean sameTerrain(List<BoardScene.Tile> tiles, List<BoardScene.Tile> next, boolean columns) {
+    static boolean sameTerrain(List<BoardScene.Tile> tiles, List<BoardScene.Tile> next, boolean columns) {
         if (tiles == next) { return true; }
         if (tiles == null || tiles.size() != next.size()) { return false; }
         for (int i = 0; i < tiles.size(); i++) {

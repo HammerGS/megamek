@@ -459,6 +459,9 @@ final class GpuMapSource implements BoardSource {
         }
     }
 
+    // Leave the request queued until the renderer that can produce the whole-board JPEG takes it.
+    boolean printPending() { return printRequest.get() != null; }
+
     @Override public GpuBoardPrint.Request takePrintRequest() { return printRequest.getAndSet(null); }
 
     /** EDT: the window's owner for the system file dialog, and its input block while the dialog is open. */

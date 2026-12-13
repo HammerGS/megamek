@@ -230,7 +230,7 @@ final class GpuMapHud implements GpuBoardHud {
         if (!contextMenu.isVisible() && frame.context() != null) { source.inspect(null); }
         isometric.setDisabled(camera.tactical());
         tactical.pressed(camera.tactical());
-        wireframe.pressed(tuningModel.wireframe()).setDisabled(!GpuWireframe.supported());
+        wireframe.pressed(tuningModel.wireframe()).setDisabled(!tuningModel.supportsWireframe());
         menu.pressed(state.dialog == Dialog.MENU);
         tuning.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, List.of()));
         if (state.dialog == Dialog.TUNING && UiModal.active(stage) == null) { tuningSlot.toFront(); }

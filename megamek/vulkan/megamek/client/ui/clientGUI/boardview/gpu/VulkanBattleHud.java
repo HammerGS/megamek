@@ -22,7 +22,8 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanBattleHud implements AutoCloseable {
     private final VulkanTarget target;
     final BoardCamera camera;
-    private final GpuBoardSource source;
+    private final BoardSource source;
+    private final GpuBoardSource game;
     private final GpuBattleCues cues;
     final GpuBoardKeys keys;
     private final VulkanSprites sprites;
@@ -32,6 +33,7 @@ final class VulkanBattleHud implements AutoCloseable {
     private final Matrix4 pixels = new Matrix4();
     final VulkanHudServices services;
     private final GpuBoardSkin theme;
+    final GpuBoardHud ui;
     final GpuHud hud;
     final GpuBoardTuning tuning;
     final VulkanFieldOfView fieldOfView;
@@ -44,13 +46,14 @@ final class VulkanBattleHud implements AutoCloseable {
     private int width, height;
 
     VulkanBattleHud(VulkanDevice gpu, long cache, VulkanTarget target, VulkanWindow window, BoardCamera camera,
-          GpuBoardSource source, GpuPlaybackHistory history) throws IOException {
+          BoardSource source, GpuPlaybackHistory history) throws IOException {
         this.target = target;
         this.camera = camera;
         this.source = source;
-        cues = new GpuBattleCues(history);
+        game = source instanceof GpuBoardSource client ? client : null;
+        cues = game == null ? null : new GpuBattleCues(history);
         keys = new GpuBoardKeys(camera);
-        fieldOfView = new VulkanFieldOfView(gpu, cache, target);
+        fieldOfView = game == null ? null : new VulkanFieldOfView(gpu, cache, target);
         sprites = new VulkanSprites(gpu, cache, target);
         VulkanHudServices installed = null;
         GpuBoardSkin created = null;
@@ -59,36 +62,38 @@ final class VulkanBattleHud implements AutoCloseable {
             textures = new VulkanHudTextures(sprites, batch);
             installed = new VulkanHudServices(window, textures.api());
             created = new GpuBoardSkin();
-            tuning = new GpuBoardTuning(created.skin, source, camera, true);
+            tuning = new GpuBoardTuning(created.skin, source, camera, true, gpu.apiVersion(), gpu.name());
             tuning.useScenario(source.scenarioAtmosphere(), true);
-            hud = new GpuHud(source, created.skin, batch, camera, tuning, history);
+            hud = game == null ? null : new GpuHud(game, created.skin, batch, camera, tuning, history);
+            ui = hud != null ? hud : new GpuMapHud(source, created.skin, batch, camera, tuning, history, () -> null);
             services = installed;
             theme = created;
         } catch (RuntimeException | Error failure) {
             if (created != null) { created.release(); }
             if (installed != null) { installed.close(); }
+            if (fieldOfView != null) { fieldOfView.close(); }
             sprites.close();
             throw failure;
         }
     }
 
-    Stage stage() { return hud.stage(); }
+    Stage stage() { return ui.stage(); }
 
     void key(int code, boolean down, int modifiers) {
         if (down) {
-            keys.down(code, modifiers, source, frame == null ? null : frame.scene(), hud, false, false);
+            keys.down(code, modifiers, source, frame == null ? null : frame.scene(), ui, false, false);
         } else {
-            keys.up(code, source, hud);
+            keys.up(code, source, ui);
         }
     }
 
     void cameraCommand(KeyCommandBind command) {
-        if (frame != null) { keys.cameraCommand(-1, command, frame.scene(), hud); }
+        if (frame != null) { keys.cameraCommand(-1, command, frame.scene(), ui); }
     }
 
     void focusLost() {
         keys.cancel(source);
-        hud.focusLost();
+        ui.focusLost();
         services.reset();
     }
 
@@ -108,10 +113,10 @@ final class VulkanBattleHud implements AutoCloseable {
             scale = factor;
             batch.resize(width, height);
             theme.uiTheme().wantScale(factor);
-            hud.resize(width, height, factor);
+            ui.resize(width, height, factor);
         }
         if (theme.uiTheme().settle()) { UiKit.relayout(stage().getRoot()); }
-        if (frame != null && frame != next) {
+        if (hud != null && frame != null && frame != next) {
             var was = frame.status();
             var now = next.status();
             boolean changedTurn = !GpuBoardClicks.sameTurn(frame, next);
@@ -120,11 +125,12 @@ final class VulkanBattleHud implements AutoCloseable {
             if (changedTurn) { hud.clicks.cancelClick(); }
         }
         frame = next;
+        if (hud == null) { return; }
         units = models;
         busy = playing;
         pick = pointer;
         // Normal frames have already applied this state before playback and camera framing.
-        if (models == null) { hud.updateState(next, playing, source.dialog()); }
+        if (models == null) { hud.updateState(next, playing, game.dialog()); }
         else { cues.track(next.boardGeneration(), next.status(), playing); }
         hovered = hud.clicks.clickedUnit(next, pick.coords(), pick.entityId());
     }
@@ -159,16 +165,18 @@ final class VulkanBattleHud implements AutoCloseable {
         var view = units == null ? GpuHud.HudView.EMPTY
               : units.hudView(camera, stage().getWidth(), scale, busy, pick, hovered, frame.panels().fire());
         sprites.clear();
-        cues.project(hud, units == null ? null : units.scene(), frame.status(), camera);
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
-            hud.boardTags(units == null ? null : units.scene(), camera,
-                  units == null ? Map.of() : units.damageNumbers(), List.of());
-            hud.routeRolls(GpuBoardTagProjection.routeRolls(units == null ? null : units.scene(), frame, hud.state,
-                  camera, stage(), scale));
-            hud.update(frame, view, source.dialog(), source.uiPreferences());
-            markerLabels();
-            if (hud.isModal()) { keys.cancel(source); }
-            hud.draw();
+            if (hud != null) {
+                cues.project(hud, units == null ? null : units.scene(), frame.status(), camera);
+                hud.boardTags(units == null ? null : units.scene(), camera,
+                      units == null ? Map.of() : units.damageNumbers(), List.of());
+                hud.routeRolls(GpuBoardTagProjection.routeRolls(units == null ? null : units.scene(), frame, hud.state,
+                      camera, stage(), scale));
+            }
+            ui.update(frame, view, game == null ? null : game.dialog(), source.uiPreferences());
+            if (hud != null) { markerLabels(); }
+            if (ui.isModal()) { keys.cancel(source); }
+            ui.draw();
         }
         textures.upload();
         sprites.draw(cmd, target);
@@ -180,7 +188,7 @@ final class VulkanBattleHud implements AutoCloseable {
             keys.cancel(source);
             try {
                 labels.dispose();
-                hud.dispose();
+                ui.dispose();
             } finally {
                 theme.release();
             }

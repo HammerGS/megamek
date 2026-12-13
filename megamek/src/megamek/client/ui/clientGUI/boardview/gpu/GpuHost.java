@@ -445,7 +445,7 @@ public final class GpuHost {
         }
     }
 
-    /** False only when the same request is still live and needs its OpenGL listener after a failed attempt. */
+    /** A live scene can return to its regular listener on failure or by withdrawing its standalone runner. */
     private static boolean runStandalone(Scene scene, Runnable runner) {
         synchronized (LOCK) {
             if (requested != scene) { return true; }
@@ -464,7 +464,7 @@ public final class GpuHost {
         synchronized (LOCK) {
             current = null;
             if (requested == scene) {
-                if (failed) { return false; }
+                if (failed || scene.standalone() == null) { return false; }
                 requested = null;
             }
         }

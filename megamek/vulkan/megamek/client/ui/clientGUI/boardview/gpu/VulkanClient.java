@@ -35,7 +35,7 @@ public final class VulkanClient {
         GdxNativesLoader.load();
         var bounds = GpuHost.loadBounds();
         if (!game.gameRequested()) { return; }
-        try (var window = VulkanWindow.standalone("MegaMek", bounds.width(), bounds.height(), false)) {
+        try (var window = VulkanWindow.standalone(game.title(), bounds.width(), bounds.height(), false)) {
             long handle = window.handle();
             glfwSetWindowSizeLimits(handle, GpuWindowBounds.MINIMUM_WIDTH, GpuWindowBounds.MINIMUM_HEIGHT,
                   GLFW_DONT_CARE, GLFW_DONT_CARE);
@@ -50,7 +50,7 @@ public final class VulkanClient {
             GpuHost.beginStandaloneWindow(handle, bounds);
             try {
                 new VulkanBoardLoop(window, 0, start).play(game, System.getProperty("megamek.vulkan.device", ""),
-                      false, UnitDisplayMode.DEFAULT);
+                      false, game.preview() ? null : UnitDisplayMode.DEFAULT);
             } finally {
                 GpuHost.endStandaloneWindow();
             }

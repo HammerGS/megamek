@@ -41,6 +41,7 @@ public final class VulkanDevice implements AutoCloseable {
     private int family;
     private long alignment;
     private String name;
+    private int apiVersion;
     private boolean portability;
     private boolean indirectFirstInstance;
     private int indirectLimit, maxImageArrayLayers;
@@ -87,6 +88,12 @@ public final class VulkanDevice implements AutoCloseable {
     public long storageAlignment() { return alignment; }
     public String name() { return name; }
     public boolean portability() { return portability; }
+
+    /** The selected physical device's supported Vulkan API version, which may exceed the instance target. */
+    public String apiVersion() {
+        return VK_API_VERSION_MAJOR(apiVersion) + "." + VK_API_VERSION_MINOR(apiVersion)
+              + "." + VK_API_VERSION_PATCH(apiVersion);
+    }
 
     long surface() { return surface; }
     boolean presentFences() { return presentFences; }
@@ -198,6 +205,7 @@ public final class VulkanDevice implements AutoCloseable {
                 presentFences = surfaceMaintenance && supported.contains(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
                 physical = candidate;
                 name = properties.deviceNameString();
+                apiVersion = properties.apiVersion();
                 family = index;
                 alignment = limits.minStorageBufferOffsetAlignment();
                 maxAnisotropy = limits.maxSamplerAnisotropy();

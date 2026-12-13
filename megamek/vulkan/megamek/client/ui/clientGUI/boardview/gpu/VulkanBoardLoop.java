@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.glfwSetWindowShouldClose;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowTitle;
 import static org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout;
 
 import java.io.IOException;
@@ -22,6 +23,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanBoardLoop {
     private BoardSource source;
     private GpuBoardWindow host;
+    private String title;
     private final VulkanWindow window;
     private final VulkanPlayback timeline;
     private final BoardCamera camera;
@@ -89,12 +91,19 @@ final class VulkanBoardLoop {
     private boolean events(VulkanBoardSession view) {
         if (host != null) {
             if (!host.gameRequested()) { return false; }
+            if (host.preview()) {
+                String next = host.title();
+                if (!next.equals(title)) {
+                    glfwSetWindowTitle(window.handle(), next);
+                    title = next;
+                }
+            }
             view.input().block(host.inputBlocked());
         }
         boolean open = window.pollEvents();
         if (host != null) { GpuHost.standaloneEvents(); }
         if (open) { return true; }
-        if (!openingGame && !(source instanceof GpuBoardSource)) { return false; }
+        if (host == null && !openingGame && !(source instanceof GpuBoardSource)) { return false; }
         glfwSetWindowShouldClose(window.handle(), false);
         if (host != null) { host.closeRequested(); }
         else if (source instanceof GpuBoardSource game) { game.quitGame(); }
@@ -183,8 +192,11 @@ final class VulkanBoardLoop {
     }
 
     private boolean matches(BoardScene installed, TerrainSettings settings, GpuBoardState state) {
-        return !timeline.replaced() && state == boardState() && timeline.scene().tiles() == installed.tiles()
-              && settings.equals(TerrainSettings.capture());
+        if (timeline.replaced() || state != boardState() || !settings.equals(TerrainSettings.capture())) { return false; }
+        var next = timeline.scene();
+        // A preview can recapture labels without changing the ground. Compare each new publication just once.
+        return next.tiles() == installed.tiles() || host != null && host.preview()
+              && GpuTerrain.sameTerrain(installed.tiles(), next.tiles(), false);
     }
 
     private boolean updateUnits(VulkanBoardSession view, boolean first) {
@@ -228,8 +240,9 @@ final class VulkanBoardLoop {
             return false;
         }
         view.ui().prepareOutline();
-        if (source instanceof GpuBoardSource game) {
-            timeline.hud(view.ui().battle(view, game, timeline.history, host));
+        boolean withHud = source instanceof GpuBoardSource || host != null && host.preview();
+        if (withHud) {
+            timeline.hud(view.ui().battle(view, source, timeline.history, host));
         }
         installations++;
         var installed = board.scene();
@@ -258,6 +271,7 @@ final class VulkanBoardLoop {
                 time = board.time();
                 return true;
             }
+            installed = timeline.scene();
             if (visibleRevision != camera.revision()) {
                 source.setVisibleArea(camera.visibleArea(timeline.scene()));
                 visibleRevision = camera.revision();
@@ -267,24 +281,26 @@ final class VulkanBoardLoop {
             boolean map = !source.isGameplay() && !source.isEditor();
             var frame = timeline.frame();
             float factor = size.framebufferScale(preference);
-            view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
-                  map ? frame.tooltip() : "", factor, frame.panels().los());
-            if (source instanceof GpuBoardSource game) {
-                var battle = view.ui().battle(view, game, timeline.history, host);
+            view.ui().update(board, map && withHud ? timeline.scene() : null, overlays.hexTypes(),
+                  overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
+            if (withHud) {
+                var battle = view.ui().battle(view, source, timeline.history, host);
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 battle.prepare(frame, view.units(), pick, timeline.busy(), elapsed, factor);
                 var tuning = battle.tuning;
                 tuning.syncCamera();
-                view.display(tuning.unitDisplayMode());
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.eid(tuning.wireframe());
-                var hud = battle.hud.state;
-                var current = timeline.presented();
-                var field = battle.fieldOfView;
-                board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
-                view.units().marks(view.ui().bands(), current, hud, battle.hovered(), pick.coords());
-                view.units().route(view.ui().route(board, current, game, battle.hovered(), factor));
+                if (source instanceof GpuBoardSource game) {
+                    view.display(tuning.unitDisplayMode());
+                    var hud = battle.hud.state;
+                    var current = timeline.presented();
+                    var field = battle.fieldOfView;
+                    board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
+                    view.units().marks(view.ui().bands(), current, hud, battle.hovered(), pick.coords());
+                    view.units().route(view.ui().route(board, current, game, battle.hovered(), factor));
+                }
                 view.input().battle(battle);
             }
             if (!view.present(source, frame)) { continue; }

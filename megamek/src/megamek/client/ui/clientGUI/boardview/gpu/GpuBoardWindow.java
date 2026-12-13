@@ -218,9 +218,9 @@ public final class GpuBoardWindow {
     private final Supplier<JComponent> panel;
     private final Timer startupTimer;
     private CompletableFuture<?> plantsAhead;
-    private final Runnable standalone;
+    private Runnable standalone;
     private final CompletableFuture<BoardSource> opening;
-    private volatile GpuHud gameHud;
+    private volatile GpuBoardHud gameHud;
     private Consumer<KeyCommandBind> gameCamera;
     private LobbyNativeDialogs gameCards;
     private volatile BoardSource source;
@@ -326,12 +326,13 @@ public final class GpuBoardWindow {
         this.gui = gui;
         this.editor = editor;
         this.mapGame = mapGame;
+        preview = previewOwner != null && editor == null;
         var renderer = gameRenderer;
-        standalone = renderer != null && gui instanceof ClientGUI && mapGame == null ? () -> renderer.accept(this) : null;
+        standalone = renderer != null && (preview || gui instanceof ClientGUI && mapGame == null)
+              ? () -> renderer.accept(this) : null;
         opening = standalone == null ? null : new CompletableFuture<>();
         initialView = view;
         this.panel = panel;
-        preview = previewOwner != null && editor == null;
         if (preview) { previewTitle = previewTitle(mapGame.getBoard()); }
         swingWindow = preview || editor != null ? previewOwner
                     : gui == null ? null : gui.getFrame();
@@ -401,8 +402,13 @@ public final class GpuBoardWindow {
             } else if (active.preview || active.closing) {
                 active.close(false);
                 active.afterClose = () -> {
-                    if (owner.isShowing()) {
+                    // The native lobby keeps its client's Swing frame hidden while this preview holds the window.
+                    ClientGUI lobby = ClientGUI.forFrame(owner);
+                    if (lobby == null ? owner.isShowing()
+                          : !lobby.isDead() && lobby.getClient().getGame().getPhase().isLounge()) {
                         openPreview(owner, board, file, snapshot);
+                    } else if (lobby == null) {
+                        GpuLobbyWindow.reopenFor(owner);
                     }
                 };
             } else {
@@ -520,12 +526,18 @@ public final class GpuBoardWindow {
             browser.setResult(DialogResult.CANCELLED);
             browser.dispose();
         }
-        if (launcher == null || !launcher.isDisplayable()) { return; }
+        if (!liveOwner(launcher)) { return; }
         try {
             startEditor(launcher, session, false);
         } catch (RuntimeException | LinkageError failure) {
             reportPreviewFailure(launcher, failure);
         }
+    }
+
+    /** A client using only native scenes may never have created a Swing frame peer. */
+    private static boolean liveOwner(@Nullable Window owner) {
+        ClientGUI client = ClientGUI.forFrame(owner);
+        return client != null ? !client.isDead() : owner != null && owner.isDisplayable();
     }
 
     private static String previewTitle(Board board) {
@@ -541,8 +553,11 @@ public final class GpuBoardWindow {
         previewTitle = previewTitle(board);
         previewFile = file;
         mapGame.setBoard(board); // The source's existing game listener captures and publishes the replacement.
+        // A standalone renderer reads title() on its own window thread, even during loading.
         post(battle -> {
-            if (!closing) { ((Lwjgl3Graphics) Gdx.graphics).getWindow().setTitle(previewTitle); }
+            if (!closing && Gdx.graphics instanceof Lwjgl3Graphics graphics) {
+                graphics.getWindow().setTitle(title());
+            }
         });
         if (raise) {
             focus(false);
@@ -564,7 +579,7 @@ public final class GpuBoardWindow {
             if (active.preview) {
                 active.close(false);
                 active.afterClose = () -> {
-                    if (gui == null || gui.getFrame().isDisplayable()) {
+                    if (gui == null || liveOwner(gui.getFrame())) {
                         open(gui, view, panel);
                     }
                 };
@@ -572,7 +587,7 @@ public final class GpuBoardWindow {
                 // The game started while the map editor, opened from its lobby, holds the window: the board takes the
                 // window once the editor closes, after its usual question about unsaved changes
                 active.waitingBoard = () -> {
-                    if (gui.getFrame().isDisplayable() && !gui.getClient().getGame().getPhase().isLounge()) {
+                    if (liveOwner(gui.getFrame()) && !gui.getClient().getGame().getPhase().isLounge()) {
                         open(gui, view, panel);
                     }
                 };
@@ -750,11 +765,22 @@ public final class GpuBoardWindow {
         return opening;
     }
 
-    boolean gameRequested() { return !closing && GpuHost.isShowing(scene); }
+    boolean preview() { return preview; }
+    String title() { return scene.title(); }
+    boolean gameRequested() {
+        if (closing || !GpuHost.isShowing(scene)) { return false; }
+        // Classic columns and the tiled print pass still need the regular listener. Keep the same preview source.
+        if (preview && source instanceof GpuMapSource map
+              && (map.printPending() || map.uiPreferences().graphics() == BoardGraphics.CLASSIC)) {
+            standalone = null;
+            return false;
+        }
+        return true;
+    }
     void closeRequested() { if (!fileDialogOpen) { scene.closeRequested(); } }
     boolean inputBlocked() { return modalOpen || fileDialogOpen; }
 
-    void gameHud(GpuHud hud, Consumer<KeyCommandBind> camera) {
+    void gameHud(GpuBoardHud hud, Consumer<KeyCommandBind> camera) {
         gameCamera = camera;
         gameHud = hud;
     }
@@ -772,7 +798,7 @@ public final class GpuBoardWindow {
 
     private boolean cardsReady() { return battleView != null || gameHud != null; }
 
-    private LobbyNativeDialogs cards() {
+    LobbyNativeDialogs cards() {
         if (battleView != null) { return battleView.cards(); }
         if (gameHud == null) { return null; }
         if (gameCards == null) {

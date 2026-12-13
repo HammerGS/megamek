@@ -90,7 +90,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
             case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> '\n';
             default -> 0;
         };
-        if (typed != 0) { battle.hud.keyTyped(typed); }
+        if (typed != 0) { battle.ui.keyTyped(typed); }
     }
 
     /** DefaultLwjgl3Input's key map without its OpenGL window and callback installation. */

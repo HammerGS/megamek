@@ -89,14 +89,21 @@ final class VulkanBoardUi implements AutoCloseable {
 
     void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
           RulerModel.Snapshot los) throws IOException {
-        if (batch == null && !camera.tactical() && text.isEmpty() && !los.open()) { return; }
+        update(board, null, types, outlines, text, factor, los);
+    }
+
+    void update(VulkanBoardRenderer board, BoardScene preview, boolean types, boolean outlines, String text,
+          float factor, RulerModel.Snapshot los) throws IOException {
+        // The preview's captured tiles carry the current Hex Coords and Hex Types selections.
+        BoardScene scene = preview == null && camera.tactical() ? board.scene() : preview;
+        if (batch == null && scene == null && text.isEmpty() && !los.open()) { return; }
         initialize();
         try {
-            layout(board, types, outlines, text, factor, los);
+            layout(board, scene, types, outlines, text, factor, los);
         } catch (GlyphAtlas.Full full) {
             clearText();
             atlas.reset();
-            layout(board, types, outlines, text, factor, los);
+            layout(board, scene, types, outlines, text, factor, los);
         }
     }
 
@@ -149,11 +156,11 @@ final class VulkanBoardUi implements AutoCloseable {
         scale = factor;
     }
 
-    private void layout(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
-          RulerModel.Snapshot los) throws IOException {
-        if (camera.tactical()) {
+    private void layout(VulkanBoardRenderer board, BoardScene scene, boolean types, boolean outlines, String text,
+          float factor, RulerModel.Snapshot los) throws IOException {
+        if (scene != null) {
             if (labels == null) { labels = new VulkanHexLabels(); }
-            labels.update(projected, atlas, board, camera, types, outlines);
+            labels.update(projected, atlas, board, camera, scene, types, outlines);
         } else if (labels != null && !projected.empty()) {
             labels.clear(projected);
         }
@@ -191,16 +198,19 @@ final class VulkanBoardUi implements AutoCloseable {
         scale = factor;
     }
 
-    VulkanBattleHud battle(VulkanBoardSession view, GpuBoardSource game, GpuPlaybackHistory history,
+    VulkanBattleHud battle(VulkanBoardSession view, BoardSource source, GpuPlaybackHistory history,
           GpuBoardWindow host) throws IOException {
         var window = view.window();
         var chain = view.chain();
         if (battle == null) {
-            battle = new VulkanBattleHud(gpu, cache, target, window, camera, game, history);
+            battle = new VulkanBattleHud(gpu, cache, target, window, camera, source, history);
             battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
             battle.tuning.onVsync(chain::vsync);
-            if (host != null) { host.gameHud(battle.hud, battle::cameraCommand); }
+            if (host != null) {
+                host.gameHud(battle.ui, battle::cameraCommand);
+                battle.tuning.conditionsEditor(host::cards);
+            }
         }
         battle.tuning.showFullscreen(window.fullscreen());
         battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
