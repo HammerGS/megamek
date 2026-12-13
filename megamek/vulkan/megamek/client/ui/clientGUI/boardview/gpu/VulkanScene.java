@@ -43,28 +43,63 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
 
+        /** Keep the scene's column-major order for equal-depth picks. Include the same overhang as BoardGeometry
+         * and its small retry offset for rays on a seam. */
+        List<BoardScene.Tile> nearby(BoundingBox area) {
+            float width = BoardGeometry.width(), height = BoardGeometry.height();
+            float pitch = width * .75f, margin = BoardRelief.overhang() + .002f * BoardGeometry.hexScale();
+            int left = Math.max(0, (int) Math.ceil((area.min.x - width - margin) / pitch));
+            int right = Math.min(scene.width() - 1, (int) Math.floor((area.max.x + margin) / pitch));
+            var result = new ArrayList<BoardScene.Tile>();
+            for (int x = left; x <= right; x++) {
+                float stagger = (x & 1) * height * .5f;
+                int top = Math.max(0, (int) Math.ceil((-area.max.y - height - stagger - margin) / height));
+                int bottom = Math.min(scene.height() - 1, (int) Math.floor((-area.min.y - stagger + margin) / height));
+                for (int y = top; y <= bottom; y++) { result.add(scene.tile(x, y)); }
+            }
+            return result;
+        }
+
+        private BoardGeometry.Hit ground(Ray ray) {
+            var tiles = ray.direction.x == 0 && ray.direction.y == 0
+                  ? nearby(new BoundingBox(ray.origin, ray.origin)) : scene.tiles();
+            return BoardGeometry.hit(scene, ray, tiles, floor, surfaces::get);
+        }
+
         BoardGeometry.Hit hit(Ray ray) {
-            var ground = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
-            return structures(ray, ground, VulkanBuildingPick.Query.IMPACT);
+            return structures(ray, ground(ray), VulkanBuildingPick.Query.IMPACT, null);
+        }
+
+        /** UnitAttack performs the exact endpoint check. Limit expensive surface and model tests to this flight. */
+        BoardGeometry.Hit segment(Ray ray, float length) {
+            var end = ray.getEndPoint(new Vector3(), length);
+            // Even a near-zero segment can reach sqrt(.001) farther under UnitAttack's squared-distance test.
+            var area = new BoundingBox().inf().ext(ray.origin).ext(end, .04f);
+            var ground = BoardGeometry.hit(scene, ray, nearby(area), floor, surfaces::get);
+            return structures(ray, ground, VulkanBuildingPick.Query.IMPACT, area);
         }
 
         Pointed pointed(Ray ray) {
-            var ground = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
-            var surface = structures(ray, ground, VulkanBuildingPick.Query.SELECTION);
+            var ground = ground(ray);
+            var surface = structures(ray, ground, VulkanBuildingPick.Query.SELECTION, null);
             // A pier or antenna can stand in front of another hex. Both rays share the terrain intersection.
             var support = buildings.isEmpty() && (surface == null || !"bridge".equals(surface.receiver()))
-                  ? surface : structures(ray, ground, VulkanBuildingPick.Query.FLOOR);
+                  ? surface : structures(ray, ground, VulkanBuildingPick.Query.FLOOR, null);
             return new Pointed(surface, support);
         }
 
-        private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query) {
+        private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query,
+              BoundingBox area) {
             boolean visible = query != VulkanBuildingPick.Query.FLOOR;
             for (var entry : bridges.entrySet()) {
+                if (area != null && !area.intersects(entry.getValue().bounds())) { continue; }
                 var span = entry.getValue().pick(scene, entry.getKey(), ray, visible,
                       nearest == null ? Float.POSITIVE_INFINITY : nearest.distance());
                 if (span != null) { nearest = span; }
             }
-            for (var group : structures) { nearest = group.pick(buildings, ray, query, nearest); }
+            for (var group : structures) {
+                if (area == null || area.intersects(group.bounds())) { nearest = group.pick(buildings, ray, query, nearest); }
+            }
             return nearest;
         }
     }

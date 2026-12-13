@@ -221,6 +221,14 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var attack = new UnitAttack(new BoardScene.Combat(miss, shot.attacker(), shot.target(), shot.destination()));
         var ground = board.picking();
         attack.landscape = ground::hit;
+        attack.landscapeSegment = (ray, length) -> {
+            var full = ground.hit(ray);
+            var segment = ground.segment(ray, length);
+            if (full != null && full.distance() <= length * length && !full.equals(segment)) {
+                throw new AssertionError("Short flight picked " + segment + " instead of " + full);
+            }
+            return segment;
+        };
         var effect = attack.effect(shot.entityId(), gun.index());
         // Use the largest exposed north-facing wall, including the rim of an otherwise level map.
         GpuGroundDamage.Impact impact = null;
@@ -273,6 +281,10 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     private void surfaceImpact(GpuGroundDamage.Impact impact, Path output) throws IOException {
         var at = impact.point();
         var contact = impact.attack().landscapeContact(at);
+        var before = at.cpy().mulAdd(contact.incoming(), -BoardRelief.metres(.1f));
+        if (impact.attack().landscapeContact(t -> impact.origin().cpy().lerp(before, (float) t), 1) != null) {
+            throw new AssertionError("Flight stopped before " + impact.key() + " but still registered a hit");
+        }
         var eye = camera.camera;
         float zoom = eye.zoom;
         try {

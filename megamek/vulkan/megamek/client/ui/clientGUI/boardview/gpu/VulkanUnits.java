@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -64,6 +65,7 @@ final class VulkanUnits implements AutoCloseable {
     private final Map<String, ModelInstance> combat = new HashMap<>();
     private final Map<String, ModelInstance> combatView = Collections.unmodifiableMap(combat);
     private final Function<Ray, BoardGeometry.Hit> landscape;
+    private final BiFunction<Ray, Float, BoardGeometry.Hit> segment;
     private UnitDisplayMode mode;
     private GpuUnitModels library;
     private VulkanUnitParts models;
@@ -126,8 +128,7 @@ final class VulkanUnits implements AutoCloseable {
     private void terrain(List<UnitAttack> attacks) {
         for (var attack : attacks) {
             attack.landscape = landscape;
-            // UnitAttack clips the installed picker's ray hit to the requested segment length.
-            attack.landscapeSegment = null;
+            attack.landscapeSegment = segment;
         }
     }
 
@@ -140,6 +141,7 @@ final class VulkanUnits implements AutoCloseable {
         this.mode = mode;
         this.ground = ground;
         landscape = ground::hit;
+        segment = ground::segment;
         prepare(ground.scene());
     }
 

@@ -6,7 +6,6 @@ import java.util.List;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanLayerAtlas;
@@ -83,22 +82,20 @@ final class VulkanDamage implements AutoCloseable {
     private List<GpuScarPainter.Triangles> nearby(Vector3 point, float radius) {
         var result = new ArrayList<GpuScarPainter.Triangles>();
         var area = new BoundingBox().inf().ext(point, radius);
-        int cx = (int) Math.floor(point.x / (BoardGeometry.width() * .75f));
-        int cy = (int) Math.floor(-point.y / BoardGeometry.height());
-        int reach = 1 + (int) Math.ceil(radius / Math.min(BoardGeometry.width() * .75f, BoardGeometry.height()));
-        for (int x = Math.max(0, cx - reach); x <= Math.min(picking.scene().width() - 1, cx + reach); x++) {
-            for (int y = Math.max(0, cy - reach); y <= Math.min(picking.scene().height() - 1, cy + reach); y++) {
-                var at = new Coords(x, y);
-                var surface = picking.surfaces().get(at);
-                if (surface == null) { continue; }
-                var owner = new GpuSurfaceScars.Receiver(at, -1, -1, -1);
-                if (!surface.walls().isEmpty()) { result.add(new Wall(owner, surface.walls())); }
-                if (!surface.faces().isEmpty()) { result.add(new Wall(owner, surface.faces())); }
-                var span = picking.bridges().get(at);
-                if (span != null && area.intersects(span.bounds())) {
-                    result.add(new Wall(owner, span.facets().stream()
-                          .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()));
-                }
+        for (var tile : picking.nearby(area)) {
+            var at = tile.coords();
+            var surface = picking.surfaces().get(at);
+            if (surface == null) { continue; }
+            var owner = new GpuSurfaceScars.Receiver(at, -1, -1, -1);
+            if (!surface.walls().isEmpty()) { result.add(new Wall(owner, surface.walls())); }
+            if (!surface.faces().isEmpty()) { result.add(new Wall(owner, surface.faces())); }
+        }
+        for (var entry : picking.bridges().entrySet()) {
+            var span = entry.getValue();
+            if (area.intersects(span.bounds())) {
+                var owner = new GpuSurfaceScars.Receiver(entry.getKey(), -1, -1, -1);
+                result.add(new Wall(owner, span.facets().stream()
+                      .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()));
             }
         }
         for (var group : picking.structures()) {
