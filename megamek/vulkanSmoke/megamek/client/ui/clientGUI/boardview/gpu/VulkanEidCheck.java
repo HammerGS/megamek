@@ -7,6 +7,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.zip.CRC32C;
 
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -34,6 +35,7 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
             camera.camera.zoom = .42f;
             camera.center(BoardGeometry.center(tile.coords(), river ? 1 : tile.groundLevel()));
             check.steady(reference, scene, path.resolve(name + "-eid-near.png"), 2);
+            check.pan(camera, reference);
 
             // Cross the 80 px structure threshold in shaded mode. EID must be stable from the toggle onward.
             board.eid(false);
@@ -51,6 +53,31 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
             board.eid(false);
             camera.reset(scene);
         }
+    }
+
+    /** Retrace a slow drag at a later clock. The approach direction must not change hidden lines or picks. */
+    private void pan(BoardCamera camera, ByteBuffer reference) {
+        var origin = camera.focus.cpy();
+        var digest = new CRC32C();
+        long[] forward = new long[9];
+        int last = forward.length - 1;
+        for (int i = 1; i < last * 2; i++) {
+            int step = i <= last ? i : 2 * last - i;
+            camera.center(origin);
+            camera.pan(step * .25f, 0);
+            ByteBuffer pixels = frame(2.5f + i / 60f);
+            digest.reset();
+            digest.update(pixels.duplicate());
+            if (i <= last) {
+                forward[step] = digest.getValue();
+            } else if (forward[step] != digest.getValue()) {
+                throw new AssertionError("EID changed on the return drag at " + step * .25f + " pixels");
+            }
+            if (step == last && reference.mismatch(pixels) < 0) { throw new AssertionError("EID ignored pan"); }
+        }
+        camera.center(origin);
+        same(reference, 2.8f);
+        System.out.println("EID verified a reversible quarter-pixel pan");
     }
 
     private ByteBuffer frame(float seconds) {
