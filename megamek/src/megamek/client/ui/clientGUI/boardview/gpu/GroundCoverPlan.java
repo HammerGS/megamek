@@ -167,7 +167,7 @@ final class GroundCoverPlan {
     private int tilesLeft, tilesBottom, tilesAcross, tilesUp;
     private final boolean[] grown = new boolean[Kind.values().length];
     float lowest, highest;
-    // The seen ground's outline (prepare): eight points, then three for its arithmetic.
+    // The seen ground's outline (prepare): eight intersections and, for low flight, the eye.
     private final Vector3[] outline = new Vector3[11];
     { for (int point = 0; point < outline.length; point++) { outline[point] = new Vector3(); } }
     private int revision = -1, boardId = -1;
@@ -190,6 +190,10 @@ final class GroundCoverPlan {
         return Math.clamp(pixels / TUFT_KEEP_PIXELS, 0, 1)
               * BoardRelief.smooth((pixels - TUFT_START_PIXELS) / (TUFT_STAND_PIXELS - TUFT_START_PIXELS));
     }
+
+    boolean has(Kind kind) { return grown[kind.ordinal()]; }
+
+    boolean fields() { return has(Kind.WHEAT) || has(Kind.MAIZE); }
 
     void reset() {
         tiles = null;
@@ -218,9 +222,6 @@ final class GroundCoverPlan {
         }
         if (scene == null) { return true; }
         if (revision != BoardGeometry.revision() || boardId != scene.boardId() || tiles != scene.tiles()) {
-            fresh |= boardId != scene.boardId();
-            revision = BoardGeometry.revision();
-            boardId = scene.boardId();
             survey(scene);
             resurveyed = true;
         }
@@ -234,7 +235,7 @@ final class GroundCoverPlan {
         if (!any) { return true; }
         boolean perspective = camera.projection.val[Matrix4.M33] == 0;
         // The smallest hex any of the board's kinds shows on: a field's plants stand much farther out than grass.
-        float smallest = grown[Kind.MAIZE.ordinal()]
+        float smallest = fields()
               ? GpuBiomeVegetation.CROP_FADE[0] * switches.get(BoardSwitch.DETAIL_SCALE)
               : TUFT_START_PIXELS;
         // Beyond this depth a hex is too small for any of them: its size falls with its depth, as at the far plane.
@@ -253,10 +254,16 @@ final class GroundCoverPlan {
                 outline[corner * 2 + level].set(near).mulAdd(far, t);
             }
         }
+        // When flying between valley and peak, both extrema can be far in front of the eye.
+        // Include the near end of the view so the convex outline still contains the shelf below us.
+        int points = 8;
+        if (perspective && camera.position.z >= lowest && camera.position.z <= highest + BoardGeometry.level()) {
+            outline[points++].set(camera.position);
+        }
         float tile = BoardRelief.metres(TILE_METRES);
         minX = minY = Float.POSITIVE_INFINITY;
         maxX = maxY = Float.NEGATIVE_INFINITY;
-        for (int point = 0; point < 8; point++) {
+        for (int point = 0; point < points; point++) {
             minX = Math.min(minX, outline[point].x); maxX = Math.max(maxX, outline[point].x);
             minY = Math.min(minY, outline[point].y); maxY = Math.max(maxY, outline[point].y);
         }
@@ -265,7 +272,7 @@ final class GroundCoverPlan {
         minX = Math.max(minX, left); maxX = Math.min(maxX, right);
         minY = Math.max(minY, tilesBottom * tile); maxY = Math.min(maxY, (tilesBottom + tilesUp) * tile);
         if (!(maxX > minX) || !(maxY > minY)) { return true; }
-        every = grown[Kind.TUSSOCK.ordinal()] || grown[Kind.MAIZE.ordinal()];
+        every = has(Kind.TUSSOCK) || fields();
         // OpenGL warms the map programs on the first view of a board, even if that view draws no blades.
         warm = fresh;
         fresh = false;
@@ -287,8 +294,8 @@ final class GroundCoverPlan {
         for (int row = (int) Math.floor(minY / tile); row <= Math.min((int) Math.floor(maxY / tile), tilesBottom + tilesUp - 1); row++) {
             // The outline's reach across this row of tiles: of every line between two of its points.
             float bottom = row * tile, top = bottom + tile, from = Float.POSITIVE_INFINITY, to = Float.NEGATIVE_INFINITY;
-            for (int a = 0; a < 8; a++) {
-                for (int b = a; b < 8; b++) {
+            for (int a = 0; a < points; a++) {
+                for (int b = a; b < points; b++) {
                     Vector3 p = outline[a], q = outline[b];
                     if (Math.max(p.y, q.y) < bottom || Math.min(p.y, q.y) > top) { continue; }
                     float span = q.y - p.y;
@@ -344,7 +351,10 @@ final class GroundCoverPlan {
      * Where each kind can grow on the scene's tiles: every tile a growing hex or its neighbour's edge reaches, so that
      * no instance is drawn over ground that grows none of its kind; and the board's lowest and highest ground.
      */
-    private void survey(BoardScene scene) {
+    void survey(BoardScene scene) {
+        fresh |= boardId != scene.boardId();
+        revision = BoardGeometry.revision();
+        boardId = scene.boardId();
         tiles = scene.tiles();
         float tile = BoardRelief.metres(TILE_METRES), reach = BoardGeometry.width() * .5f + BoardRelief.metres(6);
         Vector3 last = BoardGeometry.center(new Coords(scene.width() - 1, scene.height() - 1), 0);
@@ -391,14 +401,11 @@ final class GroundCoverPlan {
             if (!growing.get(bit + wheat)) { continue; }
             float left = (index % tilesAcross + tilesLeft) * TILE_METRES - .5f, right = left + TILE_METRES + 1;
             float low = (index / tilesAcross + tilesBottom) * TILE_METRES - .5f, high = low + TILE_METRES + 1;
-            boolean[] crops = new boolean[2];
-            for (long parcel : BoardFields.parcels(new float[] { left, right, right, left }, new float[] { low, low, high, high })) {
-                crops[BoardFields.crop(BoardFields.code(parcel)).ordinal()] = true;
-            }
-            growing.set(bit + wheat, crops[BoardFields.Crop.WHEAT.ordinal()]);
-            growing.set(bit + maize, crops[BoardFields.Crop.MAIZE.ordinal()]);
-            grown[wheat] |= crops[BoardFields.Crop.WHEAT.ordinal()];
-            grown[maize] |= crops[BoardFields.Crop.MAIZE.ordinal()];
+            int crops = BoardFields.crops(left, low, right, high);
+            growing.set(bit + wheat, (crops & BoardFields.Crop.WHEAT.bit) != 0);
+            growing.set(bit + maize, (crops & BoardFields.Crop.MAIZE.bit) != 0);
+            grown[wheat] |= growing.get(bit + wheat);
+            grown[maize] |= growing.get(bit + maize);
         }
     }
 }

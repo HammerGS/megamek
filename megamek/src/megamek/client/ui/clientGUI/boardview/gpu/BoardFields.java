@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.ArrayList;
-
 /**
  * Planted fields: the board's FIELD ground divided into straight-edged parcels, each with its own crop and row
  * direction. The world splits into north-south strips, and each strip into parallelograms by cuts at 30 degrees to the
@@ -14,7 +12,11 @@ import java.util.ArrayList;
  */
 final class BoardFields {
     /** The crop a field grows: every planted field stands full. */
-    enum Crop { WHEAT, MAIZE }
+    enum Crop {
+        WHEAT, MAIZE;
+
+        final int bit = 1 << ordinal();
+    }
 
     /** Metres from a parcel's edge that belong to the grass headland between parcels. */
     static final float HEADLAND = 1.2f;
@@ -31,25 +33,26 @@ final class BoardFields {
     }
 
     /**
-     * Every parcel that may reach the polygon with these corners (metres): the cuts between the polygon's lowest and
-     * highest cut coordinate in each strip it spans. A superset; a parcel that misses it grows nothing there.
+     * Crops whose parcels may reach an axis-aligned rectangle in metres. Each strip has straight parallel
+     * cuts, so its extreme cut coordinates are at opposite corners. Extra parcels at strip edges are harmless.
      */
-    static long[] parcels(float[] xs, float[] ys) {
-        float low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
-        for (float x : xs) { low = Math.min(low, x); high = Math.max(high, x); }
-        var result = new ArrayList<Long>();
-        for (int strip = strip(low); strip <= strip(high); strip++) {
-            float first = Float.POSITIVE_INFINITY, last = Float.NEGATIVE_INFINITY;
-            for (int i = 0; i < xs.length; i++) {
-                float c = xs[i] * cutNormalX(strip) + ys[i] * CUT_NORMAL_Y;
-                first = Math.min(first, c);
-                last = Math.max(last, c);
-            }
-            for (int cut = cut(strip, first); cut <= cut(strip, last); cut++) {
-                result.add((long) strip << 32 | cut & 0xffffffffL);
+    static int crops(float left, float bottom, float right, float top) {
+        int mask = 0;
+        int lastStrip = strip(right);
+        for (int strip = strip(left); strip <= lastStrip; strip++) {
+            float nx = cutNormalX(strip);
+            int first = cut(strip, Math.min(left * nx, right * nx) + bottom * CUT_NORMAL_Y);
+            int last = cut(strip, Math.max(left * nx, right * nx) + top * CUT_NORMAL_Y);
+            for (int cut = first; cut <= last; cut++) {
+                mask |= crop(strip, cut).bit;
+                if (mask == (Crop.WHEAT.bit | Crop.MAIZE.bit)) { return mask; }
             }
         }
-        return result.stream().mapToLong(Long::longValue).toArray();
+        return mask;
+    }
+
+    private static Crop crop(int strip, int cut) {
+        return BoardRelief.hash(strip * 13 + 1, cut * 7 - 3) < .5f ? Crop.WHEAT : Crop.MAIZE;
     }
 
     /**
@@ -58,13 +61,12 @@ final class BoardFields {
      */
     static int code(long parcel) {
         int strip = (int) (parcel >> 32), cut = (int) parcel;
-        float pick = BoardRelief.hash(strip * 13 + 1, cut * 7 - 3);
-        Crop crop = pick < .5f ? Crop.WHEAT : Crop.MAIZE;
+        Crop crop = crop(strip, cut);
         int direction = BoardRelief.hash(strip * 3 + 11, cut * 5 + 1) < .5f ? 0 : cutNormalX(strip) > 0 ? 1 : 2;
         return crop.ordinal() | direction << 1;
     }
 
-    static Crop crop(int code) { return Crop.values()[code & 1]; }
+    static Crop crop(int code) { return (code & 1) == 0 ? Crop.WHEAT : Crop.MAIZE; }
 
     private static float stripEdge(int strip) {
         return STRIP_METRES * (strip + JITTER * (BoardRelief.hash(strip * 7 + 3, 41) - .5f));

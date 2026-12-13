@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
@@ -107,6 +110,57 @@ class BoardBiomeTest {
             assertEquals(kind == BoardScene.Biome.MARSH ? 1 : .5,
                   BoardBiome.coverage(single, kind, p.x, p.y, p.z), .00001);
         }
+    }
+
+    @Test
+    void lowFlightKeepsTheNearShelfBetweenValleyAndPeak() {
+        GdxNativesLoader.load();
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS,
+              c.getY() == 0 ? 0 : c.getY() == 8 ? 12 : 8, -1, 0));
+        var camera = new PerspectiveCamera(60, 1280, 720);
+        camera.near = .1f;
+        camera.far = 40 * BoardGeometry.width();
+        camera.position.set(BoardGeometry.center(new Coords(3, 4), 8)).add(0, 0, BoardRelief.metres(1));
+        camera.direction.set(Vector3.X);
+        camera.up.set(Vector3.Z);
+        camera.update();
+
+        var plan = new GroundCoverPlan();
+        plan.prepare(scene, camera, true, BoardSwitches.BASE);
+        float x = camera.position.x + BoardRelief.metres(3);
+        float y = camera.position.y;
+        assertTrue(plan.mapped && plan.minX <= x && plan.maxX >= x && plan.minY <= y && plan.maxY >= y);
+        float tile = BoardRelief.metres(GroundCoverPlan.TILE_METRES);
+        int column = (int) Math.floor(x / tile), row = (int) Math.floor(y / tile);
+        var grass = plan.layers[GroundCoverPlan.Kind.GRASS.ordinal()];
+        for (int run = 0; run < grass.instances.size; run++) {
+            int from = (int) grass.runs.get(3 * run);
+            int count = grass.instances.get(run) / (int) grass.runs.get(3 * run + 2);
+            if (row == grass.runs.get(3 * run + 1) && column >= from && column < from + count) { return; }
+        }
+        throw new AssertionError("The visible grass three metres ahead must be drawn");
+    }
+
+    @Test
+    void everyPlantInATileHasItsCropScheduled() {
+        var random = new Random(374);
+        int mixed = 0, single = 0;
+        for (int i = 0; i < 500; i++) {
+            float left = random.nextInt(-50, 150) * 8 - .5f;
+            float bottom = random.nextInt(-150, 50) * 8 - .5f;
+            int mask = BoardFields.crops(left, bottom, left + 9, bottom + 9);
+            if (Integer.bitCount(mask) == 1) { single++; }
+            int found = 0;
+            for (int y = 0; y <= 9; y++) {
+                for (int x = 0; x <= 9; x++) {
+                    long parcel = BoardFields.parcel(left + x, bottom + y);
+                    found |= BoardFields.crop(BoardFields.code(parcel)).bit;
+                }
+            }
+            if (Integer.bitCount(found) > 1) { mixed++; }
+            assertEquals(found, found & mask, "Every sampled stem must be covered, including at strip boundaries");
+        }
+        assertTrue(single > 0 && mixed > 0);
     }
 
     @Test
