@@ -46,7 +46,7 @@ public final class VulkanShaders {
                       vec3 u_eye; float u_coverPixels;
                       vec4 u_groundMap;
                       vec3 u_coverRun; float u_vegetationPhase;
-                      vec3 u_wind; float u_grassHeight;
+                      float u_grassHeight;
                   };
                   """ + read("board-parameters.glsl") + "\n";
         } else {
@@ -68,7 +68,7 @@ public final class VulkanShaders {
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
-                  read("terrain-wetland.glsl"),
+                  "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE, read("terrain-wetland.glsl"),
                   read("terrain-weathering.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {

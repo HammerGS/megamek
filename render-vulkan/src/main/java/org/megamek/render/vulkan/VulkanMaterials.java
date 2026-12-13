@@ -14,7 +14,7 @@ import org.lwjgl.vulkan.*;
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs the terrain table, board scale and two lighting vectors in std140 layout.
-    private static final int TERRAIN_FLOATS = 64 * 4, LIGHT_FLOATS = 8;
+    private static final int TERRAIN_FLOATS = 64 * 4, LIGHT_FLOATS = 12;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
@@ -314,7 +314,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light, float metre,
           int overlaySlot, Cover cover) {
-        if (light.length != LIGHT_FLOATS) { throw new IllegalArgumentException("Expected two lighting vectors"); }
+        if (light.length != LIGHT_FLOATS) { throw new IllegalArgumentException("Expected light and weather vectors"); }
         if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
         clearFrames();
         var target = base.board.mapped().asFloatBuffer();

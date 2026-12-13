@@ -42,10 +42,12 @@ final class VulkanCamera {
     }
 
     /** Linear irradiance divided by pi, with the shadow strength and exposure in the spare components. */
-    static float[] illumination(BoardAtmosphere.Lighting light, float stops) {
+    static float[] illumination(BoardAtmosphere.Lighting light, BoardAtmosphere.Settings settings) {
         var sun = light.direct();
         var sky = light.ambient();
-        return new float[] { sun.r, sun.g, sun.b, light.shadowStrength(), sky.r, sky.g, sky.b, light.exposure(stops) };
+        var wind = settings.effects().windVector(new Vector3());
+        return new float[] { sun.r, sun.g, sun.b, light.shadowStrength(), sky.r, sky.g, sky.b,
+              light.exposure(settings.exposure()), wind.x, wind.y, wind.z, BoardAtmosphere.wetness(settings) };
     }
 
     float lightSpan() { return sun.viewportWidth; }

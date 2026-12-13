@@ -35,7 +35,7 @@ public final class VulkanKitSmoke {
         }
         long built = System.nanoTime();
         var textures = VulkanTextures.pack(frames);
-        var light = VulkanCamera.illumination(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS), 0);
+        var light = VulkanCamera.illumination(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS), BoardAtmosphere.DEFAULTS);
         long packed = System.nanoTime();
         boolean show = Boolean.getBoolean("showWindow");
         try (var window = present ? VulkanWindow.standalone("MegaMek kits", WIDTH, HEIGHT, show) : null;

@@ -52,7 +52,7 @@ final class GlKitReference implements AutoCloseable {
             eye = glGetUniformLocation(program, "u_eye");
             light = glGetUniformLocation(program, "u_light[0]");
             levelClock = glGetUniformLocation(program, "u_levelClock");
-            glUniform4fv(glGetUniformLocation(program, "u_illumination[0]"), illumination);
+            glUniform4fv(glGetUniformLocation(program, "u_illumination[0]"), Arrays.copyOf(illumination, 8));
             glUniform1i(glGetUniformLocation(program, "u_albedo"), 0);
             glUniform1i(glGetUniformLocation(program, "u_finish"), 1);
             glUniform1i(glGetUniformLocation(program, "u_shadow"), 2);

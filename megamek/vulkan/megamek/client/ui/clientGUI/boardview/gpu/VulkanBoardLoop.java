@@ -53,7 +53,7 @@ final class VulkanBoardLoop {
         }
     }
 
-    /** A comparison host can fix the sun angle at load time without changing the client's scenario. */
+    /** A comparison host can fix the sun angle without changing the client's scenario. */
     void lighting(UnaryOperator<BoardAtmosphere.Settings> override) { lighting = Objects.requireNonNull(override); }
 
     /** Notify the owning host only after a successful swap, including frames waiting for the first board. */
@@ -124,7 +124,7 @@ final class VulkanBoardLoop {
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
             if (source.isClosed() || !events(view)) { return null; }
-            if (!matches(scene, sky, revision.picking().settings(), state)) { continue; }
+            if (!matches(scene, revision.picking().settings(), state)) { continue; }
             System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
                   (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
             return revision;
@@ -182,10 +182,9 @@ final class VulkanBoardLoop {
         return source.isEditor() ? null : timeline.frame().boardState();
     }
 
-    private boolean matches(BoardScene installed, BoardAtmosphere.Settings sky, TerrainSettings settings,
-          GpuBoardState state) {
+    private boolean matches(BoardScene installed, TerrainSettings settings, GpuBoardState state) {
         return !timeline.replaced() && state == boardState() && timeline.scene().tiles() == installed.tiles()
-              && Objects.equals(sky, timeline.atmosphere()) && settings.equals(TerrainSettings.capture());
+              && settings.equals(TerrainSettings.capture());
     }
 
     private boolean updateUnits(VulkanBoardSession view, boolean first) {
@@ -230,12 +229,12 @@ final class VulkanBoardLoop {
         }
         view.ui().prepareOutline();
         if (source instanceof GpuBoardSource game) {
-            timeline.hud(view.ui().battle(view, game, timeline.history, host).hud);
+            timeline.hud(view.ui().battle(view, game, timeline.history, host));
         }
         installations++;
         var installed = board.scene();
         var state = boardState();
-        var sky = timeline.atmosphere();
+        BoardAtmosphere.Settings sky = null;
         var settings = TerrainSettings.current();
         board.eid(eid && !camera.tactical());
         board.advance(seconds);
@@ -248,7 +247,12 @@ final class VulkanBoardLoop {
             boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
-            if (!matches(installed, sky, settings, state) || !updateUnits(view, first)) {
+            // Sun, weather and exposure can change during preparation or playback without a terrain edit.
+            if (timeline.scene() != null && !Objects.equals(sky, timeline.atmosphere())) {
+                sky = timeline.atmosphere();
+                board.atmosphere(lighting.apply(sky));
+            }
+            if (!matches(installed, settings, state) || !updateUnits(view, first)) {
                 source.setHover(null);
                 eid = board.eid();
                 seconds = board.seconds();

@@ -33,14 +33,17 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private final FloatArray plain = new FloatArray(), large = new FloatArray();
     private VulkanEffects.Model missile, arrow;
 
-    void prepare(VulkanDevice gpu, long cache, VulkanTarget target, BoardAtmosphere.Settings settings) throws IOException {
+    void prepare(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
         if (quads == null) {
             quads = new VulkanEffects(gpu, cache, target, shader("effect-quads.vert"), shader("particles.frag"),
                   shader("projectiles.frag"), shader("beams.frag"),
                   shader("effect-model.vert"), shader("missile.frag"), shader("explosion.vert"), shader("explosion.frag"));
         }
+    }
+
+    void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun) {
         atmosphere = settings;
-        if (effects != null) { lighting(); }
+        if (effects != null) { lighting(sun); }
     }
 
     int uploadBytes() { return quads.uploadBytes(); }
@@ -49,8 +52,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (uploadBytes() != 0) { quads.upload(uploads, GpuAtmosphere.noiseRg()); }
     }
 
-    private void lighting() {
-        var sun = BoardAtmosphere.lighting(atmosphere);
+    private void lighting(BoardAtmosphere.Lighting sun) {
         light = GpuAtmosphere.sceneParticleLight(sun);
         effects.setSmokeLight(light);
         effects.setLightDirection(sun.direction());
@@ -61,7 +63,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private void start() {
         if (effects == null) {
             effects = new GpuAttackEffects();
-            lighting();
+            lighting(BoardAtmosphere.lighting(atmosphere));
         }
     }
 

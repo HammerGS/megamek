@@ -67,7 +67,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
-            if (dynamic) { combat.prepare(gpu, cache.handle(), target, revision.atmosphere()); }
+            if (dynamic) { combat.prepare(gpu, cache.handle(), target); }
             var vertex = shader("mesh.vert");
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
@@ -93,7 +93,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var ghost = !dynamic ? null : VulkanMeshPass.overlay(gpu, cache.handle(), target, materials,
                         shader("ghost.vert"), shader("ghost.frag"));
                   var cover = revision.cover() == null ? null : new VulkanCover(gpu, cache.handle(), target.renderPass(),
-                        materials, revision.atmosphere().effects(), revision.planting(),
+                        materials, revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad());
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
                         depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background,

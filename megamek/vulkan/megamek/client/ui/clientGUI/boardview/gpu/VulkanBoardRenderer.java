@@ -29,13 +29,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     static final int SKY_FLOATS = 8;
     private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS);
     private static final float[] TACTICAL_LIGHT = VulkanCamera.illumination(BoardAtmosphere.TACTICAL,
-          BoardAtmosphere.DEFAULTS.exposure());
+          BoardAtmosphere.DEFAULTS);
     private static final Vector3 TACTICAL_SUN = new Vector3(BoardAtmosphere.TACTICAL.direction()).scl(-1);
-    private final Vector3 lightCenter, worldSun;
-    private final float[] worldLight;
+    private final Vector3 lightCenter;
+    private final float lightSpan;
+    private Vector3 worldSun;
+    private float[] worldLight;
+    private boolean sunMoved;
     private final VulkanBackground background;
-    private final BoardAtmosphere.Settings atmosphere;
-    private final float[] sky;
+    private final boolean space;
+    private BoardAtmosphere.Settings atmosphere;
+    private float[] sky;
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
@@ -92,18 +96,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             if (combat != null) { combat.upload(uploads); }
             var textures = revision.textures();
             var masks = revision.masks();
-            var settings = revision.atmosphere();
-            var lighting = BoardAtmosphere.lighting(settings);
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, water, edges, tokens,
-                  units, cover, background, shadow, depth, materials, damage, bytes, uploads.stagingBytes(), lighting);
-            renderer.combat = combat;
-            if (revision.cover() != null) {
-                System.arraycopy(renderer.camera.camera, 20, revision.cover().parameters(), 0, 12);
-            }
+                  units, cover, background, shadow, depth, materials, damage, bytes, uploads.stagingBytes(), combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
             var cmd = uploads.finish();
@@ -120,7 +118,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
           VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMaterials materials, VulkanDamage damage,
-          long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
+          long bytes, int stagingBytes, VulkanCombat combat) {
         this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
@@ -128,9 +126,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.background = background;
         this.materials = materials;
         this.damage = damage;
-        atmosphere = revision.atmosphere();
-        sky = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE)
-              ? null : palette(atmosphere);
+        this.combat = combat;
+        space = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
         this.mesh = mesh;
         this.edges = edges;
         this.tokens = tokens;
@@ -153,10 +150,23 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         groups = revision.groups();
         masks = new float[groups.length * 4];
         var box = revision.box();
-        worldLight = VulkanCamera.illumination(lighting, atmosphere.exposure());
-        worldSun = new Vector3(lighting.direction()).scl(-1);
         lightCenter = box.getCenter(new Vector3());
-        camera.light(lightCenter, box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), worldSun);
+        lightSpan = box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width();
+        atmosphere(revision.atmosphere());
+    }
+
+    /** Update the render-thread snapshot. Only a new light direction invalidates the cached caster depths. */
+    void atmosphere(BoardAtmosphere.Settings settings) {
+        if (settings.equals(atmosphere)) { return; }
+        atmosphere = settings;
+        var lighting = BoardAtmosphere.lighting(settings);
+        var sun = new Vector3(lighting.direction()).scl(-1);
+        sunMoved |= !sun.equals(worldSun);
+        worldSun = sun;
+        worldLight = VulkanCamera.illumination(lighting, settings);
+        if (!space) { sky = palette(settings); }
+        if (cover != null) { cover.wind(settings.effects().wind(), seconds); }
+        if (combat != null) { combat.atmosphere(settings, lighting); }
     }
 
     void eid(boolean enabled) {
@@ -273,10 +283,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     private void shadow(VkCommandBuffer cmd) {
-        if (tacticalShadow != board.tactical()) {
-            tacticalShadow = board.tactical();
-            camera.light(lightCenter, camera.lightSpan(), tacticalShadow ? TACTICAL_SUN : worldSun);
-        }
+        tacticalShadow = board.tactical();
+        camera.light(lightCenter, lightSpan, tacticalShadow ? TACTICAL_SUN : worldSun);
+        sunMoved = false;
         shadowCrop[2] = 0;
         cast(cmd, camera, shadow);
     }
@@ -320,7 +329,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
         // Tactical has its own fixed sun even on bare boards with no scatter.
-        boolean refit = !eid && tacticalShadow != board.tactical();
+        boolean refit = !eid && (tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
         if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),

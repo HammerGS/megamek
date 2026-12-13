@@ -90,6 +90,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
                   path.resolve(name + "-units-actor.png"));
             check.shadows(clean, after.tiles().size());
             check.steady(units, after, playback);
+            check.relight(units);
             check.placement(fixture, deployment, units, clean);
             check.replace(view, clean, after, playback);
 
@@ -784,6 +785,32 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         if (tinted < 64) { throw new AssertionError("Missing " + (hazard ? "red" : "cyan") + " ghost"); }
         return tinted;
+    }
+
+    private void relight(VulkanUnits units) {
+        var sky = board.backdrop();
+        if (sky == null) { return; }
+        var reference = copyFrame();
+        int bytes = target.width() * target.height() * 4;
+        int shadows = units.shadowPasses();
+        float ev = sky.exposure() > 0 ? -1 : 1;
+        for (float hour : new float[] { sky.hour(), sky.hour() + 7 }) {
+            board.atmosphere(new BoardAtmosphere.Settings(hour, sky.clouds(), sky.fog(), sky.groundLayerHeight(),
+                  sky.haze(), ev, sky.effects(), sky.pressure(), sky.temperature(), sky.moonlight(), sky.taint(), sky.gravity()));
+            var image = render(board, target, commands, readback, 0);
+            if (reference.slice(bytes, bytes * 2).mismatch(image.slice(bytes, bytes * 2)) >= 0
+                  || reference.mismatch(image) < 0) {
+                throw new AssertionError("Relighting must change only color");
+            }
+            if ((hour == sky.hour()) != (shadows == units.shadowPasses())) {
+                throw new AssertionError("Expected shadow updates only for the sun movement");
+            }
+        }
+        board.atmosphere(sky);
+        if (reference.mismatch(render(board, target, commands, readback, 0)) >= 0) {
+            throw new AssertionError("Lighting round trip left stale shadows");
+        }
+        System.out.println("Verified exposure, sun movement and exact lighting restoration");
     }
 
     private void steady(VulkanUnits units, BoardScene scene, UnitPlayback playback) {

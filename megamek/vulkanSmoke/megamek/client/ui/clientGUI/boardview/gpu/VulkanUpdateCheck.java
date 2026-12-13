@@ -21,11 +21,15 @@ final class VulkanUpdateCheck implements BoardSource {
         this.fixture = fixture;
         var start = fixture.start();
         var empty = start.withScene(fixture.initial().withUnits(List.of())).withTimeline(List.of());
+        var dusk = new Frame(empty.scene(), empty.timeline(), empty.context(), empty.globalCommands(), empty.tooltip(),
+              empty.hexDetails(), empty.centerRequest(), empty.boardGeneration(), empty.actorName(),
+              new BoardAtmosphere.Settings(18, .6f, 0, 2, 0, -.5f), empty.reports(), empty.status(), empty.panels(),
+              empty.boardState());
         var missing = empty.withScene(null);
         var next = new Frame(fixture.initial(), List.of(), null, List.of(), "", start.centerRequest(),
               start.boardGeneration() + 1, "", start.scenarioAtmosphere());
         // Hold stable frames across preparation and first present. Never enqueue the same movement twice.
-        queued.addAll(List.of(empty, empty, empty, empty, start, start.withTimeline(List.of()), start.withTimeline(List.of()),
+        queued.addAll(List.of(empty, empty, empty, dusk, start, start.withTimeline(List.of()), start.withTimeline(List.of()),
               fixture.tracked(), fixture.concealed(), fixture.blip(), fixture.detected(), fixture.walked(),
               missing, missing, next, next));
     }
@@ -34,13 +38,18 @@ final class VulkanUpdateCheck implements BoardSource {
         var capture = new FutureTask<>(() -> new VulkanUpdateCheck(fixture));
         SwingUtilities.invokeLater(capture);
         var loop = new VulkanBoardLoop(window, 16, System.nanoTime());
+        loop.onPresented((view, frame) -> {
+            if (view.board() != null && !frame.scenarioAtmosphere().equals(view.board().backdrop())) {
+                throw new AssertionError("Lighting did not follow the current publication");
+            }
+        });
         int revisions = loop.run(filter, offsets, capture, UnitDisplayMode.DEFAULT);
         var source = capture.get();
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
               || !source.hoverCleared || revisions != 2) {
             throw new AssertionError("Live updates lost a publication or rebuilt unexpected terrain: " + revisions);
         }
-        System.out.println("Verified deployment, playback feedback, concealment, board loss and restoration");
+        System.out.println("Verified live lighting, deployment, playback feedback, concealment, board loss and restoration");
     }
 
     @Override

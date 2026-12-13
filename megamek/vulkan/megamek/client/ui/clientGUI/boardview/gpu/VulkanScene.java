@@ -599,15 +599,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
-    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
-          BoardAtmosphere.Effects effects) {
-        // board-parameters.glsl: light projection (filled at install), density, height, crop thresholds and flags.
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle) {
+        // board-parameters.glsl: light projection (written per frame), density, height, crop thresholds and flags.
         float[] params = new float[24 + 64 + 4];
-        var wind = effects.windVector(new Vector3());
-        params[88] = wind.x;
-        params[89] = wind.y;
-        params[90] = Math.max(GpuOcean.CALM_BREEZE, wind.z);
-        params[91] = mantle;
+        params[88] = mantle;
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
@@ -716,7 +711,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         load.progress.begin("meshes", 1);
         var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.needsSoil()
-              ? cover(textures, switches, soil, mantle, atmosphere.effects()) : null;
+              ? cover(textures, switches, soil, mantle) : null;
         float[] layers = new float[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
         for (var surface : surfaces.values()) {

@@ -9,6 +9,7 @@ final class VulkanPlayback {
     final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
     private final BoardCameraFocus focus;
     private GpuHud hud;
+    private GpuBoardTuning tuning;
     private BoardSource.Frame frame, shown;
     private boolean replaced, dirty, playing;
     private boolean pendingContacts, resetEffects, resetGround, skipped;
@@ -21,14 +22,20 @@ final class VulkanPlayback {
         focus = new BoardCameraFocus(camera, playback, history);
     }
 
-    void hud(GpuHud hud) { this.hud = hud; }
+    void hud(VulkanBattleHud battle) {
+        hud = battle.hud;
+        tuning = battle.tuning;
+    }
+
     BoardScene scene() { return shown == null ? null : shown.scene(); }
     BoardSource.Frame frame() { return frame; }
     BoardSource.Frame presented() { return shown; }
     boolean replaced() { return replaced; }
     boolean running() { return history.running(); }
     boolean busy() { return running() || playback.reviewing() || history.replaying(); }
-    BoardAtmosphere.Settings atmosphere() { return frame.scenarioAtmosphere(); }
+    BoardAtmosphere.Settings atmosphere() {
+        return tuning == null ? frame.scenarioAtmosphere() : tuning.atmosphere();
+    }
 
     void take(BoardSource source, double elapsed) {
         var next = source.takeFrame();
@@ -71,6 +78,10 @@ final class VulkanPlayback {
         if (scene == null) {
             shown = null;
             return;
+        }
+        if (tuning != null) {
+            tuning.useScenario(next.scenarioAtmosphere(), replaced);
+            playback.gravityOverride = tuning.gravityOverride();
         }
         // Report controls can start or cancel a review between two otherwise identical publications.
         boolean active = playing || busy();

@@ -4,6 +4,8 @@ layout(std140, binding=5) uniform Board {
     vec4 u_terrain[64];
     vec4 u_boardScale;
     vec4 u_illumination[2];
+    vec3 u_wind;
+    float u_wetness;
     vec4 u_shadowCrop; // Light clip XY offset, scale, near weight.
     vec4 u_shadowBlend; // Focus in scaled light space and inner/outer radii.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
@@ -15,7 +17,6 @@ layout(std140, binding=5) uniform Board {
     float u_soilSlot;
     float u_toneScales; // Magnitude selects the broad noise scales. Negative disables color patches.
     vec4 u_land[16];
-    vec3 u_waterWind;
     float u_mantleSlot;
 #endif
 };

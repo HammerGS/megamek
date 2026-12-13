@@ -10,7 +10,6 @@ import java.util.Locale;
 
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
@@ -31,18 +30,15 @@ final class VulkanCover implements AutoCloseable {
     private boolean visible;
     private boolean grass = true;
     private int redraws;
+    private float gustRate, gustOffset;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          BoardAtmosphere.Effects effects, GroundCoverPlan plan, int structureDraws) throws IOException {
+          GroundCoverPlan plan, int structureDraws) throws IOException {
         this.plan = plan;
         this.structureDraws = structureDraws;
         passes = new VulkanMeshPass[plan.layers.length];
         first = new int[2 * plan.layers.length + 1];
-        var wind = effects.windVector(new Vector3());
-        push[28] = wind.x;
-        push[29] = wind.y;
-        push[30] = wind.z;
-        push[31] = 1;
+        push[28] = 1;
         // Create compatible pipelines at installation. Defer the full images until a view actually shows cover.
         map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields()
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
@@ -95,9 +91,16 @@ final class VulkanCover implements AutoCloseable {
         }
     }
 
+    void wind(float strength, double seconds) {
+        // Preserve the phase of an existing gust when the speed changes in the live controls.
+        float rate = BoardAtmosphere.Effects.gustRate(strength);
+        gustOffset = (float) ((gustOffset + (gustRate - rate) * seconds) % MathUtils.PI2);
+        gustRate = rate;
+    }
+
     void setGrass(boolean enabled, float height) {
         grass = enabled;
-        push[31] = height;
+        push[28] = height;
     }
 
     void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, VulkanScene.Picking picking, BoardCamera board,
@@ -108,7 +111,7 @@ final class VulkanCover implements AutoCloseable {
         plan.prepare(picking.scene(), board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
         if (!plan.mapped) { return; }
         visible = true;
-        push[27] = seconds * BoardAtmosphere.Effects.gustRate(push[30]) % MathUtils.PI2;
+        push[27] = (seconds * gustRate + gustOffset) % MathUtils.PI2;
         if (!window.fit(plan.minX, plan.minY, plan.maxX, plan.maxY, plan.resurveyed)) { return; }
         if (redraws++ == 0) { map.resize(SIZE, SIZE); }
         push[20] = window.originX;
