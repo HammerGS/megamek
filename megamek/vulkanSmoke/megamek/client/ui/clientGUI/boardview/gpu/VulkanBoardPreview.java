@@ -545,7 +545,8 @@ public final class VulkanBoardPreview {
                 }
             }
             if (Boolean.getBoolean("checkUi")) {
-                view.ui().update(board, false, true, fixture.start().tooltip(), shown < 4 ? 1 : 1.25f);
+                view.ui().update(board, false, true, fixture.start().tooltip(), shown < 4 ? 1 : 1.25f,
+                      fixture.start().panels().los());
             }
             if (!view.present()) { continue; }
             shown++;

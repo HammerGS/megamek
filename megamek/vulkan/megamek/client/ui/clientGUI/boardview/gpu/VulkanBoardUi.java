@@ -82,10 +82,6 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
-    void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor) throws IOException {
-        update(board, types, outlines, text, factor, RulerModel.Snapshot.NONE);
-    }
-
     void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
           RulerModel.Snapshot los) throws IOException {
         if (batch == null && !camera.tactical() && text.isEmpty() && !los.open()) { return; }

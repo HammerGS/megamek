@@ -171,7 +171,7 @@ final class VulkanBoardLoop {
             throw new IOException("Cannot load board", failed.getCause());
         } finally {
             view.ui().clear();
-            view.input().clearPick(window);
+            view.input().clearPick();
         }
     }
 

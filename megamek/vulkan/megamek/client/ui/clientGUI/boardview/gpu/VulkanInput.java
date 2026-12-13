@@ -20,7 +20,6 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanInput implements AutoCloseable {
     private final long window;
     private final BoardCamera camera;
-    private BoardScene.Unit named;
     private VulkanBattleHud battle;
     private boolean widget, blocked;
     private int clickButton;
@@ -345,14 +344,10 @@ final class VulkanInput implements AutoCloseable {
         panX = panY = orbitX = orbitY = wheel = 0;
     }
 
-    void clearPick(VulkanWindow host) {
+    void clearPick() {
         hover = null;
         cancelGestures();
         previous = glfwGetTime();
-        if (named != null) {
-            named = null;
-            host.title("MegaMek");
-        }
     }
 
     /** Resolve input only after recording this publication's poses, including any concealments. */
@@ -375,40 +370,26 @@ final class VulkanInput implements AutoCloseable {
             }
             return;
         }
-        if (board == null) { return; }
-        if (named != null && !board.scene().units().contains(named)) {
-            named = null;
-            host.title("MegaMek");
-        }
-        if (!clicked) { return; }
+        if (board == null || !clicked) { return; }
         clicked = false;
+        if (frame == null) { return; }
         int x = host.metrics().pixelX(clickX), y = host.metrics().pixelY(clickY);
         if (x < 0 || y < 0 || battle != null && battle.hud.hit(x, y)) {
             if (clicks != null) { clicks.cancelClick(); }
             return;
         }
-        named = board.pickUnit(x, y, host.width(), host.height());
-        if (frame != null && battle != null) {
-            var picked = board.selection(VulkanCamera.ray(camera, x, y, host.width(), host.height()), named);
+        var unit = board.pickUnit(x, y, host.width(), host.height());
+        var ray = VulkanCamera.ray(camera, x, y, host.width(), host.height());
+        if (battle != null) {
+            var picked = board.selection(ray, unit);
             boolean twice = clicks.doubleClick(picked.coords(), clickButton == GLFW_MOUSE_BUTTON_LEFT
                   && GpuBoardClicks.clickModifiers(frame, clickModifiers) == 0, frame.boardGeneration());
             if (picked.coords() != null) {
                 battle.hud.boardClick(picked.coords(), picked.entityId(), clickButton, clickModifiers, x, y,
                       picked.pointedZ(), twice);
             }
-            return;
-        }
-        if (frame != null && measure(source, frame, board, named, clickModifiers,
-              VulkanCamera.ray(camera, x, y, host.width(), host.height()))) {
-            named = null;
-            host.title("MegaMek");
-            return;
-        }
-        if (named != null) {
-            host.title("MegaMek - " + named.name());
         } else {
-            var hit = board.pick(x, y, host.width(), host.height());
-            host.title(hit == null ? "MegaMek" : "MegaMek - " + hit.coords().getBoardNum());
+            measure(source, frame, board, unit, clickModifiers, ray);
         }
     }
 

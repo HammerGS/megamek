@@ -88,7 +88,6 @@ public final class VulkanWindow implements AutoCloseable {
         needsMapping = false;
     }
 
-    public void title(String name) { glfwSetWindowTitle(handle(), name); }
     public int width() { return metrics().pixelWidth(); }
     public int height() { return metrics().pixelHeight(); }
 

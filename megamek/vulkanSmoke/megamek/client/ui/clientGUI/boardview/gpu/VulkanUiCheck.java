@@ -32,7 +32,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var check = new VulkanUiCheck(view, readback, clean);
         check.loading();
         check.hover(output);
-        view.ui().update(view.board(), false, false, card, 1);
+        view.ui().update(view.board(), false, false, card, 1, RulerModel.Snapshot.NONE);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
         int normal = check.coverage(first, 1);
@@ -40,10 +40,10 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (!colors.equals(check.draw().slice(0, bytes))) {
             throw new AssertionError("Unchanged card flickered on redraw");
         }
-        view.ui().update(view.board(), false, false, card, 1.5f);
+        view.ui().update(view.board(), false, false, card, 1.5f, RulerModel.Snapshot.NONE);
         int large = check.coverage(check.draw(), 1.5f);
         if (large <= normal) { throw new AssertionError("Increasing UI scale did not enlarge the card"); }
-        view.ui().update(view.board(), false, false, "", 1);
+        view.ui().update(view.board(), false, false, "", 1, RulerModel.Snapshot.NONE);
         if (!clean.equals(check.draw())) { throw new AssertionError("Dismissing the card changed the board"); }
         check.blend();
         System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
@@ -233,16 +233,16 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             int bytes = plain.remaining();
             var original = ByteBuffer.allocate(bytes).order(plain.order()).put(0, plain, 0, bytes);
             var check = new VulkanUiCheck(view, readback, original);
-            view.ui().update(board, false, true, "", 1);
+            view.ui().update(board, false, true, "", 1, RulerModel.Snapshot.NONE);
             var pixels = check.draw();
             if (turn == 0) { VulkanBoardPreview.save(pixels, output); }
             int chips = check.depthChips(camera, pixels);
             var outlined = ByteBuffer.allocate(bytes / 3).put(0, pixels, 0, bytes / 3);
-            view.ui().update(board, false, false, "", 1);
+            view.ui().update(board, false, false, "", 1, RulerModel.Snapshot.NONE);
             if (chips > 0 && outlined.equals(check.draw().slice(0, bytes / 3))) {
                 throw new AssertionError("Disabling label outlines left identical pixels");
             }
-            view.ui().update(board, false, true, "", 1);
+            view.ui().update(board, false, true, "", 1, RulerModel.Snapshot.NONE);
             if (!outlined.equals(check.draw().slice(0, bytes / 3))) {
                 throw new AssertionError("Tactical label redraw was not stable");
             }
