@@ -2,6 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_F;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -50,6 +52,7 @@ final class VulkanClientCheck {
     private int first, second, frames, step;
     private FutureTask<Object> choice;
     private Vector2 next;
+    private boolean wireframe;
 
     static void verify(File input, String device, boolean offsets) throws IOException {
         var check = new VulkanClientCheck();
@@ -60,8 +63,8 @@ final class VulkanClientCheck {
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);
             int installed = loop.run(device, offsets, opening, UnitDisplayMode.MODELS);
-            if (installed != 1 || check.step != 9) { throw new AssertionError("Client stopped at " + check.step); }
-            System.out.println("Verified Vulkan selection, stale and modal click guards, Next, shared HUD prompt, movement and deployment");
+            if (installed != 1 || check.step != 11) { throw new AssertionError("Client stopped at " + check.step); }
+            System.out.println("Verified Vulkan selection, stale and modal click guards, Next, phase keys, shared HUD prompt, movement and deployment");
         } finally {
             VulkanUiCheck.onSwing(check::close);
         }
@@ -109,8 +112,8 @@ final class VulkanClientCheck {
 
     private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
         try {
-            if (step < 7 && ++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
-            if (step < 7 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
+            if (step < 9 && ++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
+            if (step < 9 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
                 throw new AssertionError("Expected a local turn with two identified units");
             }
             int actor = frame.status().actorId();
@@ -135,38 +138,49 @@ final class VulkanClientCheck {
                 step++;
             } else if (step == 2 && actor == first) {
                 verifyActor(first);
+                wireframe = battle.tuning.wireframe();
+                key(session, GLFW_KEY_F);
+                key(session, GLFW_KEY_TAB);
+                step++;
+            } else if (step == 3 && wireframe != battle.tuning.wireframe()) {
+                throw new AssertionError("Viewer shortcut in a battle");
+            } else if (step == 3 && actor == second) {
+                verifyActor(second);
+                key(session, GLFW_KEY_TAB);
+                step++;
+            } else if (step == 4 && actor == first) {
+                verifyActor(first);
                 choice = new FutureTask<>(() -> gui.input("Select a level", "Deployment", JOptionPane.QUESTION_MESSAGE,
                       new String[] { "Ground", "Roof" }, "Ground"));
                 SwingUtilities.invokeLater(choice);
                 step++;
-            } else if (step == 3 && source.dialog() != null && battle.hud.isModal()) {
+            } else if (step == 5 && source.dialog() != null && battle.hud.isModal()) {
                 // The dialog's backdrop must intercept a click where Next was drawn.
                 click(session, (int) next.x, (int) next.y);
                 step++;
-            } else if (step == 4) {
+            } else if (step == 6) {
                 verifyActor(first);
                 capture(session, "client-prompt");
                 if (!battle.hud.isModal() || choice.isDone()) { throw new AssertionError("Lost the client prompt"); }
-                battle.services.key(battle.hud, GLFW_KEY_DOWN, GLFW_PRESS, 0);
-                battle.services.key(battle.hud, GLFW_KEY_DOWN, GLFW_RELEASE, 0);
+                key(session, GLFW_KEY_DOWN);
                 next = buttonPoint(session, "modal-confirm");
                 pointer(session, (int) next.x, (int) next.y, GLFW_PRESS);
                 step++;
-            } else if (step == 5) {
+            } else if (step == 7) {
                 if (choice.isDone()) { throw new AssertionError("Answered before release"); }
                 pointer(session, (int) next.x, (int) next.y, GLFW_RELEASE);
                 step++;
-            } else if (step == 6 && choice.isDone()) {
+            } else if (step == 8 && choice.isDone()) {
                 if (!"Roof".equals(choice.resultNow())) {
                     throw new AssertionError("The client did not receive its answer");
                 }
                 verifyActor(first);
                 VulkanUiCheck.onSwing(() -> movement.begin(gui, first));
                 step++;
-            } else if (step == 7 && movement.presented(session, frame)) {
+            } else if (step == 9 && movement.presented(session, frame)) {
                 VulkanUiCheck.onSwing(() -> deployment.begin(gui, first, source));
                 step++;
-            } else if (step == 8 && deployment.presented(session, frame)) {
+            } else if (step == 10 && deployment.presented(session, frame)) {
                 VulkanUiCheck.onSwing(source::close);
                 step++;
             }
@@ -258,6 +272,11 @@ final class VulkanClientCheck {
     private static void click(VulkanBoardSession session, int x, int y) {
         pointer(session, x, y, GLFW_PRESS);
         pointer(session, x, y, GLFW_RELEASE);
+    }
+
+    private static void key(VulkanBoardSession session, int key) {
+        session.input().key(session.window(), key, GLFW_PRESS, 0);
+        session.input().key(session.window(), key, GLFW_RELEASE, 0);
     }
 
     private static void pointer(VulkanBoardSession session, int x, int y, int action) {

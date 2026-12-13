@@ -213,7 +213,7 @@ class GpuBattleView extends ApplicationAdapter {
     private final Map<Coords, List<Polygon>> occupiedGround = new HashMap<>();
     private final HexCrowds crowds = new HexCrowds();
     private final Map<String, BoardScene.LocationDamage> unitDamage = new HashMap<>();
-    private final Map<Integer, KeyCommandBind> cameraKeys = new HashMap<>();
+    final GpuBoardKeys keys = new GpuBoardKeys(boardCamera);
     private final BoardInput boardInput = new BoardInput();
     /** The loading stage's or the HUD's input, which a modal Swing dialog holds back (setInputBlocked). */
     private InputProcessor installedInput;
@@ -1027,11 +1027,11 @@ class GpuBattleView extends ApplicationAdapter {
         float cameraSpeed = BoardCameraControls.speed(modifiers());
         if (ui.isTextEditing() || ui.isModal()) {
             // Text editing and modal dialogs suspend held camera movement.
-            cameraKeys.clear();
+            keys.held.clear();
         } else if (boardCamera.firstPerson()) {
-            BoardCameraControls.fly(boardCamera, cameraKeys.values(), Gdx.graphics.getDeltaTime(), cameraSpeed);
+            BoardCameraControls.fly(boardCamera, keys.held.values(), Gdx.graphics.getDeltaTime(), cameraSpeed);
         } else {
-            BoardCameraControls.move(boardCamera, cameraKeys.values(), Gdx.graphics.getDeltaTime() * cameraSpeed);
+            BoardCameraControls.move(boardCamera, keys.held.values(), Gdx.graphics.getDeltaTime() * cameraSpeed);
             boardInput.autoPan(Gdx.graphics.getDeltaTime());
         }
         boardInput.settlePlacement();
@@ -1492,7 +1492,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         // The HUD shows the tuning controls' own values, not the settings of the terrain on display.
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
-            ui.cameraGesture(boardInput.panning && boardInput.dragged || !cameraKeys.isEmpty());
+            ui.cameraGesture(boardInput.panning && boardInput.dragged || !keys.held.isEmpty());
             if (ui instanceof GpuHud hud) {
                 hud.arrivals(arrivalCues(frame.scene() != null));
                 hud.incoming(incomingCues(frame.scene() != null));
@@ -1502,11 +1502,7 @@ class GpuBattleView extends ApplicationAdapter {
             ui.update(frame, view, dialog(), source.uiPreferences());
         }
         if (ui.isModal()) {
-            cameraKeys.clear();
-            if (!boardInput.pressedKeys.isEmpty()) {
-                boardInput.pressedKeys.clear();
-                source.stopKeys();
-            }
+            keys.cancel(source);
             if (boardInput.boardGesture) { boardInput.interrupt(); }
         }
         if (ui instanceof GpuHud hud && frame.scene() != null) {
@@ -2682,11 +2678,6 @@ class GpuBattleView extends ApplicationAdapter {
         return cameraFocus.prepare(state, scene, ui);
     }
 
-    private void fitBoard() {
-        if (ui == null) { boardCamera.fit(scene); }
-        else { boardCamera.fit(scene, ui.framingLeft(), ui.framingWidth(), ui.framingBottom(), ui.framingTop()); }
-    }
-
     /** Frame the presented action; selection changes during playback take effect after its final hold. */
     void updateCameraFocus(BoardScene scene, BoardFocus request) {
         updateCameraFocus(scene, request, null);
@@ -3350,9 +3341,6 @@ class GpuBattleView extends ApplicationAdapter {
         private int startY;
         private Coords elevationScrollHex;
         private float elevationScroll;
-        private record KeyPress(int code, int modifiers) { }
-        private final Map<Integer, KeyPress> pressedKeys = new HashMap<>();
-
         private void editorPointer(int x, int y, boolean drag) {
             if (scene == null || terrain == null) { return; }
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
@@ -4038,9 +4026,6 @@ class GpuBattleView extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int key) {
-            if (pressedKeys.containsKey(key) || cameraKeys.containsKey(key)) {
-                return true;
-            }
             // Esc takes the editor's left-button gesture before the HUD's Esc chain: a route drawn by hand is dropped
             // unbuilt, and a box, click, pick or measurement is dropped before its release acts. A stroke, move or
             // turn changes the board as it goes, so Esc leaves it to its release.
@@ -4054,76 +4039,8 @@ class GpuBattleView extends ApplicationAdapter {
                 reset();
                 return true;
             }
-            int awt = awtKey(key);
-            int modifiers = modifiers();
-            // Resolve Shift as camera acceleration before HUD hotkeys can turn or twist a unit with Shift+A/D.
-            List<GpuBoardSource.Bind> captured = source.uiPreferences().binds();
-            int bindModifiers = modifiers;
-            if (modifiers == InputEvent.SHIFT_DOWN_MASK
-                  && GpuHud.binds(captured, awt, 0).stream().anyMatch(BoardCameraControls::held)) {
-                bindModifiers = 0;
-            }
-            // While a route is drawn by hand only the camera takes keys: a hotkey or an editor command (Undo, a tool
-            // key) would end the stroke and so build the route before its release.
-            boolean drawing = drawingRoute();
-            // The HUD first (C.4): a pending dialog, the Esc chain, a focused field or list, the hotkeys.
-            if (!drawing && ui.keyDown(key, awt, bindModifiers)) {
-                return true;
-            }
-            if (reloadingAssets || assetReloadFailed) { return true; }
-            // The binds the client captured on the Swing thread; the bind fields are Swing's (rebuild plan D).
-            Set<KeyCommandBind> binds = GpuHud.binds(captured, awt, bindModifiers);
-            // Swing's GUI scale is Swing's alone: its keys do nothing here, and never reach the Swing client.
-            if (binds.contains(KeyCommandBind.INC_GUI_SCALE) || binds.contains(KeyCommandBind.DEC_GUI_SCALE)) {
-                return true;
-            }
-            for (KeyCommandBind command : binds) {
-                if (cameraCommand(key, command)) {
-                    return true;
-                }
-            }
-            if (drawing) { return true; }
-            if (awt != KeyEvent.VK_UNDEFINED) {
-                pressedKeys.put(key, new KeyPress(awt, modifiers));
-                source.key(awt, true, modifiers);
-            }
-            return awt != KeyEvent.VK_UNDEFINED;
-        }
-
-        /**
-         * Applies a bind that moves the camera. Held binds are only noted here and applied every frame while the key
-         * stays down.
-         *
-         * @return {@code false} for a bind that is not a camera command, which is then left to the Swing key dispatcher
-         */
-        private boolean cameraCommand(int key, KeyCommandBind command) {
-            switch (command) {
-                case SCROLL_NORTH, SCROLL_SOUTH, SCROLL_EAST, SCROLL_WEST, CAMERA_TILT_UP, CAMERA_TILT_DOWN,
-                     CAMERA_ROTATE_LEFT, CAMERA_ROTATE_RIGHT -> cameraKeys.put(key, command);
-                case TOGGLE_ISO -> setTacticalView(!boardCamera.tactical());
-                case ZOOM_IN -> boardCamera.zoom(1 / ZOOM_STEP);
-                case ZOOM_OUT -> boardCamera.zoom(ZOOM_STEP);
-                case CAMERA_RESET, CAMERA_FIT_BOARD, ZOOM_OVERVIEW_TOGGLE -> frameBoard(command);
-                default -> {
-                    return false;
-                }
-            }
-            LOGGER.debug("[GpuCamera] {} handled by the GPU camera", command);
-            return true;
-        }
-
-        /** These camera moves measure the board, so they wait until the first frame has delivered one. */
-        private void frameBoard(KeyCommandBind command) {
-            if (scene == null) {
-                LOGGER.debug("[GpuCamera] {} ignored: no board has been drawn yet", command);
-                return;
-            }
-            switch (command) {
-                case CAMERA_RESET -> boardCamera.reset(scene);
-                case CAMERA_FIT_BOARD -> fitBoard();
-                case ZOOM_OVERVIEW_TOGGLE -> boardCamera.toggleOverview(scene);
-                default -> { }
-            }
+            // While drawing a route by hand, a tool command could commit the stroke before its release.
+            return keys.down(key, modifiers(), source, scene, ui, drawingRoute(), reloadingAssets || assetReloadFailed);
         }
 
         @Override
@@ -4131,18 +4048,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (key == Input.Keys.CONTROL_LEFT || key == Input.Keys.CONTROL_RIGHT) {
                 finishElevationScroll();
             }
-            // Every release reaches the HUD; one whose press it consumed ends there.
-            if (ui.keyUp(key, awtKey(key))) {
-                return true;
-            }
-            if (cameraKeys.remove(key) != null) {
-                return true;
-            }
-            KeyPress pressed = pressedKeys.remove(key);
-            if (pressed != null) {
-                source.key(pressed.code(), false, pressed.modifiers());
-            }
-            return pressed != null;
+            return keys.up(key, source, ui);
         }
 
         @Override
@@ -4359,8 +4265,7 @@ class GpuBattleView extends ApplicationAdapter {
 
     @Override
     public void pause() {
-        cameraKeys.clear();
-        boardInput.pressedKeys.clear();
+        keys.clear();
         boardInput.interrupt();
         if (ui != null) {
             ui.focusLost();
@@ -4541,6 +4446,6 @@ class GpuBattleView extends ApplicationAdapter {
         arriving.clear();
         unitPicking.clear();
     }
-    void cameraCommand(KeyCommandBind command) { boardInput.cameraCommand(-1, command); }
+    void cameraCommand(KeyCommandBind command) { keys.cameraCommand(-1, command, scene, ui); }
 
 }

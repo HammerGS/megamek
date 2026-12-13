@@ -88,10 +88,7 @@ final class VulkanInput implements AutoCloseable {
     }
 
     private void focusLost() {
-        if (battle != null) {
-            battle.hud.focusLost();
-            battle.services.reset();
-        }
+        if (battle != null) { battle.focusLost(); }
         cancelGestures();
     }
 
@@ -191,7 +188,7 @@ final class VulkanInput implements AutoCloseable {
         dragged = orbiting = false;
     }
 
-    private void key(VulkanWindow host, int key, int action, int mods) {
+    void key(VulkanWindow host, int key, int action, int mods) {
         if (blocked) { return; }
         int mask = modifiers(mods);
         if (action == GLFW_PRESS && GpuBattleView.isFullscreenSwitch(VulkanHudServices.gdxKey(key), mask,
@@ -204,9 +201,11 @@ final class VulkanInput implements AutoCloseable {
             if (action == GLFW_RELEASE) { fullscreenKey = -1; }
             return;
         }
-        if (battle != null && battle.services.key(battle.hud, key, action, mask) && action != GLFW_RELEASE) {
+        if (battle != null) {
+            battle.services.key(battle, key, action, mask);
             return;
         }
+        // The standalone map viewer has no client bindings.
         if (action == GLFW_REPEAT) { return; }
         var command = switch (key) {
             case GLFW_KEY_W -> KeyCommandBind.SCROLL_NORTH;
@@ -254,10 +253,7 @@ final class VulkanInput implements AutoCloseable {
             panX = panY = orbitX = orbitY = wheel = 0;
             return elapsed;
         }
-        if (battle != null && battle.hud.isTextEditing()) {
-            held.clear();
-            presses.clear();
-        }
+        if (battle != null && battle.hud.isTextEditing()) { battle.keys.held.clear(); }
         camera.advance(elapsed);
         while (!presses.isEmpty()) {
             switch (presses.remove()) {
@@ -265,14 +261,10 @@ final class VulkanInput implements AutoCloseable {
                 case GLFW_KEY_END -> camera.fit(scene);
                 case GLFW_KEY_Z -> camera.toggleOverview(scene);
                 case GLFW_KEY_T -> {
-                    if (battle != null) { battle.tuning.setWireframe(false); }
                     board.eid(false);
                     camera.setTactical(!camera.tactical(), scene);
                 }
-                case GLFW_KEY_F -> {
-                    if (battle != null) { battle.tuning.setWireframe(!battle.tuning.wireframe()); }
-                    else { board.eid(!board.eid()); }
-                }
+                case GLFW_KEY_F -> board.eid(!board.eid());
                 case GLFW_KEY_P -> camera.setFirstPerson(!camera.firstPerson());
                 case GLFW_KEY_I -> {
                     camera.setTactical(false, scene);
@@ -282,14 +274,15 @@ final class VulkanInput implements AutoCloseable {
                 case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> camera.zoom(GpuBattleView.ZOOM_STEP);
             }
         }
-        if (!held.isEmpty()) {
+        var commands = battle == null ? held : battle.keys.held.values();
+        if (!commands.isEmpty()) {
             boolean shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS
                   || glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
             float speed = BoardCameraControls.speed(shift ? InputEvent.SHIFT_DOWN_MASK : 0);
             if (camera.firstPerson()) {
-                BoardCameraControls.fly(camera, held, elapsed, speed);
+                BoardCameraControls.fly(camera, commands, elapsed, speed);
             } else {
-                BoardCameraControls.move(camera, held, elapsed * speed, sx, sy);
+                BoardCameraControls.move(camera, commands, elapsed * speed, sx, sy);
             }
         }
         if (panX != 0 || panY != 0) {

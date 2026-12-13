@@ -119,11 +119,11 @@ class GpuKeyboardSmokeTest {
                             verify(source).key(KeyEvent.VK_K, true, InputEvent.CTRL_DOWN_MASK);
                             press(keyboard, 0);
                             processor.keyDown(Input.Keys.I);
-                            assertTrue(cameraKeys().containsValue(KeyCommandBind.SCROLL_NORTH), "I scrolls north");
+                            assertTrue(keys.held.containsValue(KeyCommandBind.SCROLL_NORTH), "I scrolls north");
                             processor.keyUp(Input.Keys.I);
                             assertCameraBoost(keyboard, processor, Input.Keys.I);
                             processor.keyDown(Input.Keys.W);
-                            assertTrue(cameraKeys().isEmpty(), "W no longer scrolls");
+                            assertTrue(keys.held.isEmpty(), "W no longer scrolls");
                             processor.keyUp(Input.Keys.W);
                             verify(source).key(KeyEvent.VK_W, true, 0);
                             verify(source, never()).key(KeyEvent.VK_I, true, 0);
@@ -215,11 +215,6 @@ class GpuKeyboardSmokeTest {
                         return Math.abs(((boardCamera.azimuth() - azimuth) % 360 + 540) % 360 - 180);
                     }
                     return position.dst(boardCamera.camera.position);
-                }
-
-                @SuppressWarnings("unchecked")
-                private Map<Integer, KeyCommandBind> cameraKeys() throws Exception {
-                    return (Map<Integer, KeyCommandBind>) field("cameraKeys");
                 }
 
                 private Object field(String name) throws Exception {

@@ -186,15 +186,9 @@ final class VulkanBoardLoop {
         return true;
     }
 
-    private VulkanBattleHud battle(VulkanBoardSession view, GpuBoardSource game) throws IOException {
-        var battle = view.ui().battle(view, game, timeline.history);
-        if (host != null) { host.gameHud(battle.hud); }
-        return battle;
-    }
-
     private void loadingDialog(VulkanBoardSession view, float scale) throws IOException {
         if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
-            var battle = battle(view, game);
+            var battle = view.ui().battle(view, game, timeline.history, host);
             battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, false, 0, scale);
             view.input().battle(battle);
         } else {
@@ -253,7 +247,7 @@ final class VulkanBoardLoop {
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", factor, frame.panels().los());
             if (source instanceof GpuBoardSource game) {
-                var battle = battle(view, game);
+                var battle = view.ui().battle(view, game, timeline.history, host);
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 boolean busy = timeline.running() || timeline.playback.reviewing() || timeline.history.replaying();

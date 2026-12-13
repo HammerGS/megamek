@@ -67,6 +67,7 @@ import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.dialogs.advancedSearchMap.AdvancedSearchMapDialog;
 import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.settings.ClientSettingsForm;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.Configuration;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
@@ -220,6 +221,7 @@ public final class GpuBoardWindow {
     private final Runnable standalone;
     private final CompletableFuture<BoardSource> opening;
     private volatile GpuHud gameHud;
+    private Consumer<KeyCommandBind> gameCamera;
     private LobbyNativeDialogs gameCards;
     private volatile BoardSource source;
     private boolean chooseBoardOnStart;
@@ -752,13 +754,15 @@ public final class GpuBoardWindow {
     void closeRequested() { if (!fileDialogOpen) { scene.closeRequested(); } }
     boolean inputBlocked() { return modalOpen || fileDialogOpen; }
 
-    void gameHud(GpuHud hud) {
-        if (gameHud != hud) { gameHud = hud; }
+    void gameHud(GpuHud hud, Consumer<KeyCommandBind> camera) {
+        gameCamera = camera;
+        gameHud = hud;
     }
 
     /** Release native ownership before window destruction, including on a retry with the regular listener. */
     void endStandalone() {
         gameHud = null;
+        gameCamera = null;
         gameCards = null;
         presented = false;
         GpuNativeDialogOwner owner = nativeOwner;
@@ -1963,9 +1967,13 @@ public final class GpuBoardWindow {
         return false;
     }
 
-    public static synchronized void cameraCommand(ClientGUI gui, megamek.client.ui.util.KeyCommandBind command) {
-        if (active != null && active.gui == gui) {
-            active.post(battle -> battle.cameraCommand(command));
+    public static synchronized void cameraCommand(ClientGUI gui, KeyCommandBind command) {
+        GpuBoardWindow window = active;
+        if (window != null && window.gui == gui) {
+            GpuHost.post(() -> {
+                if (window.battleView != null) { window.battleView.cameraCommand(command); }
+                else if (window.gameCamera != null) { window.gameCamera.accept(command); }
+            });
         }
     }
 

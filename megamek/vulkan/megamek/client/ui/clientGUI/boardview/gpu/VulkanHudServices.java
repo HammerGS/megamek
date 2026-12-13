@@ -65,21 +65,21 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     WindowMetrics metrics() { return metrics; }
 
     /** Match LWJGL3 input. GLFW's character callback supplies printable text, but omits editing characters. */
-    boolean key(GpuHud hud, int glfwKey, int action, int awtModifiers) {
+    void key(VulkanBattleHud battle, int glfwKey, int action, int awtModifiers) {
         int code = gdxKey(glfwKey);
-        if (code == Input.Keys.UNKNOWN) { return false; }
+        if (code == Input.Keys.UNKNOWN) { return; }
         if (action == GLFW_RELEASE) {
             keys.clear(code);
-            return hud.keyUp(code, GpuBattleView.awtKey(code));
+            battle.key(code, false, awtModifiers);
+            return;
         }
-        boolean handled = false;
         if (action == GLFW_PRESS) {
             keys.set(code);
-            handled = hud.keyDown(code, GpuBattleView.awtKey(code), awtModifiers);
+            battle.key(code, true, awtModifiers);
         } else if (action != GLFW_REPEAT || !keys.get(code)) {
-            return false;
+            return;
         }
-        // Repeats type text without firing a second game command. A focused field consumes both events.
+        // Repeats type text without firing a second game command.
         char typed = switch (code) {
             case Input.Keys.BACKSPACE -> '\b';
             case Input.Keys.TAB -> '\t';
@@ -87,8 +87,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
             case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> '\n';
             default -> 0;
         };
-        if (typed != 0) { handled |= hud.keyTyped(typed); }
-        return handled;
+        if (typed != 0) { battle.hud.keyTyped(typed); }
     }
 
     /** DefaultLwjgl3Input's key map without its OpenGL window and callback installation. */

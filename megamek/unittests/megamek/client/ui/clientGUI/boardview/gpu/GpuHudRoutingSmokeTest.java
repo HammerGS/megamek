@@ -1448,7 +1448,7 @@ class GpuHudRoutingSmokeTest {
             with(pressed, 0, 0, () -> {
                 processor.keyDown(key.gdx());
                 acted[0] = consumed().contains(key.gdx());
-                acted[1] = !cameraKeys().isEmpty() || view.boardCamera.revision() != revision;
+                acted[1] = !view.keys.held.isEmpty() || view.boardCamera.revision() != revision;
                 processor.keyUp(key.gdx());
             });
             if (view.boardCamera.tactical()) {
@@ -1606,11 +1606,6 @@ class GpuHudRoutingSmokeTest {
         @SuppressWarnings("unchecked")
         private Set<Integer> consumed() throws Exception {
             return (Set<Integer>) field(hud, "consumedKeys");
-        }
-
-        @SuppressWarnings("unchecked")
-        private Map<Integer, KeyCommandBind> cameraKeys() throws Exception {
-            return (Map<Integer, KeyCommandBind>) field(view, "cameraKeys");
         }
 
         /** Runs {@code body} with {@code modifiers} held and the pointer at ({@code x}, {@code y}). */

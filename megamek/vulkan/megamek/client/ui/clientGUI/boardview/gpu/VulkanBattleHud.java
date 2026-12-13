@@ -6,6 +6,7 @@ import java.util.Objects;
 
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.util.KeyCommandBind;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanSprites;
@@ -17,6 +18,7 @@ final class VulkanBattleHud implements AutoCloseable {
     private final VulkanTarget target;
     private final BoardCamera camera;
     private final GpuBoardSource source;
+    final GpuBoardKeys keys;
     private final VulkanSprites sprites;
     private final VulkanHudBatch batch;
     private final VulkanHudTextures textures;
@@ -37,6 +39,7 @@ final class VulkanBattleHud implements AutoCloseable {
         this.target = target;
         this.camera = camera;
         this.source = source;
+        keys = new GpuBoardKeys(camera);
         sprites = new VulkanSprites(gpu, cache, target);
         VulkanHudServices installed = null;
         GpuBoardSkin created = null;
@@ -60,11 +63,28 @@ final class VulkanBattleHud implements AutoCloseable {
 
     Stage stage() { return hud.stage(); }
 
+    void key(int code, boolean down, int modifiers) {
+        if (down) {
+            keys.down(code, modifiers, source, frame == null ? null : frame.scene(), hud, false, false);
+        } else {
+            keys.up(code, source, hud);
+        }
+    }
+
+    void cameraCommand(KeyCommandBind command) {
+        if (frame != null) { keys.cameraCommand(-1, command, frame.scene(), hud); }
+    }
+
+    void focusLost() {
+        keys.cancel(source);
+        hud.focusLost();
+        services.reset();
+    }
+
     void clear() {
         frame = null;
         units = null;
-        hud.focusLost();
-        services.reset();
+        focusLost();
     }
 
     void prepare(BoardSource.Frame next, VulkanUnits models, GpuBoardClicks.Pick pointer, boolean playing,
@@ -115,6 +135,7 @@ final class VulkanBattleHud implements AutoCloseable {
         sprites.clear();
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
             hud.update(frame, view, source.dialog(), source.uiPreferences());
+            if (hud.isModal()) { keys.cancel(source); }
             hud.draw();
         }
         textures.upload();
@@ -124,6 +145,7 @@ final class VulkanBattleHud implements AutoCloseable {
     @Override
     public void close() {
         try (sprites; services) {
+            keys.cancel(source);
             try {
                 hud.dispose();
             } finally {

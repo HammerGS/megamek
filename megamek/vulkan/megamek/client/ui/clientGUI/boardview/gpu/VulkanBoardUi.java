@@ -183,13 +183,15 @@ final class VulkanBoardUi implements AutoCloseable {
         scale = factor;
     }
 
-    VulkanBattleHud battle(VulkanBoardSession view, GpuBoardSource game, GpuPlaybackHistory history) throws IOException {
+    VulkanBattleHud battle(VulkanBoardSession view, GpuBoardSource game, GpuPlaybackHistory history,
+          GpuBoardWindow host) throws IOException {
         var window = view.window();
         var chain = view.chain();
         if (battle == null) {
             battle = new VulkanBattleHud(gpu, cache, target, window, camera, game, history);
             battle.tuning.onDisplayMode(window::fullscreen);
             battle.tuning.onVsync(chain::vsync);
+            if (host != null) { host.gameHud(battle.hud, battle::cameraCommand); }
         }
         battle.tuning.showFullscreen(window.fullscreen());
         battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
