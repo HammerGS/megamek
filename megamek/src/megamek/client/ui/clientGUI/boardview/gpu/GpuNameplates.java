@@ -181,11 +181,7 @@ final class GpuNameplates implements GpuHud.Component {
      * {@link GpuHud.HudView#unitHeads} with through this; a unit without a head gets no plate.
      */
     static Vector2 project(Camera camera, Vector3 anchor) {
-        if (new Vector3(anchor).sub(camera.position).dot(camera.direction) < camera.near) {
-            return null;
-        }
-        Vector3 point = camera.project(new Vector3(anchor), 0, 0, camera.viewportWidth, camera.viewportHeight);
-        return new Vector2(point.x, point.y);
+        return BoardCamera.project(camera, anchor);
     }
 
     @Override

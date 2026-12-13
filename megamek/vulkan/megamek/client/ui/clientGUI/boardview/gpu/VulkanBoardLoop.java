@@ -103,9 +103,10 @@ final class VulkanBoardLoop {
             var overlays = preferences.overlays();
             boolean map = !source.isGameplay() && !source.isEditor();
             if (map) { view.input().hover(source, size, board); }
+            var frame = timeline.frame();
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
-                  map ? timeline.tooltip() : "", size.framebufferScale(preference));
-            if (!view.present()) { continue; }
+                  map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
+            if (!view.present(source, frame)) { continue; }
             first = false;
             if (++shown == 1) {
                 System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),

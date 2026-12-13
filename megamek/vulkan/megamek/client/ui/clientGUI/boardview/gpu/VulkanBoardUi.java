@@ -5,7 +5,9 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 
+import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.common.Configuration;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.GlyphAtlas;
@@ -19,7 +21,9 @@ final class VulkanBoardUi implements AutoCloseable {
     private final BoardCamera camera;
     private VulkanUi batch;
     private GlyphAtlas atlas;
-    private VulkanUi.Layer projected, panel;
+    private VulkanUi.Layer projected, measurement, panel;
+    private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
+    private final float[] rulerView = new float[16];
     private VulkanHexLabels labels;
     private VulkanMapCard map;
     private String card = "";
@@ -37,7 +41,12 @@ final class VulkanBoardUi implements AutoCloseable {
 
     void clear() {
         if (labels != null) { labels.clear(projected); }
-        if (panel != null) { panel.clear(); }
+        if (panel != null) {
+            panel.clear();
+            panel.projection(null);
+            measurement.clear();
+        }
+        ruler = RulerModel.Snapshot.NONE;
         card = "";
     }
 
@@ -51,24 +60,30 @@ final class VulkanBoardUi implements AutoCloseable {
     }
 
     void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor) throws IOException {
+        update(board, types, outlines, text, factor, RulerModel.Snapshot.NONE);
+    }
+
+    void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
+          RulerModel.Snapshot los) throws IOException {
         if (batch == null) {
-            if (!camera.tactical() && text.isEmpty()) { return; }
+            if (!camera.tactical() && text.isEmpty() && !los.open()) { return; }
             atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
             batch = new VulkanUi(gpu, cache, target, atlas);
             projected = batch.addLayer();
+            measurement = batch.addLayer();
             panel = batch.addLayer();
         }
         try {
-            layout(board, types, outlines, text, factor);
+            layout(board, types, outlines, text, factor, los);
         } catch (GlyphAtlas.Full full) {
             clear();
             atlas.reset();
-            layout(board, types, outlines, text, factor);
+            layout(board, types, outlines, text, factor, los);
         }
     }
 
-    private void layout(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor)
-          throws IOException {
+    private void layout(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
+          RulerModel.Snapshot los) throws IOException {
         if (camera.tactical()) {
             if (labels == null) { labels = new VulkanHexLabels(); }
             labels.update(projected, atlas, board, camera, types, outlines);
@@ -76,11 +91,32 @@ final class VulkanBoardUi implements AutoCloseable {
             labels.clear(projected);
         }
         int w = target.width(), h = target.height();
-        if (card.equals(text) && (text.isEmpty() || (width == w && height == h && scale == factor))) { return; }
+        boolean same = los.equals(ruler);
+        GpuCardPlacement.Line line = null;
+        boolean moved = false;
+        float[] view = camera.camera.combined.val;
+        if (los.open()) {
+            if (!same || width != w || height != h || scale != factor || !Arrays.equals(view, rulerView)) {
+                measurement.clear();
+                line = VulkanRuler.draw(measurement, camera, los, h, factor);
+                moved = true;
+                System.arraycopy(view, 0, rulerView, 0, view.length);
+            }
+            text = same ? card : VulkanRuler.card(los);
+        } else if (ruler.open()) {
+            measurement.clear();
+            panel.projection(null);
+        }
+        ruler = los;
+        if (card.equals(text) && (text.isEmpty() || (width == w && height == h && scale == factor))) {
+            if (moved) { map.avoid(panel, line, w, h); }
+            return;
+        }
         panel.clear();
         if (!text.isEmpty()) {
             if (map == null) { map = new VulkanMapCard(); }
             map.draw(panel, atlas, text, w, h, factor);
+            map.avoid(panel, line, w, h);
         }
         card = text;
         width = w;

@@ -246,11 +246,8 @@ final class GpuLosPanel implements GpuHud.Component {
         if (!next.equals(shown)) {
             start.update(next.start(), next.forward()); end.update(next.end(), next.reverse());
             boolean complete = next.start() != null && next.end() != null;
-            range.setText(complete ? next.distance() + (next.distance() == 1 ? " hex" : " hexes")
-                  + " · " + next.distance() * 30 + " m" : "Line of sight");
-            status.setText(complete ? (next.clear() ? "Clear" : "Blocked")
-                  + (next.ruler().blockedAt() == null ? "" : " at " + next.ruler().blockedAt().getBoardNum())
-                  + " · " + next.mode() : "Click " + (next.start() == null ? "the start" : "the end") + " point");
+            range.setText(GpuLosResult.range(next));
+            status.setText(GpuLosResult.status(next));
             status.setColor(complete ? next.clear() ? UiTheme.MINT : UiTheme.CORAL : UiTheme.MUTED);
             modifiers.setText(next.modifierSummary());
             boolean hasModifiers = complete && !next.modifierSummary().isEmpty();

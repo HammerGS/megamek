@@ -8,6 +8,8 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.EnumSet;
 
+import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.util.KeyCommandBind;
 import org.lwjgl.system.Callback;
 import org.megamek.render.WindowMetrics;
@@ -25,7 +27,8 @@ final class VulkanInput implements AutoCloseable {
     private final float[] hoverView = new float[16];
     private int pointerX = -1, pointerY = -1, pointerWidth, pointerHeight;
     private int button = -1;
-    private boolean dragged, orbiting, clicked;
+    private boolean dragged, orbiting, clicked, escape;
+    private int pressModifiers, clickModifiers;
     private double previous, lastX, lastY, panX, panY, orbitX, orbitY, wheel, clickX, clickY;
 
     VulkanInput(long window, BoardCamera camera) {
@@ -42,7 +45,7 @@ final class VulkanInput implements AutoCloseable {
                     release();
                     held.clear();
                     presses.clear();
-                    clicked = false;
+                    clicked = escape = false;
                     panX = panY = orbitX = orbitY = wheel = 0;
                 }
             });
@@ -60,6 +63,7 @@ final class VulkanInput implements AutoCloseable {
             lastX = x[0];
             lastY = y[0];
             button = pressed;
+            pressModifiers = (mods & GLFW_MOD_ALT) == 0 ? 0 : InputEvent.ALT_DOWN_MASK;
             orbiting = BoardCameraControls.orbits(pressed, (mods & GLFW_MOD_SHIFT) != 0 ? InputEvent.SHIFT_DOWN_MASK : 0);
         } else if (action == GLFW_RELEASE && pressed == button) {
             if (!dragged && button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -67,6 +71,7 @@ final class VulkanInput implements AutoCloseable {
                 clickX = x[0];
                 clickY = y[0];
                 clicked = true;
+                clickModifiers = pressModifiers;
             }
             release();
         }
@@ -114,7 +119,7 @@ final class VulkanInput implements AutoCloseable {
         if (action == GLFW_RELEASE) {
             if (command != null) { held.remove(command); }
         } else if (key == GLFW_KEY_ESCAPE) {
-            glfwSetWindowShouldClose(window, true);
+            escape = true;
         } else if ((mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SUPER)) == 0) {
             if (command != null) {
                 held.add(command);
@@ -213,7 +218,7 @@ final class VulkanInput implements AutoCloseable {
 
     void clearPick(VulkanWindow host) {
         pointerWidth = 0;
-        clicked = false;
+        clicked = escape = false;
         release();
         presses.clear();
         panX = panY = orbitX = orbitY = wheel = 0;
@@ -223,7 +228,17 @@ final class VulkanInput implements AutoCloseable {
     }
 
     /** Resolve input only after recording this publication's poses, including any concealments. */
-    void pick(VulkanWindow host, VulkanBoardRenderer board) {
+    void pick(VulkanWindow host, VulkanBoardRenderer board, BoardSource source, BoardSource.Frame frame) {
+        if (escape) {
+            clicked = escape = false;
+            if (frame != null && frame.panels().los().open()) {
+                source.changeRuler(frame.boardGeneration(), RulerModel::clear);
+            } else {
+                glfwSetWindowShouldClose(window, true);
+            }
+            return;
+        }
+        if (board == null) { return; }
         if (named != null && !board.scene().units().contains(named)) {
             named = null;
             host.title("MegaMek");
@@ -233,12 +248,35 @@ final class VulkanInput implements AutoCloseable {
         int x = host.metrics().pixelX(clickX), y = host.metrics().pixelY(clickY);
         if (x < 0 || y < 0) { return; }
         named = board.pickUnit(x, y, host.width(), host.height());
+        if (frame != null && measure(source, frame, board, named, clickModifiers,
+              VulkanCamera.ray(camera, x, y, host.width(), host.height()))) {
+            named = null;
+            host.title("MegaMek");
+            return;
+        }
         if (named != null) {
             host.title("MegaMek - " + named.name());
         } else {
             var hit = board.pick(x, y, host.width(), host.height());
             host.title(hit == null ? "MegaMek" : "MegaMek - " + hit.coords().getBoardNum());
         }
+    }
+
+    /** A ruler point lies on the deck or terrain. Units use the height from the game. */
+    static boolean measure(BoardSource source, BoardSource.Frame frame, VulkanBoardRenderer board,
+          BoardScene.Unit unit, int modifiers, Ray ray) {
+        modifiers |= frame.panels().los().pending();
+        if (!GpuBoardSource.isMeasurement(modifiers)) { return false; }
+        if (unit != null) {
+            source.measure(unit.location().coords(), modifiers, Float.NaN);
+        } else {
+            var hit = board.walkableHit(ray);
+            if (hit != null) {
+                float z = ray.origin.z + ray.direction.z * (float) Math.sqrt(hit.distance());
+                source.measure(hit.coords(), modifiers, z);
+            }
+        }
+        return true;
     }
 
     private static void free(Callback callback) {

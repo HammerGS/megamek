@@ -32,10 +32,12 @@ import org.megamek.render.vulkan.VulkanWireframe;
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Map<Coords, BoardBridge.Shape> bridges, float floor, TerrainSettings settings) {
-        BoardGeometry.Hit hit(Ray ray) {
+        BoardGeometry.Hit hit(Ray ray) { return hit(ray, true); }
+
+        BoardGeometry.Hit hit(Ray ray, boolean piers) {
             var nearest = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
             for (var entry : bridges.entrySet()) {
-                var span = entry.getValue().pick(scene, entry.getKey(), ray, true,
+                var span = entry.getValue().pick(scene, entry.getKey(), ray, piers,
                       nearest == null ? Float.POSITIVE_INFINITY : nearest.distance());
                 if (span != null) { nearest = span; }
             }

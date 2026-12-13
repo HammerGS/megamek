@@ -7,6 +7,7 @@ import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
@@ -157,6 +158,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     BoardGeometry.Hit pick(int x, int y, int width, int height) {
         return picking.hit(VulkanCamera.ray(board, x, y, width, height));
     }
+
+    BoardGeometry.Hit walkableHit(Ray ray) { return picking.hit(ray, false); }
 
     private void shadow(VkCommandBuffer cmd) {
         tacticalShadow = board.tactical();

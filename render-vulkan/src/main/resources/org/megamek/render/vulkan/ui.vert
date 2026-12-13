@@ -11,9 +11,16 @@ layout(location=2) flat out float dark;
 
 void main() {
     vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
-    gl_Position = projection * vec4(rect.xy + corner * rect.zw, elevation, 1.0);
+    vec2 point;
+    if (bounds.x < 0.0) {
+        point = rect.xy + corner.x * rect.zw + (corner.y - .5) * bounds.yz;
+        uv = vec2(bounds.w);
+    } else {
+        point = rect.xy + corner * rect.zw;
+        uv = mix(bounds.xy, bounds.zw, corner);
+    }
+    gl_Position = projection * vec4(point, elevation, 1.0);
     gl_Position.z = 0.0;
-    uv = mix(bounds.xy, bounds.zw, corner);
     vec4 tint = unpackUnorm4x8(argb).bgra;
     vec3 linear = mix(pow((tint.rgb + 0.055) / 1.055, vec3(2.4)), tint.rgb / 12.92,
                       lessThanEqual(tint.rgb, vec3(0.04045)));

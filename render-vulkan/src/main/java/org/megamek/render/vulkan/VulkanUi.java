@@ -16,7 +16,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import org.megamek.render.GlyphAtlas;
 
-/** One ordered batch of solid rectangles and glyphs on projected and screen layers. */
+/** One ordered batch of rectangles, lines and glyphs on projected and screen layers. */
 public final class VulkanUi implements AutoCloseable {
     private static final int STRIDE = 10 * Integer.BYTES;
     private static final float[] PIXELS = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1 };
@@ -119,6 +119,15 @@ public final class VulkanUi implements AutoCloseable {
 
         public void rectangle(float x, float y, float width, float height, int argb) {
             quad(x, y, width, height, WHITE, WHITE, WHITE, WHITE, argb);
+        }
+
+        /** A solid segment in layer coordinates. Reuse the UV slot for its perpendicular and white texel. */
+        public void line(float x, float y, float endX, float endY, float width, int argb) {
+            float dx = endX - x, dy = endY - y;
+            float length = (float) Math.hypot(dx, dy);
+            if (!(length > 0 && width > 0)) { return; }
+            float scale = width / length;
+            quad(x, y, dx, dy, -1, -dy * scale, dx * scale, WHITE, argb);
         }
 
         @Override

@@ -33,22 +33,24 @@ public final class VulkanBoardPreview {
     public static void main(String[] args) throws Exception {
         Path input = VulkanMapPreview.board(args[1]);
         long start = System.nanoTime();
+        record Capture(VulkanUnitFixture fixture, GpuMapSource source) { }
         var capture = new FutureTask<>(() -> {
             if (System.getProperty("megamek.vulkan.unitFixture") != null) {
-                return VulkanUnitFixture.capture(input.toFile());
+                return new Capture(VulkanUnitFixture.capture(input.toFile()), null);
             }
-            try (var source = VulkanMapPreview.open(input.toFile())) {
-                if (Boolean.getBoolean("checkUi")) {
-                    var tiles = source.takeFrame().scene().tiles();
-                    var tile = tiles.stream().filter(t -> t.cover().structure() > 0).findFirst().orElse(tiles.getFirst());
-                    source.setHover(tile.coords());
-                    source.refresh();
-                }
-                return new VulkanUnitFixture(source.takeFrame());
+            var source = VulkanMapPreview.open(input.toFile());
+            if (Boolean.getBoolean("checkUi")) {
+                var tiles = source.takeFrame().scene().tiles();
+                var tile = tiles.stream().filter(t -> t.cover().structure() > 0).findFirst().orElse(tiles.getFirst());
+                source.setHover(tile.coords());
+                source.refresh();
+                return new Capture(new VulkanUnitFixture(source.takeFrame()), source);
             }
+            try (source) { return new Capture(new VulkanUnitFixture(source.takeFrame()), null); }
         });
         SwingUtilities.invokeAndWait(capture);
-        var fixture = capture.get();
+        var captured = capture.get();
+        var fixture = captured.fixture();
         var scene = fixture.initial();
         long loaded = System.nanoTime();
         System.out.printf("Board %s, %dx%d, %d features, load %.1f ms%n", input.getFileName(), scene.width(),
@@ -57,7 +59,8 @@ public final class VulkanBoardPreview {
         boolean updates = Boolean.getBoolean("checkUpdates");
         boolean present = visible || updates || Boolean.getBoolean("present");
         boolean eid = Boolean.getBoolean("eid");
-        try (var window = present ? VulkanWindow.standalone("MegaMek", WIDTH, HEIGHT, false) : null) {
+        try (var source = captured.source();
+              var window = present ? VulkanWindow.standalone("MegaMek", WIDTH, HEIGHT, false) : null) {
             if (updates) {
                 VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
                 return;
@@ -71,7 +74,7 @@ public final class VulkanBoardPreview {
                           present(view, camera, fixture, visible);
                       } else {
                           String name = input.getFileName().toString();
-                          verify(view, camera, fixture, name, eid);
+                          verify(view, camera, fixture, name, eid, source);
                       }
                       return false;
                   });
@@ -107,7 +110,7 @@ public final class VulkanBoardPreview {
     }
 
     private static void verify(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture,
-          String name, boolean eid) throws IOException {
+          String name, boolean eid, GpuMapSource source) throws IOException {
         var scene = fixture.before();
         var gpu = view.gpu();
         var target = view.target();
@@ -124,6 +127,7 @@ public final class VulkanBoardPreview {
             }
             if (Boolean.getBoolean("checkUi")) {
                 VulkanUiCheck.verify(view, readback, path.resolve(name + "-card.png"), fixture.start().tooltip());
+                VulkanUiCheck.ruler(view, camera, source, readback, path.resolve(name + "-ruler.png"));
             }
             for (String center : System.getProperty("checkCover", "").split(";")) {
                 if (center.isBlank()) { continue; }

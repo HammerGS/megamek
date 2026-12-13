@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -127,6 +128,14 @@ final class BoardCamera {
      * scene's pixel footprints ({@link #pixelsPerUnit}, detail and shader fades) count the scene's own pixels.
      */
     static float renderScale = 1;
+
+    /** Viewport pixels, y up. Anchors behind the near plane have no visible label or marker. */
+    static Vector2 project(Camera camera, Vector3 anchor) {
+        var point = new Vector3(anchor);
+        if (point.sub(camera.position).dot(camera.direction) < camera.near) { return null; }
+        camera.project(point.set(anchor), 0, 0, camera.viewportWidth, camera.viewportHeight);
+        return new Vector2(point.x, point.y);
+    }
 
     /** Projected size at the orbit pivot in scene pixels, including framebuffer/display scaling. */
     static float pixelsPerUnit(Camera camera) {

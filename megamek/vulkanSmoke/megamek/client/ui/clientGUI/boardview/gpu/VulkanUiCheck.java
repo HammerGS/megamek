@@ -4,11 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
 
+import java.awt.event.InputEvent;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.clientGUI.boardview.RulerModel;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 
@@ -37,6 +41,86 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         check.blend();
         System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
               normal, large);
+    }
+
+    /** Drive two real source publications and read the overlay at both endpoints and along the segment. */
+    static void ruler(VulkanBoardSession view, BoardCamera camera, GpuMapSource source, VulkanBuffer readback, Path output)
+          throws IOException {
+        var board = view.board();
+        int w = view.target().width(), h = view.target().height();
+        int bytes = 12 * w * h;
+        var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var clean = ByteBuffer.allocate(bytes).order(pixels.order()).put(0, pixels, 0, bytes);
+        var check = new VulkanUiCheck(view, readback, clean);
+        int x = w * 3 / 8, y = h * 2 / 5;
+        var a = board.pick(x, y, w, h);
+        var b = board.pick(w - x, h - y, w, h);
+        if (a == null || b == null || a.coords().equals(b.coords())) { throw new AssertionError("Need two ruler picks"); }
+        var initial = source.takeFrame();
+        var ray = VulkanCamera.ray(camera, x, y, w, h);
+        if (VulkanInput.measure(source, initial, board, null, 0, ray)) { throw new AssertionError("Stole plain click"); }
+        VulkanInput.measure(source, initial, board, null, InputEvent.ALT_DOWN_MASK, ray);
+        var pending = published(source);
+        var first = pending.panels().los();
+        if (!first.open() || first.pending() == 0 || !a.coords().equals(first.start().coords())) {
+            throw new AssertionError("First ruler pick did not start a measurement");
+        }
+        view.ui().update(board, false, false, "", 1, first);
+        check.draw();
+        VulkanInput.measure(source, pending, board, null, 0, VulkanCamera.ray(camera, w - x, h - y, w, h));
+        var frame = published(source);
+        var los = frame.panels().los();
+        if (los.pending() != 0 || !b.coords().equals(los.end().coords())
+              || los.distance() != a.coords().distance(b.coords()) || frame.scene().tiles() != initial.scene().tiles()) {
+            throw new AssertionError("Ruler lost the range or replaced the terrain");
+        }
+        view.ui().update(board, false, false, "", 1, los);
+        var measured = check.draw();
+        VulkanBoardPreview.save(measured, output);
+        var from = BoardGeometry.center(a.coords(), los.start().absoluteHeight());
+        var to = BoardGeometry.center(b.coords(), los.end().absoluteHeight());
+        for (int i = 0; i <= 16; i++) {
+            var p = new Vector3(from).lerp(to, i / 16f).prj(camera.camera.combined);
+            int offset = 4 * ((int) ((1 - p.y) * h * .5f) * w + (int) ((1 + p.x) * w * .5f));
+            if (measured.getInt(offset) == clean.getInt(offset)) { throw new AssertionError("Missing ruler at " + i); }
+        }
+        var frozen = ByteBuffer.allocate(bytes / 3).put(0, measured, 0, bytes / 3);
+        view.ui().update(board, false, false, "unrelated hover", 1, los);
+        if (!frozen.equals(check.draw().slice(0, bytes / 3))) { throw new AssertionError("Unstable ruler"); }
+        // Pan the endpoint under the default panel. The panel moves while the measured hex stays visible.
+        var focus = camera.focus.cpy();
+        var corner = VulkanCamera.ray(camera, w - 80, h - 74, w, h);
+        var under = corner.getEndPoint(new Vector3(), (to.z - corner.origin.z) / corner.direction.z);
+        camera.center(focus.cpy().add(to).sub(under));
+        view.ui().update(board, false, false, "", 1, los);
+        var moved = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var plain = ByteBuffer.allocate(bytes).order(moved.order()).put(0, moved, 0, bytes);
+        var shifted = new VulkanUiCheck(view, readback, plain).draw();
+        int left = 4 * ((h - 40) * w + 20), right = 4 * ((h - 40) * w + w - 20);
+        if (shifted.getInt(left) == plain.getInt(left) || shifted.getInt(right) != plain.getInt(right)) {
+            throw new AssertionError("Ruler panel obscured its endpoint");
+        }
+        camera.center(focus);
+        view.ui().update(board, false, false, "", 1, los);
+        if (!frozen.equals(check.draw().slice(0, bytes / 3))) { throw new AssertionError("Ruler did not follow camera"); }
+        source.changeRuler(frame.boardGeneration(), RulerModel::clear);
+        var cleared = published(source).panels().los();
+        view.ui().update(board, false, false, "", 1, cleared);
+        if (cleared.open() || !check.draw().equals(clean)) { throw new AssertionError("Ruler lingered after closing"); }
+        System.out.printf("Verified %s from %s to %s, stable ruler and dismissal%n", GpuLosResult.range(los),
+              a.coords().getBoardNum(), b.coords().getBoardNum());
+    }
+
+    private static BoardSource.Frame published(GpuMapSource source) throws IOException {
+        try {
+            SwingUtilities.invokeAndWait(() -> { });
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException(interrupted);
+        } catch (InvocationTargetException error) {
+            throw new IOException(error.getCause());
+        }
+        return source.takeFrame();
     }
 
     static void tactical(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path output)
