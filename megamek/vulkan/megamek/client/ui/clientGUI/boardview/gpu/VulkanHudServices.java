@@ -20,6 +20,7 @@ import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.utils.Clipboard;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.client.ui.gdx.UiCursorCapture;
 import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanWindow;
 
@@ -29,6 +30,8 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     private final List<LifecycleListener> lifecycle = new ArrayList<>();
     private final EnumMap<SystemCursor, Long> cursors = new EnumMap<>(SystemCursor.class);
+    private SystemCursor current = SystemCursor.Arrow;
+    private SystemCursor widget = SystemCursor.Arrow;
     private final BitSet keys = new BitSet();
     private final BitSet buttons = new BitSet();
     private WindowMetrics metrics;
@@ -43,7 +46,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         // Scene2D resolves these process-wide. Never replace another window's live backend.
         if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
         var application = service(Application.class);
-        var graphics = service(Graphics.class);
+        var graphics = service(UiCursorCapture.GlfwGraphics.class);
         var input = service(Input.class);
         Gdx.files = new Lwjgl3Files();
         Gdx.gl = Gdx.gl20 = textures;
@@ -153,6 +156,8 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     void reset() {
         keys.clear();
         buttons.clear();
+        widget = SystemCursor.Arrow;
+        cursor(widget);
     }
 
     /** Only expose services backed by the current window. Unexpected calls must not silently do nothing. */
@@ -193,7 +198,14 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                 case "supportsExtension":
                     return "GL_ARB_framebuffer_object".equals(args[0]) || "GL_EXT_texture_filter_anisotropic".equals(args[0]);
                 case "setOnscreenKeyboardVisible": return null; // Desktop GLFW uses the hardware keyboard.
-                case "setSystemCursor": cursor((SystemCursor) args[0]); return null;
+                case "pressedWindow":
+                    int button = buttons.nextSetBit(0);
+                    return button >= 0 && glfwGetMouseButton(window.handle(), button) == GLFW_PRESS
+                          ? window.handle() : 0L;
+                case "setSystemCursor":
+                    widget = (SystemCursor) args[0];
+                    cursor(widget);
+                    return null;
                 case "getX": return x;
                 case "getY": return y;
                 case "isTouched": return !buttons.isEmpty();
@@ -205,8 +217,13 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         }));
     }
 
-    private void cursor(SystemCursor shape) {
+    /** A null shape leaves the cursor to the hovered Stage control, including text fields and links. */
+    void cursor(SystemCursor shape) {
+        if (shape == null) { shape = widget; }
+        if (current == shape) { return; }
+        current = shape;
         long cursor = cursors.computeIfAbsent(shape, key -> glfwCreateStandardCursor(switch (key) {
+            case AllResize -> GLFW_RESIZE_ALL_CURSOR;
             case Hand -> GLFW_HAND_CURSOR;
             case Ibeam -> GLFW_IBEAM_CURSOR;
             case Crosshair -> GLFW_CROSSHAIR_CURSOR;

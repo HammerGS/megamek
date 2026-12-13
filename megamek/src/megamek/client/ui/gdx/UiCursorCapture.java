@@ -2,6 +2,7 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -21,6 +22,12 @@ import org.lwjgl.glfw.GLFW;
  * at the screen's edge.
  */
 public final class UiCursorCapture {
+    /** A framebuffer-based desktop host delivering pointer events directly from GLFW. */
+    public interface GlfwGraphics extends Graphics {
+        /** Window of the physical press, or zero for synthetic input. */
+        long pressedWindow();
+    }
+
     /** The one pointer has one capture at a time, across all windows. */
     private static UiCursorCapture holder;
     /** How long after a jump a far reading may still be from before it. */
@@ -75,14 +82,25 @@ public final class UiCursorCapture {
         this.unitsPerPixelY = unitsPerPixelY;
         if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
             window = graphics.getWindow().getWindowHandle();
+        } else if (Gdx.graphics instanceof GlfwGraphics graphics) {
+            window = graphics.pressedWindow();
+            if (window == 0) { return; }
+            // The stage receives framebuffer pixels, but GLFW reports cursor motion in logical window units.
+            GLFW.glfwGetWindowSize(window, width, height);
+            this.unitsPerPixelX *= (float) graphics.getWidth() / Math.max(1, width[0]);
+            this.unitsPerPixelY *= (float) graphics.getHeight() / Math.max(1, height[0]);
+        }
+        if (window != 0) {
             GLFW.glfwGetCursorPos(window, cursorX, cursorY);
             startX = lastCursorX = cursorX[0];
             startY = lastCursorY = cursorY[0];
             live = Gdx.input.isTouched();
             wraps = GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND;
-            captureFrame = Gdx.graphics.getFrameId();
+            long frame = Gdx.graphics.getFrameId();
+            // Direct GLFW events already start at the live cursor, unlike queued LWJGL3 events.
+            captureFrame = Gdx.graphics instanceof GlfwGraphics ? -1 : frame;
             // The return jump of a drag that has just ended may not have landed yet.
-            settle(captureFrame);
+            settle(frame);
             if (wraps) { GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN); }
         }
     }
@@ -157,7 +175,9 @@ public final class UiCursorCapture {
         holder = null;
         if (window != 0) {
             if (wraps) {
-                GLFW.glfwSetCursorPos(window, startX, startY);
+                if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE) {
+                    GLFW.glfwSetCursorPos(window, startX, startY);
+                }
                 GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
             }
             window = 0;

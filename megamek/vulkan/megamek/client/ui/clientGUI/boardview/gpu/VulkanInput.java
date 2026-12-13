@@ -7,10 +7,13 @@ import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
 
+import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.units.Entity;
 import org.lwjgl.system.Callback;
 import org.lwjgl.system.Platform;
 import org.megamek.render.WindowMetrics;
@@ -25,7 +28,7 @@ final class VulkanInput implements AutoCloseable {
     private VulkanBoardRenderer shown;
     private BoardSource.Frame publication;
     private int startX, startY;
-    private boolean widget, blocked;
+    private boolean widget, minimap, blocked;
     private int clickButton;
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
@@ -50,6 +53,10 @@ final class VulkanInput implements AutoCloseable {
             glfwSetCursorPosCallback(window, (handle, x, y) -> move(x, y));
             glfwSetScrollCallback(window, (handle, horizontal, vertical) -> {
                 if (blocked) { return; }
+                if (widget && UiCursorCapture.pointerHidden()) {
+                    if (minimap && !battle.hud.isModal()) { camera.zoom(GpuBattleView.wheelZoom((float) -vertical)); }
+                    return;
+                }
                 if (battle != null && !(dragged && orbiting)) {
                     glfwGetCursorPos(handle, x, y);
                     var size = battle.services.metrics();
@@ -130,6 +137,7 @@ final class VulkanInput implements AutoCloseable {
         battle.services.pointer(px, py);
         battle.services.button(code, true);
         if (battle.stage().touchDown(px, py, 0, code) || battle.hud.hit(px, py)) {
+            minimap = !battle.hud.isModal() && battle.hud.dragsCamera(px, py);
             clicked = false;
             battle.hud.clicks.cancelClick();
             return true;
@@ -170,6 +178,7 @@ final class VulkanInput implements AutoCloseable {
 
     void battle(VulkanBattleHud hud) {
         if (battle == hud) { return; }
+        if (battle != null) { battle.services.reset(); }
         cancelPointer();
         held.clear();
         presses.clear();
@@ -228,7 +237,7 @@ final class VulkanInput implements AutoCloseable {
 
     private void release() {
         button = -1;
-        widget = false;
+        widget = minimap = false;
         if (dragged && orbiting) { glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL); }
         dragged = orbiting = false;
     }
@@ -290,6 +299,7 @@ final class VulkanInput implements AutoCloseable {
         logicalScale = viewport.uiScale(preference);
         if (scale != sx * logicalScale || camera.camera.viewportWidth != viewport.pixelWidth()
               || camera.camera.viewportHeight != viewport.pixelHeight()) {
+            if (minimap) { cancelPointer(); }
             scale = sx * logicalScale;
             camera.resize(viewport.pixelWidth(), viewport.pixelHeight(), scene, scale);
         }
@@ -297,7 +307,7 @@ final class VulkanInput implements AutoCloseable {
         float elapsed = (float) Math.min(now - previous, .1);
         previous = now;
         if (battle != null && battle.hud.isModal()) {
-            if (!widget && button != -1) { cancelPointer(); }
+            if ((!widget || minimap) && button != -1) { cancelPointer(); }
             battle.hud.cameraGesture(false);
             held.clear();
             presses.clear();
@@ -361,16 +371,30 @@ final class VulkanInput implements AutoCloseable {
     /** Query only poses actually presented. Moving the camera or replacing units can change a stationary pick. */
     GpuBoardClicks.Pick hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board, boolean moving) {
         int px = -1, py = -1;
-        if (!blocked && !widget && !moving && !dragged && !camera.firstPerson()
-              && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
-              && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE
-              && (!(source instanceof GpuBoardSource game) || game.dialog() == null)) {
+        SystemCursor cursor = SystemCursor.Arrow;
+        if (!blocked && !widget && !dragged && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
+              && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE) {
             glfwGetCursorPos(window, x, y);
             px = size.pixelX(x[0]);
             py = size.pixelY(y[0]);
-            if (battle != null && battle.hud.hit(px, py)) { px = -1; }
+            if (battle != null && (battle.hud.isModal() || battle.hud.hit(px, py))) {
+                cursor = !battle.hud.isModal() && battle.hud.dragsCamera(px, py) ? SystemCursor.AllResize : null;
+                px = -1;
+            } else if (moving || camera.firstPerson()
+                  || source instanceof GpuBoardSource game && game.dialog() != null) {
+                px = -1;
+            }
         }
-        var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
+        var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE
+              : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
+        if (battle != null && !widget && !dragged) {
+            // A unit standing on a reachable destination can be a move click, even under a stationary pointer.
+            if (next.coords() != null && (battle.hud.boardUnit(next.coords(), next.entityId()) != Entity.NONE
+                  || battle.hud.waypointFlag(next.coords()) != null)) {
+                cursor = SystemCursor.Hand;
+            }
+            battle.services.cursor(cursor);
+        }
         if (!next.equals(hover)) {
             hover = next;
             source.setHover(hover.coords(), hover.pointedZ());
@@ -415,7 +439,7 @@ final class VulkanInput implements AutoCloseable {
         if ((resetClick || escape) && clicks != null) { clicks.cancelClick(); }
         resetClick = false;
         if (battle != null && battle.hud.isModal() || source instanceof GpuBoardSource game && game.dialog() != null) {
-            if (!widget && button != -1) { cancelPointer(); }
+            if ((!widget || minimap) && button != -1) { cancelPointer(); }
             // A modal button may still own the pointer when its press spans multiple frames.
             discardClick();
             escape = false;
