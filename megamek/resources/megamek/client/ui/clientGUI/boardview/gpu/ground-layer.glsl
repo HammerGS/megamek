@@ -1,4 +1,18 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+vec2 boardHexCenter(vec2 hex) {
+    return vec2(hex.x * 0.75 + 0.5, hex.y + mod(hex.x, 2.0) * 0.5 + 0.5);
+}
+
+vec2 boardHex(vec2 point) {
+    float column = floor(point.x / 0.75) - 1.0;
+    vec2 hex = vec2(column, floor(point.y - mod(column, 2.0) * 0.5));
+    vec2 delta = abs(point - boardHexCenter(hex));
+    if (delta.y <= 0.5 && delta.x + 0.5 * delta.y <= 0.5) return hex;
+    column += 1.0;
+    return vec2(column, floor(point.y - mod(column, 2.0) * 0.5));
+}
+
+#ifndef BOARD_HEX_ONLY
 // Shared camera/depth, height integration and periodic volume noise for fog and sand.
 uniform mat4 u_inverseView;
 // CAMERA_DEPTH
@@ -12,19 +26,6 @@ uniform vec4 u_layerScreenBounds;
 bool outsideGroundLayer() {
     return v_uv.x < u_layerScreenBounds.x || v_uv.y < u_layerScreenBounds.y
           || v_uv.x > u_layerScreenBounds.z || v_uv.y > u_layerScreenBounds.w;
-}
-
-vec2 boardHexCenter(vec2 hex) {
-    return vec2(hex.x * 0.75 + 0.5, hex.y + mod(hex.x, 2.0) * 0.5 + 0.5);
-}
-
-vec2 boardHex(vec2 point) {
-    float column = floor(point.x / 0.75) - 1.0;
-    vec2 hex = vec2(column, floor(point.y - mod(column, 2.0) * 0.5));
-    vec2 delta = abs(point - boardHexCenter(hex));
-    if (delta.y <= 0.5 && delta.x + 0.5 * delta.y <= 0.5) return hex;
-    column += 1.0;
-    return vec2(column, floor(point.y - mod(column, 2.0) * 0.5));
 }
 
 vec3 world(float depth) {
@@ -85,3 +86,4 @@ bool groundBaseSide(vec3 surface, float depth, float base) {
     return surface.z < base - u_groundHollow || hex.x < 0.0 || hex.y < 0.0
           || hex.x >= u_groundBoard.x || hex.y >= u_groundBoard.y;
 }
+#endif

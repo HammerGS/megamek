@@ -26,6 +26,7 @@ final class VulkanBattleHud implements AutoCloseable {
     private final GpuBoardSkin theme;
     final GpuHud hud;
     final GpuBoardTuning tuning;
+    final VulkanFieldOfView fieldOfView;
     private BoardSource.Frame frame;
     private VulkanUnits units;
     private GpuBoardClicks.Pick pick;
@@ -40,6 +41,7 @@ final class VulkanBattleHud implements AutoCloseable {
         this.camera = camera;
         this.source = source;
         keys = new GpuBoardKeys(camera);
+        fieldOfView = new VulkanFieldOfView(gpu, cache, target);
         sprites = new VulkanSprites(gpu, cache, target);
         VulkanHudServices installed = null;
         GpuBoardSkin created = null;
@@ -146,7 +148,7 @@ final class VulkanBattleHud implements AutoCloseable {
 
     @Override
     public void close() {
-        try (sprites; services) {
+        try (sprites; services; fieldOfView) {
             keys.cancel(source);
             try {
                 hud.dispose();

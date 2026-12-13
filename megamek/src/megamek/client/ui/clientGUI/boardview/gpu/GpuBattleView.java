@@ -178,8 +178,6 @@ class GpuBattleView extends ApplicationAdapter {
     private int walkOnPlaced = Entity.NONE;
     /** {@link #walkOnPlaced} of the last frame, whose change starts or ends a walk-in. */
     private int walkOnShown = Entity.NONE;
-    /** The least opacity of the shading outside LOS while deployment's LOS overlay is on. */
-    private static final float LOS_EMPHASIS = .8f;
     /** The status of the frame drawn, which tells a deployment preview from a unit on the board. */
     private GpuBattleStatus.Snapshot shownStatus;
     /** Battle seconds over which such a unit fades in and out. */
@@ -999,8 +997,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (detailChanged) { overlay.terrainChanged(); }
         fieldOfView.update(scene.fieldOfView());
         fieldOfView.configure(tuning.fovStyle(), tuning.fovDarkness(), tuning.sensorStyle(), tuning.sensorDarkness());
-        fieldOfView.emphasize(ui instanceof GpuHud hud
-              && hud.deploymentOverlay() == GpuHudState.DeployOverlay.DAMAGE ? LOS_EMPHASIS : 0);
+        fieldOfView.emphasize(ui instanceof GpuHud hud ? GpuFieldOfView.emphasis(hud) : 0);
         attackEffects.setWind(atmosphereSettings.effects());
         // The board's pressure already reads as vacuum in space or at zero gravity.
         attackEffects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphereSettings.pressure(), false));

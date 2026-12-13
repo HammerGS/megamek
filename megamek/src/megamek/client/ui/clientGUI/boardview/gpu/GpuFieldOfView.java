@@ -37,6 +37,7 @@ final class GpuFieldOfView implements Disposable {
     private Style sensorStyle = SENSOR_STYLE;
     private float sensorDarkness = SENSOR_DARKNESS;
     private BoardFieldOfView previous = BoardFieldOfView.EMPTY;
+    private final float[] uniformValues = new float[3];
     private Texture mask;
     private boolean active;
     private long uploads;
@@ -54,15 +55,30 @@ final class GpuFieldOfView implements Disposable {
         fovFloor = floor;
     }
 
+    static float emphasis(GpuHud hud) {
+        return hud.deploymentOverlay() == GpuHudState.DeployOverlay.DAMAGE ? .8f : 0;
+    }
+
+    static boolean sameMask(BoardFieldOfView a, BoardFieldOfView b) {
+        return a.width() == b.width() && a.height() == b.height() && a.hexes().equals(b.hexes());
+    }
+
+    /** Low bits classify LOS, bit 3 marks a distance-ring tint and bit 4 is outside sensor range. */
+    static int rgba(BoardFieldOfView.Hex hex) {
+        int state = hex.visibility().ordinal();
+        if (hex.visibility() == BoardFieldOfView.Visibility.VISIBLE && (hex.tint() >>> 24) != 0) { state |= 8; }
+        if (hex.outsideSensorRange()) { state |= 16; }
+        return (hex.tint() << 8) | state;
+    }
+
     void update(BoardFieldOfView next) {
         if (previous == next) {
             return;
         }
-        boolean sameMask = previous.width() == next.width() && previous.height() == next.height()
-              && previous.hexes().equals(next.hexes());
+        boolean unchanged = sameMask(previous, next);
         previous = next;
         // Preference changes update uniforms, without allocating pixels or uploading an identical mask.
-        if (sameMask) {
+        if (unchanged) {
             return;
         }
         active = next.active();
@@ -74,16 +90,7 @@ final class GpuFieldOfView implements Disposable {
             pixels.setBlending(Pixmap.Blending.None);
             for (int x = 0; x < next.width(); x++) {
                 for (int y = 0; y < next.height(); y++) {
-                    BoardFieldOfView.Hex hex = next.hexes().get(x * next.height() + y);
-                    // Low bits classify LOS; bit 3 marks a distance-ring tint, bit 4 is outside sensor range.
-                    int state = hex.visibility().ordinal();
-                    if (hex.visibility() == BoardFieldOfView.Visibility.VISIBLE && (hex.tint() >>> 24) != 0) {
-                        state |= 8;
-                    }
-                    if (hex.outsideSensorRange()) {
-                        state |= 16;
-                    }
-                    pixels.drawPixel(x, y, (hex.tint() << 8) | state);
+                    pixels.drawPixel(x, y, rgba(next.hexes().get(x * next.height() + y)));
                 }
             }
             if (mask == null || mask.getWidth() != next.width() || mask.getHeight() != next.height()) {
@@ -114,8 +121,12 @@ final class GpuFieldOfView implements Disposable {
         bindMask(shader, camera);
         shader.setUniformf("u_fovOptions", previous.highlightAlpha() / 255f, previous.spotting() ? 1 : 0);
         shader.setUniformf("u_dimmedDesaturation", DIMMED_DESATURATION);
+        shader.setUniformf("u_fovEdge", edge(camera));
+    }
+
+    static float edge(Camera camera) {
         float pixel = BoardCamera.worldUnitsPerPixel(camera) / BoardGeometry.height();
-        shader.setUniformf("u_fovEdge", Math.max(0.004f, Math.min(0.04f, pixel * 1.5f)));
+        return Math.max(0.004f, Math.min(0.04f, pixel * 1.5f));
     }
 
     /** Source opacity for camera glow uses the same visibility mask without tactical border/tint uniforms. */
@@ -130,11 +141,16 @@ final class GpuFieldOfView implements Disposable {
     }
 
     private void bindEffect(ShaderProgram shader, String uniform, Style style, float darkness, float floor) {
-        float opacity = previous.darken() ? Math.max(floor, previous.darkenAlpha() / 255f * darkness) : 0;
+        effect(uniformValues, 0, previous, style, darkness, floor);
+        shader.setUniformf(uniform, uniformValues[0], uniformValues[1], uniformValues[2]);
+    }
+
+    static void effect(float[] result, int offset, BoardFieldOfView field, Style style, float darkness, float floor) {
+        result[offset] = field.darken() ? Math.max(floor, field.darkenAlpha() / 255f * darkness) : 0;
         // GPU styles are explicit: the grayscale preference must not override Dimmed. An emphasized
         // shading (deployment's LOS overlay) also drains the colour, so the hexes in sight stand apart.
-        boolean grayscale = (style == Style.GRAYSCALE || floor > 0) && previous.darken();
-        shader.setUniformf(uniform, opacity, grayscale ? 1 : 0, style == Style.FOG_OF_WAR ? 1 : 0);
+        result[offset + 1] = (style == Style.GRAYSCALE || floor > 0) && field.darken() ? 1 : 0;
+        result[offset + 2] = style == Style.FOG_OF_WAR ? 1 : 0;
     }
 
     @Override

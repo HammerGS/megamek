@@ -261,13 +261,21 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     /** Set 1 bindings 0 and 1 sample the opaque color and depth. Identical layouts work across target resizes. */
-    public long snapshotLayout() { return snapshot().samples.layout; }
+    public long snapshotLayout() { return snapshot(true).samples.layout; }
 
-    private Snapshot snapshot() {
+    private Snapshot snapshot(boolean refraction) {
         requireDisplay();
-        if (depthIndex < 0) { throw new IllegalStateException("Refraction requires a depth attachment"); }
+        if (depthIndex < 0) { throw new IllegalStateException("Snapshot requires a depth attachment"); }
         if (snapshot == null) { snapshot = new Snapshot(); }
+        if (refraction && snapshot.samples == null) { snapshot.prepareRefraction(); }
         return snapshot;
+    }
+
+    /** Preserve the latest display color. A composite reads depth directly from the line pass. */
+    VulkanImage copyColor(VkCommandBuffer cmd) {
+        var saved = snapshot(false);
+        saved.copy(cmd, 0, 0, width, height, 1);
+        return saved.copies[0];
     }
 
     /**
@@ -278,8 +286,8 @@ public final class VulkanTarget implements AutoCloseable {
         if (w <= 0 || h <= 0 || x < 0 || y < 0 || x > width - w || y > height - h) {
             throw new IllegalArgumentException("Overlay outside target");
         }
-        var saved = snapshot();
-        saved.copy(cmd, x, y, w, h);
+        var saved = snapshot(true);
+        saved.copy(cmd, x, y, w, h, saved.copies.length);
         begin(cmd, saved.overlay, framebuffer, false, x, y, w, h, 0, 0, 0);
         return saved.samples.set;
     }
@@ -341,33 +349,29 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    /** Only targets drawing a refractive pass need copies. Their bindings stay immutable while frames overlap. */
+    /** Composites and refraction share the color copy. Only refractive draws sample displaced depth. */
     private final class Snapshot implements AutoCloseable {
         private final int[] sources = { 0, depthIndex };
-        private final VulkanImage[] copies = new VulkanImage[sources.length];
+        private final VulkanImage[] copies = { copyImage(0), null };
         private long overlay;
         private Samples samples;
 
-        Snapshot() {
-            try {
-                overlay = createRenderPass(formats, true);
-                for (int i = 0; i < copies.length; i++) {
-                    int source = sources[i];
-                    copies[i] = new VulkanImage(gpu, width, height, formats[source],
-                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, aspect(source));
-                }
-                samples = new Samples(copies, VK_SHADER_STAGE_FRAGMENT_BIT);
-            } catch (RuntimeException | Error failure) {
-                close();
-                throw failure;
-            }
+        private VulkanImage copyImage(int source) {
+            return new VulkanImage(gpu, width, height, formats[source],
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, aspect(source));
         }
 
-        void copy(VkCommandBuffer cmd, int x, int y, int w, int h) {
+        void prepareRefraction() {
+            if (overlay == 0) { overlay = createRenderPass(formats, true); }
+            if (copies[1] == null) { copies[1] = copyImage(depthIndex); }
+            samples = new Samples(copies, VK_SHADER_STAGE_FRAGMENT_BIT);
+        }
+
+        void copy(VkCommandBuffer cmd, int x, int y, int w, int h, int count) {
             try (var stack = MemoryStack.stackPush()) {
                 // Discard the prior snapshot only after all displaced samples from earlier frames have finished.
-                var barriers = VkImageMemoryBarrier.calloc(copies.length, stack);
-                for (int i = 0; i < copies.length; i++) {
+                var barriers = VkImageMemoryBarrier.calloc(count, stack);
+                for (int i = 0; i < count; i++) {
                     barriers.get(i).sType$Default().image(copies[i].handle())
                           .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                           .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
@@ -381,7 +385,7 @@ public final class VulkanTarget implements AutoCloseable {
                 region.srcOffset().set(x, y, 0);
                 region.dstOffset().set(x, y, 0);
                 region.extent().set(w, h, 1);
-                for (int i = 0; i < copies.length; i++) {
+                for (int i = 0; i < count; i++) {
                     int source = sources[i];
                     region.srcSubresource().aspectMask(aspect(source)).layerCount(1);
                     region.dstSubresource().aspectMask(aspect(source)).layerCount(1);
@@ -404,7 +408,7 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    /** Retire refraction copies after the last submission that reads them has finished. */
+    /** Retire snapshot copies after the last submission that reads them has finished. */
     public void releaseSnapshot() {
         if (snapshot != null) { snapshot.close(); snapshot = null; }
     }

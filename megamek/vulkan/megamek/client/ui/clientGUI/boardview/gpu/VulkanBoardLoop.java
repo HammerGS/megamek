@@ -277,6 +277,8 @@ final class VulkanBoardLoop {
                 board.eid(tuning.wireframe());
                 var hud = battle.hud.state;
                 var current = timeline.presented();
+                var field = battle.fieldOfView;
+                board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
                 view.units().marks(view.ui().bands(), current, hud, battle.hovered(), pick.coords());
                 view.ui().route(board, current, game, battle.hovered(), factor);
                 view.input().battle(battle);

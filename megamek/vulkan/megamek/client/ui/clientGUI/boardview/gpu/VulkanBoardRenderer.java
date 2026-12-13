@@ -44,6 +44,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanMaterials materials;
     private final VulkanDamage damage;
     private VulkanCombat combat;
+    private VulkanFieldOfView fieldOfView;
     private int combatDraws;
     private final VulkanCover cover;
     private final VulkanShadow shadow;
@@ -175,6 +176,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     boolean eid() { return eid; }
+
+    /** Borrowed from the live HUD for this frame, after opaque surfaces and before tactical marks. */
+    void fieldOfView(VulkanFieldOfView field) { fieldOfView = field; }
     long uploadBytes() { return uploadBytes; }
     void setGrass(boolean enabled, float height) {
         if (cover != null) { cover.setGrass(enabled, height); }
@@ -332,6 +336,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             }
         }
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
+        if (fieldOfView != null) {
+            fieldOfView.draw(cmd, board, camera);
+            calls++;
+        }
         calls += combatDraws + units.drawOverlays(cmd, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }

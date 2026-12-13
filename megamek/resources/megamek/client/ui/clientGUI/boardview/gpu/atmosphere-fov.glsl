@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // FoV is a rules-derived mask applied to reconstructed world positions, never a repaint of terrain artwork.
+#ifndef VK_BOARD
 uniform sampler2D u_fov;
 uniform float u_fovEnabled;
 uniform vec2 u_fovSize;
@@ -11,9 +12,17 @@ uniform vec3 u_sensorEffect; // Same settings for hexes outside visual and senso
 uniform float u_dimmedDesaturation;
 uniform float u_fovEdge;
 
+vec3 fovPosition(vec2 uv, float depth) {
+    vec4 point = u_fovInverseView * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    return point.xyz / point.w;
+}
+
+vec4 fovCell(ivec2 cell) { return texelFetch(u_fov, cell, 0); }
+#endif
+
 vec4 fovAt(vec2 hex) {
     if (hex.x < 0.0 || hex.y < 0.0 || hex.x >= u_fovSize.x || hex.y >= u_fovSize.y) return vec4(0.0);
-    return texture(u_fov, (hex + 0.5) / u_fovSize);
+    return fovCell(ivec2(hex));
 }
 
 float fovState(vec4 value) {
@@ -22,7 +31,7 @@ float fovState(vec4 value) {
 
 vec3 fovEffect(vec4 mask) {
     // BLOCKED also includes ordinary LOS obstructions and previews without a selected sensor.
-    return mask.a * 255.0 >= 15.5 ? u_sensorEffect : u_fovEffect;
+    return mask.a * 255.0 >= 15.5 ? u_sensorEffect.xyz : u_fovEffect.xyz;
 }
 
 float fovOpacity(vec4 mask) {
@@ -31,13 +40,13 @@ float fovOpacity(vec4 mask) {
     return effect.z > 0.5 ? 1.0 - pow(1.0 - effect.x, 4.0) : effect.x;
 }
 
-vec3 fovPosition(vec2 uv, float depth) {
-    vec4 point = u_fovInverseView * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    return point.xyz / point.w;
-}
-
 vec3 fovNormal(vec3 position) {
+#ifdef VK_BOARD
+    // The top-left framebuffer origin reverses the screen-space Y derivative.
+    vec3 normal = cross(dFdy(position), dFdx(position));
+#else
     vec3 normal = cross(dFdx(position), dFdy(position));
+#endif
     return normal / max(length(normal), 0.000001);
 }
 
@@ -47,6 +56,7 @@ vec2 fovSurfaceHex(vec3 position, vec3 normal) {
     return boardHex(vec2(inside.x, -inside.y) / u_fovHexSize);
 }
 
+#ifndef VK_BOARD
 float fovHeatTransmission(vec2 uv, float depth) {
     vec3 position = fovPosition(uv, depth);
     vec3 normal = fovNormal(position);
@@ -54,8 +64,11 @@ float fovHeatTransmission(vec2 uv, float depth) {
     if (depth >= 1.0) return 1.0;
     return 1.0 - fovOpacity(fovAt(fovSurfaceHex(position, normal)));
 }
+#endif
 
 float fovBorder(vec2 neighbor, float distance, vec4 mask) {
+    // A hex interior cannot contribute to this edge. Avoid fetching its neighbor there.
+    if (distance >= u_fovEdge * 2.0) return 0.0;
     float state = fovState(mask);
     vec4 otherMask = fovAt(neighbor);
     float other = fovState(otherMask);
@@ -65,11 +78,7 @@ float fovBorder(vec2 neighbor, float distance, vec4 mask) {
     return 1.0 - smoothstep(u_fovEdge * 0.5, u_fovEdge * 2.0, distance);
 }
 
-vec3 fieldOfView(vec3 color, float depth) {
-    vec3 position = fovPosition(v_uv, depth);
-    vec3 normal = fovNormal(position);
-    // Derivatives need the whole pixel quad, including background lanes at silhouettes.
-    if (depth >= 1.0) return color;
+vec3 fieldOfViewAt(vec3 color, vec3 position, vec3 normal) {
     float horizontal = smoothstep(0.35, 0.80, abs(normal.z));
     vec2 point = vec2(position.x, -position.y) / u_fovHexSize;
     vec2 hex = fovSurfaceHex(position, normal);
@@ -113,3 +122,13 @@ vec3 fieldOfView(vec3 color, float depth) {
     }
     return color;
 }
+
+#ifndef VK_BOARD
+vec3 fieldOfView(vec3 color, float depth) {
+    vec3 position = fovPosition(v_uv, depth);
+    vec3 normal = fovNormal(position);
+    // Derivatives need the whole pixel quad, including background lanes at silhouettes.
+    if (depth >= 1.0) return color;
+    return fieldOfViewAt(color, position, normal);
+}
+#endif
