@@ -42,6 +42,7 @@ import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay.PhysicalCommand;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay.ReportCommand;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.interfaces.IStartingPositions;
@@ -82,12 +83,12 @@ final class GpuCommandDock implements GpuHud.Component {
      * (GpuMoveContext); {@code jump} the Jump gait of a unit that has jump MP and
      * {@code elevation} the elevation stepper of a unit that flies or dives; {@code run} the Run gait of a unit faster
      * running than walking (not infantry, which move at one speed); {@code setup} the ids of the deploying unit's setup
-     * tiles (GpuDeploySetup).
+     * tiles (GpuDeploySetup); {@code flightActions} the ids of a flight's action slots.
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
           boolean stop, boolean legend, boolean steps, boolean back, boolean context,
           boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
-          List<List<String>> travel) { }
+          List<List<String>> travel, List<String> flightActions) { }
 
     /**
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
@@ -163,6 +164,15 @@ final class GpuCommandDock implements GpuHud.Component {
     private static final String DECELERATE = MoveCommand.MOVE_DEC.getCmd();
     private static final String TURN = MoveCommand.MOVE_TURN.getCmd();
     private static final String FLY_OFF = MoveCommand.MOVE_FLY_OFF.getCmd();
+    private static final String MANEUVER = MoveCommand.MOVE_MANEUVER.getCmd();
+    private static final String EVADE = MoveCommand.MOVE_EVADE_AERO.getCmd();
+    private static final String LAND = MoveCommand.MOVE_LAND.getCmd();
+    private static final String VERTICAL_LAND = MoveCommand.MOVE_VERT_LAND.getCmd();
+    private static final String HOVER = MoveCommand.MOVE_HOVER.getCmd();
+    private static final String RAM = MoveCommand.MOVE_RAM.getCmd();
+    private static final String LAUNCH = MoveCommand.MOVE_LAUNCH.getCmd();
+    /** A flight action's height: its caption over a short sub-label, lower than the row above. */
+    private static final float FLIGHT_ACTION = 40;
     /** The velocity read-out's least width, wide enough for "3→4". */
     private static final float VELOCITY = 44;
     /** A flight's Turn button: "↰ TURN" over its price, narrower than Accelerate so the row fits a 1280 screen. */
@@ -301,6 +311,31 @@ final class GpuCommandDock implements GpuHud.Component {
     private final Label thrustMax;
     private final Label flownCaption;
     private final Label flownToGo;
+    /**
+     * The flight's actions row under the meters (GpuFlightActions): Maneuver, Evade, the landing slot (Land, with
+     * V-Land beside it, V-Land alone, or Hover), Ram and a carrier's Launch. A slot that applies to the unit stays in
+     * place, disabled with a short reason, while it can't be used.
+     */
+    private final Table flightActions = new Table();
+    private final Cell<Actor> flightActionsCell;
+    private final UiButton maneuver;
+    private final TextTooltip maneuverTip;
+    private final UiButton evade;
+    private final TextTooltip evadeTip;
+    /** Evade while the path evades: outlined and captioned in amber, as a mode it is in. */
+    private final TextButton.TextButtonStyle evadingStyle;
+    private final UiButton land;
+    private final TextTooltip landTip;
+    private final UiButton verticalLand;
+    private final TextTooltip verticalLandTip;
+    private final UiButton hover;
+    private final TextTooltip hoverTip;
+    private final UiButton ram;
+    private final TextTooltip ramTip;
+    private final UiButton launch;
+    private final TextTooltip launchTip;
+    /** The thrust Evade would spend, which the thrust meter previews while the pointer is over it. */
+    private int evadePreview;
     private final UiButton undo;
     private final UiButton waypoint;
     private final UiButton clearRoute;
@@ -565,6 +600,33 @@ final class GpuCommandDock implements GpuHud.Component {
         flown.add(flownMeter).colspan(3).growX().height(10).padTop(3);
         meters.add(thrust).growX().uniformX().minWidth(0);
         meters.add(flown).growX().uniformX().minWidth(0).padLeft(18);
+        maneuver = flightAction("maneuver", "GpuBoard.hud.flight.act.maneuver", "dock-maneuver", true);
+        maneuverTip = ui.tip(maneuver);
+        onChange(maneuver, () -> run(MANEUVER));
+        evade = flightAction("evade", "GpuBoard.hud.flight.act.evade", "dock-evade", false);
+        evadeTip = ui.tip(evade);
+        // MegaMek never re-enables its Evade after an undo, so the dock plans it itself.
+        onChange(evade, this::toggleEvade);
+        evadingStyle = new TextButton.TextButtonStyle(ui.skin.get("hud", TextButton.TextButtonStyle.class));
+        evadingStyle.up = ui.skin.newDrawable("button-auto", UiTheme.AMBER);
+        evadingStyle.fontColor = UiTheme.AMBER;
+        thrustMeter.preview(() -> evade.isOver() && !evade.isDisabled() ? evadePreview : 0);
+        land = flightAction("land", "GpuBoard.hud.flight.act.land", "dock-land", false);
+        landTip = ui.tip(land);
+        onChange(land, () -> run(LAND));
+        verticalLand = flightAction("vertical-land", "GpuBoard.hud.flight.act.verticalLand", "dock-vertical-land",
+              false);
+        verticalLandTip = ui.tip(verticalLand);
+        onChange(verticalLand, () -> run(VERTICAL_LAND));
+        hover = flightAction("hover", "GpuBoard.hud.flight.act.hover", "dock-hover", false);
+        hoverTip = ui.tip(hover);
+        onChange(hover, () -> run(HOVER));
+        ram = flightAction("ram", "GpuBoard.hud.flight.act.ram", "dock-ram", false);
+        ramTip = ui.tip(ram);
+        onChange(ram, () -> run(RAM));
+        launch = flightAction("rocket", "GpuBoard.hud.flight.act.launch", "dock-launch", false);
+        launchTip = ui.tip(launch);
+        onChange(launch, () -> run(LAUNCH));
         undo = button("hud", "undo", null, null, "dock-undo");
         undo.pad(0, 8, 0, 8);
         onChange(undo, () -> source.moves().undo());
@@ -701,6 +763,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         metersCell = root.add((Actor) null).growX();
         root.row();
+        flightActionsCell = root.add((Actor) null).growX();
+        root.row();
         standNoteCell = root.add((Actor) null).growX();
         root.row();
         row2Cell = root.add((Actor) null).growX();
@@ -748,6 +812,34 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         button.add(line).minWidth(0).row();
         button.add(sub).minWidth(0).padTop(2);
+    }
+
+    /**
+     * A flight action (the actions row): its glyph at the left, the caption over a short sub-label, and a chevron at
+     * the right for one that opens a picker.
+     */
+    private UiButton flightAction(String icon, String key, String name, boolean opens) {
+        UiButton button = button("hud", null, text(key), "", name);
+        Label caption = button.getLabel();
+        Label sub = button.details.getFirst();
+        UiKit.size(sub, "hud-sub", 9);
+        caption.setAlignment(Align.left);
+        sub.setAlignment(Align.left);
+        button.clearChildren();
+        UiKit.Icon glyph = ui.icon(icon, 17, Color.WHITE);
+        button.icons.add(glyph);
+        button.add(glyph).padRight(5);
+        Table lines = new Table();
+        lines.add(caption).growX().minWidth(0).row();
+        lines.add(sub).growX().minWidth(0).padTop(1);
+        button.add(lines).growX().minWidth(0);
+        if (opens) {
+            UiKit.Icon chevron = ui.icon("chevron-right", 12, Color.WHITE);
+            button.icons.add(chevron);
+            button.add(chevron).padLeft(2);
+        }
+        button.pad(0, 6, 0, 6);
+        return button;
     }
 
     /** One legend sample (.leg): a 14-unit dashed stroke and its word, in the band's color. Returns the word. */
@@ -816,7 +908,8 @@ final class GpuCommandDock implements GpuHud.Component {
                     : List.of(),
               setup == null ? List.of() : setup.tiles().stream().map(GpuDeploySetup.Tile::id).toList(),
               variant == Variant.BOT_ORDERS ? botTravelRows().stream()
-                    .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of());
+                    .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of(),
+              variant == Variant.FLIGHT ? flightSlots() : List.of());
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
@@ -1159,6 +1252,7 @@ final class GpuCommandDock implements GpuHud.Component {
         row2Cell.setActor(row2.getCells().isEmpty() ? null : row2);
         boolean flight = shape.variant() == Variant.FLIGHT;
         metersCell.setActor(flight ? meters : null).padBottom(flight ? GAP + 2 : 0);
+        layoutFlightActions(shape.flightActions());
         // A bot lance's travel tiles: a row of tiles per group, each setting sent at once.
         travelRow.clearChildren();
         travelTiles.clear();
@@ -1457,6 +1551,7 @@ final class GpuCommandDock implements GpuHud.Component {
         velocityHexes.setText(flight.scale() > 1 ? text("GpuBoard.hud.flight.hexes", flight.velocity() * flight.scale())
               : "");
         showMeters(flight);
+        showFlightActions(flight, move);
         undo.setDisabled(!move.canUndo());
         showForms(move, entering);
         if (shown.elevation()) {
@@ -1466,7 +1561,7 @@ final class GpuCommandDock implements GpuHud.Component {
             note(null, UiTheme.MUTED, "info");
             main(text("GpuBoard.hud.dock.confirmMove"), false);
         } else {
-            showFlightNote(flight);
+            showFlightNote(flight, name(unit));
             if (flyingOff(flight)) {
                 BoardScene.Command off = command(FLY_OFF);
                 main(off == null ? text("GpuBoard.hud.flight.flyOff") : off.label(), enabled(off));
@@ -1506,7 +1601,9 @@ final class GpuCommandDock implements GpuHud.Component {
     /** The thrust meter (spent of the safe thrust, the maximum) and the flown one (hexes flown of the velocity's). */
     private void showMeters(GpuFlight flight) {
         thrustMeter.set(flight.thrust(), flight.safe(), flight.max());
-        thrustCaption.setText(text("GpuBoard.hud.flight.thrust", flight.thrust(), flight.safe()));
+        GpuFlightActions.Evade evading = flight.actions().evade();
+        thrustCaption.setText(text("GpuBoard.hud.flight.thrust", flight.thrust(), flight.safe())
+              + (evading.planned() ? " " + text("GpuBoard.hud.flight.thrustEvade", evading.cost()) : ""));
         thrustCaption.setColor(flight.overThrust() ? UiTheme.AMBER : UiTheme.MUTED);
         thrustMax.setText(text("GpuBoard.hud.flight.max", flight.max()));
         flownMeter.set(flight.flown(), 0, flight.total());
@@ -1516,12 +1613,196 @@ final class GpuCommandDock implements GpuHud.Component {
     }
 
     /**
-     * The flight's note, the most pressing first: a stall, the control rolls the move brings (or the overthrust that
-     * makes them harder), leaving the map, then where it may turn.
+     * The flight's action slots that apply to the unit, while MegaMek offers their commands: Maneuver for a unit with
+     * maneuvers, Evade, its landing slot, Ram and a carrier's Launch. None while a walk-on unit sets up its entry.
      */
-    private void showFlightNote(GpuFlight flight) {
+    private List<String> flightSlots() {
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        GpuFlight flight = move.traits().flight();
+        if (flight == null || move.traits().entering()) {
+            return List.of();
+        }
+        GpuFlightActions actions = flight.actions();
+        List<String> slots = new ArrayList<>();
+        if (!actions.maneuvers().isEmpty() && command(MANEUVER) != null) {
+            slots.add(MANEUVER);
+        }
+        if (command(EVADE) != null) {
+            slots.add(EVADE);
+        }
+        slots.addAll(landingSlots(actions.landing()));
+        if (command(RAM) != null) {
+            slots.add(RAM);
+        }
+        if (actions.carrier() && command(LAUNCH) != null) {
+            slots.add(LAUNCH);
+        }
+        return slots;
+    }
+
+    /**
+     * The landing slot: Land, V-Land for a spheroid, both side by side for a VSTOL; a VSTOL that can't land now
+     * hovers instead.
+     */
+    private List<String> landingSlots(GpuFlightActions.Landing landing) {
+        boolean horizontal = landing.horizontal() && command(LAND) != null;
+        boolean vertical = landing.vertical() && command(VERTICAL_LAND) != null;
+        boolean lands = horizontal && enabled(command(LAND)) || vertical && enabled(command(VERTICAL_LAND));
+        if (landing.hovers() && !lands && command(HOVER) != null) {
+            return List.of(HOVER);
+        }
+        List<String> slots = new ArrayList<>();
+        if (horizontal) {
+            slots.add(LAND);
+        }
+        if (vertical) {
+            slots.add(VERTICAL_LAND);
+        }
+        return slots;
+    }
+
+    /** The flight's actions row: a slot per action, Land and V-Land sharing one. */
+    private void layoutFlightActions(List<String> slots) {
+        flightActions.clearChildren();
+        float side = slots.contains(LAND) && slots.contains(VERTICAL_LAND) ? 5 : 6;
+        land.pad(0, side, 0, side);
+        verticalLand.pad(0, side, 0, side);
+        Table landing = null;
+        for (String slot : slots) {
+            UiButton button = flightActionButton(slot);
+            if (slot.equals(LAND) || slot.equals(VERTICAL_LAND)) {
+                if (landing == null) {
+                    landing = new Table();
+                    flightActions.add(landing).growX().uniformX().minWidth(0).height(FLIGHT_ACTION).padLeft(GAP);
+                }
+                landing.add(button).growX().uniformX().minWidth(0).height(FLIGHT_ACTION)
+                      .padLeft(landing.getCells().isEmpty() ? 0 : SEGMENT);
+            } else {
+                flightActions.add(button).growX().uniformX().minWidth(0).height(FLIGHT_ACTION).padLeft(GAP);
+            }
+        }
+        if (flightActions.getCells().notEmpty()) {
+            flightActions.getCells().first().padLeft(0);
+        }
+        boolean any = flightActions.getCells().notEmpty();
+        flightActionsCell.setActor(any ? flightActions : null).padBottom(any ? GAP : 0);
+    }
+
+    private UiButton flightActionButton(String slot) {
+        if (slot.equals(MANEUVER)) {
+            return maneuver;
+        } else if (slot.equals(EVADE)) {
+            return evade;
+        } else if (slot.equals(LAND)) {
+            return land;
+        } else if (slot.equals(VERTICAL_LAND)) {
+            return verticalLand;
+        } else if (slot.equals(HOVER)) {
+            return hover;
+        } else if (slot.equals(RAM)) {
+            return ram;
+        }
+        return launch;
+    }
+
+    /**
+     * The flight's actions: each slot's state and a short sub-label, the reason it can't be used when it can't, and
+     * Evade pressed in amber while the path evades.
+     */
+    private void showFlightActions(GpuFlight flight, GpuMovePlan.Snapshot move) {
+        GpuFlightActions actions = flight.actions();
+        List<String> slots = shown.flightActions();
+        evadePreview = 0;
+        if (slots.contains(MANEUVER)) {
+            showManeuver(actions);
+        }
+        if (slots.contains(EVADE)) {
+            showEvade(actions.evade());
+        }
+        GpuFlightActions.Landing landing = actions.landing();
+        for (UiButton button : List.of(land, verticalLand)) {
+            BoardScene.Command command = command(button == land ? LAND : VERTICAL_LAND);
+            boolean able = enabled(command);
+            button.setDisabled(!able);
+            actionSub(button, text(able ? "GpuBoard.hud.flight.act.landReady"
+                  : move.canUndo() ? "GpuBoard.hud.flight.act.landFirst"
+                  : landing.altitude() != 1 ? "GpuBoard.hud.flight.act.landAltitude"
+                  : "GpuBoard.hud.flight.act.unavailable"));
+            (button == land ? landTip : verticalLandTip).getActor().setText(command == null ? ""
+                  : text("GpuBoard.hud.flight.act.landTip", command.label()));
+        }
+        BoardScene.Command hoverCommand = command(HOVER);
+        hover.setDisabled(!enabled(hoverCommand));
+        hover.pressed(landing.hovering());
+        actionSub(hover, text(landing.hovering() ? "GpuBoard.hud.flight.act.hovering"
+              : enabled(hoverCommand) ? "GpuBoard.hud.flight.act.hoverReady" : "GpuBoard.hud.flight.act.unavailable"));
+        hoverTip.getActor().setText(hoverCommand == null ? "" : hoverCommand.label());
+        BoardScene.Command ramCommand = command(RAM);
+        ram.setDisabled(!enabled(ramCommand));
+        actionSub(ram, text(enabled(ramCommand) ? "GpuBoard.hud.flight.act.ramReady"
+              : "GpuBoard.hud.flight.act.unavailable"));
+        ramTip.getActor().setText(ramCommand == null ? "" : ramCommand.label());
+        BoardScene.Command launchCommand = command(LAUNCH);
+        launch.setDisabled(actions.carried() == 0 || !enabled(launchCommand));
+        actionSub(launch, actions.carried() == 0 ? text("GpuBoard.hud.flight.act.launchNone")
+              : text("GpuBoard.hud.flight.act.launchReady", actions.carried()));
+        launchTip.getActor().setText(launchCommand == null ? "" : launchCommand.label());
+    }
+
+    /** Maneuver: how many are open now, or the one planned; the picker it opens says why the others are closed. */
+    private void showManeuver(GpuFlightActions actions) {
+        if (actions.planned() != ManeuverType.MAN_NONE) {
+            String name = GpuFlightActions.name(actions.planned());
+            maneuver.setDisabled(true);
+            actionSub(maneuver, text("GpuBoard.hud.flight.act.maneuverPlanned", name));
+            maneuverTip.getActor().setText(text("GpuBoard.hud.flight.act.maneuverPlannedTip", name));
+            return;
+        }
+        int open = actions.open();
+        maneuver.setDisabled(open == 0 || !enabled(command(MANEUVER)));
+        actionSub(maneuver, open == 0 ? text("GpuBoard.hud.flight.act.maneuverNone")
+              : text("GpuBoard.hud.flight.act.maneuverOpen", open, actions.maneuvers().size()));
+        maneuverTip.getActor().setText(text("GpuBoard.hud.flight.act.maneuverTip"));
+    }
+
+    /** Evade: a toggle that shows its price, amber while the path evades; the thrust meter previews it on hover. */
+    private void showEvade(GpuFlightActions.Evade evading) {
+        boolean on = evading.planned();
+        evade.setDisabled(!on && evading.why() != null);
+        TextButton.TextButtonStyle style = on ? evadingStyle : plainStyle;
+        if (evade.getStyle() != style) {
+            evade.setStyle(style);
+        }
+        evade.setText(UiTheme.upper(text(on ? "GpuBoard.hud.flight.act.evading" : "GpuBoard.hud.flight.act.evade")));
+        actionSub(evade, !on && evading.why() != null ? evading.why()
+              : text("GpuBoard.hud.flight.act.evadeSub", evading.cost(), evading.bonus()));
+        evadeTip.getActor().setText(on ? text("GpuBoard.hud.flight.act.evadeOffTip", evading.cost())
+              : evading.why() != null ? evading.why()
+              : text(evading.fires() ? "GpuBoard.hud.flight.act.evadeTipFires" : "GpuBoard.hud.flight.act.evadeTip",
+                    evading.cost(), evading.bonus()));
+        evadePreview = on ? 0 : evading.cost();
+    }
+
+    private static void actionSub(UiButton button, String text) {
+        button.details.getFirst().setText(text);
+    }
+
+    /** Evade's click: the path evades, or stops evading. */
+    private void toggleEvade() {
+        GpuFlight flight = inputs == null ? null : inputs.frame().panels().move().traits().flight();
+        if (flight != null) {
+            source.moves().evade(!flight.actions().evade().planned());
+        }
+    }
+
+    /**
+     * The flight's note, the most pressing first: a stall, the control rolls the move brings, evading (what it costs
+     * the unit {@code name}), the overthrust that makes rolls harder, leaving the map, then where it may turn.
+     */
+    private void showFlightNote(GpuFlight flight, String name) {
         List<GpuFlight.Roll> rolls = flight.rolls().stream()
               .filter(roll -> roll.risk() != GpuFlight.Risk.STALL).toList();
+        GpuFlightActions.Evade evading = flight.actions().evade();
         if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
         } else if (!rolls.isEmpty()) {
@@ -1532,6 +1813,9 @@ final class GpuCommandDock implements GpuHud.Component {
                 note += " " + text("GpuBoard.hud.flight.moreRolls", rolls.size() - 1);
             }
             note(note, UiTheme.AMBER, "warn");
+        } else if (evading.planned()) {
+            note(text(evading.fires() ? "GpuBoard.hud.flight.noteEvadeFires" : "GpuBoard.hud.flight.noteEvade",
+                  evading.bonus(), name), UiTheme.AMBER, "evade");
         } else if (flight.overThrust()) {
             note(text("GpuBoard.hud.flight.noteOverThrust", flight.thrust(), flight.safe()), UiTheme.AMBER, "warn");
         } else if (flight.exit() != null) {
@@ -2888,6 +3172,7 @@ final class GpuCommandDock implements GpuHud.Component {
         if (variant == Variant.FLIGHT) {
             shown.add(ACCELERATE);
             shown.add(DECELERATE);
+            shown.addAll(flightSlots());
         }
         return shown;
     }

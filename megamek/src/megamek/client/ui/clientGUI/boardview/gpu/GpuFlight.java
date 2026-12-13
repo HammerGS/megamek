@@ -34,11 +34,11 @@ import megamek.common.weapons.TeleMissile;
  * still owes, each marked with the turn it allows there; {@code exit} where those leave the map, null while they end on
  * it. {@code rolls} are the control rolls the move would make the server ask for (MovePathHandler), {@code stalls}
  * whether one of them is a stall. {@code fuel} is the fuel left and {@code fuelUsed} what the move burns, both -1
- * without fuel consumption.
+ * without fuel consumption. {@code actions} are its maneuvers, evading, landing and launching.
  */
 record GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
       Turn turnLeft, Turn turnRight, List<Owed> owed, @Nullable Exit exit, List<Roll> rolls, int fuel,
-      int fuelUsed) {
+      int fuelUsed, GpuFlightActions actions) {
 
     /** On a ground map, the hexes a fighter flies before its first thrust turn and between turns (TW p. 241). */
     static final int GROUND_TURN_HEXES = 8;
@@ -46,6 +46,14 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     GpuFlight {
         owed = List.copyOf(owed);
         rolls = List.copyOf(rolls);
+    }
+
+    /** A flight without actions (tests and previews). */
+    GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
+          Turn turnLeft, Turn turnRight, List<Owed> owed, @Nullable Exit exit, List<Roll> rolls, int fuel,
+          int fuelUsed) {
+        this(start, velocity, left, thrust, safe, max, togo, scale, flown, turnLeft, turnRight, owed, exit, rolls, fuel,
+              fuelUsed, GpuFlightActions.NONE);
     }
 
     /** A flight with only its numbers: no turns, nothing owed, no rolls and no fuel (tests and previews). */
@@ -185,7 +193,8 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
             }
         }
         return new GpuFlight(aero.getCurrentVelocity(), velocity, path.getFinalVelocityLeft(), path.getMpUsed(),
-              entity.getWalkMP(), entity.getRunMP(), togo, scale, flown, left, right, owed, exit, rolls, fuel, used);
+              entity.getWalkMP(), entity.getRunMP(), togo, scale, flown, left, right, owed, exit, rolls, fuel, used,
+              GpuFlightActions.of(aero, entity, path, board));
     }
 
     /**

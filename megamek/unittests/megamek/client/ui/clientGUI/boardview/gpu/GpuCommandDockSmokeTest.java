@@ -51,6 +51,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
+import megamek.common.ManeuverType;
 import megamek.common.OffBoardDirection;
 import megamek.common.ResolvedAttack;
 import megamek.common.actions.ArtilleryAttackAction;
@@ -1036,13 +1037,24 @@ class GpuCommandDockSmokeTest {
                   command("MoveDecelerate", "Decelerate", false), command("MoveAccNext", "Accelerate next", true),
                   command("moveRaiseElevation", "Go Up", true), command("moveLowerElevation", "Go Down", true),
                   command("MoveEvadeAero", "Evade", true), command("MoveOff", "Fly Off", true),
+                  command("MoveManeuver", "Maneuver", true), command("MoveLand", "Land", false),
+                  command("MoveRam", "Ram", true),
                   command(DONE, "Move", true), command(GpuBoardActions.CLEAR_ID, "Clear", true));
             List<GpuFlight.Owed> owed = List.of(new GpuFlight.Owed(new Coords(4, 3), 0, 0, GpuFlight.Mark.NONE),
                   new GpuFlight.Owed(new Coords(4, 2), 0, 0, GpuFlight.Mark.FREE),
                   new GpuFlight.Owed(new Coords(4, 1), 0, 0, GpuFlight.Mark.THRUST));
+            // Its actions row: two of three maneuvers open, Evade for 2 thrust, Land (not before moving) and Ram.
+            GpuFlightActions.Evade evadable = new GpuFlightActions.Evade(false, 2, 3, false, null);
+            GpuFlightActions.Landing high = new GpuFlightActions.Landing(5, true, false, false, false);
+            List<GpuFlightActions.Maneuver> maneuvers = List.of(
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_LOOP, 4, 6, "Needs velocity 4 · now 3"),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_IMMELMAN, 4, 6, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SPLIT_S, 2, 7, null));
+            GpuFlightActions actions = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, high, false,
+                  0);
             GpuFlight flying = new GpuFlight(3, 4, 4, 1, 5, 8, 40, 16, 24, new GpuFlight.Turn(true, 1, null, null),
                   new GpuFlight.Turn(false, 0, "Fly 2 more hexes straight before turning again.", "In 2 hexes"),
-                  owed, null, List.of(), 40, 2);
+                  owed, null, List.of(), 40, 2, actions);
             Shot aero = flight(flying, aeroCommands);
             Dock dock = dock(hud, aero);
             show(hud, dock, aero);
@@ -1070,12 +1082,22 @@ class GpuCommandDockSmokeTest {
                   button(dock, "dock-secondary").getText().toString());
             assertEquals(Messages.getString("GpuBoard.hud.flight.foot", "N") + " · "
                   + Messages.getString("GpuBoard.hud.flight.fuelBurns", 40, 2), label(dock, "dock-foot"));
+            assertFalse(button(dock, "dock-maneuver").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.maneuverOpen", 2, 3), sub(dock, "dock-maneuver"));
+            assertFalse(button(dock, "dock-evade").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.evadeSub", 2, 3), sub(dock, "dock-evade"));
+            assertTrue(button(dock, "dock-land").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landFirst"), sub(dock, "dock-land"));
+            assertFalse(button(dock, "dock-ram").isDisabled());
+            assertNull(dock.find("dock-launch"), "only a carrier launches");
+            assertNull(dock.find("dock-hover"), "only a VSTOL hovers");
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-flight").dispose();
             for (int[] size : new int[][] { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 } }) {
                 hud.size(size[0], size[1]);
                 show(hud, dock, aero);
-                for (String name : List.of("dock-accelerate", "dock-decelerate", "dock-turn-left", "dock-turn-right")) {
+                for (String name : List.of("dock-accelerate", "dock-decelerate", "dock-turn-left", "dock-turn-right",
+                      "dock-maneuver", "dock-evade", "dock-land", "dock-ram")) {
                     Label caption = button(dock, name).getLabel();
                     assertTrue(caption.getPrefWidth() <= caption.getWidth() + .5f,
                           name + " fits its caption at " + size[0] + "x" + size[1] + ": " + caption.getPrefWidth()
@@ -1094,10 +1116,30 @@ class GpuCommandDockSmokeTest {
             verify(moves).flyOn();
             click(hud, button(dock, "dock-main"));
             assertEquals(List.of(), ran, "nothing to confirm while hexes are owed");
+            click(hud, button(dock, "dock-evade"));
+            verify(moves).evade(true);
+            click(hud, button(dock, "dock-ram"));
+            assertEquals(List.of("MoveRam"), ran);
+            ran.clear();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
-            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "EVADE", "FLY OFF"), texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
             click(hud, button(dock, "dock-more"));
+
+            // Evading: the toggle is on in amber, the thrust caption and the note say what it costs.
+            GpuFlight evading = new GpuFlight(3, 4, 4, 3, 5, 8, 40, 16, 24, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 2, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Evade(true, 2, 3, false, null), high, false, 0));
+            Shot evasive = flight(evading, aeroCommands);
+            show(hud, dock, evasive);
+            assertEquals("EVADING", button(dock, "dock-evade").getText().toString());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.thrust", 3, 5) + " "
+                  + Messages.getString("GpuBoard.hud.flight.thrustEvade", 2), label(dock, "dock-thrust"));
+            assertTrue(label(dock, "dock-stand-note").startsWith(Messages.getString("GpuBoard.hud.flight.noteEvade",
+                  3, "@").split("@")[0]), label(dock, "dock-stand-note"));
+            hud.capture("g6-movement-flight-evading").dispose();
+            click(hud, button(dock, "dock-evade"));
+            verify(moves).evade(false);
 
             // At the north edge with velocity left: the main button flies off.
             GpuFlight edge = new GpuFlight(3, 3, 1, 0, 5, 8, 10, 16, 38, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
@@ -2102,6 +2144,11 @@ class GpuCommandDockSmokeTest {
         Label label = dock.find(name);
         assertNotNull(label, name);
         return label.getText().toString();
+    }
+
+    /** The sub-label of the dock's button with this name. */
+    private static String sub(Dock dock, String name) {
+        return button(dock, name).details.getFirst().getText().toString();
     }
 
     /** The unit free to move in the local player's turn. */

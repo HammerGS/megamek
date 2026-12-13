@@ -35,6 +35,7 @@ import megamek.client.event.BoardViewEvent;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
+import megamek.client.ui.clientGUI.boardview.TacticalMark.Envelope;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
@@ -43,9 +44,9 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuMovePlan.Mode;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMovePlan.Snapshot;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMovePlan.Step;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
-import megamek.client.ui.clientGUI.boardview.TacticalMark.Envelope;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.common.Hex;
+import megamek.common.ManeuverType;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -825,6 +826,42 @@ class GpuMovePlanTest {
             assertEquals(flight.exit().unused(), on.exit().unused(), "The edge leaves the same hexes unused");
             plan.undo();
             assertEquals(before, shown(moving).route().getLast().coords(), "One undo takes Fly on back");
+        }
+    }
+
+    /**
+     * A flight's actions follow MegaMek's rules: at velocity 3 a loop needs 4, an Immelmann is open before the first
+     * hex and closed after it; Evade costs 2 thrust and gives attackers +3, toggles on and off in the path, and its
+     * thrust is spent and given back.
+     */
+    @Test
+    void aFlightsActionsFollowTheRulesAndEvadeTogglesInThePath() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            GpuFlight flight = shown(moving).traits().flight();
+            GpuFlightActions actions = flight.actions();
+            GpuFlightActions.Maneuver loop = actions.maneuvers().getFirst();
+            assertEquals(ManeuverType.MAN_LOOP, loop.type());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.why.velocity", 4, 3), loop.why());
+            assertTrue(actions.maneuvers().get(ManeuverType.MAN_IMMELMAN - 1).able(), "Immelmann is open at velocity 3");
+            assertEquals(new GpuFlightActions.Evade(false, 2, fighter.getEvasionBonus(), false, null),
+                  actions.evade());
+
+            plan.evade(true);
+            GpuFlight evading = shown(moving).traits().flight();
+            assertTrue(evading.actions().evade().planned());
+            assertEquals(flight.thrust() + 2, evading.thrust(), "Evading spends 2 thrust");
+            assertTrue(onSwing(() -> moving.display.getPlannedMovement().contains(MoveStepType.EVADE)));
+            plan.evade(false);
+            assertFalse(shown(moving).traits().flight().actions().evade().planned());
+            assertEquals(flight.thrust(), shown(moving).traits().flight().thrust(), "Its thrust is given back");
+
+            flyTo(moving, new Coords(4, 9));
+            GpuFlightActions flown = shown(moving).traits().flight().actions();
+            assertEquals(Messages.getString("GpuBoard.hud.flight.why.first"),
+                  flown.maneuvers().get(ManeuverType.MAN_IMMELMAN - 1).why(), "Only before the first hex");
+            assertFalse(flown.evade().planned());
         }
     }
 

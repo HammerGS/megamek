@@ -766,6 +766,31 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     /**
+     * A flight evades (TW p. 77), or no longer does: an EVADE step at the path's end, or the path without its EVADE
+     * step. MegaMek's Evade stays disabled after an undo of its step, so the plan adds the step itself; a path that
+     * can't take it (too little thrust, an illegal end) stays as it was.
+     */
+    void evade(boolean on) {
+        flight(md -> {
+            MovePath path = md.getPlannedMovement();
+            if (on == path.contains(MoveStepType.EVADE)
+                  || (path.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) && on) {
+                return;
+            }
+            MovePath evading = path.clone();
+            if (on) {
+                evading.addStep(MoveStepType.EVADE);
+                if (evading.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+                    return;
+                }
+            } else {
+                evading.getStepVector().removeIf(step -> step.getType() == MoveStepType.EVADE);
+            }
+            md.plotPath(evading);
+        });
+    }
+
+    /**
      * EDT: runs MegaMek's board drag or click, its board tool outside the planner. A flight's that leaves its path
      * illegal, as a hex behind it that MegaMek's pathfinder reaches only by turning on the spot, keeps the route as it
      * was, as the planner refuses a hex its unit cannot reach.

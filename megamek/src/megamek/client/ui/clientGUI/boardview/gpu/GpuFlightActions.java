@@ -1,0 +1,192 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import jakarta.annotation.Nullable;
+import megamek.client.ui.Messages;
+import megamek.common.Hex;
+import megamek.common.ManeuverType;
+import megamek.common.board.Board;
+import megamek.common.board.Coords;
+import megamek.common.enums.MoveStepType;
+import megamek.common.game.Game;
+import megamek.common.moves.MovePath;
+import megamek.common.moves.MoveStep;
+import megamek.common.rolls.PilotingRollData;
+import megamek.common.units.ConvFighter;
+import megamek.common.units.Dropship;
+import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
+import megamek.common.units.IAero;
+import megamek.common.units.Jumpship;
+
+/**
+ * What a flying aerospace unit may do besides its velocity, turns and altitude (the flight dock's actions row): the
+ * maneuvers (TW p. 84), evading, landing and launching. {@code maneuvers} has one entry per maneuver, empty where the
+ * unit has none (a spheroid, a space map); {@code planned} is the maneuver the path makes ({@link ManeuverType}
+ * constants). {@code landing} says how it may land and hover, and {@code carried} the units it could launch now,
+ * {@code carrier} whether it has bays or collars at all.
+ */
+record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
+      int carried) {
+
+    static final GpuFlightActions NONE = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE, Evade.NONE,
+          Landing.NONE, false, 0);
+
+    GpuFlightActions {
+        maneuvers = List.copyOf(maneuvers);
+    }
+
+    /**
+     * A maneuver: its {@link ManeuverType}, its thrust and control roll target at the path's end and, when it can't
+     * be made, why.
+     */
+    record Maneuver(int type, int thrust, int target, @Nullable String why) {
+        boolean able() {
+            return why == null;
+        }
+
+        String label() {
+            return name(type);
+        }
+    }
+
+    /**
+     * Evading: whether the path evades, the thrust it costs, the to-hit modifier attackers take, whether the unit may
+     * still fire this round and, when it can't evade, why.
+     */
+    record Evade(boolean planned, int cost, int bonus, boolean fires, @Nullable String why) {
+        static final Evade NONE = new Evade(false, 0, 0, false, null);
+    }
+
+    /**
+     * How it may come down: {@code altitude} above the terrain, which a landing needs to be 1; whether it lands
+     * {@code horizontal}ly (not a spheroid) or {@code vertical}ly (VSTOL or spheroid), whether it {@code hovers} (VSTOL)
+     * and whether the path is {@code hovering}.
+     */
+    record Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering) {
+        static final Landing NONE = new Landing(0, false, false, false, false);
+    }
+
+    /** The maneuvers it could make now. */
+    int open() {
+        return (int) maneuvers.stream().filter(Maneuver::able).count();
+    }
+
+    /** A maneuver's name, "Immelmann". */
+    static String name(int type) {
+        return Messages.getString("GpuBoard.hud.flight.man." + type);
+    }
+
+    /** The actions of {@code aero} at the end of {@code path}. */
+    static GpuFlightActions of(IAero aero, Entity entity, MovePath path, @Nullable Board board) {
+        Game game = entity.getGame();
+        if (game == null) {
+            return NONE;
+        }
+        int planned = ManeuverType.MAN_NONE;
+        for (MoveStep step : path.getStepVector()) {
+            if (step.getType() == MoveStepType.MANEUVER) {
+                planned = step.getManeuverType();
+                break;
+            }
+        }
+        List<Maneuver> maneuvers = (board == null) || board.isSpace() || aero.isSpheroid() ? List.of()
+              : maneuvers(aero, entity, path, board, planned);
+        int carried = entity.getLaunchableFighters().size() + entity.getLaunchableSmallCraft().size()
+              + entity.getLaunchableDropships().size();
+        boolean carrier = !entity.getFighterBays().isEmpty() || !entity.getDockingCollars().isEmpty();
+        Landing landing = new Landing(altitude(entity, game), aero.canLandHorizontally(), aero.canLandVertically(),
+              aero.isVSTOL() && (board != null) && !board.isSpace(), path.contains(MoveStepType.HOVER));
+        return new GpuFlightActions(maneuvers, planned, evade(entity, path), landing, carrier, carried);
+    }
+
+    /**
+     * Every maneuver, as MegaMek's maneuver dialog offers it (MovementDisplay, ManeuverType.canPerform), with why the
+     * ones it greys out can't be made; and one the path can't pay the thrust for.
+     */
+    private static List<Maneuver> maneuvers(IAero aero, Entity entity, MovePath path, Board board, int planned) {
+        MoveStep last = path.getLastStep();
+        int velocity = (last == null) ? aero.getCurrentVelocity() : last.getVelocityLeft();
+        int altitude = (last == null) ? entity.getAltitude() : last.getAltitude();
+        int distance = (last == null) ? 0 : last.getDistance();
+        Coords position = entity.getPosition();
+        Hex hex = (position == null) ? null : board.getHex(position);
+        int ceiling = board.isGround() || (hex == null) ? 0 : hex.ceiling(board.isLowAltitude());
+        int thrustLeft = Math.max(0, entity.getRunMP() - path.getMpUsed());
+        boolean sideSlipMod = (entity instanceof ConvFighter) && aero.isVSTOL();
+        EntityMovementType moveType = path.getLastStepMovementType();
+        List<Maneuver> maneuvers = new ArrayList<>();
+        for (int type = ManeuverType.MAN_LOOP; type < ManeuverType.MAN_SIZE; type++) {
+            int thrust = ManeuverType.getCost(type, velocity);
+            PilotingRollData roll = entity.getBasePilotingRoll(moveType);
+            roll.append(new PilotingRollData(entity.getId(), ManeuverType.getMod(type, sideSlipMod),
+                  ManeuverType.getTypeName(type) + " maneuver"));
+            String why;
+            if (aero.didFailManeuver()) {
+                why = text("failed");
+            } else if (planned != ManeuverType.MAN_NONE) {
+                why = text(planned == type ? "planned" : "one", name(planned));
+            } else if (!ManeuverType.canPerform(type, velocity, altitude, ceiling, aero.isVSTOL(), distance, board,
+                  path)) {
+                why = why(type, velocity, altitude, distance);
+            } else if (thrust > thrustLeft) {
+                why = text("thrust", thrust, thrustLeft);
+            } else {
+                why = null;
+            }
+            maneuvers.add(new Maneuver(type, thrust, roll.getValue(), why));
+        }
+        return maneuvers;
+    }
+
+    /** Why ManeuverType.canPerform turned a maneuver down, in its own order. */
+    private static String why(int type, int velocity, int altitude, int distance) {
+        boolean slip = (type == ManeuverType.MAN_SIDE_SLIP_LEFT) || (type == ManeuverType.MAN_SIDE_SLIP_RIGHT);
+        if ((distance > 0) && !slip) {
+            return text("first");
+        }
+        return switch (type) {
+            case ManeuverType.MAN_LOOP -> text("velocity", 4, velocity);
+            case ManeuverType.MAN_IMMELMAN -> velocity < 3 ? text("velocity", 3, velocity) : text("ceiling", altitude);
+            case ManeuverType.MAN_SPLIT_S -> text("floor", altitude);
+            case ManeuverType.MAN_BARREL_ROLL -> text("velocity", 2, velocity);
+            case ManeuverType.MAN_SIDE_SLIP_LEFT, ManeuverType.MAN_SIDE_SLIP_RIGHT ->
+                  velocity <= 0 ? text("velocity", 1, velocity) : text("room");
+            case ManeuverType.MAN_VIFF -> text("vstol");
+            default -> text("other");
+        };
+    }
+
+    /**
+     * Evading (TW p. 77): an airborne unit's EVADE step costs 2 thrust; attackers take its evasion bonus, and only
+     * DropShips and JumpShips may still fire.
+     */
+    private static Evade evade(Entity entity, MovePath path) {
+        boolean planned = path.contains(MoveStepType.EVADE);
+        int cost = 2;
+        String why = null;
+        if (!planned) {
+            MovePath evading = path.clone();
+            evading.addStep(MoveStepType.EVADE);
+            cost = Math.max(0, evading.getMpUsed() - path.getMpUsed());
+            if (evading.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+                why = text("evadeThrust", cost, Math.max(0, entity.getRunMP() - path.getMpUsed()));
+            }
+        }
+        return new Evade(planned, cost, entity.getEvasionBonus(),
+              (entity instanceof Dropship) || (entity instanceof Jumpship), why);
+    }
+
+    /** The altitude above the terrain (MovementDisplay.altitudeAboveTerrain), which a landing needs to be 1. */
+    private static int altitude(Entity entity, Game game) {
+        Hex hex = game.getHexOf(entity);
+        return entity.getAltitude() - ((hex == null) ? 0 : hex.ceilingAltitude(game.isOnAtmosphericMap(entity)));
+    }
+
+    private static String text(String key, Object... args) {
+        return Messages.getString("GpuBoard.hud.flight.why." + key, args);
+    }
+}
