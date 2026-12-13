@@ -2,6 +2,17 @@
 layout(location=8) in vec2 bankProfile;
 layout(binding=7) uniform sampler2DArray u_detail;
 
+// Work on the grass contribution alone. The blended height and normal supply the wear without more texture reads.
+vec3 grassPigment(vec3 worldMetres, vec3 turf, float height, vec3 face, vec3 normal, inout vec3 orm) {
+    vec3 fields = compactFields(worldMetres, u_toneScales > 1.0);
+    float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
+    vec3 color = groundToneOf(bvec4(false, false, false, true), turf, worldMetres,
+          fields.x, fields.y, fields.z, rim, 0.0);
+    vec3 pigment = grassWeathering(terrainWear(fields, height, orm.r, face, normal));
+    orm.g = mix(orm.g, .98, max(max(abs(pigment.r), abs(pigment.g)), abs(pigment.b)));
+    return color * authoredPigmentGain(vec3(1.0) + pigment);
+}
+
 // World derivatives are captured before the coverage tests. Only open pools receive a water film.
 float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
@@ -19,10 +30,9 @@ float soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float s
     fieldNoise(worldMetres.xy, pixelMetres, broad, grain);
 
     // Match biomePlanar and planarFinish. Height and finish share two rotated repeats and their mip levels.
-    const mat2 turn = mat2(.8253, .5646, -.5646, .8253);
     vec4 soil = u_terrain[int(u_soilSlot)];
     vec3 uv = vec3(worldMetres.xy * vec2(soil.y, -soil.y), soil.x);
-    vec3 wide = vec3(turn * uv.xy / 2.37 + .31, soil.x);
+    vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, soil.x);
     float texels = soil.y * float(textureSize(u_albedo, 0).x);
     float lod = .5 * log2(max(1.0, max(dot(dx.xy, dx.xy), dot(dy.xy, dy.xy)) * texels * texels));
     float wideLod = max(0.0, lod - log2(2.37));

@@ -556,6 +556,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
         params[15] = -1;
         params[22] = soil == null ? -1 : soil.index();
+        if (switches.on(BoardSwitch.GROUND_TONE_PATCHES)) {
+            params[23] = switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? 2 : 1;
+        }
         // The ground contact pass lowers each structure by the maximum blade height.
         params[16] = extent.min.z - metres - GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
         params[17] = params[16] - extent.max.z - metres;

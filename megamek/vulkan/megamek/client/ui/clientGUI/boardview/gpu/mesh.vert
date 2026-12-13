@@ -29,7 +29,7 @@ void main() {
     texCoord = uv;
     tint = color;
 #ifdef SOIL_PASS
-    bankProfile = material.w < 0.0 ? material.yz : vec2(99.0, 0.0);
+    bankProfile = material.w < 0.0 && material.x < 0.0 ? material.yz : vec2(99.0, 0.0);
     surface = terrainMaterial(material);
 #else
     surface = material;

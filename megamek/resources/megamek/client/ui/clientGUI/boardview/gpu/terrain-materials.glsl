@@ -19,19 +19,6 @@ struct TerrainMaterial {
     float relief; // how well its normals under the pixel agree, their mean's length: 1 for one (sunOnRelief)
 };
 
-// Natural wear follows the existing relief, modulated by continuous world fields instead of repeated stamps.
-// Channels are recesses, low grains, chipped edges and high grains. Loose/organic covers favour the height
-// channels; stone favours cavities and normal-map edges.
-vec4 terrainWear(vec3 fields, float height, float cavity, vec3 face, vec3 normal) {
-    float exposure = smoothstep(.30, .67, fields.x * .65 + fields.z * .35);
-    float abrasion = smoothstep(.32, .73, fields.y * .7 + fields.z * .3);
-    float low = (1.0 - smoothstep(.24, .53, height)) * .75;
-    float recess = max(low, clamp((1.0 - cavity) * 2.2, 0.0, 1.0));
-    float high = smoothstep(.40, .65, height);
-    float edge = clamp((1.0 - dot(face, normal)) * 5.0, 0.0, 1.0) * high;
-    return vec4(recess * exposure, low * exposure, edge * abrasion, high * abrasion);
-}
-
 // Authored pigment-control deltas, calibrated once at the final albedo multiplication. Roughness keeps
 // these original control strengths; changing pigment contrast must not change the physical surface response.
 // Keep the softened desert baseline: the previous .30 darkening was too strong. These are visual material
@@ -40,7 +27,7 @@ vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
     vec3 recess, crest;
     vec2 grain;
     if (abs(familyId) < .5) { // Grass: soil in worn turf, straw-coloured tips.
-        recess = vec3(.12, .24, .18); crest = vec3(.24, .11, .025); grain = vec2(.25, .70);
+        return grassWeathering(wear);
     } else if (abs(familyId - 1.0) < .5) { // Dirt: compacted pockets and dry, crumbling grains.
         recess = vec3(.21, .24, .27); crest = vec3(.18, .15, .09); grain = vec2(.15, .35);
     } else if (abs(familyId - 2.0) < .5) {

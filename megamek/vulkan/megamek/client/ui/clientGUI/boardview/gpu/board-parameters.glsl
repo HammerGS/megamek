@@ -11,7 +11,7 @@ layout(std140, binding=5) uniform Board {
     vec2 u_cropKeep;
     vec2 u_cropFade;
     float u_soilSlot;
-    float u_pad;
+    float u_toneScales; // 0 disables patches, 1 or 2 selects the broad noise scales.
     vec4 u_land[16];
     vec4 u_waterWind;
 #endif

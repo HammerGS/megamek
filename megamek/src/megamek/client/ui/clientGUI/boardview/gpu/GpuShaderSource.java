@@ -237,6 +237,7 @@ final class GpuShaderSource {
             functions += read("terrain-concrete.glsl");
             functions += "\n#ifdef volcanicFlag\n" + magma(false) + "\n#endif\n";
             functions += read("material-weights.glsl");
+            functions += read("terrain-weathering.glsl");
             functions += read("terrain-materials.glsl");
             // The ground's path: one file or the other, never both.
             functions += read(GroundFamilies.ON ? "ground-material.glsl" : "old-ground-material.glsl");

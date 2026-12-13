@@ -62,7 +62,8 @@ public final class VulkanShaders {
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
-                  read("terrain-wetland.glsl"), read("board-fields.glsl")));
+                  read("terrain-wetland.glsl"), read("terrain-ground-color.glsl"),
+                  read("terrain-weathering.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");

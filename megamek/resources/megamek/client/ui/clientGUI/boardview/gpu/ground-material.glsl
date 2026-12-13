@@ -10,10 +10,9 @@
 // families use are kinds, each compiled in by its define (ground<Kind>Rule, GroundFamilies.Rule) on a board with a
 // family that uses it and, where it has a quality switch, while that is on. The foot deposit, the three fields,
 // strata and the projections' bands are always compiled in.
-// Colour/height and normal/AO (the same layer), and the tiling 64-texel noise read at uv in repeats.
+// Colour/height and normal/AO (the same layer), with GROUND_NOISE supplied by terrain-ground-color.glsl.
 #define GROUND_COLOUR u_terrainLayers
 #define GROUND_DATA u_terrainData
-#define GROUND_NOISE(uv) textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0)
 #ifndef BOARD_MATERIALS_LAYOUT
 #define BOARD_MATERIALS_LAYOUT layout(std140)
 #endif
@@ -86,19 +85,6 @@ struct GroundSurface {
     vec3 emission;           // its emission, in the region field's patches
 #endif
 };
-
-// The ground's fields (broad, fine, region): broad patches (~9 m cells) as two independent channels mixed, fine ones
-// (~2.5 m) and the region (~40 m). With two scales the broad channels are read apart, as today's ground reads them
-// (terrain-ground-color.glsl), the finer one breaking the patches up; else both from one read, one read less.
-vec3 compactFields(vec3 world) {
-#ifdef groundTwoScaleRule
-    float broad = GROUND_NOISE(world.xy / 700.0).g * .6 + GROUND_NOISE(world.xy / 430.0 + .19).b * .4;
-#else
-    vec4 texel = GROUND_NOISE(world.xy / 600.0 + .19);
-    float broad = texel.g * .6 + texel.b * .4;
-#endif
-    return vec3(broad, GROUND_NOISE(world.xy / 160.0 + .41).b, GROUND_NOISE(world.xy / 2600.0 + .73).r);
-}
 
 float groundSpread(vec4 texel) { return .5 * (1.0 - min(length(texel.rgb * 2.0 - 1.0), 1.0)); }
 
@@ -771,7 +757,13 @@ TerrainMaterial compactBlend(GroundPixel px, vec4 raw, vec3 fields, TerrainMater
 
 // ---- The compact ground's three entries (terrain-sculpt.frag's main calls them).
 
-vec3 groundPathFields(vec3 world) { return compactFields(world); }
+vec3 groundPathFields(vec3 world) {
+#ifdef groundTwoScaleRule
+    return compactFields(world, true);
+#else
+    return compactFields(world, false);
+#endif
+}
 
 #ifdef terrainBlendFlag
 // A cover hex's ground with its live layers' shares (design.md 8.17). walls: a blended wall, steep bank or bedrock,

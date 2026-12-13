@@ -45,7 +45,7 @@ uniform sampler2DArray u_normal;
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
-void ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
+vec3 ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
     ivec4 slots = ivec4(-1.0 - surface.w, surface.xyz);
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
     vec4 samples[4];
@@ -62,14 +62,20 @@ void ground(float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
     color = vec4(0.0, 0.0, 0.0, dot(weights, height));
     orm = vec3(0.0);
     xy = vec2(0.0);
+    vec3 turf = vec3(0.0);
     for (int i = 0; i < 4; i++) {
         if (weights[i] <= 0.0) { continue; }
         vec4 entry = u_terrain[slots[i]];
         vec3 uv = vec3(texCoord * entry.y, entry.x);
-        color.rgb += weights[i] * samples[i].rgb;
+        vec3 pigment = weights[i] * samples[i].rgb;
+#ifdef SOIL_PASS
+        if (slots[i] == int(u_coverParams.w)) { turf += pigment; }
+#endif
+        color.rgb += pigment;
         xy += weights[i] * textureLod(u_normal, uv, levels[i]).rg;
         orm += weights[i] * textureLod(u_finish, uv, levels[i]).rgb * vec3(1.0, entry.zw);
     }
+    return turf;
 }
 
 #endif
@@ -134,9 +140,10 @@ void main() {
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
     vec3 orm;
     vec2 xy;
+    vec3 turf = vec3(0.0);
     if (mixed) {
         pixelMetres = sqrt(max(dot(du, du), dot(dv, dv)));
-        ground(footprint, base, orm, xy);
+        turf = ground(footprint, base, orm, xy);
     } else {
         base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
         xy = textureLod(u_normal, uv, lod).rg;
@@ -160,8 +167,13 @@ void main() {
     // Resolve the original terrain family even when other layers blend into it.
     int layer = mixed ? int(u_terrain[int(-1.0 - surface.w)].x) : int(surface.w);
     int flags = layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
+    // Sample the tone fields once per pixel even where several families blend by height.
+    if (!mixed && (flags & 1) != 0) { turf = base.rgb; }
+    if (u_toneScales > 0.0 && any(greaterThan(turf, vec3(0.0)))) {
+        base.rgb = base.rgb - turf + grassPigment(world / u_metre, turf, base.a, slopeNormal, N, orm);
+    }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
-    if (mixed || (flags & 2) != 0 || bankProfile.y != 0.0) {
+    if (u_soilSlot >= 0.0 && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
         float sand = (flags & 8) != 0 ? 1.0 : 0.0;
         film = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
         orm.g = mix(orm.g, .06, film);

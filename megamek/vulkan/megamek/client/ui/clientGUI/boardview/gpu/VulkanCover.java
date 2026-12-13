@@ -47,7 +47,7 @@ final class VulkanCover implements AutoCloseable {
         map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields()
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
-            if (plan.needsSoil()) {
+            if (plan.needsSoil() || plan.has(GroundCoverPlan.Kind.GRASS)) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("soil.vert"), shader("soil.frag"), false);
             }
             if (map == null) { return; }
