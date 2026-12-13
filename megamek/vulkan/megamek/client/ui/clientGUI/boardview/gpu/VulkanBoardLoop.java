@@ -1,0 +1,106 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.io.IOException;
+import java.util.Objects;
+
+import org.megamek.render.vulkan.VulkanWindow;
+
+/** The source publishes on Swing. Only the window thread advances the timeline and installs revisions. */
+final class VulkanBoardLoop {
+    private final BoardSource source;
+    private final VulkanWindow window;
+    private final VulkanPlayback timeline = new VulkanPlayback();
+    private final BoardCamera camera;
+    private final int limit;
+    private final long start;
+    private int shown, installations;
+    private boolean eid;
+    private double seconds;
+
+    VulkanBoardLoop(BoardSource source, VulkanWindow window, int limit, long start) {
+        this.source = source;
+        this.window = window;
+        this.limit = limit;
+        this.start = start;
+        timeline.take(source, 0);
+        camera = new BoardCamera();
+        if (timeline.scene() == null) {
+            camera.resize(window.width(), window.height());
+        } else {
+            VulkanInput.prepareCamera(window, timeline.scene(), camera);
+        }
+    }
+
+    int run(String filter, boolean offsets) throws IOException {
+        VulkanBoardSession.run(filter, window, camera, this::prepare, true, offsets, this::frames);
+        if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
+        System.out.println("Presented " + shown + " preview frames across " + installations + " board installations");
+        return installations;
+    }
+
+    private VulkanScene.Revision prepare() {
+        while (!source.isClosed() && timeline.scene() != null) {
+            var scene = timeline.scene();
+            var sky = timeline.atmosphere();
+            if (timeline.replaced()) {
+                camera.boardChanged();
+                camera.reset(scene);
+                seconds = 0;
+            }
+            long began = System.nanoTime();
+            var revision = VulkanScene.prepare(scene, camera, sky);
+            // A terrain edit during preparation supersedes this work before it reaches the device.
+            timeline.take(source, 0);
+            if (source.isClosed() || !window.pollEvents()) { return null; }
+            if (!matches(scene, sky, revision.picking().settings())) { continue; }
+            System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
+                  (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
+            return revision;
+        }
+        return null;
+    }
+
+    private boolean matches(BoardScene installed, BoardAtmosphere.Settings sky, TerrainSettings settings) {
+        return !timeline.replaced() && timeline.scene().tiles() == installed.tiles()
+              && Objects.equals(sky, timeline.atmosphere()) && settings.equals(TerrainSettings.capture());
+    }
+
+    private boolean frames(VulkanBoardSession view) {
+        if (limit <= 0 && shown == 0 && view.board() != null) { window.show(); }
+        var board = view.board();
+        if (board == null) {
+            while (!source.isClosed() && view.poll()) {
+                timeline.take(source, 0);
+                if (timeline.scene() != null) { return true; }
+                view.present();
+            }
+            return false;
+        }
+        installations++;
+        var installed = board.scene();
+        var sky = timeline.atmosphere();
+        var settings = TerrainSettings.current();
+        board.eid(eid);
+        board.advance(seconds);
+        boolean first = true;
+        while (!source.isClosed() && view.poll()) {
+            float elapsed = view.update();
+            timeline.take(source, first ? 0 : elapsed);
+            if (source.isClosed()) { return false; }
+            if (!matches(installed, sky, settings) || !timeline.apply(board, first)) {
+                eid = board.eid();
+                seconds = board.seconds();
+                return true;
+            }
+            if (!view.present()) { continue; }
+            first = false;
+            if (++shown == 1) {
+                System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),
+                      (System.nanoTime() - start) / 1e6);
+            }
+            if (shown == limit) { break; }
+        }
+        return false;
+    }
+}

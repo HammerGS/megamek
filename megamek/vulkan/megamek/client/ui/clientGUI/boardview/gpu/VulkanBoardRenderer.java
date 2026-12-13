@@ -119,6 +119,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     @Override
     public void close() { batch.close(); }
 
+    BoardScene scene() { return units.scene(); }
+
     boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
 
     BoardScene.Unit pickUnit(int x, int y, int width, int height) {
@@ -141,7 +143,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    void advance(float elapsed) { seconds += elapsed; }
+    double seconds() { return seconds; }
+    void advance(double elapsed) { seconds += elapsed; }
 
     @Override
     public void accept(VkCommandBuffer cmd, VulkanTarget target) {

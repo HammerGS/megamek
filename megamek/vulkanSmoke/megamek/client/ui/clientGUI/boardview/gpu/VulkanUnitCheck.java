@@ -26,7 +26,8 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var after = fixture.after();
         var from = center(fixture.movement().path().getFirst());
         var to = center(fixture.movement().path().getLast());
-        var playback = fixture.timeline();
+        var timeline = fixture.timeline();
+        var playback = timeline.playback;
         boolean tactical = camera.tactical(), eid = board.eid();
         board.eid(false);
         camera.setTactical(false, before);
@@ -38,20 +39,21 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             board.units(empty, playback);
             var clean = check.copyFrame();
             int id = fixture.id();
-            var start = check.frame(playback, before, id, from, null);
+            var start = check.frame(timeline, id, from, null);
             var speed = UnitMotion.Speed.NORMAL;
-            var motion = fixture.startWalk(playback);
-            playback.advance(.5 * motion.remainingSeconds() / speed.rate, speed);
+            var motion = fixture.startWalk(timeline);
+            var settled = fixture.walked().withTimeline(List.of());
+            timeline.accept(settled, .5 * motion.remainingSeconds() / speed.rate, false);
             var position = motion.surfacePosition(after);
             if (Math.min(position.dst(from), position.dst(to)) < from.dst(to) * .2f) {
                 throw new AssertionError("Walk skipped the intermediate pose");
             }
-            var moving = check.frame(playback, after, id, position, path.resolve(name + "-units-walk.png"));
-            playback.advance(10, speed);
+            var moving = check.frame(timeline, id, position, path.resolve(name + "-units-walk.png"));
+            timeline.accept(settled, 10, false);
             if (motion.isMoving() || !motion.position().epsilonEquals(to, .001f)) {
                 throw new AssertionError("Walk did not settle at " + to);
             }
-            var end = check.frame(playback, after, id, to, path.resolve(name + "-units-iso.png"));
+            var end = check.frame(timeline, id, to, path.resolve(name + "-units-iso.png"));
             // Artwork need not be centered on its feet. Its projected offset should follow a straight, level walk.
             start.checkOffset(moving);
             start.checkOffset(end);
@@ -68,12 +70,12 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             }
 
             board.eid(true);
-            var thermal = check.frame(playback, after, id, to, path.resolve(name + "-units-thermal.png"));
+            var thermal = check.frame(timeline, id, to, path.resolve(name + "-units-thermal.png"));
             end.checkOffset(thermal);
             if (thermal.colors == end.colors) { throw new AssertionError("EID left ordinary unit colors"); }
             board.eid(false);
             camera.setTactical(true, after);
-            var top = check.frame(playback, after, id, to, path.resolve(name + "-units-top.png"));
+            var top = check.frame(timeline, id, to, path.resolve(name + "-units-top.png"));
             check.conceal(playback, after, top);
             System.out.printf("Unit %d verified, %d moving, %d settled, %d thermal, %d tactical pixels%n",
                   id, moving.count, end.count, thermal.count, top.count);
@@ -93,7 +95,8 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     }
 
     private void visibility(VulkanUnitFixture fixture, VulkanUnits units) throws IOException {
-        var playback = new UnitPlayback();
+        var timeline = new VulkanPlayback();
+        var playback = timeline.playback;
         var initial = fixture.initial();
         var hidden = fixture.concealed().scene();
         var contact = fixture.before().units().stream().filter(BoardScene.Unit::sensorContact).findFirst().orElseThrow();
@@ -104,23 +107,22 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         try (var vacant = new VulkanUnits(empty)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
         }
-        VulkanUnitFixture.accept(playback, fixture.start());
-        var shown = frame(playback, initial, enemy.id(), from, null);
-        VulkanUnitFixture.accept(playback, fixture.tracked());
+        timeline.accept(fixture.start(), 0, false);
+        var shown = frame(timeline, enemy.id(), from, null);
+        timeline.accept(fixture.tracked(), 0, false);
         var speed = UnitMotion.Speed.NORMAL;
-        playback.advance(0, speed);
         var motion = playback.motions.get(enemy.id());
         if (motion == null || !motion.isMoving()) { throw new AssertionError("Opponent never started moving"); }
-        playback.advance(.5 * motion.remainingSeconds() / speed.rate, speed);
+        timeline.accept(fixture.tracked().withTimeline(List.of()), .5 * motion.remainingSeconds() / speed.rate, false);
         var moving = fixture.tracked().scene();
         var position = motion.surfacePosition(moving);
         if (!motion.isMoving() || position.epsilonEquals(from, .001f)) {
             throw new AssertionError("Expected an intermediate pose at concealment");
         }
-        var visible = frame(playback, moving, enemy.id(), position, null);
-        VulkanUnitFixture.accept(playback, fixture.concealed());
+        var visible = frame(timeline, enemy.id(), position, null);
+        timeline.accept(fixture.concealed(), 0, false);
         int w = target.width(), h = target.height();
-        if (playback.motions.containsKey(enemy.id()) || !board.units(playback.present(hidden), playback)
+        if (playback.motions.containsKey(enemy.id()) || !timeline.apply(board, false)
               || board.pickUnit(visible.sample % w, visible.sample / w, w, h) != null) {
             throw new AssertionError("Opponent remained pickable after concealment");
         }
@@ -129,21 +131,27 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
               || board.pickUnit(shown.sample % w, shown.sample / w, w, h) != null) {
             throw new AssertionError("Concealed opponent retained a pick");
         }
-        VulkanUnitFixture.accept(playback, fixture.blip());
-        frame(playback, fixture.blip().scene(), contact.id(), from, null);
-        VulkanUnitFixture.accept(playback, fixture.detected());
-        playback.advance(0, speed);
+        timeline.accept(fixture.blip(), 0, false);
+        frame(timeline, contact.id(), from, null);
+        timeline.accept(fixture.detected(), 0, false);
         if (playback.motions.containsKey(contact.id())) { throw new AssertionError("Animated an anonymous path"); }
-        frame(playback, fixture.before(), contact.id(), center(contact.location()), null);
+        frame(timeline, contact.id(), center(contact.location()), null);
         steady(units, fixture.before(), playback);
         board.units(hidden, playback);
         if (concealed.mismatch(render(board, target, commands, readback, 0)) >= 0) {
             throw new AssertionError("A sensor contact left color, depth or ID changes after concealment");
         }
         // Replay the original publication after the simulated return to the identified state.
-        playback.clear();
-        VulkanUnitFixture.accept(playback, fixture.start());
-        var restored = frame(playback, initial, enemy.id(), from, null);
+        var first = fixture.start();
+        timeline.accept(fixture.walked(), 0, false);
+        if (!timeline.running()) { throw new AssertionError("No pending action before board replacement"); }
+        var reset = new BoardSource.Frame(initial, first.timeline(), first.context(), first.globalCommands(),
+              first.tooltip(), first.centerRequest(), first.boardGeneration() + 1, first.actorName(), first.scenarioAtmosphere());
+        timeline.accept(reset, 0, false);
+        if (!timeline.replaced() || timeline.running() || !playback.motions.isEmpty()) {
+            throw new AssertionError("Replaced board retained the earlier unit motion");
+        }
+        var restored = frame(timeline, enemy.id(), from, null);
         if (!shown.equals(restored)) { throw new AssertionError("Opponent did not regain its identified appearance"); }
         System.out.println("Verified identified, hidden, anonymous and restored unit visibility");
     }
@@ -160,10 +168,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
     }
 
-    private Footprint frame(UnitPlayback playback, BoardScene scene, int id, Vector3 expected, Path output)
-          throws IOException {
-        var shown = playback.present(scene);
-        if (!board.units(shown, playback)) { throw new AssertionError("Unexpected artwork revision"); }
+    private Footprint frame(VulkanPlayback timeline, int id, Vector3 expected, Path output) throws IOException {
+        var shown = timeline.scene();
+        if (!timeline.apply(board, true)) { throw new AssertionError("Unexpected artwork revision"); }
         var pixels = render(board, target, commands, readback, 0);
         if (output != null) { save(pixels, output); }
         Footprint result = null;

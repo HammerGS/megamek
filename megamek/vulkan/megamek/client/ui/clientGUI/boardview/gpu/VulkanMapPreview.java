@@ -27,42 +27,15 @@ public final class VulkanMapPreview {
         System.getProperties().putIfAbsent("org.lwjgl.system.stackSize", "256");
         long start = System.nanoTime();
         Path input = board(args[0]);
-        var capture = new FutureTask<>(() -> capture(input.toFile()));
+        var capture = new FutureTask<>(() -> open(input.toFile()));
         SwingUtilities.invokeAndWait(capture);
-        var frame = capture.get();
-        var scene = frame.scene();
-        System.out.printf("Captured %s (%dx%d) in %.1f ms%n", input.getFileName(), scene.width(), scene.height(),
-              (System.nanoTime() - start) / 1e6);
-        // A bounded launch stays hidden on platforms that can present to unmapped windows.
         int limit = Integer.getInteger("megamek.vulkan.previewFrames", 0);
         String filter = System.getProperty("megamek.vulkan.device", "");
-        try (var window = VulkanWindow.standalone("MegaMek - " + input.getFileName(), WIDTH, HEIGHT, false)) {
-            var camera = camera(scene, window);
-            VulkanBoardSession.run(filter, window, camera, prepare(frame, camera), true, false, view -> {
-                int shown = 0;
-                if (limit <= 0) { window.show(); }
-                while (view.poll()) {
-                    view.update();
-                    if (!view.present()) { continue; }
-                    shown++;
-                    if (shown == 1) {
-                        System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),
-                              (System.nanoTime() - start) / 1e6);
-                    }
-                    if (shown == limit) { break; }
-                }
-                if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
-                System.out.println("Presented " + shown + " preview frames");
-            });
+        try (var source = capture.get();
+              var window = VulkanWindow.standalone("MegaMek - " + input.getFileName(), WIDTH, HEIGHT, false)) {
+            var loop = new VulkanBoardLoop(source, window, limit, start);
+            loop.run(filter, false);
         }
-    }
-
-    private static VulkanScene.Revision prepare(BoardSource.Frame frame, BoardCamera camera) {
-        long start = System.nanoTime();
-        var revision = VulkanScene.prepare(frame.scene(), camera, frame.scenarioAtmosphere());
-        System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
-              (System.nanoTime() - start) / 1e6, revision.textures().cachedLayers());
-        return revision;
     }
 
     static Path board(String name) throws IOException {
@@ -74,12 +47,9 @@ public final class VulkanMapPreview {
         return input;
     }
 
-    /** Capture and detach the map on the EDT before preparing its geometry on the render thread. */
-    static BoardSource.Frame capture(File file) {
+    static GpuMapSource open(File file) {
         var game = GpuBoardWindow.previewGame(GpuBoardWindow.loadPreview(file), new PlanetaryConditions());
-        try (var source = new GpuMapSource(game, null, null)) {
-            return source.takeFrame();
-        }
+        return new GpuMapSource(game, null, null);
     }
 
     static BoardCamera camera(BoardScene scene, VulkanWindow window) {

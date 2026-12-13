@@ -30,24 +30,17 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
     BoardScene after() { return walked.scene(); }
     BoardScene.Movement movement() { return walked == null ? null : walked.movements().getFirst(); }
 
-    static void accept(UnitPlayback playback, BoardSource.Frame frame) {
-        playback.accept(frame.timeline(), frame.scene(), ignored -> false);
+    VulkanPlayback timeline() {
+        var timeline = new VulkanPlayback();
+        for (var frame : List.of(start, tracked, concealed, blip, detected)) {
+            timeline.accept(frame, 0, false);
+        }
+        return timeline;
     }
 
-    UnitPlayback timeline() {
-        var playback = new UnitPlayback();
-        accept(playback, start);
-        accept(playback, tracked);
-        accept(playback, concealed);
-        accept(playback, blip);
-        accept(playback, detected);
-        return playback;
-    }
-
-    UnitMotion startWalk(UnitPlayback playback) {
-        accept(playback, walked);
-        playback.advance(0, UnitMotion.Speed.NORMAL);
-        var motion = playback.motions.get(id);
+    UnitMotion startWalk(VulkanPlayback timeline) {
+        timeline.accept(walked, 0, false);
+        var motion = timeline.playback.motions.get(id);
         if (motion == null || !motion.isMoving()) { throw new AssertionError("No walk queued"); }
         return motion;
     }

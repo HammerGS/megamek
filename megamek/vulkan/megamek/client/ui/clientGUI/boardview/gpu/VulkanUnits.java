@@ -165,6 +165,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     VulkanMaterials.Artwork artwork() { return artwork; }
+    BoardScene scene() { return scene; }
     boolean empty() { return groups.isEmpty(); }
 
     int uploadBytes(VulkanDevice gpu) { return geometry == null ? 0 : geometry.uploadBytes(gpu); }

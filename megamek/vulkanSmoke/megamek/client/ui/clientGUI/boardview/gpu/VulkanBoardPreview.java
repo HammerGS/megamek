@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.function.Predicate;
 import javax.imageio.ImageIO;
@@ -35,7 +36,9 @@ public final class VulkanBoardPreview {
             if (System.getProperty("megamek.vulkan.unitFixture") != null) {
                 return VulkanUnitFixture.capture(input.toFile());
             }
-            return new VulkanUnitFixture(VulkanMapPreview.capture(input.toFile()));
+            try (var source = VulkanMapPreview.open(input.toFile())) {
+                return new VulkanUnitFixture(source.takeFrame());
+            }
         });
         SwingUtilities.invokeAndWait(capture);
         var fixture = capture.get();
@@ -44,11 +47,16 @@ public final class VulkanBoardPreview {
         System.out.printf("Board %s, %dx%d, %d features, load %.1f ms%n", input.getFileName(), scene.width(),
               scene.height(), scene.tiles().stream().mapToInt(tile -> tile.features().size()).sum(), (loaded - start) / 1e6);
         boolean visible = Boolean.getBoolean("showWindow");
-        boolean present = visible || Boolean.getBoolean("present");
+        boolean updates = Boolean.getBoolean("checkUpdates");
+        boolean present = visible || updates || Boolean.getBoolean("present");
         boolean eid = Boolean.getBoolean("eid");
         try (var window = present ? VulkanWindow.standalone("MegaMek", WIDTH, HEIGHT, false) : null) {
+            if (updates) {
+                VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
+                return;
+            }
             var camera = VulkanMapPreview.camera(scene, window);
-            VulkanBoardSession.run(args[0], window, camera, prepare(fixture, camera), visible || eid,
+            VulkanBoardSession.run(args[0], window, camera, () -> prepare(fixture, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), view -> {
                       if (present) {
                           view.board().eid(eid);
@@ -57,6 +65,7 @@ public final class VulkanBoardPreview {
                           String name = input.getFileName().toString();
                           verify(view, camera, fixture, name, eid);
                       }
+                      return false;
                   });
         }
     }
@@ -202,8 +211,9 @@ public final class VulkanBoardPreview {
         var window = view.window();
         var board = view.board();
         var scene = fixture.before();
-        var playback = fixture.movement() == null ? null : fixture.timeline();
-        var motion = playback == null ? null : fixture.startWalk(playback);
+        var timeline = fixture.movement() == null ? null : fixture.timeline();
+        var motion = timeline == null ? null : fixture.startWalk(timeline);
+        var settled = motion == null ? null : fixture.walked().withTimeline(List.of());
         var destination = motion == null ? null : motion.destination();
         var speed = UnitMotion.Speed.NORMAL;
         double testStep = motion == null ? 0 : motion.remainingSeconds() / speed.rate / 6;
@@ -217,12 +227,12 @@ public final class VulkanBoardPreview {
         while (view.poll()) {
             float elapsed = view.update();
             if (!visible && shown < 8) { camera.orbit(.5f, 0); }
-            if (playback != null && playback.busy() && (visible || advanced != shown)) {
+            if (timeline != null && timeline.running() && (visible || advanced != shown)) {
                 // The hidden resize test must cross the walk even on fast or heavily loaded machines.
                 advanced = shown;
                 double step = visible ? elapsed : testStep;
-                playback.advance(shown == 0 ? 0 : step, speed);
-                if (!board.units(playback.present(fixture.after()), playback)) {
+                timeline.accept(settled, shown == 0 ? 0 : step, false);
+                if (!timeline.apply(board, false)) {
                     throw new AssertionError("Walk required a new artwork revision");
                 }
             }

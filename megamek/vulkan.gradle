@@ -139,7 +139,9 @@ tasks.register('vulkanPreview', JavaExec) {
         args providers.gradleProperty('vulkanDevice').getOrElse('')
         if (board) {
             dependsOn 'stageVulkanBoardConfig'
-            if (providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
+            def updates = providers.gradleProperty('checkUpdates').getOrElse('false').toBoolean()
+            systemProperty 'checkUpdates', updates
+            if (updates || providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
                 systemProperty 'megamek.vulkan.unitFixture', file('testresources/megamek/common/units/Atlas AS7-D.mtf').absolutePath
             }
             systemProperty 'profileFrames', providers.gradleProperty('profileFrames').getOrElse('0')

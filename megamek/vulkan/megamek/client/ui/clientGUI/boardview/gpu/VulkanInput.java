@@ -6,7 +6,6 @@ import static org.lwjgl.glfw.GLFW.*;
 import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
-import java.util.function.BiConsumer;
 
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.util.KeyCommandBind;
@@ -16,9 +15,8 @@ import org.megamek.render.vulkan.VulkanWindow;
 /** GLFW gestures for the standalone board. The board camera owns the pose, framing and motion. */
 final class VulkanInput implements AutoCloseable {
     private final long window;
-    private final BoardScene scene;
     private final BoardCamera camera;
-    private final BiConsumer<Integer, Integer> pick;
+    private BoardScene.Unit named;
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
     private final Viewport viewport = new Viewport();
@@ -54,11 +52,9 @@ final class VulkanInput implements AutoCloseable {
         }
     }
 
-    VulkanInput(long window, BoardScene scene, BoardCamera camera, BiConsumer<Integer, Integer> pick) {
+    VulkanInput(long window, BoardCamera camera) {
         this.window = window;
-        this.scene = scene;
         this.camera = camera;
-        this.pick = pick;
         previous = glfwGetTime();
         try {
             glfwSetMouseButtonCallback(window, this::button);
@@ -157,6 +153,7 @@ final class VulkanInput implements AutoCloseable {
      * Picks use a top-left origin and zoom uses bottom-left.
      */
     float update(int framebufferWidth, int framebufferHeight, VulkanBoardRenderer board) {
+        var scene = board.scene();
         if (!viewport.resize(window, framebufferWidth, framebufferHeight, scene, camera)) { return 0; }
         float sx = viewport.sx, sy = viewport.sy, scale = viewport.scale;
         double now = glfwGetTime();
@@ -210,13 +207,36 @@ final class VulkanInput implements AutoCloseable {
             }
             wheel = 0;
         }
-        if (clicked) {
-            clicked = false;
-            if (clickX >= 0 && clickX < viewport.width[0] && clickY >= 0 && clickY < viewport.height[0]) {
-                pick.accept((int) (clickX * sx), (int) (clickY * sy));
-            }
-        }
         return elapsed;
+    }
+
+    void clearPick(VulkanWindow host) {
+        clicked = false;
+        release();
+        presses.clear();
+        panX = panY = orbitX = orbitY = wheel = 0;
+        previous = glfwGetTime();
+        named = null;
+        host.title("MegaMek");
+    }
+
+    /** Resolve input only after recording this publication's poses, including any concealments. */
+    void pick(VulkanWindow host, VulkanBoardRenderer board) {
+        if (named != null && !board.scene().units().contains(named)) {
+            named = null;
+            host.title("MegaMek");
+        }
+        if (!clicked) { return; }
+        clicked = false;
+        if (clickX < 0 || clickX >= viewport.width[0] || clickY < 0 || clickY >= viewport.height[0]) { return; }
+        int x = (int) (clickX * viewport.sx), y = (int) (clickY * viewport.sy);
+        named = board.pickUnit(x, y, host.width(), host.height());
+        if (named != null) {
+            host.title("MegaMek - " + named.name());
+        } else {
+            var hit = board.pick(x, y, host.width(), host.height());
+            host.title(hit == null ? "MegaMek" : "MegaMek - " + hit.coords().getBoardNum());
+        }
     }
 
     private static void free(Callback callback) {

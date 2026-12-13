@@ -89,12 +89,19 @@ public final class VulkanWindow implements AutoCloseable {
         return width() > 0 && height() > 0 && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE;
     }
 
+    /** Process pending input without waiting for a drawable surface, including between loading jobs. */
+    public boolean pollEvents() {
+        requireOpen();
+        glfwPollEvents();
+        return !glfwWindowShouldClose(handle());
+    }
+
     /** Wait through minimization. Retire old target images only on an actual framebuffer size change. */
     public boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
         requireOpen();
         if (needsMapping) { show(); }
-        glfwPollEvents();
-        while (!glfwWindowShouldClose(handle())) {
+        if (!pollEvents()) { return false; }
+        do {
             glfwGetFramebufferSize(window, pixelWidth, pixelHeight);
             if (drawable()) {
                 if (target.width() != width() || target.height() != height()) {
@@ -104,7 +111,7 @@ public final class VulkanWindow implements AutoCloseable {
                 return true;
             }
             glfwWaitEvents();
-        }
+        } while (!glfwWindowShouldClose(handle()));
         return false;
     }
 
