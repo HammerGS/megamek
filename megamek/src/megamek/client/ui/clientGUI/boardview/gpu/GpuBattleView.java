@@ -202,7 +202,7 @@ class GpuBattleView extends ApplicationAdapter {
     private GpuUnitBases unitBases;
     private final Map<BoardScene.Unit, Vector3> unitAnchors = new HashMap<>();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> unitFootprints = new HashMap<>();
-    /** How far each unit sharing its hex stands off the hex's centre this frame ({@link #stackOffsets}). */
+    /** How far each unit sharing its hex stands off its centre this frame ({@link UnitPlacement#stackOffsets}). */
     private final Map<BoardScene.Unit, Vector2> stackShifts = new HashMap<>();
     private final Map<String, ModelInstance> unitInstances = new HashMap<>();
     /** The instance the view shows for a scene unit: its 3D model or meeple. */
@@ -2122,29 +2122,19 @@ class GpuBattleView extends ApplicationAdapter {
         }
         hits.keySet().retainAll(scene.units().stream().map(BoardScene.Unit::id).collect(Collectors.toSet()));
         hits.values().removeIf(hit -> hoverClock - hit.clock() > HIT_MEMORY_SECONDS);
-        Map<Integer, Vector2> stackOffsets = stackOffsets();
+        Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene, this::placingPreview);
         for (BoardScene.Unit unit : scene.units()) {
             var hit = hit(unit);
             if (hit != null) { hits.put(unit.id(), hit); }
             var recent = recentHit(unit);
-            Vector3 position = BoardGeometry.center(unit.location().coords(), unit.location().elevation());
-            playback.placeDisplacement(unit, position);
             Vector2 stacked = stackOffsets.get(unit.id());
-            if (stacked != null) { position.add(stacked.x, stacked.y, 0); }
-            float facing = unit.location().facing() * 60;
-            UnitMotion motion = unit.sensorContact() ? null : motions.get(unit.id());
-            UnitMotion.Sample sample = motion == null ? UnitMotion.Sample.STILL : motion.sample();
-            BoardScene.Unit placement = sample.placement(unit);
+            var travel = UnitPlacement.travel(scene, unit, playback, stacked);
+            Vector3 position = travel.position();
+            float facing = travel.facing();
+            UnitMotion motion = travel.motion();
+            UnitMotion.Sample sample = travel.sample();
+            BoardScene.Unit placement = travel.placement();
             boolean airborne = sample.airborne(unit);
-            if (motion != null && motion.isMoving()) {
-                position.sub(motion.destination()).add(airborne ? motion.position() : motion.surfacePosition(scene));
-                if (placement.footprint().size() > 1) {
-                    // The path already carries its own absolute elevation; destination support is not a constant lift.
-                    position.set(airborne ? motion.position() : motion.surfacePosition(scene));
-                }
-                facing = motion.facing();
-                UnitFootprint.clearTerrain(scene, placement, position, facing, airborne);
-            }
             float driveIn = (motion != null && motion.isMoving()) ? 0 : driveInRemaining(unit.id());
             Coords beyond = driveIn > 0 ? GpuBoardSource.offBoardBehind(unit.location().coords(),
                   Math.round(unit.location().facing()), coords -> scene.tile(coords) != null) : null;
@@ -2160,11 +2150,7 @@ class GpuBattleView extends ApplicationAdapter {
             BoardScene.Tile tile = scene.tile(unit.location().coords());
             // Follow the hex under the unit throughout travel, including the bank side of a bridge ramp.
             BoardScene.Tile underfoot = BoardGeometry.tile(scene, position.x, position.y);
-            float deckLift = airborne ? 0 : BoardBridge.unitLift(scene, underfoot, position, terrain::tacticalBridge);
-            if (deckLift == 0 && tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
-                  && MathUtils.isEqual(position.z, tile.elevation() * BoardGeometry.level())) {
-                position.z = BoardGeometry.groundZ(tile);
-            }
+            float deckLift = UnitPlacement.ground(scene, tile, underfoot, position, airborne, terrain::tacticalBridge);
             // A unit on an elevator the server moved rides its platform (GpuTerrain#present).
             position.z += terrain.liftOffset(unit.location().coords());
             // On a kit building's roof it stands on the roof as drawn (GpuTerrain#roofLift): looks only.
@@ -2607,10 +2593,6 @@ class GpuBattleView extends ApplicationAdapter {
         return 1 - Interpolation.pow2Out.apply(progress);
     }
 
-
-    /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
-    private static final float STACK_SPREAD = 0.22f;
-
     /**
      * The units' poses with stacked units back on their hex's centre: a hex-sized base or ring belongs to the hex,
      * where it would otherwise spill into the neighbours.
@@ -2628,34 +2610,6 @@ class GpuBattleView extends ApplicationAdapter {
             }
         }
         return centred;
-    }
-
-    /**
-     * Where units that stand together in one hex move off its centre, so none hides inside another (protomeks of a
-     * point, a mek over a vehicle): ground units of one hex only, around its centre in the order of their ids, from
-     * the hex's north. Troops already make room around those (crowds), and airborne units, carried units, sensor
-     * contacts, multi-hex units and the deployment's preview keep the hex's centre.
-     */
-    private Map<Integer, Vector2> stackOffsets() {
-        Map<Coords, List<Integer>> stacks = new HashMap<>();
-        for (BoardScene.Unit unit : scene.units()) {
-            if (unit.part() >= 0 || unit.airborne() || unit.attachment() != null || unit.sensorContact()
-                  || unit.footprint().size() > 1 || UnitAnimator.troops(unit) || unit.dead() || placingPreview(unit)) {
-                continue;
-            }
-            stacks.computeIfAbsent(unit.location().coords(), ignored -> new ArrayList<>()).add(unit.id());
-        }
-        Map<Integer, Vector2> offsets = new HashMap<>();
-        float radius = STACK_SPREAD * BoardGeometry.width();
-        for (List<Integer> stack : stacks.values()) {
-            if (stack.size() < 2) { continue; }
-            java.util.Collections.sort(stack);
-            for (int index = 0; index < stack.size(); index++) {
-                float angle = MathUtils.PI2 * index / stack.size();
-                offsets.put(stack.get(index), new Vector2(MathUtils.sin(angle) * radius, MathUtils.cos(angle) * radius));
-            }
-        }
-        return offsets;
     }
 
     /**
