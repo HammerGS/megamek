@@ -20,13 +20,17 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Matrix4;
+import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
 import megamek.common.Player;
+import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.GameTurn;
+import megamek.common.net.packets.Packet;
+import megamek.common.units.Entity;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -37,7 +41,8 @@ final class VulkanClientCheck {
     private MegaMekController keys;
     private GpuBoardSource source;
     private PhysicalDisplay display;
-    private VulkanMovementCheck movement;
+    private final VulkanMovementCheck movement = new VulkanMovementCheck();
+    private final VulkanDeploymentCheck deployment = new VulkanDeploymentCheck();
     private int first, second, frames, step;
     private FutureTask<Object> choice;
     private int previousButton;
@@ -51,15 +56,21 @@ final class VulkanClientCheck {
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);
             int installed = loop.run(device, offsets, opening, UnitDisplayMode.MODELS);
-            if (installed != 1 || check.step != 7) { throw new AssertionError("Client stopped at " + check.step); }
-            System.out.println("Verified Vulkan selection, stale and modal click guards, Next pending, native prompt and movement");
+            if (installed != 1 || check.step != 8) { throw new AssertionError("Client stopped at " + check.step); }
+            System.out.println("Verified Vulkan selection, stale and modal click guards, Next pending, native prompt, movement and deployment");
         } finally {
             VulkanUiCheck.onSwing(check::close);
         }
     }
 
     private GpuBoardSource open(File input) throws Exception {
-        var client = movement = new VulkanMovementCheck();
+        var client = new Client("Local", "localhost", 0) {
+            @Override
+            protected void send(Packet packet) {
+                movement.sent(packet);
+                deployment.sent(packet);
+            }
+        };
         var game = client.getGame();
         var fixture = VulkanUnitFixture.capture(input, game);
         movement.destination(fixture.movement().path().getFirst().coords());
@@ -94,7 +105,7 @@ final class VulkanClientCheck {
 
     private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
         try {
-            if (++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
+            if (step < 6 && ++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
             if (step < 6 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
                 throw new AssertionError("Expected a local turn with two identified units");
             }
@@ -141,6 +152,9 @@ final class VulkanClientCheck {
                 VulkanUiCheck.onSwing(() -> movement.begin(gui, first));
                 step++;
             } else if (step == 6 && movement.presented(session, frame)) {
+                VulkanUiCheck.onSwing(() -> deployment.begin(gui, first, source));
+                step++;
+            } else if (step == 7 && deployment.presented(session, frame)) {
                 VulkanUiCheck.onSwing(source::close);
                 step++;
             }
@@ -169,10 +183,48 @@ final class VulkanClientCheck {
     private void verifyActor(int id) throws IOException {
         VulkanUiCheck.onSwing(() -> {
             if (display.getCurrentEntity() != id) { throw new AssertionError("Wrong phase actor"); }
-            for (var window : Window.getWindows()) {
-                if (window.isShowing()) { throw new AssertionError("Unexpected window " + window.getName()); }
-            }
+            verifyHidden();
         });
+    }
+
+    static void verifyHidden() {
+        for (Window window : Window.getWindows()) {
+            if (window.isShowing()) { throw new AssertionError("Unexpected window " + window.getName()); }
+        }
+    }
+
+    static void button(VulkanBoardSession session, String id) {
+        var dock = session.input().turn().dock();
+        int x = (int) dock.buttonX(id), y = (int) dock.buttonY(id);
+        if (x < 0 || y < 0) { throw new AssertionError("Missing or disabled phase control " + id); }
+        click(session, x, y);
+    }
+
+    static void pickHex(VulkanBoardSession session, Coords destination) {
+        var board = session.board();
+        var metrics = session.window().metrics();
+        int w = metrics.pixelWidth(), h = metrics.pixelHeight();
+        float elevation = board.scene().tile(destination).elevation();
+        var center = BoardGeometry.center(destination, elevation);
+        var projection = new Matrix4(board.projection());
+        // An adjacent unit's silhouette can cover the center in an oblique view. Try interior points only.
+        for (int corner = -1; corner < 6; corner++) {
+            var point = center.cpy();
+            if (corner >= 0) { point.lerp(BoardGeometry.corner(destination, elevation, corner), .55f); }
+            point.prj(projection);
+            int x = (int) ((1 + point.x) * w / 2), y = (int) ((1 - point.y) * h / 2);
+            var hit = board.selection(x, y, w, h);
+            if (destination.equals(hit.coords()) && hit.entityId() == Entity.NONE) {
+                click(session, x, y);
+                return;
+            }
+        }
+        throw new AssertionError("Could not pick clear destination " + destination);
+    }
+
+    private static void click(VulkanBoardSession session, int x, int y) {
+        var metrics = session.window().metrics();
+        session.input().click((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), 0);
     }
 
     /** Use the just-presented camera to find an interior hit and queue it in logical coordinates. */

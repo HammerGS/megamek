@@ -84,12 +84,12 @@ final class VulkanUnits implements AutoCloseable {
     private float growth;
     private int uploadedRuns, shadowPasses;
 
-    void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered) {
+    void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered, BoardScene current) {
         if (marks == null) {
-            marks = new VulkanMarks(shapes);
+            marks = new VulkanMarks(shapes, ground);
             dirty = true;
         }
-        marks.update(presented, hud, hovered);
+        marks.update(presented, hud, hovered, current);
     }
 
     void clearMarks() { marks = null; }
@@ -300,7 +300,11 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds) {
-        if (batch == null) { return; }
+        if (batch == null) {
+            // A deployment zone can be visible before the first unit is placed.
+            tactical = camera.tactical();
+            return;
+        }
         float factor = camera.unitGrowth();
         boolean rebuild = dirty || growth != factor || tactical != camera.tactical() || eid != thermal
               || overhead != camera.isTopDown();

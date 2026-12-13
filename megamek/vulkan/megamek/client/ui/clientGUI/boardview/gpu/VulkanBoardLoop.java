@@ -233,7 +233,7 @@ final class VulkanBoardLoop {
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 int hovered = clicks.clickedUnit(shownFrame, pick.coords(), pick.entityId());
-                view.units().marks(view.ui().bands(), shownFrame, hud, hovered);
+                view.units().marks(view.ui().bands(), shownFrame, hud, hovered, current.scene());
                 // A stationary scene can have new phase actions without replacing the renderer's unit data.
                 view.input().turn(view.ui().turn(board, current, game, hud, hovered, factor), size);
             }

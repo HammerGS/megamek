@@ -244,7 +244,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var units = view.units();
         int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
         frame = state.presented(frame.withScene(view.board().scene()));
-        units.marks(view.ui().bands(), frame, state, Entity.NONE);
+        units.marks(view.ui().bands(), frame, state, Entity.NONE, frame.scene());
         var image = draw();
         VulkanBoardPreview.save(image, path);
         var tint = acting ? GpuBoardMarks.MINT : GpuBoardMarks.CORAL;
@@ -256,7 +256,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
                   && Math.abs((image.get(i + 2) & 255) - tint.b * 255) < 3) { pixels++; }
         }
         var saved = ByteBuffer.allocate(bytes).put(0, image, 0, bytes);
-        units.marks(view.ui().bands(), frame, state, Entity.NONE);
+        units.marks(view.ui().bands(), frame, state, Entity.NONE, frame.scene());
         if (pixels < 64 || !saved.equals(draw().slice(0, bytes))) {
             throw new AssertionError("Missing or unstable " + (acting ? "actor" : "focus") + " glow, pixels " + pixels);
         }
@@ -272,11 +272,11 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var units = view.units();
         state.inspected = enemy;
         frame = frame.withScene(view.board().scene());
-        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE);
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, frame.scene());
         int bytes = view.target().width() * view.target().height() * 4;
         var inspected = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
         state.inspected = Entity.NONE;
-        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE);
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, frame.scene());
         if (!inspected.equals(draw().slice(0, bytes))) { throw new AssertionError("Concealed target retained focus"); }
         units.clearMarks();
     }

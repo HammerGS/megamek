@@ -11,14 +11,16 @@ import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiDefaults;
+import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay.DeployCommand;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.vulkan.VulkanUi;
 
-/** Ground planner controls. The client owns the mode, route, undo stack and completion action. */
+/** Local phase controls. The client owns the placement, route, undo stack and completion actions. */
 final class VulkanCommandDock {
     private record Button(String id, String label, boolean enabled, boolean selected, Runnable action) {
         boolean same(Button other) {
@@ -44,22 +46,69 @@ final class VulkanCommandDock {
 
     void update(GlyphAtlas atlas, Font face, BoardSource.Frame frame, GpuHudState hud, GpuBoardSource game,
           int w, int h, float factor) {
-        var plan = frame.panels().move();
         var status = frame.status();
-        var entry = game.walkOnEntry();
-        if (!GpuBoardClicks.planning(frame) || hud.turnLocked(status) || frame.panels().los().open()
-              || plan.entityId() != status.actorId() || plan.traits().entering()
-              || entry.unitId() == plan.entityId() && entry.stage() == GpuBoardSource.EntryStage.SETTING_UP) {
+        boolean deploying = status.phase().isDeployment() && status.myTurn();
+        if (hud.turnLocked(status) || frame.panels().los().open() || !deploying && !GpuBoardClicks.planning(frame)) {
             clear();
             return;
         }
         changed = width != w || height != h || scale != factor || shown == null;
         if (!changed && shown == frame) { return; }
-        changed = changed || shown.boardGeneration() != frame.boardGeneration()
+        changed = changed || shown.boardGeneration() != frame.boardGeneration() || shown.status().phase() != status.phase()
               || shown.status().round() != status.round() || shown.status().turnIndex() != status.turnIndex()
-              || shown.status().actorId() != status.actorId() || !shown.panels().move().route().equals(plan.route())
-              || !shown.panels().move().pins().equals(plan.pins());
+              || shown.status().actorId() != status.actorId();
+        var previous = shown;
         shown = frame;
+        int next = deploying ? deployment(game, previous) : movement(game, hud, previous);
+        if (next == 0) {
+            clear();
+            return;
+        }
+        if (next < buttons.size()) {
+            buttons.subList(next, buttons.size()).clear();
+            changed = true;
+        }
+        if (!changed) { return; }
+        width = w;
+        height = h;
+        scale = factor;
+        draw(atlas, face);
+    }
+
+    private int deployment(GpuBoardSource game, BoardSource.Frame previous) {
+        int actor = shown.status().actorId();
+        var unit = GpuHudState.unit(shown.status(), actor);
+        if (unit == null) { return 0; }
+        var before = previous == null ? null : GpuHudState.unit(previous.status(), actor);
+        boolean placed = unit.position() != null && unit.boardId() == shown.scene().boardId();
+        changed |= before == null || !Objects.equals(before.position(), unit.position())
+              || before.boardId() != unit.boardId() || before.facing() != unit.facing();
+        int next = 0;
+        if (unit.turns()) {
+            add(next++, new Button("left", label("turnLeft"), placed, false, () -> game.turnPlaced(actor, -1)));
+            add(next++, new Button("right", label("turnRight"), placed, false, () -> game.turnPlaced(actor, 1)));
+        }
+        var clear = command(DeployCommand.DEPLOY_CLEAR_DEPLOY.getCmd());
+        if (clear != null) {
+            add(next++, new Button("clear", clear.label(), placed && clear.enabled(), false, clear.action()));
+        }
+        var done = command(shown.panels().phase().doneId());
+        if (done != null) {
+            add(next++, new Button("done", done.label(), placed && done.enabled(), true, done.action()));
+        }
+        return next;
+    }
+
+    private int movement(GpuBoardSource game, GpuHudState hud, BoardSource.Frame previous) {
+        var frame = shown;
+        var plan = frame.panels().move();
+        var entry = game.walkOnEntry();
+        if (plan.entityId() != frame.status().actorId() || plan.traits().entering()
+              || entry.unitId() == plan.entityId() && entry.stage() == GpuBoardSource.EntryStage.SETTING_UP) {
+            return 0;
+        }
+        changed |= previous == null || !previous.panels().move().route().equals(plan.route())
+              || !previous.panels().move().pins().equals(plan.pins());
         var moves = game.moves();
         var unit = hud.presented(plan.entityId());
         var jump = command(MoveCommand.MOVE_JUMP.getCmd());
@@ -91,15 +140,7 @@ final class VulkanCommandDock {
               plan.typeLabel(), plan.cost(), plan.budget());
         add(next++, new Button("done", label, action != null && action.enabled() && plan.holdingRemaining() == 0,
               true, action == null ? null : action.action()));
-        if (next < buttons.size()) {
-            buttons.subList(next, buttons.size()).clear();
-            changed = true;
-        }
-        if (!changed) { return; }
-        width = w;
-        height = h;
-        scale = factor;
-        draw(atlas, face);
+        return next;
     }
 
     private static String label(String key) { return Messages.getString("GpuBoard.hud.dock." + key); }

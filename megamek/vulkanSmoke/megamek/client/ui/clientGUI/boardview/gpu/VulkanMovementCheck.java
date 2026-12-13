@@ -1,12 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.Window;
 import java.io.IOException;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import megamek.client.Client;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.common.Player;
@@ -20,7 +17,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 
 /** A local client's movement turn. Only the packet transport is replaced. */
-final class VulkanMovementCheck extends Client {
+final class VulkanMovementCheck {
     private enum Step { START, WALK, PLAN, CLEAR, REPLAN, DONE }
 
     private Coords destination;
@@ -30,10 +27,6 @@ final class VulkanMovementCheck extends Client {
     private volatile Packet sent;
     private int sends;
 
-    VulkanMovementCheck() {
-        super("Local", "localhost", 0);
-    }
-
     /** The clear hex the fixture's mover just vacated. */
     void destination(Coords coords) {
         destination = coords;
@@ -42,20 +35,21 @@ final class VulkanMovementCheck extends Client {
     void begin(ClientGUI gui, int id) {
         GpuBoardSource.requireSwingThread();
         actor = id;
-        var unit = getGame().getEntity(id);
+        var client = gui.getClient();
+        var game = client.getGame();
+        var unit = game.getEntity(id);
         unit.moved = EntityMovementType.MOVE_NONE;
         unit.setDone(false);
         unit.setFacing(unit.getPosition().direction(destination));
         unit.setSecondaryFacing(unit.getFacing());
-        changePhase(GamePhase.MOVEMENT);
-        getGame().setTurnVector(List.of(new GameTurn(unit.getOwnerId())));
-        getGame().setTurnIndex(0, Player.PLAYER_NONE);
+        client.changePhase(GamePhase.MOVEMENT);
+        game.setTurnVector(List.of(new GameTurn(unit.getOwnerId())));
+        game.setTurnIndex(0, Player.PLAYER_NONE);
         display = (MovementDisplay) gui.getCurrentPanel();
         display.selectEntity(id);
     }
 
-    @Override
-    protected void send(Packet packet) {
+    void sent(Packet packet) {
         if (packet.command() == PacketCommand.ENTITY_MOVE) {
             GpuBoardSource.requireSwingThread();
             sends++;
@@ -80,12 +74,12 @@ final class VulkanMovementCheck extends Client {
         }
         switch (step) {
             case START -> {
-                button(session, "walk");
+                VulkanClientCheck.button(session, "walk");
                 step = Step.WALK;
             }
             case WALK -> {
                 if (plan.mode() == GpuMovePlan.Mode.WALK) {
-                    pick(session, destination);
+                    VulkanClientCheck.pickHex(session, destination);
                     step = Step.PLAN;
                 }
             }
@@ -98,10 +92,10 @@ final class VulkanMovementCheck extends Client {
                 VulkanUiCheck.onSwing(() -> verifyPath(display.getPlannedMovement()));
                 if (step == Step.PLAN) {
                     VulkanClientCheck.capture(session, "client-move");
-                    button(session, "clear");
+                    VulkanClientCheck.button(session, "clear");
                     step = Step.CLEAR;
                 } else {
-                    button(session, "done");
+                    VulkanClientCheck.button(session, "done");
                     step = Step.DONE;
                 }
             }
@@ -112,7 +106,7 @@ final class VulkanMovementCheck extends Client {
                             throw new AssertionError("Clear left the movement path or changed the actor");
                         }
                     });
-                    pick(session, destination);
+                    VulkanClientCheck.pickHex(session, destination);
                     step = Step.REPLAN;
                 }
             }
@@ -128,9 +122,7 @@ final class VulkanMovementCheck extends Client {
         }
         verifyPath(path);
         if (display.getCurrentEntity() != Entity.NONE) { throw new AssertionError("Done left an active actor"); }
-        for (Window window : Window.getWindows()) {
-            if (window.isShowing()) { throw new AssertionError("Unexpected window " + window.getName()); }
-        }
+        VulkanClientCheck.verifyHidden();
     }
 
     private void verifyPath(MovePath path) {
@@ -138,39 +130,5 @@ final class VulkanMovementCheck extends Client {
               || path.getMpUsed() != 1 || path.getLastStepMovementType() != EntityMovementType.MOVE_WALK) {
             throw new AssertionError("Unexpected client movement path " + path);
         }
-    }
-
-    private static void button(VulkanBoardSession session, String id) {
-        var move = session.input().turn().dock();
-        int x = (int) move.buttonX(id), y = (int) move.buttonY(id);
-        if (x < 0 || y < 0) { throw new AssertionError("Missing or disabled movement control " + id); }
-        click(session, x, y);
-    }
-
-    static void pick(VulkanBoardSession session, Coords destination) {
-        var board = session.board();
-        var metrics = session.window().metrics();
-        int w = metrics.pixelWidth(), h = metrics.pixelHeight();
-        float elevation = board.scene().tile(destination).elevation();
-        var center = BoardGeometry.center(destination, elevation);
-        var projection = new Matrix4(board.projection());
-        // An adjacent unit's silhouette can cover the center in an oblique view. Try interior points only.
-        for (int corner = -1; corner < 6; corner++) {
-            var point = center.cpy();
-            if (corner >= 0) { point.lerp(BoardGeometry.corner(destination, elevation, corner), .55f); }
-            point.prj(projection);
-            int x = (int) ((1 + point.x) * w / 2), y = (int) ((1 - point.y) * h / 2);
-            var hit = board.selection(x, y, w, h);
-            if (destination.equals(hit.coords()) && hit.entityId() == Entity.NONE) {
-                click(session, x, y);
-                return;
-            }
-        }
-        throw new AssertionError("Could not pick clear movement destination " + destination);
-    }
-
-    private static void click(VulkanBoardSession session, int x, int y) {
-        var metrics = session.window().metrics();
-        session.input().click((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), 0);
     }
 }

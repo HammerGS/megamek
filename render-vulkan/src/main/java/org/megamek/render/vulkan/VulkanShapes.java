@@ -17,6 +17,8 @@ public final class VulkanShapes implements AutoCloseable {
     private static final int STRIDE = 4 * Float.BYTES;
     private final VulkanDevice gpu;
     private final boolean triangles;
+    private final boolean ownsPipelines;
+    private VulkanShapes retained;
     private int firstVisible;
     private final IdentityHashMap<VkCommandBuffer, VulkanBuffer.Vertices> slots = new IdentityHashMap<>();
     private ByteBuffer points = ByteBuffer.allocateDirect(64 * STRIDE).order(ByteOrder.nativeOrder());
@@ -34,6 +36,7 @@ public final class VulkanShapes implements AutoCloseable {
 
     private VulkanShapes(VulkanDevice gpu, long cache, VulkanTarget target, boolean triangles) throws IOException {
         this.triangles = triangles;
+        ownsPipelines = true;
         this.gpu = gpu;
         long pass = target.linePass();
         var vertex = VulkanDevice.readShader(VulkanShapes.class, "lines.vert");
@@ -62,6 +65,22 @@ public final class VulkanShapes implements AutoCloseable {
             close();
             throw failure;
         }
+    }
+
+    private VulkanShapes(VulkanShapes parent) {
+        gpu = parent.gpu;
+        triangles = true;
+        ownsPipelines = false;
+        layout = parent.layout;
+        visible = parent.visible;
+        hidden = parent.hidden;
+    }
+
+    /** Borrow a second triangle stream with its own upload revisions. The owning batch closes both streams. */
+    public VulkanShapes retainedTriangles() {
+        if (!triangles || !ownsPipelines) { throw new IllegalStateException("Expected the owning triangle batch"); }
+        if (retained == null) { retained = new VulkanShapes(this); }
+        return retained;
     }
 
     public void clear() {
@@ -107,17 +126,29 @@ public final class VulkanShapes implements AutoCloseable {
     /** Call after the scene's final pass. The matrix uses positive Y up and reversed 0..1 depth. Colors are linear. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] view, float r, float g, float b, float occluded) {
         if (triangles) { throw new IllegalStateException("Expected a line batch"); }
-        render(cmd, target, view, r, g, b, occluded);
+        render(cmd, target, view, r, g, b, occluded, 0, points.position() / STRIDE);
     }
 
     /** Draw both triangle ranges in one pass with the same projection as the scene. */
     public int draw(VkCommandBuffer cmd, VulkanTarget target, float[] view) {
         if (!triangles) { throw new IllegalStateException("Expected a triangle batch"); }
-        return render(cmd, target, view, 0, 0, 0, 0);
+        return render(cmd, target, view, 0, 0, 0, 0, 0, points.position() / STRIDE);
     }
 
-    private int render(VkCommandBuffer cmd, VulkanTarget target, float[] view, float r, float g, float b, float occluded) {
-        int count = points.position() / STRIDE;
+    public int triangleCount() {
+        if (!triangles) { throw new IllegalStateException("Expected a triangle batch"); }
+        return points.position() / (3 * STRIDE);
+    }
+
+    /** Select a visible-only subrange without touching the retained stream or its upload revision. */
+    public int drawRange(VkCommandBuffer cmd, VulkanTarget target, float[] view, int first, int count) {
+        if (firstVisible != 0) { throw new IllegalStateException("Range contains hidden triangles"); }
+        java.util.Objects.checkFromIndexSize(first, count, triangleCount());
+        return render(cmd, target, view, 0, 0, 0, 0, 3 * first, 3 * count);
+    }
+
+    private int render(VkCommandBuffer cmd, VulkanTarget target, float[] view, float r, float g, float b,
+          float occluded, int first, int count) {
         if (count == 0) { return 0; }
         var slot = slots.computeIfAbsent(cmd, ignored -> new VulkanBuffer.Vertices());
         try (var stack = MemoryStack.stackPush()) {
@@ -140,7 +171,7 @@ public final class VulkanShapes implements AutoCloseable {
             }
             if (firstVisible < count) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, visible);
-                vkCmdDraw(cmd, count - firstVisible, 1, firstVisible, 0);
+                vkCmdDraw(cmd, count - firstVisible, 1, first + firstVisible, 0);
             }
             target.end(cmd);
             return (hiddenCount > 0 ? 1 : 0) + (firstVisible < count ? 1 : 0);
@@ -149,8 +180,10 @@ public final class VulkanShapes implements AutoCloseable {
 
     @Override
     public void close() {
+        if (retained != null) { retained.close(); }
         slots.values().forEach(VulkanBuffer.Vertices::close);
         slots.clear();
+        if (!ownsPipelines) { return; }
         vkDestroyPipeline(gpu.handle(), visible, null);
         vkDestroyPipeline(gpu.handle(), hidden, null);
         vkDestroyPipelineLayout(gpu.handle(), layout, null);

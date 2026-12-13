@@ -14,6 +14,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** The window owns the batch. Only the current presentation supplies its poses and target information. */
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
+    private final VulkanDeployment deployment;
     private final GpuBoardMarks marks = new GpuBoardMarks();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> footprints = new IdentityHashMap<>();
     private long drawn = -1;
@@ -21,11 +22,13 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private Color last;
     private float red, green, blue;
 
-    VulkanMarks(VulkanShapes bands) {
+    VulkanMarks(VulkanShapes bands, VulkanScene.Picking ground) {
         this.bands = bands;
+        deployment = new VulkanDeployment(ground);
     }
 
-    void update(BoardSource.Frame presented, GpuHudState hud, int hovered) {
+    void update(BoardSource.Frame presented, GpuHudState hud, int hovered, BoardScene current) {
+        deployment.update(bands, current);
         // Tokens use world rings in both views until tactical units have their own bases.
         marks.update(presented, hud, false, hovered);
     }
@@ -43,7 +46,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
     int draw(VkCommandBuffer cmd, VulkanTarget target, float[] view, boolean top) {
-        if (marks.empty()) { return 0; }
+        int calls = deployment.draw(cmd, target, view, top);
+        if (marks.empty()) { return calls; }
         if (drawn != marks.revision() || top != tactical) {
             bands.clear();
             last = null;
@@ -53,7 +57,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             drawn = marks.revision();
             tactical = top;
         }
-        return bands.draw(cmd, target, view);
+        return calls + bands.draw(cmd, target, view);
     }
 
     @Override
