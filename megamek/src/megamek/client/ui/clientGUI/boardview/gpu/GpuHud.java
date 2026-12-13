@@ -178,6 +178,7 @@ final class GpuHud implements GpuBoardHud {
     private final GpuLosPanel losPanel;
     /** The board labels draw the leaders to the target cards as the cards placed themselves this frame. */
     private final GpuBoardLabels boardLabels;
+    private final GpuNameplates nameplates;
     private final GpuTargetCards targetCards;
     private final GpuRecordSheet recordSheet;
     private final GpuWeaponsPanel weapons;
@@ -297,7 +298,7 @@ final class GpuHud implements GpuBoardHud {
         // First: the components with unit menus and select lists open this one.
         contextMenu = new GpuContextMenu(kit, source, state, this::select, this::waypointFlag);
         waypoint = new GpuWaypointPopover(kit, source);
-        GpuNameplates nameplates = new GpuNameplates(kit, source, state);
+        nameplates = new GpuNameplates(kit, source, state);
         deployHeight = new GpuDeployHeight(source);
         GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight);
         GpuMoveConfirm moveConfirm = new GpuMoveConfirm(kit, source, state, camera, nameplates, deployHeight);
@@ -606,6 +607,8 @@ final class GpuHud implements GpuBoardHud {
     void incoming(List<GpuIncomingCues.Cue> cues) {
         incomingCues.cues(cues);
     }
+
+    void addNameplateBounds(List<Rectangle> occupied) { nameplates.addBounds(occupied, scale); }
 
     /** Immutable label sets are replaced when their contents or supporting terrain change. */
     void boardTags(BoardScene scene, BoardCamera camera, Map<Coords, Integer> numbers,

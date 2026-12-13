@@ -127,6 +127,7 @@ final class VulkanPlayback {
         }
         dirty |= active || playing || !next.timeline().isEmpty() || shown == null
               || shown.scene().units() != presented.scene().units()
+              || !shown.scene().markers().equals(presented.scene().markers())
               || shown.scene().selectedId() != presented.scene().selectedId();
         shown = presented;
     }

@@ -67,6 +67,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
+            boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
             if (dynamic) { combat.prepare(gpu, cache.handle(), target); }
             var vertex = shader("mesh.vert");
             var lava = revision.magma();
@@ -99,7 +100,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
-                  var tokens = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
+                  var tokens = !drawTokens ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
                         materials, shader("unit.vert"), shader("unit.frag"));
                   var unitDepth = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
                         materials, shader("unit-shadow.vert"), null);

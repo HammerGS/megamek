@@ -132,12 +132,16 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         if (actions.triangleCount() > 0) {
             calls += pass.draw(actions, top ? above : view);
         }
-        if (marks.empty()) { return calls; }
+        if (marks.empty(top)) { return calls; }
         if (drawn != marks.revision() || top != tactical) {
             begin(bands);
-            if (!top) { marks.draw(true, footprints::get, this); }
+            if (!top) {
+                marks.draw(true, footprints::get, this);
+                marks.drawDrifts(GpuBoardMarks.HIDDEN_OPACITY, this);
+            }
             bands.endHidden();
             marks.draw(false, footprints::get, this);
+            if (!top) { marks.drawDrifts(1, this); }
             drawn = marks.revision();
             tactical = top;
         }

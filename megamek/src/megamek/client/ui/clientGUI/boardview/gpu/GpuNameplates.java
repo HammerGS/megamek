@@ -21,6 +21,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -300,6 +301,15 @@ final class GpuNameplates implements GpuHud.Component {
         }
         GpuHudKit.stack(ordered.stream().map(plate -> plate.marks).filter(Actor::hasParent).toList(),
               hovered == null ? null : hovered.marks, card == null ? null : card.marks);
+    }
+
+    /** The annotation pass uses framebuffer pixels. The plate positions are in stage units, also y up. */
+    void addBounds(List<Rectangle> occupied, float scale) {
+        for (var plate : plates.values()) {
+            var marker = plate.marker();
+            occupied.add(new Rectangle(marker.getX() * scale, marker.getY() * scale,
+                  marker.getWidth() * scale, marker.getHeight() * scale));
+        }
     }
 
     /** The top of the unit's plate this frame, y up, or {@code head} when it has none. */

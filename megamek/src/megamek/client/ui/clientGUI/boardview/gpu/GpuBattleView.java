@@ -3020,8 +3020,11 @@ class GpuBattleView extends ApplicationAdapter {
         annotationBatch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0,
               boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
         annotationBatch.begin();
-        markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale,
-              markers.labelObstacles(boardCamera.camera));
+        if (markers.hasLabels()) {
+            var occupied = markers.labelObstacles(boardCamera.camera);
+            if (ui instanceof GpuHud hud) { hud.addNameplateBounds(occupied); }
+            markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale, occupied);
+        }
         if (editorBadges != null) {
             editorBadges.render(annotationBatch, boardCamera.camera, layoutScale, scene,
                   source.editorBadges(), terrain::roofBounds, hovered);
@@ -3081,6 +3084,16 @@ class GpuBattleView extends ApplicationAdapter {
         float maxY = Math.max(0, viewportHeight - preferred.height);
         Rectangle origin = new Rectangle(MathUtils.clamp(preferred.x, 0, maxX),
               MathUtils.clamp(preferred.y, 0, maxY), preferred.width, preferred.height);
+        // Most labels already fit. Only search the other columns if the preferred position is occupied.
+        boolean free = true;
+        for (Rectangle bounds : occupied) {
+            if (origin.x + origin.width + gap > bounds.x && origin.x < bounds.x + bounds.width + gap
+                  && origin.y + origin.height + gap > bounds.y && origin.y < bounds.y + bounds.height + gap) {
+                free = false;
+                break;
+            }
+        }
+        if (free) { return origin; }
         Rectangle result = new Rectangle(origin);
         float nearest = Float.POSITIVE_INFINITY;
         List<Float> columns = new ArrayList<>(List.of(origin.x, 0f, maxX));
@@ -3090,6 +3103,8 @@ class GpuBattleView extends ApplicationAdapter {
         }
         var sorted = occupied.stream().sorted(Comparator.comparingDouble(bounds -> bounds.y)).toList();
         for (float left : columns) {
+            float dx = left - origin.x;
+            if (dx * dx >= nearest) { continue; }
             float bottom = 0;
             for (int index = 0; index <= sorted.size(); index++) {
                 Rectangle obstacle = index < sorted.size() ? sorted.get(index) : null;
@@ -3100,8 +3115,7 @@ class GpuBattleView extends ApplicationAdapter {
                 float top = obstacle == null ? maxY : Math.min(maxY, obstacle.y - gap - origin.height);
                 if (bottom <= top) {
                     float candidateY = MathUtils.clamp(origin.y, bottom, top);
-                    float distance = (left - origin.x) * (left - origin.x)
-                          + (candidateY - origin.y) * (candidateY - origin.y);
+                    float distance = dx * dx + (candidateY - origin.y) * (candidateY - origin.y);
                     if (distance < nearest) {
                         nearest = distance;
                         result.setPosition(left, candidateY);

@@ -7,6 +7,7 @@ import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,6 +63,21 @@ final class VulkanUnits implements AutoCloseable {
     private record CombatPose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
           VulkanUnitRun token, int id) { }
 
+    /** A single cutout and indirect draw per kind. The owner colour belongs to the instance. */
+    private record Symbol(GpuUnitModel model, VulkanUnitRun run) { }
+
+    private static final class Coin {
+        final ModelInstance pose;
+        final VulkanUnitRun run;
+        Vector3 support;
+        float size;
+
+        Coin(Symbol symbol) {
+            pose = new ModelInstance(symbol.model().instance.model);
+            run = symbol.run();
+        }
+    }
+
     private final List<VulkanUnitRun> runs = new ArrayList<>();
     private final List<CombatPose> pending = new ArrayList<>();
     private final Map<String, ModelInstance> combat = new HashMap<>();
@@ -79,6 +95,14 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanMarks marks;
     private BoardScene.Pixels contact;
     private Group sensors;
+    // Keep slots for previously seen kinds through artwork replacements. Only the presented coins fill them.
+    private final Map<BoardMarker.Kind, Integer> markerSlots = new EnumMap<>(BoardMarker.Kind.class);
+    private final Map<BoardMarker.Kind, Symbol> symbols = new EnumMap<>(BoardMarker.Kind.class);
+    private final Map<BoardMarker, Coin> coins = new LinkedHashMap<>();
+    private final UnitBounds.Frame posed = new UnitBounds.Frame();
+    private final List<BoundingBox> occupied = new ArrayList<>();
+    private List<BoardMarker> captured = List.of();
+    private Map<Coords, List<BoardMarker>> byHex = Map.of();
     private GpuHudProjection projection;
     private final float[] culledPlanes = new float[PLANE_FLOATS];
     private VulkanMaterials.Artwork artwork;
@@ -164,12 +188,14 @@ final class VulkanUnits implements AutoCloseable {
             counts.merge(image, 1, Integer::sum);
             drawable++;
         }
-        if (drawable == 0) { return; }
+        var needed = markerCounts(next);
+        if (drawable == 0 && needed.isEmpty()) { return; }
         // Any identified token may become an anonymous contact without a new artwork upload.
-        counts.put(sensorImage(), drawable);
+        if (drawable > 0) { counts.put(sensorImage(), drawable); }
         try {
-            artwork = VulkanArtwork.pack(List.copyOf(counts.keySet()));
-            pack(counts);
+            needed.forEach((kind, count) -> markerSlots.merge(kind, count, Math::max));
+            pack(counts, markerSlots);
+            markers(next.markers());
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -190,17 +216,45 @@ final class VulkanUnits implements AutoCloseable {
         return contact;
     }
 
-    private void pack(Map<BoardScene.Pixels, Integer> counts) {
+    private static Map<BoardMarker.Kind, Integer> markerCounts(BoardScene next) {
+        var counts = new EnumMap<BoardMarker.Kind, Integer>(BoardMarker.Kind.class);
+        for (var marker : next.markers()) {
+            if (GpuMarkers.hasCoin(marker.kind())) { counts.merge(marker.kind(), 1, Integer::sum); }
+        }
+        return counts;
+    }
+
+    /** Only the presented publication supplies markers, including during review and concealment. */
+    private void markers(List<BoardMarker> next) {
+        captured = next;
+        coins.clear();
+        for (var marker : next) {
+            if (GpuMarkers.hasCoin(marker.kind())) { coins.put(marker, new Coin(symbols.get(marker.kind()))); }
+        }
+        byHex = coins.isEmpty() ? Map.of() : GpuMarkers.grouped(List.copyOf(coins.keySet()));
+    }
+
+    private void pack(Map<BoardScene.Pixels, Integer> counts, Map<BoardMarker.Kind, Integer> needed) {
+        var kinds = List.copyOf(needed.keySet());
+        var images = new ArrayList<>(counts.keySet());
+        for (var kind : kinds) { images.add(GpuMarkers.artwork(kind)); }
+        artwork = VulkanArtwork.pack(images);
         var vertices = new FloatArray();
         var indices = new IntArray();
-        for (var entry : counts.entrySet()) {
-            var image = entry.getKey();
-            int draw = groups.size(), count = entry.getValue();
+        for (int draw = 0; draw < images.size(); draw++) {
+            var image = images.get(draw);
+            var kind = draw < counts.size() ? null : kinds.get(draw - counts.size());
+            // Leave room for more of the same symbol without rebuilding the roster after each placement.
+            int count = kind == null ? counts.get(image) : Math.max(4, Integer.highestOneBit(needed.get(kind)) * 2);
             var token = VulkanToken.create(image);
-            var group = new Group(token.visual(), new VulkanUnitRun(runs, count,
-                  vertices.size / 16, indices.size, token.indices().length, token.radius()));
-            groups.put(image, group);
-            if (image == contact) { sensors = group; }
+            var run = new VulkanUnitRun(runs, count, vertices.size / 16, indices.size, token.indices().length, token.radius());
+            if (kind == null) {
+                var group = new Group(token.visual(), run);
+                groups.put(image, group);
+                if (image == contact) { sensors = group; }
+            } else {
+                symbols.put(kind, new Symbol(token.visual(), run));
+            }
             var local = UnitBounds.local(token.visual().instance);
             float sx = 2 / Math.max(.001f, local.getWidth());
             float sy = 2 / Math.max(.001f, local.getHeight());
@@ -223,7 +277,7 @@ final class VulkanUnits implements AutoCloseable {
             vertices.addAll(data);
             indices.addAll(token.indices());
         }
-        if (mode == UnitDisplayMode.MODELS) {
+        if (mode == UnitDisplayMode.MODELS && !groups.isEmpty()) {
             if (library == null) { library = GpuUnitModels.cpu(); }
             models = new VulkanUnitParts(library, this::scene);
             models.append(runs, vertices, indices);
@@ -267,7 +321,8 @@ final class VulkanUnits implements AutoCloseable {
     /** Only after both frame slots retire. Keep the board, camera, pipelines and static shadow map. */
     void replace(VulkanDevice gpu, VulkanCommands commands, BoardScene next) {
         if (depth == null) { throw new IllegalStateException("No unit pipelines"); }
-        if (next.units().stream().noneMatch(VulkanUnits::drawable)) {
+        if (next.units().stream().noneMatch(VulkanUnits::drawable)
+              && next.markers().stream().noneMatch(marker -> GpuMarkers.hasCoin(marker.kind()))) {
             throw new IllegalArgumentException("Empty rosters require no artwork replacement");
         }
         long start = System.nanoTime();
@@ -297,8 +352,10 @@ final class VulkanUnits implements AutoCloseable {
 
     /** A false result requests new artwork or more slots. Hide the old poses and shadows pending that revision. */
     boolean present(BoardScene presented, UnitPlayback timeline) {
-        boolean ready = scene.units() == presented.units() || fits(presented);
+        boolean sameMarkers = captured.equals(presented.markers());
+        boolean ready = sameMarkers && scene.units() == presented.units() || fits(presented);
         scene = ready ? presented : presented.withUnits(List.of());
+        if (!ready || !sameMarkers) { markers(ready ? presented.markers() : List.of()); }
         playback = timeline;
         combat.clear();
         dirty = true;
@@ -331,6 +388,12 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private boolean fits(BoardScene presented) {
+        if (!captured.equals(presented.markers())) {
+            for (var entry : markerCounts(presented).entrySet()) {
+                var symbol = symbols.get(entry.getKey());
+                if (symbol == null || symbol.run().capacity < entry.getValue()) { return false; }
+            }
+        }
         for (var group : groups.values()) { group.required = 0; }
         for (var unit : presented.units()) {
             var image = image(unit);
@@ -362,7 +425,8 @@ final class VulkanUnits implements AutoCloseable {
         float factor = camera.unitGrowth();
         boolean rebuild = dirty || growth != factor || tactical != camera.tactical() || eid != thermal
               || overhead != camera.isTopDown();
-        if (!rebuild && (modelsDrawn > 0 || previewAssembly != null) && poseView != camera.revision()) {
+        boolean moved = poseView != camera.revision();
+        if (!rebuild && (modelsDrawn > 0 || previewAssembly != null) && moved) {
             rebuild = models.detailChanged(camera);
         }
         poseView = camera.revision();
@@ -373,7 +437,7 @@ final class VulkanUnits implements AutoCloseable {
             tactical = camera.tactical();
             overhead = camera.isTopDown();
             eid = thermal;
-            visible = false;
+            visible = !coins.isEmpty();
             casters.inf();
             for (var run : runs) { run.used = 0; }
             for (var group : groups.values()) {
@@ -409,12 +473,16 @@ final class VulkanUnits implements AutoCloseable {
         boolean changed = false, relight = refit;
         if (refit) { previous.setBounds(0, 0, 0, 0); }
         if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
-        if (rebuild || sensors != null && sensors.used > 0) {
-            if (sensors != null) { faceSensors(camera, seconds); }
+        boolean contacts = sensors != null && sensors.used > 0;
+        if (rebuild || (contacts || !coins.isEmpty()) && (moved || !GpuMarkers.flat(camera.camera))) {
+            if (contacts) { faceSensors(camera, seconds); }
+            if (!coins.isEmpty()) { faceCoins(camera, seconds, rebuild || moved || contacts); }
             for (var run : runs) {
-                if ((!rebuild && run != sensors.run) || !run.changed()) { continue; }
+                boolean symbol = sensors != null && run == sensors.run
+                      || run.draw >= groups.size() && run.draw < groups.size() + symbols.size();
+                if ((!rebuild && !symbol) || !run.changed()) { continue; }
                 if (!changed) { batch.beginUpdates(cmd); }
-                if (!relight && run != sensors.run) { relight = run.shadowChanged(); }
+                if (!relight && !symbol) { relight = run.shadowChanged(); }
                 run.write(cmd, batch);
                 uploadedRuns++;
                 changed = true;
@@ -547,13 +615,47 @@ final class VulkanUnits implements AutoCloseable {
         for (int i = 0; i < sensors.used; i++) {
             var m = sensors.poses[i].transform;
             GpuMarkers.transform(m, camera.camera, sensors.positions[i], seconds,
-                  BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES, .5f * BoardGeometry.hexScale());
+                  sensorSize(camera, sensors.shown[i]), .5f * BoardGeometry.hexScale());
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
             sensors.run.transform(i, m, 3, 0);
         }
     }
 
-    private int drawCount() { return modelsDrawn == 0 ? groups.size() : runs.size(); }
+    private float sensorSize(BoardCamera camera, BoardScene.Unit sensor) {
+        return GpuMarkers.sensorSize(camera.camera, byHex.getOrDefault(sensor.location().coords(), List.of()).size());
+    }
+
+    private void faceCoins(BoardCamera camera, float seconds, boolean layout) {
+        if (layout) {
+            posed.begin();
+            occupied.clear();
+            for (var group : groups.values()) {
+                for (int i = 0; i < group.used; i++) { occupied.add(posed.get(group.active[i])); }
+            }
+            for (var group : byHex.values()) {
+                GpuMarkers.arrange(group, occupied, camera.camera, (marker, view, support, size) -> {
+                    var coin = coins.get(marker);
+                    coin.support = support;
+                    coin.size = size;
+                });
+            }
+        }
+        for (var symbol : symbols.values()) { symbol.run().used = 0; }
+        for (var entry : coins.entrySet()) {
+            var marker = entry.getKey();
+            var coin = entry.getValue();
+            var m = coin.pose.transform;
+            GpuMarkers.transform(m, camera.camera, coin.support, seconds, coin.size,
+                  BoardGeometry.level() * GpuMarkers.CLEARANCE_LEVELS);
+            m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
+            int slot = coin.run.used++;
+            // BoardMarker stores RGB24, exactly representable in the instance's tint float.
+            coin.run.transform(slot, m, 4, marker.rgb());
+            coin.run.records[slot * INSTANCE_FLOATS + 15] = VulkanScene.id(scene, marker.coords());
+        }
+    }
+
+    private int drawCount() { return modelsDrawn == 0 ? groups.size() + symbols.size() : runs.size(); }
 
     int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline) {
         return visible ? batch.draw(cmd, pipeline, 0, drawCount()) : 0;
@@ -646,7 +748,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (unit.sensorContact()) {
             // The centre of a spinning contact stays fixed, even as its mesh turns.
-            float size = BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES;
+            float size = sensorSize(camera, unit);
             return GpuMarkers.center(position, size, .5f * BoardGeometry.hexScale()).mulAdd(camera.camera.up, size / 2);
         }
         return instance.visual().anchor(instance, camera.camera);
@@ -666,6 +768,26 @@ final class VulkanUnits implements AutoCloseable {
                     nearest = distance;
                     picked = group.shown[i];
                 }
+            }
+        }
+        return picked;
+    }
+
+    boolean labels(GpuMarkers.Labels labels) {
+        if (!labels.begin(dirty ? List.of() : captured)) { return false; }
+        coins.forEach((marker, coin) -> labels.add(marker, coin.pose, coin.size));
+        return true;
+    }
+
+    /** Units have first refusal. A symbol can only beat terrain behind its actual posed cutout. */
+    BoardMarker pickMarker(Ray ray, float nearerThan) {
+        if (dirty) { return null; }
+        BoardMarker picked = null;
+        for (var entry : coins.entrySet()) {
+            float distance = picking.distance(entry.getValue().pose, ray);
+            if (distance < nearerThan) {
+                nearerThan = distance;
+                picked = entry.getKey();
             }
         }
         return picked;
@@ -699,6 +821,11 @@ final class VulkanUnits implements AutoCloseable {
         if (marks != null) { marks.clearPoses(); }
         groups.values().forEach(group -> group.model.dispose());
         groups.clear();
+        markers(List.of());
+        symbols.values().forEach(symbol -> symbol.model().dispose());
+        symbols.clear();
+        posed.begin();
+        occupied.clear();
         runs.clear();
         models = null;
         modelsDrawn = 0;

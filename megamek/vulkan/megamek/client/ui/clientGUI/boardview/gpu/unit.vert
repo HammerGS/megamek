@@ -38,12 +38,16 @@ void main() {
     direction = mat3(cross(y, z), cross(z, x), cross(x, y)) * normal;
     texCoord = uv;
     pigment = color.rgb;
-    if (shape.w < 0.0 && basisX.w == 0.0 && basisY.w != 16777215.0) {
+    // Markers of a given kind share a mesh. The presented scene supplies the color per instance.
+    bool marker = basisX.w == 4.0;
+    if (marker) {
+        pigment = toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
+    } else if (shape.w < 0.0 && basisX.w == 0.0 && basisY.w != 16777215.0) {
         pigment *= toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
     }
     relative = shape.xyz;
     objectID = uint(basisZ.w);
-    bool cap = shape.w >= 0.0 && normal.z > 0.5;
+    bool cap = shape.w >= 0.0 && (marker ? abs(normal.z) : normal.z) > 0.5;
     token = vec3(shape.w < 0.0 ? -2.0 : cap ? shape.w : -1.0, basisX.w, basisY.w);
     lightPosition = light;
     vec4 clip = u_view * p;

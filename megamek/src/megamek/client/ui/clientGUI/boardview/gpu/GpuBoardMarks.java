@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -25,6 +26,12 @@ final class GpuBoardMarks {
     static final Color CORAL = new Color(1, .44f, .40f, 1);
     private static final Color BLIP = new Color(1, .66f, .34f, 1);
     private static final Color WRECK = new Color(.3f, .3f, .3f, 1);
+    /** A missed round's drift line: amber, as the flat board draws it, dashed, ending in an arrowhead. */
+    private static final Color DRIFT_AMBER = new Color(1, .75f, 0, .85f);
+    private static final float DRIFT_HALF_WIDTH_HEXES = .022f;
+    private static final float DRIFT_DASH_HEXES = .16f;
+    private static final float DRIFT_GAP_HEXES = .1f;
+    private static final float DRIFT_HEAD_HEXES = .24f;
     /** The marks the board hides show at this opacity (occluded selection outlines). */
     static final float HIDDEN_OPACITY = .5f;
     // overlay.js:20-31 and 56-57: the bands of a contact, a wreck, another target and the hovered unit.
@@ -59,6 +66,7 @@ final class GpuBoardMarks {
         }
     }
 
+    private final List<BoardMarker> drifts = new ArrayList<>();
     /** The marks' bands by unit and by hex, in drawing order. */
     private Map<Integer, List<Band>> unitMarks = Map.of();
     private Map<Coords, List<Band>> hexMarks = Map.of();
@@ -84,7 +92,7 @@ final class GpuBoardMarks {
     /** The acting unit the shown overlay marks (its mint glow), or {@code Entity.NONE}. */
     private int acting = Entity.NONE;
 
-    boolean empty() { return unitMarks.isEmpty() && hexMarks.isEmpty(); }
+    boolean empty(boolean top) { return unitMarks.isEmpty() && hexMarks.isEmpty() && (top || drifts.isEmpty()); }
     int acting() { return acting; }
     int focused() { return focused; }
 
@@ -95,6 +103,7 @@ final class GpuBoardMarks {
     void update(GpuBoardSource.Frame presented, GpuHudState state, boolean tactical, int hoveredUnit) {
         GpuHudData panels = presented.panels();
         boolean same = sameDrawing(scene, presented.scene()) && panels.fire() == fire && panels.physical() == physical
+              && (scene == null || scene.markers().equals(presented.scene().markers()))
               && presented.status() == status && state.presentedUnits() == units && state.inspected == inspected
               && this.tactical == tactical && this.hoveredUnit == hoveredUnit && geometry == BoardGeometry.revision();
         // Bind the current unit objects even when their values, and hence their marks, are unchanged.
@@ -137,7 +146,14 @@ final class GpuBoardMarks {
         Map<Coords, List<Band>> hiddenByHex = new LinkedHashMap<>();
         focused = Entity.NONE;
         acting = Entity.NONE;
+        drifts.clear();
         if (scene != null) {
+            for (BoardMarker marker : scene.markers()) {
+                if (marker.kind() == BoardMarker.Kind.ARTILLERY_DRIFT && marker.driftTo() != null
+                      && scene.tile(marker.coords()) != null && scene.tile(marker.driftTo()) != null) {
+                    drifts.add(marker);
+                }
+            }
             GamePhase phase = status.phase();
             Map<Integer, GpuBattleStatus.UnitStatus> listed = units.stream()
                   .collect(Collectors.toMap(GpuBattleStatus.UnitStatus::id, unit -> unit, (a, b) -> a));
@@ -237,6 +253,44 @@ final class GpuBoardMarks {
         for (Map.Entry<Coords, List<Band>> entry : byHex.entrySet()) {
             hex(scene, entry.getKey(), entry.getValue(), opacity, sink);
         }
+    }
+
+    /** The Tactical View already draws drift arrows from the flat board's captured strokes. */
+    void drawDrifts(float opacity, Triangle sink) {
+        for (BoardMarker drift : drifts) {
+            driftArrow(drift.coords(), drift.driftTo(), opacity, sink);
+        }
+    }
+
+    /** A dashed amber line from the hex a round was aimed at to where it came down, ending in an arrowhead. */
+    private void driftArrow(Coords aimed, Coords landing, float opacity, Triangle sink) {
+        Vector3 from = BoardGeometry.center(aimed, 0).add(0, 0, BoardTacticalGeometry.floatingZ(scene, aimed));
+        Vector3 to = BoardGeometry.center(landing, 0).add(0, 0, BoardTacticalGeometry.floatingZ(scene, landing));
+        float hex = BoardGeometry.height();
+        float length = Vector3.len(to.x - from.x, to.y - from.y, 0);
+        if (length < hex * .5f) {
+            return;
+        }
+        Vector3 along = new Vector3(to).sub(from).scl(1 / length);
+        Vector3 side = new Vector3(-along.y, along.x, 0).nor();
+        float alpha = DRIFT_AMBER.a * opacity;
+        float headLength = hex * DRIFT_HEAD_HEXES;
+        float lineEnd = length - headLength;
+        float halfWidth = hex * DRIFT_HALF_WIDTH_HEXES;
+        for (float start = 0; start < lineEnd; start += hex * (DRIFT_DASH_HEXES + DRIFT_GAP_HEXES)) {
+            float end = Math.min(lineEnd, start + hex * DRIFT_DASH_HEXES);
+            Vector3 dashStart = new Vector3(from).mulAdd(along, start);
+            Vector3 dashEnd = new Vector3(from).mulAdd(along, end);
+            Vector3 startLeft = new Vector3(dashStart).mulAdd(side, halfWidth);
+            Vector3 startRight = new Vector3(dashStart).mulAdd(side, -halfWidth);
+            Vector3 endLeft = new Vector3(dashEnd).mulAdd(side, halfWidth);
+            Vector3 endRight = new Vector3(dashEnd).mulAdd(side, -halfWidth);
+            sink.quad(startLeft, startRight, endRight, endLeft, DRIFT_AMBER, alpha);
+        }
+        Vector3 headBase = new Vector3(from).mulAdd(along, lineEnd);
+        Vector3 headLeft = new Vector3(headBase).mulAdd(side, headLength * .5f);
+        Vector3 headRight = new Vector3(headBase).mulAdd(side, -headLength * .5f);
+        sink.triangle(headLeft, headRight, to, DRIFT_AMBER, alpha);
     }
 
     /** A level hex mark, also used for incoming artillery. */

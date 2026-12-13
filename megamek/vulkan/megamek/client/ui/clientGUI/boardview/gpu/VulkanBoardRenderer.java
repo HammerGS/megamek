@@ -300,6 +300,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (unit != null) {
             return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under, units.status());
         }
+        var marker = units.pickMarker(ray, hit == null ? Float.POSITIVE_INFINITY : hit.distance());
+        if (marker != null) {
+            return GpuBoardClicks.Pick.resolve(scene(), ray, marker.coords(), Entity.NONE, false, under, units.status());
+        }
         return hit == null ? GpuBoardClicks.Pick.NONE
               : GpuBoardClicks.Pick.resolve(scene(), ray, hit.coords(), Entity.NONE, true, under, units.status());
     }

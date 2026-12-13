@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
@@ -25,6 +27,8 @@ final class VulkanBattleHud implements AutoCloseable {
     private final VulkanSprites sprites;
     private final VulkanHudBatch batch;
     private final VulkanHudTextures textures;
+    private final GpuMarkers.Labels labels = new GpuMarkers.Labels(MeepleVisual.HEIGHT);
+    private final Matrix4 pixels = new Matrix4();
     final VulkanHudServices services;
     private final GpuBoardSkin theme;
     final GpuHud hud;
@@ -134,6 +138,18 @@ final class VulkanBattleHud implements AutoCloseable {
 
     Coords placingHex() { return units == null ? null : units.placingHex(); }
 
+    private void markerLabels() {
+        if (units == null || !units.labels(labels)) { return; }
+        batch.setProjectionMatrix(pixels.setToOrtho2D(0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight));
+        batch.setTransformMatrix(pixels.idt());
+        batch.setColor(Color.WHITE);
+        batch.begin();
+        var occupied = labels.obstacles(camera.camera);
+        hud.addNameplateBounds(occupied);
+        labels.draw(batch, camera.camera, scale, occupied);
+        batch.end();
+    }
+
     /** The just-recorded unit pass owns this frame's poses. Place labels and controls against those same poses. */
     void draw(VkCommandBuffer cmd) {
         if (frame == null) { return; }
@@ -146,6 +162,7 @@ final class VulkanBattleHud implements AutoCloseable {
             hud.routeRolls(GpuBoardTagProjection.routeRolls(units == null ? null : units.scene(), frame, hud.state,
                   camera, stage(), scale));
             hud.update(frame, view, source.dialog(), source.uiPreferences());
+            markerLabels();
             if (hud.isModal()) { keys.cancel(source); }
             hud.draw();
         }
@@ -158,6 +175,7 @@ final class VulkanBattleHud implements AutoCloseable {
         try (sprites; services; fieldOfView) {
             keys.cancel(source);
             try {
+                labels.dispose();
                 hud.dispose();
             } finally {
                 theme.release();
