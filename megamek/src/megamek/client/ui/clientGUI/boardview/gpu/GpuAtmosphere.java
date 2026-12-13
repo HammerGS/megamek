@@ -418,7 +418,7 @@ final class GpuAtmosphere implements Disposable {
     /** The complete scene's adaptation and the scenario or tuning exposure compensation. */
     float exposure() {
         // Manual light controls must not immediately be cancelled by automatic exposure.
-        return exposureLighting.adaptation() * (float) Math.pow(2, settings.exposure());
+        return exposureLighting.exposure(settings.exposure());
     }
 
     /**

@@ -254,6 +254,11 @@ final class BoardAtmosphere {
                   ambient.g + incidence * direct.g, ambient.b + incidence * direct.b));
         }
 
+        /** Meter the scene before applying the scenario's exposure compensation in stops. */
+        float exposure(float stops) {
+            return adaptation() * (float) Math.pow(2, stops);
+        }
+
         /** Keep the light at the same screen bearing through the board camera's yaw, tilt, pan and zoom. */
         Lighting relativeTo(Camera camera) {
             // The source stays above the screen and board, including the overhead camera pole.

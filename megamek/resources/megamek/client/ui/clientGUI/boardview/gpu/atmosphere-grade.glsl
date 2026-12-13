@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // COLOR_SPACE
+// TONE_CURVE
 uniform float u_exposure;
 uniform float u_lightning;
 uniform vec3 u_tint;
@@ -9,24 +10,12 @@ uniform float u_nightVision; // rod vision's share in dim light (nightVision): n
 uniform vec3 u_whiteBalanceShift;
 uniform vec2 u_colorAdjust; // Saturation - 1, contrast - 1.
 
-// One highlight shoulder for every surface and the sky, replacing the plain clip (the user's decision of 2026-09-24):
-// the identity up to KNEE (display 202), so mid-tones and the tileset palette keep their authored values, then a
-// smooth roll-off towards white per channel, so bright orange sand turns cream instead of clipping flat. The floating
-// scene target preserves values above one: exposure can recover bright surface detail before this display conversion.
-// Sources remain canonical; the composite applies shared adaptation, user EV compensation and lightning.
-const float KNEE = 0.6;
-vec3 shoulder(vec3 c) {
-    c = max(c, vec3(0.0));
-    return min(c, vec3(KNEE)) + (1.0 - KNEE) * (1.0 - exp(-max(c - KNEE, vec3(0.0)) / (1.0 - KNEE)));
-}
-
 // The authored UI palette includes its historical gamma-2.2 EV/shoulder response. Map that display target
 // into the current scene's linear domain, undoing only our final shoulder so it is applied exactly once later.
 // This never transforms scene samples: surfaces, particles, weather and their alpha stay scene-linear.
 vec3 backdropRadiance(vec3 authored, float exposure) {
     vec3 target = toLinear(pow(shoulder(pow(max(authored, vec3(0.0)), vec3(2.2)) * exposure), vec3(1.0 / 2.2)));
-    vec3 above = vec3(KNEE) - (1.0 - KNEE) * log(max((1.0 - target) / (1.0 - KNEE), vec3(1e-7)));
-    return mix(target, above, step(vec3(KNEE), target));
+    return inverseShoulder(target);
 }
 
 uniform vec3 u_backdropSky;

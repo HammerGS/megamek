@@ -96,6 +96,7 @@ final class GpuShaderSource {
     private static String include(String marker, Map<String, String> choices, Set<String> path) {
         String file = switch (marker) {
             case "COLOR_SPACE" -> "color-space.glsl";
+            case "TONE_CURVE" -> "tone-curve.glsl";
             case "CUTOUT_FADE" -> "cutout-fade.glsl";
             case "LEVEL_DISSOLVE" -> "level-dissolve.glsl";
             case "IMPOSTOR_FRAMES" -> "impostor-frames.glsl";
