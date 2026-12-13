@@ -97,9 +97,15 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
     int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean top) {
-        int calls = terrain.draw(cmd, target, camera, top);
+        try (var pass = bands.begin(cmd, target)) {
+            return draw(pass, camera, top);
+        }
+    }
+
+    private int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean top) {
+        int calls = terrain.draw(pass, camera, top);
         float[] view = camera.camera;
-        calls += ranges.draw(cmd, target, view);
+        calls += pass.draw(ranges, view);
         if (rebuild || overhead != top && physical.active()) {
             begin(actions);
             for (var line : lines) { BoardFiringGeometry.arrow(scene, line, this); }
@@ -113,7 +119,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
                 System.arraycopy(view, 0, above, 0, 16);
                 for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
             }
-            calls += actions.draw(cmd, target, top ? above : view);
+            calls += pass.draw(actions, top ? above : view);
         }
         if (marks.empty()) { return calls; }
         if (drawn != marks.revision() || top != tactical) {
@@ -124,7 +130,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             drawn = marks.revision();
             tactical = top;
         }
-        return calls + bands.draw(cmd, target, view);
+        return calls + pass.draw(bands, view);
     }
 
     @Override

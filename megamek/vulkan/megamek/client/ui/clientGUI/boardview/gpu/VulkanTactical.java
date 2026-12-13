@@ -9,9 +9,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardRangeBorder;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.common.board.Coords;
-import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanShapes;
-import org.megamek.render.vulkan.VulkanTarget;
 
 /** Tactical commands for one installed board. The client owns the choice of visible hexes and contours. */
 final class VulkanTactical {
@@ -113,7 +111,7 @@ final class VulkanTactical {
         batch.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, red, green, blue, alpha);
     }
 
-    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean tactical) {
+    int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean tactical) {
         if (batch.triangleCount() == 0) { return 0; }
         float[] view = camera.camera;
         System.arraycopy(view, 0, biased, 0, 16);
@@ -122,10 +120,10 @@ final class VulkanTactical {
         for (int i = 2; i < 16; i += 4) { biased[i] = view[i] * far + view[i + 1] * (1 - far); }
         int start = tactical ? 0 : commonStart;
         int end = tactical ? commonEnd : planes;
-        int calls = batch.drawRange(cmd, target, biased, start, end - start);
+        int calls = pass.range(batch, biased, start, end - start);
         if (batch.triangleCount() > planes) {
             biased[14] += camera.annotationLift;
-            calls += batch.drawRange(cmd, target, biased, planes, batch.triangleCount() - planes);
+            calls += pass.range(batch, biased, planes, batch.triangleCount() - planes);
         }
         return calls;
     }
