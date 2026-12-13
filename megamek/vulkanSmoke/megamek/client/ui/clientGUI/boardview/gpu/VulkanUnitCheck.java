@@ -667,7 +667,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         float x = (1 + ndc.x) * .5f * w, y = (1 - ndc.y) * .5f * h;
         float nearest = Float.POSITIVE_INFINITY;
         int count = 0, sample = -1, colors = 0;
-        long sumX = 0, sumY = 0;
+        int minX = w, minY = h, maxX = 0, maxY = 0;
         for (int p = 0; p < size; p++) {
             int offset = 4 * (size + p);
             if (pixels.getInt(offset) != expected) { continue; }
@@ -683,8 +683,10 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             count++;
             colors = 31 * colors + pixels.getInt(4 * p);
             int px = p % w, py = p / w;
-            sumX += px;
-            sumY += py;
+            minX = Math.min(minX, px);
+            minY = Math.min(minY, py);
+            maxX = Math.max(maxX, px);
+            maxY = Math.max(maxY, py);
             float dx = px + .5f - x, dy = py + .5f - y;
             float distance = dx * dx + dy * dy;
             // Pick an interior pixel on the drawn shape, keeping clear of alpha-tested silhouette edges.
@@ -701,7 +703,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Wrong unit pick for " + unit.id() + " at " + sample % w + "," + sample / w
                   + " projected " + x + "," + y + " got " + (hit == null ? "null" : hit.id()));
         }
-        float dx = (float) sumX / count + .5f - x, dy = (float) sumY / count + .5f - y;
+        // A nearby contact can cover the middle of the token. Its platform font changes the visible pixels'
+        // centroid even when the silhouette follows the projected path exactly.
+        float dx = (minX + maxX + 1) * .5f - x, dy = (minY + maxY + 1) * .5f - y;
         if (Math.hypot(dx, dy) > .45f * BoardGeometry.width() / camera.camera.zoom) {
             throw new AssertionError("Unit " + unit.id() + " drawn away from its pose by " + dx + ", " + dy);
         }
