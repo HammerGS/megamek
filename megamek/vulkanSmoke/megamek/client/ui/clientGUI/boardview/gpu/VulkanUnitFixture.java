@@ -22,8 +22,8 @@ import megamek.common.units.UnitLocation;
 
 /** Ordered EDT publications from a real map or a game with concealment, sensor updates and a walk. */
 record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, BoardSource.Frame concealed,
-      BoardSource.Frame blip, BoardSource.Frame detected, BoardSource.Frame walked, int id) {
-    VulkanUnitFixture(BoardSource.Frame map) { this(map, null, null, null, map, null, -1); }
+      BoardSource.Frame blip, BoardSource.Frame detected, BoardSource.Frame walked, int id, VulkanClickCheck input) {
+    VulkanUnitFixture(BoardSource.Frame map) { this(map, null, null, null, map, null, -1, null); }
 
     BoardScene initial() { return start.scene(); }
     BoardScene before() { return detected.scene(); }
@@ -121,7 +121,8 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
                       || !moves.getFirst().path().getLast().coords().equals(to)) {
                     throw new AssertionError("Expected a single visible walk from " + from + " to " + to);
                 }
-                return new VulkanUnitFixture(initialFrame, tracked, hidden, spotted, detected, frame, id);
+                return new VulkanUnitFixture(initialFrame, tracked, hidden, spotted, detected, frame, id,
+                      new VulkanClickCheck(game, local, friend.getId()));
             }
         }
     }

@@ -168,6 +168,7 @@ final class GpuHud implements GpuBoardHud {
     final Stage stage;
     final GpuHudState state;
     private final GpuBoardSource source;
+    final GpuBoardClicks clicks;
     private final GpuDeployHeight deployHeight;
     private final GpuHudKit kit;
     private final GpuContextMenu contextMenu;
@@ -243,12 +244,7 @@ final class GpuHud implements GpuBoardHud {
     private Metrics metrics;
     private float scale = 1;
     private Inputs inputs;
-    private int publishedFocus = Entity.NONE;
-    private int publishedCard = Entity.NONE;
     private int publishedPeek = Entity.NONE;
-    private int publishedOwnCard = Entity.NONE;
-    /** The unit the HUD selects once the local turn began (C.5), held while a dialog would drop the command. */
-    private int pendingSelect = Entity.NONE;
     /** The key that opened the chat also types a character (Enter's newline) that must not start the message. */
     private boolean swallowTyped;
     /** The camera moves this frame; for how long, in seconds; the side panels' alpha; the last fade's nanoTime. */
@@ -266,6 +262,7 @@ final class GpuHud implements GpuBoardHud {
           GpuPlaybackHistory history) {
         this.source = source;
         state = new GpuHudState(history);
+        clicks = new GpuBoardClicks(source, state);
         kit = new GpuHudKit(skin);
         stage = new Stage(new ScreenViewport(), batch) {
             @Override
@@ -486,7 +483,7 @@ final class GpuHud implements GpuBoardHud {
         inputs = new Inputs(state.presented(frame), view, dialog, preferences, metrics, panelBounds());
         // With the selection cleared no unit is being deployed: no ghost follows the pointer. Nor while the card shows
         // another own unit than the one MegaMek deploys (one that cannot deploy in this turn).
-        source.holdDeploymentPreview(state.turnLocked(frame.status()) || inspectingOtherOwn(frame.status()));
+        source.holdDeploymentPreview(state.turnLocked(frame.status()) || clicks.inspectingOtherOwn(frame.status()));
         int peek = Entity.NONE;
         if (frame.status().phase().isDeployment()) {
             GpuBattleStatus.UnitStatus hovered = state.presented(view.hoveredUnit());
@@ -507,15 +504,6 @@ final class GpuHud implements GpuBoardHud {
         layout();
         fadeForCamera();
         keepModalFocus();
-    }
-
-    /** In the local deployment turn, whether the card shows an own unit that is not the one being deployed. */
-    private boolean inspectingOtherOwn(GpuBattleStatus.Snapshot status) {
-        if (!status.myTurn() || !status.phase().isDeployment() || state.inspected == status.actorId()) {
-            return false;
-        }
-        GpuBattleStatus.UnitStatus unit = state.presented(state.inspected);
-        return unit != null && unit.side() == GpuBattleStatus.Side.OWN;
     }
 
     /** Whether the player pans, orbits or turns the camera this frame; GpuBattleView reports it before the update. */
@@ -550,32 +538,7 @@ final class GpuHud implements GpuBoardHud {
      * applies them before its camera frames the frame; called again with the same frame, it applies nothing twice.
      */
     void updateState(GpuBoardSource.Frame frame, boolean playbackBusy, GpuBoardWindow.DialogRequest dialog) {
-        int select = state.update(frame, playbackBusy);
-        if (select != Entity.NONE) {
-            pendingSelect = select;
-        }
-        if (pendingSelect != Entity.NONE && (!frame.status().myTurn() || state.focus() != pendingSelect)) {
-            // The turn or the focus moved on first.
-            pendingSelect = Entity.NONE;
-        } else if (pendingSelect != Entity.NONE && dialog == null && !playbackBusy) {
-            // Not while a dialog is pending: the source's input guard would drop the command.
-            source.selectUnit(pendingSelect);
-            pendingSelect = Entity.NONE;
-        }
-        if (state.focus() != publishedFocus) {
-            publishedFocus = state.focus();
-            source.setFocusUnit(publishedFocus);
-        }
-        int card = state.cardUnit();
-        if (card != publishedCard) {
-            publishedCard = card;
-            source.setCardUnit(card);
-        }
-        int ownCard = state.ownCardUnit();
-        if (ownCard != publishedOwnCard) {
-            publishedOwnCard = ownCard;
-            source.setOwnCardUnit(ownCard);
-        }
+        clicks.update(frame, playbackBusy, dialog != null);
         boolean damageShown = damagePhase(frame.status()) && state.deployOverlay == GpuHudState.DeployOverlay.DAMAGE;
         if (damageShown && deployOverlayRestore == null
               && GpuBoardActions.menuItem(frame.globalCommands(), ClientGUI.VIEW_TOGGLE_FOV_DARKEN) != null) {
@@ -1078,8 +1041,7 @@ final class GpuHud implements GpuBoardHud {
      * gears; plan A.7 G20) keeps MegaMek's own keys, CANCEL and board tool. The hint line and the hex menu read it too.
      */
     static boolean planning(Inputs inputs) {
-        GpuBattleStatus.Snapshot status = inputs.frame().status();
-        return status.myTurn() && status.phase().isMovement() && inputs.frame().panels().move().planner();
+        return GpuBoardClicks.planning(inputs.frame());
     }
 
     /**
@@ -1092,7 +1054,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     static boolean picking(Inputs inputs) {
-        return inputs.frame().panels().players().pick() != null;
+        return GpuBoardClicks.picking(inputs.frame());
     }
 
     /**
@@ -1254,16 +1216,13 @@ final class GpuHud implements GpuBoardHud {
         if (inputs == null || inputs.dialog() != null || coords == null || inputs.frame().scene() == null) {
             return;
         }
-        int clickModifiers = GpuBoardSource.isMeasurement(modifiers) ? modifiers
-              : modifiers | inputs.frame().panels().los().pending();
+        int clickModifiers = GpuBoardClicks.clickModifiers(inputs.frame(), modifiers);
         if (button == Input.Buttons.RIGHT) {
             Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
             contextMenu.open(coords, unitId, point.x, point.y, pointedZ);
         } else if (button == Input.Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
             source.measure(coords, clickModifiers, pointedZ);
-        } else if (button == Input.Buttons.LEFT && picking(inputs)) {
-            source.players().pickHex(coords);
-        } else if (button == Input.Buttons.LEFT) {
+        } else if (button == Input.Buttons.LEFT && !clicks.pickHex(inputs.frame(), coords)) {
             int clicked = clickedUnit(coords, unitId);
             GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;
             if (flag != null) {
@@ -1272,8 +1231,7 @@ final class GpuHud implements GpuBoardHud {
                       .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
                 waypoint.open(flag, bot.phaseLines(), point.x, point.y);
             } else {
-                leftClick(coords, GpuHudState.unit(inputs.frame().status(), clicked), modifiers, pointedZ,
-                      doubleClick);
+                clicks.leftClick(inputs.frame(), coords, clicked, modifiers, pointedZ, doubleClick);
             }
         }
     }
@@ -1301,192 +1259,16 @@ final class GpuHud implements GpuBoardHud {
         }
     }
 
-    /**
-     * The unit a left click with this pick takes, which the board view's hover shows too (its cursor, outline, tag and
-     * route preview): the unit {@link #boardUnit} gives, or the next of its hex's units ({@link #cycled}).
-     */
     int clickedUnit(Coords coords, int unitId) {
-        int taken = boardUnit(coords, unitId);
-        return taken == Entity.NONE || inputs == null ? taken : cycled(coords, taken);
+        return clicks.clickedUnit(inputs == null ? null : inputs.frame(), coords, unitId);
     }
 
-    /**
-     * The unit a left click with this pick takes before a stack's turn ({@link #clickedUnit}). In the local planning
-     * turn it is none, so the click plans the move there as in an empty hex, on a hex of the plan's envelope, the legal
-     * end hexes the board highlights on the actor's board, other than the actor's own hex: a unit's model there as
-     * well as the ground; and on a transport the actor can
-     * board ({@link GpuMovePlan.Snapshot#mounts}). Otherwise it is the picked unit, which a click selects or inspects.
-     */
     int boardUnit(Coords coords, int unitId) {
-        if (unitId == Entity.NONE || coords == null || inputs == null || inputs.frame().scene() == null
-              || !planning(inputs) || state.turnLocked(inputs.frame().status())) {
-            return unitId;
-        }
-        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
-        GpuBattleStatus.Snapshot status = inputs.frame().status();
-        GpuBattleStatus.UnitStatus actor = GpuHudState.unit(status, status.actorId());
-        boolean destination = actor != null && actor.boardId() == inputs.frame().scene().boardId()
-              && move.envelope().containsKey(coords) && !coords.equals(actor.position());
-        return destination || move.mounts().contains(unitId) ? Entity.NONE : unitId;
+        return clicks.boardUnit(inputs == null ? null : inputs.frame(), coords, unitId);
     }
 
-    /**
-     * The unit a left click on {@code coords} takes instead of the picked {@code unitId}: while the unit the HUD shows
-     * as taken (the fire orders' focused target, else the card's unit) stands in that hex, the next of the hex's units
-     * after it, so repeated clicks on a stack select, inspect or focus its units in turn.
-     * Only units the status lists take part, not the wrecks the board draws too, and while a click focuses
-     * targets (the local FIRING turn) no sensor contact, which it cannot focus.
-     */
-    private int cycled(Coords coords, int unitId) {
-        GpuBattleStatus.Snapshot status = inputs.frame().status();
-        boolean aiming = status.myTurn() && status.phase().isFiring() && !state.turnLocked(status);
-        List<Integer> stack = GpuContextMenu.stack(inputs.frame().scene(), coords).stream().filter(id -> {
-            GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, id);
-            return unit != null && !(aiming && unit.sensorContact());
-        }).toList();
-        for (int shown : new int[] { inputs.frame().panels().fire().focus().key().unitId(), state.cardUnit() }) {
-            int at = shown == Entity.NONE ? -1 : stack.indexOf(shown);
-            if (at >= 0) {
-                return stack.get((at + 1) % stack.size());
-            }
-        }
-        return unitId;
-    }
-
-    /**
-     * Left click by phase: the HUD's own gestures during the local turn, MegaMek's board tool for everything else of
-     * that turn, and the selection rule outside it, as for a unit row. A double click's second click then confirms the
-     * route it plotted (Confirm move) or deploys the unit it placed (Deploy), when the route or the unit ends there.
-     */
-    private void leftClick(Coords coords, GpuBattleStatus.UnitStatus unit, int modifiers, float pointedZ,
-          boolean doubleClick) {
-        GpuBattleStatus.Snapshot status = inputs.frame().status();
-        GpuHudData data = inputs.frame().panels();
-        GamePhase phase = status.phase();
-        boolean own = unit != null && unit.side() == GpuBattleStatus.Side.OWN;
-        boolean shift = (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0;
-        boolean control = (modifiers & InputEvent.CTRL_DOWN_MASK) != 0;
-        if (!status.myTurn() || state.turnLocked(status)) {
-            // Outside the local turn, and in it with the selection cleared: a unit is selected or inspected, a hex
-            // does nothing.
-            if (unit != null) {
-                select(unit.id());
-            }
-        } else if (source.strategic()) {
-            // SBF: a left click is MegaMek's board click on the hex, a formation's too
-            source.click(coords, false, modifiers);
-        } else if (planning(inputs)) {
-            if (shift) {
-                source.moves().faceToward(coords, inputs.frame().scene().boardId());
-            } else if (unit == null || control) {
-                source.moves().planTo(coords, inputs.frame().scene().boardId(), control, pointedZ);
-                if (doubleClick) {
-                    source.moves().confirmAt(coords, inputs.frame().scene().boardId());
-                }
-            } else {
-                select(unit.id());
-            }
-        } else if (phase.isFiring() && shift) {
-            // Shift+click twists the torso toward the hex, also one a unit stands in, as MegaMek's Shift+click does
-            // (FiringDisplay.hexMoused): it selects and targets nothing, and the armed weapon stays armed.
-            source.hover(coords, modifiers);
-            source.click(coords, false, modifiers);
-        } else if (phase.isFiring() && unit != null) {
-            if (!own) { state.inspected = unit.id(); }
-            if (own) {
-                select(unit.id());
-            } else if (unit.sensorContact()) {
-                // Not targetable (H19): the fire orders refuse it with their toast, and the armed weapon stays armed.
-                source.fire().focusTarget(TargetKey.unit(unit.id()));
-            } else {
-                GpuContextMenu.focusTarget(source, state, TargetKey.unit(unit.id()));
-            }
-        } else if (phase.isFiring()) {
-            // A hex: MegaMek's board click chooses its target, a building or a wooded hex too, and the armed weapon
-            // fires at it once, as at an enemy.
-            source.hover(coords, modifiers);
-            source.fire().clickHex(coords, modifiers, state.armedWeapon);
-            state.armedWeapon = -1;
-        } else if (phase.isPhysical() && unit != null) {
-            if (own) {
-                select(unit.id());
-            } else {
-                state.inspected = unit.id();
-                if (data.physical().adjacentTargets().contains(unit.id())) {
-                    source.physical().target(unit.id());
-                }
-            }
-        } else if (phase.isDeployment() && inspectingOtherOwn(status)) {
-            // The card shows an own unit that cannot deploy in this turn: a click places nothing, so MegaMek's current
-            // unit is not placed unseen; a unit there is selected or inspected.
-            if (unit != null) {
-                select(unit.id());
-            }
-        } else {
-            // Deployment, the targeting display's phases (D1), non-planner movement and every other tool of the turn.
-            if (unit != null && !own) { state.inspected = unit.id(); }
-            source.hover(coords, modifiers);
-            source.click(coords, false, modifiers);
-            if (doubleClick && phase.isDeployment()) {
-                source.deployAt(coords);
-            }
-        }
-    }
-
-    /**
-     * The one selection rule (the prototype's app.js selectUnit), for board clicks and for the unit rows, cards and
-     * menus of the components: an own unit that can act now in the local MOVEMENT, FIRING, TARGETING, OFFBOARD or
-     * PHYSICAL turn is selected through that phase's command (the fire orders' in FIRING, the display's own selection
-     * elsewhere). Outside the local turn, where MegaMek selects nothing, an own unit becomes the focus (C.5), which the
-     * card and the panels show as the selected unit. Any other unit is inspected.
-     * Selecting ends an inspection and a cleared selection (the card's ✕); selecting the acting unit again posts
-     * nothing, so its plan stays, unless the selection was cleared.
-     */
     void select(int unitId) {
-        GpuBattleStatus.Snapshot status = inputs == null ? GpuBattleStatus.Snapshot.EMPTY : inputs.frame().status();
-        GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, unitId);
-        if (unit == null) {
-            return;
-        }
-        state.clearLance();
-        if (inputs.view().playbackBusy()) {
-            state.inspected = unitId;
-            return;
-        }
-        if (unit.side() == GpuBattleStatus.Side.OWN && !status.myTurn()) {
-            state.restoreSelection();
-            state.inspected = Entity.NONE;
-            state.pick(unitId);
-            return;
-        }
-        if (GpuDeployment.unpickable(status, unit)) {
-            return;
-        }
-        boolean ready = acts(status, unit);
-        // Only a selection ends a cleared one; an inspected unit leaves it cleared. With the selection cleared the
-        // presented status has no actor, so MegaMek selects even its current unit again, afresh.
-        state.inspected = ready ? Entity.NONE : unitId;
-        if (ready) {
-            state.restoreSelection();
-        }
-        if (ready && unitId != status.actorId()) {
-            if (status.phase().isFiring()) {
-                source.fire().selectUnit(unitId);
-            } else {
-                source.selectUnit(unitId);
-            }
-        }
-    }
-
-    /**
-     * Whether {@link #select} makes the unit the actor: an own unit that can act now in the local DEPLOYMENT, MOVEMENT,
-     * FIRING, TARGETING, OFFBOARD or PHYSICAL turn. The unit menus offer "Select" for it and "Inspect" for any other.
-     */
-    static boolean acts(GpuBattleStatus.Snapshot status, GpuBattleStatus.UnitStatus unit) {
-        GamePhase phase = status.phase();
-        return status.myTurn() && unit.side() == GpuBattleStatus.Side.OWN && unit.canActNow()
-              && (phase.isFiring() || phase.isMovement() || phase.isPhysical() || phase.isTargeting()
-              || phase.isOffboard() || phase.isDeployment());
+        clicks.select(inputs == null ? null : inputs.frame(), unitId);
     }
 
     @Override

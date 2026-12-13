@@ -63,8 +63,8 @@ final class VulkanInput implements AutoCloseable {
             lastX = x[0];
             lastY = y[0];
             button = pressed;
-            pressModifiers = (mods & GLFW_MOD_ALT) == 0 ? 0 : InputEvent.ALT_DOWN_MASK;
-            orbiting = BoardCameraControls.orbits(pressed, (mods & GLFW_MOD_SHIFT) != 0 ? InputEvent.SHIFT_DOWN_MASK : 0);
+            pressModifiers = modifiers(mods);
+            orbiting = BoardCameraControls.orbits(pressed, pressModifiers);
         } else if (action == GLFW_RELEASE && pressed == button) {
             if (!dragged && button == GLFW_MOUSE_BUTTON_LEFT) {
                 glfwGetCursorPos(window, x, y);
@@ -75,6 +75,15 @@ final class VulkanInput implements AutoCloseable {
             }
             release();
         }
+    }
+
+    private static int modifiers(int mods) {
+        int mask = 0;
+        if ((mods & GLFW_MOD_SHIFT) != 0) { mask |= InputEvent.SHIFT_DOWN_MASK; }
+        if ((mods & GLFW_MOD_CONTROL) != 0) { mask |= InputEvent.CTRL_DOWN_MASK; }
+        if ((mods & GLFW_MOD_ALT) != 0) { mask |= InputEvent.ALT_DOWN_MASK; }
+        if ((mods & GLFW_MOD_SUPER) != 0) { mask |= InputEvent.META_DOWN_MASK; }
+        return mask;
     }
 
     private void drag(double x, double y) {
@@ -228,7 +237,8 @@ final class VulkanInput implements AutoCloseable {
     }
 
     /** Resolve input only after recording this publication's poses, including any concealments. */
-    void pick(VulkanWindow host, VulkanBoardRenderer board, BoardSource source, BoardSource.Frame frame) {
+    void pick(VulkanWindow host, VulkanBoardRenderer board, BoardSource source, BoardSource.Frame frame,
+          GpuBoardClicks clicks) {
         if (escape) {
             clicked = escape = false;
             if (frame != null && frame.panels().los().open()) {
@@ -248,7 +258,7 @@ final class VulkanInput implements AutoCloseable {
         int x = host.metrics().pixelX(clickX), y = host.metrics().pixelY(clickY);
         if (x < 0 || y < 0) { return; }
         named = board.pickUnit(x, y, host.width(), host.height());
-        if (frame != null && measure(source, frame, board, named, clickModifiers,
+        if (frame != null && route(source, clicks, frame, board, named, clickModifiers,
               VulkanCamera.ray(camera, x, y, host.width(), host.height()))) {
             named = null;
             host.title("MegaMek");
@@ -262,21 +272,24 @@ final class VulkanInput implements AutoCloseable {
         }
     }
 
-    /** A ruler point lies on the deck or terrain. Units use the height from the game. */
-    static boolean measure(BoardSource source, BoardSource.Frame frame, VulkanBoardRenderer board,
+    /** Ruler points take precedence over phase commands. A unit supplies its own height. */
+    static boolean route(BoardSource source, GpuBoardClicks clicks, BoardSource.Frame frame, VulkanBoardRenderer board,
           BoardScene.Unit unit, int modifiers, Ray ray) {
-        modifiers |= frame.panels().los().pending();
-        if (!GpuBoardSource.isMeasurement(modifiers)) { return false; }
-        if (unit != null) {
-            source.measure(unit.location().coords(), modifiers, Float.NaN);
+        int gesture = GpuBoardClicks.clickModifiers(frame, modifiers);
+        boolean measure = GpuBoardSource.isMeasurement(gesture);
+        if (!measure && clicks == null) { return false; }
+        if (source instanceof GpuBoardSource game && game.dialog() != null) { return true; }
+        var hit = unit == null ? board.walkableHit(ray) : null;
+        if (unit == null && hit == null) { return measure; }
+        var coords = unit == null ? hit.coords() : unit.location().coords();
+        float z = hit == null ? Float.NaN : ray.origin.z + ray.direction.z * (float) Math.sqrt(hit.distance());
+        if (measure) {
+            source.measure(coords, gesture, z);
         } else {
-            var hit = board.walkableHit(ray);
-            if (hit != null) {
-                float z = ray.origin.z + ray.direction.z * (float) Math.sqrt(hit.distance());
-                source.measure(hit.coords(), modifiers, z);
-            }
+            int id = unit == null ? GpuBoardClicks.footprint(board.scene(), coords, z) : unit.id();
+            clicks.primary(frame.withScene(board.scene()), coords, id, modifiers, z);
         }
-        return true;
+        return measure;
     }
 
     private static void free(Callback callback) {

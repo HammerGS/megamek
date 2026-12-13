@@ -1,0 +1,91 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.JPanel;
+
+import megamek.client.event.BoardViewEvent;
+import megamek.client.event.BoardViewListenerAdapter;
+import megamek.client.ui.clientGUI.boardview.BoardClientState;
+import megamek.common.Player;
+import megamek.common.enums.GamePhase;
+import megamek.common.game.Game;
+import megamek.common.game.GameTurn;
+
+/** Feed the actual rendered pick back through Swing. The fixture game is only accessed on the EDT. */
+final class VulkanClickCheck {
+    private final Game game;
+    private final Player local;
+    private final int actor;
+    private final List<Integer> selected = new ArrayList<>();
+    private BoardClientState view;
+    private GpuBoardSource source;
+    private BoardSource.Frame idle, turn;
+
+    VulkanClickCheck(Game game, Player local, int actor) {
+        this.game = game;
+        this.local = local;
+        this.actor = actor;
+    }
+
+    private void open() {
+        game.setPhase(GamePhase.PHYSICAL);
+        try {
+            view = new BoardClientState(game, null, null, 0, null);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        view.setLocalPlayer(local);
+        view.addBoardViewListener(new BoardViewListenerAdapter() {
+            @Override
+            public void unitSelected(BoardViewEvent event) { selected.add(event.getEntityId()); }
+        });
+        var panel = new JPanel();
+        source = new GpuBoardSource(view, () -> panel);
+        idle = source.takeFrame();
+        // A stand-alone fixture has no ClientGUI phase display. Supply a local turn to the real status capture.
+        var status = new GpuBattleStatus().capture(game, local, new GameTurn(local.getId()), actor,
+              source::visible, source::identified, unit -> GpuHudState.unit(idle.status(), unit.getId()).icon());
+        turn = new BoardSource.Frame(idle.scene(), idle.timeline(), idle.context(), idle.globalCommands(),
+              idle.tooltip(), idle.centerRequest(), idle.boardGeneration(), idle.actorName(), idle.scenarioAtmosphere(),
+              idle.reports(), status, idle.panels());
+    }
+
+    void verify(VulkanBoardSession session, BoardCamera camera, VulkanPlayback timeline, int sample, int id)
+          throws IOException {
+        int w = session.target().width(), h = session.target().height();
+        var unit = session.board().pickUnit(sample % w, sample / w, w, h);
+        if (unit == null || unit.id() != id) { throw new AssertionError("Lost the settled unit pick"); }
+        var ray = VulkanCamera.ray(camera, sample % w, sample / w, w, h);
+        try {
+            VulkanUiCheck.onSwing(this::open);
+            var state = new GpuHudState(timeline.history);
+            var clicks = new GpuBoardClicks(source, state);
+            clicks.update(idle, false);
+            VulkanInput.route(source, clicks, idle, session.board(), unit, 0, ray);
+            if (state.focus() != id || idle.status().myTurn()) { throw new AssertionError("Missing local focus"); }
+            clicks.update(turn, false);
+            clicks.update(turn, true);
+            VulkanInput.route(source, clicks, turn, session.board(), unit, 0, ray);
+            clicks.update(turn, false);
+            VulkanUiCheck.onSwing(() -> {
+                if (!selected.isEmpty()) { throw new AssertionError("Sent a selection before the click " + selected); }
+            });
+            VulkanInput.route(source, clicks, turn, session.board(), unit, 0, ray);
+            VulkanUiCheck.onSwing(() -> {
+                if (!selected.equals(List.of(id))) {
+                    throw new AssertionError("Expected one board selection " + selected);
+                }
+            });
+            System.out.printf("Verified unit %d focus, playback lock and Swing selection from a Vulkan pick%n", id);
+        } finally {
+            VulkanUiCheck.onSwing(() -> {
+                if (source != null) { source.close(); }
+                if (view != null) { view.close(); }
+            });
+        }
+    }
+}

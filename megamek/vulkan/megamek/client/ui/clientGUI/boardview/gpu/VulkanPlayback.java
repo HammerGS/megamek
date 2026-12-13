@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 /** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
 final class VulkanPlayback {
     final UnitPlayback playback = new UnitPlayback();
-    private final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
+    final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
     private BoardSource.Frame frame;
     private BoardScene shown;
     private boolean replaced, dirty;

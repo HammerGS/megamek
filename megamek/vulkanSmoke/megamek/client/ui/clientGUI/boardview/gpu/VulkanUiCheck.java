@@ -58,8 +58,10 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (a == null || b == null || a.coords().equals(b.coords())) { throw new AssertionError("Need two ruler picks"); }
         var initial = source.takeFrame();
         var ray = VulkanCamera.ray(camera, x, y, w, h);
-        if (VulkanInput.measure(source, initial, board, null, 0, ray)) { throw new AssertionError("Stole plain click"); }
-        VulkanInput.measure(source, initial, board, null, InputEvent.ALT_DOWN_MASK, ray);
+        if (VulkanInput.route(source, null, initial, board, null, 0, ray)) {
+            throw new AssertionError("Stole plain click");
+        }
+        VulkanInput.route(source, null, initial, board, null, InputEvent.ALT_DOWN_MASK, ray);
         var pending = published(source);
         var first = pending.panels().los();
         if (!first.open() || first.pending() == 0 || !a.coords().equals(first.start().coords())) {
@@ -67,7 +69,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         }
         view.ui().update(board, false, false, "", 1, first);
         check.draw();
-        VulkanInput.measure(source, pending, board, null, 0, VulkanCamera.ray(camera, w - x, h - y, w, h));
+        VulkanInput.route(source, null, pending, board, null, 0, VulkanCamera.ray(camera, w - x, h - y, w, h));
         var frame = published(source);
         var los = frame.panels().los();
         if (los.pending() != 0 || !b.coords().equals(los.end().coords())
@@ -112,15 +114,19 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     private static BoardSource.Frame published(GpuMapSource source) throws IOException {
+        onSwing(() -> { });
+        return source.takeFrame();
+    }
+
+    static void onSwing(Runnable task) throws IOException {
         try {
-            SwingUtilities.invokeAndWait(() -> { });
+            SwingUtilities.invokeAndWait(task);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException(interrupted);
         } catch (InvocationTargetException error) {
             throw new IOException(error.getCause());
         }
-        return source.takeFrame();
     }
 
     static void tactical(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path output)

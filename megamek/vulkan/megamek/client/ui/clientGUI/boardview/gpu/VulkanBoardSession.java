@@ -136,11 +136,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         }
     }
 
-    boolean present() { return present(null, null); }
+    boolean present() { return present(null, null, null); }
 
-    boolean present(BoardSource source, BoardSource.Frame frame) {
+    boolean present(BoardSource source, BoardSource.Frame frame, GpuBoardClicks clicks) {
         if (!chain.present(target, this)) { return false; }
-        input.pick(window, board, source, frame);
+        input.pick(window, board, source, frame, clicks);
         return true;
     }
 }

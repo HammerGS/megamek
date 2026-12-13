@@ -13,6 +13,7 @@ final class VulkanBoardLoop {
     private final VulkanWindow window;
     private final VulkanPlayback timeline = new VulkanPlayback();
     private final BoardCamera camera;
+    private final GpuBoardClicks clicks;
     private final int limit;
     private final long start;
     private int shown, installations;
@@ -21,6 +22,8 @@ final class VulkanBoardLoop {
 
     VulkanBoardLoop(BoardSource source, VulkanWindow window, int limit, long start) {
         this.source = source;
+        clicks = source instanceof GpuBoardSource game
+              ? new GpuBoardClicks(game, new GpuHudState(timeline.history)) : null;
         this.window = window;
         this.limit = limit;
         this.start = start;
@@ -106,9 +109,10 @@ final class VulkanBoardLoop {
             boolean map = !source.isGameplay() && !source.isEditor();
             if (map) { view.input().hover(source, size, board); }
             var frame = timeline.frame();
+            if (clicks != null) { clicks.update(frame, timeline.running()); }
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
-            if (!view.present(source, frame)) { continue; }
+            if (!view.present(source, frame, clicks)) { continue; }
             first = false;
             if (++shown == 1) {
                 System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),

@@ -54,7 +54,7 @@ final class GpuDeployment {
      */
     static boolean unpickable(GpuBattleStatus.Snapshot status, UnitStatus unit) {
         return status.myTurn() && status.phase().isDeployment() && unit.side() == GpuBattleStatus.Side.OWN
-              && !unit.destroyed() && !GpuHud.acts(status, unit);
+              && !unit.destroyed() && !GpuBoardClicks.acts(status, unit);
     }
 
     /** A unit's chassis and model, as the map's peek heads it. */
