@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -337,7 +338,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         shared.clear();
         var materials = new ArrayList<VulkanModel.Material>();
         surfaces.values().forEach(layer -> materials.add(layer.material()));
-        int vertexFloats = 0, indexCount = 0;
+        int vertexFloats = Math.addExact(vertices.size, water.vertexFloats());
+        int indexCount = Math.addExact(indices.size, water.indexCount());
         for (var group : placements) {
             var model = group.model();
             model.ranges().forEach(range -> materials.add(range.material()));
@@ -352,8 +354,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 indexCount = Math.addExact(indexCount, models[i].indices().length);
             }
         }
-        vertices.ensureCapacity(vertexFloats);
-        indices.ensureCapacity(indexCount);
+        // The final sizes are known. Avoid geometric growth and a second full copy when water is appended last.
+        if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
+        if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
         var textures = new VulkanTextures(materials);
         int[] layers = new int[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);

@@ -59,6 +59,9 @@ final class VulkanWater {
         field = null;
     }
 
+    int vertexFloats() { return patches.stream().mapToInt(p -> p.vertices.length).reduce(0, Math::addExact); }
+    int indexCount() { return patches.stream().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
+
     VulkanMaterials.Water pack(Sink sink) {
         if (patches.isEmpty()) { return null; }
         var atlas = fields.size() == 1 ? fields.getFirst() : GpuWaterShader.Field.atlas(fields);
