@@ -14,7 +14,8 @@ import megamek.common.planetaryConditions.PlanetaryConditions;
 
 /** Standalone Vulkan map viewer. Its main thread owns GLFW for the lifetime of the process. */
 public final class VulkanMapPreview {
-    static final int WIDTH = 1440, HEIGHT = 960;
+    static final int WIDTH = Integer.getInteger("megamek.vulkan.width", 1440);
+    static final int HEIGHT = Integer.getInteger("megamek.vulkan.height", 960);
 
     private VulkanMapPreview() { }
 

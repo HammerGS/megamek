@@ -142,6 +142,15 @@ tasks.register('vulkanPreview', JavaExec) {
                 systemProperty 'megamek.vulkan.unitFixture', file('testresources/megamek/common/units/Atlas AS7-D.mtf').absolutePath
             }
             systemProperty 'profileFrames', providers.gradleProperty('profileFrames').getOrElse('0')
+            def size = providers.gradleProperty('profileSize').orNull
+            if (size != null) {
+                if (!(size ==~ /[1-9][0-9]*x[1-9][0-9]*/)) {
+                    throw new GradleException('Expected -PprofileSize=WIDTHxHEIGHT, for example 1920x1080')
+                }
+                def (width, height) = size.split('x')
+                systemProperty 'megamek.vulkan.width', width
+                systemProperty 'megamek.vulkan.height', height
+            }
             args providers.gradleProperty('board').getOrElse('unofficial/Lanceman/16x17 Industrial Park 1.board')
         }
     }

@@ -84,8 +84,10 @@ public final class VulkanBoardPreview {
         var target = view.target();
         var commands = view.commands();
         var board = view.board();
-        try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+        try (var readback = new VulkanBuffer(gpu, Math.multiplyExact(12, Math.multiplyExact(WIDTH, HEIGHT)),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
+            if (System.getProperty("megamek.vulkan.width") != null) { path = path.resolve(WIDTH + "x" + HEIGHT); }
             Files.createDirectories(path);
             if (fixture.movement() != null) {
                 VulkanUnitCheck.verify(board, target, commands, readback, fixture, camera, view.units(), path, name);
