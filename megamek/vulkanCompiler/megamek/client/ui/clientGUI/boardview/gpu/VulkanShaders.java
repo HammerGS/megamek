@@ -155,6 +155,8 @@ public final class VulkanShaders {
             compiler.compile("cover-wheat.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "1"));
             compiler.compile("cover-maize.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "2"));
             compiler.compile("cover-tussock.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "10"));
+            compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
+            compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
         }
     }

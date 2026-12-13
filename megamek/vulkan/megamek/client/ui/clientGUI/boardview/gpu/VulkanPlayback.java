@@ -90,8 +90,9 @@ final class VulkanPlayback {
 
     /** Bind the current poses once per change, including the final tick of a motion and every fresh installation. */
     boolean apply(VulkanBoardRenderer board, boolean installed) {
-        if (!dirty && !installed) { return true; }
-        if (!board.units(shown, playback)) { return false; }
+        if ((dirty || installed) && !board.units(shown, playback)) { return false; }
+        // A deployment can become solid while retaining the same pose and unit list.
+        board.status(frame.status());
         dirty = false;
         return true;
     }

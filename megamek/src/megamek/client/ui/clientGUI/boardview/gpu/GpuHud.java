@@ -481,9 +481,7 @@ final class GpuHud implements GpuBoardHud {
         // local turn without an acting unit (GpuHudState.presented).
         updateState(frame, view.playbackBusy(), dialog);
         inputs = new Inputs(state.presented(frame), view, dialog, preferences, metrics, panelBounds());
-        // With the selection cleared no unit is being deployed: no ghost follows the pointer. Nor while the card shows
-        // another own unit than the one MegaMek deploys (one that cannot deploy in this turn).
-        source.holdDeploymentPreview(state.turnLocked(frame.status()) || clicks.inspectingOtherOwn(frame.status()));
+        clicks.updateDeploymentPreview(frame.status());
         int peek = Entity.NONE;
         if (frame.status().phase().isDeployment()) {
             GpuBattleStatus.UnitStatus hovered = state.presented(view.hoveredUnit());

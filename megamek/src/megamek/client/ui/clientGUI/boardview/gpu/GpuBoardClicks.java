@@ -29,6 +29,12 @@ final class GpuBoardClicks {
 
     void update(BoardSource.Frame frame, boolean playbackBusy) {
         update(frame, playbackBusy, source.dialog() != null);
+        updateDeploymentPreview(frame.status());
+    }
+
+    /** Suppress the ghost when selection is cleared or the card shows another own unit that cannot deploy. */
+    void updateDeploymentPreview(GpuBattleStatus.Snapshot status) {
+        source.holdDeploymentPreview(state.turnLocked(status) || inspectingOtherOwn(status));
     }
 
     /** Publish a change of focus once. A pending dialog defers automatic selection until the turn can accept it. */
@@ -81,20 +87,21 @@ final class GpuBoardClicks {
         float pointedZ() { return onTerrain ? floorZ : Float.NaN; }
 
         static Pick resolve(BoardScene scene, Ray ray, Coords coords, int entityId, boolean onTerrain,
-              BoardGeometry.Hit floor) {
+              BoardGeometry.Hit floor, GpuBattleStatus.Snapshot status) {
             if (coords == null) { return NONE; }
             float z = floor != null && floor.coords().equals(coords)
                   ? ray.origin.z + ray.direction.z * (float) Math.sqrt(floor.distance()) : Float.NaN;
-            if (entityId == Entity.NONE) { entityId = footprint(scene, coords, z); }
+            if (entityId == Entity.NONE) { entityId = footprint(scene, coords, z, status); }
             return new Pick(coords, entityId, z, onTerrain);
         }
     }
 
-    /** A footprint can only intercept a terrain pick on its own floor. */
-    static int footprint(BoardScene scene, Coords coords, float floorZ) {
+    /** Only a placed unit can intercept a terrain pick on its own floor. */
+    private static int footprint(BoardScene scene, Coords coords, float floorZ, GpuBattleStatus.Snapshot status) {
         for (BoardScene.Unit unit : scene.units()) {
-            if (unit.footprint().contains(coords) && (!scene.tile(coords).building() || Float.isNaN(floorZ)
-                  || GpuLosResult.pointedLevel(floorZ) == Math.round(unit.location().elevation()))) {
+            if (!unit.footprint().contains(coords) || UnitPlacement.placingPreview(unit, status)) { continue; }
+            if (!scene.tile(coords).building() || Float.isNaN(floorZ)
+                  || GpuLosResult.pointedLevel(floorZ) == Math.round(unit.location().elevation())) {
                 return unit.id();
             }
         }
@@ -122,7 +129,7 @@ final class GpuBoardClicks {
     }
 
     /** In the local deployment turn, whether the card shows an own unit that is not the one being deployed. */
-    boolean inspectingOtherOwn(GpuBattleStatus.Snapshot status) {
+    private boolean inspectingOtherOwn(GpuBattleStatus.Snapshot status) {
         if (!status.myTurn() || !status.phase().isDeployment() || state.inspected == status.actorId()) {
             return false;
         }

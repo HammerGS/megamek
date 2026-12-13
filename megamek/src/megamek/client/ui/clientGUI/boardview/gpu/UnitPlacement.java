@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -16,6 +17,13 @@ import megamek.common.board.Coords;
 /** One frame's pose before visual effects. The caller owns the position and borrows the playback's motion. */
 record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, UnitMotion motion,
       BoardScene.Unit placement) {
+    /** Linear lighting uses these shared display colors for the preview and its warning tint. */
+    static final Color GHOST = new Color(.25f, .72f, .95f, 1);
+    static final Color GHOST_GLOW = new Color(.15f, .43f, .57f, 1);
+    static final Color HAZARD = Color.valueOf("FF554C");
+    static final Color HAZARD_GLOW = new Color(HAZARD.r * .5f, HAZARD.g * .3f, HAZARD.b * .3f, 1);
+    static final float GHOST_OPACITY = .75f;
+
     /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
     private static final float STACK_SPREAD = 0.22f;
 
@@ -51,6 +59,36 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
             position.z = BoardGeometry.groundZ(tile);
         }
         return deckLift;
+    }
+
+    /**
+     * An unplaced unit under the pointer has a pose in the scene while the battle status still lists it without a hex.
+     * This also covers walk-on previews during movement. A unit placed on its entry hex is already solid.
+     */
+    static boolean placingPreview(BoardScene.Unit unit, GpuBattleStatus.Snapshot status) {
+        if (status == null || unit.sensorContact() || unit.attachment() != null
+              || !status.phase().isDeployment() && !status.phase().isMovement()) {
+            return false;
+        }
+        for (GpuBattleStatus.UnitStatus listed : status.units()) {
+            if (listed.id() == unit.id()) {
+                return listed.position() == null;
+            }
+        }
+        return false;
+    }
+
+    /** Deployment warning key for the tile, or null when it poses no hazard. */
+    static String hazard(BoardScene.Tile tile) {
+        if (tile == null) {
+            return null;
+        }
+        BoardLiquid.Kind liquid = tile.liquid() == null ? BoardLiquid.Kind.NONE : tile.liquid().kind();
+        return tile.fireSmoke() != null && tile.fireSmoke().fire() > 0 ? "fire"
+              : liquid == BoardLiquid.Kind.MAGMA || liquid == BoardLiquid.Kind.MAGMA_CRUST ? "magma"
+              : liquid == BoardLiquid.Kind.HAZARDOUS ? "liquid"
+              : tile.frozen() && tile.waterDepth() > 0 ? "ice"
+              : tile.blackIce() ? "blackIce" : null;
     }
 
     /** Spread ground units sharing one hex in ID order, starting at north. Troops handle their own spacing. */

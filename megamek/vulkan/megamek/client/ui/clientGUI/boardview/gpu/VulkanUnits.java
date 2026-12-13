@@ -16,6 +16,7 @@ import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -24,6 +25,7 @@ import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
 import org.megamek.render.vulkan.VulkanShadow;
+import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanUploads;
 
 /** A revision's artwork and CPU picking meshes. Only the poses of the currently presented units reach the GPU. */
@@ -32,11 +34,14 @@ final class VulkanUnits implements AutoCloseable {
         final GpuUnitModel model;
         final GpuUnitInstance[] poses;
         final BoardScene.Unit[] shown;
-        final int draw, first;
+        final int draw, first, vertex, start, length;
         final float[] records, uploaded;
         int used, submitted, required;
 
-        Group(GpuUnitModel model, int count, int first, int draw) {
+        Group(GpuUnitModel model, int count, int first, int draw, int vertex, int start, int length) {
+            this.vertex = vertex;
+            this.start = start;
+            this.length = length;
             this.draw = draw;
             this.model = model;
             this.first = first;
@@ -73,7 +78,12 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanMaterials materials;
     private boolean offsets;
     private VulkanShadow shadow;
-    private VulkanMeshPass depth;
+    private VulkanMeshPass depth, ghost;
+    private GpuBattleStatus.Snapshot status;
+    private BoardScene.Unit placing;
+    private Group preview;
+    private final float[] ghostPush = new float[32];
+    private final Matrix4 ghostTransform = new Matrix4();
     private final BoundingBox casters = new BoundingBox();
     private final Rectangle previous = new Rectangle();
     private BoardScene scene;
@@ -139,7 +149,8 @@ final class VulkanUnits implements AutoCloseable {
             var image = entry.getKey();
             int draw = groups.size(), count = entry.getValue();
             var token = VulkanToken.create(image);
-            var group = new Group(token.visual(), count, first, draw);
+            var group = new Group(token.visual(), count, first, draw,
+                  vertices.size / 16, indices.size, token.indices().length);
             groups.put(image, group);
             if (image == contact) {
                 sensors = group;
@@ -147,7 +158,7 @@ final class VulkanUnits implements AutoCloseable {
             }
             writeJob(jobs, draw, first, first, 0);
             writePart(parts, draw, draw, 1, draw, first);
-            writeCommand(commands, draw, token.indices().length, 0, indices.size, vertices.size / 16, first);
+            writeCommand(commands, draw, group.length, 0, group.start, group.vertex, first);
             // Culling a sphere centred at the local origin needs only translation and maximum scale.
             bounds[4 * draw + 3] = token.radius();
             var local = UnitBounds.local(token.visual().instance);
@@ -183,7 +194,8 @@ final class VulkanUnits implements AutoCloseable {
     int uploadBytes(VulkanDevice gpu) { return geometry == null ? 0 : geometry.uploadBytes(gpu); }
 
     void upload(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads, boolean offsets,
-          VulkanMaterials materials, VulkanShadow shadow, VulkanMeshPass depth) {
+          VulkanMaterials materials, VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass ghost) {
+        this.ghost = ghost;
         this.visibility = visibility;
         this.materials = materials;
         this.offsets = offsets;
@@ -234,6 +246,30 @@ final class VulkanUnits implements AutoCloseable {
         return ready;
     }
 
+    GpuBattleStatus.Snapshot status() { return status; }
+
+    void status(GpuBattleStatus.Snapshot next) {
+        if (!dirty && status == next) { return; }
+        status = next;
+        BoardScene.Unit candidate = null;
+        if (next != null && (next.phase().isDeployment() || next.phase().isMovement())) {
+            // The source appends the placement after the occupants. Consult only units in this presentation.
+            for (int i = scene.units().size() - 1; i >= 0; i--) {
+                var unit = scene.units().get(i);
+                // Only the current actor gets a preview. A standalone board may have no phase panel.
+                if (next.actorId() != Entity.NONE && unit.id() != next.actorId()) { continue; }
+                if (UnitPlacement.placingPreview(unit, next)) {
+                    candidate = unit;
+                    break;
+                }
+            }
+        }
+        if (candidate == placing) { return; }
+        placing = candidate;
+        dirty = true;
+        poseRevision++;
+    }
+
     private boolean fits(BoardScene presented) {
         for (var group : groups.values()) { group.required = 0; }
         for (var unit : presented.units()) {
@@ -261,7 +297,8 @@ final class VulkanUnits implements AutoCloseable {
                 Arrays.fill(group.shown, 0, group.used, null);
                 group.used = 0;
             }
-            var stacks = UnitPlacement.stackOffsets(scene, unit -> false);
+            preview = null;
+            var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
             int id = scene.tiles().size();
             for (var unit : scene.units()) {
                 id++;
@@ -270,7 +307,7 @@ final class VulkanUnits implements AutoCloseable {
                 var group = groups.get(image);
                 var travel = UnitPlacement.travel(scene, unit, playback, stacks.get(unit.id()));
                 pose(camera, group, unit, travel, id);
-                visible = true;
+                visible |= unit != placing;
             }
             dirty = false;
         }
@@ -318,10 +355,13 @@ final class VulkanUnits implements AutoCloseable {
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
           int id) {
-        int slot = group.used++;
+        int slot = group.used;
         if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
         var instance = group.poses[slot];
-        group.shown[slot] = unit;
+        if (unit != placing) {
+            group.shown[slot] = unit;
+            group.used++;
+        }
         var position = travel.position();
         var tile = scene.tile(unit.location().coords());
         var under = BoardGeometry.tile(scene, position.x, position.y);
@@ -335,10 +375,34 @@ final class VulkanUnits implements AutoCloseable {
             var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
                   travel.facing(), playback.conversion(), overhead);
             UnitScreenScale.grow(placement, instance, anchor, growth);
+            if (unit == placing) {
+                preparePreview(group, instance.transform, tile);
+                return;
+            }
             if (!eid && !tactical) { casters.ext(UnitBounds.world(instance)); }
             transform(group, slot);
         }
         group.records[slot * INSTANCE_FLOATS + 15] = id;
+    }
+
+    // This pose stays out of the opaque, picking and shadow runs, even for a shared token mesh.
+    private void preparePreview(Group group, Matrix4 transform, BoardScene.Tile tile) {
+        preview = group;
+        ghostTransform.set(transform);
+        boolean hazard = UnitPlacement.hazard(tile) != null;
+        var color = hazard ? UnitPlacement.HAZARD : UnitPlacement.GHOST;
+        var glow = hazard ? UnitPlacement.HAZARD_GLOW : UnitPlacement.GHOST_GLOW;
+        // ghost.vert receives MVP, the model axes with the glow in W, then the linear tint and opacity.
+        for (int i = 0; i < 12; i += 4) {
+            System.arraycopy(transform.val, i, ghostPush, 16 + i, 3);
+        }
+        ghostPush[19] = GpuColor.linear(glow.r);
+        ghostPush[23] = GpuColor.linear(glow.g);
+        ghostPush[27] = GpuColor.linear(glow.b);
+        ghostPush[28] = GpuColor.linear(color.r);
+        ghostPush[29] = GpuColor.linear(color.g);
+        ghostPush[30] = GpuColor.linear(color.b);
+        ghostPush[31] = UnitPlacement.GHOST_OPACITY;
     }
 
     private void faceSensors(BoardCamera camera, float seconds) {
@@ -371,6 +435,14 @@ final class VulkanUnits implements AutoCloseable {
         return visible ? batch.draw(cmd, pipeline) : 0;
     }
 
+    int drawPreview(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
+        if (preview == null) { return 0; }
+        System.arraycopy(camera.camera, 0, ghostPush, 0, 16);
+        Matrix4.mul(ghostPush, ghostTransform.val);
+        batch.drawOverlay(cmd, target, ghost, preview.start, preview.length, preview.vertex, ghostPush);
+        return 1;
+    }
+
     int poseRevision() { return poseRevision; }
 
     BoardScene.Unit pick(Ray ray) {
@@ -400,6 +472,8 @@ final class VulkanUnits implements AutoCloseable {
         }
         dirty = true;
         visible = false;
+        preview = null;
+        placing = null;
         sensors = null;
         supports = null;
         picking.clear();

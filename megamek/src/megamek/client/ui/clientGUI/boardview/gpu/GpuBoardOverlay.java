@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
 
 import java.util.ArrayList;
@@ -82,15 +83,6 @@ final class GpuBoardOverlay implements Disposable {
     private static final float WEDGE_INNER = .8f;
     private static final float WEDGE_OUTER = 2.2f;
     private static final int WEDGE_SEGMENTS = 28;
-    /**
-     * The ghost's cyan (engine.js material kind 8, without its scanlines and rim light), the share of it that glows
-     * whatever the model's own colours, and its strength.
-     */
-    private static final Color GHOST = new Color(.25f, .72f, .95f, 1);
-    private static final Color GHOST_GLOW = new Color(.15f, .43f, .57f, 1);
-    private static final Color HAZARD = Color.valueOf("FF554C");
-    private static final Color HAZARD_GLOW = new Color(HAZARD.r * .5f, HAZARD.g * .3f, HAZARD.b * .3f, 1);
-    private static final float GHOST_OPACITY = .75f;
     /** The marks the board hides show at this opacity (occluded selection outlines). */
     private static final float HIDDEN_OPACITY = .5f;
     // overlay.js:20-31 and 56-57: the bands of a contact, a wreck, another target and the hovered unit.

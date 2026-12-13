@@ -30,7 +30,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final long[] pages;
     private long descriptor, wireDescriptor;
     private final Layout layout;
-    private final int count, boundVectors;
+    private final int count, boundVectors, indexCount;
     private final int[] firstInstances, offsets;
     private final boolean writable;
     private ByteBuffer scratch;
@@ -133,6 +133,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               || bounds.length == 0 || bounds.length % 4 != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
+        indexCount = indices.length;
         boundVectors = bounds.length / 4;
         firstInstances = new int[count + 1];
         firstInstances[count] = instances.length / InstancePass.INSTANCE_FLOATS;
@@ -316,6 +317,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             calls += mesh.draw(cmd, arena.handle(), 0, layout.indices, layout.visible, layout.edges, start, stop, offsets);
         }
         return calls;
+    }
+
+    /** Draw one retained submesh with its own push constants, independent of the compacted instances. */
+    public void drawOverlay(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass mesh, int first, int length,
+          int baseVertex, float[] parameters) {
+        Objects.checkFromIndexSize(first, length, indexCount);
+        Objects.checkIndex(baseVertex, layout.indices / (16 * Float.BYTES));
+        mesh.drawOverlay(cmd, target, arena.handle(), layout.indices, first, length, baseVertex, parameters);
     }
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh) {

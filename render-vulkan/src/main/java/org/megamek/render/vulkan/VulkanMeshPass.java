@@ -22,8 +22,8 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final long materials;
-    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE }
-    private final boolean wireframe, template;
+    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, OVERLAY }
+    private final boolean wireframe, template, overlay;
     private long layout, pipeline;
 
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
@@ -56,6 +56,12 @@ public final class VulkanMeshPass implements AutoCloseable {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, fragment == null, 0, Input.UNIT);
     }
 
+    /** One indexed model with position and normal, blended in linear light without touching IDs or depth. */
+    public static VulkanMeshPass overlay(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, target.uiPass(), textures, vertex, fragment, false, 0, Input.OVERLAY);
+    }
+
     /** A four-float template placed procedurally by instance index. Set 1 supplies the sampled target. */
     public static VulkanMeshPass templates(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, long sampledLayout) {
@@ -69,6 +75,7 @@ public final class VulkanMeshPass implements AutoCloseable {
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long set1Layout, Input input) {
         wireframe = input == Input.WIREFRAME;
         template = input == Input.TEMPLATE;
+        overlay = input == Input.OVERLAY;
         materials = textures.set();
         device = gpu.handle();
         limit = gpu.indirectLimit();
@@ -101,7 +108,10 @@ public final class VulkanMeshPass implements AutoCloseable {
             if (input == Input.UNIT) {
                 attributes.get(instance + 3).binding(1).location(13).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             }
-            if (template) {
+            if (overlay) {
+                bindings.limit(1);
+                attributes.limit(2);
+            } else if (template) {
                 bindings.get(0).stride(4 * Float.BYTES);
                 attributes.get(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
                 bindings.limit(1);
@@ -121,6 +131,10 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
             var outputs = depthOnly ? null : VulkanGraphicsPipeline.opaque(stack);
+            if (overlay) {
+                depth = null;
+                outputs = VulkanGraphicsPipeline.premultiplied(stack);
+            }
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs);
         } catch (RuntimeException | Error failure) {
@@ -143,6 +157,19 @@ public final class VulkanMeshPass implements AutoCloseable {
             var bytes = stack.malloc(CAMERA_BYTES);
             bytes.asFloatBuffer().put(camera, 0, CAMERA_BYTES / Float.BYTES);
             vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, bytes);
+        }
+    }
+
+    void drawOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices, int first, int count,
+          int vertex, float[] parameters) {
+        if (!overlay) { throw new IllegalStateException("Expected overlay pass"); }
+        try (var stack = MemoryStack.stackPush()) {
+            target.beginUi(cmd);
+            bind(cmd, target.width(), target.height(), parameters);
+            vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32);
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0));
+            vkCmdDrawIndexed(cmd, count, 1, first, vertex, 0);
+            target.end(cmd);
         }
     }
 
@@ -179,7 +206,7 @@ public final class VulkanMeshPass implements AutoCloseable {
      */
     int draw(VkCommandBuffer cmd, long buffer, long vertices, long indices, long instances,
           long commands, int first, int end, int[] offsets) {
-        if (template) { throw new IllegalStateException("Template pass requires drawRuns"); }
+        if (template || overlay) { throw new IllegalStateException("Expected an instanced mesh pass"); }
         try (var stack = MemoryStack.stackPush()) {
             if (!wireframe) { vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32); }
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, buffer), stack.longs(wireframe ? indices : vertices, instances));

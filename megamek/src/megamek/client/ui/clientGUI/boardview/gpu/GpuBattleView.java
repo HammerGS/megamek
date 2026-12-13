@@ -1308,7 +1308,7 @@ class GpuBattleView extends ApplicationAdapter {
         // A walk-on unit turned on its entry hex: the route's ghost alone shows it, in its final facing.
         ModelInstance placing = placingHex != null && placingHex.equals(overlay.ghostHex()) ? null : placingGhost;
         overlay.renderGhosts(boardCamera.camera, arriving, placing,
-              placingHex != null && GpuHexTip.hazard(scene.tile(placingHex)) != null);
+              placingHex != null && UnitPlacement.hazard(scene.tile(placingHex)) != null);
         fireControl.renderLabels(boardCamera.camera, boardCamera.tactical());
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         tactical.renderLabels(boardCamera.camera);
@@ -2111,7 +2111,8 @@ class GpuBattleView extends ApplicationAdapter {
         }
         hits.keySet().retainAll(scene.units().stream().map(BoardScene.Unit::id).collect(Collectors.toSet()));
         hits.values().removeIf(hit -> hoverClock - hit.clock() > HIT_MEMORY_SECONDS);
-        Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene, this::placingPreview);
+        Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene,
+              unit -> UnitPlacement.placingPreview(unit, shownStatus));
         for (BoardScene.Unit unit : scene.units()) {
             var hit = hit(unit);
             if (hit != null) { hits.put(unit.id(), hit); }
@@ -2195,7 +2196,7 @@ class GpuBattleView extends ApplicationAdapter {
             float ghost = destroyed ? ghost(unit, death, rebuilt) : 0;
             // The unit being deployed under the pointer (GpuBoardSource#deploymentPreview): drawn as the plan's
             // ghost, never picked, marked or shadowed.
-            boolean placing = !destroyed && placingPreview(unit);
+            boolean placing = !destroyed && UnitPlacement.placingPreview(unit, shownStatus);
             if (destroyed) {
                 // The casualty owns the last drawn pose until it fades. A later simultaneous attack can still draw
                 // a temporary ghost, but neither view keeps a permanent wreck.
@@ -2599,26 +2600,6 @@ class GpuBattleView extends ApplicationAdapter {
             }
         }
         return centred;
-    }
-
-    /**
-     * Whether a scene unit is a placement not yet made, drawn as the plan's hologram: in the deployment phase, a unit
-     * the status lists without a hex (the preview under the pointer; every unit on the board has one); in the movement
-     * phase, likewise a walk-on unit's preview on its edge. Once placed on its entry hex it is that turn's moving unit
-     * and solid ({@link #walkOnPlaced}).
-     */
-    private boolean placingPreview(BoardScene.Unit unit) {
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (status == null || unit.sensorContact() || unit.attachment() != null
-              || !status.phase().isDeployment() && !status.phase().isMovement()) {
-            return false;
-        }
-        for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            if (listed.id() == unit.id()) {
-                return listed.position() == null;
-            }
-        }
-        return false;
     }
 
     /**
@@ -3649,7 +3630,7 @@ class GpuBattleView extends ApplicationAdapter {
                 }
             }
             var floor = coords == null ? null : terrain.walkableHit(scene, ray);
-            return Pick.resolve(scene, ray, coords, entityId, onTerrain, floor);
+            return Pick.resolve(scene, ray, coords, entityId, onTerrain, floor, shownStatus);
         }
 
         @Override

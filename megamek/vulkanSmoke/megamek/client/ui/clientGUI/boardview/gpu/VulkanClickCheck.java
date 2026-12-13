@@ -25,6 +25,9 @@ final class VulkanClickCheck {
     private BoardClientState view;
     private GpuBoardSource source;
     private BoardSource.Frame idle, turn;
+    private Deployment deployment;
+
+    record Deployment(GpuBattleStatus.Snapshot preview, GpuBattleStatus.Snapshot placed) { }
 
     VulkanClickCheck(Game game, Player local, int actor) {
         this.game = game;
@@ -55,7 +58,7 @@ final class VulkanClickCheck {
               idle.reports(), status, idle.panels());
     }
 
-    void verify(VulkanBoardSession session, BoardCamera camera, VulkanPlayback timeline, int sample, int id)
+    Deployment verify(VulkanBoardSession session, BoardCamera camera, VulkanPlayback timeline, int sample, int id)
           throws IOException {
         int w = session.target().width(), h = session.target().height();
         var unit = session.board().pickUnit(sample % w, sample / w, w, h);
@@ -87,13 +90,34 @@ final class VulkanClickCheck {
                 }
             });
             deploymentFocus();
+            VulkanUiCheck.onSwing(() -> capturePlacement(id));
             System.out.printf("Verified unit %d focus, playback lock and Swing selection from a Vulkan pick%n", id);
+            return deployment;
         } finally {
             VulkanUiCheck.onSwing(() -> {
                 if (source != null) { source.close(); }
                 if (view != null) { view.close(); }
             });
         }
+    }
+
+    /** Capture the same unit's deployment status before and after it acquires a hex. */
+    private void capturePlacement(int id) {
+        var unit = game.getEntity(id);
+        var position = unit.getPosition();
+        boolean deployed = unit.isDeployed();
+        GpuBattleStatus.Snapshot preview;
+        try {
+            unit.setDeployed(false);
+            unit.setPosition(null);
+            source.refresh();
+            preview = source.takeFrame().status();
+        } finally {
+            unit.setPosition(position);
+            unit.setDeployed(deployed);
+            source.refresh();
+        }
+        deployment = new Deployment(preview, source.takeFrame().status());
     }
 
     private void deploymentFocus() throws IOException {

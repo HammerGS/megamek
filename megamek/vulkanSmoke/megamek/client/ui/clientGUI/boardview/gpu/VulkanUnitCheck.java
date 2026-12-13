@@ -68,9 +68,10 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             // Artwork need not be centered on its feet. Its projected offset should follow a straight, level walk.
             start.checkOffset(moving);
             start.checkOffset(end);
-            fixture.input().verify(view, camera, timeline, end.sample(), id);
+            var deployment = fixture.input().verify(view, camera, timeline, end.sample(), id);
             check.shadows(clean, after.tiles().size());
             check.steady(units, after, playback);
+            check.placement(fixture, deployment, units, clean);
             check.replace(view, clean, after, playback);
 
             board.eid(true);
@@ -238,6 +239,77 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Unit " + unit.id() + " drawn away from its pose by " + dx + ", " + dy);
         }
         return new Footprint(dx, dy, count, sample, colors);
+    }
+
+    /** Keep the pose fixed while a deployment status change swaps the material and pickability. */
+    private void placement(VulkanUnitFixture fixture, VulkanClickCheck.Deployment status, VulkanUnits units,
+          ByteBuffer empty) {
+        var scene = fixture.after();
+        var mover = scene.units().stream().filter(unit -> unit.id() == fixture.id()).findFirst().orElseThrow();
+        var friend = scene.units().stream().filter(unit -> unit != mover && !unit.sensorContact())
+              .findFirst().orElseThrow();
+        var playback = new UnitPlayback();
+        int w = target.width(), h = target.height();
+        try {
+            board.units(scene.withUnits(List.of()), playback);
+            board.status(status.preview());
+            render(board, target, commands, readback, 0);
+            int shadows = units.shadowPasses();
+            board.units(scene.withUnits(List.of(mover)), playback);
+            board.status(status.preview());
+            int cyan = preview(empty, false);
+            if (shadows != units.shadowPasses()) { throw new AssertionError("Preview cast a shadow"); }
+
+            board.status(status.placed());
+            var solid = copyFrame();
+            int sample = footprint(solid, scene.tiles().size() + 1, mover, center(mover.location())).sample();
+            int x = sample % w, y = sample / w;
+            if (board.selection(x, y, w, h).entityId() != mover.id()) { throw new AssertionError("No placed pick"); }
+            board.status(status.preview());
+            preview(empty, false);
+            if (board.pickUnit(x, y, w, h) != null || board.selection(x, y, w, h).entityId() == mover.id()) {
+                throw new AssertionError("Preview still intercepted the pointer");
+            }
+            board.status(status.placed());
+            if (solid.mismatch(render(board, target, commands, readback, 0)) >= 0
+                  || board.selection(x, y, w, h).entityId() != mover.id()) {
+                throw new AssertionError("Re-deployment failed to restore the same unit, shadow and pick");
+            }
+
+            // Black ice warns in red. The unit underneath must stay put when the preview enters its hex.
+            var tiles = new ArrayList<>(scene.tiles());
+            var tile = scene.tile(friend.location().coords());
+            tiles.set(tiles.indexOf(tile), new BoardScene.Tile(tile.coords(), tile.ground(), tile.features(),
+                  tile.cover(), tile.footing(), tile.barren(), true, tile.text(), tile.tileset(), tile.tilesetScenery(),
+                  tile.fireSmoke(), tile.impassable(), tile.minimap()));
+            var icy = scene.withTiles(tiles);
+            board.units(icy.withUnits(List.of(friend)), playback);
+            board.status(status.preview());
+            var occupied = copyFrame();
+            board.units(icy.withUnits(List.of(friend, mover.at(friend.location()))), playback);
+            board.status(status.preview());
+            int red = preview(occupied, true);
+            System.out.printf("Verified %d cyan and %d red preview pixels, stack, picks and re-deployment%n", cyan, red);
+        } finally {
+            board.status(null);
+            board.units(scene, playback);
+        }
+    }
+
+    private int preview(ByteBuffer under, boolean hazard) {
+        int bytes = target.width() * target.height() * 4;
+        var ghost = render(board, target, commands, readback, 0);
+        if (under.slice(bytes, bytes * 2).mismatch(ghost.slice(bytes, bytes * 2)) >= 0) {
+            throw new AssertionError("Preview changed underlying IDs or depth");
+        }
+        int tinted = 0;
+        for (int p = 0; p < bytes; p += 4) {
+            if (under.getInt(p) == ghost.getInt(p)) { continue; }
+            int r = ghost.get(p) & 255, g = ghost.get(p + 1) & 255, b = ghost.get(p + 2) & 255;
+            if (hazard ? r > Math.max(g, b) : r < Math.min(g, b)) { tinted++; }
+        }
+        if (tinted < 64) { throw new AssertionError("Missing " + (hazard ? "red" : "cyan") + " deployment ghost"); }
+        return tinted;
     }
 
     private void steady(VulkanUnits units, BoardScene scene, UnitPlayback playback) {

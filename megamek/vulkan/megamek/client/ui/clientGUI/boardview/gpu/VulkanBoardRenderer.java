@@ -67,8 +67,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanMaterials materials, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMeshPass water,
-          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanUnits units,
-          VulkanCover cover, VulkanBackground background, boolean offsets) {
+          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
+          VulkanUnits units, VulkanCover cover, VulkanBackground background, boolean offsets) {
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
         VulkanIndexedBatch batch = null;
         try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
@@ -80,7 +80,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.normal(),
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
-            units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth);
+            units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
                   units, cover, background, shadow, depth, bytes, uploads.stagingBytes(), lighting);
             if (revision.cover() != null) {
@@ -182,6 +182,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }
 
+    void status(GpuBattleStatus.Snapshot status) { units.status(status); }
+
     boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
 
     BoardScene.Unit pickUnit(int x, int y, int width, int height) {
@@ -219,10 +221,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var hit = pick.surface();
         var under = pick.floor();
         if (unit != null) {
-            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under);
+            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under, units.status());
         }
         return hit == null ? GpuBoardClicks.Pick.NONE
-              : GpuBoardClicks.Pick.resolve(scene(), ray, hit.coords(), Entity.NONE, true, under);
+              : GpuBoardClicks.Pick.resolve(scene(), ray, hit.coords(), Entity.NONE, true, under, units.status());
     }
 
     private void shadow(VkCommandBuffer cmd) {
@@ -295,6 +297,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 target.end(cmd);
             }
         }
+        calls += units.drawPreview(cmd, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;

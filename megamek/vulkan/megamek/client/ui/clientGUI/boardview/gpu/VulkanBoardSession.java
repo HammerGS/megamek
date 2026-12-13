@@ -84,11 +84,13 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, shader("unit.vert"), shader("unit.frag"));
                   var unitDepth = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
                         materials, shader("unit-shadow.vert"), null);
+                  var ghost = !dynamic ? null : VulkanMeshPass.overlay(gpu, cache.handle(), target, materials,
+                        shader("ghost.vert"), shader("ghost.frag"));
                   var cover = revision.cover() == null ? null : new VulkanCover(gpu, cache.handle(), target.renderPass(),
                         materials, revision.atmosphere().effects(), revision.planting(),
                         revision.trees().firstDraw() - revision.afterRoad());
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                        depth, impostors, water, edges, tokens, unitDepth, units, cover, background, offsets)) {
+                        depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;
