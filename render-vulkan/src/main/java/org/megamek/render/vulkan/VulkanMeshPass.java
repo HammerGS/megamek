@@ -37,6 +37,12 @@ public final class VulkanMeshPass implements AutoCloseable {
         this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, Input.MESH);
     }
 
+    /** Board-static fragment constants, in constant ID order. Booleans use the Vulkan 32-bit representation. */
+    public static VulkanMeshPass specialized(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment, int... constants) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.MESH, constants);
+    }
+
     /** Write color on or behind the existing surface without changing its reversed depth. */
     public static VulkanMeshPass behindSurface(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment) {
@@ -78,7 +84,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     boolean wireframe() { return wireframe; }
 
     private VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long set1Layout, Input input) {
+          ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long set1Layout, Input input, int... fragmentConstants) {
         units = input == Input.UNIT;
         wireframe = input == Input.WIREFRAME;
         template = input == Input.TEMPLATE;
@@ -144,7 +150,7 @@ public final class VulkanMeshPass implements AutoCloseable {
                   ? VulkanGraphicsPipeline.premultiplied(stack) : VulkanGraphicsPipeline.opaque(stack);
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs,
-                  translucent ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
+                  translucent ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, fragmentConstants);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;

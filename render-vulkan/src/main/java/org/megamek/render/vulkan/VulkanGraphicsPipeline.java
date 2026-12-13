@@ -24,7 +24,7 @@ final class VulkanGraphicsPipeline {
     static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
           ByteBuffer fragment, VkPipelineVertexInputStateCreateInfo input, int topology,
           VkPipelineDepthStencilStateCreateInfo depth, VkPipelineColorBlendAttachmentState.Buffer attachments,
-          int cullMode) {
+          int cullMode, int... fragmentConstants) {
         var vk = device.handle();
         long vert = 0, frag = 0;
         try (var stack = MemoryStack.stackPush()) {
@@ -34,7 +34,16 @@ final class VulkanGraphicsPipeline {
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(main);
             if (fragment != null) {
                 frag = VulkanDevice.shaderModule(vk, fragment);
-                stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
+                var stage = stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
+                if (fragmentConstants.length > 0) {
+                    var entries = VkSpecializationMapEntry.calloc(fragmentConstants.length, stack);
+                    var data = stack.malloc(fragmentConstants.length * Integer.BYTES);
+                    for (int i = 0; i < fragmentConstants.length; i++) {
+                        entries.get(i).constantID(i).offset(data.position()).size(Integer.BYTES);
+                        data.putInt(fragmentConstants[i]);
+                    }
+                    stage.pSpecializationInfo(VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(data.flip()));
+                }
             }
             var assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(topology);
             var viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);

@@ -1,4 +1,12 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#if defined(SOIL_PASS) || defined(CRUST_PASS)
+// These pipelines draw only the opaque prefix before firstRoad. Coats, cutouts and dissolves use mesh.frag.
+#define OPAQUE_GROUND
+layout(early_fragment_tests) in;
+#endif
+#ifdef SOIL_PASS
+layout(constant_id=0) const bool hasBiomes = true;
+#endif
 #ifdef IMPOSTOR_PASS
 layout(location=3) flat in vec4 tint;
 layout(location=1) flat in vec3 direction;
@@ -20,7 +28,7 @@ layout(binding=16) uniform sampler groundFilter;
 #else
 uniform sampler2DArray u_albedo;
 #endif
-#ifndef IMPOSTOR_PASS
+#if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 #ifdef VK_BOARD
 layout(binding=4)
 #endif
@@ -350,7 +358,7 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 #endif
-#ifndef IMPOSTOR_PASS
+#if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 // Alpha lies in a UNORM channel. Avoid driver-dependent filtering precision right at the coverage threshold.
 float coverageAt(vec2 uv, int layer, int level) {
     ivec2 size = textureSize(u_albedo, level).xy;
@@ -399,7 +407,11 @@ void main() {
     float footprint = max(dot(dx, dx), dot(dy, dy));
     float lod = 0.5 * log2(max(1.0, footprint));
     bool mixed = surface.w < 0.0;
+#ifdef OPAQUE_GROUND
+    const bool coat = false;
+#else
     bool coat = surface.z < 0.0;
+#endif
     vec4 base;
 #ifdef SHADOW_PASS
     if (mixed || surface.z == 0.0) { return; }
@@ -491,7 +503,7 @@ void main() {
         }
     }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
-    if (u_soilSlot >= 0.0 && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
+    if (hasBiomes && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
         float sand = (flags & 8) != 0 ? 1.0 : 0.0;
         vec2 soil = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
         film = soil.x;
@@ -681,6 +693,7 @@ void main() {
     N = shadingNormal(N, face, V);
     float variance = normalVariance(dFdx(N), dFdy(N));
 #endif
+#ifndef OPAQUE_GROUND
     if (coat) {
         if (any(lessThan(tint.zw, vec2(0.0))) || any(greaterThan(tint.zw, vec2(1.0)))) { discard; }
         if (textureLod(u_mask, vec3(tint.xy, -1.0 - surface.z), 0.0).r < 0.5) { discard; }
@@ -696,6 +709,7 @@ void main() {
     }
 #ifndef SHADOW_PASS
     levelDissolve();
+#endif
 #endif
 #endif
 #ifndef SHADOW_PASS

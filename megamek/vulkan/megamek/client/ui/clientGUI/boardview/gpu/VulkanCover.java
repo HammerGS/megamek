@@ -42,8 +42,9 @@ final class VulkanCover implements AutoCloseable {
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
             if (plan.needsProfile() || plan.has(GroundCoverPlan.Kind.GRASS)) {
-                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("soil.vert"),
-                      shader(crust ? "soil-crust.frag" : "soil.frag"), false);
+                // Resolve the field and wetland path once when installing the board, alongside its soil texture.
+                soil = VulkanMeshPass.specialized(gpu, cache, renderPass, materials, shader("soil.vert"),
+                      shader(crust ? "soil-crust.frag" : "soil.frag"), plan.needsSoil() ? 1 : 0);
             } else if (crust) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
             }
