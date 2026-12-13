@@ -55,15 +55,18 @@ class GpuRulerSmokeTest {
                             Pixmap shot = hud.captureBackBuffer("ruler-modified-" + (obstructed ? "blocked-" : "")
                                   + (tactical ? "tactical" : "3d"));
                             try {
-                                assertTrue(count(shot, GpuTactical.RULER_CLEAR, 0, 0, shot.getWidth(), shot.getHeight()) > 100);
-                                assertTrue(count(shot, GpuTactical.RULER_MODIFIED, 0, 0, shot.getWidth(), shot.getHeight()) > 100);
-                                int red = count(shot, GpuTactical.RULER_BLOCKED, 0, 0, shot.getWidth(), shot.getHeight());
+                                assertTrue(count(shot, BoardRulerGeometry.CLEAR,
+                                      0, 0, shot.getWidth(), shot.getHeight()) > 100);
+                                assertTrue(count(shot, BoardRulerGeometry.MODIFIED,
+                                      0, 0, shot.getWidth(), shot.getHeight()) > 100);
+                                int red = count(shot, BoardRulerGeometry.BLOCKED,
+                                      0, 0, shot.getWidth(), shot.getHeight());
                                 assertTrue(obstructed ? red > 100 : red < 10, "Red pixels: " + red);
                                 var before = board.screen(BoardGeometry.center(new Coords(5, 3), 2));
                                 var after = board.screen(BoardGeometry.center(new Coords(5, 5), 2));
-                                assertTrue(count(shot, GpuTactical.RULER_CLEAR,
+                                assertTrue(count(shot, BoardRulerGeometry.CLEAR,
                                       Math.round(before.x) - 8, Math.round(before.y) - 8, 17, 17) > 0);
-                                assertTrue(count(shot, GpuTactical.RULER_MODIFIED,
+                                assertTrue(count(shot, BoardRulerGeometry.MODIFIED,
                                       Math.round(after.x) - 8, Math.round(after.y) - 8, 17, 17) > 0,
                                       "The ray stays yellow after leaving the woods");
                                 assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -113,13 +116,15 @@ class GpuRulerSmokeTest {
                         Pixmap shot = hud.captureBackBuffer("ruler-" + (obstructed ? "blocked-" : "clear-")
                               + (tactical ? "tactical" : "3d"));
                         try {
-                            assertTrue(count(shot, GpuTactical.RULER_CLEAR, 0, 0, shot.getWidth(), shot.getHeight()) > 100);
-                            assertEquals(0, count(shot, GpuTactical.RULER_MODIFIED, 0, 0, shot.getWidth(), shot.getHeight()));
-                            int red = count(shot, GpuTactical.RULER_BLOCKED, 0, 0, shot.getWidth(), shot.getHeight());
+                            assertTrue(count(shot, BoardRulerGeometry.CLEAR,
+                                  0, 0, shot.getWidth(), shot.getHeight()) > 100);
+                            assertEquals(0, count(shot, BoardRulerGeometry.MODIFIED,
+                                  0, 0, shot.getWidth(), shot.getHeight()));
+                            int red = count(shot, BoardRulerGeometry.BLOCKED, 0, 0, shot.getWidth(), shot.getHeight());
                             assertTrue(obstructed ? red > 100 : red < 10, "Red pixels: " + red);
                             if (obstructed) {
                                 var covered = board.screen(BoardGeometry.center(hill, 2));
-                                assertTrue(count(shot, GpuTactical.RULER_BLOCKED,
+                                assertTrue(count(shot, BoardRulerGeometry.BLOCKED,
                                       Math.round(covered.x) - 12, Math.round(covered.y) - 12, 25, 25) > 0,
                                       "The red ray remains visible inside the blocking hill");
                             }

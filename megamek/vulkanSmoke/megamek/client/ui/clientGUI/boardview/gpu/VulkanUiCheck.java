@@ -13,6 +13,7 @@ import java.util.List;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiTheme;
@@ -141,10 +142,29 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         VulkanBoardPreview.save(measured, output);
         var from = BoardGeometry.center(a.coords(), los.start().absoluteHeight());
         var to = BoardGeometry.center(b.coords(), los.end().absoluteHeight());
-        for (int i = 0; i <= 16; i++) {
-            var p = new Vector3(from).lerp(to, i / 16f).prj(camera.camera.combined);
-            int offset = 4 * ((int) ((1 - p.y) * h * .5f) * w + (int) ((1 + p.x) * w * .5f));
-            if (measured.getInt(offset) == clean.getInt(offset)) { throw new AssertionError("Missing ruler at " + i); }
+        // Project before sampling. An elevated ruler's screen-space midpoint can differ from its world midpoint.
+        var start = BoardCamera.project(camera.camera, from);
+        var end = BoardCamera.project(camera.camera, to);
+        float length = start.dst(end);
+        float yellow = start.dst(BoardCamera.project(camera.camera,
+              from.cpy().lerp(to, BoardRulerGeometry.modifierFrom(los.ruler()))));
+        float red = start.dst(BoardCamera.project(camera.camera,
+              from.cpy().lerp(to, BoardRulerGeometry.blockedFrom(los.ruler()))));
+        for (var p : List.of(start, end)) {
+            int at = 4 * ((int) (h - p.y) * w + (int) p.x);
+            if (measured.getInt(at) == clean.getInt(at)) { throw new AssertionError("Missing ruler endpoint"); }
+        }
+        if (yellow > 30) {
+            check.rulerPixel(measured, start.cpy().lerp(end, yellow * .5f / length), BoardRulerGeometry.CLEAR);
+        }
+        if (red - yellow > 30) {
+            var middle = start.cpy().lerp(end, (yellow + red) * .5f / length);
+            check.rulerPixel(measured, middle, BoardRulerGeometry.MODIFIED);
+        }
+        for (float d = red + 5; d + 23 < length; d += 16) {
+            if (d < 15) { continue; }
+            check.rulerPixel(measured, start.cpy().lerp(end, d / length), BoardRulerGeometry.BLOCKED);
+            check.rulerPixel(measured, start.cpy().lerp(end, (d + 8) / length), 0);
         }
         var frozen = ByteBuffer.allocate(bytes / 3).put(0, measured, 0, bytes / 3);
         view.ui().update(board, false, false, "unrelated hover", 1, los);
@@ -171,6 +191,20 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (cleared.open() || !check.draw().equals(clean)) { throw new AssertionError("Ruler lingered after closing"); }
         System.out.printf("Verified %s from %s to %s, stable ruler and dismissal%n", GpuLosResult.range(los),
               a.coords().getBoardNum(), b.coords().getBoardNum());
+    }
+
+    /** Sample the center of a stroke or the undisturbed board between two dashes. */
+    private void rulerPixel(ByteBuffer pixels, Vector2 p, int rgba) {
+        int at = 4 * ((int) (view.target().height() - p.y) * view.target().width() + (int) p.x);
+        if (rgba == 0) {
+            if (pixels.getInt(at) != clean.getInt(at)) { throw new AssertionError("Solid blocked line"); }
+            return;
+        }
+        for (int c = 0; c < 3; c++) {
+            if (Math.abs((pixels.get(at + c) & 255) - (rgba >>> (24 - c * 8) & 255)) > 2) {
+                throw new AssertionError("Wrong ruler color at " + p);
+            }
+        }
     }
 
     private static BoardSource.Frame published(GpuMapSource source) throws IOException {
