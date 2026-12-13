@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.Consumer;
 
@@ -95,12 +96,34 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private VulkanScene(BoardScene scene) { this.scene = scene; }
 
-    static Revision prepare(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere) {
+    /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
+    static final class Load {
+        final TerrainLoadProgress progress = new TerrainLoadProgress();
+        private final BoardScene scene;
+        private final TerrainLod lod;
+        private final BoardAtmosphere.Settings atmosphere;
+        private final TerrainSettings settings = TerrainSettings.capture();
+        private volatile boolean cancelled;
+
+        Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere) {
+            this.scene = scene;
+            float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
+            lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
+            this.atmosphere = atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere;
+        }
+
+        Revision build() { return settings.call(() -> prepare(this)); }
+        void cancel() { cancelled = true; }
+        void check() { if (cancelled) { throw new CancellationException(); } }
+    }
+
+    private static Revision prepare(Load load) {
+        load.check();
+        var scene = load.scene;
+        var settings = load.settings;
         var builder = new VulkanScene(scene);
-        float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
-        var lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
         var props = new VulkanProps(builder);
-        var settings = TerrainSettings.capture();
+        load.progress.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater();
@@ -109,6 +132,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
         var paint = BoardDecals.index(scene);
         Consumer<GpuTerrain.Prepared> emit = prepared -> {
+            load.check();
             // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
             var owners = new ArrayList<>(prepared.topography().keySet());
             owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
@@ -120,18 +144,26 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(prepared);
             water.collect(scene, prepared, owners);
+            load.progress.advance();
         };
         // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
         try (var workers = TerrainSettings.workers(GpuTerrain.DEFAULT_WORKERS)) {
             // Kit generation uses this same pool. Finish it before parallel terrain jobs contend for
             // the kit while calculating building footprints.
-            workers.submit(() -> settings.run(() -> scene.tiles().forEach(GpuBuilding::readKits))).join();
+            load.progress.begin("models", 1);
+            workers.submit(() -> settings.run(() -> scene.tiles().forEach(tile -> {
+                load.check();
+                GpuBuilding.readKits(tile);
+            }))).join();
+            load.progress.begin("sections", Math.ceilDiv(scene.width(), GpuTerrain.CHUNK_SIZE)
+                  * Math.ceilDiv(scene.height(), GpuTerrain.CHUNK_SIZE));
             ForkJoinTask<GpuTerrain.Prepared> previous = null;
             for (int x = 0; x < scene.width(); x += GpuTerrain.CHUNK_SIZE) {
                 for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {
+                    load.check();
                     int column = x, row = y;
                     var next = workers.submit(() -> settings.call(() -> GpuTerrain.prepare(scene, column, row, floor,
-                          lod, currents, settings, paint, () -> { }, new TerrainLoadProgress(), masks)));
+                          load.lod, currents, settings, paint, load::check, new TerrainLoadProgress(), masks)));
                     if (previous != null) { emit.accept(previous.join()); }
                     previous = next;
                 }
@@ -141,10 +173,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         builder.endHex();
         int firstRoad = builder.draws.size();
+        load.check();
+        load.progress.begin("roads", 1);
         var atlas = roads.pack(builder);
         builder.endHex();
         return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), floor, settings),
-              atlas, water, firstRoad, atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere);
+              atlas, water, firstRoad, load);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -474,8 +508,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad,
-          BoardAtmosphere.Settings atmosphere) {
+    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad, Load load) {
+        load.check();
+        var atmosphere = load.atmosphere;
         int afterRoad = draws.size();
         shared.clear();
         // Survey once off the render thread. Installation takes ownership of this revision's run planner.
@@ -508,7 +543,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // The final sizes are known. Avoid geometric growth and a second full copy when water is appended last.
         if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
         if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
-        var textures = new VulkanTextures(materials);
+        load.check();
+        var textures = new VulkanTextures(materials, load.progress, () -> load.cancelled);
+        load.check();
+        load.progress.begin("meshes", 1);
         var groundCover = planting.has(GroundCoverPlan.Kind.GRASS) || planting.needsSoil()
               ? cover(textures, picking.settings().switches(), soil, atmosphere.effects()) : null;
         int[] layers = new int[surfaces.size()];
@@ -546,6 +584,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Opaque and refractive ranges share one staging allocation, arena, visibility pass and command stream.
         int opaqueDraws = draws.size();
         firstIndex = indices.size;
+        load.check();
         var liquid = water.pack(this, planting.wetland());
         endHex();
         int[] jobs = new int[draws.size() * InstancePass.JOB_WORDS];
@@ -560,6 +599,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Append the per-chunk mask table after the draw spheres, using the existing descriptor.
         for (int i = 0; i < groups.size(); i++) { bounds.add(0, 0, 0, 0); }
         int[] order = indices.shrink();
+        load.check();
         var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
         var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
         bridges.forEach((at, span) -> {

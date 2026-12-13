@@ -6,7 +6,6 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
-import java.util.function.Supplier;
 
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
@@ -21,9 +20,13 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         boolean run(VulkanBoardSession session) throws IOException;
     }
 
+    @FunctionalInterface
+    interface Prepare {
+        VulkanScene.Revision load(VulkanBoardSession empty) throws IOException;
+    }
+
     static void run(String filter, VulkanWindow window, VulkanTarget.Mode mode, BoardCamera camera,
-          Supplier<VulkanScene.Revision> prepare,
-          boolean wireframe, boolean offsets, boolean gameplay, Frames frames) throws IOException {
+          Prepare prepare, boolean wireframe, boolean offsets, boolean gameplay, Frames frames) throws IOException {
         int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
         try (var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
@@ -33,7 +36,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window.handle(), camera)) {
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui);
-            while (host.install(prepare.get(), wireframe, offsets, gameplay, frames)) {
+            var empty = host.empty();
+            while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
                 if (input != null) { input.clearPick(window); }
             }
@@ -43,14 +47,16 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui) {
+        VulkanBoardSession empty() {
+            return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
+        }
+
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, boolean gameplay,
               Frames frames) throws IOException {
             // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
             boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
             if (!refractive) { target.releaseSnapshot(); }
-            if (revision == null) {
-                return frames.run(new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui));
-            }
+            if (revision == null) { return frames.run(empty()); }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay || scene.units().stream().anyMatch(VulkanUnits::drawable);
             var vertex = shader("mesh.vert");
@@ -132,8 +138,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             image.end(cmd);
         } else {
             board.accept(cmd, image);
-            ui.draw(cmd);
         }
+        ui.draw(cmd);
     }
 
     boolean present() { return present(null, null, null); }

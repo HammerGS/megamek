@@ -232,8 +232,10 @@ final class VulkanInput implements AutoCloseable {
         presses.clear();
         panX = panY = orbitX = orbitY = wheel = 0;
         previous = glfwGetTime();
-        named = null;
-        host.title("MegaMek");
+        if (named != null) {
+            named = null;
+            host.title("MegaMek");
+        }
     }
 
     /** Resolve input only after recording this publication's poses, including any concealments. */

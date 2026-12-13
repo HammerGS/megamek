@@ -111,20 +111,24 @@ public final class VulkanWindow implements AutoCloseable {
         return !glfwWindowShouldClose(handle());
     }
 
-    /** Wait through minimization. Retire old target images only on an actual framebuffer size change. */
-    public boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
+    /** Refresh after the host pumps events. A minimized window leaves the last usable target intact. */
+    public boolean updateTarget(VulkanTarget target, VulkanSwapchain swapchain) {
         requireOpen();
         if (needsMapping) { show(); }
+        measure();
+        if (!metrics.drawable() || glfwGetWindowAttrib(window, GLFW_ICONIFIED) != GLFW_FALSE) { return false; }
+        if (target.width() != width() || target.height() != height()) {
+            swapchain.await();
+            target.resize(width(), height());
+        }
+        return true;
+    }
+
+    /** Wait through minimization when there is no background work to service. */
+    public boolean poll(VulkanTarget target, VulkanSwapchain swapchain) {
         if (!pollEvents()) { return false; }
         do {
-            measure();
-            if (metrics.drawable() && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_FALSE) {
-                if (target.width() != width() || target.height() != height()) {
-                    swapchain.await();
-                    target.resize(width(), height());
-                }
-                return true;
-            }
+            if (updateTarget(target, swapchain)) { return true; }
             glfwWaitEvents();
         } while (!glfwWindowShouldClose(handle()));
         return false;

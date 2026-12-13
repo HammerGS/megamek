@@ -25,6 +25,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         // Every submission reuses the mapped buffer.
         var clean = ByteBuffer.allocate(3 * bytes).order(pixels.order()).put(0, pixels, 0, 3 * bytes);
         var check = new VulkanUiCheck(view, readback, clean);
+        check.loading();
         view.ui().update(view.board(), false, false, card, 1);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
@@ -41,6 +42,30 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         check.blend();
         System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
               normal, large);
+    }
+
+    private void loading() throws IOException {
+        int w = view.target().width(), h = view.target().height();
+        int bytes = w * h * Integer.BYTES;
+        var progress = new TerrainLoadProgress();
+        progress.begin("textures", 4);
+        progress.advance();
+        view.ui().loading(progress.snapshot(), 1);
+        var first = ByteBuffer.allocate(bytes).order(clean.order()).put(0, draw(), 0, bytes);
+        progress.advance();
+        progress.advance();
+        view.ui().loading(progress.snapshot(), 1);
+        var next = draw();
+        int changed = 0;
+        for (int p = 0; p < bytes; p += 4) {
+            if (first.getInt(p) != next.getInt(p)) { changed++; }
+        }
+        if (changed < Math.min(w, 520) || changed > w * h / 3) {
+            throw new AssertionError("Unexpected loading region " + changed + " pixels");
+        }
+        view.ui().clear();
+        if (!clean.equals(draw())) { throw new AssertionError("Loading overlay survived the first board frame"); }
+        System.out.printf("Verified loading progress (%d changed pixels) and a clean first board frame%n", changed);
     }
 
     /** Drive two real source publications and read the overlay at both endpoints and along the segment. */

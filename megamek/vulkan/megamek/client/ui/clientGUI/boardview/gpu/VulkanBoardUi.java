@@ -1,13 +1,17 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static com.badlogic.gdx.graphics.Color.argb8888;
+
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.gdx.UiDefaults;
 import megamek.common.Configuration;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.GlyphAtlas;
@@ -21,6 +25,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private final BoardCamera camera;
     private VulkanUi batch;
     private GlyphAtlas atlas;
+    private Font loadingFont;
     private VulkanUi.Layer projected, measurement, panel;
     private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
     private final float[] rulerView = new float[16];
@@ -65,14 +70,8 @@ final class VulkanBoardUi implements AutoCloseable {
 
     void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
           RulerModel.Snapshot los) throws IOException {
-        if (batch == null) {
-            if (!camera.tactical() && text.isEmpty() && !los.open()) { return; }
-            atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
-            batch = new VulkanUi(gpu, cache, target, atlas);
-            projected = batch.addLayer();
-            measurement = batch.addLayer();
-            panel = batch.addLayer();
-        }
+        if (batch == null && !camera.tactical() && text.isEmpty() && !los.open()) { return; }
+        initialize();
         try {
             layout(board, types, outlines, text, factor, los);
         } catch (GlyphAtlas.Full full) {
@@ -80,6 +79,46 @@ final class VulkanBoardUi implements AutoCloseable {
             atlas.reset();
             layout(board, types, outlines, text, factor, los);
         }
+    }
+
+    private void initialize() throws IOException {
+        if (batch != null) { return; }
+        atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
+        batch = new VulkanUi(gpu, cache, target, atlas);
+        projected = batch.addLayer();
+        measurement = batch.addLayer();
+        panel = batch.addLayer();
+    }
+
+    /** A loading frame has no scene or camera labels. Report only measured progress within the current task. */
+    void loading(TerrainLoadProgress.Step step, float factor) throws IOException {
+        initialize();
+        if (loadingFont == null) { loadingFont = face(UiDefaults.ROBOTO); }
+        int w = target.width(), h = target.height();
+        String text = step.total() > 1 ? step.text() : Messages.getString("GpuBoard.loading." + step.task());
+        if (text.equals(card) && width == w && height == h && scale == factor) { return; }
+        panel.clear();
+        var font = loadingFont.deriveFont(17 * factor);
+        GlyphAtlas.Run label;
+        try {
+            label = atlas.layout(font, text);
+        } catch (GlyphAtlas.Full full) {
+            atlas.reset();
+            label = atlas.layout(font, text);
+        }
+        float span = Math.min(w * .86f, 520 * factor);
+        float fit = Math.min(1, span / Math.max(1, label.width()));
+        label.draw(Math.round((w - label.width() * fit) / 2), h / 2, fit, argb8888(UiDefaults.TEXT), panel);
+        if (step.total() > 1) {
+            float x = (w - span) / 2, y = h * .5f + 21 * factor;
+            float thickness = Math.max(1, 3 * factor);
+            panel.rectangle(x, y, span, thickness, argb8888(UiDefaults.LINE));
+            panel.rectangle(x, y, span * step.completed() / step.total(), thickness, argb8888(UiDefaults.MUTED));
+        }
+        card = text;
+        width = w;
+        height = h;
+        scale = factor;
     }
 
     private void layout(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,

@@ -35,7 +35,7 @@ final class VulkanLifetimeCheck {
     private static VulkanLifetimeCheck measure(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
           VulkanTarget.Mode mode, int cycles) throws IOException {
         var check = new VulkanLifetimeCheck();
-        VulkanBoardSession.run(filter, null, mode, camera, () -> check.load ? prepare.get() : null, false,
+        VulkanBoardSession.run(filter, null, mode, camera, ignored -> check.load ? prepare.get() : null, false,
               Boolean.getBoolean("explicitOffsets"), false, view -> {
                   if (view.board() != null) {
                       check.draw(view);

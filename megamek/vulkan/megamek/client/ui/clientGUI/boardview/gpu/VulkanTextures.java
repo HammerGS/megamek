@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.files.FileHandle;
@@ -34,7 +35,7 @@ final class VulkanTextures {
     static VulkanTextures pack(VulkanModel... frames) {
         var materials = new ArrayList<VulkanModel.Material>();
         for (var frame : frames) { frame.ranges().forEach(range -> materials.add(range.material())); }
-        return new VulkanTextures(materials);
+        return new VulkanTextures(materials, new TerrainLoadProgress(), () -> false);
     }
 
     int cachedLayers() { return hits.get(); }
@@ -93,7 +94,7 @@ final class VulkanTextures {
         private static String key(RigidGlb.Image image) { return image == null ? null : image.key(); }
     }
 
-    VulkanTextures(Collection<VulkanModel.Material> materials) {
+    VulkanTextures(Collection<VulkanModel.Material> materials, TerrainLoadProgress progress, BooleanSupplier cancelled) {
         var unique = new ArrayList<VulkanModel.Material>();
         var atlases = new ArrayList<VulkanModel.Material>();
         for (var m : materials) {
@@ -110,11 +111,13 @@ final class VulkanTextures {
         // Limit simultaneous decodes of full-size source maps. Workers write disjoint absolute layer slices.
         int workers = Math.min(unique.size(), Math.min(4, GpuTerrain.DEFAULT_WORKERS));
         var next = new AtomicInteger();
+        progress.begin("textures", unique.size());
         IntStream.range(0, workers).parallel().forEach(worker -> {
             // At most three RGBA mip chains plus the KTX header, sizes and source fingerprints.
             var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 3, 4) + 64 * 1024);
             ByteBuffer scratch = null;
-            for (int i; (i = next.getAndIncrement()) < unique.size(); ) {
+            // Stop between layers. Allow every writer to return before the coordinator drops the planes.
+            for (int i; !cancelled.getAsBoolean() && (i = next.getAndIncrement()) < unique.size(); progress.advance()) {
                 var m = unique.get(i);
                 var target = i < layers() ? standard : trees;
                 int slot = i < layers() ? i : i - layers();

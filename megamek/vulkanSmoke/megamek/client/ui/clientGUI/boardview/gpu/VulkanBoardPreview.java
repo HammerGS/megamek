@@ -73,7 +73,7 @@ public final class VulkanBoardPreview {
                 return;
             }
             var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
-            VulkanBoardSession.run(args[0], window, mode, camera, () -> prepare(fixture, camera), visible || eid,
+            VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera), visible || eid,
                   Boolean.getBoolean("explicitOffsets"), false, view -> {
                       if (present) {
                           view.board().eid(eid);
@@ -98,7 +98,7 @@ public final class VulkanBoardPreview {
               sky.clouds(), sky.fog(), sky.groundLayerHeight(), sky.haze(), sky.exposure(), sky.effects(), sky.pressure(),
               sky.temperature(), sky.moonlight(), sky.taint(), sky.gravity());
         System.out.printf("Lighting at %.2f h, exposure %.2f EV%n", fixed.hour(), fixed.exposure());
-        var revision = VulkanScene.prepare(scene, camera, fixed);
+        var revision = new VulkanScene.Load(scene, camera, fixed).build();
         var geometry = revision.batch();
         long prepared = System.nanoTime();
         var atlas = revision.textures().atlas();
