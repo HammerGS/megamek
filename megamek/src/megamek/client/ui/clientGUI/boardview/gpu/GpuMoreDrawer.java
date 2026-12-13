@@ -18,6 +18,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.utils.Layout;
+import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -78,6 +80,10 @@ final class GpuMoreDrawer {
     private boolean open;
     /** Whether the open panel is the maneuver picker rather than More. */
     private boolean picking;
+    /** The form the open panel shows in place of its grid, null for More and the picker. */
+    private @Nullable Form form;
+    /** The form's foot under the scrolling body. */
+    private final Cell<Actor> footCell;
     /** Whether the HUD placed the panel above the dock rather than beside it. */
     private boolean above;
 
@@ -115,9 +121,27 @@ final class GpuMoreDrawer {
         hint = ui.label(Messages.getString("GpuBoard.hud.flight.picker.hint"), "hud-sub", 10.5f, UiTheme.MUTED);
         hint.setEllipsis(true);
         hintCell = panel.add(hint).growX().minWidth(0).padLeft(2).padRight(2);
+        panel.row();
+        footCell = panel.add((Actor) null).growX().minWidth(0);
         showPicker(false);
         slide.addActor(panel);
         slide.setVisible(false);
+    }
+
+    /**
+     * A form the panel shows in place of its grid, such as the flight's Launch: a muted lead line under the head, a body
+     * that scrolls when the window is short, and a foot with its buttons that stays under it. The panel is the form's
+     * width.
+     */
+    interface Form {
+        /** The panel's width while it shows a form. */
+        float WIDTH = 520;
+
+        String lead();
+
+        Actor body();
+
+        Actor foot();
     }
 
     Actor actor() {
@@ -133,10 +157,17 @@ final class GpuMoreDrawer {
         return open && picking;
     }
 
-    /** The picker's rule line and hint, or neither in More. */
+    /** The form the open panel shows, null while it is closed or shows More or the picker. */
+    @Nullable Form form() {
+        return open ? form : null;
+    }
+
+    /** The picker's rule line and hint, or neither in More; a form's lead line without the hint. */
     private void showPicker(boolean on) {
-        ruleCell.setActor(on ? rule : null).padBottom(on ? GAP + 2 : 0);
+        boolean lead = on || (form != null);
+        ruleCell.setActor(lead ? rule : null).padBottom(lead ? GAP + 2 : 0);
         hintCell.setActor(on ? hint : null).padTop(on ? GAP + 2 : 0);
+        footCell.setActor(form == null ? null : form.foot()).padTop(form == null ? 0 : GAP + 4);
     }
 
     /**
@@ -145,6 +176,9 @@ final class GpuMoreDrawer {
      */
     int columnsAt(float height) {
         if (!slide.isVisible()) {
+            return 1;
+        }
+        if (form != null) {
             return 1;
         }
         if (!maneuvers.isEmpty()) {
@@ -188,14 +222,25 @@ final class GpuMoreDrawer {
     }
 
     private float cell() {
+        if (form != null) {
+            return Form.WIDTH - 2 * PAD_X;
+        }
         return !maneuvers.isEmpty() ? GpuManeuverCard.WIDTH : setup.isEmpty() ? CELL : SETUP_CELL;
     }
 
     /**
      * The panel's height with the setup tiles' rows over the usable commands' rows in {@code columns} columns, or the
-     * maneuver cards' rows.
+     * maneuver cards' rows, or the form's body and foot.
      */
     float height(int columns) {
+        if (form != null) {
+            rule.setWidth(Form.WIDTH - 2 * PAD_X - 4);
+            Actor foot = form.foot();
+            float footHeight = foot instanceof Layout layout ? layout.getPrefHeight() : foot.getHeight();
+            Actor body = form.body();
+            float bodyHeight = body instanceof Layout layout ? layout.getPrefHeight() : body.getHeight();
+            return chrome() + bodyHeight + footHeight + GAP + 4;
+        }
         if (!maneuvers.isEmpty()) {
             int rows = (maneuvers.size() + columns - 1) / columns;
             // The rule wraps at the panel's inner width.
@@ -211,8 +256,8 @@ final class GpuMoreDrawer {
 
     /** The height of the panel's padding, head and the gap below the head, and the picker's rule and hint. */
     private float chrome() {
-        float picker = maneuvers.isEmpty() ? 0
-              : rule.getPrefHeight() + hint.getPrefHeight() + 2 * (GAP + 2);
+        float picker = form != null ? rule.getPrefHeight() + GAP + 2
+              : maneuvers.isEmpty() ? 0 : rule.getPrefHeight() + hint.getPrefHeight() + 2 * (GAP + 2);
         return PAD_TOP + PAD_BOTTOM + head.getPrefHeight() + GAP + picker;
     }
 
@@ -225,11 +270,11 @@ final class GpuMoreDrawer {
     }
 
     /**
-     * Opens the panel with {@code more}, or closes it while it is open with the same kind: More, or the maneuver
-     * picker. Open with the other kind, it shows {@code more} instead.
+     * Opens the panel with {@code more}, or closes it while it is open with the same kind: More, the maneuver picker
+     * or the same form. Open with another kind, it shows {@code more} instead.
      */
     void toggle(GpuCommandDock.More more) {
-        if (open && (picking == more.picksManeuver())) {
+        if (open && (picking == more.picksManeuver()) && (form == more.form())) {
             close();
             return;
         }
@@ -297,10 +342,14 @@ final class GpuMoreDrawer {
     private void show(GpuCommandDock.More more) {
         title.setText(UiTheme.upper(more.title()));
         picking = more.picksManeuver();
-        rule.setText(picking && more.subtitle() != null ? more.subtitle() : "");
+        form = more.form();
+        rule.setText((picking || (form != null)) && more.subtitle() != null ? more.subtitle() : "");
         showPicker(picking);
         List<BoardScene.Command> usable = usable(more);
         List<String> keys = new ArrayList<>();
+        if (form != null) {
+            keys.add("form:" + System.identityHashCode(form));
+        }
         for (GpuDeploySetup.Tile tile : more.setup()) {
             keys.add("setup:" + tile.id());
         }
@@ -342,6 +391,9 @@ final class GpuMoreDrawer {
         setupTiles.clear();
         cards.clear();
         columns = columns(slide.getWidth());
+        if (form != null) {
+            grid.add(form.body()).growX().minWidth(0).top();
+        }
         for (int index = 0; index < maneuvers.size(); index++) {
             int type = maneuvers.get(index).type();
             GpuManeuverCard card = new GpuManeuverCard(ui, type, () -> chooseManeuver(type));

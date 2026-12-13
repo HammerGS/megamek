@@ -1304,6 +1304,43 @@ class GpuCommandDockSmokeTest {
             hud.capture("g6-movement-flight-stall").dispose();
             click(hud, button(dock, "dock-main"));
             assertEquals(List.of(DONE), ran);
+            ran.clear();
+
+            // A carrier with its velocity flown (mock 7): Launch counts what could leave and opens its form, a box per
+            // bay with a row per craft. Five through two doors make the first three roll, so the go button warns.
+            List<BoardScene.Command> carrierCommands = List.of(command("moveNext", "Next Unit", true),
+                  command("MoveLaunch", "Launch", true), command(DONE, "Move", true));
+            GpuFlightActions.Bay fighters = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of(
+                  new GpuFlightActions.Craft(21, "Lucifer LCF-R16", 5, true),
+                  new GpuFlightActions.Craft(22, "Lucifer LCF-R16", 5, true),
+                  new GpuFlightActions.Craft(23, "Sparrowhawk SPR-H5", 5, true),
+                  new GpuFlightActions.Craft(24, "Sparrowhawk SPR-H5", 5, true),
+                  new GpuFlightActions.Craft(25, "Corsair CSR-V12", 6, true)));
+            GpuFlightActions.Bay shuttles = new GpuFlightActions.Bay(1, 2, true, 1, 2, List.of(
+                  new GpuFlightActions.Craft(31, "Hamilton Shuttle", 6, false)));
+            GpuFlightActions.Bay broken = new GpuFlightActions.Bay(-1, 3, false, 0, 0, List.of(
+                  new GpuFlightActions.Craft(41, "Stuka STU-K5", 5, false)));
+            GpuFlightActions carrying = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE,
+                  GpuFlightActions.Evade.NONE, GpuFlightActions.Landing.NONE, true, 6, ManeuverType.MAN_NONE,
+                  GpuFlightActions.Ramming.NONE,
+                  new GpuFlightActions.Launching(List.of(fighters, shuttles, broken), List.of(), 2, 5, false, null));
+            Shot carrier = flight(new GpuFlight(2, 2, 0, 0, 3, 5, 0, 16, 32, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+                  List.of(), null, List.of(), 400, 0, carrying), carrierCommands);
+            show(hud, dock, carrier);
+            assertFalse(button(dock, "dock-launch").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.launching", 5), sub(dock, "dock-launch"));
+            click(hud, button(dock, "dock-launch"));
+            show(hud, dock, carrier);
+            assertTrue(dock.dock().drawer().isOpen());
+            assertNotNull(dock.drawer().findActor("dock-launch-form"));
+            assertNotNull(dock.drawer().findActor("dock-launch-craft-21"));
+            assertTrue(((UiButton) dock.drawer().findActor("dock-launch-craft-41")).isDisabled(), "no doors left");
+            UiButton go = dock.drawer().findActor("dock-launch-go");
+            assertFalse(go.isDisabled());
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-launch").dispose();
+            click(hud, go);
+            verify(moves).launch(Map.of(0, List.of(21, 22, 23, 24, 25)), Map.of());
         });
     }
 
@@ -2211,12 +2248,13 @@ class GpuCommandDockSmokeTest {
         dock.menu().update(inputs);
         slot.setBounds(x, metrics.gap(), width, slot.getPrefHeight());
         slot.validate();
-        // This component harness gives the drawer two columns beside the dock, or the picker's own columns.
+        // This component harness gives the drawer two columns beside the dock, or the picker's or form's own columns.
         // GpuHudInputTest checks the HUD's actual placement and overflow at narrow and wide window sizes.
         GpuMoreDrawer more = dock.dock().drawer();
-        int columns = more.isPicking() ? more.columnsAt(slot.getHeight()) : 2;
+        boolean own = more.isPicking() || (more.form() != null);
+        int columns = own ? more.columnsAt(slot.getHeight()) : 2;
         drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(),
-              more.isPicking() ? more.widthFor(columns) : GpuMoreDrawer.width(2),
+              own ? more.widthFor(columns) : GpuMoreDrawer.width(2),
               Math.max(slot.getHeight(), more.height(columns)));
         drawer.act(.2f);
         dock.dock().layoutConfirmation(hud.width(), hud.height());

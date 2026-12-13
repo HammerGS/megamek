@@ -103,7 +103,7 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
      * Why the server would ask the pilot for a control roll after the move; LANDING is the Land slot's own, RAM the
      * ramming attack's to-hit roll.
      */
-    enum Risk { STALL, OVER_SI, DOUBLE_VELOCITY, DIVE, HOVER, LANDING, RAM }
+    enum Risk { STALL, OVER_SI, DOUBLE_VELOCITY, DIVE, HOVER, LANDING, RAM, LAUNCH }
 
     /** A control roll the move brings: its cause and target ({@link TargetRoll} values for none or impossible). */
     record Roll(Risk risk, int target) {

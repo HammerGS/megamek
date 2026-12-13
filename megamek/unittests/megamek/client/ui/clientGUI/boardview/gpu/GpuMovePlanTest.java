@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.onSwing;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import java.awt.event.MouseEvent;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -1028,6 +1030,45 @@ class GpuMovePlanTest {
         }
     }
 
+    /**
+     * Launch (mock 7): a Union with two Cheetahs aboard launches the ticked ones as MegaMek's one LAUNCH step, by the
+     * index the server finds the bay at; ticking again replaces it, and one Undo takes the launch back.
+     */
+    @Test
+    void aCarrierLaunchesTheTickedCraftAsOneStepAndOneUndoTakesItBack() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectCarrier(moving, 21, 22);
+            GpuMovePlan plan = plan(moving);
+            GpuFlightActions.Launching launching = shown(moving).traits().flight().actions().launching();
+            assertNull(launching.why(), "Nothing left to fly at velocity 0");
+            assertEquals(1, launching.bays().size());
+            GpuFlightActions.Bay bay = launching.bays().getFirst();
+            assertTrue(bay.able());
+            assertEquals(List.of(21, 22), bay.craft().stream().map(GpuFlightActions.Craft::id).toList());
+
+            plan.launch(Map.of(bay.index(), List.of(21, 22)), Map.of());
+            assertEquals(2, shown(moving).traits().flight().actions().launching().planned());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+            plan.launch(Map.of(bay.index(), List.of(22)), Map.of());
+            GpuFlightActions.Launching changed = shown(moving).traits().flight().actions().launching();
+            assertEquals(1, changed.planned(), "A new choice replaces the launch");
+            assertTrue(changed.bays().getFirst().craft().getLast().planned());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            plan.undo();
+            assertEquals(0, shown(moving).traits().flight().actions().launching().planned(), "One Undo");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /** The server spreads 5 craft over 2 doors 3 and 2, so the 3 through the first door roll at +1 (TW p. 86). */
+    @Test
+    void craftBeyondTwoPerDoorRollWithTheExcess() {
+        GpuFlightActions.Bay bay = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of());
+        assertArrayEquals(new int[] { 1, 1, 1, 0, 0 }, bay.modifiers(5));
+        assertArrayEquals(new int[] { 0, 0, 0, 0 }, bay.modifiers(4));
+    }
+
     /** Leaving a ram while it picks its target restores the flight it had plotted. */
     @Test
     void leavingARamWhilePickingKeepsTheFlight() throws Exception {
@@ -1776,6 +1817,34 @@ class GpuMovePlanTest {
         ((IAero) fighter).setNextVelocity(3);
         fighter.setAltitude(1);
         return select(moving, fighter, 5, start);
+    }
+
+    /**
+     * A Union at altitude 5 and velocity 0, nothing left to fly, with a Cheetah of the local player aboard its fighter
+     * bay for each of {@code craft}, selected in the display.
+     */
+    private static Entity selectCarrier(GpuMovementFixture moving, int... craft) throws Exception {
+        Entity union = new MekFileParser(new File("testresources/megamek/common/units/Union (3055).blk")).getEntity();
+        ((IAero) union).setCurrentVelocity(0);
+        ((IAero) union).setNextVelocity(0);
+        union.setAltitude(5);
+        List<Entity> fighters = new ArrayList<>();
+        File cheetah = new File("testresources/megamek/common/units/Cheetah F-11.blk");
+        for (int i = 0; i < craft.length; i++) {
+            fighters.add(new MekFileParser(cheetah).getEntity());
+        }
+        onSwing(() -> {
+            for (int i = 0; i < craft.length; i++) {
+                Entity fighter = fighters.get(i);
+                fighter.setId(craft[i]);
+                fighter.setOwner(moving.board.player);
+                moving.board.game.addEntity(fighter, false);
+                union.load(fighter, false);
+                fighter.setTransportId(5);
+            }
+            return null;
+        });
+        return select(moving, union, 5, new Coords(4, 12));
     }
 
     /**

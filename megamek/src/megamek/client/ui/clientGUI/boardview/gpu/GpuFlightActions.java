@@ -2,7 +2,11 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.Vector;
+import java.util.stream.Stream;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
@@ -11,9 +15,13 @@ import megamek.common.LandingDirection;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.actions.RamAttackAction;
+import megamek.common.bays.ASFBay;
+import megamek.common.bays.SmallCraftBay;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.MoveStepType;
+import megamek.common.equipment.DockingCollar;
+import megamek.common.equipment.Transporter;
 import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
 import megamek.common.moves.MoveStep;
@@ -33,16 +41,22 @@ import megamek.common.units.Jumpship;
  * constants). {@code landing} says how it may land and hover, and {@code carried} the units it could launch now,
  * {@code carrier} whether it has bays or collars at all. {@code facing} is the Immelmann or Split-S whose facing is
  * still open at the path's end, any facing for free (MAN_NONE otherwise). {@code ramming} is the ram it picks a
- * target for or has armed.
+ * target for or has armed, {@code launching} its bays and collars with the craft it could launch.
  */
 record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
-      int carried, int facing, Ramming ramming) {
+      int carried, int facing, Ramming ramming, Launching launching) {
 
     static final GpuFlightActions NONE = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE, Evade.NONE,
           Landing.NONE, false, 0);
 
     GpuFlightActions {
         maneuvers = List.copyOf(maneuvers);
+    }
+
+    /** Actions without bays to launch from. */
+    GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
+          int carried, int facing, Ramming ramming) {
+        this(maneuvers, planned, evade, landing, carrier, carried, facing, ramming, Launching.NONE);
     }
 
     /** Actions without a ram. */
@@ -60,7 +74,165 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
     /** These actions while the unit picks its ram's target among {@code targets} (MegaMek's ram gear). */
     GpuFlightActions picking(List<Ram> targets) {
         return new GpuFlightActions(maneuvers, planned, evade, landing, carrier, carried, facing,
-              new Ramming(true, targets, ramming.armed()));
+              new Ramming(true, targets, ramming.armed()), launching);
+    }
+
+    /**
+     * What a carrier could launch (TW p. 86): its fighter and small craft bays ({@code bays}) and its docking collars
+     * ({@code collars}), each with the craft it holds; the {@code velocity} and {@code altitude} the craft leave at, and
+     * whether each craft takes 2d6 x 10 damage as it leaves ({@code damages}: the carrier is out of control or flies
+     * faster than 2 in an atmosphere). {@code why} says why it can't launch yet, null when it can.
+     */
+    record Launching(List<Bay> bays, List<Bay> collars, int velocity, int altitude, boolean damages,
+          @Nullable String why) {
+        static final Launching NONE = new Launching(List.of(), List.of(), 0, 0, false, null);
+
+        Launching {
+            bays = List.copyOf(bays);
+            collars = List.copyOf(collars);
+        }
+
+        /** The craft the path launches now. */
+        int planned() {
+            return (int) Stream.concat(bays.stream(), collars.stream())
+                  .flatMap(bay -> bay.craft().stream()).filter(Craft::planned).count();
+        }
+
+        /** The control rolls the planned launch makes: a craft's through a door that takes more than two. */
+        int rolls() {
+            int rolls = 0;
+            for (Bay bay : bays) {
+                for (int modifier : bay.modifiers((int) bay.craft().stream().filter(Craft::planned).count())) {
+                    rolls += modifier > 0 ? 1 : 0;
+                }
+            }
+            return rolls;
+        }
+
+        /** The craft that could launch now. */
+        int able() {
+            return (int) Stream.concat(bays.stream(), collars.stream()).filter(Bay::able)
+                  .mapToLong(bay -> bay.craft().size()).sum();
+        }
+    }
+
+    /**
+     * A fighter or small craft bay, or a docking collar: its {@code index} as the server finds it (in
+     * Entity.getFighterBays or getDockingCollars; -1 for a bay whose doors are all gone), its {@code number}, whether it
+     * holds {@code smallCraft}, its working {@code doors} (the server spreads the craft over them) and the craft it
+     * launches safely in a turn ({@code safe}, 2 per door); the {@code craft} it could launch.
+     */
+    record Bay(int index, int number, boolean smallCraft, int doors, int safe, List<Craft> craft) {
+        Bay {
+            craft = List.copyOf(craft);
+        }
+
+        boolean able() {
+            return index >= 0;
+        }
+
+        /**
+         * The piloting modifier of each of {@code count} craft launched through the bay, in launch order: the server
+         * spreads them over the doors in turn, then walks them door by door, and every craft through a door that takes
+         * more than 2 rolls with the excess (MovePathHandler's launch).
+         */
+        int[] modifiers(int count) {
+            int[] modifiers = new int[count];
+            if (doors <= 0) {
+                return modifiers;
+            }
+            int[] spread = new int[doors];
+            for (int i = 0; i < count; i++) {
+                spread[i % doors]++;
+            }
+            int door = 0;
+            int through = 0;
+            for (int i = 0; i < count; i++) {
+                through++;
+                if ((through > spread[door]) && (door < doors - 1)) {
+                    door++;
+                    through = 0;
+                }
+                modifiers[i] = Math.max(0, spread[door] - 2);
+            }
+            return modifiers;
+        }
+    }
+
+    /**
+     * A craft a bay could launch: its unit {@code id}, {@code name}, base piloting roll target ({@code piloting}), and
+     * whether the path launches it ({@code planned}).
+     */
+    record Craft(int id, String name, int piloting, boolean planned) {
+        /** Its control roll as it leaves with {@code modifier}, "Roll 6+ · 72%". */
+        GpuFlight.Roll roll(int modifier) {
+            return new GpuFlight.Roll(GpuFlight.Risk.LAUNCH, piloting + modifier);
+        }
+    }
+
+    /**
+     * What {@code entity} could launch at the end of {@code path}: its bays and collars with the craft each holds, those
+     * the path's LAUNCH and UNDOCK steps launch planned. MegaMek lets nothing follow a launch and refuses a flight that
+     * leaves velocity unflown, so it launches only once the velocity is flown.
+     */
+    static Launching launching(IAero aero, Entity entity, MovePath path) {
+        Game game = entity.getGame();
+        if ((game == null) || (entity.getFighterBays().isEmpty() && entity.getDockingCollars().isEmpty()
+              && entity.getTransports().stream().noneMatch(GpuFlightActions::fighterBay))) {
+            return Launching.NONE;
+        }
+        Set<Integer> launched = new HashSet<>();
+        Set<Integer> undocked = new HashSet<>();
+        for (MoveStep step : path.getStepVector()) {
+            if (((step.getType() == MoveStepType.LAUNCH) || (step.getType() == MoveStepType.UNDOCK))
+                  && (step.getLaunched() != null)) {
+                Set<Integer> into = step.getType() == MoveStepType.LAUNCH ? launched : undocked;
+                step.getLaunched().values().forEach(into::addAll);
+            }
+        }
+        List<Bay> bays = new ArrayList<>();
+        Vector<megamek.common.bays.Bay> usable = entity.getFighterBays();
+        for (Transporter transporter : entity.getTransports()) {
+            if (!fighterBay(transporter)) {
+                continue;
+            }
+            megamek.common.bays.Bay bay = (megamek.common.bays.Bay) transporter;
+            List<Craft> craft = crafts(bay.getLaunchableUnits(), launched);
+            int index = usable.indexOf(bay);
+            if (!craft.isEmpty()) {
+                bays.add(new Bay(index, bay.getBayNumber(), bay instanceof SmallCraftBay,
+                      index < 0 ? 0 : bay.getCurrentDoors(), index < 0 ? 0 : bay.getSafeLaunchRate(), craft));
+            }
+        }
+        List<Bay> collars = new ArrayList<>();
+        List<DockingCollar> docking = entity.getDockingCollars();
+        for (int index = 0; index < docking.size(); index++) {
+            List<Craft> craft = crafts(docking.get(index).getLaunchableUnits(), undocked);
+            if (!craft.isEmpty()) {
+                collars.add(new Bay(index, docking.get(index).getCollarNumber(), false, 1, 1, craft));
+            }
+        }
+        int velocity = path.getFinalVelocity();
+        boolean damages = aero.isOutControlTotal()
+              || ((aero.getCurrentVelocity() > 2) && !game.getBoard(entity).isSpace());
+        String why = path.getFinalVelocityLeft() > 0 ? text("GpuBoard.hud.flight.launch.flyFirst") : null;
+        MoveStep last = path.getLastStep();
+        int altitude = last == null ? entity.getAltitude() : last.getAltitude();
+        return new Launching(bays, collars, velocity, altitude, damages, why);
+    }
+
+    private static boolean fighterBay(Transporter transporter) {
+        return (transporter instanceof ASFBay)
+              || (transporter instanceof SmallCraftBay);
+    }
+
+    private static List<Craft> crafts(List<Entity> units, Set<Integer> planned) {
+        List<Craft> craft = new ArrayList<>();
+        for (Entity unit : units) {
+            craft.add(new Craft(unit.getId(), unit.getShortName(), unit.getBasePilotingRoll().getValue(),
+                  planned.contains(unit.getId())));
+        }
+        return craft;
     }
 
     /**
@@ -262,7 +434,7 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
               lands && aero.canLandHorizontally() ? approach(aero, entity, board, false) : Approach.NONE,
               lands && aero.canLandVertically() ? approach(aero, entity, board, true) : Approach.NONE, armed);
         return new GpuFlightActions(maneuvers, planned, evade(entity, path), landing, carrier, carried, facing(path),
-              new Ramming(false, List.of(), armed(entity, path)));
+              new Ramming(false, List.of(), armed(entity, path)), launching(aero, entity, path));
     }
 
     /**

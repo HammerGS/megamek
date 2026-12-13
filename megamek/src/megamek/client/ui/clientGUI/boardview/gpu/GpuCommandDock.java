@@ -98,12 +98,18 @@ final class GpuCommandDock implements GpuHud.Component {
      * subtitle.
      */
     record More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
-          List<GpuDeploySetup.Tile> setup, List<GpuFlightActions.Maneuver> maneuvers) {
+          List<GpuDeploySetup.Tile> setup, List<GpuFlightActions.Maneuver> maneuvers,
+          @Nullable GpuMoreDrawer.Form form) {
         More {
             items = List.copyOf(items);
             commands = List.copyOf(commands);
             setup = List.copyOf(setup);
             maneuvers = List.copyOf(maneuvers);
+        }
+
+        More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
+              List<GpuDeploySetup.Tile> setup, List<GpuFlightActions.Maneuver> maneuvers) {
+            this(title, subtitle, items, commands, setup, maneuvers, null);
         }
 
         More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
@@ -119,6 +125,11 @@ final class GpuCommandDock implements GpuHud.Component {
         static More maneuvers(List<GpuFlightActions.Maneuver> maneuvers) {
             return new More(text("GpuBoard.hud.flight.picker.title"),
                   text("GpuBoard.hud.flight.picker.rule"), List.of(), List.of(), List.of(), maneuvers);
+        }
+
+        /** A form such as the flight's Launch in place of the panel's grid, under {@code title}. */
+        static More form(String title, GpuMoreDrawer.Form form) {
+            return new More(title, form.lead(), List.of(), List.of(), List.of(), List.of(), form);
         }
 
         boolean picksManeuver() {
@@ -351,6 +362,8 @@ final class GpuCommandDock implements GpuHud.Component {
     private final TextTooltip ramTip;
     private final UiButton launch;
     private final TextTooltip launchTip;
+    /** The Launch slot's form in the drawer. */
+    private final GpuLaunchForm launchForm;
     /** The thrust Evade would spend, which the thrust meter previews while the pointer is over it. */
     private int evadePreview;
     private final UiButton undo;
@@ -500,6 +513,10 @@ final class GpuCommandDock implements GpuHud.Component {
         more.pad(0, 8, 0, 8);
         onChange(more, this::openMore);
         drawer = new GpuMoreDrawer(ui, this::chooseSetup, type -> source.moves().maneuver(type));
+        launchForm = new GpuLaunchForm(ui, drawer::close, (bays, collars) -> {
+            drawer.close();
+            source.moves().launch(bays, collars);
+        });
 
         // Movement: .b.mode buttons at 14 units with their MP, the tall squares and the undo square.
         plainStyle = ui.skin.get("hud", TextButton.TextButtonStyle.class);
@@ -643,7 +660,7 @@ final class GpuCommandDock implements GpuHud.Component {
         onChange(ram, () -> source.moves().ram());
         launch = flightAction("rocket", "GpuBoard.hud.flight.act.launch", "dock-launch", false);
         launchTip = ui.tip(launch);
-        onChange(launch, () -> run(LAUNCH));
+        onChange(launch, this::openLaunch);
         undo = button("hud", "undo", null, null, "dock-undo");
         undo.pad(0, 8, 0, 8);
         onChange(undo, () -> source.moves().undo());
@@ -980,7 +997,8 @@ final class GpuCommandDock implements GpuHud.Component {
             root.validate();
         }
         if (variant == Variant.STATUS || variant == Variant.GAME) { drawer.close(); }
-        drawer.update(!drawer.isOpen() ? null : drawer.isPicking() ? maneuvers() : more());
+        drawer.update(!drawer.isOpen() ? null : drawer.form() != null ? launching() : drawer.isPicking() ? maneuvers()
+              : more());
     }
 
     /** The variant of the phase and turn (plan C.2). */
@@ -1581,6 +1599,8 @@ final class GpuCommandDock implements GpuHud.Component {
             hold(text("GpuBoard.hud.flight.ramPicking"), List.of(ram));
         } else if (ramming.armed() != null) {
             hold(text("GpuBoard.hud.flight.ramHeld"), List.of(ram));
+        } else if (flight.actions().launching().planned() > 0) {
+            hold(text("GpuBoard.hud.flight.launchHeld"), List.of(launch));
         }
         if (entering) {
             note(null, UiTheme.MUTED, "info");
@@ -1594,6 +1614,8 @@ final class GpuCommandDock implements GpuHud.Component {
             } else if (ramming.armed() != null) {
                 GpuFlightActions.Ram armed = ramming.armed();
                 main(text("GpuBoard.hud.flight.ramNow", armed.name(), armed.label(), armed.odds()), enabled(done()));
+            } else if (flight.actions().launching().planned() > 0) {
+                main(text("GpuBoard.hud.flight.launchNow", flight.actions().launching().planned()), enabled(done()));
             } else if (ramming.picking()) {
                 main(text("GpuBoard.hud.flight.ramPick"), false);
                 tip(main, mainTip, text("GpuBoard.hud.flight.ramPickTip"));
@@ -1688,7 +1710,7 @@ final class GpuCommandDock implements GpuHud.Component {
         if (command(RAM) != null || actions.ramming().picking() || actions.ramming().armed() != null) {
             slots.add(RAM);
         }
-        if (actions.carrier() && command(LAUNCH) != null) {
+        if (actions.carrier() && (command(LAUNCH) != null || actions.launching().planned() > 0)) {
             slots.add(LAUNCH);
         }
         return slots;
@@ -1787,11 +1809,30 @@ final class GpuCommandDock implements GpuHud.Component {
         hoverTip.getActor().setText(hoverCommand == null ? "" : hoverCommand.label());
         BoardScene.Command ramCommand = command(RAM);
         showRam(actions.ramming(), ramCommand);
-        BoardScene.Command launchCommand = command(LAUNCH);
-        launch.setDisabled(actions.carried() == 0 || !enabled(launchCommand));
-        actionSub(launch, actions.carried() == 0 ? text("GpuBoard.hud.flight.act.launchNone")
-              : text("GpuBoard.hud.flight.act.launchReady", actions.carried()));
-        launchTip.getActor().setText(launchCommand == null ? "" : launchCommand.label());
+        showLaunch(actions.launching(), command(LAUNCH));
+    }
+
+    /**
+     * Launch (mock 7): pressed while the path launches craft, saying how many, or while its form is open; a carrier
+     * launches only once its velocity is flown, and the tooltip says so until then.
+     */
+    private void showLaunch(GpuFlightActions.Launching launching, @Nullable BoardScene.Command command) {
+        int planned = launching.planned();
+        launch.pressed((planned > 0) || (drawer.form() == launchForm));
+        if (planned > 0) {
+            launch.setDisabled(false);
+            actionSub(launch, text("GpuBoard.hud.flight.act.launching", planned));
+            launchTip.getActor().setText(text("GpuBoard.hud.flight.act.launchArmedTip"));
+        } else if (launching.able() == 0) {
+            launch.setDisabled(true);
+            actionSub(launch, text("GpuBoard.hud.flight.act.launchNone"));
+            launchTip.getActor().setText(command == null ? "" : command.label());
+        } else {
+            launch.setDisabled((launching.why() != null) || (command == null));
+            actionSub(launch, text("GpuBoard.hud.flight.act.launchReady", launching.able()));
+            launchTip.getActor().setText(launching.why() != null ? launching.why()
+                  : text("GpuBoard.hud.flight.act.launchTip"));
+        }
     }
 
     /**
@@ -1930,6 +1971,12 @@ final class GpuCommandDock implements GpuHud.Component {
         } else if (ramming.picking()) {
             note(text(ramming.able() == 0 ? "GpuBoard.hud.flight.noteRamNone" : "GpuBoard.hud.flight.noteRamPick"),
                   UiTheme.MINT, "ram");
+        } else if (flight.actions().launching().planned() > 0) {
+            GpuFlightActions.Launching launching = flight.actions().launching();
+            int launchRolls = launching.rolls();
+            note(launchRolls > 0 ? text("GpuBoard.hud.flight.noteLaunchRolls", launching.planned(), launchRolls, name)
+                  : text("GpuBoard.hud.flight.noteLaunch", launching.planned(), name),
+                  launchRolls > 0 || launching.damages() ? UiTheme.AMBER : UiTheme.MINT, "rocket");
         } else if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
         } else if (flight.actions().facing() != ManeuverType.MAN_NONE) {
@@ -1982,7 +2029,8 @@ final class GpuCommandDock implements GpuHud.Component {
     /** Whether the flight's move ends where it is (an armed landing or ram) or waits for a ram's target. */
     private static boolean ends(GpuFlight flight) {
         GpuFlightActions.Ramming ramming = flight.actions().ramming();
-        return flight.actions().landing().armed() != null || ramming.picking() || ramming.armed() != null;
+        return flight.actions().landing().armed() != null || ramming.picking() || ramming.armed() != null
+              || flight.actions().launching().planned() > 0;
     }
 
     /**
@@ -2854,6 +2902,44 @@ final class GpuCommandDock implements GpuHud.Component {
             menu.cancel();
             drawer.toggle(content);
         }
+    }
+
+    /** The Launch slot: the carrier's Launch form in the panel that slides out of the dock, the ticks as planned. */
+    private void openLaunch() {
+        if (drawer.form() == launchForm) {
+            drawer.close();
+            return;
+        }
+        GpuFlight flight = shownFlight();
+        if (flight == null) {
+            drawer.close();
+            return;
+        }
+        launchForm.open(flight.actions().launching(), carrierName());
+        menu.cancel();
+        drawer.toggle(More.form(launchForm.title(), launchForm));
+    }
+
+    /** The Launch form while the shown flight could launch or has a launch planned, else null. */
+    More launching() {
+        GpuFlight flight = shownFlight();
+        if (flight == null) {
+            return null;
+        }
+        GpuFlightActions.Launching launching = flight.actions().launching();
+        if ((launching.able() == 0) || ((launching.why() != null) && (launching.planned() == 0))) {
+            return null;
+        }
+        launchForm.show(launching, carrierName());
+        return More.form(launchForm.title(), launchForm);
+    }
+
+    private @Nullable GpuFlight shownFlight() {
+        return (inputs == null) || (variant != Variant.FLIGHT) ? null : inputs.frame().panels().move().traits().flight();
+    }
+
+    private String carrierName() {
+        return name(state.presented(inputs.frame().panels().move().entityId()));
     }
 
     /**

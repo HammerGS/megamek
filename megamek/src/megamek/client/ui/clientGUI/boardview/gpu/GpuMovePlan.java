@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.Vector;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -435,7 +437,7 @@ final class GpuMovePlan implements AutoCloseable {
      * from the same entry.
      */
     private record StepKey(MoveStepType type, Coords coords, int boardId, int facing, int elevation, int altitude,
-          EntityMovementMode mode) { }
+          EntityMovementMode mode, @Nullable Map<Integer, List<Integer>> launched) { }
 
     /** A path's gear and steps: what tells the plan's own changes from changes made elsewhere. */
     private record PathKey(int gear, List<StepKey> steps) { }
@@ -848,6 +850,51 @@ final class GpuMovePlan implements AutoCloseable {
             flownFrom = null;
             flownTo = null;
         }
+    }
+
+    /**
+     * The flight dock's Launch drawer (mock 7): the path ends with MegaMek's UNDOCK step for the DropShips leaving
+     * {@code collars} and its LAUNCH step for the craft leaving {@code bays} (unit ids by the index the server finds the
+     * bay or collar at), as MegaMek's Launch dialogs add them, in place of any launch the path made. Nothing may follow a
+     * launch, so it waits for the velocity to be flown. Both empty takes the launch back. One Undo takes it back.
+     */
+    void launch(Map<Integer, List<Integer>> bays, Map<Integer, List<Integer>> collars) {
+        flight(true, md -> {
+            MovePath path = md.getPlannedMovement();
+            if (md.getGear() == MovementDisplay.GEAR_RAM) {
+                return;
+            }
+            MovePath launching = path.clone();
+            while ((launching.getLastStep() != null)
+                  && ((launching.getLastStep().getType() == MoveStepType.LAUNCH)
+                  || (launching.getLastStep().getType() == MoveStepType.UNDOCK))) {
+                launching.removeLastStep();
+            }
+            if (ends(launching) || (launching.getFinalVelocityLeft() > 0)) {
+                return;
+            }
+            MovePath before = launching.clone();
+            if (!collars.isEmpty()) {
+                launching.addStep(MoveStepType.UNDOCK, treeMap(collars));
+            }
+            if (!bays.isEmpty()) {
+                launching.addStep(MoveStepType.LAUNCH, treeMap(bays));
+            }
+            if (launching.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+                toast(md, "GpuBoard.hud.flight.launch.refused");
+                return;
+            }
+            md.plotPath(launching);
+            flownFrom = launching.length() > before.length() ? before : null;
+            flownTo = flownFrom == null ? null : key(md);
+            flownTurns = false;
+        });
+    }
+
+    private static TreeMap<Integer, Vector<Integer>> treeMap(Map<Integer, List<Integer>> launched) {
+        TreeMap<Integer, Vector<Integer>> map = new TreeMap<>();
+        launched.forEach((index, units) -> map.put(index, new Vector<>(units)));
+        return map;
     }
 
     /**
@@ -1370,19 +1417,26 @@ final class GpuMovePlan implements AutoCloseable {
         });
     }
 
-    /** Whether the path ends the move: an armed LAND, VERTICAL_LAND or RAM, which nothing may follow. */
+    /** Whether the path ends the move: an armed LAND, VERTICAL_LAND, RAM or launch, which nothing may follow. */
     private static boolean ends(MovePath path) {
         return path.contains(MoveStepType.LAND) || path.contains(MoveStepType.VERTICAL_LAND)
-              || path.contains(MoveStepType.RAM);
+              || path.contains(MoveStepType.RAM) || launches(path);
     }
 
-    /** Why the flight holds still: the key of its toast while a landing or ram is armed or a ram picks, else null. */
+    /** Whether the path launches craft: MegaMek lets no step but the other launch follow LAUNCH or UNDOCK. */
+    private static boolean launches(MovePath path) {
+        return path.contains(MoveStepType.LAUNCH) || path.contains(MoveStepType.UNDOCK);
+    }
+
+    /** Why the flight holds still: the key of its toast while a landing, ram or launch is armed or a ram picks. */
     private static @Nullable String held(MovementDisplay md) {
         MovePath path = md.getPlannedMovement();
         if (md.getGear() == MovementDisplay.GEAR_RAM) {
             return "GpuBoard.hud.flight.ramPicking";
         } else if (path.contains(MoveStepType.RAM)) {
             return "GpuBoard.hud.flight.ramHeld";
+        } else if (launches(path)) {
+            return "GpuBoard.hud.flight.launchHeld";
         }
         return ends(path) ? "GpuBoard.hud.flight.landHeld" : null;
     }
@@ -2014,8 +2068,19 @@ final class GpuMovePlan implements AutoCloseable {
     private static List<StepKey> steps(MovePath path) {
         return path.getStepVector().stream()
               .map(step -> new StepKey(step.getType(), step.getPosition(), step.getBoardId(), step.getFacing(),
-                    step.getElevation(), step.getAltitude(), step.getMovementMode()))
+                    step.getElevation(), step.getAltitude(), step.getMovementMode(), launched(step)))
               .toList();
+    }
+
+    /** The craft a LAUNCH or UNDOCK step launches, by bay or collar; null for any other step. */
+    private static @Nullable Map<Integer, List<Integer>> launched(MoveStep step) {
+        if ((step.getType() != MoveStepType.LAUNCH) && (step.getType() != MoveStepType.UNDOCK)
+              || (step.getLaunched() == null)) {
+            return null;
+        }
+        Map<Integer, List<Integer>> launched = new TreeMap<>();
+        step.getLaunched().forEach((bay, units) -> launched.put(bay, List.copyOf(units)));
+        return launched;
     }
 
     /** The Mek's stand ({@link GpuStandUp}), computed again only when its path, flag or Get Up changed. */
