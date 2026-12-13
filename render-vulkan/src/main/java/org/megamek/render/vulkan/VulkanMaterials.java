@@ -157,38 +157,51 @@ public final class VulkanMaterials implements AutoCloseable {
     long set() { return current.set; }
 
     private static int type(int i) {
-        return i == PARAMS || i == OVERLAY_PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+        return i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+              : i == OVERLAY_PARAMS ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
               : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
 
     /** A retired command slot may change its layer view and parameters while other slots are still reading theirs. */
-    public void overlay(VkCommandBuffer cmd, VulkanLayerAtlas atlas, float[] parameters) {
+    public void overlay(VkCommandBuffer cmd, VulkanLayerAtlas atlas, float[] parameters, int[] directory) {
         if (parameters.length != OVERLAY_FLOATS) { throw new IllegalArgumentException("Expected six overlay vectors"); }
         var image = atlas.image();
         current = frames.get(cmd);
         if (current == null) {
             current = new Bindings(image);
             frames.put(cmd, current);
-        } else if (current.image != image) {
-            current.write(image);
         }
+        // The header changes with the simulation. The optional directory is immutable until more pages are added.
+        if (current.directory != directory) {
+            var params = VulkanBuffer.fit(gpu, current.params, (OVERLAY_FLOATS + directory.length) * Integer.BYTES,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            if (params != current.params) {
+                current.params = params;
+                current.image = null;
+            }
+            params.mapped().asIntBuffer().position(OVERLAY_FLOATS).put(directory);
+            current.directory = directory;
+        }
+        if (current.image != image) { current.write(image); }
         current.params.mapped().asFloatBuffer().put(parameters);
     }
 
     public void clearOverlay() { current = base; }
 
     private final class Bindings implements AutoCloseable {
-        final VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
-              VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
+        private int[] directory;
+        private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
+              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private long pool, set;
         private VulkanImage image;
 
         Bindings(VulkanImage image) {
             try (var stack = MemoryStack.stackPush()) {
                 var result = stack.mallocLong(1);
-                var sizes = VkDescriptorPoolSize.calloc(2, stack);
+                var sizes = VkDescriptorPoolSize.calloc(3, stack);
                 sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(OVERLAY_PARAMS - 1);
-                sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(2);
+                sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
+                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1);
                 check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
                       .pPoolSizes(sizes), null, result), "Create material pool");
                 pool = result.get(0);

@@ -54,6 +54,36 @@ vec3 materialAt(vec3 uv, float lod, out vec2 normal) {
 // SOIL_SURFACE
 
 #ifdef VK_BOARD
+// A page denotes a cell on one signed face of one receiver. The sparse directory is built by VulkanDamage.
+// Use gradients of unwrapped world position. The lookup, projection axis and even the layer can change per pixel.
+layout(location=9) flat in int surfaceOwner;
+vec4 surfaceDamage(vec3 normal, vec3 wx, vec3 wy) {
+    vec3 magnitude = abs(normal);
+    int axis = magnitude.x >= max(magnitude.y, magnitude.z) ? 0 : magnitude.y >= magnitude.z ? 1 : 2;
+    int side = normal[axis] < 0.0 ? axis + 3 : axis;
+    vec3 local = world / u_groundDamageGrid.x;
+    ivec3 cell = ivec3(floor(local));
+    uint mask = uint(u_groundDamageSize.y);
+    uint slot = (uint(surfaceOwner) * 31u ^ uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u
+          ^ uint(cell.z) * 83492791u ^ uint(side)) & mask;
+    for (;;) {
+        uint at = slot * 5u;
+        int owner = u_surfacePages[at];
+        if (owner == 0) { return vec4(0.0); }
+        int page = u_surfacePages[at + 4];
+        if (owner == surfaceOwner && (page & 7) == side && u_surfacePages[at + 1] == cell.x
+              && u_surfacePages[at + 2] == cell.y && u_surfacePages[at + 3] == cell.z) {
+            vec2 p = axis == 0 ? local.yz : axis == 1 ? local.xz : local.xy;
+            vec2 dx = axis == 0 ? wx.yz : axis == 1 ? wx.xz : wx.xy;
+            vec2 dy = axis == 0 ? wy.yz : axis == 1 ? wy.xz : wy.xy;
+            vec2 uv = (fract(p) * GROUND_DAMAGE_INNER + GROUND_DAMAGE_BORDER) / GROUND_DAMAGE_TILE;
+            float scale = GROUND_DAMAGE_INNER / (GROUND_DAMAGE_TILE * u_groundDamageGrid.x);
+            return textureGrad(u_groundDamage, vec3(uv, float(page >> 3)), dx * scale, dy * scale);
+        }
+        slot = (slot + 1u) & mask;
+    }
+}
+
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
 vec4 mixedGround(vec2 projected, float shift, float footprint, out vec4 color, out vec3 orm, out vec2 xy) {
@@ -313,6 +343,13 @@ void main() {
             emission = amount * smoothstep(.78, .97, scorch.x) * top * (1.0 - smoothstep(.04, .12, height))
                   * heat * heat * 1.1 * vec3(1.0, .12, .01);
         }
+    }
+    if (u_groundDamageSize.y > 0.0 && surfaceOwner != 0) {
+        vec4 scar = surfaceDamage(gl_FrontFacing ? face : -face, wx, wy);
+        vec3 substrate = base.rgb;
+        scarMaterial(scar, face, substrate, 1.0, base.rgb, N, orm.r, orm.g);
+        orm.b *= 1.0 - scar.r;
+        emission *= 1.0 - scar.r;
     }
     if (projected) {
         float level = world.z / u_boardScale.y;

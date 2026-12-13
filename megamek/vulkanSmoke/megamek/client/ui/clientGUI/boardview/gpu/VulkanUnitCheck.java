@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
@@ -202,8 +203,115 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         groundImpact(timeline, idle, actor, fixture.movement().path().getLast(),
               fixture.tracked().movements().getFirst().path().getLast(), settled,
               path.resolve(name + "-units-ground-impact.png"));
+        surfaceImpacts(shot, path, name);
         if (view.gpu().memoryUsage().imageBytes() != imageBytes) {
             throw new AssertionError("Damage atlas survived board replacement");
+        }
+    }
+
+    private void surfaceImpacts(BoardScene.Combat shot, Path path, String name) throws IOException {
+        var weapon = (WeaponType) EquipmentType.get("ISAC20");
+        var gun = shot.attacker().model().state().structure().equipment().stream()
+              .filter(mount -> weapon.getInternalName().equals(mount.internalName())).findFirst().orElseThrow();
+        var profile = new ResolvedAttack.Shot("", Set.of(), false, false, 1, 0, false, null, null, null,
+              true, weapon.getRackSize()).withDamagePerHit(weapon.getDamage());
+        var source = shot.result();
+        var miss = new ResolvedAttack(new UUID(7, 824), source.kind(), source.attacker(), source.target(),
+              source.targetType(), gun.index(), gun.internalName(), Mek.LOC_RIGHT_TORSO, false, null, profile);
+        var attack = new UnitAttack(new BoardScene.Combat(miss, shot.attacker(), shot.target(), shot.destination()));
+        var ground = board.picking();
+        attack.landscape = ground::hit;
+        var effect = attack.effect(shot.entityId(), gun.index());
+        // Use the largest exposed north-facing wall, including the rim of an otherwise level map.
+        GpuGroundDamage.Impact impact = null;
+        float largest = 0;
+        for (var tile : ground.scene().tiles()) {
+            if (tile.coords().getY() != 0) { continue; }
+            for (var face : ground.surfaces().get(tile.coords()).walls()) {
+                var n = face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a()));
+                if (n.y < 0) { n.scl(-1); }
+                float area = n.y;
+                if (area <= largest || n.nor().y < .9f) { continue; }
+                var at = face.a().cpy().add(face.b()).add(face.c()).scl(1f / 3);
+                var origin = at.cpy().mulAdd(n, BoardRelief.metres(20));
+                if (origin.y <= 0) { continue; }
+                var aim = at.cpy().mulAdd(n, -BoardRelief.metres(.1f));
+                var contact = attack.landscapeContact(t -> origin.cpy().lerp(aim, (float) t), 1);
+                if (contact == null || contact.surface().face() != face) { continue; }
+                largest = area;
+                impact = new GpuGroundDamage.Impact(attack, "cliff", origin, contact.point(), effect, profile);
+            }
+        }
+        if (impact == null) { throw new AssertionError("No exposed cliff on the north rim"); }
+        surfaceImpact(impact, path.resolve(name + "-units-cliff-impact.png"));
+        for (String receiver : List.of("building", "industrial")) {
+            boolean present = false;
+            impact = null;
+            for (var group : ground.structures()) {
+                if (!receiver.equals(group.receiver())) { continue; }
+                present = true;
+                var center = group.bounds().getCenter(new Vector3());
+                var origin = center.cpy();
+                origin.y = group.bounds().max.y + BoardRelief.metres(8);
+                var aim = center.cpy();
+                aim.y = group.bounds().min.y;
+                var contact = attack.landscapeContact(t -> origin.cpy().lerp(aim, (float) t), 1);
+                if (contact == null || !receiver.equals(contact.surface().receiver())) { continue; }
+                var selection = ground.pointed(new Ray(origin, new Vector3(0, -1, 0))).surface();
+                if ("industrial".equals(receiver) && selection != null && receiver.equals(selection.receiver())) {
+                    throw new AssertionError("Industrial machinery blocked hex selection");
+                }
+                impact = new GpuGroundDamage.Impact(attack, receiver, origin, contact.point(), effect, profile);
+                break;
+            }
+            if (!present) { continue; }
+            if (impact == null) { throw new AssertionError("Missed every " + receiver); }
+            surfaceImpact(impact, path.resolve(name + "-units-" + receiver + "-impact.png"));
+        }
+    }
+
+    private void surfaceImpact(GpuGroundDamage.Impact impact, Path output) throws IOException {
+        var at = impact.point();
+        var contact = impact.attack().landscapeContact(at);
+        var eye = camera.camera;
+        float zoom = eye.zoom;
+        try {
+            eye.zoom = BoardGeometry.width() / target.height();
+            eye.position.set(impact.origin());
+            eye.up.set(Vector3.Z);
+            eye.lookAt(at);
+            eye.update();
+            var clean = copyFrame();
+            board.damage().impact(impact);
+            var marked = copyFrame();
+            int w = target.width(), h = target.height(), bytes = 4 * w * h;
+            if (!clean.slice(bytes, 2 * bytes).equals(marked.slice(bytes, 2 * bytes))) {
+                throw new AssertionError(impact.key() + " mark changed picking IDs or depth");
+            }
+            int owner = VulkanScene.id(board.scene(), contact.surface().coords()), changed = 0;
+            float extent = 2 * impact.radius() / eye.zoom + 1;
+            for (int i = 0; i < bytes; i += 4) {
+                if (clean.get(i) == marked.get(i) && clean.get(i + 1) == marked.get(i + 1)
+                      && clean.get(i + 2) == marked.get(i + 2)) { continue; }
+                if (Math.hypot(i / 4 % w - w / 2, i / 4 / w - h / 2) > extent) {
+                    throw new AssertionError(impact.key() + " mark spread outside the impact");
+                }
+                if (clean.getInt(bytes + i) == owner) { changed++; }
+            }
+            if (changed == 0) { throw new AssertionError("No visible mark on " + impact.key() + " at " + at); }
+            save(marked, output);
+            board.damage().impact(impact);
+            if (!marked.equals(render(board, target, commands, readback, 0))) {
+                throw new AssertionError("Repeated contact repainted " + impact.key());
+            }
+            board.resetDamage();
+            if (!clean.equals(render(board, target, commands, readback, 0))) {
+                throw new AssertionError(impact.key() + " mark survived reset");
+            }
+            System.out.printf("Verified %d %s pixels and stable repeat contact%n", changed, impact.key());
+        } finally {
+            eye.zoom = zoom;
+            camera.update();
         }
     }
 

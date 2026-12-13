@@ -2,12 +2,13 @@
 // Shared by terrain and grass. Directory texels name sparse, fixed-ground-size image layers.
 #ifdef VK_BOARD
 layout(binding=13) uniform sampler2DArray u_groundDamage;
-layout(std140, binding=14) uniform GroundChanges {
+layout(std430, binding=14) readonly buffer GroundChanges {
     vec4 u_shocks[4];
     vec3 u_groundDamageGrid;
     float u_activeShocks;
     vec2 u_groundDamageSize;
     vec2 u_groundScorch;
+    int u_surfacePages[];
 };
 #define u_shockCount int(u_activeShocks)
 #else

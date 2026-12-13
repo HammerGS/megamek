@@ -19,6 +19,9 @@ layout(location=1) out vec3 direction;
 layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
 layout(location=7) flat out float v_levelDissolve;
+#ifdef VK_BOARD
+layout(location=9) flat out int surfaceOwner;
+#endif
 #endif
 INSTANCE_PLACE
 invariant gl_Position;
@@ -54,6 +57,11 @@ void main() {
     }
     direction = placeTurn(turn, normal / placeScale(place, turn));
     objectID = uint(recordData.y);
+#ifdef VK_BOARD
+    // Do not project structure damage onto foliage, road coats or scatter with the same picking ID.
+    surfaceOwner = recordData.x < 0.0 ? -int(objectID)
+          : (material.x < 0.0 || material.w < 0.0) ? int(objectID) : 0;
+#endif
     lightPosition = light;
     v_levelDissolve = turn.w;
     precise vec4 clip = u_view * p;
