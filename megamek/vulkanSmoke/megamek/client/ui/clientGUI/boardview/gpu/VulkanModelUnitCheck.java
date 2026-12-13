@@ -24,8 +24,12 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             throw new AssertionError("Expected the initial identified token roster");
         }
         try {
+            var mover = scene.units().stream().filter(u -> u.id() == fixture.id()).findFirst().orElseThrow();
+            var ghost = new GpuMoveRoute.Ghost(mover, fixture.movement().path().getLast());
+            check.destination(tokens, ghost);
             camera.setTactical(true, scene);
             var flat = check.copy();
+            check.destination(flat, ghost);
             camera.setTactical(false, scene);
             view.display(UnitDisplayMode.MODELS);
             var timeline = new VulkanPlayback();
@@ -39,6 +43,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
                 throw new AssertionError("Expected three Atlas rigs, got " + rigs + " in " + draws + " draws");
             }
             check.compare(models, tokens, false);
+            check.destination(models, ghost);
             int enemy = fixture.tracked().movements().getFirst().entityId();
             Sample start = null;
             for (var unit : scene.units()) {
@@ -79,6 +84,21 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         }
         if (tokens.mismatch(check.draw()) >= 0 || view.units().modelsDrawn() != 0) {
             throw new AssertionError("Restoring tokens changed color, depth or IDs");
+        }
+    }
+
+    /** The same preview overlays a token, its tactical icon or its articulated rig without editing the scene. */
+    private void destination(ByteBuffer before, GpuMoveRoute.Ghost ghost) {
+        var units = view.units();
+        int runs = units.uploadedRuns(), shadows = units.shadowPasses();
+        units.route(ghost);
+        try {
+            VulkanUnitCheck.preview(before, draw(), view.target().width() * view.target().height() * 4, false);
+        } finally {
+            units.route(null);
+        }
+        if (before.mismatch(draw()) >= 0 || units.uploadedRuns() != runs || units.shadowPasses() != shadows) {
+            throw new AssertionError("Showing and clearing a destination changed the scene, uploads or shadows");
         }
     }
 

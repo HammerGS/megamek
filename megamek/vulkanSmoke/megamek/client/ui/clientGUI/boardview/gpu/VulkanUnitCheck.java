@@ -764,8 +764,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     }
 
     private int preview(ByteBuffer under, boolean hazard) {
-        int bytes = target.width() * target.height() * 4;
         var ghost = render(board, target, commands, readback, 0);
+        return preview(under, ghost, target.width() * target.height() * 4, hazard);
+    }
+
+    static int preview(ByteBuffer under, ByteBuffer ghost, int bytes, boolean hazard) {
         if (under.slice(bytes, bytes * 2).mismatch(ghost.slice(bytes, bytes * 2)) >= 0) {
             throw new AssertionError("Preview changed underlying IDs or depth");
         }
@@ -775,7 +778,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             int r = ghost.get(p) & 255, g = ghost.get(p + 1) & 255, b = ghost.get(p + 2) & 255;
             if (hazard ? r > Math.max(g, b) : r < Math.min(g, b)) { tinted++; }
         }
-        if (tinted < 64) { throw new AssertionError("Missing " + (hazard ? "red" : "cyan") + " deployment ghost"); }
+        if (tinted < 64) { throw new AssertionError("Missing " + (hazard ? "red" : "cyan") + " ghost"); }
         return tinted;
     }
 

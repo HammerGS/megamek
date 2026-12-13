@@ -30,6 +30,8 @@ final class VulkanMovePath {
         this.layer = layer;
     }
 
+    GpuMoveRoute.Ghost ghost() { return path == null ? null : path.ghost(); }
+
     void clear() {
         if (move == null) { return; }
         layer.clear();

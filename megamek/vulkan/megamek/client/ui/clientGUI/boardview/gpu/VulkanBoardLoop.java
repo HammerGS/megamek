@@ -280,7 +280,7 @@ final class VulkanBoardLoop {
                 var field = battle.fieldOfView;
                 board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
                 view.units().marks(view.ui().bands(), current, hud, battle.hovered(), pick.coords());
-                view.ui().route(board, current, game, battle.hovered(), factor);
+                view.units().route(view.ui().route(board, current, game, battle.hovered(), factor));
                 view.input().battle(battle);
             }
             if (!view.present(source, frame)) { continue; }

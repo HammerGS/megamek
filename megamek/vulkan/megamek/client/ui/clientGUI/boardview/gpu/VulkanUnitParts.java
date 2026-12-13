@@ -79,7 +79,10 @@ final class VulkanUnitParts {
         }
     }
 
-    private record Joint(Node node, NodePart part, Range range, int rgb) {
+    record Joint(Node node, NodePart part, Range range, int rgb) {
+        VulkanUnitRun run() { return range.run; }
+        boolean visible(GpuUnitInstance pose) { return part.enabled && pose.visible(node); }
+
         static int tint(NodePart part) {
             if ("paint".equals(part.material.id)) { return -1; }
             var diffuse = part.material.get(ColorAttribute.class, ColorAttribute.Diffuse);
@@ -182,8 +185,8 @@ final class VulkanUnitParts {
         float heat = GpuThermalUnits.intensity(unit.heat());
         int paint = thermal ? 0 : rig.paint(unit);
         for (var joint : assembly.joints()) {
-            if (!joint.part.enabled || !rig.instance.visible(joint.node)) { continue; }
-            var run = joint.range.run;
+            if (!joint.visible(rig.instance)) { continue; }
+            var run = joint.run();
             int slot = run.used++;
             world.set(rig.instance.transform).mul(joint.node.globalTransform);
             run.transform(slot, world, thermal ? 2 : 0, thermal ? heat : joint.rgb < 0 ? paint : joint.rgb);

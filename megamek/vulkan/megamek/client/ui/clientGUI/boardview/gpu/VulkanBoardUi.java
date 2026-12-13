@@ -207,7 +207,7 @@ final class VulkanBoardUi implements AutoCloseable {
         return battle;
     }
 
-    void route(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
+    GpuMoveRoute.Ghost route(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
           float factor) throws IOException {
         initialize();
         try {
@@ -217,6 +217,7 @@ final class VulkanBoardUi implements AutoCloseable {
             atlas.reset();
             actions(board, frame, game, hovered, factor);
         }
+        return path.ghost();
     }
 
     private void actions(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,

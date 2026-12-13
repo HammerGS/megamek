@@ -5,11 +5,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.units.Entity;
 
 /** The board-space marks of an existing plan. A camera move only changes their projection. */
-record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destination, BoardScene.Waypoint arrival,
+record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destination, Ghost ghost,
       Vector3 center, Arrow arrow, GpuMovePlan.Band band, int hexes, float strength) {
     static final float LIFT = .07f;
     static final float DASH_LENGTH = .24f;
@@ -27,6 +28,17 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
 
     record Arrow(Vector3 tip, Vector3 left, Vector3 notch, Vector3 right) { }
     record Pin(BoardScene.Tile tile, Vector3 center) { }
+
+    record Ghost(BoardScene.Unit mover, BoardScene.Waypoint arrival) {
+        /** Keep the drawn pose and stack offset. Board facings turn clockwise about the hex centre. */
+        void place(Matrix4 result, Matrix4 pose) {
+            var from = mover.location();
+            result.setToTranslation(BoardGeometry.centerX(arrival.coords()), BoardGeometry.centerY(arrival.coords()),
+                  arrival.elevation() * BoardGeometry.level()).rotate(Vector3.Z, (from.facing() - arrival.facing()) * 60)
+                  .translate(-BoardGeometry.centerX(from.coords()), -BoardGeometry.centerY(from.coords()),
+                        -from.elevation() * BoardGeometry.level()).mul(pose);
+        }
+    }
 
     /** Prefer a plotted route. The preview is half strength and disappears over a unit. */
     static GpuMoveRoute build(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
@@ -54,8 +66,8 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         var end = steps.getLast();
         int facing = plotted && move.facing() >= 0 ? move.facing() : end.facing();
         var destination = points.getLast();
-        var arrival = plotted && end.boardId() == scene.boardId() && scene.tile(end.coords()) != null
-              ? new BoardScene.Waypoint(end.coords(), end.level(), facing) : null;
+        var ghost = plotted && end.boardId() == scene.boardId() && scene.tile(end.coords()) != null
+              ? new Ghost(moving, new BoardScene.Waypoint(end.coords(), end.level(), facing)) : null;
         float radius = BoardGeometry.width() / 2;
         List<Leg> legs = new ArrayList<>(bands.size());
         int hexes = 0;
@@ -89,7 +101,7 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
             }
         }
         Vector3 center = markerCenter(scene, destination);
-        return new GpuMoveRoute(legs, pins, destination, arrival, center, heading(center, facing, radius),
+        return new GpuMoveRoute(legs, pins, destination, ghost, center, heading(center, facing, radius),
               bands.isEmpty() ? end.band() : bands.getLast(), hexes, plotted ? 1 : .5f);
     }
 

@@ -319,12 +319,17 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return calls;
     }
 
-    /** Draw one retained submesh with its own push constants, independent of the compacted instances. */
-    public void drawOverlay(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass mesh, int first, int length,
-          int baseVertex, float[] parameters) {
+    /** Bind this batch once for a series of overlay draws. Finish with {@link VulkanTarget#end}. */
+    public void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass mesh) {
+        mesh.beginOverlay(cmd, target, arena.handle(), layout.indices);
+    }
+
+    /** Draw a retained range of the bound overlay batch with its own push constants. */
+    public void drawOverlay(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length, int baseVertex,
+          float[] parameters) {
         Objects.checkFromIndexSize(first, length, indexCount);
         Objects.checkIndex(baseVertex, layout.indices / (16 * Float.BYTES));
-        mesh.drawOverlay(cmd, target, arena.handle(), layout.indices, first, length, baseVertex, parameters);
+        mesh.drawOverlay(cmd, first, length, baseVertex, parameters);
     }
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh) {

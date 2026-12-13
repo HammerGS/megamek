@@ -173,8 +173,7 @@ final class GpuBoardOverlay implements Disposable {
     /** The hex radius in world units while building. */
     private float radius;
     // The ghost of the plotted route: the moving unit as the scene shows it and where the route leaves it, or null.
-    private BoardScene.Unit mover;
-    private BoardScene.Waypoint arrival;
+    private GpuMoveRoute.Ghost plotted;
     /** The ghost last drawn: a copy of {@link #ghostSource} as it looked at build {@link #ghostBuild}. */
     private ModelInstance ghost;
     private ModelInstance ghostSource;
@@ -255,8 +254,7 @@ final class GpuBoardOverlay implements Disposable {
             return;
         }
         builds++;
-        mover = null;
-        arrival = null;
+        plotted = null;
         pulse.begin(BoardGeometry.WIDTH / 2);
         if (movementMarkers != null) {
             movementMarkers.model.dispose();
@@ -600,7 +598,7 @@ final class GpuBoardOverlay implements Disposable {
         if (pulsing != null) {
             batch.render(pulsing);
         }
-        Renderable ordered = mover == null ? routePulse.renderable(camera) : null;
+        Renderable ordered = plotted == null ? routePulse.renderable(camera) : null;
         if (ordered != null) {
             batch.render(ordered);
         }
@@ -613,7 +611,7 @@ final class GpuBoardOverlay implements Disposable {
 
     /** The hex the plotted route's ghost ({@link #renderGhost}) stands on, or null without one. */
     Coords ghostHex() {
-        return mover == null || arrival == null ? null : arrival.coords();
+        return plotted == null ? null : plotted.arrival().coords();
     }
 
     /**
@@ -624,7 +622,7 @@ final class GpuBoardOverlay implements Disposable {
      * When the route's pulse lands, the ghost surges. Nothing without a plotted route of the planner.
      */
     void renderGhost(Camera camera, Function<BoardScene.Unit, ModelInstance> shown) {
-        ModelInstance source = mover == null ? null : shown.apply(mover);
+        ModelInstance source = plotted == null ? null : shown.apply(plotted.mover());
         if (source == null) {
             return;
         }
@@ -641,11 +639,7 @@ final class GpuBoardOverlay implements Disposable {
             ghostBuild = builds;
         }
         surge(pulse.surge());
-        // Moves the shown placement from the unit's hex to the destination; facings turn clockwise, Z rotations not.
-        Vector3 from = BoardGeometry.center(mover.location().coords(), mover.location().elevation());
-        Vector3 to = BoardGeometry.center(arrival.coords(), arrival.elevation());
-        ghost.transform.setToTranslation(to).rotate(Vector3.Z, (mover.location().facing() - arrival.facing()) * 60)
-              .translate(-from.x, -from.y, -from.z).mul(source.transform);
+        plotted.place(ghost.transform, source.transform);
         ghostBlend.begin();
         try {
             ghostBatch.begin(camera);
@@ -1408,15 +1402,14 @@ final class GpuBoardOverlay implements Disposable {
     private void route(Sink sink, Sink markers, BoardScene.Unit moving) {
         var path = GpuMoveRoute.build(scene, surfaces, move, moving, hoveredUnit);
         if (path == null) { return; }
-        if (path.arrival() != null) {
-            mover = moving;
-            arrival = path.arrival();
+        plotted = path.ghost();
+        if (plotted != null) {
             // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
             pulse.arrive(List.of(moving.id(), moving.location().coords(), move.route()), path.hexes(),
                   path.center(), moveColor(path.band()));
         }
         if (!path.legs().isEmpty()) {
-            var lit = mover != null ? pulse : null;
+            var lit = plotted != null ? pulse : null;
             for (var leg : path.legs()) {
                 Color color = alpha(moveColor(leg.band()), path.strength());
                 if (lit != null) {

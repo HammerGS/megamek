@@ -150,26 +150,39 @@ public final class VulkanMeshPass implements AutoCloseable {
     public void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long set1) {
         if ((wireframe || template) && set1 == 0) { throw new IllegalArgumentException("Missing vertex set"); }
         try (var stack = MemoryStack.stackPush()) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            var sets = set1 == 0 ? stack.longs(materials.set()) : stack.longs(materials.set(), set1);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
-            VulkanGraphicsPipeline.viewport(cmd, width, height, stack);
-            var bytes = stack.malloc(CAMERA_BYTES);
-            bytes.asFloatBuffer().put(camera, 0, CAMERA_BYTES / Float.BYTES);
-            vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, bytes);
+            bindPipeline(cmd, width, height, set1, stack);
+            push(cmd, camera, stack);
         }
     }
 
-    void drawOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices, int first, int count,
-          int vertex, float[] parameters) {
+    private void bindPipeline(VkCommandBuffer cmd, int width, int height, long set1, MemoryStack stack) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        var sets = set1 == 0 ? stack.longs(materials.set()) : stack.longs(materials.set(), set1);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
+        VulkanGraphicsPipeline.viewport(cmd, width, height, stack);
+    }
+
+    private void push(VkCommandBuffer cmd, float[] parameters, MemoryStack stack) {
+        var values = stack.mallocFloat(CAMERA_BYTES / Float.BYTES);
+        values.put(0, parameters, 0, values.capacity());
+        vkCmdPushConstants(cmd, layout, PUSH_STAGES, 0, values);
+    }
+
+    void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices) {
         if (!overlay) { throw new IllegalStateException("Expected overlay pass"); }
         try (var stack = MemoryStack.stackPush()) {
             target.beginUi(cmd);
-            bind(cmd, target.width(), target.height(), parameters);
+            bindPipeline(cmd, target.width(), target.height(), 0, stack);
             vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32);
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0));
+        }
+    }
+
+    void drawOverlay(VkCommandBuffer cmd, int first, int count, int vertex, float[] parameters) {
+        if (!overlay) { throw new IllegalStateException("Expected overlay pass"); }
+        try (var stack = MemoryStack.stackPush()) {
+            push(cmd, parameters, stack);
             vkCmdDrawIndexed(cmd, count, 1, first, vertex, 0);
-            target.end(cmd);
         }
     }
 

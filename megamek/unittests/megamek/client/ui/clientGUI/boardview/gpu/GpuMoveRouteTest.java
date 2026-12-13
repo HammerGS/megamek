@@ -41,8 +41,8 @@ class GpuMoveRouteTest {
         var path = GpuMoveRoute.build(scene, surfaces, move, mover, 9);
         assertEquals(1, path.legs().size());
         assertEquals(2, path.hexes());
-        assertEquals(land.coords(), path.arrival().coords());
-        assertEquals(0, path.arrival().facing());
+        assertEquals(land.coords(), path.ghost().arrival().coords());
+        assertEquals(0, path.ghost().arrival().facing());
         assertTrue(path.arrow().tip().y > path.center().y);
         var jump = path.legs().getFirst();
         assertTrue(jump.jump());
@@ -77,7 +77,7 @@ class GpuMoveRouteTest {
         var preview = plan(List.of(), List.of(turn), List.of(), 0);
         var path = GpuMoveRoute.build(scene, surfaces, preview, mover, Entity.NONE);
         assertTrue(path.legs().isEmpty());
-        assertNull(path.arrival());
+        assertNull(path.ghost());
         assertTrue(path.arrow().tip().y < path.center().y);
         assertNull(GpuMoveRoute.build(scene, surfaces, preview, mover, 9));
     }

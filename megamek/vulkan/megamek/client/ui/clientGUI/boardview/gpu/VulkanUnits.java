@@ -42,6 +42,7 @@ final class VulkanUnits implements AutoCloseable {
         final GpuUnitModel model;
         final VulkanUnitRun run;
         final GpuUnitInstance[] poses, active;
+        final VulkanUnitParts.Assembly[] assemblies;
         final BoardScene.Unit[] shown;
         final Vector3[] positions;
         int used, required;
@@ -51,6 +52,7 @@ final class VulkanUnits implements AutoCloseable {
             this.run = run;
             poses = new GpuUnitInstance[run.capacity];
             active = new GpuUnitInstance[run.capacity];
+            assemblies = new VulkanUnitParts.Assembly[run.capacity];
             shown = new BoardScene.Unit[run.capacity];
             positions = new Vector3[run.capacity];
         }
@@ -90,8 +92,11 @@ final class VulkanUnits implements AutoCloseable {
     private GpuBattleStatus.Snapshot status;
     private BoardScene.Unit placing;
     private Group preview;
+    private VulkanUnitParts.Assembly previewAssembly;
     private final float[] ghostPush = new float[32];
-    private final Matrix4 ghostTransform = new Matrix4();
+    private final Matrix4 ghostTransform = new Matrix4(), destination = new Matrix4(), jointPose = new Matrix4();
+    private boolean hazard;
+    private GpuMoveRoute.Ghost plotted;
     private final BoundingBox casters = new BoundingBox();
     private final Rectangle previous = new Rectangle();
     private BoardScene scene;
@@ -348,7 +353,7 @@ final class VulkanUnits implements AutoCloseable {
         float factor = camera.unitGrowth();
         boolean rebuild = dirty || growth != factor || tactical != camera.tactical() || eid != thermal
               || overhead != camera.isTopDown();
-        if (!rebuild && modelsDrawn > 0 && poseView != camera.revision()) {
+        if (!rebuild && (modelsDrawn > 0 || previewAssembly != null) && poseView != camera.revision()) {
             rebuild = models.detailChanged(camera);
         }
         poseView = camera.revision();
@@ -364,11 +369,13 @@ final class VulkanUnits implements AutoCloseable {
             for (var run : runs) { run.used = 0; }
             for (var group : groups.values()) {
                 Arrays.fill(group.active, 0, group.used, null);
+                Arrays.fill(group.assemblies, 0, group.used, null);
                 Arrays.fill(group.shown, 0, group.used, null);
                 Arrays.fill(group.positions, 0, group.used, null);
                 group.used = 0;
             }
             preview = null;
+            previewAssembly = null;
             boolean markPoses = marks != null && dirty;
             if (markPoses) { marks.clearPoses(); }
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
@@ -446,11 +453,10 @@ final class VulkanUnits implements AutoCloseable {
         float deck = UnitPlacement.ground(scene, tile, under, position, travel.sample().airborne(unit),
               ground.bridges()::get);
         position.z += deck;
-        var assembly = mode == UnitDisplayMode.MODELS && models != null && !tactical && unit != placing
+        var assembly = mode == UnitDisplayMode.MODELS && models != null && !tactical
               ? models.pose(camera, unit, travel, playback, seconds) : null;
         GpuUnitInstance instance;
         if (assembly != null) {
-            modelsDrawn++;
             instance = assembly.rig().instance;
         } else {
             if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
@@ -465,10 +471,18 @@ final class VulkanUnits implements AutoCloseable {
             var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
                   travel.facing(), playback.conversion(), overhead);
             UnitScreenScale.grow(placement, instance, anchor, growth);
-            if (unit == placing) {
-                preparePreview(group, instance.transform, tile);
-                return;
-            }
+        }
+        if (unit == placing) {
+            // A later occupant can reuse this token slot. Only the preview needs this transform.
+            preview = group;
+            previewAssembly = assembly;
+            ghostTransform.set(instance.transform);
+            hazard = UnitPlacement.hazard(tile) != null;
+            return;
+        }
+        if (assembly != null) {
+            modelsDrawn++;
+            group.assemblies[slot] = assembly;
         }
         group.active[slot] = instance;
         if (defer) {
@@ -506,17 +520,11 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
-    // This pose stays out of the opaque, picking and shadow runs, even for a shared token mesh.
-    private void preparePreview(Group group, Matrix4 transform, BoardScene.Tile tile) {
-        preview = group;
-        ghostTransform.set(transform);
-        boolean hazard = UnitPlacement.hazard(tile) != null;
+    void route(GpuMoveRoute.Ghost next) { plotted = next; }
+
+    private void ghostColor(boolean hazard) {
         var color = hazard ? UnitPlacement.HAZARD : UnitPlacement.GHOST;
         var glow = hazard ? UnitPlacement.HAZARD_GLOW : UnitPlacement.GHOST_GLOW;
-        // ghost.vert receives MVP, the model axes with the glow in W, then the linear tint and opacity.
-        for (int i = 0; i < 12; i += 4) {
-            System.arraycopy(transform.val, i, ghostPush, 16 + i, 3);
-        }
         ghostPush[19] = GpuColor.linear(glow.r);
         ghostPush[23] = GpuColor.linear(glow.g);
         ghostPush[27] = GpuColor.linear(glow.b);
@@ -544,12 +552,63 @@ final class VulkanUnits implements AutoCloseable {
 
     int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
         int calls = marks == null ? 0 : marks.draw(cmd, target, camera, tactical);
-        if (preview == null) { return calls; }
+        if (batch == null || preview == null && plotted == null) { return calls; }
+        // A route ghost and a walk-on preview share the retained geometry. Neither changes IDs or shadows.
+        batch.beginOverlay(cmd, target, ghost);
+        try {
+            if (preview != null && (plotted == null || !plotted.arrival().coords().equals(placingHex()))) {
+                ghostColor(hazard);
+                calls += drawPreview(cmd, camera, preview, previewAssembly, ghostTransform);
+            }
+            if (plotted != null) { calls += drawDestination(cmd, camera); }
+        } finally {
+            target.end(cmd);
+        }
+        return calls;
+    }
+
+    private int drawDestination(VkCommandBuffer cmd, VulkanCamera camera) {
+        var mover = plotted.mover();
+        if (mover.sensorContact()) { return 0; }
+        ghostColor(false);
+        if (preview != null && mover.equals(placing)) {
+            plotted.place(destination, ghostTransform);
+            return drawPreview(cmd, camera, preview, previewAssembly, destination);
+        }
+        var group = groups.get(mover.image());
+        if (group == null) { return 0; }
+        for (int i = 0; i < group.used; i++) {
+            var shown = group.shown[i];
+            if (shown.id() != mover.id() || shown.part() != mover.part()) { continue; }
+            plotted.place(destination, group.active[i].transform);
+            return drawPreview(cmd, camera, group, group.assemblies[i], destination);
+        }
+        return 0;
+    }
+
+    private int drawPreview(VkCommandBuffer cmd, VulkanCamera camera, Group group, VulkanUnitParts.Assembly assembly,
+          Matrix4 root) {
+        if (assembly == null) {
+            drawGhost(cmd, camera, group.run, root);
+            return 1;
+        }
+        int calls = 0;
+        for (var joint : assembly.joints()) {
+            if (!joint.visible(assembly.rig().instance)) { continue; }
+            drawGhost(cmd, camera, joint.run(), jointPose.set(root).mul(joint.node().globalTransform));
+            calls++;
+        }
+        return calls;
+    }
+
+    private void drawGhost(VkCommandBuffer cmd, VulkanCamera camera, VulkanUnitRun run, Matrix4 transform) {
+        // ghost.vert receives MVP, the model axes with the glow in W, then the linear tint and opacity.
         System.arraycopy(camera.camera, 0, ghostPush, 0, 16);
-        Matrix4.mul(ghostPush, ghostTransform.val);
-        var run = preview.run;
-        batch.drawOverlay(cmd, target, ghost, run.start, run.length, run.vertex, ghostPush);
-        return calls + 1;
+        Matrix4.mul(ghostPush, transform.val);
+        for (int i = 0; i < 12; i += 4) {
+            System.arraycopy(transform.val, i, ghostPush, 16 + i, 3);
+        }
+        batch.drawOverlay(cmd, ghost, run.start, run.length, run.vertex, ghostPush);
     }
 
     /** Use the poses selected for this draw. Stacked labels follow their displaced tokens, unlike the rings. */
@@ -620,7 +679,9 @@ final class VulkanUnits implements AutoCloseable {
         dirty = true;
         visible = false;
         preview = null;
+        previewAssembly = null;
         placing = null;
+        plotted = null;
         sensors = null;
         projection = null;
         picking.clear();
