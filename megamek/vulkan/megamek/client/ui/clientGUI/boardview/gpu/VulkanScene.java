@@ -129,6 +129,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final BoardScene scene;
     private final GpuAssets assets = new GpuAssets();
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
+    private final Bank[] banks = new Bank[2 * BoardSurfaceBlend.FAMILIES];
     private final Map<RigidGlb.Data, Group> shared = new HashMap<>();
     private final List<Group> placements = new ArrayList<>();
     private final List<Group> panes = new ArrayList<>();
@@ -304,12 +305,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var sb = surface == null ? null : surface.relief.shade(b);
         var sc = surface == null ? null : surface.relief.shade(c);
         if (surface != null && naturalCliff(sa) && naturalCliff(sb) && naturalCliff(sc)
-              && bankSlope(na, nb, nc) && dryBank(surface.tile, family)) {
-            int main = bankPalette(family), ground = terrainSlot(family, false);
-            bankPoint(a, sa, main, ground);
-            bankPoint(b, sb, main, ground);
-            bankPoint(c, sc, main, ground);
-            return;
+              && dryBank(surface.tile, family)) {
+            boolean mantle = earthen(family) && Math.min(sa.level(), Math.min(sb.level(), sc.level())) < 1;
+            if (mantle || bankSlope(na, nb, nc)) {
+                var bank = bankPalette(family, mantle);
+                bankPoint(a, sa, bank);
+                bankPoint(b, sb, bank);
+                bankPoint(c, sc, bank);
+                return;
+            }
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         crust |= family >= BoardSurfaceBlend.CRUST;
@@ -340,13 +344,24 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         crust |= palette.volcanic();
-        int main = terrainSlot(base, wall), first = terrainSlot(palette.first(), wall);
-        int second = terrainSlot(palette.second(), wall), third = terrainSlot(palette.third(), wall);
+        // Low walls carry their family's earth directly. Where low and tall walls meet, use a free
+        // palette entry to interpolate between rock and earth without displacing a fourth ground family.
+        boolean bank = wall && naturalBank(a, b, c);
+        boolean soil = bank && Math.max(a.color.g, Math.max(b.color.g, c.color.g)) == 0;
+        int split = -1;
+        if (bank && !soil && palette.third() == base && Math.min(a.color.g, Math.min(b.color.g, c.color.g)) < 1) {
+            if (earthen(base)) { split = base; }
+            else if (earthen(palette.first())) { split = palette.first(); }
+            else if (earthen(palette.second())) { split = palette.second(); }
+        }
+        int main = blendSlot(base, wall, soil), first = blendSlot(palette.first(), wall, soil);
+        int last = split >= 0 ? split : palette.third();
+        int second = blendSlot(palette.second(), wall, soil), third = blendSlot(last, wall, soil || split >= 0);
         // Main index (6 bits) and four logical families (4 bits each) fit exactly in the flat material word.
-        main |= base << 6 | palette.first() << 10 | palette.second() << 14 | palette.third() << 18;
-        blendPoint(t.a(), palette, main, first, second, third);
-        blendPoint(t.b(), palette, main, first, second, third);
-        blendPoint(t.c(), palette, main, first, second, third);
+        main |= base << 6 | palette.first() << 10 | palette.second() << 14 | last << 18;
+        blendPoint(t.a(), palette, main, first, second, third, split);
+        blendPoint(t.b(), palette, main, first, second, third, split);
+        blendPoint(t.c(), palette, main, first, second, third, split);
     }
 
     @Override
@@ -355,13 +370,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         int family = material.family();
         // GpuTerrain.shadeColor tags unprojected cliffs with .5. Keep clipped wet rock and fixed panels intact.
-        if (a.color.b == .5f && bankSlope(a.normal, b.normal, c.normal)
-              && bankCover(scene.tile(at), family, b, c)) {
-            int main = bankPalette(family), ground = terrainSlot(family, false);
-            bankPoint(a, main, ground);
-            bankPoint(b, main, ground);
-            bankPoint(c, main, ground);
-            return;
+        if (a.color.b == .5f && bankCover(scene.tile(at), family, b, c)) {
+            boolean mantle = earthen(family) && naturalBank(a, b, c)
+                  && Math.min(a.color.g, Math.min(b.color.g, c.color.g)) < 1;
+            if (mantle || bankSlope(a.normal, b.normal, c.normal)) {
+                var bank = bankPalette(family, mantle);
+                bankPoint(a, bank);
+                bankPoint(b, bank);
+                bankPoint(c, bank);
+                return;
+            }
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         crust |= family >= BoardSurfaceBlend.CRUST;
@@ -392,30 +410,56 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return a != null && b != null && c != null && Math.max(a.z, Math.max(b.z, c.z)) > BANK_UP;
     }
 
-    private int bankPalette(int family) {
-        return terrainSlot(family, true) | family << 6 | family << 10;
+    private static boolean naturalBank(VertexInfo a, VertexInfo b, VertexInfo c) {
+        return a.color.b == .5f && b.color.b == .5f && c.color.b == .5f;
     }
 
-    private void bankPosition(Vector3 p, Vector3 normal, float occlusion) {
-        float soil = BoardRelief.smooth((normal.z - BANK_UP) / .29f);
+    private int blendSlot(int family, boolean wall, boolean soil) {
+        return soil && earthen(family) ? terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.GRASS))
+              : terrainSlot(family, wall);
+    }
+
+    private static boolean earthen(int family) {
+        return family == BoardScene.Surface.GRASS.ordinal() || family == BoardScene.Surface.DIRT.ordinal();
+    }
+
+    private record Bank(int main, int ground, int mantle) {
+        int slots() { return ground | Math.max(0, mantle) << 6; }
+    }
+
+    private Bank bankPalette(int family, boolean mantle) {
+        int index = 2 * family + (mantle ? 1 : 0);
+        if (banks[index] == null) {
+            // Wall, ground and soil share the same family for rain response and weathering.
+            int main = terrainSlot(family, true) | family << 6 | family << 10 | family << 14;
+            banks[index] = new Bank(main, terrainSlot(family, false),
+                  mantle ? terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.GRASS)) : -1);
+        }
+        return banks[index];
+    }
+
+    private void bankPosition(Vector3 p, Vector3 normal, float occlusion, Bank bank, float rockiness) {
+        float cover = BoardRelief.smooth((normal.z - BANK_UP) / .29f);
+        // Retain earth on low banks. The shared relief blends rockiness through corners into taller cliffs.
+        float soil = bank.mantle < 0 ? 0 : (1 - cover) * (1 - Math.clamp(rockiness, 0, 1));
         position(p, normal, 1 / metres, occlusion);
-        vertices.add(1 - soil, soil, 0, 0);
+        vertices.add(1 - cover - soil, cover, soil, 0);
     }
 
-    private void bankPoint(Vector3 p, BoardRelief.Shade shade, int main, int ground) {
-        bankPosition(p, shade.normal(), shade.occlusion());
+    private void bankPoint(Vector3 p, BoardRelief.Shade shade, Bank bank) {
+        bankPosition(p, shade.normal(), shade.occlusion(), bank, shade.level());
         if (planting.needsProfile()) {
-            vertices.add(-2 - ground, shade.foot(), 1 + Math.max(0, shade.rim()), -1 - main);
+            vertices.add(-2 - bank.slots(), shade.foot(), 1 + Math.max(0, shade.rim()), -1 - bank.main);
         } else {
-            vertices.add(ground, 0, 0, -1 - main);
+            vertices.add(bank.ground, Math.max(0, bank.mantle), 0, -1 - bank.main);
         }
         weld(p);
     }
 
-    private void bankPoint(VertexInfo v, int main, int ground) {
-        bankPosition(v.position, v.normal, v.color.r);
-        if (planting.needsProfile()) { profile(v, -2 - ground, main); }
-        else { vertices.add(ground, 0, 0, -1 - main); }
+    private void bankPoint(VertexInfo v, Bank bank) {
+        bankPosition(v.position, v.normal, v.color.r, bank, v.color.g);
+        if (planting.needsProfile()) { profile(v, -2 - bank.slots(), bank.main); }
+        else { vertices.add(bank.ground, Math.max(0, bank.mantle), 0, -1 - bank.main); }
         weld(v.position);
     }
 
@@ -443,13 +487,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void blendPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette,
-          int main, int first, int second, int third) {
+          int main, int first, int second, int third, int split) {
         var v = point.vertex();
         var cover = point.cover();
         position(v.position, v.normal, 1 / metres, v.color.r);
-        vertices.add(cover.weight(palette.base()), GpuSurfaceBlend.Triangle.slot(cover, palette.first(), palette),
-              GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette),
-              GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette));
+        float x = cover.weight(palette.base());
+        float y = GpuSurfaceBlend.Triangle.slot(cover, palette.first(), palette);
+        float z = GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette);
+        float w = GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette);
+        if (split >= 0) {
+            w = cover.weight(split) * (1 - v.color.g);
+            if (split == palette.base()) { x -= w; }
+            else if (split == palette.first()) { y -= w; }
+            else { z -= w; }
+        }
+        vertices.add(x, y, z, w);
         // Negative W selects the terrain table. Other surfaces retain ordinary texture array indices.
         if (planting.needsProfile()) {
             // Three 6-bit indices fit exactly in one float, freeing two components without widening the mesh.
