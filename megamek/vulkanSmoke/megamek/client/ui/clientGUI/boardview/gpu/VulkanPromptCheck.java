@@ -6,6 +6,7 @@ import static org.lwjgl.glfw.GLFW.*;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -14,6 +15,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.zip.CRC32C;
 import javax.swing.SwingUtilities;
 
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.ClearRows;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
@@ -83,10 +85,88 @@ record VulkanPromptCheck(VulkanUiCheck frames, GpuBoardSource source) {
         if (y == height) { throw new AssertionError("Missing primary button"); }
         modal.click(x, y + 3);
         if (await(confirm).button() != 0) { throw new AssertionError("Wrong button at 1.5x"); }
+        multi();
         if (frames.view().ui().prompt(source, 1) != null || !frames.clean().equals(frames.draw())) {
             throw new AssertionError("Prompt lingered over the settled unit");
         }
         System.out.println("Verified nested Swing prompts, checkbox, disabled row and exact board restoration");
+    }
+
+    private void multi() throws IOException {
+        var rows = new ArrayList<>(List.of(new DialogRow("Alpha", "", null, true),
+              new DialogRow("Beta", "", null, false), new DialogRow("Gamma", "", null, true),
+              new DialogRow("Delta", "", null, true)));
+        var clear = new ClearRows("Clear Alpha", "", List.of(-1, 0, 9));
+        var choice = ask(new DialogRequest(0, DialogKind.MULTI, "Launch", "", false,
+              List.of("Launch", "Cancel"), 0, 1, rows, List.of(3, 1, 3), "", false, null, null, 2, List.of(), null,
+              clear));
+        var view = frames.view();
+        int x = view.target().width() / 2, y = view.target().height() / 2;
+        // Keep all four single-line rows on screen, even in the small comparison target.
+        float scale = Math.min(1, Math.min(x / 300f, y / 160f));
+        var modal = view.ui().prompt(source, scale);
+        modal.key(GLFW_KEY_HOME);
+        modal.key(GLFW_KEY_SPACE);
+        view.ui().prompt(source, scale);
+        long full = color(frames.draw());
+        int thirdRow = y - Math.round(20 * scale), actions = y + Math.round(40 * scale);
+        modal.click(x, thirdRow);
+        modal.click(x - Math.round(170 * scale), actions);
+        view.ui().prompt(source, scale);
+        if (full != color(frames.draw())) { throw new AssertionError("Selection limit allowed an extra row"); }
+        modal.click(x + Math.round(170 * scale), actions);
+        modal.click(x, thirdRow);
+        modal.key(GLFW_KEY_ENTER);
+        var answer = await(choice);
+        if (answer.button() != 0 || !answer.selected().equals(List.of(2, 3))) {
+            throw new AssertionError("Expected Delta plus Gamma after clearing Alpha " + answer);
+        }
+
+        var cancel = ask(new DialogRequest(0, DialogKind.MULTI, "Ejection", "", false,
+              List.of("Apply", "Cancel"), 0, 1, rows, List.of(), "Remember", false, null, null, null, List.of()));
+        modal = prompt();
+        modal.key(GLFW_KEY_SPACE);
+        modal.key(GLFW_KEY_TAB);
+        modal.key(GLFW_KEY_SPACE);
+        modal.key(GLFW_KEY_ESCAPE);
+        answer = await(cancel);
+        if (answer.button() != 1 || !answer.selected().isEmpty() || !answer.checked()) {
+            throw new AssertionError("Cancel retained selected rows or lost the checkbox " + answer);
+        }
+
+        for (int i = rows.size(); i < 128; i++) { rows.add(new DialogRow("Unit " + i, "Details", null, true)); }
+        var pods = ask(new DialogRequest(0, DialogKind.MULTI, "Pods", "Choose any", false,
+              List.of("OK"), 0, 0, rows, List.of(), "", false, null, null, null, List.of()));
+        modal = prompt();
+        modal.key(GLFW_KEY_TAB);
+        modal.key(GLFW_KEY_SPACE);
+        modal.key(GLFW_KEY_TAB);
+        modal.key(GLFW_KEY_SPACE);
+        modal.key(GLFW_KEY_HOME);
+        modal.key(GLFW_KEY_DOWN);
+        modal.key(GLFW_KEY_SPACE);
+        long start = colorAfterUpdate();
+        modal.key(GLFW_KEY_END);
+        modal.key(GLFW_KEY_SPACE);
+        long end = colorAfterUpdate();
+        modal.scroll(Integer.MAX_VALUE);
+        if (start == end || end != colorAfterUpdate()) {
+            throw new AssertionError("Long list did not stop at its end");
+        }
+        modal.scroll(Integer.MIN_VALUE);
+        if (end == colorAfterUpdate()) { throw new AssertionError("Could not scroll back to the first row"); }
+        // A pod dialog has just OK. Escape also confirms its ticks.
+        modal.key(GLFW_KEY_ESCAPE);
+        answer = await(pods);
+        if (answer.button() != 0 || !answer.selected().equals(List.of(2, 127))) {
+            throw new AssertionError("Lost multi-selection across pages " + answer);
+        }
+        System.out.println("Verified Vulkan multi-select limits, clear controls, scrolling and cancellation");
+    }
+
+    private long colorAfterUpdate() throws IOException {
+        prompt();
+        return color(frames.draw());
     }
 
     private VulkanPrompt prompt() throws IOException {
