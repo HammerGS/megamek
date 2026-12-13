@@ -21,6 +21,7 @@ final class VulkanProps {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
         void unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
+        void endStructure(Coords owner);
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
 
@@ -50,11 +51,13 @@ final class VulkanProps {
                 if (BoardIndustrial.supports(feature)) {
                     place(owner, feature, surface, 1, false);
                     industrial(owner, BoardIndustrial.layout(scene, tile));
+                    sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
                     var key = new KitKey(feature.asset(), feature.footprintScale());
                     place(owner, feature, surface, 1, true);
                     buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature);
+                    sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE && !BoardFeatures.rigid(feature.asset())) {
                     // Rigid colonies need the shared root and collision solver before they can join a stand.
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);

@@ -136,6 +136,9 @@ public final class VulkanBoardPreview {
             camera.fit(scene);
             profile(gpu, board, target, commands, "top", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
+            if (Boolean.getBoolean("checkUi")) {
+                VulkanUiCheck.tactical(view, readback, camera, path.resolve(name + "-tactical.png"));
+            }
             if (Boolean.getBoolean("checkLevels")) {
                 sweep(board, target, commands, readback, scene, camera, path, name);
                 camera.setIsometric(true);
@@ -248,7 +251,7 @@ public final class VulkanBoardPreview {
                 }
             }
             if (Boolean.getBoolean("checkUi")) {
-                view.ui().updateCard(fixture.start().tooltip(), window.width(), window.height(), shown < 4 ? 1 : 1.25f);
+                view.ui().update(board, false, true, fixture.start().tooltip(), shown < 4 ? 1 : 1.25f);
             }
             if (!view.present()) { continue; }
             shown++;

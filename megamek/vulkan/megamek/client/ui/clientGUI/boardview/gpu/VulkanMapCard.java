@@ -44,7 +44,7 @@ final class VulkanMapCard {
         }
     }
 
-    void draw(VulkanUi ui, GlyphAtlas atlas, String text, int width, int height, float scale) {
+    void draw(VulkanUi.Layer ui, GlyphAtlas atlas, String text, int width, int height, float scale) {
         int right = width - Math.round(GpuBoardHud.GAP * scale);
         int bottom = height - Math.round(GpuBoardHud.GAP * scale);
         int left = right - Math.round(GpuMapHexCard.WIDTH * scale);

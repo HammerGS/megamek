@@ -89,7 +89,8 @@ final class VulkanBoardLoop {
         board.advance(seconds);
         boolean first = true;
         while (!source.isClosed() && view.poll()) {
-            float preference = source.uiPreferences().scale();
+            var preferences = source.uiPreferences();
+            float preference = preferences.scale();
             float elapsed = view.update(preference);
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
@@ -98,12 +99,12 @@ final class VulkanBoardLoop {
                 seconds = board.seconds();
                 return true;
             }
-            if (!source.isGameplay() && !source.isEditor()) {
-                var size = window.metrics();
-                view.input().hover(source, size, board);
-                view.ui().updateCard(timeline.tooltip(), size.pixelWidth(), size.pixelHeight(),
-                      size.framebufferScale(preference));
-            }
+            var size = window.metrics();
+            var overlays = preferences.overlays();
+            boolean map = !source.isGameplay() && !source.isEditor();
+            if (map) { view.input().hover(source, size, board); }
+            view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
+                  map ? timeline.tooltip() : "", size.framebufferScale(preference));
             if (!view.present()) { continue; }
             first = false;
             if (++shown == 1) {

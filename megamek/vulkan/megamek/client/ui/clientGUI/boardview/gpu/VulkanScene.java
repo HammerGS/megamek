@@ -56,7 +56,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
           VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
-          BoardAtmosphere.Settings atmosphere) { }
+          Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -69,6 +69,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Group> placements = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
+    private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
+    private final Map<Coords, BoundingBox> roofs = new HashMap<>();
+    private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
     private VulkanLod.Group chunk;
     private final FloatArray placement = new FloatArray(InstancePass.INSTANCE_FLOATS);
@@ -99,14 +102,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
-        var bridges = new HashMap<Coords, BoardBridge.Shape>();
         var paint = BoardDecals.index(scene);
         Consumer<GpuTerrain.Prepared> emit = prepared -> {
             // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
             var owners = new ArrayList<>(prepared.topography().keySet());
             owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
             picking.putAll(prepared.topography());
-            bridges.putAll(prepared.bridgeShapes());
+            builder.bridges.putAll(prepared.bridgeShapes());
             VulkanGround.emit(scene, prepared, owners, builder);
             builder.chunk = new VulkanLod.Group();
             props.collect(scene, prepared, owners);
@@ -133,7 +135,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstRoad = builder.draws.size();
         var atlas = roads.pack(builder);
         builder.endHex();
-        return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(bridges), floor, settings),
+        return builder.finish(new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), floor, settings),
               atlas, water, firstRoad, atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere);
     }
 
@@ -286,7 +288,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         output.add(0, id(scene, at), 0, 0);
     }
 
-    private void prop(FloatArray output, Coords at, Matrix4 transform, VulkanModel model) {
+    private void prop(FloatArray output, Coords at, Matrix4 transform, VulkanModel model, int mask) {
         place(output, at, transform);
         int first = output.size - InstancePass.INSTANCE_FLOATS;
         output.items[first + 15] = groups.size();
@@ -295,6 +297,25 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         center.set(sphere[0], sphere[1], sphere[2]).mul(transform);
         float radius = sphere[3] * Math.max(Math.abs(output.items[first + 3]), output.items[first + 6]);
         chunk.box.ext(center, radius);
+        // Fit a label to the complete near assembly, independent of the view's current detail level.
+        if ((mask & VulkanLod.NEAR) != 0) {
+            structure.ext(model.box(), transform);
+        }
+    }
+
+    @Override
+    public void endStructure(Coords at) {
+        if (!structure.isValid()) { return; }
+        roof(at, structure);
+        structure.inf();
+    }
+
+    /** As in GpuTerrain.roofBounds, keep the tallest prop or all the props on a bridge. */
+    private void roof(Coords at, BoundingBox placed) {
+        var current = roofs.get(at);
+        if (current == null) { roofs.put(at, new BoundingBox(placed)); }
+        else if (bridges.containsKey(at)) { current.ext(placed); }
+        else if (placed.max.z > current.max.z) { current.set(placed); }
     }
 
     @Override
@@ -310,7 +331,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             placements.add(result);
             return result;
         });
-        prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.model());
+        prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.model(), mask);
     }
 
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
@@ -318,7 +339,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
         var record = new FloatArray(InstancePass.INSTANCE_FLOATS);
         var model = VulkanModel.baked(source);
-        prop(record, at, transform, model);
+        prop(record, at, transform, model, mask);
         placements.add(new Group(model, Map.of(mask, record)));
     }
 
@@ -328,6 +349,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         placement.clear();
         place(placement, at, transform);
         chunk.box.ext(placed);
+        if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
         trees.add(chunk, species, placed.getDimensions(center).len(), placement.items);
     }
 
@@ -430,7 +452,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int[] order = indices.shrink();
         var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
         var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
+        bridges.forEach((at, span) -> {
+            var props = roofs.putIfAbsent(at, span.bounds());
+            if (props != null) { props.ext(span.bounds()); }
+        });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
-              meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new), atmosphere);
+              meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
+              Map.copyOf(roofs), atmosphere);
     }
 }

@@ -28,11 +28,12 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height);
-              var ui = new VulkanBoardUi(gpu, cache.handle(), target);
+              var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window.handle(), camera)) {
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui);
             while (host.install(prepare.get(), wireframe, offsets, gameplay, frames)) {
+                ui.clear();
                 if (input != null) { input.clearPick(window); }
             }
             System.out.printf("Vulkan pipeline cache loaded %s saved %s%n", cache.loaded(), cache.save());

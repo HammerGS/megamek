@@ -18,25 +18,29 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanDevice gpu;
     private final long cache;
     private final VulkanTarget target;
+    private final BoardCamera camera;
     private VulkanUi batch;
     private GlyphAtlas atlas;
+    private VulkanUi.Layer projected, panel;
+    private VulkanHexLabels labels;
     private VulkanMapCard map;
     private String card = "";
     private int width, height;
     private float scale;
 
-    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target) {
+    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target, BoardCamera camera) {
         this.gpu = gpu;
         this.cache = cache;
         this.target = target;
+        this.camera = camera;
     }
 
-    VulkanUi batch() throws IOException {
-        if (batch == null) {
-            atlas = new GlyphAtlas();
-            batch = new VulkanUi(gpu, cache, target, atlas, shader("ui.vert"), shader("ui.frag"));
-        }
-        return batch;
+    VulkanUi.Layer panel() { return panel; }
+
+    void clear() {
+        if (labels != null) { labels.clear(projected); }
+        if (panel != null) { panel.clear(); }
+        card = "";
     }
 
     static Font face(String path) throws IOException {
@@ -48,18 +52,37 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
-    void updateCard(String text, int w, int h, float factor) throws IOException {
+    void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor) throws IOException {
+        if (batch == null) {
+            if (!camera.tactical() && text.isEmpty()) { return; }
+            atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
+            batch = new VulkanUi(gpu, cache, target, atlas, shader("ui.vert"), shader("ui.frag"));
+            projected = batch.addLayer();
+            panel = batch.addLayer();
+        }
+        try {
+            layout(board, types, outlines, text, factor);
+        } catch (GlyphAtlas.Full full) {
+            clear();
+            atlas.reset();
+            layout(board, types, outlines, text, factor);
+        }
+    }
+
+    private void layout(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor)
+          throws IOException {
+        if (camera.tactical()) {
+            if (labels == null) { labels = new VulkanHexLabels(); }
+            labels.update(projected, atlas, board, camera, types, outlines);
+        } else if (labels != null && !projected.empty()) {
+            labels.clear(projected);
+        }
+        int w = target.width(), h = target.height();
         if (card.equals(text) && (text.isEmpty() || (width == w && height == h && scale == factor))) { return; }
-        batch().clear();
+        panel.clear();
         if (!text.isEmpty()) {
             if (map == null) { map = new VulkanMapCard(); }
-            try {
-                map.draw(batch, atlas, text, w, h, factor);
-            } catch (GlyphAtlas.Full full) {
-                batch.clear();
-                atlas.reset();
-                map.draw(batch, atlas, text, w, h, factor);
-            }
+            map.draw(panel, atlas, text, w, h, factor);
         }
         card = text;
         width = w;

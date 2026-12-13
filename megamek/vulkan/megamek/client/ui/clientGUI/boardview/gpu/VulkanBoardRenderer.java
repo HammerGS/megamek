@@ -2,10 +2,12 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -38,6 +40,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private double seconds;
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
+    private final Map<Coords, BoundingBox> roofs;
 
     private final long uploadBytes;
     private final int stagingBytes;
@@ -94,6 +97,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         waterDraws = revision.batch().commands().length / InstancePass.COMMAND_WORDS - opaqueDraws;
         this.batch = batch;
         picking = revision.picking();
+        roofs = revision.roofs();
         trees = revision.trees();
         groups = revision.groups();
         masks = new float[groups.length * 4];
@@ -120,6 +124,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     public void close() { batch.close(); }
 
     BoardScene scene() { return units.scene(); }
+
+    /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
+    BoundingBox roofBounds(Coords at) { return roofs.get(at); }
 
     boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
 

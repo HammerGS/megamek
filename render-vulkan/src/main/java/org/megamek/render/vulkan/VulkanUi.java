@@ -7,23 +7,26 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import org.megamek.render.GlyphAtlas;
 
-/** One ordered batch of solid rectangles and glyphs in top-left framebuffer pixels. */
-public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
-    private static final int STRIDE = 9 * Integer.BYTES;
+/** One ordered batch of solid rectangles and glyphs on projected and screen layers. */
+public final class VulkanUi implements AutoCloseable {
+    private static final int STRIDE = 10 * Integer.BYTES;
+    private static final float[] PIXELS = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1 };
     private final VulkanDevice gpu;
     private final VkDevice device;
     private final GlyphAtlas atlas;
     private final IdentityHashMap<VkCommandBuffer, Slot> slots = new IdentityHashMap<>();
-    private ByteBuffer instances = allocate(STRIDE * 128);
+    private final List<Layer> layers = new ArrayList<>();
     private VulkanImage masks;
     private long sampler, setLayout, pool, set, layout, pipeline;
-    private long uploaded = -1, revision;
+    private long uploaded = -1;
 
     public VulkanUi(VulkanDevice gpu, long cache, VulkanTarget target, GlyphAtlas atlas,
           ByteBuffer vertex, ByteBuffer fragment) {
@@ -31,19 +34,19 @@ public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
         this.atlas = atlas;
         device = gpu.handle();
         try (var stack = MemoryStack.stackPush()) {
-            masks = new VulkanImage(gpu, SIZE, SIZE, VK_FORMAT_R8_UNORM,
-                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+            masks = VulkanImage.materialArray(gpu, SIZE, SIZE, LEVELS, 1, VK_FORMAT_R8_UNORM);
             descriptors(stack);
             var result = stack.mallocLong(1);
-            var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(2 * Float.BYTES);
+            var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(16 * Float.BYTES);
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result), "Create UI layout");
             layout = result.get(0);
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-            var attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+            var attributes = VkVertexInputAttributeDescription.calloc(4, stack);
             attributes.get(0).location(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             attributes.get(1).location(1).format(VK_FORMAT_R32G32B32A32_SFLOAT).offset(4 * Float.BYTES);
             attributes.get(2).location(2).format(VK_FORMAT_R32_UINT).offset(8 * Float.BYTES);
+            attributes.get(3).location(3).format(VK_FORMAT_R32_SFLOAT).offset(9 * Float.BYTES);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             var blend = VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15).blendEnable(true)
@@ -61,6 +64,7 @@ public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
         var result = stack.mallocLong(1);
         var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
               .minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR)
+              .mipmapMode(VK_SAMPLER_MIPMAP_MODE_LINEAR).maxLod(LEVELS - 1)
               .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
         check(vkCreateSampler(device, info, null, result), "Create UI sampler");
         sampler = result.get(0);
@@ -83,57 +87,110 @@ public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
               .descriptorCount(1).descriptorType(type).pImageInfo(image), null);
     }
 
-    private static ByteBuffer allocate(int bytes) {
-        return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
-    }
+    /** A retained group of quads, with either framebuffer pixels or a caller-supplied projection. */
+    public static final class Layer implements GlyphAtlas.Sink {
+        private ByteBuffer instances = allocate(STRIDE * 128);
+        private long revision;
+        private float[] projection;
+        private float z;
 
-    public void clear() {
-        instances.clear();
-        revision++;
-    }
+        private Layer() { }
 
-    public void rectangle(float x, float y, float width, float height, int argb) {
-        quad(x, y, width, height, WHITE, WHITE, WHITE, WHITE, argb);
-    }
-
-    @Override
-    public void quad(float x, float y, float width, float height, float u0, float v0, float u1, float v1, int argb) {
-        if (instances.remaining() < STRIDE) {
-            instances = allocate(Math.multiplyExact(instances.capacity(), 2)).put(instances.flip());
+        /** Borrow a column-major clip transform through draw(). Null restores top-left framebuffer pixels. */
+        public void projection(float[] matrix) {
+            if (matrix != null && matrix.length != 16) { throw new IllegalArgumentException("Expected a 4x4 matrix"); }
+            projection = matrix;
         }
-        instances.putFloat(x).putFloat(y).putFloat(width).putFloat(height)
-              .putFloat(u0).putFloat(v0).putFloat(u1).putFloat(v1).putInt(argb);
-        revision++;
+
+        public void elevation(float value) { z = value; }
+        public boolean empty() { return instances.position() == 0; }
+
+        private static ByteBuffer allocate(int bytes) {
+            return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+        }
+
+        public void clear() {
+            instances.clear();
+            z = 0;
+            revision++;
+        }
+
+        public void rectangle(float x, float y, float width, float height, int argb) {
+            quad(x, y, width, height, WHITE, WHITE, WHITE, WHITE, argb);
+        }
+
+        @Override
+        public void quad(float x, float y, float width, float height, float u0, float v0, float u1, float v1, int argb) {
+            if (instances.remaining() < STRIDE) {
+                instances = allocate(Math.multiplyExact(instances.capacity(), 2)).put(instances.flip());
+            }
+            instances.putFloat(x).putFloat(y).putFloat(width).putFloat(height)
+                  .putFloat(u0).putFloat(v0).putFloat(u1).putFloat(v1).putInt(argb).putFloat(z);
+            revision++;
+        }
+    }
+
+    /** Layers are composited in insertion order, with independent instance uploads. */
+    public Layer addLayer() {
+        var layer = new Layer();
+        layers.add(layer);
+        return layer;
     }
 
     /** One call after the scene. Each VulkanCommands slot waits on its own fence before reusing mapped data. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target) {
-        if (instances.position() == 0) { return; }
+        int first = 0;
+        while (first < layers.size() && layers.get(first).empty()) { first++; }
+        if (first == layers.size()) { return; }
         var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
         try (var stack = MemoryStack.stackPush()) {
             if (uploaded != atlas.revision()) {
                 slot.upload(cmd, stack);
                 uploaded = atlas.revision();
             }
-            if (slot.version != revision) {
-                slot.vertices = slot.fit(slot.vertices, instances.position(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-                slot.vertices.mapped().put(0, instances, 0, instances.position());
-                slot.version = revision;
-            }
             target.beginUi(cmd);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(set), null);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.floats(2f / target.width(), 2f / target.height()));
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.vertices.handle()), stack.longs(0));
-            vkCmdDraw(cmd, 4, instances.position() / STRIDE, 0, 0);
+            var matrix = stack.mallocFloat(16);
+            var handle = stack.mallocLong(1);
+            var offset = stack.longs(0);
+            for (int i = first; i < layers.size(); i++) {
+                var layer = layers.get(i);
+                if (layer.empty()) { continue; }
+                if (layer.projection != null) {
+                    matrix.put(0, layer.projection);
+                } else {
+                    matrix.put(0, PIXELS).put(0, 2f / target.width()).put(5, 2f / target.height());
+                }
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, matrix);
+                vkCmdBindVertexBuffers(cmd, 0, handle.put(0, slot.vertices(i, layer)), offset);
+                vkCmdDraw(cmd, 4, layer.instances.position() / STRIDE, 0, 0);
+            }
             target.end(cmd);
         }
     }
 
-    private final class Slot {
-        private VulkanBuffer vertices, staging;
+    private static final class Vertices {
+        private VulkanBuffer buffer;
         private long version = -1;
+    }
+
+    private final class Slot {
+        private final List<Vertices> layers = new ArrayList<>();
+        private VulkanBuffer staging;
+
+        long vertices(int index, Layer layer) {
+            while (layers.size() <= index) { layers.add(new Vertices()); }
+            var vertices = layers.get(index);
+            if (vertices.version != layer.revision) {
+                int bytes = layer.instances.position();
+                vertices.buffer = fit(vertices.buffer, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+                vertices.buffer.mapped().put(0, layer.instances, 0, bytes);
+                vertices.version = layer.revision;
+            }
+            return vertices.buffer.handle();
+        }
 
         VulkanBuffer fit(VulkanBuffer buffer, int bytes, int usage) {
             if (buffer != null && buffer.size() >= bytes) { return buffer; }
@@ -142,21 +199,28 @@ public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
         }
 
         void upload(VkCommandBuffer cmd, MemoryStack stack) {
-            int bytes = SIZE * atlas.rows();
+            int bytes = 0;
+            var regions = VkBufferImageCopy.calloc(LEVELS, stack);
+            for (int level = 0; level < LEVELS; level++) {
+                var region = regions.get(level).bufferOffset(bytes);
+                region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(level).layerCount(1);
+                region.imageExtent().set(SIZE >> level, atlas.rows(level), 1);
+                bytes += (SIZE >> level) * atlas.rows(level);
+            }
             staging = fit(staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-            staging.mapped().put(0, atlas.mask(), 0, bytes);
+            for (int level = 0; level < LEVELS; level++) {
+                var mip = atlas.mask(level);
+                staging.mapped().put((int) regions.get(level).bufferOffset(), mip, 0, mip.remaining());
+            }
             var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(masks.handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                   .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                   .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
                   .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
-            barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+            barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(LEVELS).layerCount(1);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                   VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barrier);
-            var region = VkBufferImageCopy.calloc(1, stack);
-            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-            region.imageExtent().set(SIZE, atlas.rows(), 1);
-            vkCmdCopyBufferToImage(cmd, staging.handle(), masks.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+            vkCmdCopyBufferToImage(cmd, staging.handle(), masks.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
             barrier.oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                   .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -164,7 +228,9 @@ public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
         }
 
         void close() {
-            if (vertices != null) { vertices.close(); }
+            for (var vertices : layers) {
+                if (vertices.buffer != null) { vertices.buffer.close(); }
+            }
             if (staging != null) { staging.close(); }
         }
     }

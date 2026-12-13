@@ -18,7 +18,7 @@ import com.badlogic.gdx.utils.IntArray;
 /**
  * Welded model-space geometry. Each range owns the vertices first introduced by its material.
  */
-record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> ranges) {
+record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox box, List<Range> ranges) {
     record Range(int first, int end, Material material) { }
 
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
@@ -129,7 +129,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, List<Range> 
             float radius = center.dst(box.max);
             if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
             return new VulkanModel(packed.toArray(), indices.toArray(),
-                  new float[] { center.x, center.y, center.z, radius }, List.copyOf(ranges));
+                  new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
         }
     }
 

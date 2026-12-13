@@ -11,9 +11,12 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
 import java.nio.ByteBuffer;
 import java.text.Bidi;
+import java.text.BreakIterator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /** Single-owner, top-down R8 coverage for single-line text. Only new runs and glyphs use Java2D. */
@@ -21,7 +24,9 @@ public final class GlyphAtlas {
     public static final int SIZE = 2048;
     /** Both UV coordinates of the opaque texel reserved for solid quads. */
     public static final float WHITE = .5f / SIZE;
-    private static final int GUTTER = 2;
+    /** The smallest level still has one clear texel on either side of every glyph. */
+    public static final int LEVELS = 4;
+    private static final int GUTTER = 1 << (LEVELS - 1);
     private static final int RUN_LIMIT = 1024;
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
 
@@ -71,16 +76,29 @@ public final class GlyphAtlas {
         }
     }
 
+    private final Font[] fallbacks;
     private final LinkedHashMap<Text, Run> runs = new LinkedHashMap<>(128, .75f, true);
     private final Map<Key, Glyph> glyphs = new HashMap<>();
-    private final ByteBuffer mask = ByteBuffer.allocateDirect(SIZE * SIZE);
+    private final ByteBuffer[] masks = new ByteBuffer[LEVELS];
     private long revision, resetAt;
     private int x, y, rows;
 
-    public GlyphAtlas() { reset(); }
+    public GlyphAtlas() { this(new Font[0]); }
 
-    /** A borrowed direct view. When the revision changes, upload the first rows() * SIZE bytes. */
-    public ByteBuffer mask() { return mask.asReadOnlyBuffer(); }
+    /** Try these faces in order at the requested size when a character is missing. */
+    public GlyphAtlas(Font... fallbacks) {
+        this.fallbacks = fallbacks.clone();
+        for (int i = 0; i < LEVELS; i++) { masks[i] = ByteBuffer.allocateDirect((SIZE >> i) * (SIZE >> i)); }
+        reset();
+    }
+
+    /** A borrowed direct view of the populated rows, including the filter margins. */
+    public ByteBuffer mask(int level) {
+        return masks[level].asReadOnlyBuffer().limit(rows(level) * (SIZE >> level));
+    }
+
+    public ByteBuffer mask() { return mask(0); }
+    public int rows(int level) { return (rows + (1 << level) - 1) >> level; }
     public long revision() { return revision; }
     public int rows() { return rows; }
 
@@ -88,8 +106,11 @@ public final class GlyphAtlas {
     public void reset() {
         runs.clear();
         glyphs.clear();
-        for (int i = 0; i < rows * SIZE; i += Long.BYTES) { mask.putLong(i, 0); }
-        mask.put(0, (byte) 255);
+        for (int i = 0; i < LEVELS; i++) {
+            int used = rows(i) * (SIZE >> i);
+            for (int p = 0; p < used; p += Long.BYTES) { masks[i].putLong(p, 0); }
+        }
+        masks[0].put(0, (byte) 255);
         x = y = GUTTER;
         rows = 1;
         resetAt = ++revision;
@@ -106,9 +127,28 @@ public final class GlyphAtlas {
         return run;
     }
 
+    /** Keep each grapheme, including its combining marks, in one face. Null entries use the primary font. */
+    private Font[] substitutes(Font font, String value, char[] chars) {
+        if (fallbacks.length == 0 || font.canDisplayUpTo(chars, 0, chars.length) < 0) { return null; }
+        var faces = new Font[chars.length];
+        var breaks = BreakIterator.getCharacterInstance(Locale.ROOT);
+        breaks.setText(value);
+        for (int start = 0, end = breaks.next(); end != BreakIterator.DONE; start = end, end = breaks.next()) {
+            if (font.canDisplayUpTo(chars, start, end) < 0) { continue; }
+            for (var face : fallbacks) {
+                if (face.canDisplayUpTo(chars, start, end) < 0) {
+                    Arrays.fill(faces, start, end, face);
+                    break;
+                }
+            }
+        }
+        return faces;
+    }
+
     private Run shape(Text text) {
         if (text.value.isEmpty()) { return new Run(text, 0, new Placed[0]); }
         char[] chars = text.value.toCharArray();
+        var faces = substitutes(text.font, text.value, chars);
         var placed = new ArrayList<Placed>(chars.length);
         float advance = 0;
         var bidi = new Bidi(text.value, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
@@ -121,22 +161,39 @@ public final class GlyphAtlas {
         }
         if (count > 1) { Bidi.reorderVisually(levels, 0, order, 0, count); }
         for (int run : order) {
-            int flags = (levels[run] & 1) == 0 ? Font.LAYOUT_LEFT_TO_RIGHT : Font.LAYOUT_RIGHT_TO_LEFT;
-            var vector = text.font.layoutGlyphVector(CONTEXT, chars, bidi.getRunStart(run),
-                  bidi.getRunLimit(run), flags);
-            int n = vector.getNumGlyphs();
-            float[] positions = vector.getGlyphPositions(0, n + 1, null);
-            for (int i = 0; i < n; i++) {
-                float dx = positions[2 * i], dy = positions[2 * i + 1];
-                var key = new Key(text.font, vector.getGlyphCode(i), text.border);
-                var glyph = glyphs.get(key);
-                if (glyph == null) {
-                    glyph = raster(vector.getGlyphOutline(i, -dx, -dy), text.border);
-                    glyphs.put(key, glyph);
+            int start = bidi.getRunStart(run), limit = bidi.getRunLimit(run);
+            boolean rtl = (levels[run] & 1) != 0;
+            int flags = rtl ? Font.LAYOUT_RIGHT_TO_LEFT : Font.LAYOUT_LEFT_TO_RIGHT;
+            // Shape contiguous spans in visual order, keeping the full line as context.
+            while (start < limit) {
+                int from = start, to = limit;
+                var font = text.font;
+                if (faces != null) {
+                    if (rtl) {
+                        from = limit - 1;
+                        while (from > start && faces[from - 1] == faces[from]) { from--; }
+                    } else {
+                        to = start + 1;
+                        while (to < limit && faces[to] == faces[start]) { to++; }
+                    }
+                    if (faces[from] != null) { font = faces[from].deriveFont(font.getSize2D()); }
                 }
-                if (glyph.w > 0) { placed.add(new Placed(advance + dx + glyph.x, dy + glyph.y, glyph)); }
+                var vector = font.layoutGlyphVector(CONTEXT, chars, from, to, flags);
+                int n = vector.getNumGlyphs();
+                float[] positions = vector.getGlyphPositions(0, n + 1, null);
+                for (int i = 0; i < n; i++) {
+                    float dx = positions[2 * i], dy = positions[2 * i + 1];
+                    var key = new Key(font, vector.getGlyphCode(i), text.border);
+                    var glyph = glyphs.get(key);
+                    if (glyph == null) {
+                        glyph = raster(vector.getGlyphOutline(i, -dx, -dy), text.border);
+                        glyphs.put(key, glyph);
+                    }
+                    if (glyph.w > 0) { placed.add(new Placed(advance + dx + glyph.x, dy + glyph.y, glyph)); }
+                }
+                advance += positions[2 * n];
+                if (rtl) { limit = from; } else { start = to; }
             }
-            advance += positions[2 * n];
         }
         return new Run(text, advance, placed.toArray(Placed[]::new));
     }
@@ -145,7 +202,8 @@ public final class GlyphAtlas {
         var box = shape.getBounds();
         if (box.isEmpty()) { return new Glyph(0, 0, 0, 0, 0, 0, 0, 0); }
         if (border >= SIZE / 2) { throw new Full(); }
-        int padding = (int) Math.ceil(border);
+        // Preserve partially covered pixels just outside the ink when a projected label is small.
+        int padding = (int) Math.ceil(border) + GUTTER / 2;
         box.grow(padding, padding);
         int w = box.width, h = box.height;
         if (w > SIZE - 2 * GUTTER || h > SIZE - 2 * GUTTER) { throw new Full(); }
@@ -171,12 +229,27 @@ public final class GlyphAtlas {
             ink.dispose();
         }
         byte[] bytes = ((DataBufferByte) image.getRaster().getDataBuffer()).getData();
-        for (int i = 0; i < h; i++) { mask.put((y + i) * SIZE + x, bytes, i * w, w); }
+        for (int i = 0; i < h; i++) { masks[0].put((y + i) * SIZE + x, bytes, i * w, w); }
+        for (int i = 1; i < LEVELS; i++) { reduce(i, w, h); }
         var result = new Glyph(box.x, box.y, w, h, (float) x / SIZE, (float) y / SIZE,
               (float) (x + w) / SIZE, (float) (y + h) / SIZE);
         x += w + 2 * GUTTER;
         rows = Math.max(rows, y + h + GUTTER);
         revision++;
         return result;
+    }
+
+    /** Filter only the new glyph. The gutters isolate its footprint even for an unaligned origin. */
+    private void reduce(int level, int w, int h) {
+        ByteBuffer src = masks[level - 1], dst = masks[level];
+        int pitch = SIZE >> level, stride = 2 * pitch;
+        for (int row = y >> level; row <= (y + h - 1) >> level; row++) {
+            for (int col = x >> level; col <= (x + w - 1) >> level; col++) {
+                int p = 2 * (row * stride + col);
+                int sum = (src.get(p) & 255) + (src.get(p + 1) & 255)
+                      + (src.get(p + stride) & 255) + (src.get(p + stride + 1) & 255);
+                dst.put(row * pitch + col, (byte) ((sum + 2) / 4));
+            }
+        }
     }
 }

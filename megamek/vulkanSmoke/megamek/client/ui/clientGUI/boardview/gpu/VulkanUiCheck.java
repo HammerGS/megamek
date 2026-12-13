@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 
+import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 
@@ -20,7 +21,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         // Every submission reuses the mapped buffer.
         var clean = ByteBuffer.allocate(3 * bytes).order(pixels.order()).put(0, pixels, 0, 3 * bytes);
         var check = new VulkanUiCheck(view, readback, clean);
-        view.ui().updateCard(card, width, height, 1);
+        view.ui().update(view.board(), false, false, card, 1);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
         int normal = check.coverage(first, 1);
@@ -28,14 +29,67 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (!colors.equals(check.draw().slice(0, bytes))) {
             throw new AssertionError("Unchanged card flickered on redraw");
         }
-        view.ui().updateCard(card, width, height, 1.5f);
+        view.ui().update(view.board(), false, false, card, 1.5f);
         int large = check.coverage(check.draw(), 1.5f);
         if (large <= normal) { throw new AssertionError("Increasing UI scale did not enlarge the card"); }
-        view.ui().updateCard("", width, height, 1);
+        view.ui().update(view.board(), false, false, "", 1);
         if (!clean.equals(check.draw())) { throw new AssertionError("Dismissing the card changed the board"); }
         check.blend();
         System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
               normal, large);
+    }
+
+    static void tactical(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path output)
+          throws IOException {
+        var board = view.board();
+        var scene = board.scene();
+        for (int turn = 0; turn < 2; turn++) {
+            if (turn == 1) { camera.orbit(60, 0); }
+            var plain = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            int bytes = plain.remaining();
+            var original = ByteBuffer.allocate(bytes).order(plain.order()).put(0, plain, 0, bytes);
+            var check = new VulkanUiCheck(view, readback, original);
+            view.ui().update(board, false, true, "", 1);
+            var pixels = check.draw();
+            if (turn == 0) { VulkanBoardPreview.save(pixels, output); }
+            int chips = check.depthChips(camera, pixels);
+            var outlined = ByteBuffer.allocate(bytes / 3).put(0, pixels, 0, bytes / 3);
+            view.ui().update(board, false, false, "", 1);
+            if (chips > 0 && outlined.equals(check.draw().slice(0, bytes / 3))) {
+                throw new AssertionError("Disabling label outlines left identical pixels");
+            }
+            view.ui().update(board, false, true, "", 1);
+            if (!outlined.equals(check.draw().slice(0, bytes / 3))) {
+                throw new AssertionError("Tactical label redraw was not stable");
+            }
+            System.out.printf("Verified tactical text at %d degrees with %d water labels%n", turn * 60, chips);
+        }
+        camera.orbit(-60, 0);
+        camera.fit(scene);
+        view.ui().clear();
+    }
+
+    /** A water chip must be centered on the projected hex even when rotated. */
+    private int depthChips(BoardCamera camera, ByteBuffer pixels) {
+        int width = view.target().width(), height = view.target().height(), count = 0;
+        for (var tile : view.board().scene().tiles()) {
+            if (!tile.liquid().present() || tile.waterDepth() <= 0 || tile.frozen()) { continue; }
+            var center = new Vector3(BoardGeometry.centerX(tile.coords()), BoardGeometry.centerY(tile.coords()),
+                  tile.elevation() * BoardGeometry.level()).prj(camera.camera.combined);
+            int cx = Math.round((1 + center.x) * width * .5f), cy = Math.round((1 - center.y) * height * .5f);
+            int half = Math.round(12 / camera.camera.zoom);
+            if (half < 3 || cx < half || cy < half || cx + half >= width || cy + half >= height) { continue; }
+            int changed = 0;
+            for (int y = cy - half; y <= cy + half; y++) {
+                for (int x = cx - half; x <= cx + half; x++) {
+                    int p = 4 * (y * width + x);
+                    if (pixels.getInt(p) != clean.getInt(p)) { changed++; }
+                }
+            }
+            if (changed < 3) { throw new AssertionError("Missing tactical depth at " + tile.coords()); }
+            count++;
+        }
+        return count;
     }
 
     private ByteBuffer draw() {
@@ -80,7 +134,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     private void blend() throws IOException {
-        var batch = view.ui().batch();
+        var batch = view.ui().panel();
         try {
             batch.rectangle(0, 0, 4, 4, 0xff000000);
             batch.rectangle(0, 0, 4, 4, 0x80ffffff);

@@ -49,6 +49,33 @@ class GlyphAtlasTest {
     }
 
     @Test
+    void missingSymbolsAndCombiningMarksUseSizedFallbackInVisualOrder() {
+        // Simulate gaps without relying on the fonts installed on the build machine.
+        var primary = new Font(Font.SANS_SERIF, Font.PLAIN, 60) {
+            @Override
+            public int canDisplayUpTo(char[] text, int start, int limit) {
+                for (int i = start; i < limit; i++) {
+                    if (text[i] == '!' || text[i] == '\u0301') { return i; }
+                }
+                return -1;
+            }
+        };
+        var face = new Font(Font.SERIF, Font.PLAIN, 10);
+        var atlas = new GlyphAtlas(face);
+        var sized = face.deriveFont(primary.getSize2D());
+        var expected = quads(atlas.layout(sized, "!"), 0, 0, 1, -1);
+        var rtl = atlas.layout(primary, "\u05d0!");
+        assertEquals(expected.getFirst(), quads(rtl, 0, 0, 1, -1).getFirst());
+        assertSame(rtl, atlas.layout(primary, "\u05d0!"));
+
+        var accent = "e\u0301";
+        var reference = atlas.layout(sized, accent);
+        var actual = atlas.layout(primary, accent);
+        assertEquals(reference.width(), actual.width());
+        assertEquals(quads(reference, 0, 0, 1, -1), quads(actual, 0, 0, 1, -1));
+    }
+
+    @Test
     void coverageIsAntialiasedWithTransparentGuttersAndAnOpaqueSolidTexel() {
         var atlas = new GlyphAtlas();
         var fill = atlas.layout(FONT, "O");
@@ -82,6 +109,26 @@ class GlyphAtlasTest {
         }
         assertTrue(partial);
         return total;
+    }
+
+    @Test
+    void reducingAndRepackingPreservesInkCoverage() {
+        var atlas = new GlyphAtlas();
+        for (String text : List.of("MW 028", "14")) {
+            atlas.layout(FONT, text);
+            long full = ink(atlas.mask(0)) - 255;
+            for (int level = 1; level < GlyphAtlas.LEVELS; level++) {
+                long reduced = ink(atlas.mask(level)) << (2 * level);
+                assertEquals(full, reduced, full * .025, "Coverage at mip " + level);
+            }
+            atlas.reset();
+        }
+    }
+
+    private static long ink(java.nio.ByteBuffer pixels) {
+        long sum = 0;
+        while (pixels.hasRemaining()) { sum += Byte.toUnsignedInt(pixels.get()); }
+        return sum;
     }
 
     @Test
