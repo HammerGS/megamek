@@ -505,6 +505,32 @@ class BoardWaterfallTest {
     }
 
     @Test
+    void curvedWaterfallBanksCarryTheCliffFootOntoTheLowerGround() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        // The two dry banks beside the 2404 waterfall turn down towards the receiving pool at 2505.
+        for (var coords : List.of(new Coords(23, 4), new Coords(24, 3))) {
+            var bank = new BoardSurface(scene, scene.tile(coords));
+            int checked = 0;
+            for (var face : bank.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                var points = List.of(face.a(), face.b(), face.c());
+                for (var toe : points) {
+                    var shade = bank.relief.shade(toe);
+                    if (shade.foot() != 0 || shade.normal().z >= .9f) { continue; }
+                    for (var p : points) {
+                        if (p == toe || bank.relief.shade(p).foot() == 0) { continue; }
+                        double distance = Math.hypot(p.x - toe.x, p.y - toe.y) / BoardRelief.metres(1);
+                        assertTrue(bank.relief.shade(p).foot() <= distance + .001,
+                              "Cliff foot cannot be farther than the adjacent bank vertex at " + coords);
+                        checked++;
+                    }
+                }
+            }
+            assertTrue(checked > 0, "Expected a sloping bank at " + coords);
+        }
+    }
+
+    @Test
     void fallsThatShareACornerTurnItTogetherWithoutAGap() {
         Coords high = new Coords(3, 3);
         // One pool falling over two neighbouring edges, then two pools side by side falling into one pool.

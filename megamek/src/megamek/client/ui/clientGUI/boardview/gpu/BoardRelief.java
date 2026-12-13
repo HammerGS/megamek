@@ -3525,6 +3525,16 @@ final class BoardRelief {
                 if (site.level() == self.level() && other != null && other.level() != site.level()) {
                     boolean down = other.level() < site.level();
                     (down ? drop : rise).add(new float[] { x0, y0, x1, y1, levels, down ? rim : foot });
+                    // At a waterfall the lower bank bends well inside its nominal edge. Measure to the
+                    // sculpted foot too, so the next row of ground cannot jump several metres from zero.
+                    if (!down && site == self && rims[e] != null && edge(e).profiled
+                          && (ca.stream != null || cb.stream != null)) {
+                        Vector3[] bank = rims[e];
+                        for (int i = 1; i < bank.length; i++) {
+                            Vector3 a = bank[i - 1], b = bank[i];
+                            rise.add(new float[] { a.x, a.y, b.x, b.y, levels, 0 });
+                        }
+                    }
                 }
             }
         }
