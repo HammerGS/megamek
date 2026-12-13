@@ -12,16 +12,20 @@ import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.List;
 
-import megamek.client.ui.gdx.UiTheme;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Rectangle;
+import megamek.client.ui.gdx.UiDefaults;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.vulkan.VulkanUi;
 
 /** Layout of the map preview's captured two-column card, in framebuffer pixels. */
 final class VulkanMapCard {
     private final Font regular, heading;
+    private final Rectangle bounds = new Rectangle();
+    private final Matrix4 shift = new Matrix4();
 
     VulkanMapCard() throws IOException {
-        regular = VulkanBoardUi.face(UiTheme.ROBOTO);
+        regular = VulkanBoardUi.face(UiDefaults.ROBOTO);
         heading = VulkanBoardUi.face("Roboto/Roboto-CondensedMedium.ttf");
     }
 
@@ -54,7 +58,7 @@ final class VulkanMapCard {
         var small = regular.deriveFont(11.5f * scale);
         var rows = text.split("\n");
         var head = GpuMapHexCard.cells(rows[0]);
-        var title = atlas.layout(heading.deriveFont(16 * scale), UiTheme.upper(head[0]));
+        var title = atlas.layout(heading.deriveFont(16 * scale), UiDefaults.upper(head[0]));
         var level = atlas.layout(font, head[1]);
         List<Line> lines = new ArrayList<>();
         for (int i = 1; i < rows.length; i++) {
@@ -64,10 +68,11 @@ final class VulkanMapCard {
         }
         float step = 17 * scale;
         int top = bottom - Math.round(61 * scale + lines.size() * step);
+        bounds.set(left, top, right - left, bottom - top);
         int split = top + Math.round(44 * scale);
-        int primary = argb8888(UiTheme.TEXT), muted = argb8888(UiTheme.MUTED);
-        ui.rectangle(left, top, right - left, bottom - top, argb8888(UiTheme.PANEL));
-        ui.rectangle(left, split, right - left, Math.max(1, Math.round(scale)), argb8888(UiTheme.LINE));
+        int primary = argb8888(UiDefaults.TEXT), muted = argb8888(UiDefaults.MUTED);
+        ui.rectangle(left, top, right - left, bottom - top, argb8888(UiDefaults.PANEL));
+        ui.rectangle(left, split, right - left, Math.max(1, Math.round(scale)), argb8888(UiDefaults.LINE));
         float titleScale = fit(title, room * .6f);
         int x = left + pad, after = x + Math.round(title.width() * titleScale + 8 * scale);
         title.draw(x, top + Math.round(29 * scale), titleScale, primary, ui);
@@ -82,6 +87,18 @@ final class VulkanMapCard {
             }
             baseline += step;
         }
+    }
+
+    /** Shift the retained panel away from a measurement without rebuilding or uploading its text. */
+    void avoid(VulkanUi.Layer ui, GpuCardPlacement.Line line, int width, int height) {
+        if (line == null || !line.overlaps(bounds)) {
+            ui.projection(null);
+            return;
+        }
+        float gap = width - bounds.x - bounds.width;
+        var other = new Rectangle(gap, bounds.y, bounds.width, bounds.height);
+        if (line.overlaps(other)) { other.setPosition(bounds.x, gap); }
+        ui.projection(shift.setToOrtho2D(bounds.x - other.x, bounds.y - other.y, width, height).val);
     }
 
     private static float fit(GlyphAtlas.Run text, float room) {

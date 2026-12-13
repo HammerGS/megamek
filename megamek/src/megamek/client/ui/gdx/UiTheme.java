@@ -53,14 +53,14 @@ import megamek.client.ui.design.DesignTokens.Mode;
  * thread and disposes it there, after its stage; the tokens are shared and read-only.
  */
 public final class UiTheme implements Disposable {
-    public static final Color TEXT = Color.valueOf("F1F4F0");
+    public static final Color TEXT = UiDefaults.TEXT;
     public static final Color ACCENT = Color.valueOf("CBD3D0");
-    public static final Color MUTED = Color.valueOf("9AA6A3");
+    public static final Color MUTED = UiDefaults.MUTED;
     public static final Color DISABLED = Color.valueOf("5F6B69");
-    public static final Color PANEL = rgba(18, 24, 26, .92f);
+    public static final Color PANEL = UiDefaults.PANEL;
     public static final Color PANEL2 = rgba(28, 36, 38, .97f);
     public static final Color POP = Color.valueOf("172022");
-    public static final Color LINE = rgba(255, 255, 255, .08f);
+    public static final Color LINE = UiDefaults.LINE;
     public static final Color RAIL = rgba(158, 170, 164, .6f);
     public static final Color CORNER = Color.valueOf("EEF5EF");
     public static final Color TICK = Color.valueOf("75817C");
@@ -79,7 +79,7 @@ public final class UiTheme implements Disposable {
     /** A bar's track. */
     public static final Color TRACK = new Color(1, 1, 1, .1f);
 
-    public static final String ROBOTO = "Roboto/Roboto-VariableFont_wdth,wght.ttf";
+    public static final String ROBOTO = UiDefaults.ROBOTO;
     /** Roboto's italics; its named instances are numbered as the upright face's. */
     public static final String ROBOTO_ITALIC = "Roboto/Roboto-Italic-VariableFont_wdth,wght.ttf";
     // FreeType's 1-based named instances of the shipped variable Roboto, in its fvar order.
@@ -517,7 +517,7 @@ public final class UiTheme implements Disposable {
 
     /** Upper-cases titles, captions and buttons at display time, so source strings stay searchable. */
     public static String upper(String text) {
-        return text.toUpperCase(Locale.ROOT);
+        return UiDefaults.upper(text);
     }
 
     /**
@@ -534,7 +534,7 @@ public final class UiTheme implements Disposable {
 
     /** A CSS rgba() color: channels of 0 to 255 and an alpha of 0 to 1. */
     public static Color rgba(int red, int green, int blue, float alpha) {
-        return new Color(red / 255f, green / 255f, blue / 255f, alpha);
+        return UiDefaults.rgba(red, green, blue, alpha);
     }
 
     /** A token's hue at another alpha, so a derived surface follows its token. */

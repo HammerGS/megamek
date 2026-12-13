@@ -133,7 +133,9 @@ tasks.register('vulkanPreview', JavaExec) {
         // Isolate test log rotation from the running client.
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
-        classpath = sourceSets.vulkanSmoke.runtimeClasspath + files(shaders)
+        // Board smoke tests must run with the preview's runtime dependencies. Only kit comparisons need GL.
+        classpath = (board ? sourceSets.vulkanSmoke.output + sourceSets.vulkan.runtimeClasspath
+                : sourceSets.vulkanSmoke.runtimeClasspath) + files(shaders)
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
