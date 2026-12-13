@@ -25,11 +25,12 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRow;
 record VulkanPromptCheck(VulkanUiCheck frames, GpuBoardSource source) {
     void verify(Path output, Runnable blockedPick) throws IOException {
         source.dialogSupport(VulkanPrompt::supports);
-        var input = post(new DialogRequest(0, DialogKind.INPUT, "Deployment", "Enter a level", false,
-              List.of("Select", "Cancel"), 0, 1, List.of(), List.of(), "", false, "1", 0, 3, List.of()));
-        if (await(input) != null || source.dialog() != null) {
-            throw new AssertionError("Unsupported input did not return to Swing");
+        var form = post(new DialogRequest(0, DialogKind.FORM, "Settings", "", false,
+              List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, null, null, null, List.of()));
+        if (await(form) != null || source.dialog() != null) {
+            throw new AssertionError("Unsupported form did not return to Swing");
         }
+        input();
 
         var choice = ask(new DialogRequest(0, DialogKind.CHOICE, "Deployment", "Choose a level", false,
               List.of("Select", "Cancel"), 0, 1, List.of(new DialogRow("Ground", "", null, true),
@@ -90,6 +91,65 @@ record VulkanPromptCheck(VulkanUiCheck frames, GpuBoardSource source) {
             throw new AssertionError("Prompt lingered over the settled unit");
         }
         System.out.println("Verified nested Swing prompts, checkbox, disabled row and exact board restoration");
+    }
+
+    private void input() throws IOException {
+        var number = ask(new DialogRequest(0, DialogKind.INPUT, "Elevation", "Enter a level", false,
+              List.of("Select", "Cancel"), 0, 1, List.of(), List.of(), "", false, "2", -2, 3, List.of()));
+        var shown = source.dialog();
+        var modal = prompt();
+        long original = color(frames.draw());
+        modal.key(GLFW_KEY_RIGHT);
+        modal.type("4");
+        if (colorAfterUpdate() == original) { throw new AssertionError("Numeric edit was invisible"); }
+        modal.key(GLFW_KEY_ENTER);
+        var target = frames.view().target();
+        modal.click(target.width() / 2 - 32, target.height() / 2 + 45);
+        if (published() != shown) { throw new AssertionError("Accepted 24 above the maximum"); }
+        for (String value : List.of("-", "-3", "2147483648")) {
+            modal.key(GLFW_KEY_A, GLFW_MOD_CONTROL, 0);
+            modal.type(value);
+            modal.key(GLFW_KEY_KP_ENTER);
+            if (published() != shown) { throw new AssertionError("Accepted invalid number " + value); }
+        }
+        modal.key(GLFW_KEY_A, GLFW_MOD_CONTROL, 0);
+        modal.type("-x2");
+        if (colorAfterUpdate() == original) { throw new AssertionError("Lost corrected number"); }
+        modal.key(GLFW_KEY_ENTER);
+        var answer = await(number);
+        if (answer.button() != 0 || !"-2".equals(answer.text())) {
+            throw new AssertionError("Expected the minimum legal level " + answer);
+        }
+
+        var name = ask(new DialogRequest(0, DialogKind.INPUT, "Name", "Edit the name", false,
+              List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, "Selected", null, null, List.of()));
+        modal = prompt();
+        // Paste replaces the initial selection. Navigate over a combined character and delete a full surrogate pair.
+        modal.type("Ár\tvíz\n " + Character.toString(0x1f30d) + "e\u0301");
+        modal.key(GLFW_KEY_LEFT);
+        modal.key(GLFW_KEY_BACKSPACE);
+        modal.key(GLFW_KEY_END);
+        modal.key(GLFW_KEY_BACKSPACE);
+        modal.type("東京!");
+        modal.key(GLFW_KEY_LEFT, GLFW_MOD_SHIFT, 0);
+        modal.key(GLFW_KEY_DELETE);
+        colorAfterUpdate();
+        modal.key(GLFW_KEY_ENTER);
+        modal.type("stale");
+        answer = await(name);
+        if (!"Árvíz 東京".equals(answer.text())) { throw new AssertionError("Unicode edit lost text " + answer); }
+
+        var cancel = ask(new DialogRequest(0, DialogKind.INPUT, "Note", "", false,
+              List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, null, null, null, List.of()));
+        modal = prompt();
+        modal.type("Long note ".repeat(100));
+        long end = colorAfterUpdate();
+        modal.key(GLFW_KEY_HOME);
+        if (end == colorAfterUpdate()) { throw new AssertionError("Long input did not scroll with the caret"); }
+        modal.key(GLFW_KEY_ESCAPE);
+        answer = await(cancel);
+        if (answer.button() != 1 || answer.text() != null) { throw new AssertionError("Escape submitted text"); }
+        System.out.println("Verified Vulkan prompt text, bounded integers, Unicode editing and cancellation");
     }
 
     private void multi() throws IOException {

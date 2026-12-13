@@ -22,6 +22,8 @@ final class VulkanInput implements AutoCloseable {
     private VulkanPrompt prompt;
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
+    // Keep key commands and translated characters in event order, isolated from camera shortcuts.
+    private final ArrayDeque<Runnable> promptEvents = new ArrayDeque<>();
     private float logicalScale = 1, scale;
     private final double[] x = new double[1], y = new double[1];
     private GpuBoardClicks.Pick hover;
@@ -40,11 +42,18 @@ final class VulkanInput implements AutoCloseable {
             glfwSetCursorPosCallback(window, (handle, x, y) -> drag(x, y));
             glfwSetScrollCallback(window, (handle, horizontal, vertical) -> wheel -= vertical);
             glfwSetKeyCallback(window, this::key);
+            glfwSetCharCallback(window, (handle, codepoint) -> {
+                var active = prompt;
+                if (active != null && active.editing()) {
+                    promptEvents.add(() -> active.type(Character.toString(codepoint)));
+                }
+            });
             glfwSetWindowFocusCallback(window, (handle, focused) -> {
                 if (!focused) {
                     release();
                     held.clear();
                     presses.clear();
+                    promptEvents.clear();
                     discardClick();
                     escape = false;
                     panX = panY = orbitX = orbitY = wheel = 0;
@@ -120,11 +129,16 @@ final class VulkanInput implements AutoCloseable {
     }
 
     private void key(long window, int key, int scan, int action, int mods) {
-        if (action == GLFW_REPEAT) { return; }
-        if (prompt != null) {
-            if (action == GLFW_PRESS) { presses.add(key); }
+        var active = prompt;
+        if (active != null) {
+            boolean edit = active.editing() && (key == GLFW_KEY_BACKSPACE || key == GLFW_KEY_DELETE
+                  || key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT);
+            if (action == GLFW_PRESS || action == GLFW_REPEAT && edit) {
+                promptEvents.add(() -> active.key(key, mods, window));
+            }
             return;
         }
+        if (action == GLFW_REPEAT) { return; }
         var command = switch (key) {
             case GLFW_KEY_W -> KeyCommandBind.SCROLL_NORTH;
             case GLFW_KEY_S -> KeyCommandBind.SCROLL_SOUTH;
@@ -255,6 +269,7 @@ final class VulkanInput implements AutoCloseable {
         release();
         held.clear();
         presses.clear();
+        promptEvents.clear();
         panX = panY = orbitX = orbitY = wheel = 0;
         previous = glfwGetTime();
         if (named != null) {
@@ -269,7 +284,7 @@ final class VulkanInput implements AutoCloseable {
         if ((resetClick || escape) && clicks != null) { clicks.cancelClick(); }
         resetClick = false;
         if (prompt != null) {
-            while (!presses.isEmpty()) { prompt.key(presses.remove()); }
+            while (!promptEvents.isEmpty()) { promptEvents.remove().run(); }
             if (wheel != 0) { prompt.scroll((int) Math.copySign(Math.ceil(Math.abs(wheel) * 3), wheel)); }
             if (clicked) { prompt.click(host.metrics().pixelX(clickX), host.metrics().pixelY(clickY)); }
             wheel = 0;
@@ -345,6 +360,7 @@ final class VulkanInput implements AutoCloseable {
     public void close() {
         release();
         free(glfwSetWindowFocusCallback(window, null));
+        free(glfwSetCharCallback(window, null));
         free(glfwSetKeyCallback(window, null));
         free(glfwSetScrollCallback(window, null));
         free(glfwSetCursorPosCallback(window, null));

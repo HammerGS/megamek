@@ -31,6 +31,7 @@ final class VulkanPrompt {
     private final boolean multi;
     private final List<String> actions;
     private final int limit;
+    private final VulkanTextField field;
     // The highlighted row is independent of its check mark. Tab moves focus from the list to the controls.
     private int control = -1;
     private Font font, body;
@@ -42,7 +43,8 @@ final class VulkanPrompt {
 
     static boolean supports(DialogRequest request) {
         var kind = request.kind();
-        return (kind == DialogKind.MESSAGE || kind == DialogKind.CHOICE || kind == DialogKind.MULTI)
+        return (kind == DialogKind.MESSAGE || kind == DialogKind.CHOICE || kind == DialogKind.MULTI
+              || kind == DialogKind.INPUT && request.rows().isEmpty() && request.fields().isEmpty())
               && (request.image() == null || request.image().isEmpty())
               && request.rows().stream().noneMatch(row -> row.icon() != null);
     }
@@ -51,6 +53,8 @@ final class VulkanPrompt {
         this.source = source;
         this.request = request;
         checked = request.checkboxInitial();
+        field = request.kind() == DialogKind.INPUT
+              ? new VulkanTextField(request.initialText(), request.min(), request.max()) : null;
         for (int i = 0; i < request.rows().size(); i++) {
             if (request.rows().get(i).enabled()) { enabledRows.set(i); }
         }
@@ -85,6 +89,7 @@ final class VulkanPrompt {
     }
 
     boolean answered() { return answered; }
+    boolean editing() { return field != null; }
     void invalidate() { dirty = true; }
 
     private BitSet selectable() {
@@ -92,6 +97,10 @@ final class VulkanPrompt {
     }
 
     private boolean enabled(int row) { return row >= 0 && selectable().get(row); }
+
+    private boolean canPress(int button) {
+        return button >= 0 && button < request.buttons().size() && (button != 0 || field == null || field.valid());
+    }
 
     private void answer(int button) {
         if (answered || request != source.dialog()) { return; }
@@ -101,17 +110,32 @@ final class VulkanPrompt {
             if (multi) { choice = ticks.stream().boxed().toList(); }
             else if (selected >= 0) { choice = List.of(selected); }
         }
-        source.answer(request.id(), new DialogAnswer(button, choice, null, checked, List.of()));
+        String text = button == 0 && field != null && field.valid() ? field.text() : null;
+        source.answer(request.id(), new DialogAnswer(button, choice, text, checked, List.of()));
     }
 
-    void key(int key) {
+    void type(String text) {
+        if (field == null || answered || request != source.dialog()) { return; }
+        field.insert(text);
+        dirty = true;
+    }
+
+    void key(int key) { key(key, 0, 0); }
+
+    void key(int key, int mods, long window) {
         if (answered || request != source.dialog()) { return; }
         lastRow = -1;
+        if (field != null && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_ENTER && key != GLFW_KEY_KP_ENTER
+              && key != GLFW_KEY_PAGE_UP && key != GLFW_KEY_PAGE_DOWN) {
+            field.key(key, mods, window);
+            dirty = true;
+            return;
+        }
         switch (key) {
             case GLFW_KEY_ESCAPE -> answer(request.cancelButton());
             case GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER -> {
                 int button = request.defaultButton();
-                if (button >= 0 && button < request.buttons().size()) { answer(button); }
+                if (canPress(button)) { answer(button); }
             }
             case GLFW_KEY_SPACE -> {
                 if (control >= 0) { activate(control); }
@@ -194,13 +218,18 @@ final class VulkanPrompt {
 
     void click(int px, int py) {
         if (answered || request != source.dialog() || px < x || px >= x + room) { return; }
+        if (field != null && py >= actionsY && py < actionsY + 34 * scale) {
+            field.click(px);
+            dirty = true;
+            return;
+        }
         boolean action = multi && py >= actionsY && py < actionsY + step * 1.5f;
         if (action || py >= buttonY && py < buttonY + step * 1.5f) {
             int count = action ? actions.size() : request.buttons().size();
             int index = (int) ((px - x) * count / room);
             if (index >= count || px >= x + room * (index + 1) / count - 4 * scale) { return; }
             if (action) { activate(index); }
-            else { answer(index); }
+            else if (canPress(index)) { answer(index); }
         } else if (py >= checkboxY && py < buttonY) {
             toggle();
         } else if (py >= y && py < y + visible * step) {
@@ -251,7 +280,7 @@ final class VulkanPrompt {
             append(row.detail(), i, true);
         }
         float check = request.checkbox().isEmpty() ? 0 : step * 1.5f;
-        float extra = multi ? step * 1.9f : 0;
+        float extra = multi || field != null ? step * 1.9f : 0;
         float fixed = 130 * scale + check + extra;
         visible = Math.min(lines.size(), Math.max(1, (int) ((height - fixed - 24 * scale) / step)));
         y = (height - fixed - visible * step) * .5f + 55 * scale;
@@ -263,7 +292,7 @@ final class VulkanPrompt {
     }
 
     void draw(VulkanUi.Layer ui, GlyphAtlas atlas, Font regular, int w, int h, float factor) {
-        float minimum = 177 + (multi ? 44 : 0) + (request.checkbox().isEmpty() ? 0 : 35);
+        float minimum = 177 + (multi || field != null ? 44 : 0) + (request.checkbox().isEmpty() ? 0 : 35);
         float adjusted = Math.min(factor, Math.min(w / 300f, h / minimum));
         if (width != w || height != h || scale != adjusted) { layout(regular, w, h, adjusted); }
         if (!dirty) { return; }
@@ -318,6 +347,19 @@ final class VulkanPrompt {
             ui.rectangle(x + room - 3 * scale, y + unit * first, 3 * scale, unit * visible, MUTED);
         }
         if (multi) { buttons(ui, atlas, actions, actionsY, true); }
+        if (field != null) {
+            boolean valid = field.valid();
+            int error = 0xffff897a;
+            float span = room;
+            if (!field.range.isEmpty()) {
+                var label = atlas.layout(font, field.range);
+                float fit = Math.min(1, room * .45f / Math.max(1, label.width()));
+                span -= fit * label.width();
+                label.draw(x + span, actionsY + 22 * scale, fit, valid ? MUTED : error, ui);
+                span -= 12 * scale;
+            }
+            field.draw(ui, atlas, body, x, actionsY, span, scale, TEXT, valid ? ACCENT : error);
+        }
         if (!request.checkbox().isEmpty()) {
             if (control == actions.size()) { ui.rectangle(x, checkboxY, room, step, 0xff214842); }
             box(ui, x, checkboxY, checked, true);
@@ -339,8 +381,8 @@ final class VulkanPrompt {
         for (int i = 0; i < labels.size(); i++) {
             float slot = room / labels.size(), span = slot - 4 * scale;
             float left = x + i * slot;
-            boolean main = !actionsRow && i == request.defaultButton();
-            boolean active = !actionsRow || available(i);
+            boolean active = actionsRow ? available(i) : canPress(i);
+            boolean main = active && !actionsRow && i == request.defaultButton();
             ui.rectangle(left, top, span, 1.5f * step, main ? ACCENT : active ? 0xff334043 : 0xff222c2e);
             if (actionsRow && control == i) { ui.rectangle(left, top, span, 2 * scale, ACCENT); }
             var label = atlas.layout(font, labels.get(i));
