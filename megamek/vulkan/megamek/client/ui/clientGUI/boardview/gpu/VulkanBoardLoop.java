@@ -189,7 +189,7 @@ final class VulkanBoardLoop {
     private void loadingDialog(VulkanBoardSession view, float scale) throws IOException {
         if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
             var battle = view.ui().battle(view, game, timeline.history, host);
-            battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, false, 0, scale);
+            battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, timeline.busy(), 0, scale);
             view.input().battle(battle);
         } else {
             if (view.input().battle() != null) { view.input().battle().clear(); }
@@ -219,6 +219,9 @@ final class VulkanBoardLoop {
             return false;
         }
         view.ui().prepareOutline();
+        if (source instanceof GpuBoardSource game) {
+            timeline.hud(view.ui().battle(view, game, timeline.history, host).hud);
+        }
         installations++;
         var installed = board.scene();
         var sky = timeline.atmosphere();
@@ -250,12 +253,11 @@ final class VulkanBoardLoop {
                 var battle = view.ui().battle(view, game, timeline.history, host);
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
-                boolean busy = timeline.running() || timeline.playback.reviewing() || timeline.history.replaying();
-                battle.prepare(frame, view.units(), pick, busy, elapsed, factor);
+                battle.prepare(frame, view.units(), pick, timeline.busy(), elapsed, factor);
                 board.eid(battle.tuning.wireframe());
                 var hud = battle.hud.state;
-                var current = hud.presented(frame);
-                view.units().marks(view.ui().bands(), current.withScene(board.scene()), hud, battle.hovered(), current.scene());
+                var current = timeline.presented();
+                view.units().marks(view.ui().bands(), current, hud, battle.hovered(), pick.coords());
                 view.ui().route(board, current, game, battle.hovered(), factor);
                 view.input().battle(battle);
             }

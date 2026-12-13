@@ -6,9 +6,9 @@ final class VulkanPlayback {
     final UnitPlayback playback = new UnitPlayback();
     final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
     private final BoardCameraFocus focus;
-    private BoardSource.Frame frame;
-    private BoardScene shown;
-    private boolean replaced, dirty;
+    private GpuHud hud;
+    private BoardSource.Frame frame, shown;
+    private boolean replaced, dirty, playing;
 
     /** Offscreen comparisons use a fixed pose independent of client requests. */
     VulkanPlayback() { focus = null; }
@@ -17,23 +17,30 @@ final class VulkanPlayback {
         focus = new BoardCameraFocus(camera, playback, history);
     }
 
-    BoardScene scene() { return shown; }
+    void hud(GpuHud hud) { this.hud = hud; }
+    BoardScene scene() { return shown == null ? null : shown.scene(); }
     BoardSource.Frame frame() { return frame; }
+    BoardSource.Frame presented() { return shown; }
     boolean replaced() { return replaced; }
     boolean running() { return history.running(); }
+    boolean busy() { return running() || playback.reviewing() || history.replaying(); }
     BoardAtmosphere.Settings atmosphere() { return frame.scenarioAtmosphere(); }
 
     void take(BoardSource source, double elapsed) {
         var next = source.takeFrame();
-        accept(next, elapsed, source.isEditor(), source.userCenterSequence());
+        accept(next, elapsed, source.isEditor(), source.userCenterSequence(),
+              source instanceof GpuBoardSource game ? game.dialog() : null);
+        // Only the live queue owns client completion. The battle HUD consumes report popups in GpuBoardLabels.
         source.playbackState(next, running());
+        if (!source.isGameplay()) { history.takeShown(); }
     }
 
     void accept(BoardSource.Frame next, double elapsed, boolean editor) {
-        accept(next, elapsed, editor, -1);
+        accept(next, elapsed, editor, -1, null);
     }
 
-    private void accept(BoardSource.Frame next, double elapsed, boolean editor, long userCenterSequence) {
+    private void accept(BoardSource.Frame next, double elapsed, boolean editor, long userCenterSequence,
+          GpuBoardWindow.DialogRequest dialog) {
         var scene = next.scene();
         var previous = frame == null ? null : frame.scene();
         if (previous == null && scene == null) {
@@ -49,6 +56,7 @@ final class VulkanPlayback {
             history.clear();
             if (focus != null) { focus.boardChanged(); }
             dirty = true;
+            playing = false;
         }
         var last = frame;
         frame = next;
@@ -56,45 +64,48 @@ final class VulkanPlayback {
             shown = null;
             return;
         }
-        // A map republishes controls at 30 Hz. An idle board needs no new animation or pose work.
-        if (!replaced && !running() && next.timeline().isEmpty() && next.reports() == last.reports()
-              && scene.units() == previous.units() && scene.tiles() == previous.tiles()) {
-            dirty |= previous.selectedId() != scene.selectedId();
-            shown = scene;
-            // Locating a unit or hex can change only the focus request, with no new geometry or motion.
-            if (focus != null) {
-                focus.update(shown, next.centerRequest(), null, next.status(), userCenterSequence, null);
+        // Report controls can start or cancel a review between two otherwise identical publications.
+        boolean active = playing || busy();
+        BoardScene.Animation instant = null;
+        if (replaced || active || !next.timeline().isEmpty() || next.reports() != last.reports()
+              || scene.units() != previous.units() || scene.tiles() != previous.tiles()) {
+            history.accept(next.timeline(), scene, next.reports(), ignored -> false);
+            if (editor && !replaced && scene.tiles() != previous.tiles() && next.timeline().isEmpty()) {
+                history.skip();
             }
-            return;
+            var live = history.live(scene);
+            if (hud != null) { hud.updateState(next, busy(), dialog); }
+            if (focus != null && !focus.fitted()) {
+                focus.update(live, next.centerRequest(), null, next.status(), userCenterSequence, hud);
+            }
+            instant = history.speed() == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
+            history.advance(replaced ? 0 : elapsed, state -> focus == null || focus.prepare(state, live, hud));
+            scene = playback.present(live);
+            playback.takeCompletedAttacks();
+            playback.takeDetonations();
+            playback.takeBrokenTrees();
         }
-        boolean moving = running();
-        history.accept(next.timeline(), scene, next.reports(), ignored -> false);
-        if (editor && !replaced && scene.tiles() != previous.tiles() && next.timeline().isEmpty()) { history.skip(); }
-        var live = history.live(scene);
-        if (focus != null && !focus.fitted()) {
-            focus.update(live, next.centerRequest(), null, next.status(), userCenterSequence, null);
+        playing = busy();
+        var presented = next.withScene(scene);
+        if (hud != null) {
+            hud.updateState(next, playing, dialog);
+            presented = hud.state.presented(presented);
         }
-        var instant = history.speed() == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
-        history.advance(replaced ? 0 : elapsed, state -> focus == null || focus.prepare(state, live, null));
-        var presented = playback.present(live);
+        // Locating a unit or hex can change only the focus request, with no new geometry or motion.
         if (focus != null) {
-            focus.update(presented, next.centerRequest(), instant, next.status(), userCenterSequence, null);
+            focus.update(presented.scene(), next.centerRequest(), instant, presented.status(), userCenterSequence, hud);
         }
-        dirty |= moving || running() || !next.timeline().isEmpty() || shown == null
-              || shown.units() != presented.units() || shown.selectedId() != presented.selectedId();
+        dirty |= active || playing || !next.timeline().isEmpty() || shown == null
+              || shown.scene().units() != presented.scene().units()
+              || shown.scene().selectedId() != presented.scene().selectedId();
         shown = presented;
-        // The preview has no battle effects or report popups to consume these one-shot notifications.
-        playback.takeCompletedAttacks();
-        playback.takeDetonations();
-        playback.takeBrokenTrees();
-        history.takeShown();
     }
 
     /** Bind the current poses once per change, including the final tick of a motion and every fresh installation. */
     boolean apply(VulkanBoardRenderer board, boolean installed) {
-        if ((dirty || installed) && !board.units(shown, playback)) { return false; }
+        if ((dirty || installed) && !board.units(shown.scene(), playback)) { return false; }
         // A deployment can become solid while retaining the same pose and unit list.
-        board.status(frame.status());
+        board.status(shown.status());
         dirty = false;
         return true;
     }

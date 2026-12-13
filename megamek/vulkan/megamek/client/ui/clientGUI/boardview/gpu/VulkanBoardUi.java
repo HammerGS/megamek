@@ -38,6 +38,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanMapCard map;
     private VulkanBattleHud battle;
     private VulkanMovePath path;
+    private VulkanTacticalLabels annotations;
     private String card = "";
     private int width, height;
     private float scale;
@@ -52,6 +53,14 @@ final class VulkanBoardUi implements AutoCloseable {
     VulkanUi.Layer panel() { return panel; }
 
     void clear() {
+        if (battle != null) { battle.clear(); }
+        if (outline != null) { outline.clear(); }
+        hovered = null;
+        projection = null;
+        clearText();
+    }
+
+    private void clearText() {
         if (labels != null) { labels.clear(projected); }
         if (panel != null) {
             panel.clear();
@@ -59,12 +68,9 @@ final class VulkanBoardUi implements AutoCloseable {
             measurement.clear();
         }
         if (path != null) { path.clear(); }
-        if (battle != null) { battle.clear(); }
+        if (annotations != null) { annotations.clear(); }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
-        if (outline != null) { outline.clear(); }
-        hovered = null;
-        projection = null;
     }
 
     static Font face(String path) throws IOException {
@@ -87,7 +93,7 @@ final class VulkanBoardUi implements AutoCloseable {
         try {
             layout(board, types, outlines, text, factor, los);
         } catch (GlyphAtlas.Full full) {
-            clear();
+            clearText();
             atlas.reset();
             layout(board, types, outlines, text, factor, los);
         }
@@ -103,6 +109,7 @@ final class VulkanBoardUi implements AutoCloseable {
         atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
         batch = new VulkanUi(gpu, cache, target, atlas);
         projected = batch.addLayer();
+        annotations = new VulkanTacticalLabels(batch.addLayer());
         path = new VulkanMovePath(batch.addLayer());
         measurement = batch.addLayer();
         panel = batch.addLayer();
@@ -122,7 +129,7 @@ final class VulkanBoardUi implements AutoCloseable {
         try {
             label = atlas.layout(font, text);
         } catch (GlyphAtlas.Full full) {
-            clear();
+            clearText();
             atlas.reset();
             label = atlas.layout(font, text);
         }
@@ -201,15 +208,20 @@ final class VulkanBoardUi implements AutoCloseable {
     void route(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
           float factor) throws IOException {
         initialize();
-        var colors = game.uiPreferences().movementColors();
-        var shown = frame.withScene(board.scene());
         try {
-            path.update(atlas, regular(), camera, shown, hovered, colors, target.width(), target.height(), factor, board.picking());
+            actions(board, frame, game, hovered, factor);
         } catch (GlyphAtlas.Full full) {
-            clear();
+            clearText();
             atlas.reset();
-            path.update(atlas, regular(), camera, shown, hovered, colors, target.width(), target.height(), factor, board.picking());
+            actions(board, frame, game, hovered, factor);
         }
+    }
+
+    private void actions(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
+          float factor) throws IOException {
+        annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
+        path.update(atlas, regular(), camera, frame, hovered, game.uiPreferences().movementColors(),
+              target.width(), target.height(), factor, board.picking());
     }
 
     /** One depth-tested world batch survives board replacements. The installed unit renderer borrows it. */

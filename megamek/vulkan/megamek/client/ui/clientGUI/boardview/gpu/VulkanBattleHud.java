@@ -113,7 +113,8 @@ final class VulkanBattleHud implements AutoCloseable {
         units = models;
         busy = playing;
         pick = pointer;
-        hud.updateState(next, playing, source.dialog());
+        // Normal frames have already applied this state before playback and camera framing.
+        if (models == null) { hud.updateState(next, playing, source.dialog()); }
         hovered = hud.clicks.clickedUnit(next, pick.coords(), pick.entityId());
     }
 

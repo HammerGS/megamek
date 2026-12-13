@@ -14,6 +14,7 @@ import org.megamek.render.InstancePass;
 final class VulkanCamera {
     // View projection, eye, LOD clock and three light rows fit in 128 push-constant bytes.
     final float[] camera = new float[32];
+    float annotationLift;
     final float[] planes = new float[InstancePass.PLANE_FLOATS], lightPlanes = new float[InstancePass.PLANE_FLOATS];
     private final OrthographicCamera sun = new OrthographicCamera();
     private final Vector3 corner = new Vector3();
@@ -32,6 +33,8 @@ final class VulkanCamera {
         } else {
             for (int i = 2; i < 16; i += 4) { camera[i] = .5f * (camera[i + 1] - camera[i]); }
         }
+        // GpuTactical.renderPlanes shifts clip depth before conversion from [-w,w] to [w,0].
+        annotationLift = -.5f * view.projection.val[10] * GpuTactical.PLANE_SEE_THROUGH_LEVELS * BoardGeometry.level();
         camera[16] = board.camera.position.x;
         camera[17] = board.camera.position.y;
         camera[18] = board.camera.position.z;

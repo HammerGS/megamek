@@ -10,8 +10,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.ResolvedAttack;
+import megamek.common.enums.GamePhase;
+import megamek.common.units.Targetable;
+import megamek.common.units.UnitLocation;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -41,6 +46,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             }
             render(board, view.target(), view.commands(), readback, 0);
             long sensorBytes = view.gpu().memoryUsage().bufferBytes();
+            check.replay(fixture, view);
             check.visibility(fixture, view, path.resolve(name + "-units-focus.png"));
             long backup = view.gpu().memoryUsage().bufferBytes() - sensorBytes;
             if (backup <= 0) { throw new AssertionError("Expected shadow backup on first caster"); }
@@ -100,6 +106,53 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     private ByteBuffer copyFrame() {
         var image = render(board, target, commands, readback, 0);
         return ByteBuffer.allocate(image.remaining()).order(image.order()).put(image.duplicate()).flip();
+    }
+
+    /** A report can start and finish an animation without any new server publications. */
+    private void replay(VulkanUnitFixture fixture, VulkanBoardSession view) throws IOException {
+        var units = view.units();
+        var start = fixture.start();
+        var scene = start.scene();
+        var actor = scene.units().stream().filter(unit -> unit.id() == fixture.id()).findFirst().orElseThrow();
+        int enemy = fixture.tracked().movements().getFirst().entityId();
+        var target = scene.units().stream().filter(unit -> unit.id() == enemy).findFirst().orElseThrow();
+        var result = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT,
+              new UnitLocation(actor.id(), actor.location().coords(), 0, 0, scene.boardId()),
+              new UnitLocation(target.id(), target.location().coords(), 0, 0, scene.boardId()),
+              Targetable.TYPE_ENTITY, 0, "ISMediumLaser", 4, true);
+        var event = new GpuReportLog.CombatEvent(result.id(), 1, GamePhase.FIRING, result.kind(),
+              actor.id(), target.id(), "Medium Laser", "LA", true, 5, List.of(), null, 0);
+        var reports = new GpuReportLog.Snapshot(1, GamePhase.FIRING_REPORT, List.of(), Map.of(), List.of(event),
+              List.of(), List.of(), List.of());
+        var idle = new BoardSource.Frame(scene, List.of(), start.context(), start.globalCommands(), start.tooltip(),
+              start.centerRequest(), start.boardGeneration(), start.actorName(), start.scenarioAtmosphere(), reports,
+              start.status(), start.panels());
+        var timeline = new VulkanPlayback();
+        timeline.accept(start, 0, false);
+        var shot = new BoardScene.Combat(result, actor, target, target.location());
+        timeline.accept(idle.withTimeline(List.of(shot)), 0, false);
+        timeline.accept(idle, 10, false);
+        var history = timeline.history;
+        if (timeline.busy() || !timeline.apply(board, true) || history.takeShown().size() != 1) {
+            throw new AssertionError("Live shot did not settle with a single popup");
+        }
+        new VulkanUiCheck(view, readback, copyFrame()).firing(idle, timeline, shot);
+        for (boolean replay : List.of(false, true)) {
+            if (replay) { history.replay(null); }
+            else { history.replayStep(history.played().getFirst()); }
+            int before = units.poseRevision();
+            timeline.accept(idle, .01, false);
+            if (!timeline.busy() || timeline.running() || !timeline.apply(board, false)
+                  || before == units.poseRevision() || !history.takeShown().isEmpty()) {
+                throw new AssertionError("Review missed the initial pose, counted as live or popped up early");
+            }
+            int started = units.poseRevision();
+            timeline.accept(idle, 10, false);
+            if (timeline.busy() || !timeline.apply(board, false) || started == units.poseRevision()
+                  || !history.takeShown().equals(history.played())) {
+                throw new AssertionError("Review failed to settle or lost the impact popup");
+            }
+        }
     }
 
     private void visibility(VulkanUnitFixture fixture, VulkanBoardSession view, Path focus) throws IOException {

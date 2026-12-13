@@ -17,6 +17,7 @@ import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -86,12 +87,13 @@ final class VulkanUnits implements AutoCloseable {
     private float growth;
     private int uploadedRuns, shadowPasses;
 
-    void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered, BoardScene current) {
+    void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex) {
         if (marks == null) {
             marks = new VulkanMarks(shapes, ground);
             dirty = true;
         }
-        marks.update(presented, hud, hovered, current);
+        marks.update(presented, hud, hovered, hex,
+              GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty());
     }
 
     void clearMarks() { marks = null; }
@@ -466,7 +468,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
-        int calls = marks == null ? 0 : marks.draw(cmd, target, camera.camera, tactical);
+        int calls = marks == null ? 0 : marks.draw(cmd, target, camera, tactical);
         if (preview == null) { return calls; }
         System.arraycopy(camera.camera, 0, ghostPush, 0, 16);
         Matrix4.mul(ghostPush, ghostTransform.val);

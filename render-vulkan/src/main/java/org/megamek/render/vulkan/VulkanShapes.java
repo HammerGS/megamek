@@ -7,7 +7,9 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -18,7 +20,7 @@ public final class VulkanShapes implements AutoCloseable {
     private final VulkanDevice gpu;
     private final boolean triangles;
     private final boolean ownsPipelines;
-    private VulkanShapes retained;
+    private final List<VulkanShapes> retained = new ArrayList<>();
     private int firstVisible;
     private final IdentityHashMap<VkCommandBuffer, VulkanBuffer.Vertices> slots = new IdentityHashMap<>();
     private ByteBuffer points = ByteBuffer.allocateDirect(64 * STRIDE).order(ByteOrder.nativeOrder());
@@ -76,11 +78,11 @@ public final class VulkanShapes implements AutoCloseable {
         hidden = parent.hidden;
     }
 
-    /** Borrow a second triangle stream with its own upload revisions. The owning batch closes both streams. */
-    public VulkanShapes retainedTriangles() {
+    /** Independent streams share both pipelines and survive board changes. The owning batch closes them. */
+    public VulkanShapes retainedTriangles(int index) {
         if (!triangles || !ownsPipelines) { throw new IllegalStateException("Expected the owning triangle batch"); }
-        if (retained == null) { retained = new VulkanShapes(this); }
-        return retained;
+        while (retained.size() <= index) { retained.add(new VulkanShapes(this)); }
+        return retained.get(index);
     }
 
     public void clear() {
@@ -180,7 +182,8 @@ public final class VulkanShapes implements AutoCloseable {
 
     @Override
     public void close() {
-        if (retained != null) { retained.close(); }
+        retained.forEach(VulkanShapes::close);
+        retained.clear();
         slots.values().forEach(VulkanBuffer.Vertices::close);
         slots.clear();
         if (!ownsPipelines) { return; }

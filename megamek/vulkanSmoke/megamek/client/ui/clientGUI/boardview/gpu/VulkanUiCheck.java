@@ -9,10 +9,13 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.List;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.common.units.Entity;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -239,24 +242,80 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         return count;
     }
 
+    /** Vary only the board drawing commands over the same settled actors, lighting, camera and clock. */
+    void firing(BoardSource.Frame frame, VulkanPlayback timeline, BoardScene.Combat shot) throws IOException {
+        var units = view.units();
+        int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
+        var bands = view.ui().bands();
+        var state = new GpuHudState(timeline.history);
+        var from = shot.attacker().location();
+        var to = shot.target().location();
+        var border = new BoardScene.RangeBorder(from.coords(), 63, Color.rgb888(Color.MAGENTA), "S");
+        var line = new BoardScene.FiringLine(new BoardScene.Waypoint(from.coords(), from.elevation() + 1, 0),
+              new BoardScene.Waypoint(to.coords(), to.elevation() + 1, 0), Color.rgb888(Color.YELLOW),
+              false, shot.attacker().id(), TargetKey.unit(shot.target().id()));
+        var declared = fireCommands(frame, List.of(line), List.of());
+        var clear = fireCommands(frame, List.of(), List.of());
+        try {
+            units.marks(bands, fireCommands(frame, List.of(), List.of(border)), state, Entity.NONE, null);
+            // At 85% opacity the top rail can retain up to 108 sRGB levels from a white background.
+            int walls = tinted(draw(), Color.MAGENTA, 112);
+            units.marks(bands, clear, state, Entity.NONE, null);
+            if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
+
+            units.marks(bands, declared, state, Entity.NONE, null);
+            int arrows = tinted(draw(), UiTheme.MINT, 3);
+            if (arrows < 32) { throw new AssertionError("Firing arrow pixels " + arrows); }
+            timeline.playback.review(shot);
+            units.marks(bands, declared, state, Entity.NONE, null);
+            if (!clean.equals(draw())) { throw new AssertionError("Declared arrow remained during combat"); }
+            timeline.playback.review(null);
+            units.marks(bands, declared, state, Entity.NONE, null);
+            if (arrows != tinted(draw(), UiTheme.MINT, 3)) { throw new AssertionError("Arrow did not return"); }
+            units.marks(bands, clear, state, Entity.NONE, null);
+            if (!clean.equals(draw()) || uploads != units.uploadedRuns() || shadows != units.shadowPasses()) {
+                throw new AssertionError("Firing overlays changed the board, unit uploads or shadows");
+            }
+            System.out.printf("Verified %d range wall and %d firing arrow pixels, including combat suppression%n",
+                  walls, arrows);
+        } finally {
+            timeline.playback.review(null);
+            units.clearMarks();
+        }
+    }
+
+    private static BoardSource.Frame fireCommands(BoardSource.Frame frame, List<BoardScene.FiringLine> lines,
+          List<BoardScene.RangeBorder> borders) {
+        var scene = frame.scene();
+        return frame.withScene(new BoardScene(scene.boardId(), scene.width(), scene.height(), scene.tiles(),
+              scene.units(), scene.plannedPath(), scene.selectedId(), scene.phase(), scene.commands(), scene.light(),
+              lines, borders));
+    }
+
+    private int tinted(ByteBuffer image, Color tint, int tolerance) {
+        int pixels = 0;
+        int bytes = view.target().width() * view.target().height() * 4;
+        for (int i = 0; i < bytes; i += 4) {
+            if (image.getInt(i) != clean.getInt(i) && Math.abs((image.get(i) & 255) - tint.r * 255) < tolerance
+                  && Math.abs((image.get(i + 1) & 255) - tint.g * 255) < tolerance
+                  && Math.abs((image.get(i + 2) & 255) - tint.b * 255) < tolerance) { pixels++; }
+        }
+        return pixels;
+    }
+
     /** The strongest band is fully opaque. A normal side ring cannot produce its full mint or coral. */
     void glow(BoardSource.Frame frame, GpuHudState state, boolean acting, Path path) throws IOException {
         var units = view.units();
         int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
         frame = state.presented(frame.withScene(view.board().scene()));
-        units.marks(view.ui().bands(), frame, state, Entity.NONE, frame.scene());
+        units.marks(view.ui().bands(), frame, state, Entity.NONE, null);
         var image = draw();
         VulkanBoardPreview.save(image, path);
         var tint = acting ? GpuBoardMarks.MINT : GpuBoardMarks.CORAL;
-        int pixels = 0;
+        int pixels = tinted(image, tint, 3);
         int bytes = view.target().width() * view.target().height() * 4;
-        for (int i = 0; i < bytes; i += 4) {
-            if (image.getInt(i) != clean.getInt(i) && Math.abs((image.get(i) & 255) - tint.r * 255) < 3
-                  && Math.abs((image.get(i + 1) & 255) - tint.g * 255) < 3
-                  && Math.abs((image.get(i + 2) & 255) - tint.b * 255) < 3) { pixels++; }
-        }
         var saved = ByteBuffer.allocate(bytes).put(0, image, 0, bytes);
-        units.marks(view.ui().bands(), frame, state, Entity.NONE, frame.scene());
+        units.marks(view.ui().bands(), frame, state, Entity.NONE, null);
         if (pixels < 64 || !saved.equals(draw().slice(0, bytes))) {
             throw new AssertionError("Missing or unstable " + (acting ? "actor" : "focus") + " glow, pixels " + pixels);
         }
@@ -272,11 +331,11 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var units = view.units();
         state.inspected = enemy;
         frame = frame.withScene(view.board().scene());
-        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, frame.scene());
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, null);
         int bytes = view.target().width() * view.target().height() * 4;
         var inspected = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
         state.inspected = Entity.NONE;
-        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, frame.scene());
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, null);
         if (!inspected.equals(draw().slice(0, bytes))) { throw new AssertionError("Concealed target retained focus"); }
         units.clearMarks();
     }

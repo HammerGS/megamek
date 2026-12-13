@@ -2,11 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -14,7 +16,19 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** The window owns the batch. Only the current presentation supplies its poses and target information. */
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
-    private final VulkanDeployment deployment;
+    private final VulkanTactical terrain;
+    private final VulkanShapes ranges, actions;
+    private final float[] above = new float[16];
+    private VulkanShapes output;
+    private List<BoardScene.RangeBorder> borders = List.of();
+    private List<BoardScene.FiringLine> captured = List.of(), lines = List.of();
+    private GpuBattleStatus.Snapshot status;
+    private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
+    private BoardScene scene;
+    private GpuFireOrders.Snapshot fire;
+    private GpuPhysicalOptions.Snapshot physical;
+    private boolean rebuild, overhead;
+    private boolean hidden;
     private final GpuBoardMarks marks = new GpuBoardMarks();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> footprints = new IdentityHashMap<>();
     private long drawn = -1;
@@ -24,13 +38,50 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
 
     VulkanMarks(VulkanShapes bands, VulkanScene.Picking ground) {
         this.bands = bands;
-        deployment = new VulkanDeployment(ground);
+        surfaces.installed(ground.surfaces()::get);
+        terrain = new VulkanTactical(bands.retainedTriangles(0), ground);
+        ranges = bands.retainedTriangles(1);
+        actions = bands.retainedTriangles(2);
+        ranges.clear();
+        actions.clear();
     }
 
-    void update(BoardSource.Frame presented, GpuHudState hud, int hovered, BoardScene current) {
-        deployment.update(bands, current);
+    void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows) {
+        var scene = presented.scene();
+        terrain.update(scene, hex, !presented.panels().move().route().isEmpty());
+        if (!borders.equals(scene.rangeBorders())) {
+            begin(ranges);
+            for (var contour : BoardFiringGeometry.rangeContours(scene)) {
+                var color = new Color((contour.getFirst().border().rgb() << 8) | 255);
+                for (var side : contour) {
+                    BoardFiringGeometry.range(BoardFiringGeometry.rangeWall(scene, side), color, this);
+                }
+            }
+        }
+        borders = scene.rangeBorders();
+        var panels = presented.panels();
+        rebuild |= fire != panels.fire() || physical != panels.physical()
+              || panels.physical().active() && !GpuBoardMarks.sameDrawing(this.scene, scene);
+        this.scene = scene;
+        physical = panels.physical();
+        if (captured != scene.firingLines() || status != presented.status() || fire != presented.panels().fire()
+              || hidden != hideArrows) {
+            captured = scene.firingLines();
+            status = presented.status();
+            fire = presented.panels().fire();
+            hidden = hideArrows;
+            var visible = hidden ? List.<BoardScene.FiringLine>of() : BoardFiringGeometry.lines(captured, status, fire);
+            rebuild |= !lines.equals(visible);
+            lines = visible;
+        }
         // Tokens use world rings in both views until tactical units have their own bases.
         marks.update(presented, hud, false, hovered);
+    }
+
+    private void begin(VulkanShapes stream) {
+        output = stream;
+        output.clear();
+        last = null;
     }
 
     void clearPoses() {
@@ -45,12 +96,28 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     }
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
-    int draw(VkCommandBuffer cmd, VulkanTarget target, float[] view, boolean top) {
-        int calls = deployment.draw(cmd, target, view, top);
+    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean top) {
+        int calls = terrain.draw(cmd, target, camera, top);
+        float[] view = camera.camera;
+        calls += ranges.draw(cmd, target, view);
+        if (rebuild || overhead != top && physical.active()) {
+            begin(actions);
+            for (var line : lines) { BoardFiringGeometry.arrow(scene, line, this); }
+            BoardActionGeometry.draw(scene, surfaces, fire, physical, top, this);
+            overhead = top;
+            rebuild = false;
+        }
+        if (actions.triangleCount() > 0) {
+            if (top) {
+                // The tactical camera shows declarations over unit bases, without writing depth.
+                System.arraycopy(view, 0, above, 0, 16);
+                for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
+            }
+            calls += actions.draw(cmd, target, top ? above : view);
+        }
         if (marks.empty()) { return calls; }
         if (drawn != marks.revision() || top != tactical) {
-            bands.clear();
-            last = null;
+            begin(bands);
             if (!top) { marks.draw(true, footprints::get, this); }
             bands.endHidden();
             marks.draw(false, footprints::get, this);
@@ -68,6 +135,6 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             blue = GpuColor.linear(color.b);
             last = color;
         }
-        bands.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, red, green, blue, opacity);
+        output.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, red, green, blue, opacity);
     }
 }
