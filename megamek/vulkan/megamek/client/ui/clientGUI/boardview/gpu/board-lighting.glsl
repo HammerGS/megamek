@@ -14,8 +14,12 @@ vec3 directLight(float incidence) {
     return u_illumination[0].rgb * mix(1.0, visibility(max(incidence, 0.0)), u_illumination[0].w);
 }
 
+vec3 sunOnGround(vec3 light) {
+    return u_illumination[0].rgb * max(light.z, 0.0);
+}
+
 vec3 groundBounce(vec3 light) {
-    return GROUND_ALBEDO * (u_illumination[1].rgb + u_illumination[0].rgb * max(light.z, 0.0));
+    return GROUND_ALBEDO * (u_illumination[1].rgb + sunOnGround(light));
 }
 
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
@@ -63,9 +67,11 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 sun = directLight(incidence);
 #ifdef SOIL_PASS
     if (bedDepth > 0.0) {
-        sun *= 1.0 + caustic;
-        vec3 scattered = sky * occlusion + sun * max(L.z, 0.0);
-        return submergedLight(indirect + sun * (matte + sheen), base, scattered, bedDepth);
+        // A bank shadows direct light on the bed. Scattered daylight comes from the water column,
+        // so applying the same shadow to it would outline the bed triangles through the water.
+        float focus = 1.0 + caustic;
+        vec3 scattered = sky * occlusion + sunOnGround(L) * focus;
+        return submergedLight(indirect + sun * focus * (matte + sheen), base, scattered, bedDepth);
     }
 #endif
     return indirect + sun * (matte + sheen);
