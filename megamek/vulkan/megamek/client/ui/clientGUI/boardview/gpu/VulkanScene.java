@@ -31,7 +31,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Map<Coords, BoardBridge.Shape> bridges, float floor) {
         BoardGeometry.Hit hit(Ray ray) {
-            return BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
+            var nearest = BoardGeometry.hit(scene, ray, scene.tiles(), floor, surfaces::get);
+            for (var entry : bridges.entrySet()) {
+                var span = entry.getValue().pick(scene, entry.getKey(), ray, true,
+                      nearest == null ? Float.POSITIVE_INFINITY : nearest.distance());
+                if (span != null) { nearest = span; }
+            }
+            return nearest;
         }
     }
 

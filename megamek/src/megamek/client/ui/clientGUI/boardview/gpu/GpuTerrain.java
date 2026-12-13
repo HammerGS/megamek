@@ -10424,14 +10424,12 @@ final class GpuTerrain implements Disposable {
                 var bridge = entry.getValue().bridgeShape;
                 if (bridge == null) { continue; }
                 // No one stands on a pier: the hover outline looks past it to the deck or the ground.
-                float distance = bridge.hit(ray, !walkable);
-                if (distance < nearest) {
-                    nearest = distance;
-                    ray.getEndPoint(hit, (float) Math.sqrt(distance));
-                    var footprint = BoardGeometry.tile(scene, hit.x, hit.y);
-                    result = footprint == null ? entry.getKey() : footprint.coords();
-                    hardSurface = false;
-                    receiver = "bridge";
+                var span = bridge.pick(scene, entry.getKey(), ray, !walkable, nearest);
+                if (span != null) {
+                    nearest = span.distance();
+                    result = span.coords();
+                    hardSurface = span.hardSurface();
+                    receiver = span.receiver();
                     if (struck != null) { struck[0] = null; }
                 }
             }

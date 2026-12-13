@@ -7,6 +7,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.zip.CRC32C;
 
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -20,6 +21,10 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
         var check = new VulkanEidCheck(board, target, commands, readback);
         var reference = ByteBuffer.allocate(12 * target.width() * target.height());
         try {
+            // The first orbit anchors the pivot to the installed terrain and changes the eye depth.
+            // Establish that pivot before comparing the entire depth attachment after a round trip.
+            camera.orbit(0, 0);
+            var projection = camera.camera.combined.val.clone();
             board.eid(true);
             check.steady(reference, scene, path.resolve(name + "-eid.png"), 1);
             var picks = VulkanBoardPreview.verifyPicks(board, scene, camera, readback.mapped());
@@ -27,6 +32,9 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
             camera.orbit(30, 0);
             if (reference.mismatch(check.frame(1.5f)) < 0) { throw new AssertionError("EID ignored camera orbit"); }
             camera.orbit(-30, 0);
+            if (!Arrays.equals(projection, camera.camera.combined.val)) {
+                throw new AssertionError("EID orbit did not return to its original projection");
+            }
             check.same(reference, 1.75f);
 
             // Reproduce GpuWireframeSmokeTest's modular roof and wall regression on its original board.

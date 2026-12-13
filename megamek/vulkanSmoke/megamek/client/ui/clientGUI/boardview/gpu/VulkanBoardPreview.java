@@ -340,9 +340,9 @@ public final class VulkanBoardPreview {
                 throw new AssertionError("Replaying the same frame changed a pixel");
             }
         }
-        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, "
+        System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d bridge picks, "
                     + "%d animated pixels, %d refraction pixels%n",
-              path, ids.cardinality(), covered, picks.ground(), picks.water(), animated, board.snapshotPixels());
+              path, ids.cardinality(), covered, picks.ground(), picks.water(), picks.bridges(), animated, board.snapshotPixels());
     }
 
     private static int verifyWater(BoardScene scene, ByteBuffer first, ByteBuffer later) {
@@ -366,27 +366,48 @@ public final class VulkanBoardPreview {
         return changed;
     }
 
-    record Picks(int ground, int water) { }
+    record Picks(int ground, int water, int bridges) { }
 
     static Picks verifyPicks(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera,
           ByteBuffer pixels) {
         int count = WIDTH * HEIGHT;
         int stride = Math.ceilDiv(scene.tiles().size(), 192);
-        int open = 0, verified = 0, water = 0, pools = 0;
+        int open = 0, verified = 0, water = 0, pools = 0, bridges = 0;
         for (int i = 0; i < scene.tiles().size(); i++) {
             var tile = scene.tiles().get(i);
             if (tile.backdrop().present() || tile.liquid().molten() || tile.frozen()) { continue; }
             boolean wet = tile.liquid().present();
-            if (wet ? board.eid() : i % stride != stride / 2) { continue; }
+            var bridge = BoardBridge.standing(tile);
+            boolean deck = bridge != null && bridge.elevation() > 0 && !board.eid();
+            if (!deck && (wet ? board.eid() : i % stride != stride / 2)) { continue; }
             var center = BoardGeometry.center(tile.coords(), tile.groundLevel());
-            if (wet) { center.z = BoardGeometry.waterZ(tile); }
+            if (deck) { center.z = BoardBridge.deckZ(tile); }
+            else if (wet) { center.z = BoardGeometry.waterZ(tile); }
             var ndc = center.cpy().prj(camera.camera.combined);
             int x = (int) ((1 + ndc.x) * .5f * WIDTH);
             int y = (int) ((1 - ndc.y) * .5f * HEIGHT);
             if (x < 1 || y < 1 || x >= WIDTH - 1 || y >= HEIGHT - 1) { continue; }
             if (!wet && tile.features().isEmpty()) { open++; }
             var hit = board.pick(x, y, WIDTH, HEIGHT);
-            if (hit == null || wet != (hit.face() == null)) { continue; }
+            if (deck) {
+                // A raised span can have a pitched approach, a rail or a gap. Require a bridge pick wherever
+                // the framebuffer independently confirms a flat deck at the projected centre.
+                var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
+                if (ray.direction.z >= 0) { continue; }
+                float t = (center.z - ray.origin.z) / ray.direction.z;
+                float depth = (1 + ray.origin.mulAdd(ray.direction, t).prj(camera.camera.combined).z) * .5f;
+                int p = y * WIDTH + x;
+                float z = pixels.getFloat(4 * (2 * count + p));
+                if (pixels.getInt(4 * (count + p)) == VulkanScene.id(scene, tile.coords())
+                      && Math.abs(depth - z) <= 4 * Math.ulp(1f)) {
+                    if (hit == null || !"bridge".equals(hit.receiver()) || !hit.coords().equals(tile.coords())) {
+                        throw new AssertionError("Missed visible deck at " + tile.coords() + ", picked " + hit);
+                    }
+                    bridges++;
+                }
+                continue;
+            }
+            if (hit == null || "bridge".equals(hit.receiver()) || wet != (hit.face() == null)) { continue; }
             // BoardGeometry reports squared distance from the near plane. Keep interior ground, away from
             // cliff and shore triangles which may extend into a neighbouring hex's picking footprint.
             var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
@@ -419,7 +440,7 @@ public final class VulkanBoardPreview {
             throw new AssertionError("Only " + verified + " ground picks verified for " + open + " open samples");
         }
         if (pools >= 8 && water == 0) { throw new AssertionError("No water picks verified for " + pools + " pools"); }
-        return new Picks(verified, water);
+        return new Picks(verified, water, bridges);
     }
 
     private static boolean adjacentId(ByteBuffer pixels, int index, int expected) {

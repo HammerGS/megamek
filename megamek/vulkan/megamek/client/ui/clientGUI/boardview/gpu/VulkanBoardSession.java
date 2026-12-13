@@ -51,10 +51,17 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var input = window == null ? null : new VulkanInput(window.handle(), scene, camera,
                     (x, y) -> pick(window, board, x, y))) {
             // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
+            var picking = revision.picking();
             revision = null;
             System.out.printf("%s, %d upload bytes, %d staging bytes, pipeline cache loaded %s saved %s%n", gpu.name(),
                   board.uploadBytes(), board.stagingBytes(), cache.loaded(), cache.save());
-            frames.run(new VulkanBoardSession(gpu, commands, target, board, units, window, chain, input));
+            var previousPicker = camera.terrainHit;
+            camera.terrainHit = picking::hit;
+            try {
+                frames.run(new VulkanBoardSession(gpu, commands, target, board, units, window, chain, input));
+            } finally {
+                camera.terrainHit = previousPicker;
+            }
         }
     }
 

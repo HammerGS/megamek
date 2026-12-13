@@ -179,6 +179,15 @@ final class BoardBridge {
     record Shape(BoardScene.Surface surface, float level, List<Facet> facets, BoundingBox bounds) {
         float hit(Ray ray) { return hit(ray, true); }
 
+        /** A span can reach into a neighbouring hex. Select the footprint of the actual intersection. */
+        BoardGeometry.Hit pick(BoardScene scene, Coords owner, Ray ray, boolean piers, float nearest) {
+            float distance = hit(ray, piers);
+            if (!(distance < nearest)) { return null; }
+            float t = (float) Math.sqrt(distance);
+            var footprint = BoardGeometry.tile(scene, ray.origin.x + ray.direction.x * t, ray.origin.y + ray.direction.y * t);
+            return new BoardGeometry.Hit(footprint == null ? owner : footprint.coords(), distance, false, "bridge");
+        }
+
         /** The squared distance to the nearest facet the ray meets; without {@code piers}, rays pass the piers. */
         float hit(Ray ray, boolean piers) {
             if (!Intersector.intersectRayBoundsFast(ray, bounds)) { return Float.POSITIVE_INFINITY; }

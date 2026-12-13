@@ -26,6 +26,25 @@ import org.junit.jupiter.api.Test;
 
 class BoardGeometryPickingTest {
     @Test
+    void aSpanOverTheNextHexSelectsTheHitFootprintAndWalkablePicksPassThroughPiers() {
+        var owner = new Coords(4, 3);
+        var next = new Coords(4, 4);
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, 0, 0));
+        var point = BoardGeometry.center(next, 0).add(0, BoardGeometry.height() * .5f - 2, 0);
+        var facets = new ArrayList<BoardBridge.Facet>();
+        for (var part : List.of(BoardBridge.Part.PIER, BoardBridge.Part.TOP)) {
+            float z = part == BoardBridge.Part.PIER ? 3 : 7;
+            BoardBridge.triangle(facets, point.cpy().add(-5, -5, z), point.cpy().add(5, -5, z),
+                  point.cpy().add(0, 8, z), part);
+        }
+        var shape = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, facets);
+        var ray = new Ray(point, Vector3.Z);
+        assertEquals(new BoardGeometry.Hit(next, 9, false, "bridge"), shape.pick(scene, owner, ray, true, 100));
+        assertEquals(new BoardGeometry.Hit(next, 49, false, "bridge"), shape.pick(scene, owner, ray, false, 100));
+        assertNull(shape.pick(scene, owner, ray, false, 49), "The ground wins a tied hit");
+    }
+
+    @Test
     void badlandsRimRocksOverhangingTheLakeBelongToTheRaisedHex() {
         // Recessed transition rims can keep this board's small rocks inside their owner's hex. The sharp-rim
         // presentation deliberately exercises the overhang whose visible geometry must win over the lake below.

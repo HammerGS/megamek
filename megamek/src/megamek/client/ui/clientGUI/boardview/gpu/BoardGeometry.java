@@ -383,8 +383,9 @@ final class BoardGeometry {
             float x = centerX(tile.coords()), y = centerY(tile.coords());
             // Whether the ray passes over the footprint at all before its top, which takes the neighbours: a ray straight
             // down passes over a hex and its neighbours only.
-            bounds.set(new Vector3(x - halfWidth, y - halfHeight, floor - .005f),
-                  new Vector3(x + halfWidth, y + halfHeight, 1e9f));
+            bounds.min.set(x - halfWidth, y - halfHeight, floor - .005f);
+            bounds.max.set(x + halfWidth, y + halfHeight, 1e9f);
+            bounds.update();
             if (!Intersector.intersectRayBounds(ray, bounds, hit)) {
                 order++;
                 continue;
