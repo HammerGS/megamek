@@ -33,6 +33,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private int scatter;
     private final VulkanMeshPass mesh, impostors, water, edges, tokens;
     private final VulkanUnits units;
+    private final VulkanShadow shadow;
+    private final VulkanMeshPass depth;
+    private final int fieldCasters;
+    private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
     private boolean eid;
     private final int meshDraws, opaqueDraws, waterDraws;
@@ -66,10 +70,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth);
             var renderer = new VulkanBoardRenderer(camera, revision, batch, mesh, impostors, water, edges, tokens,
-                  units, bytes, uploads.stagingBytes(), lighting);
+                  units, shadow, depth, bytes, uploads.stagingBytes(), lighting);
             var cmd = uploads.finish();
-            renderer.shadow(cmd, shadow, depth);
-            if (tokens != null) { shadow.save(cmd); }
+            renderer.shadow(cmd);
             uploads.submit();
             return renderer;
         } catch (RuntimeException | Error failure) {
@@ -80,13 +83,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private VulkanBoardRenderer(BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass water, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
+          VulkanMeshPass tokens, VulkanUnits units, VulkanShadow shadow, VulkanMeshPass depth,
+          long bytes, int stagingBytes, BoardAtmosphere.Lighting lighting) {
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.mesh = mesh;
         this.edges = edges;
         this.tokens = tokens;
+        this.shadow = shadow;
+        this.depth = depth;
         this.units = units;
         firstRoad = revision.firstRoad();
         afterRoad = revision.afterRoad();
@@ -105,6 +111,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var box = revision.box();
         var sun = new Vector3(lighting.direction()).scl(-1);
         camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
+        int casters = 0;
+        for (var group : groups) { casters |= group.casters(shadow.size() / camera.lightSpan()); }
+        fieldCasters = casters;
     }
 
     void eid(boolean enabled) {
@@ -139,16 +148,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return picking.hit(VulkanCamera.ray(board, x, y, width, height));
     }
 
-    private void shadow(VkCommandBuffer cmd, VulkanShadow target, VulkanMeshPass depth) {
+    private void shadow(VkCommandBuffer cmd) {
+        tacticalShadow = board.tactical();
         var shadowLod = new VulkanLod();
-        shadowLod.update(target.size() / camera.lightSpan(), 0, false);
-        batch.cull(cmd, camera.lightPlanes, 0, shadowLod.current(), 0, 0);
+        shadowLod.update(shadow.size() / camera.lightSpan(), 0, false);
+        trees.shadow(cmd, batch);
+        batch.cull(cmd, camera.lightPlanes, 0, shadowLod.current(tacticalShadow ? 0 : fieldCasters), 0, 0);
         VulkanInstancePass.beforeDraw(cmd);
-        target.begin(cmd);
-        depth.bind(cmd, target.size(), target.size(), camera.camera);
+        shadow.begin(cmd);
+        depth.bind(cmd, shadow.size(), shadow.size(), camera.camera);
         batch.draw(cmd, depth, 0, meshDraws);
-        target.end(cmd);
+        shadow.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
+        if (tokens != null) { shadow.save(cmd); }
     }
 
     double seconds() { return seconds; }
@@ -164,6 +176,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
+        // Tactical hides scatter. Refit only on a view change, before restoring the camera's visible runs.
+        if (!eid && fieldCasters != 0 && tacticalShadow != board.tactical()) { shadow(cmd); }
         detail(cmd, seconds);
         if (grouped) {
             batch.cullGroups(cmd, camera.planes, opaqueDraws + waterDraws, eid);

@@ -85,7 +85,7 @@ public final class VulkanShadow implements AutoCloseable {
 
     public void begin(VkCommandBuffer cmd) { begin(cmd, pass); }
 
-    /** Save the entire static map once after end(). Both the image and its backup stay on the device. */
+    /** Save the static map after a refit. Both the image and its backup stay on the device. */
     public void save(VkCommandBuffer cmd) {
         if (cache == null) { throw new IllegalStateException("No dynamic shadow cache"); }
         copy(cmd, true, 0, 0, size, size);

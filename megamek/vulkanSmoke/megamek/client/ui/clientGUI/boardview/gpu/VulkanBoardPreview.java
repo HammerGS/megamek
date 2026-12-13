@@ -176,13 +176,19 @@ public final class VulkanBoardPreview {
         var close = ByteBuffer.allocate(bytes * 3).order(frame.order()).put(0, frame, 0, bytes * 3);
         camera.setTactical(true, scene);
         var bare = render(board, view.target(), view.commands(), readback, 0);
-        int id = VulkanScene.id(scene, at), leaves = 0, stones = 0;
+        int id = VulkanScene.id(scene, at), leaves = 0, stones = 0, shaded = 0;
         for (int y = 4; y < HEIGHT; y += 8) {
             for (int x = 4; x < WIDTH; x += 8) {
                 int i = (y * WIDTH + x) * 4;
                 if (bare.getInt(bytes + i) != id) { continue; }
                 float z = close.getFloat(2 * bytes + i);
-                if (z <= bare.getFloat(2 * bytes + i) + 4 * Math.ulp(1f)) { continue; }
+                float ground = bare.getFloat(2 * bytes + i);
+                if (z == ground && close.getInt(bytes + i) == id) {
+                    // Same receiver in the two views. Only a caster above it can darken the terrain.
+                    if ((bare.get(i + 1) & 255) - (close.get(i + 1) & 255) > 8) { shaded++; }
+                    continue;
+                }
+                if (z <= ground + 4 * Math.ulp(1f)) { continue; }
                 var hit = board.pick(x, y, WIDTH, HEIGHT);
                 if (close.getInt(bytes + i) != id || hit == null || !hit.coords().equals(at) || hit.face() == null) {
                     throw new AssertionError("Lost field owner at " + x + "," + y + ": " + hit);
@@ -212,16 +218,16 @@ public final class VulkanBoardPreview {
                 }
             }
         }
-        if (leaves == 0 || stones == 0) {
-            throw new AssertionError("Field samples: " + leaves + " leaves, " + stones + " stones");
+        if (leaves == 0 || stones == 0 || shaded == 0) {
+            throw new AssertionError("Field samples: " + leaves + " leaves, " + stones + " stones, " + shaded + " shadows");
         }
         camera.setTactical(false, scene);
         var restored = render(board, view.target(), view.commands(), readback, 0);
         if (close.mismatch(restored.slice(0, bytes * 3)) >= 0) {
             throw new AssertionError("Field changed after tactical view");
         }
-        System.out.printf("Verified %d shrub and %d stone samples at %s, stable picks and tactical return%n",
-              leaves, stones, at);
+        System.out.printf("Verified %d shrub, %d stone and %d shadow samples at %s, stable picks and tactical return%n",
+              leaves, stones, shaded, at);
     }
 
     private static void flight(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene, BoardCamera camera,

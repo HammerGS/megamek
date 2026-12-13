@@ -11,14 +11,19 @@ final class VulkanLod {
     /** Keep each plant and its pipework at the same detail level within a prepared chunk. */
     static final class Group {
         final BoundingBox box = new BoundingBox().inf();
-        boolean hasStructures, hasShrubs;
-        float stoneDiameter;
+        boolean hasStructures;
+        float stoneDiameter, shrubDiameter;
         private final VulkanLod structures = new VulkanLod();
         private float pixels;
         private int scatter;
 
         float pixels() { return pixels; }
         boolean stones() { return (scatter & STONES) != 0; }
+
+        // Smaller casters cannot be resolved by a whole-board shadow map.
+        int casters(float texels) {
+            return (stoneDiameter * texels >= 2 ? STONES : 0) | (shrubDiameter * texels >= 2 ? SHRUBS : 0);
+        }
 
         void measure(BoardCamera board, float parallel, boolean dressing) {
             pixels = board.perspective() ? 1 / BoardCamera.worldUnitsPerPixel(board.camera, box) : parallel;
@@ -27,7 +32,7 @@ final class VulkanLod {
         }
 
         boolean select(VulkanLod parallel, float now, boolean dissolve, float[] masks, int at) {
-            if (!hasStructures && !hasShrubs && stoneDiameter == 0) { return false; }
+            if (!hasStructures && shrubDiameter == 0 && stoneDiameter == 0) { return false; }
             if (hasStructures && parallel == null) { structures.update(pixels, now, dissolve); }
             var lod = hasStructures && parallel != null ? parallel : structures;
             // Keep dressing in both masks during structure fades. Shrubs carry their own per-instance timestamps.

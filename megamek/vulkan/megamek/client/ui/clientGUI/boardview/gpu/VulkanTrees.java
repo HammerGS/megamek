@@ -33,9 +33,11 @@ final class VulkanTrees {
     }
 
     private static final class Slot {
+        private static final FloatArray EMPTY = new FloatArray(0);
+
         final String species;
         final int level, first, capacity;
-        final boolean impostor;
+        final boolean impostor, castsShadow;
         final List<GpuTreeInstances.Stand> stands;
         final FloatArray[] uploaded;
         boolean active;
@@ -48,7 +50,8 @@ final class VulkanTrees {
             first = instances.size / INSTANCE_FLOATS;
             uploaded = new FloatArray[stands.size()];
             // The static whole-board shadow uses every far mesh, even for a view showing only impostors.
-            active = level == TreeLod.IMPOSTOR - 1 && TreeLod.pixels(species) != TreeLod.SCATTER;
+            castsShadow = level == TreeLod.IMPOSTOR - 1;
+            active = castsShadow;
             for (int i = 0; i < stands.size(); i++) {
                 var all = stands.get(i).trees.get(species);
                 if (active) {
@@ -62,10 +65,12 @@ final class VulkanTrees {
         }
 
         /** Stand reuses unchanged runs. Only repack a draw when a contributing chunk changed this level. */
-        boolean collect(FloatArray records) {
+        boolean collect(FloatArray records, boolean shadow) {
             boolean changed = false;
             for (int i = 0; i < uploaded.length; i++) {
-                var run = stands.get(i).levels(species)[level];
+                var stand = stands.get(i);
+                var run = !shadow ? stand.levels(species)[level]
+                      : castsShadow ? stand.trees.get(species) : EMPTY;
                 var old = uploaded[i];
                 if (run == old) { continue; }
                 uploaded[i] = run;
@@ -89,6 +94,7 @@ final class VulkanTrees {
     private final FloatArray records = new FloatArray();
     private int firstDraw;
     private float clock;
+    private boolean shadowRuns = true;
 
     /** Placements arrive in prepared chunk order and are consumed before the caller reuses the array. */
     void add(VulkanLod.Group group, String name, float diameter, float[] placement) {
@@ -116,17 +122,25 @@ final class VulkanTrees {
         return slot.active ? slot.capacity : 0;
     }
 
+    /** Reuse the colour ranges when refitting the whole-board shadow on a tactical switch. */
+    void shadow(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
+        if (!shadowRuns) { upload(cmd, batch, true); }
+    }
+
     /** Only changed levels need a transfer. The GPU advances the dissolve from the original signed start time. */
     void update(VkCommandBuffer cmd, VulkanIndexedBatch batch, float now, boolean dissolve) {
         boolean changed = false;
         for (int i = 0; i < chunks.size(); i++) { changed |= chunks.get(i).update(now, now < clock, dissolve); }
         clock = now;
-        if (!changed) { return; }
+        if (changed || shadowRuns) { upload(cmd, batch, false); }
+    }
 
+    private void upload(VkCommandBuffer cmd, VulkanIndexedBatch batch, boolean shadow) {
+        shadowRuns = shadow;
         boolean updating = false;
         for (int i = 0; i < slots.size(); i++) {
             var slot = slots.get(i);
-            if (!slot.collect(records)) { continue; }
+            if (!slot.collect(records, shadow)) { continue; }
             if (!updating) {
                 batch.beginUpdates(cmd);
                 updating = true;
