@@ -49,15 +49,21 @@ final class BoardCameraControls {
     }
 
     static void move(BoardCamera camera, Iterable<KeyCommandBind> commands, float elapsed) {
-        float distance = PAN_PIXELS_PER_SECOND * elapsed;
+        move(camera, commands, elapsed, 1, 1);
+    }
+
+    /** Pan in logical window pixels. Rotation and tilt are angular speeds independent of the framebuffer. */
+    static void move(BoardCamera camera, Iterable<KeyCommandBind> commands, float elapsed, float sx, float sy) {
+        float dx = PAN_PIXELS_PER_SECOND * elapsed * sx;
+        float dy = PAN_PIXELS_PER_SECOND * elapsed * sy;
         float inclination = TILT_DEGREES_PER_SECOND * elapsed;
         float rotation = ROTATE_DEGREES_PER_SECOND * elapsed;
         for (KeyCommandBind command : commands) {
             switch (command) {
-                case SCROLL_NORTH -> camera.pan(0, distance);
-                case SCROLL_SOUTH -> camera.pan(0, -distance);
-                case SCROLL_EAST -> camera.pan(-distance, 0);
-                case SCROLL_WEST -> camera.pan(distance, 0);
+                case SCROLL_NORTH -> camera.pan(0, dy);
+                case SCROLL_SOUTH -> camera.pan(0, -dy);
+                case SCROLL_EAST -> camera.pan(-dx, 0);
+                case SCROLL_WEST -> camera.pan(dx, 0);
                 case CAMERA_TILT_UP -> camera.tilt(-inclination);
                 case CAMERA_TILT_DOWN -> camera.tilt(inclination);
                 case CAMERA_ROTATE_LEFT -> camera.orbit(-rotation, 0);

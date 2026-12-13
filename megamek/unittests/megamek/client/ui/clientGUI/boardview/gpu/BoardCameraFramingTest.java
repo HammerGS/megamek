@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
@@ -558,6 +559,21 @@ class BoardCameraFramingTest {
                 assertTrue(screen.x >= 0 && screen.x <= 500 && screen.y >= 0 && screen.y <= 740);
             }
         }
+    }
+
+    @Test
+    void keyboardPanAndOrbitFollowTheSamePathAtDoublePixelDensity() {
+        var normal = camera(40);
+        var dense = camera(40);
+        dense.resize(2400, 1600, null, 2);
+        var commands = List.of(KeyCommandBind.SCROLL_NORTH, KeyCommandBind.SCROLL_EAST,
+              KeyCommandBind.CAMERA_ROTATE_LEFT, KeyCommandBind.CAMERA_TILT_UP);
+        var start = normal.focus.cpy();
+        BoardCameraControls.move(normal, commands, .1f);
+        BoardCameraControls.move(dense, commands, .1f, 2, 2);
+        assertFalse(start.epsilonEquals(normal.focus, .01f));
+        assertTrue(normal.focus.epsilonEquals(dense.focus, .001f));
+        assertTrue(normal.camera.direction.epsilonEquals(dense.camera.direction, .0001f));
     }
 
     @Test
