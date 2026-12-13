@@ -80,7 +80,7 @@ public final class VulkanBoardPreview {
             }
             var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
             VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera), visible || eid,
-                  Boolean.getBoolean("explicitOffsets"), false, view -> {
+                  Boolean.getBoolean("explicitOffsets"), null, view -> {
                       if (present) {
                           view.board().eid(eid);
                           present(view, camera, fixture, visible);

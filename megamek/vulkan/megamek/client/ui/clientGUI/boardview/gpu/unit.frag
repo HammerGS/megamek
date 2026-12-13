@@ -2,7 +2,7 @@
 layout(location=0) in vec3 world;
 layout(location=1) in vec3 direction;
 layout(location=2) in vec2 texCoord;
-layout(location=3) flat in vec3 pigment;
+layout(location=3) in vec3 pigment;
 layout(location=4) in vec3 relative;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
@@ -32,7 +32,9 @@ void main() {
             vec3 face = visibleFace(dx, dy, V);
             vec3 N = normalize(direction);
             N = shadingNormal(dot(N, face) < 0.0 ? -N : N, face, V);
-            linear = exposed(boardSurface(linear, N, face, V, 0.85, 0.0, 1.0, 0.0));
+            // Opaque rigs store their material factors in the unused artwork UV pair.
+            vec2 finish = token.x < -1.0 ? texCoord : vec2(0.85, 0.0);
+            linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, 1.0, 0.0));
         }
     }
     outColor = vec4(toDisplay(linear), 1.0);

@@ -45,6 +45,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             long backup = view.gpu().memoryUsage().bufferBytes() - sensorBytes;
             if (backup <= 0) { throw new AssertionError("Expected shadow backup on first caster"); }
             System.out.printf("Deferred %d shadow bytes until first visible caster%n", backup);
+            VulkanModelUnitCheck.verify(view, readback, fixture, camera, path, name);
             // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
             var empty = before.withUnits(List.of());
             board.units(empty, playback);
@@ -112,7 +113,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var from = center(enemy.location());
         var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), List.of(), 0,
               TerrainSettings.capture());
-        try (var vacant = new VulkanUnits(empty)) {
+        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
         }
         timeline.accept(fixture.start(), 0, false);

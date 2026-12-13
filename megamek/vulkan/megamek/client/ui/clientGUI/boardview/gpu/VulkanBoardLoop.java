@@ -11,7 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -29,7 +29,7 @@ final class VulkanBoardLoop {
     private int shown, installations;
     private boolean loadingShown;
     private boolean openingGame, closeRequested;
-    private Consumer<BoardSource.Frame> presented = frame -> { };
+    private BiConsumer<VulkanBoardSession, BoardSource.Frame> presented = (view, frame) -> { };
     private boolean eid;
     private double seconds;
 
@@ -43,10 +43,11 @@ final class VulkanBoardLoop {
     }
 
     /** Notify the owning host only after a successful swap, including frames waiting for the first board. */
-    void onPresented(Consumer<BoardSource.Frame> listener) { presented = Objects.requireNonNull(listener); }
+    void onPresented(BiConsumer<VulkanBoardSession, BoardSource.Frame> listener) { presented = Objects.requireNonNull(listener); }
 
-    int run(String filter, boolean offsets, Future<? extends BoardSource> opening, boolean gameplay) throws IOException {
-        openingGame = gameplay;
+    int run(String filter, boolean offsets, Future<? extends BoardSource> opening, UnitDisplayMode gameplay)
+          throws IOException {
+        openingGame = gameplay != null;
         VulkanBoardSession.run(filter, window, VulkanTarget.Mode.DISPLAY, camera, view -> {
             if (source == null) {
                 source = await(view, opening, null);
@@ -189,7 +190,7 @@ final class VulkanBoardLoop {
                 timeline.take(source, 0);
                 if (timeline.scene() != null) { return true; }
                 prompt(view, window.metrics().framebufferScale(source.uiPreferences().scale()));
-                if (view.present()) { presented.accept(timeline.frame()); }
+                if (view.present()) { presented.accept(view, timeline.frame()); }
             }
             return false;
         }
@@ -230,7 +231,7 @@ final class VulkanBoardLoop {
             prompt(view, size.framebufferScale(preference));
             if (!view.present(source, frame, clicks)) { continue; }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
-            presented.accept(frame);
+            presented.accept(view, frame);
             first = false;
             if (++shown == 1) {
                 System.out.printf("First Vulkan preview frame %dx%d in %.1f ms%n", window.width(), window.height(),

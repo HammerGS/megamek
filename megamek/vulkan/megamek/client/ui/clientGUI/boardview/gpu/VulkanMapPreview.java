@@ -32,7 +32,7 @@ public final class VulkanMapPreview {
         String filter = System.getProperty("megamek.vulkan.device", "");
         try (var window = VulkanWindow.standalone("MegaMek - " + input.getFileName(), WIDTH, HEIGHT, false)) {
             var loop = new VulkanBoardLoop(window, limit, start);
-            loop.run(filter, false, capture, false);
+            loop.run(filter, false, capture, null);
         } finally {
             // Closing during map capture still retires the source and its Swing timer when capture finishes.
             capture.thenAcceptAsync(GpuMapSource::close, SwingUtilities::invokeLater);

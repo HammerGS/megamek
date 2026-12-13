@@ -1,0 +1,126 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.render;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.badlogic.gdx.math.Vector3;
+import megamek.common.loaders.EntityLoadingException;
+import megamek.common.loaders.MekFileParser;
+import megamek.common.units.Mek;
+import org.megamek.render.vulkan.VulkanBuffer;
+
+/** Detach the near arm of just one Atlas while the other two share its meshes. */
+final class VulkanDamageCheck {
+    private VulkanDamageCheck() { }
+
+    static void verify(VulkanBoardSession view, VulkanBuffer readback, VulkanUnitFixture fixture,
+          BoardCamera camera, Path path, String name) throws IOException {
+        var scene = view.board().scene();
+        var roster = new ArrayList<>(scene.units());
+        var unit = roster.stream().filter(candidate -> candidate.id() == fixture.id()).findFirst().orElseThrow();
+        int index = roster.indexOf(unit);
+        var right = new Vector3(Vector3.X).rotate(Vector3.Z, -60 * unit.location().facing());
+        int arm = right.dot(camera.camera.direction) < 0 ? Mek.LOC_RIGHT_ARM : Mek.LOC_LEFT_ARM;
+        var damage = detached(arm);
+        var model = unit.model();
+        var changed = new BoardScene.UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(),
+              model.twist(), damage, model.state());
+        roster.set(index, new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(),
+              unit.sensorContact(), unit.annotations(), unit.height(), unit.airborne(), changed, unit.outlineRgb(),
+              unit.footprint(), unit.attachment(), unit.heat()));
+
+        var target = view.target();
+        int w = target.width(), h = target.height();
+        var pixels = render(view.board(), target, view.commands(), readback, 0);
+        var intact = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
+        var status = view.units().status();
+        int sample;
+        try {
+            install(view, scene.withUnits(roster));
+            view.board().status(status);
+            var damaged = render(view.board(), target, view.commands(), readback, 0);
+            save(damaged, path.resolve(name + "-units-models-damage.png"));
+            if (view.units().modelsDrawn() != roster.size()) { throw new AssertionError("Damage lost an Atlas rig"); }
+            sample = compare(intact, damaged, w, h, scene.tiles().size(), index);
+            var hit = view.board().pickUnit(sample % w, sample / w, w, h);
+            if (hit != null && hit.id() == unit.id()) { throw new AssertionError("Detached arm still picked"); }
+        } finally {
+            install(view, scene);
+            view.board().status(status);
+        }
+        if (intact.mismatch(render(view.board(), target, view.commands(), readback, 0)) >= 0
+              || !unit.equals(view.board().pickUnit(sample % w, sample / w, w, h))) {
+            throw new AssertionError("Restoring the Atlas failed to restore color, ID, depth or arm pick");
+        }
+    }
+
+    /** Capture real damage on an independent fixture entity, leaving the game used by later checks unchanged. */
+    private static BoardScene.LocationDamage detached(int arm) throws IOException {
+        var result = new AtomicReference<BoardScene.LocationDamage>();
+        VulkanUiCheck.onSwing(() -> {
+            try {
+                var atlas = new MekFileParser(new File(System.getProperty("megamek.vulkan.unitFixture"))).getEntity();
+                atlas.setLocationBlownOff(arm, true);
+                var damage = UnitModelSelection.damage(atlas);
+                if (!damage.removed().contains(atlas.getLocationAbbr(arm))) {
+                    throw new AssertionError("Missing arm detachment in Atlas snapshot");
+                }
+                result.set(damage);
+            } catch (EntityLoadingException failure) {
+                throw new IllegalStateException(failure);
+            }
+        });
+        return result.get();
+    }
+
+    private static void install(VulkanBoardSession view, BoardScene scene) {
+        var playback = new UnitPlayback();
+        if (view.board().units(scene, playback)) { return; }
+        view.replaceUnits(scene);
+        if (!view.board().units(scene, playback)) { throw new AssertionError("Atlas damage revision did not fit"); }
+    }
+
+    /** A lost arm exposes a deeper surface. Reject changes to the other two instances of the same model. */
+    private static int compare(ByteBuffer intact, ByteBuffer damaged, int w, int h, int tiles, int index) {
+        int size = w * h, id = tiles + 1 + index;
+        int lost = 0, kept = 0, sample = -1;
+        for (int p = 0; p < size; p++) {
+            int at = 4 * (size + p), z = 4 * (2 * size + p);
+            int before = intact.getInt(at), after = damaged.getInt(at);
+            if (before != id) {
+                if (before > tiles && (before != after || intact.getInt(z) != damaged.getInt(z))) {
+                    throw new AssertionError("Damage altered another Atlas at pixel " + p);
+                }
+            } else if (after == id) {
+                kept++;
+            } else if (intact.getFloat(z) > damaged.getFloat(z) && intact.getInt(4 * p) != damaged.getInt(4 * p)) {
+                lost++;
+                if (sample < 0 && p % w > 0 && p % w < w - 1 && p >= w && p < size - w
+                      && exposed(intact, damaged, at, w, id)) { sample = p; }
+            }
+        }
+        if (sample < 0 || lost < 16 || kept < 64) {
+            throw new AssertionError("Expected a missing Atlas arm, lost " + lost + " pixels and kept " + kept);
+        }
+        System.out.printf("Atlas arm exposed %d deeper pixels and retained %d model pixels%n", lost, kept);
+        return sample;
+    }
+
+    private static boolean exposed(ByteBuffer intact, ByteBuffer damaged, int at, int w, int id) {
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                int offset = at + 4 * (y * w + x);
+                if (intact.getInt(offset) != id || damaged.getInt(offset) == id) { return false; }
+            }
+        }
+        return true;
+    }
+}

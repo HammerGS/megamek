@@ -1,0 +1,229 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.render;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.List;
+
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.vulkan.VulkanBuffer;
+
+/** Compare the same identified Atlas units as tokens and articulated models on the same board and camera. */
+record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera) {
+    static void verify(VulkanBoardSession view, VulkanBuffer readback, VulkanUnitFixture fixture,
+          BoardCamera camera, Path path, String name) throws IOException {
+        var check = new VulkanModelUnitCheck(view, readback, camera);
+        var scene = fixture.initial();
+        var tokens = check.copy();
+        if (view.units().modelsDrawn() != 0 || !scene.units().equals(view.board().scene().units())) {
+            throw new AssertionError("Expected the initial identified token roster");
+        }
+        try {
+            camera.setTactical(true, scene);
+            var flat = check.copy();
+            camera.setTactical(false, scene);
+            view.display(UnitDisplayMode.MODELS);
+            var timeline = new VulkanPlayback();
+            timeline.accept(fixture.start(), 0, false);
+            check.apply(timeline);
+            var models = check.copy();
+            save(models, path.resolve(name + "-units-models.png"));
+            var units = view.units();
+            int rigs = units.modelsDrawn(), draws = units.modelDraws();
+            if (rigs != 3 || draws < 2) {
+                throw new AssertionError("Expected three Atlas rigs, got " + rigs + " in " + draws + " draws");
+            }
+            check.compare(models, tokens, false);
+            int enemy = fixture.tracked().movements().getFirst().entityId();
+            Sample start = null;
+            for (var unit : scene.units()) {
+                var at = unit.location();
+                var sample = check.sample(models, unit.id(), BoardGeometry.center(at.coords(), at.elevation()));
+                if (unit.id() == enemy) { start = sample; }
+            }
+            if (start == null) { throw new AssertionError("Missing identified opponent"); }
+
+            int runs = units.uploadedRuns(), shadows = units.shadowPasses();
+            check.apply(timeline);
+            if (models.mismatch(check.draw()) >= 0 || units.uploadedRuns() != runs || units.shadowPasses() != shadows) {
+                throw new AssertionError("Replaying a settled pose changed pixels, instance uploads or shadows");
+            }
+            view.board().eid(true);
+            var thermal = check.draw();
+            if (units.modelsDrawn() != rigs) { throw new AssertionError("EID lost the Atlas rigs"); }
+            check.compare(models, thermal, true);
+            save(thermal, path.resolve(name + "-units-models-thermal.png"));
+            view.board().eid(false);
+            camera.setTactical(true, scene);
+            if (flat.mismatch(check.draw()) >= 0 || units.modelsDrawn() != 0) {
+                throw new AssertionError("Tactical view failed to restore the token image, IDs and depth");
+            }
+            camera.setTactical(false, scene);
+            check.switches(models, tokens);
+            check.closeup(fixture, path.resolve(name + "-units-models-close.png"));
+            VulkanDamageCheck.verify(view, readback, fixture, camera, path, name);
+            check.walk(fixture, timeline, enemy, start, path.resolve(name + "-units-models-walk.png"));
+            System.out.printf("Verified %d Atlas rigs in %d mesh groups, poses, picks, concealment and EID%n",
+                  rigs, draws);
+        } finally {
+            view.board().eid(false);
+            camera.setTactical(false, scene);
+            view.board().units(scene, new UnitPlayback());
+            view.board().status(fixture.start().status());
+            view.display(UnitDisplayMode.ALL_MEEPLES);
+        }
+        if (tokens.mismatch(check.draw()) >= 0 || view.units().modelsDrawn() != 0) {
+            throw new AssertionError("Restoring tokens changed color, depth or IDs");
+        }
+    }
+
+    private void switches(ByteBuffer models, ByteBuffer tokens) {
+        var memory = view.gpu().memoryUsage();
+        long start = System.nanoTime();
+        view.display(UnitDisplayMode.ALL_MEEPLES);
+        if (view.units().modelDraws() == 0 || tokens.mismatch(draw()) >= 0) {
+            throw new AssertionError("Switching to tokens lost resident models or changed the token view");
+        }
+        view.display(UnitDisplayMode.MODELS);
+        if (models.mismatch(draw()) >= 0 || !memory.equals(view.gpu().memoryUsage())) {
+            throw new AssertionError("Returning to models changed pixels or memory usage");
+        }
+        System.out.printf("Resident token and model round trip with two readbacks in %.1f ms%n",
+              (System.nanoTime() - start) / 1e6);
+    }
+
+    private void closeup(VulkanUnitFixture fixture, Path path) throws IOException {
+        var unit = fixture.initial().units().stream().filter(u -> u.id() == fixture.id()).findFirst().orElseThrow();
+        var at = unit.location();
+        var focus = camera.focus.cpy();
+        float azimuth = camera.azimuth(), tilt = camera.tilt(), zoom = camera.camera.zoom;
+        try {
+            camera.orbit(155 - 60 * at.facing() - azimuth, 62 - tilt);
+            camera.camera.zoom = BoardGeometry.width() / 1120;
+            camera.center(BoardGeometry.center(at.coords(), at.elevation() + 1));
+            var close = draw();
+            save(close, path);
+            sample(close, unit.id(), BoardGeometry.center(at.coords(), at.elevation()));
+            int revision = view.units().poseRevision();
+            camera.center(camera.focus.cpy().add(camera.camera.zoom * 4, 0, 0));
+            draw();
+            if (revision != view.units().poseRevision()) { throw new AssertionError("Pan rebuilt model poses"); }
+        } finally {
+            camera.orbit(azimuth - camera.azimuth(), tilt - camera.tilt());
+            camera.camera.zoom = zoom;
+            camera.center(focus);
+        }
+    }
+
+    private ByteBuffer draw() { return render(view.board(), view.target(), view.commands(), readback, 0); }
+
+    private ByteBuffer copy() {
+        var pixels = draw();
+        return ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
+    }
+
+    private void apply(VulkanPlayback timeline) {
+        if (!timeline.apply(view.board(), true)) { throw new AssertionError("Atlas roster did not fit its own batch"); }
+    }
+
+    /** Count only pixels belonging to units. Terrain and shadow differences must not pass this check. */
+    private void compare(ByteBuffer models, ByteBuffer other, boolean thermal) {
+        int size = view.target().width() * view.target().height(), tiles = view.board().scene().tiles().size();
+        int covered = 0, different = 0, outline = 0, sameDepth = 0;
+        for (int p = 0; p < size; p++) {
+            int id = models.getInt(4 * (size + p)), next = other.getInt(4 * (size + p));
+            if (id > tiles) { covered++; }
+            if (id != next && (id > tiles || next > tiles)) { outline++; }
+            if (id <= tiles || id != next) { continue; }
+            if (models.getInt(4 * p) != other.getInt(4 * p)) { different++; }
+            int depth = 4 * (2 * size + p);
+            if (Math.abs(models.getFloat(depth) - other.getFloat(depth)) < .000001f) { sameDepth++; }
+        }
+        if (different < 64 || (thermal ? sameDepth < .95 * covered : outline < 64)) {
+            throw new AssertionError((thermal ? "EID" : "Token") + " comparison, changed " + different
+                  + ", silhouette " + outline + ", matching depth " + sameDepth + "/" + covered);
+        }
+    }
+
+    private record Sample(int x, int y, Vector2 center, Vector2 projected) { }
+
+    /** Compare a CPU ray through a solid 3x3 patch with the GPU's index in the current presentation. */
+    private Sample sample(ByteBuffer pixels, int id, Vector3 support) {
+        var scene = view.board().scene();
+        var unit = scene.units().stream().filter(candidate -> candidate.id() == id).findFirst().orElseThrow();
+        int expected = scene.tiles().size() + 1 + scene.units().indexOf(unit);
+        int w = view.target().width(), h = view.target().height(), size = w * h;
+        var ndc = support.cpy().add(0, 0, BoardGeometry.level()).prj(camera.camera.combined);
+        var projected = new Vector2((1 + ndc.x) * w / 2, (1 - ndc.y) * h / 2);
+        int count = 0, sample = -1;
+        long sumX = 0, sumY = 0;
+        float nearest = Float.POSITIVE_INFINITY;
+        for (int p = 0; p < size; p++) {
+            int offset = 4 * (size + p);
+            if (pixels.getInt(offset) != expected) { continue; }
+            float depth = pixels.getFloat(4 * (2 * size + p));
+            if (!(depth > 0 && depth < 1)) { throw new AssertionError("Invalid Atlas depth " + depth); }
+            int x = p % w, y = p / w;
+            sumX += x;
+            sumY += y;
+            count++;
+            float distance = projected.dst2(x + .5f, y + .5f);
+            if (distance < nearest && x > 0 && y > 0 && x < w - 1 && y < h - 1
+                  && interior(pixels, offset, w, expected)) {
+                nearest = distance;
+                sample = p;
+            }
+        }
+        if (sample < 0 || count < 64 || Math.sqrt(nearest) > .5f * BoardGeometry.width() / camera.camera.zoom) {
+            throw new AssertionError("Missing Atlas " + id + " at its projected pose " + projected);
+        }
+        int x = sample % w, y = sample / w;
+        if (!unit.equals(view.board().pickUnit(x, y, w, h))) {
+            throw new AssertionError("Atlas " + id + " interior pick missed at " + x + "," + y);
+        }
+        return new Sample(x, y, new Vector2((float) sumX / count + .5f, (float) sumY / count + .5f), projected);
+    }
+
+    private static boolean interior(ByteBuffer pixels, int offset, int width, int expected) {
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (pixels.getInt(offset + 4 * (dx + dy * width)) != expected) { return false; }
+            }
+        }
+        return true;
+    }
+
+    private void walk(VulkanUnitFixture fixture, VulkanPlayback timeline, int id, Sample start, Path output)
+          throws IOException {
+        timeline.accept(fixture.tracked(), 0, false);
+        var motion = timeline.playback.motions.get(id);
+        if (motion == null) { throw new AssertionError("Missing Atlas walk"); }
+        timeline.accept(fixture.tracked().withTimeline(List.of()),
+              .5 * motion.remainingSeconds() / UnitMotion.Speed.NORMAL.rate, false);
+        apply(timeline);
+        var pixels = draw();
+        save(pixels, output);
+        var moved = sample(pixels, id, motion.surfacePosition(timeline.scene()));
+        var travel = moved.projected().cpy().sub(start.projected());
+        var actual = moved.center().cpy().sub(start.center());
+        if (!motion.isMoving() || travel.isZero() || actual.dst(travel) > .6f * travel.len()) {
+            throw new AssertionError("Atlas walk expected " + travel + " pixels, moved " + actual);
+        }
+        timeline.accept(fixture.concealed(), 0, false);
+        apply(timeline);
+        var hidden = draw();
+        int w = view.target().width(), h = view.target().height();
+        var hit = view.board().pickUnit(moved.x(), moved.y(), w, h);
+        int index = hidden.getInt(4 * (w * h + moved.y() * w + moved.x())) - timeline.scene().tiles().size() - 1;
+        var remaining = timeline.scene().units();
+        if (view.units().modelsDrawn() != 2 || (hit != null && hit.id() == id)
+              || index >= remaining.size() || (index >= 0 && !remaining.get(index).equals(hit))) {
+            throw new AssertionError("Concealed Atlas retained a visible model or pick");
+        }
+    }
+}

@@ -34,7 +34,7 @@ final class VulkanUpdateCheck implements BoardSource {
         var capture = new FutureTask<>(() -> new VulkanUpdateCheck(fixture));
         SwingUtilities.invokeLater(capture);
         var loop = new VulkanBoardLoop(window, 16, System.nanoTime());
-        int revisions = loop.run(filter, offsets, capture, true);
+        int revisions = loop.run(filter, offsets, capture, UnitDisplayMode.DEFAULT);
         var source = capture.get();
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
               || !source.hoverCleared || revisions != 2) {

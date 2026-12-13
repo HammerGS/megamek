@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.megamek.render.InstancePass.*;
 
 import java.awt.Rectangle;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,38 +34,26 @@ import org.megamek.render.vulkan.VulkanUploads;
 final class VulkanUnits implements AutoCloseable {
     private static final class Group {
         final GpuUnitModel model;
-        final GpuUnitInstance[] poses;
+        final VulkanUnitRun run;
+        final GpuUnitInstance[] poses, active;
         final BoardScene.Unit[] shown;
-        final int draw, first, vertex, start, length;
-        final float[] records, uploaded;
-        int used, submitted, required;
+        int used, required;
 
-        Group(GpuUnitModel model, int count, int first, int draw, int vertex, int start, int length) {
-            this.vertex = vertex;
-            this.start = start;
-            this.length = length;
-            this.draw = draw;
+        Group(GpuUnitModel model, VulkanUnitRun run) {
             this.model = model;
-            this.first = first;
-            poses = new GpuUnitInstance[count];
-            shown = new BoardScene.Unit[count];
-            records = new float[count * INSTANCE_FLOATS];
-            uploaded = new float[records.length];
-        }
-
-        boolean changed() {
-            int length = used * INSTANCE_FLOATS;
-            return used != submitted || !Arrays.equals(records, 0, length, uploaded, 0, length);
-        }
-
-        void write(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
-            int length = used * INSTANCE_FLOATS;
-            batch.updateRun(cmd, draw, first, poses.length, records, length);
-            System.arraycopy(records, 0, uploaded, 0, length);
-            submitted = used;
+            this.run = run;
+            poses = new GpuUnitInstance[run.capacity];
+            active = new GpuUnitInstance[run.capacity];
+            shown = new BoardScene.Unit[run.capacity];
         }
     }
 
+    private final List<VulkanUnitRun> runs = new ArrayList<>();
+    private UnitDisplayMode mode;
+    private GpuUnitModels library;
+    private VulkanUnitParts models;
+    private int modelsDrawn;
+    private long poseView = -1;
     private final VulkanScene.Picking ground;
     private final Map<BoardScene.Pixels, Group> groups = new LinkedHashMap<>();
     private final UnitPicking picking = new UnitPicking();
@@ -105,10 +94,13 @@ final class VulkanUnits implements AutoCloseable {
 
     void clearMarks() { marks = null; }
 
+    int modelsDrawn() { return modelsDrawn; }
+    int modelDraws() { return models == null ? 0 : models.draws(); }
     int uploadedRuns() { return uploadedRuns; }
     int shadowPasses() { return shadowPasses; }
 
-    VulkanUnits(VulkanScene.Picking ground) {
+    VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode) {
+        this.mode = mode;
         this.ground = ground;
         prepare(ground.scene());
     }
@@ -152,27 +144,17 @@ final class VulkanUnits implements AutoCloseable {
     private void pack(Map<BoardScene.Pixels, Integer> counts) {
         var vertices = new FloatArray();
         var indices = new IntArray();
-        int draws = counts.size();
-        int[] jobs = new int[draws * JOB_WORDS], parts = new int[draws * PART_WORDS];
-        int[] commands = new int[draws * COMMAND_WORDS];
-        float[] bounds = new float[draws * 4];
-        int first = 0;
         for (var entry : counts.entrySet()) {
             var image = entry.getKey();
             int draw = groups.size(), count = entry.getValue();
             var token = VulkanToken.create(image);
-            var group = new Group(token.visual(), count, first, draw,
-                  vertices.size / 16, indices.size, token.indices().length);
+            var group = new Group(token.visual(), new VulkanUnitRun(runs, count,
+                  vertices.size / 16, indices.size, token.indices().length, token.radius()));
             groups.put(image, group);
             if (image == contact) {
                 sensors = group;
                 supports = new Vector3[count];
             }
-            writeJob(jobs, draw, first, first, 0);
-            writePart(parts, draw, draw, 1, draw, first);
-            writeCommand(commands, draw, group.length, 0, group.start, group.vertex, first);
-            // Culling a sphere centred at the local origin needs only translation and maximum scale.
-            bounds[4 * draw + 3] = token.radius();
             var local = UnitBounds.local(token.visual().instance);
             float sx = 2 / Math.max(.001f, local.getWidth());
             float sy = 2 / Math.max(.001f, local.getHeight());
@@ -194,9 +176,23 @@ final class VulkanUnits implements AutoCloseable {
             }
             vertices.addAll(data);
             indices.addAll(token.indices());
-            first += count;
         }
-        geometry = new VulkanScene.Batch(vertices.shrink(), indices.shrink(), new float[first * INSTANCE_FLOATS],
+        if (mode == UnitDisplayMode.MODELS) {
+            if (library == null) { library = GpuUnitModels.cpu(); }
+            models = new VulkanUnitParts(library);
+            models.append(scene, this::scene, runs, vertices, indices);
+        }
+        int draws = runs.size();
+        int[] jobs = new int[draws * JOB_WORDS], parts = new int[draws * PART_WORDS];
+        int[] commands = new int[draws * COMMAND_WORDS];
+        float[] bounds = new float[draws * 4];
+        for (var run : runs) {
+            writeJob(jobs, run.draw, run.first, run.first, 0);
+            writePart(parts, run.draw, run.draw, 1, run.draw, run.first);
+            writeCommand(commands, run.draw, run.length, 0, run.start, run.vertex, run.first);
+            bounds[4 * run.draw + 3] = run.radius;
+        }
+        geometry = new VulkanScene.Batch(vertices.shrink(), indices.shrink(), new float[runs.getLast().end() * INSTANCE_FLOATS],
               jobs, parts, bounds, commands, null);
     }
 
@@ -248,6 +244,14 @@ final class VulkanUnits implements AutoCloseable {
         System.out.printf("Replaced unit artwork, %d upload bytes in %.1f ms%n", bytes, (System.nanoTime() - start) / 1e6);
     }
 
+    /** Reuse the resident draws on view changes. A new assembly needs a replacement after earlier frames retire. */
+    boolean display(UnitDisplayMode next) {
+        if (mode == next) { return true; }
+        mode = next;
+        dirty = true;
+        return mode != UnitDisplayMode.MODELS || fits(scene);
+    }
+
     /** A false result requests new artwork or more slots. Hide the old poses and shadows pending that revision. */
     boolean present(BoardScene presented, UnitPlayback timeline) {
         boolean ready = scene.units() == presented.units() || fits(presented);
@@ -289,6 +293,8 @@ final class VulkanUnits implements AutoCloseable {
             if (image == null) { continue; }
             var group = groups.get(image);
             if (group == null || ++group.required > group.poses.length) { return false; }
+            if (mode == UnitDisplayMode.MODELS && VulkanUnitParts.supported(unit)
+                  && (models == null || !models.fits(unit))) { return false; }
         }
         return true;
     }
@@ -298,14 +304,21 @@ final class VulkanUnits implements AutoCloseable {
         float factor = camera.unitGrowth();
         boolean rebuild = dirty || growth != factor || tactical != camera.tactical() || eid != thermal
               || overhead != camera.isTopDown();
+        if (!rebuild && modelsDrawn > 0 && poseView != camera.revision()) {
+            rebuild = models.detailChanged(camera);
+        }
+        poseView = camera.revision();
         if (rebuild) {
+            modelsDrawn = 0;
             growth = factor;
             tactical = camera.tactical();
             overhead = camera.isTopDown();
             eid = thermal;
             visible = false;
             casters.inf();
+            for (var run : runs) { run.used = 0; }
             for (var group : groups.values()) {
+                Arrays.fill(group.active, 0, group.used, null);
                 Arrays.fill(group.shown, 0, group.used, null);
                 group.used = 0;
             }
@@ -321,7 +334,7 @@ final class VulkanUnits implements AutoCloseable {
                 var group = groups.get(image);
                 var shift = stacks.get(unit.id());
                 var travel = UnitPlacement.travel(scene, unit, playback, shift);
-                pose(camera, group, unit, travel, id);
+                pose(camera, group, unit, travel, id, seconds);
                 if (markPoses && unit != placing) { marks.pose(unit, travel, shift); }
                 visible |= unit != placing;
             }
@@ -331,11 +344,11 @@ final class VulkanUnits implements AutoCloseable {
         if (rebuild || sensors != null && sensors.used > 0) {
             if (sensors != null) { faceSensors(camera, seconds); }
             boolean relight = false;
-            for (var group : groups.values()) {
-                if ((!rebuild && group != sensors) || !group.changed()) { continue; }
+            for (var run : runs) {
+                if ((!rebuild && run != sensors.run) || !run.changed()) { continue; }
                 if (!changed) { batch.beginUpdates(cmd); }
-                relight |= group != sensors;
-                group.write(cmd, batch);
+                relight |= run != sensors.run;
+                run.write(cmd, batch);
                 uploadedRuns++;
                 changed = true;
             }
@@ -344,7 +357,7 @@ final class VulkanUnits implements AutoCloseable {
             if (relight) { shadows(cmd, frame); }
         }
         if (visible && (changed || !Arrays.equals(culledPlanes, frame.planes))) {
-            batch.cull(cmd, frame.planes, 0);
+            batch.cullPrefix(cmd, frame.planes, 0, drawCount(), 0);
             System.arraycopy(frame.planes, 0, culledPlanes, 0, culledPlanes.length);
         }
     }
@@ -353,14 +366,14 @@ final class VulkanUnits implements AutoCloseable {
     private void shadows(VkCommandBuffer cmd, VulkanCamera frame) {
         if (previous.isEmpty() && !casters.isValid()) { return; }
         if (casters.isValid()) {
-            batch.cull(cmd, frame.lightPlanes, 0);
+            batch.cullPrefix(cmd, frame.lightPlanes, 0, drawCount(), 0);
             VulkanInstancePass.beforeDraw(cmd);
         }
         shadowPasses++;
         shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
         if (casters.isValid()) {
             depth.bind(cmd, shadow.size(), shadow.size(), frame.camera);
-            batch.draw(cmd, depth);
+            batch.draw(cmd, depth, 0, drawCount());
             frame.shadowArea(casters, shadow.size(), previous);
         } else {
             previous.setBounds(0, 0, 0, 0);
@@ -370,10 +383,8 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
-          int id) {
+          int id, float seconds) {
         int slot = group.used;
-        if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
-        var instance = group.poses[slot];
         if (unit != placing) {
             group.shown[slot] = unit;
             group.used++;
@@ -384,6 +395,17 @@ final class VulkanUnits implements AutoCloseable {
         float deck = UnitPlacement.ground(scene, tile, under, position, travel.sample().airborne(unit),
               ground.bridges()::get);
         position.z += deck;
+        if (mode == UnitDisplayMode.MODELS && models != null && !tactical && unit != placing) {
+            var model = models.pose(camera, unit, travel, playback, seconds, id, eid);
+            if (model != null) {
+                modelsDrawn++;
+                group.active[slot] = model;
+                if (!eid) { casters.ext(UnitBounds.world(model)); }
+                return;
+            }
+        }
+        if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
+        var instance = group.poses[slot];
         if (unit.sensorContact()) {
             supports[slot] = position;
         } else {
@@ -396,9 +418,11 @@ final class VulkanUnits implements AutoCloseable {
                 return;
             }
             if (!eid && !tactical) { casters.ext(UnitBounds.world(instance)); }
-            transform(group, slot);
+            group.run.transform(group.run.used, instance.transform, eid ? 2 : tactical ? 1 : 0,
+                  GpuThermalUnits.intensity(unit.heat()));
         }
-        group.records[slot * INSTANCE_FLOATS + 15] = id;
+        group.active[slot] = instance;
+        group.run.records[group.run.used++ * INSTANCE_FLOATS + 15] = id;
     }
 
     // This pose stays out of the opaque, picking and shadow runs, even for a shared token mesh.
@@ -427,28 +451,14 @@ final class VulkanUnits implements AutoCloseable {
             GpuMarkers.transform(m, camera.camera, supports[i], seconds,
                   BoardGeometry.height() * GpuMarkers.SENSOR_SIZE_IN_HEXES, .5f * BoardGeometry.hexScale());
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
-            transform(sensors, i);
+            sensors.run.transform(i, m, 3, 0);
         }
     }
 
-    private void transform(Group group, int slot) {
-        var unit = group.shown[slot];
-        var m = group.poses[slot].transform;
-        int at = slot * INSTANCE_FLOATS;
-        float[] records = group.records;
-        System.arraycopy(m.val, Matrix4.M03, records, at, 3);
-        // The columns are the rotated axes of a non-uniformly scaled token. Row lengths can under-bound it.
-        var v = m.val;
-        float max = Math.max(Vector3.len2(v[0], v[1], v[2]), Vector3.len2(v[4], v[5], v[6]));
-        records[at + 3] = (float) Math.sqrt(Math.max(max, Vector3.len2(v[8], v[9], v[10])));
-        // Stop before the object ID. A marker can rotate without a new presentation.
-        System.arraycopy(v, 0, records, at + 4, 11);
-        records[at + 7] = unit.sensorContact() ? 3 : eid ? 2 : tactical ? 1 : 0;
-        records[at + 11] = unit.sensorContact() ? 0 : GpuThermalUnits.intensity(unit.heat());
-    }
+    private int drawCount() { return modelsDrawn == 0 ? groups.size() : runs.size(); }
 
     int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline) {
-        return visible ? batch.draw(cmd, pipeline) : 0;
+        return visible ? batch.draw(cmd, pipeline, 0, drawCount()) : 0;
     }
 
     int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
@@ -456,7 +466,8 @@ final class VulkanUnits implements AutoCloseable {
         if (preview == null) { return calls; }
         System.arraycopy(camera.camera, 0, ghostPush, 0, 16);
         Matrix4.mul(ghostPush, ghostTransform.val);
-        batch.drawOverlay(cmd, target, ghost, preview.start, preview.length, preview.vertex, ghostPush);
+        var run = preview.run;
+        batch.drawOverlay(cmd, target, ghost, run.start, run.length, run.vertex, ghostPush);
         return calls + 1;
     }
 
@@ -469,7 +480,7 @@ final class VulkanUnits implements AutoCloseable {
         BoardScene.Unit picked = null;
         for (var group : groups.values()) {
             for (int i = 0; i < group.used; i++) {
-                float distance = picking.distance(group.poses[i], ray);
+                float distance = picking.distance(group.active[i], ray);
                 if (distance < nearest) {
                     nearest = distance;
                     picked = group.shown[i];
@@ -480,7 +491,13 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     @Override
-    public void close() { releaseBatch(); }
+    public void close() {
+        releaseBatch();
+        if (library != null) {
+            library.dispose();
+            library = null;
+        }
+    }
 
     private void releaseBatch() {
         if (batch != null) {
@@ -497,5 +514,8 @@ final class VulkanUnits implements AutoCloseable {
         if (marks != null) { marks.clearPoses(); }
         groups.values().forEach(group -> group.model.dispose());
         groups.clear();
+        runs.clear();
+        models = null;
+        modelsDrawn = 0;
     }
 }

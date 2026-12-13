@@ -1,0 +1,62 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
+
+import java.util.Arrays;
+import java.util.List;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanIndexedBatch;
+
+/** One indexed indirect command. Only changed prefixes of its instance records cross the device boundary. */
+final class VulkanUnitRun {
+    final int draw, first, vertex, start, length, capacity;
+    final float radius;
+    final float[] records;
+    private final float[] uploaded;
+    int used;
+    private int submitted;
+
+    VulkanUnitRun(List<VulkanUnitRun> runs, int count, int vertex, int start, int length, float radius) {
+        this.vertex = vertex;
+        this.start = start;
+        this.length = length;
+        this.radius = radius;
+        draw = runs.size();
+        first = runs.isEmpty() ? 0 : runs.getLast().end();
+        capacity = count;
+        records = new float[count * INSTANCE_FLOATS];
+        uploaded = new float[records.length];
+        runs.add(this);
+    }
+
+    int end() { return first + capacity; }
+
+    void transform(int slot, Matrix4 world, int mode, float heat) {
+        int at = slot * INSTANCE_FLOATS;
+        var v = world.val;
+        System.arraycopy(v, Matrix4.M03, records, at, 3);
+        // The columns are the rotated axes of a non-uniformly scaled token. Row lengths can under-bound it.
+        float max = Math.max(Vector3.len2(v[0], v[1], v[2]), Vector3.len2(v[4], v[5], v[6]));
+        records[at + 3] = (float) Math.sqrt(Math.max(max, Vector3.len2(v[8], v[9], v[10])));
+        // Stop before the object ID. A marker can rotate without a new presentation.
+        System.arraycopy(v, 0, records, at + 4, 11);
+        records[at + 7] = mode;
+        records[at + 11] = heat;
+    }
+
+    boolean changed() {
+        int floats = used * INSTANCE_FLOATS;
+        return used != submitted || !Arrays.equals(records, 0, floats, uploaded, 0, floats);
+    }
+
+    void write(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
+        int floats = used * INSTANCE_FLOATS;
+        batch.updateRun(cmd, draw, first, capacity, records, floats);
+        System.arraycopy(records, 0, uploaded, 0, floats);
+        submitted = used;
+    }
+}

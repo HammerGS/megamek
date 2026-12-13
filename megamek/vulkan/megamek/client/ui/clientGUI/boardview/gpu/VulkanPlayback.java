@@ -59,6 +59,7 @@ final class VulkanPlayback {
         // A map republishes controls at 30 Hz. An idle board needs no new animation or pose work.
         if (!replaced && !running() && next.timeline().isEmpty() && next.reports() == last.reports()
               && scene.units() == previous.units() && scene.tiles() == previous.tiles()) {
+            dirty |= previous.selectedId() != scene.selectedId();
             shown = scene;
             // Locating a unit or hex can change only the focus request, with no new geometry or motion.
             if (focus != null) {
@@ -79,7 +80,8 @@ final class VulkanPlayback {
         if (focus != null) {
             focus.update(presented, next.centerRequest(), instant, next.status(), userCenterSequence, null);
         }
-        dirty |= moving || running() || !next.timeline().isEmpty() || shown == null || shown.units() != presented.units();
+        dirty |= moving || running() || !next.timeline().isEmpty() || shown == null
+              || shown.units() != presented.units() || shown.selectedId() != presented.selectedId();
         shown = presented;
         // The preview has no battle effects or report popups to consume these one-shot notifications.
         playback.takeCompletedAttacks();

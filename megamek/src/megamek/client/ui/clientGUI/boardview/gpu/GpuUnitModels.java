@@ -360,10 +360,19 @@ final class GpuUnitModels implements Disposable {
     }
 
     GpuUnitModel loaded(BoardScene.UnitModel selection, int unitId, int part) {
+        var assembly = matchingAssembly(selection, unitId, part);
+        return assembly == null ? null : assembly.model();
+    }
+
+    /** A cached decision to use artwork is valid until the assembly changes, too. */
+    boolean assembled(BoardScene.UnitModel selection, int unitId, int part) {
+        return matchingAssembly(selection, unitId, part) != null;
+    }
+
+    private Assembly matchingAssembly(BoardScene.UnitModel selection, int unitId, int part) {
         var assembly = assemblies.get(new AssemblyKey(unitId, part));
         return selection != null && !tactical && selection.state() != null
-              && assembly != null && assembly.matches(selection, displayMode.meeple(selection))
-              ? assembly.model() : null;
+              && assembly != null && assembly.matches(selection, displayMode.meeple(selection)) ? assembly : null;
     }
 
     /** @return the unit's assembly, or {@code null} for its artwork token or sprite */

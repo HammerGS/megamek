@@ -35,15 +35,15 @@ final class VulkanGameCheck {
         var check = new VulkanGameCheck(fixture);
         var opening = new FutureTask<>(check::open);
         var loop = new VulkanBoardLoop(window, -1, System.nanoTime());
-        loop.onPresented(frame -> check.presented(window, frame));
+        loop.onPresented(check::presented);
         SwingUtilities.invokeLater(opening);
         try {
-            int installed = loop.run(filter, offsets, opening, true);
+            int installed = loop.run(filter, offsets, opening, UnitDisplayMode.MODELS);
             if (check.presented != 4 || installed != 2 || !check.source.isClosed() || !window.pollEvents()) {
                 throw new AssertionError("Unexpected game exit after " + check.presented + " frames and "
                       + installed + " installations");
             }
-            System.out.println("Verified late board, declined close, terrain revision and Swing-owned game shutdown");
+            System.out.println("Verified late board, declined close, model retention on terrain revision and Swing shutdown");
         } finally {
             VulkanUiCheck.onSwing(() -> {
                 if (check.source != null) { check.source.close(); }
@@ -63,7 +63,8 @@ final class VulkanGameCheck {
         return source;
     }
 
-    private void presented(VulkanWindow window, BoardSource.Frame frame) {
+    private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
+        var window = session.window();
         try {
             if (++presented == 1) {
                 if (frame.scene() != null) { throw new AssertionError("Skipped the boardless game"); }
@@ -76,6 +77,9 @@ final class VulkanGameCheck {
             var scene = frame.scene();
             if (scene == null || scene.units().stream().noneMatch(unit -> unit.id() == fixture.id())) {
                 throw new AssertionError("Lost the deployed unit");
+            }
+            if (session.units().modelsDrawn() != 2) {
+                throw new AssertionError("Expected two identified Atlas rigs, got " + session.units().modelsDrawn());
             }
             if (presented == 2) {
                 generation = frame.boardGeneration();

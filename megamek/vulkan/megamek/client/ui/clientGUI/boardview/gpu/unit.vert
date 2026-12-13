@@ -15,7 +15,7 @@ layout(location=12) in vec4 basisZ;
 layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=2) out vec2 texCoord;
-layout(location=3) flat out vec3 pigment;
+layout(location=3) out vec3 pigment;
 layout(location=4) out vec3 relative;
 layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
@@ -40,8 +40,8 @@ void main() {
     pigment = color.rgb;
     relative = shape.xyz;
     objectID = uint(basisZ.w);
-    bool cap = normal.z > 0.5;
-    token = vec3(cap ? shape.w : -1.0, basisX.w, basisY.w);
+    bool cap = shape.w >= 0.0 && normal.z > 0.5;
+    token = vec3(shape.w < 0.0 ? -2.0 : cap ? shape.w : -1.0, basisX.w, basisY.w);
     lightPosition = light;
     vec4 clip = u_view * p;
 #endif

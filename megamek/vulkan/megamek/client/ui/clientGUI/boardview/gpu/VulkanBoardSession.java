@@ -26,7 +26,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     }
 
     static void run(String filter, VulkanWindow window, VulkanTarget.Mode mode, BoardCamera camera,
-          Prepare prepare, boolean wireframe, boolean offsets, boolean gameplay, Frames frames) throws IOException {
+          Prepare prepare, boolean wireframe, boolean offsets, UnitDisplayMode gameplay, Frames frames) throws IOException {
         int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
         try (var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
@@ -54,19 +54,19 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
         }
 
-        boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, boolean gameplay,
+        boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
               Frames frames) throws IOException {
             // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
             boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
             if (!refractive) { target.releaseSnapshot(); }
             if (revision == null) { return frames.run(empty()); }
             var scene = revision.picking().scene();
-            boolean dynamic = gameplay || scene.units().stream().anyMatch(VulkanUnits::drawable);
+            boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             var vertex = shader("mesh.vert");
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
-                  var units = new VulkanUnits(revision.picking());
+                  var units = new VulkanUnits(revision.picking(), gameplay == null ? UnitDisplayMode.DEFAULT : gameplay);
                   var shadow = new VulkanShadow(gpu, 2048, dynamic);
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic);
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -122,6 +122,15 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
               revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover());
+    }
+
+    /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */
+    void display(UnitDisplayMode mode) {
+        if (!units.display(mode)) {
+            var status = units.status();
+            replaceUnits(units.scene());
+            units.status(status);
+        }
     }
 
     void replaceUnits(BoardScene scene) {
