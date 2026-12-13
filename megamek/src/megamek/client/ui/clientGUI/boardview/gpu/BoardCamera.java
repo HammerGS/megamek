@@ -558,25 +558,24 @@ final class BoardCamera {
     }
 
     void orbit(float rotation, float inclination) {
-        if (firstPerson) {
-            look(rotation, -inclination);
-            return;
-        }
         stopRotation();
-        anchorOrbit();
-        azimuth = wrapDegrees(azimuth + rotation);
-        tilt(inclination);
+        turn(rotation, inclination);
     }
 
     /** Changes only the tilt, keeping Tactical View overhead without interrupting a keyboard turn in progress. */
     void tilt(float inclination) {
+        turn(0, inclination);
+    }
+
+    private void turn(float rotation, float inclination) {
         if (firstPerson) {
-            look(0, -inclination);
+            look(rotation, -inclination);
             return;
         }
         stopFraming();
         fitToWindow = false;
         anchorOrbit();
+        azimuth = wrapDegrees(azimuth + rotation);
         tilt = tactical() ? 0 : MathUtils.clamp(tilt + inclination, 0, MAX_TILT);
         updateCamera();
     }
@@ -642,7 +641,7 @@ final class BoardCamera {
         updateCamera();
     }
 
-    /** Keep the visible center fixed through orbit/tilt until a pan, zoom, framing or terrain change. */
+    /** Keep the visible center fixed through orbit, tilt and centered zoom until the focus or terrain changes. */
     private void anchorOrbit() {
         if (orbitAnchored || terrainHit == null) { return; }
         Vector3 origin = camera.position.cpy();
@@ -1033,7 +1032,8 @@ final class BoardCamera {
         stopFraming();
         fitToWindow = false;
         camera.zoom = MathUtils.clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-        update();
+        // A centered zoom keeps the orbit pivot. zoomAt invalidates it after moving the focus.
+        updateCamera();
     }
 
     /** Zoom around the pointer's position on the focus plane. Coordinates are local to the board viewport. */
@@ -1420,7 +1420,7 @@ final class BoardCamera {
         updateCamera();
     }
 
-    /** Angle changes retain the terrain pivot; changes to framing invalidate it through update(). */
+    /** Update the pose without discarding the terrain pivot. */
     private void updateCamera() {
         orientation(azimuth, tilt, camera.direction, camera.up);
         camera.direction.scl(-1);
@@ -1444,10 +1444,12 @@ final class BoardCamera {
     }
 
     private static void orientation(float azimuth, float tilt, Vector3 outward, Vector3 up) {
-        float sin = MathUtils.sinDeg(azimuth);
-        float cos = MathUtils.cosDeg(azimuth);
-        float horizontal = MathUtils.sinDeg(tilt);
-        float vertical = MathUtils.cosDeg(tilt);
+        // The lookup table in MathUtils rounds small camera turns to the same orientation for several frames.
+        double bearing = Math.toRadians(azimuth), inclination = Math.toRadians(tilt);
+        float sin = (float) Math.sin(bearing);
+        float cos = (float) Math.cos(bearing);
+        float horizontal = (float) Math.sin(inclination);
+        float vertical = (float) Math.cos(inclination);
         outward.set(sin * horizontal, -cos * horizontal, vertical);
         // An explicit up vector also defines a stable bearing at the directly overhead pole.
         up.set(-sin * vertical, cos * vertical, horizontal);

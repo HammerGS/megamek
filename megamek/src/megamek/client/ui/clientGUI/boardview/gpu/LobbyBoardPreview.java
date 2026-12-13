@@ -223,17 +223,20 @@ final class LobbyBoardPreview extends Table implements Disposable {
             if (!dragged && Math.abs(x - startX) + Math.abs(y - startY) < BoardCameraControls.DRAG_THRESHOLD) { return; }
             if (!dragged && orbiting) {
                 cursor.capture(x, y, event.getStage());
-                cursor.beganAt(startX, startY);
+                cursor.beginOrbitAt(startX, startY);
             }
-            dragged = true;
+            float fraction = 1;
             if (orbiting) {
                 Vector2 at = cursor.trusted(x, y);
                 x = at.x;
                 y = at.y;
+                if (!dragged) { fraction = BoardCameraControls.orbitFraction(x - lastX, y - lastY, 1); }
             }
+            dragged = true;
             if (BoardCameraControls.cameraButton(button)) {
                 float scale = camera.camera.viewportWidth / image.getWidth();
-                BoardCameraControls.drag(camera, orbiting, (x - lastX) * scale, (lastY - y) * scale, scale);
+                BoardCameraControls.drag(camera, orbiting, (x - lastX) * scale * fraction,
+                      (lastY - y) * scale * fraction, scale);
             }
             lastX = x;
             lastY = y;
@@ -287,6 +290,10 @@ final class LobbyBoardPreview extends Table implements Disposable {
         public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
             if (!interactive()) { return false; }
             focus();
+            if (dragged && orbiting) {
+                camera.zoom(GpuBattleView.wheelZoom(amountY));
+                return true;
+            }
             camera.zoomAt(GpuBattleView.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
                   y * camera.camera.viewportHeight / image.getHeight());
             return true;

@@ -3351,20 +3351,22 @@ class GpuBattleView extends ApplicationAdapter {
                 cursor(SystemCursor.Hand);
                 return true;
             }
-            // Past the threshold a gesture is a drag: a left one does nothing more and cancels its click (C.4). An orbit
-            // wraps the hidden cursor, so it never stops at the screen's edge; a pan keeps the board under the pointer.
+            // Only an orbit captures the pointer. A pan keeps the board under the visible pointer.
             if (!dragged && orbiting) {
                 cursorCapture.capture(x, y, 1, 1);
-                cursorCapture.beganAt(startX, startY);
+                cursorCapture.beginOrbitAt(startX, startY);
             }
-            dragged = true;
+            float fraction = 1;
             if (orbiting) {
                 Vector2 at = cursorCapture.trusted(x, y);
                 x = (int) at.x;
                 y = (int) at.y;
+                if (!dragged) { fraction = BoardCameraControls.orbitFraction(x - dragX, y - dragY, layoutScale); }
             }
+            dragged = true;
             if (panning) {
-                BoardCameraControls.drag(boardCamera, orbiting, x - dragX, y - dragY, layoutScale);
+                BoardCameraControls.drag(boardCamera, orbiting, (x - dragX) * fraction, (y - dragY) * fraction,
+                      layoutScale);
             }
             dragX = x;
             dragY = y;
@@ -3603,6 +3605,10 @@ class GpuBattleView extends ApplicationAdapter {
         @Override
         public boolean scrolled(float amountX, float amountY) {
             if (reloadingAssets || assetReloadFailed) { return true; }
+            if (dragged && orbiting) {
+                boardCamera.zoom(wheelZoom(amountY));
+                return true;
+            }
             if (!hudUnderPointer()) {
                 if (source.isEditor() && modifiers() == InputEvent.CTRL_DOWN_MASK) {
                     if (!boardGesture && !ui.isTextEditing()) {

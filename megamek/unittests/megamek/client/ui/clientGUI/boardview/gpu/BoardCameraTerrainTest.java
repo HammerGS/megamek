@@ -60,6 +60,8 @@ class BoardCameraTerrainTest {
                     assertCentered(view, pivot);
                     view.advance(BoardCamera.ROTATION_SECONDS);
                     assertCentered(view, pivot);
+                    view.zoom(.85f);
+                    assertCentered(view, pivot);
                     view.orbit(75, -20);
                     assertCentered(view, pivot);
                     view.setIsometric(false);

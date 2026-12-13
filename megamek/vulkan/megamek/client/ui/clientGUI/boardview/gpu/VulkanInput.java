@@ -7,6 +7,7 @@ import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.math.Vector3;
@@ -50,7 +51,9 @@ final class VulkanInput implements AutoCloseable {
     private int button = -1, fullscreenKey = -1;
     private boolean dragged, orbiting, escape;
     private int pressModifiers;
-    private double previous, lastX, lastY, panX, panY, orbitX, orbitY, wheel;
+    // Coalesce consecutive motion, but keep the order and the wheel's anchor across gesture boundaries.
+    private final ArrayDeque<Consumer<WindowMetrics>> navigation = new ArrayDeque<>();
+    private double previous, lastX, lastY, dragX, dragY;
 
     VulkanInput(VulkanWindow host, BoardCamera camera) {
         window = host.handle();
@@ -63,24 +66,8 @@ final class VulkanInput implements AutoCloseable {
             });
             glfwSetCursorPosCallback(window, (handle, x, y) -> move(x, y));
             glfwSetScrollCallback(window, (handle, horizontal, vertical) -> {
-                if (blocked) { return; }
-                if (widget && UiCursorCapture.pointerHidden()) {
-                    if (minimap && !battle.ui.isModal()) { camera.zoom(GpuBattleView.wheelZoom((float) -vertical)); }
-                    return;
-                }
-                if (battle != null && !(dragged && orbiting)) {
-                    glfwGetCursorPos(handle, x, y);
-                    var size = battle.services.metrics();
-                    int px = size.pixelX(x[0]), py = size.pixelY(y[0]);
-                    battle.services.pointer(px, py);
-                    UiKit.focusScrollAt(battle.stage(), px, py);
-                    if (battle.stage().scrolled((float) horizontal, (float) -vertical) || battle.ui.hit(px, py)) { return; }
-                    if (battle.hud != null && GpuBattleView.modifiers() == InputEvent.CTRL_DOWN_MASK
-                          && battle.hud.wheelHeight((float) -vertical)) {
-                        return;
-                    }
-                }
-                wheel -= vertical;
+                glfwGetCursorPos(handle, x, y);
+                scroll(x[0], y[0], horizontal, vertical);
             });
             glfwSetKeyCallback(window, (handle, key, scan, action, mods) -> key(host, key, action, mods));
             glfwSetCharCallback(window, (handle, codepoint) -> {
@@ -105,6 +92,35 @@ final class VulkanInput implements AutoCloseable {
     private void focusLost() {
         if (battle != null) { battle.focusLost(); }
         cancelGestures();
+    }
+
+    void scroll(double x, double y, double horizontal, double vertical) {
+        if (blocked) { return; }
+        if (widget && UiCursorCapture.pointerHidden()) {
+            if (minimap && !battle.ui.isModal()) { camera.zoom(GpuBattleView.wheelZoom((float) -vertical)); }
+            return;
+        }
+        boolean centered = dragged && orbiting;
+        if (battle != null && !centered) {
+            var size = battle.services.metrics();
+            int px = size.pixelX(x), py = size.pixelY(y);
+            battle.services.pointer(px, py);
+            UiKit.focusScrollAt(battle.stage(), px, py);
+            if (battle.stage().scrolled((float) horizontal, (float) -vertical) || battle.ui.hit(px, py)) { return; }
+            if (battle.hud != null && GpuBattleView.modifiers() == InputEvent.CTRL_DOWN_MASK
+                  && battle.hud.wheelHeight((float) -vertical)) {
+                return;
+            }
+        }
+        if (vertical == 0) { return; }
+        queueDrag();
+        float factor = GpuBattleView.wheelZoom((float) -vertical);
+        if (centered) {
+            navigation.add(size -> camera.zoom(factor));
+        } else {
+            navigation.add(size -> camera.zoomAt(factor, (float) (x * size.ratioX()),
+                  size.pixelHeight() - (float) (y * size.ratioY())));
+        }
     }
 
     void move(double x, double y) {
@@ -252,13 +268,17 @@ final class VulkanInput implements AutoCloseable {
             return;
         }
         if (orbiting) {
-            // GLFW_CURSOR_DISABLED can report its recentering as a large turn at the start of a drag.
             if (!dragged) { orbitCursor.captureWindow(window, button, lastX, lastY, inputFrame); }
             var at = orbitCursor.trustedWindow(x, y, inputFrame);
             x = at.x;
             y = at.y;
         }
         double dx = x - lastX, dy = y - lastY;
+        if (orbiting && !dragged) {
+            float fraction = BoardCameraControls.orbitFraction(dx, dy, logicalScale);
+            dx *= fraction;
+            dy *= fraction;
+        }
         dragged = true;
         lastX = x;
         lastY = y;
@@ -268,13 +288,24 @@ final class VulkanInput implements AutoCloseable {
             if (px >= 0 && py >= 0 && !battle.ui.hit(px, py)) {
                 battle.hud.facing.drag(shown.selection(px, py, size.pixelWidth(), size.pixelHeight()).coords());
             }
-        } else if (orbiting) {
-            orbitX += dx;
-            orbitY += dy;
         } else if (BoardCameraControls.cameraButton(button)) {
-            panX += dx;
-            panY += dy;
+            // Let a reversal move away from a tilt limit immediately, even in the same poll.
+            if (orbiting && dragY * dy < 0) { queueDrag(); }
+            dragX += dx;
+            dragY += dy;
         }
+    }
+
+    private void queueDrag() {
+        if (dragX == 0 && dragY == 0) { return; }
+        boolean orbit = orbiting;
+        double dx = dragX, dy = dragY;
+        navigation.add(size -> applyDrag(size, orbit, dx, dy));
+        dragX = dragY = 0;
+    }
+
+    private void applyDrag(WindowMetrics size, boolean orbit, double dx, double dy) {
+        BoardCameraControls.drag(camera, orbit, (float) (dx * size.ratioX()), (float) (dy * size.ratioY()), scale);
     }
 
     private boolean aiming() {
@@ -293,6 +324,7 @@ final class VulkanInput implements AutoCloseable {
     }
 
     private void release() {
+        queueDrag();
         if (waypoint != null) {
             shown.carry(null, null);
             waypoint = null;
@@ -376,7 +408,7 @@ final class VulkanInput implements AutoCloseable {
             battle.ui.cameraGesture(false);
             held.clear();
             presses.clear();
-            panX = panY = orbitX = orbitY = wheel = 0;
+            navigation.clear();
             return elapsed;
         }
         if (battle != null && battle.ui.isTextEditing()) { battle.keys.held.clear(); }
@@ -412,24 +444,9 @@ final class VulkanInput implements AutoCloseable {
                 BoardCameraControls.move(camera, commands, elapsed * speed, sx, sy);
             }
         }
-        if (panX != 0 || panY != 0) {
-            BoardCameraControls.drag(camera, false, (float) (panX * sx), (float) (panY * sy), scale);
-            panX = panY = 0;
-        }
-        if (orbitX != 0 || orbitY != 0) {
-            BoardCameraControls.drag(camera, true, (float) (orbitX * sx), (float) (orbitY * sy), scale);
-            orbitX = orbitY = 0;
-        }
-        if (wheel != 0) {
-            float factor = GpuBattleView.wheelZoom((float) wheel);
-            if (dragged && orbiting) {
-                camera.zoom(factor);
-            } else {
-                glfwGetCursorPos(window, x, y);
-                camera.zoomAt(factor, (float) (x[0] * sx), viewport.pixelHeight() - (float) (y[0] * sy));
-            }
-            wheel = 0;
-        }
+        while (!navigation.isEmpty()) { navigation.removeFirst().accept(viewport); }
+        applyDrag(viewport, orbiting, dragX, dragY);
+        dragX = dragY = 0;
         if (dragged && waypoint != null) { carry(viewport, lastX, lastY); }
         return elapsed;
     }
@@ -487,7 +504,7 @@ final class VulkanInput implements AutoCloseable {
         escape = false;
         held.clear();
         presses.clear();
-        panX = panY = orbitX = orbitY = wheel = 0;
+        navigation.clear();
     }
 
     void clearPick() {

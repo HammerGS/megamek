@@ -28,8 +28,16 @@ final class BoardCameraControls {
               && (button == Input.Buttons.MIDDLE) != ((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
     }
 
+    /** Consume only the click threshold, even when one motion event crosses it by a long way. */
+    static float orbitFraction(double dx, double dy, float scale) {
+        double travel = Math.abs(dx) + Math.abs(dy);
+        float threshold = DRAG_THRESHOLD * scale;
+        return travel <= threshold ? 0 : (float) (1 - threshold / travel);
+    }
+
     /** Deltas are in viewport pixels, y down; scale is viewport pixels per layout unit. */
     static void drag(BoardCamera camera, boolean orbit, float dx, float dy, float scale) {
+        if (dx == 0 && dy == 0) { return; }
         if (orbit) {
             camera.orbit(dx * ORBIT_DEGREES / scale, dy * ORBIT_DEGREES / scale);
         } else {

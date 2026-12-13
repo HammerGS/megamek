@@ -537,7 +537,7 @@ public final class VulkanBoardPreview {
     }
 
     /** A wheel zoom between two off-center drags must leave their equal and opposite turns in balance. */
-    private static void checkOrbit(VulkanBoardSession view, BoardCamera camera) {
+    private static void checkOrbit(VulkanBoardSession view, BoardCamera camera, boolean split) {
         var input = view.input();
         var size = view.window().metrics();
         input.update(size, 1, view.board());
@@ -546,19 +546,28 @@ public final class VulkanBoardPreview {
         for (int direction : new int[] { 1, -1 }) {
             double x = size.width() * (direction > 0 ? .25 : .75), y = size.height() * .35;
             if (direction < 0) {
-                camera.zoomAt(GpuBattleView.wheelZoom(-1), (float) x * size.ratioX(),
-                      (float) (size.height() - y) * size.ratioY());
+                input.scroll(x, y, 0, 2);
+                if (split) { input.update(size, 1, view.board()); }
             }
             input.button(x, y, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, GLFW.GLFW_PRESS, 0);
-            x += direction * 20 * scale;
+            if (split) {
+                input.move(x + direction * 8 * scale, y);
+                input.update(size, 1, view.board());
+            }
+            x += direction * (20 + BoardCameraControls.DRAG_THRESHOLD) * scale;
             input.move(x, y);
             if (GLFW.glfwGetInputMode(view.window().handle(), GLFW.GLFW_CURSOR) != GLFW.GLFW_CURSOR_NORMAL) {
                 throw new AssertionError("Synthetic orbit captured the desktop cursor");
             }
+            if (direction > 0) {
+                input.scroll(x, y, 0, -1);
+                if (split) { input.update(size, 1, view.board()); }
+            }
             input.button(x, y, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, GLFW.GLFW_RELEASE, 0);
+            if (UiCursorCapture.active()) { throw new AssertionError("Orbit retained the cursor after release"); }
+            if (!split && direction > 0) { continue; }
             input.update(size, 1, view.board());
             float expected = direction > 0 ? start + 20 * BoardCameraControls.ORBIT_DEGREES : start;
-            if (UiCursorCapture.active()) { throw new AssertionError("Orbit retained the cursor after release"); }
             if (Math.abs(camera.azimuth() - expected) > .001f || camera.tilt() != tilt) {
                 throw new AssertionError("Off-center drag changed the view beyond the requested turn");
             }
@@ -571,7 +580,15 @@ public final class VulkanBoardPreview {
         var board = view.board();
         var scene = fixture.before();
         if (!visible) {
-            checkOrbit(view, camera);
+            camera.reset(scene);
+            checkOrbit(view, camera, true);
+            var focus = camera.focus.cpy();
+            float zoom = camera.camera.zoom;
+            camera.reset(scene);
+            checkOrbit(view, camera, false);
+            if (!focus.epsilonEquals(camera.focus, .01f) || Math.abs(zoom - camera.camera.zoom) > .001f) {
+                throw new AssertionError("Grouping orbit and wheel events into one frame moved the camera");
+            }
             camera.reset(scene);
         }
         var timeline = fixture.movement() == null ? null : fixture.timeline();
