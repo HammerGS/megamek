@@ -20,6 +20,9 @@ final class VulkanInput implements AutoCloseable {
     private final BoardCamera camera;
     private BoardScene.Unit named;
     private VulkanPrompt prompt;
+    private VulkanTurnStrip turn;
+    private WindowMetrics turnSize;
+    private int pressedControl, clickedControl;
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
     // Keep key commands and translated characters in event order, isolated from camera shortcuts.
@@ -75,6 +78,7 @@ final class VulkanInput implements AutoCloseable {
             lastY = y[0];
             button = pressed;
             pressModifiers = modifiers(mods);
+            pressedControl = control(lastX, lastY);
             orbiting = BoardCameraControls.orbits(pressed, pressModifiers);
         } else if (action == GLFW_RELEASE && pressed == button) {
             if (!dragged && button == GLFW_MOUSE_BUTTON_LEFT) {
@@ -87,10 +91,22 @@ final class VulkanInput implements AutoCloseable {
 
     /** Logical window coordinates. Resolve the hit against the frame that actually gets presented. */
     void click(double x, double y, int modifiers) {
+        clickedControl = button == GLFW_MOUSE_BUTTON_LEFT ? pressedControl : control(x, y);
         clickX = x;
         clickY = y;
         clicked = true;
         clickModifiers = modifiers;
+    }
+
+    VulkanTurnStrip turn() { return turn; }
+
+    void turn(VulkanTurnStrip strip, WindowMetrics size) {
+        turn = strip;
+        turnSize = size;
+    }
+
+    private int control(double x, double y) {
+        return turn == null || prompt != null ? VulkanTurnStrip.BOARD : turn.hit(turnSize.pixelX(x), turnSize.pixelY(y));
     }
 
     private static int modifiers(int mods) {
@@ -218,6 +234,10 @@ final class VulkanInput implements AutoCloseable {
             BoardCameraControls.drag(camera, true, (float) (orbitX * sx), (float) (orbitY * sy), scale);
             orbitX = orbitY = 0;
         }
+        if (wheel != 0 && turn != null && !dragged) {
+            glfwGetCursorPos(window, x, y);
+            if (control(x[0], y[0]) != VulkanTurnStrip.BOARD) { wheel = 0; }
+        }
         if (wheel != 0) {
             float factor = GpuBattleView.wheelZoom((float) wheel);
             if (dragged && orbiting) {
@@ -240,6 +260,7 @@ final class VulkanInput implements AutoCloseable {
             glfwGetCursorPos(window, x, y);
             px = size.pixelX(x[0]);
             py = size.pixelY(y[0]);
+            if (turn != null && turn.hit(px, py) != VulkanTurnStrip.BOARD) { px = -1; }
         }
         var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
         if (!next.equals(hover)) {
@@ -312,7 +333,7 @@ final class VulkanInput implements AutoCloseable {
         if (!clicked) { return; }
         clicked = false;
         int x = host.metrics().pixelX(clickX), y = host.metrics().pixelY(clickY);
-        if (x < 0 || y < 0) {
+        if (x < 0 || y < 0 || turn != null && turn.click(clickedControl, x, y)) {
             if (clicks != null) { clicks.cancelClick(); }
             return;
         }

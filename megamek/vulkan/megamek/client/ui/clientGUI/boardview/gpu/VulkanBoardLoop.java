@@ -228,6 +228,10 @@ final class VulkanBoardLoop {
             }
             view.ui().update(board, overlays.hexTypes(), overlays.hexLabelOutline(),
                   map ? frame.tooltip() : "", size.framebufferScale(preference), frame.panels().los());
+            if (hud != null) {
+                // A stationary scene can have new phase actions without replacing the renderer's unit data.
+                view.input().turn(view.ui().turn(hud.presented(frame), hud, size.framebufferScale(preference)), size);
+            }
             prompt(view, size.framebufferScale(preference));
             if (!view.present(source, frame, clicks)) { continue; }
             view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));

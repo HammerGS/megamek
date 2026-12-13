@@ -701,10 +701,14 @@ public final class VulkanBoardPreview {
     }
 
     static void save(ByteBuffer pixels, Path path) throws IOException {
-        var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
-        for (int p = 0; p < WIDTH * HEIGHT; p++) {
+        save(pixels, path, WIDTH, HEIGHT);
+    }
+
+    static void save(ByteBuffer pixels, Path path, int width, int height) throws IOException {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int p = 0; p < width * height; p++) {
             int i = p * 4;
-            image.setRGB(p % WIDTH, p / WIDTH, (pixels.get(i) & 255) << 16
+            image.setRGB(p % width, p / width, (pixels.get(i) & 255) << 16
                   | (pixels.get(i + 1) & 255) << 8 | (pixels.get(i + 2) & 255));
         }
         if (!ImageIO.write(image, "png", path.toFile())) { throw new IOException("No PNG image writer"); }

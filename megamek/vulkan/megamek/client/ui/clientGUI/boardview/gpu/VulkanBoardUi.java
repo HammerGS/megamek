@@ -38,6 +38,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private final float[] rulerView = new float[16];
     private VulkanHexLabels labels;
     private VulkanMapCard map;
+    private VulkanTurnStrip turn;
     private String card = "";
     private int width, height;
     private float scale;
@@ -58,6 +59,7 @@ final class VulkanBoardUi implements AutoCloseable {
             panel.projection(null);
             measurement.clear();
         }
+        if (turn != null) { turn.clear(); }
         if (modal != null) { modal.clear(); }
         if (!prompts.isEmpty()) { prompts.peek().invalidate(); }
         ruler = RulerModel.Snapshot.NONE;
@@ -105,6 +107,7 @@ final class VulkanBoardUi implements AutoCloseable {
         projected = batch.addLayer();
         measurement = batch.addLayer();
         panel = batch.addLayer();
+        turn = new VulkanTurnStrip(batch.addLayer());
     }
 
     /** A loading frame has no scene or camera labels. Report only measured progress within the current task. */
@@ -180,6 +183,18 @@ final class VulkanBoardUi implements AutoCloseable {
         width = w;
         height = h;
         scale = factor;
+    }
+
+    VulkanTurnStrip turn(BoardSource.Frame frame, GpuHudState hud, float factor) throws IOException {
+        initialize();
+        try {
+            turn.update(atlas, regular(), frame, hud, target.width(), target.height(), factor);
+        } catch (GlyphAtlas.Full full) {
+            clear();
+            atlas.reset();
+            turn.update(atlas, regular(), frame, hud, target.width(), target.height(), factor);
+        }
+        return turn;
     }
 
     /** Keep an outer prompt's checkbox, scroll and selection while a nested Swing request is active. */

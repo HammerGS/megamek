@@ -27,9 +27,13 @@ import megamek.client.ui.clientGUI.boardview.overlay.OffBoardTargetOverlay;
 import megamek.client.ui.panels.phaseDisplay.AbstractPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.ActionPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
+import megamek.client.ui.panels.phaseDisplay.FiringDisplay;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
+import megamek.client.ui.panels.phaseDisplay.PrephaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.SBFActionPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.StatusBarPhaseDisplay;
+import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widget.MegaMekButton;
 import megamek.common.OffBoardDirection;
 import megamek.common.board.Coords;
@@ -39,7 +43,7 @@ import megamek.common.units.Entity;
 
 /** Read-only descriptions of existing controls. Every execution rechecks current Swing/game state. */
 final class GpuBoardActions {
-    private record Turn(JComponent panel, GamePhase phase, int index, int actor) { }
+    private record Turn(JComponent panel, GamePhase phase, int round, int index, int actor) { }
 
     private final BoardClientState view;
     private final Supplier<JComponent> panel;
@@ -60,6 +64,11 @@ final class GpuBoardActions {
     static final String CLEAR_ID = "clear";
     /** The id of the game commands group (the Commands button's menu) among the global commands. */
     static final String GAME_COMMANDS_ID = "game-commands";
+    /** The phase displays' next-unit commands, by the ids their buttons give the scene's phase commands (C10). */
+    private static final Set<String> NEXT_COMMANDS = Set.of(MoveCommand.MOVE_NEXT.getCmd(),
+          FiringDisplay.FiringCommand.FIRE_NEXT.getCmd(), PhysicalDisplay.PhysicalCommand.PHYSICAL_NEXT.getCmd(),
+          DeploymentDisplay.DeployCommand.DEPLOY_NEXT.getCmd(),
+          PrephaseDisplay.PrephaseCommand.PREPHASE_NEXT.getCmd());
 
     /**
      * The phase panel's status and the ids of its completion commands in the phase commands, "" when absent.
@@ -176,12 +185,21 @@ final class GpuBoardActions {
     }
 
     private Turn turn() {
-        return new Turn(panel.get(), view.game.getPhase(), view.game.getTurnIndex(), actorId());
+        return new Turn(panel.get(), view.game.getPhase(), view.game.getRoundCount(), view.game.getTurnIndex(), actorId());
     }
 
     private boolean current(Turn expected) {
         return !ignoringInput.getAsBoolean() && expected.equals(turn())
               && (!(expected.panel() instanceof AbstractPhaseDisplay phase) || !phase.isIgnoringEvents());
+    }
+
+    static BoardScene.Command nextCommand(BoardScene scene) {
+        if (scene != null) {
+            for (var command : scene.commands()) {
+                if (NEXT_COMMANDS.contains(command.id())) { return command; }
+            }
+        }
+        return null;
     }
 
     List<BoardScene.Command> phaseCommands() {

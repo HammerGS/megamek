@@ -43,11 +43,6 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
-import megamek.client.ui.panels.phaseDisplay.FiringDisplay;
-import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
-import megamek.client.ui.panels.phaseDisplay.PrephaseDisplay;
-import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.enums.GamePhase;
 import megamek.common.force.Force;
@@ -63,11 +58,6 @@ import megamek.common.units.Entity;
  * the unit menu and the phase command; every rule stays with the client.
  */
 final class GpuForcesPanel implements GpuHud.Component {
-    /** The phase displays' next-unit commands, by the ids their buttons give the scene's phase commands (C10). */
-    private static final Set<String> NEXT_COMMANDS = Set.of(MoveCommand.MOVE_NEXT.getCmd(),
-          FiringDisplay.FiringCommand.FIRE_NEXT.getCmd(), PhysicalDisplay.PhysicalCommand.PHYSICAL_NEXT.getCmd(),
-          DeploymentDisplay.DeployCommand.DEPLOY_NEXT.getCmd(),
-          PrephaseDisplay.PrephaseCommand.PREPHASE_NEXT.getCmd());
     /** The rail's width, which the HUD gives the forces slot while the panel is folded to it. */
     static final float RAIL_WIDTH = 128;
     /** Row, group header and panel header heights; the rail and the open list share them, so rows stay in place. */
@@ -343,12 +333,7 @@ final class GpuForcesPanel implements GpuHud.Component {
 
     /** The phase's next-unit command, as the Next pending buttons run it. */
     private void runNext() {
-        BoardScene.Command command = nextCommand();
-        if (command != null && command.enabled()) {
-            // The next unit is the selected one, also when MegaMek's current unit comes again.
-            state.restoreSelection();
-            command.action().run();
-        }
+        state.runNext(nextCommand());
     }
 
     @Override
@@ -397,8 +382,7 @@ final class GpuForcesPanel implements GpuHud.Component {
     /** The phase display's next-unit command among the scene's phase commands, or null. */
     private BoardScene.Command nextCommand() {
         BoardScene scene = inputs == null ? null : inputs.frame().scene();
-        return scene == null ? null : scene.commands().stream().filter(command -> NEXT_COMMANDS.contains(command.id()))
-              .findFirst().orElse(null);
+        return GpuBoardActions.nextCommand(scene);
     }
 
     /** The search toggle (.fq): opens an empty field with the keyboard focus, or closes and clears it. */
@@ -418,7 +402,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         GamePhase phase = shown.status().phase();
         // The list holds the own and allied units; the enemy's are the contacts' and the target card's.
         List<UnitStatus> force = shown.units().stream().filter(unit -> unit.side() != Side.ENEMY).toList();
-        pending = (int) force.stream().filter(unit -> unit.side() == Side.OWN && unit.pending()).count();
+        pending = GpuHudState.pending(force);
         String verb = verb(phase);
         // Both headers count the units still to act (the amber disc of their rows), else the force.
         boolean waiting = verb != null && pending > 0;

@@ -3,12 +3,17 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
+import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
 
 import java.awt.KeyboardFocusManager;
 import java.awt.Window;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.FutureTask;
 import javax.swing.JOptionPane;
@@ -23,6 +28,8 @@ import megamek.client.ui.util.MegaMekController;
 import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.GameTurn;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** A local client with its real board listeners and phase actions, with no server, GL window or visible Swing UI. */
@@ -33,6 +40,7 @@ final class VulkanClientCheck {
     private PhysicalDisplay display;
     private int first, second, frames, step;
     private FutureTask<Object> choice;
+    private int previousButton;
 
     static void verify(File input, String device, boolean offsets) throws IOException {
         var check = new VulkanClientCheck();
@@ -42,8 +50,8 @@ final class VulkanClientCheck {
             var opening = new FutureTask<>(() -> check.open(input));
             SwingUtilities.invokeLater(opening);
             int installed = loop.run(device, offsets, opening, UnitDisplayMode.MODELS);
-            if (installed != 1 || check.step != 5) { throw new AssertionError("Client stopped at " + check.step); }
-            System.out.println("Verified Vulkan client selection, phase command and native prompt with no Swing window");
+            if (installed != 1 || check.step != 6) { throw new AssertionError("Client stopped at " + check.step); }
+            System.out.println("Verified Vulkan selection, stale and modal click guards, Next pending and native prompt");
         } finally {
             VulkanUiCheck.onSwing(check::close);
         }
@@ -89,16 +97,23 @@ final class VulkanClientCheck {
                 throw new AssertionError("Expected a local turn with two identified units");
             }
             int actor = frame.status().actorId();
+            var size = session.window().metrics();
+            var strip = session.input().turn();
+            int x = (int) strip.buttonX(), y = (int) strip.buttonY();
             if (step == 0 && frames > 2 && actor == first) {
+                previousButton = strip.hit(x, y);
                 verifyActor(first);
                 pick(session);
                 step++;
             } else if (step == 1 && actor == second) {
                 verifyActor(second);
-                String next = PhysicalDisplay.PhysicalCommand.PHYSICAL_NEXT.getCmd();
-                var action = frame.scene().commands().stream()
-                      .filter(c -> c.enabled() && next.equals(c.id())).findFirst().orElseThrow();
-                action.action().run();
+                if (previousButton <= 0 || strip.hit(x, y) <= 0 || previousButton == strip.hit(x, y)) {
+                    throw new AssertionError("Stale or disabled Next button for " + frame.actorName());
+                }
+                capture(session, "client-turn");
+                if (!strip.click(previousButton, x, y)) { throw new AssertionError("Stale click reached the board"); }
+                verifyActor(second);
+                session.input().click((x + .5) / size.ratioX(), (y + .5) / size.ratioY(), 0);
                 step++;
             } else if (step == 2 && actor == first) {
                 verifyActor(first);
@@ -107,11 +122,16 @@ final class VulkanClientCheck {
                 SwingUtilities.invokeLater(choice);
                 step++;
             } else if (step == 3 && source.dialog() != null) {
+                session.input().click((x + .5) / size.ratioX(), (y + .5) / size.ratioY(), 0);
+                step++;
+            } else if (step == 4) {
+                verifyActor(first);
+                capture(session, "client-prompt");
                 var prompt = session.ui().prompt(source, 1);
                 prompt.key(GLFW_KEY_DOWN);
                 prompt.key(GLFW_KEY_ENTER);
                 step++;
-            } else if (step == 4 && choice.isDone()) {
+            } else if (step == 5 && choice.isDone()) {
                 if (!"Roof".equals(choice.resultNow())) {
                     throw new AssertionError("The client did not receive its answer");
                 }
@@ -121,6 +141,23 @@ final class VulkanClientCheck {
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
+        }
+    }
+
+    /** Read back the displayed target only in this test, after the presentation blit has finished. */
+    private static void capture(VulkanBoardSession session, String name) throws IOException {
+        session.chain().await();
+        var target = session.target();
+        try (var pixels = new VulkanBuffer(session.gpu(), target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var commands = session.commands();
+            var cmd = commands.begin();
+            target.copyTo(cmd, pixels.handle(), 0);
+            VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            commands.submit();
+            commands.await();
+            Path folder = Path.of("captures", session.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
+            Files.createDirectories(folder);
+            VulkanBoardPreview.save(pixels.mapped(), folder.resolve(name + ".png"), target.width(), target.height());
         }
     }
 
