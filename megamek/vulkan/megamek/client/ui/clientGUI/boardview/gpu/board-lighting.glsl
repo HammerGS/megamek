@@ -1,14 +1,4 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#ifdef VK_BOARD
-layout(std140, binding=5) uniform Board {
-    vec4 u_terrain[64];
-    vec4 u_boardScale;
-    vec4 u_illumination[2];
-};
-#else
-uniform vec4 u_terrain[64], u_illumination[2];
-#endif
-
 vec3 exposed(vec3 radiance) {
     return shoulder(radiance * u_illumination[1].w);
 }
@@ -23,7 +13,13 @@ vec3 groundBounce(vec3 light) {
 
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
 // Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
+#ifdef COVER_PASS
+vec3 boardBlade(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float tip) {
+    const float metal = 0.0;
+    float occlusion = mix(.80, 1.0, clamp(tip, 0.0, 1.0));
+#else
 vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal, float occlusion) {
+#endif
     vec3 L = normalize(-u_light[2].xyz);
     vec3 f0 = mix(vec3(0.04), base, metal);
     vec3 diffuse = base * (1.0 - metal);
@@ -31,12 +27,23 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 compensation = specularMultiscatter(nv, rough, f0);
     vec3 ground = groundBounce(L);
     vec3 sky = u_illumination[1].rgb;
-    vec3 ambient = environmentRadiance(N, 1.0, ground, sky) * (1.0 - specularAlbedo(nv, rough, f0)) * diffuse;
+    vec3 incoming = environmentRadiance(N, 1.0, ground, sky);
+#ifdef COVER_PASS
+    incoming = mix(incoming, ground, .15);
+#endif
+    vec3 ambient = incoming * (1.0 - specularAlbedo(nv, rough, f0)) * diffuse;
     vec3 reflection = environmentSpecular(N, V, rough, f0, ground, sky) * compensation;
     // Smooth normals own the matte response, including where a submerged bank crosses the light horizon.
     // The actual triangle still sets the shadow bias and blocks reflections from its reverse side.
     float incidence = dot(face, L);
     vec3 matte = diffuseReflectance(N, L, V, rough, f0) * diffuse;
     vec3 sheen = surfaceReflectance(N, L, V, rough, f0) * compensation * float(incidence > 0.0);
-    return (ambient + reflection) * occlusion + directLight(incidence) * (matte + sheen);
+#ifdef COVER_PASS
+    // Light transmitted through the leaf sees the reverse normal and reverse view.
+    matte = .85 * matte + .15 * diffuseReflectance(-N, L, -V, rough, f0) * diffuse;
+    vec3 indirect = ambient * occlusion + reflection * tip;
+#else
+    vec3 indirect = (ambient + reflection) * occlusion;
+#endif
+    return indirect + directLight(incidence) * (matte + sheen);
 }

@@ -71,8 +71,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, shader("unit.vert"), shader("unit.frag"));
                   var unitDepth = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
                         materials, shader("unit-shadow.vert"), null);
+                  var cover = revision.cover() == null ? null : new VulkanCover(gpu, cache.handle(), target.renderPass(),
+                        materials, revision.atmosphere().effects(), scene);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
-                        depth, impostors, water, edges, tokens, unitDepth, units, offsets)) {
+                        depth, impostors, water, edges, tokens, unitDepth, units, cover, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;
@@ -102,7 +104,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         var masks = revision.masks();
         return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(), shadow,
               masks == null ? 0 : masks.width(), masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork, dynamic);
+              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover());
     }
 
     void replaceUnits(BoardScene scene) {

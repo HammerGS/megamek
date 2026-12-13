@@ -1,0 +1,145 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+
+import java.io.IOException;
+
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.*;
+
+/** A world-aligned growth, owner and height map under the visible ribbons. Owned by one installed board. */
+final class VulkanCover implements AutoCloseable {
+    private static final int SIZE = GpuGroundMap.SIZE;
+    private final GroundCoverPlan plan = new GroundCoverPlan();
+    private final GpuGroundMap.Window window = new GpuGroundMap.Window();
+    private final float[] push = new float[32];
+    private final float[] planes = { 1, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0 };
+    private final int[] first = new int[2 * plan.layers.length + 1];
+    private final VulkanTarget map;
+    private final VulkanMeshPass[] passes = new VulkanMeshPass[plan.layers.length];
+    private VulkanMeshPass ground;
+    private VulkanBuffer templates;
+    private int indexBytes;
+    private boolean visible;
+    private boolean grass = true;
+    private int redraws;
+
+    VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
+          BoardAtmosphere.Effects effects, BoardScene scene) throws IOException {
+        var wind = effects.windVector(new Vector3());
+        push[28] = wind.x;
+        push[29] = wind.y;
+        push[30] = wind.z;
+        push[31] = 1;
+        // Create compatible pipelines at installation. Defer the full images until a view actually shows cover.
+        map = VulkanTarget.sampled(gpu, 1, 1);
+        try {
+            ground = new VulkanMeshPass(gpu, cache, map.renderPass(), materials, shader("map.vert"), shader("map.frag"), false);
+            var fragment = shader("cover.frag");
+            for (var layer : plan.layers) {
+                if (scene.tiles().stream().noneMatch(layer.kind::grows)) { continue; }
+                var vertex = shader("cover-" + layer.kind.name().toLowerCase(java.util.Locale.ROOT) + ".vert");
+                passes[layer.kind.ordinal()] = VulkanMeshPass.templates(gpu, cache, renderPass, materials, vertex,
+                      fragment, map.sampledLayout());
+            }
+            pack(gpu);
+        } catch (IOException | RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    /** Two levels per kind, with the position streams followed by a single index stream. */
+    private void pack(VulkanDevice gpu) {
+        var ribbons = new GroundCoverPlan.Ribbon[first.length - 1];
+        int count = 0;
+        for (var layer : plan.layers) {
+            for (var level : layer.kind.templates) {
+                var ribbon = GroundCoverPlan.ribbon(level);
+                ribbons[count] = ribbon;
+                indexBytes += ribbon.points().length / 7 * 3 * Float.BYTES;
+                first[count + 1] = first[count] + ribbon.indices().length;
+                count++;
+            }
+        }
+        templates = new VulkanBuffer(gpu, indexBytes + first[count] * Short.BYTES,
+              VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
+        var data = templates.mapped();
+        var positions = data.asFloatBuffer();
+        var indices = data.slice(indexBytes, data.capacity() - indexBytes).order(data.order()).asShortBuffer();
+        for (var ribbon : ribbons) {
+            int base = positions.position() / 3;
+            for (int i = 0; i < ribbon.points().length; i += 7) { positions.put(ribbon.points(), i, 3); }
+            for (short index : ribbon.indices()) { indices.put((short) (index + base)); }
+        }
+    }
+
+    void setGrass(boolean enabled, float height) {
+        grass = enabled;
+        push[31] = height;
+    }
+
+    void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, VulkanScene.Picking picking, BoardCamera board,
+          int afterRoad, int opaque, int water, float seconds) {
+        visible = false;
+        if (board.tactical()) { return; }
+        var switches = picking.settings().switches();
+        plan.prepare(picking.scene(), board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
+        if (!plan.mapped) { return; }
+        visible = true;
+        push[27] = seconds * BoardAtmosphere.Effects.gustRate(push[30]) % MathUtils.PI2;
+        if (!window.fit(plan.minX, plan.minY, plan.maxX, plan.maxY, plan.resurveyed)) { return; }
+        if (redraws++ == 0) { map.resize(SIZE, SIZE); }
+        push[20] = window.originX;
+        push[21] = window.originY;
+        push[22] = 1 / window.side();
+        push[23] = window.texel;
+        planes[3] = -window.originX;
+        planes[7] = window.originX + window.side();
+        planes[11] = -window.originY;
+        planes[15] = window.originY + window.side();
+        batch.cull(cmd, planes, 0);
+        VulkanInstancePass.beforeDraw(cmd);
+        map.begin(cmd);
+        push[19] = 0;
+        ground.bind(cmd, SIZE, SIZE, push);
+        batch.draw(cmd, ground, 0, afterRoad);
+        if (water > 0) {
+            push[19] = 1;
+            ground.bind(cmd, SIZE, SIZE, push);
+            batch.draw(cmd, ground, opaque, water);
+        }
+        map.end(cmd);
+        VulkanInstancePass.beforeRewrite(cmd);
+    }
+
+    int redraws() { return redraws; }
+
+    void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
+        if (!visible) { return; }
+        System.arraycopy(camera.camera, 0, push, 0, 19);
+        push[19] = BoardGeometry.width() * Math.abs(board.camera.projection.val[Matrix4.M11]) * target.height() * .5f;
+        for (var layer : plan.layers) {
+            if (layer.instances.isEmpty()) { continue; }
+            var blades = passes[layer.kind.ordinal()];
+            blades.bind(cmd, target.width(), target.height(), push, map.sampledSet());
+            int i = layer.kind.ordinal() * 2 + (plan.fine ? 1 : 0);
+            blades.drawRuns(cmd, templates.handle(), indexBytes, first[i], first[i + 1] - first[i],
+                  layer.instances.items, layer.instances.size, layer.runs.items, 24 * Float.BYTES);
+        }
+    }
+
+    @Override
+    public void close() {
+        if (templates != null) { templates.close(); }
+        for (var pass : passes) { if (pass != null) { pass.close(); } }
+        if (ground != null) { ground.close(); }
+        map.close();
+    }
+}

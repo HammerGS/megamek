@@ -17,6 +17,7 @@
 #define CROP_ROW_HALF_WIDTH 1.44
 #define CROP_STALK_REACH .3
 #endif
+#ifndef VK_BOARD
 uniform float u_coverPixels;
 // The shares its quality draws of a meadow's blades and of a field's plants (BoardQuality).
 uniform vec2 u_coverShare;
@@ -39,6 +40,7 @@ uniform vec4 u_groundMap;
 uniform vec2 u_groundLevels;
 // The run of tiles being drawn (GpuGroundCover): its first tile's column, its row, and the instances each tile draws.
 uniform vec3 u_coverRun;
+#endif
 
 float grassRandom(uint seed) {
     seed ^= seed >> 16;
@@ -64,7 +66,9 @@ struct CoverRoot {
     float tuft, reach;
 };
 
+#ifndef VK_BOARD
 float groundHeight(vec2 uv) { return u_groundLevels.x - textureLod(u_groundHeight, uv, 0.0).r * u_groundLevels.y; }
+#endif
 
 // The ground at a world place: the map's shares there, its height and its slope, uphill. False off the map, and on a
 // step between two texels: a cliff's face or an object's side, where the map's height is neither's ground.
@@ -91,7 +95,12 @@ float coverNoise(vec2 p) {
 // drawn and which of the tile's candidates it is, so neither a zoom nor a pan moves a blade and nothing is stored.
 // It grows where the ground map's share for its kind allows, on the map's height. False where none grows.
 bool groundCover(int part, out CoverRoot root) {
-    int drawn = int(u_coverRun.z), tile = gl_InstanceID / drawn, index = gl_InstanceID - tile * drawn;
+#ifdef VK_BOARD
+    int instance = gl_InstanceIndex;
+#else
+    int instance = gl_InstanceID;
+#endif
+    int drawn = int(u_coverRun.z), tile = instance / drawn, index = instance - tile * drawn;
     ivec2 cell = ivec2(int(u_coverRun.x) + tile, int(u_coverRun.y));
     float side = GRASS_TILE_METRES * u_metre;
     uint start = uint(cell.x) * 0x9E3779B9u ^ uint(cell.y) * 0x85EBCA6Bu;
@@ -208,10 +217,16 @@ bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     // 1 a wheat stalk of a field's stand, upright and stiff, its ear between WHEAT_EAR and the awns closing it; 2 a
     // maize plant's stalk and tassel and 3 to 8 its leaves; 10 a tundra tussock's blade.
     int part = int(samplePoint.z + .5);
+#ifdef VK_BOARD
+    // The pipeline knows which placement rules this draw needs. Keep part for individual maize leaves.
+    int kind = bladeKind;
+#else
+    int kind = part;
+#endif
     CoverRoot place;
-    if (!groundCover(part, place)) { return false; }
+    if (!groundCover(kind, place)) { return false; }
     vec3 root = place.position;
-    bool tussock = part == 10, wheat = part == 1, crop = part >= 1 && part <= 8, grass = part == 0, sward = place.sward;
+    bool tussock = kind == 10, wheat = kind == 1, crop = kind >= 1 && kind <= 8, grass = kind == 0, sward = place.sward;
     // A blade on a lip hangs out over it.
     bool rim = grass && place.lean > 0.0;
     float pixels = u_coverPixels / max(.001, abs((u_projViewTrans * vec4(root, 1.0)).w));
@@ -229,8 +244,13 @@ bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     float apart = tussock ? float(GRASS_ROOTS_PER_HEX) / GRASS_TUFT_BLADES : float(GRASS_ROOTS_PER_HEX) / GRASS_TILE_BLADES;
     uint seed = floatBitsToUint(root.x) ^ (floatBitsToUint(root.y) * 1664525u) ^ uint(place.rank);
     // Reject the whole rooted blade, not fragments of a swaying tip.
+#ifdef VK_BOARD
+    // The Vulkan ground map excludes scorched tiles. Local scar data is not uploaded yet.
+    float scar = 0.0;
+#else
     float scar = max(groundScarCover(groundDamageAt(root.xy)), scorchedGrass(root.xy));
     if (scar > grassRandom(seed + 83u)) { return false; }
+#endif
     vec2 slope = place.slope;
     // A lip's blades fan out within some 40 degrees of their heading down the bank; a tussock's head out from its centre.
     float angle = rim ? atan(place.heading.y, place.heading.x) + (grassRandom(seed) - .5) * 1.38
@@ -265,7 +285,7 @@ bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 c
             vec3 curve = 2.0 * (1.0 - t) * t * lift + t * t * droop;
             vec3 tangent = 2.0 * (1.0 - t) * lift + 2.0 * t * (droop - lift);
             vec3 across = vec3(-outward.y, outward.x, 0.0);
-            float width = reach * .10 * pow(sin(3.1415927 * clamp(t * .95 + .05, 0.0, 1.0)), .7);
+            float width = reach * .10 * pow(max(0.0, sin(3.1415927 * clamp(t * .95 + .05, 0.0, 1.0))), .7);
             position = node + curve + across * samplePoint.x * width * growth;
             normal = normalize(cross(across, tangent));
             color = vec4(cropLeaf(tone, t), 1.0);

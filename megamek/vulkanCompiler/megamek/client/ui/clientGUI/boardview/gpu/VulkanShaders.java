@@ -25,13 +25,41 @@ public final class VulkanShaders {
     }
 
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
-        String prefix = vulkan
-              ? "#version 450\n#define VK_BOARD\n"
-                    + "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; float u_levelClock; vec4 u_light[3]; };\n"
-              : "#version 410 core\nuniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
+        String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
+        if (file.startsWith("cover.") || file.startsWith("map.")) {
+            prefix += """
+                  #define COVER_PASS
+                  layout(push_constant) uniform Camera {
+                      mat4 u_view;
+                      vec3 u_eye; float u_coverPixels;
+                      vec4 u_groundMap;
+                      vec3 u_coverRun; float u_vegetationPhase;
+                      vec3 u_wind; float u_grassHeight;
+                  };
+                  """ + read("board-parameters.glsl") + "\n";
+        } else {
+            prefix += vulkan
+                  ? "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; float u_levelClock; vec4 u_light[3]; };\n"
+                  : "uniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
+        }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
         boolean impostor = file.equals("impostor.frag");
         String source = read(impostor ? "mesh.frag" : file);
+        if (file.equals("map.vert")) { return prefix + source; }
+        if (file.equals("map.frag")) {
+            String growth = String.join("\n",
+                  "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH + ", " + BoardGeometry.TILE_HEIGHT + ");",
+                  read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"),
+                  read("ground-map.frag").replace("#version 330 core", ""));
+            return prefix + source.replace("// MAP_GROWTH", growth);
+        }
+        if (file.equals("cover.vert")) {
+            String blades = String.join("\n", GroundCoverPlan.BLADE_DEFINES,
+                  "#define CROP_HEIGHT " + GpuBiomeVegetation.CROP_HEIGHT, read("color-space.glsl"),
+                  read("terrain-vegetation-wind.glsl"), read("terrain-meadow.glsl"), read("terrain-tundra-sward.glsl"),
+                  read("terrain-hexes.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
+            return prefix + source.replace("// COVER_BLADES", blades);
+        }
         if (file.equals("unit.vert")) {
             return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n" + source;
         }
@@ -48,7 +76,9 @@ public final class VulkanShaders {
             // Retain the full direct GGX lobe. The analytic environment fit needs no lookup texture.
             lighting = read("color-space.glsl") + "\n" + read("tone-curve.glsl") + "\n" + read("light-model.glsl")
                   + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl") + "\n" + read("visibility.glsl")
+                  + (file.equals("cover.frag") ? "" : "\n" + read("board-parameters.glsl"))
                   + "\n" + read("board-lighting.glsl");
+            if (file.equals("cover.frag")) { return prefix + source.replace("// COVER_LIGHTING", lighting); }
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
             }
@@ -95,10 +125,17 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "eid.vert", "eid.frag",
-                  "unit.vert", "unit.frag" }) {
+                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }
+            // One shared source and fragment stage. Bake away other plants' placement and shaping code
+            // before the driver sees it. Some CPU drivers fail to optimize the combined vertex program.
+            String cover = mesh("cover.vert", true, false);
+            compiler.compile("cover-grass.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "0"));
+            compiler.compile("cover-wheat.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "1"));
+            compiler.compile("cover-maize.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "2"));
+            compiler.compile("cover-tussock.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "10"));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
         }
     }

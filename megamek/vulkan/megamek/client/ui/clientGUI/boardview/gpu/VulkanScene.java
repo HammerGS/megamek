@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -57,7 +58,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
           VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
-          Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere) { }
+          Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -422,6 +423,48 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
+    /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
+    private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches) {
+        if (scene.tiles().stream().noneMatch(GroundCoverPlan::grows)) { return null; }
+        // board-parameters.glsl: light projection (filled at install), density, height, crop thresholds and flags.
+        float[] params = new float[24 + 64];
+        params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
+        params[13] = switches.get(BoardSwitch.CROP_SHARE);
+        params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
+        params[15] = -1;
+        params[16] = extent.min.z - metres;
+        params[17] = -extent.getDepth() - 2 * metres;
+        System.arraycopy(GpuBiomeVegetation.CROP_KEEP, 0, params, 18, 2);
+        System.arraycopy(GpuBiomeVegetation.CROP_FADE, 0, params, 20, 2);
+        for (var family : BoardScene.Surface.values()) {
+            var surface = surfaces.get(VulkanGround.material(family.ordinal(), false));
+            if (surface == null) { continue; }
+            int layer = textures.layer(surface.material());
+            int bit = 1 << family.ordinal();
+            int flags = ((GpuGroundMap.GRASS & bit) != 0 ? 1 : 0) | ((GpuGroundMap.EARTH & bit) != 0 ? 2 : 0)
+                  | ((GpuGroundMap.SNOW & bit) != 0 ? 4 : 0);
+            if (flags == 0) { continue; }
+            if (layer >= 64) { throw new IllegalArgumentException("Too many ground layers"); }
+            params[24 + layer] = (int) params[24 + layer] | flags;
+            if (family == BoardScene.Surface.GRASS) {
+                params[15] = surface.index();
+                terrainSlots = Math.max(terrainSlots, surface.index() + 1);
+            }
+        }
+        int[] pixels = GpuBiomeSurface.table(scene).pixels();
+        // RGBA8888 stores red in the high byte, so use ByteBuffer's default big-endian int view.
+        var hexes = ByteBuffer.allocateDirect(pixels.length * Integer.BYTES);
+        hexes.asIntBuffer().put(pixels);
+        var noise = GpuWaterShader.rainNoisePixels();
+        try {
+            var data = noise.getPixels();
+            var copy = ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
+            return new VulkanMaterials.Cover(noise.getWidth(), copy, scene.width(), scene.height(), hexes, params);
+        } finally {
+            noise.dispose();
+        }
+    }
+
     private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad,
           BoardAtmosphere.Settings atmosphere) {
         int afterRoad = draws.size();
@@ -448,6 +491,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
         if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
         var textures = new VulkanTextures(materials);
+        var groundCover = cover(textures, picking.settings().switches());
         int[] layers = new int[surfaces.size()];
         var terrain = new FloatArray(terrainSlots * 4);
         for (var surface : surfaces.values()) {
@@ -503,6 +547,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
               meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new),
-              Map.copyOf(roofs), atmosphere);
+              Map.copyOf(roofs), atmosphere, groundCover);
     }
 }

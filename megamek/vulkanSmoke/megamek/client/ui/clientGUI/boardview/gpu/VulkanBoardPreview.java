@@ -125,11 +125,21 @@ public final class VulkanBoardPreview {
             if (Boolean.getBoolean("checkUi")) {
                 VulkanUiCheck.verify(view, readback, path.resolve(name + "-card.png"), fixture.start().tooltip());
             }
+            for (String center : System.getProperty("checkCover", "").split(";")) {
+                if (center.isBlank()) { continue; }
+                String[] xy = center.split(",");
+                var at = new Coords(Integer.parseInt(xy[0]), Integer.parseInt(xy[1]));
+                cover(view, readback, camera, at, path.resolve(name + "-cover-" + at.getBoardNum() + ".png"));
+                camera.reset(scene);
+            }
             String field = System.getProperty("checkScatter", "");
             if (!field.isBlank()) {
                 String[] xy = field.split(",");
+                // Isolate authored shrubs and stones. A leaning grass tip is neither a shrub nor a stone.
+                board.setGrass(false, 1);
                 scatter(view, readback, camera, new Coords(Integer.parseInt(xy[0]), Integer.parseInt(xy[1])),
                       path.resolve(name + "-field.png"));
+                board.setGrass(true, 1);
                 camera.reset(scene);
             }
             profile(gpu, board, target, commands, "iso", null);
@@ -161,6 +171,61 @@ public final class VulkanBoardPreview {
     }
 
     /** Match the GL close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
+    /** Compare a planted hex to the same camera without vegetation. Use interior samples away from adjoining props. */
+    private static void cover(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
+          throws IOException {
+        var board = view.board();
+        var scene = board.scene();
+        var tile = scene.tile(at);
+        var biome = BoardBiome.kind(tile);
+        boolean tussocks = biome == BoardScene.Biome.TUNDRA;
+        boolean crops = biome == BoardScene.Biome.FIELD;
+        if (!GroundCoverPlan.grows(tile)) { throw new AssertionError("Expected growing ground at " + at); }
+        camera.setIsometric(false);
+        // At 118 pixels a tussock is visible but ordinary grass is not.
+        camera.camera.zoom = tussocks ? BoardGeometry.width() / 118 : .06f;
+        camera.center(BoardGeometry.center(at, tile.elevation()));
+        var frame = render(board, view.target(), view.commands(), readback, 0);
+        int maps = board.coverRedraws();
+        if (maps == 0) { throw new AssertionError("Missing ground map"); }
+        save(frame, file);
+        int bytes = WIDTH * HEIGHT * 4;
+        var planted = ByteBuffer.allocate(bytes * 3).order(frame.order()).put(0, frame, 0, bytes * 3);
+        int id = VulkanScene.id(scene, at);
+        int radius = Math.min(Math.min(WIDTH, HEIGHT) / 2, (int) (.20f * BoardGeometry.width() / camera.camera.zoom));
+        float minimum = crops ? .4f * BoardGeometry.level() / (camera.camera.far - camera.camera.near) : 4 * Math.ulp(1f);
+        camera.setTactical(true, scene);
+        var bare = render(board, view.target(), view.commands(), readback, 0);
+        camera.setTactical(false, scene);
+        int samples = 0;
+        for (int dy = -radius; dy < radius; dy++) {
+            for (int dx = -radius; dx < radius; dx++) {
+                if (dx * dx + dy * dy > radius * radius) { continue; }
+                int x = WIDTH / 2 + dx, y = HEIGHT / 2 + dy, p = 4 * (y * WIDTH + x);
+                if (bare.getInt(bytes + p) != id) { continue; }
+                if (planted.getInt(bytes + p) != id) { throw new AssertionError("Lost ground ID under cover"); }
+                float z = planted.getFloat(2 * bytes + p);
+                if (!Float.isFinite(z)) { throw new AssertionError("Invalid cover depth"); }
+                if (z <= bare.getFloat(2 * bytes + p) + minimum) { continue; }
+                if (samples++ % 1024 == 0) {
+                    var hit = board.pick(x, y, WIDTH, HEIGHT);
+                    if (hit == null || hit.face() == null || !hit.coords().equals(at)) {
+                        throw new AssertionError("Cover obscured ground pick at " + x + "," + y);
+                    }
+                }
+            }
+        }
+        if (samples < 16) { throw new AssertionError("Missing " + biome + " cover at " + at + " (" + samples + ")"); }
+        var restored = render(board, view.target(), view.commands(), readback, 0);
+        if (board.coverRedraws() != maps || planted.mismatch(restored.slice(0, bytes * 3)) != -1) {
+            throw new AssertionError("Unchanged cover was rebuilt or changed after tactical view");
+        }
+        float metre = BoardRelief.metres(1);
+        var kind = crops ? BoardFields.crop(BoardFields.code(BoardFields.parcel(BoardGeometry.centerX(at) / metre,
+              BoardGeometry.centerY(at) / metre))).name() : tussocks ? "TUSSOCK" : "GRASS";
+        System.out.printf("Verified %d %s pixels at %s, stable ground picks and reuse of map %d%n", samples, kind, at, maps);
+    }
+
     private static void scatter(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
           throws IOException {
         var board = view.board();

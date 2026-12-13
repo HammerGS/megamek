@@ -1,0 +1,43 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 color;
+layout(location=4) in vec4 material;
+layout(location=12) in vec4 recordData;
+layout(location=0) out vec3 world;
+layout(location=1) out vec3 direction;
+layout(location=2) out vec4 weights;
+layout(location=3) flat out float maskLayer;
+layout(location=4) flat out uint owner;
+
+// The map needs just three shares from each ground layer: grass, earth and snow.
+vec3 land(int layer) {
+    if (layer < 0 || layer >= 64) { return vec3(0.0); }
+    int flags = int(u_land[layer / 4][layer % 4]);
+    return vec3(flags & 1, (flags >> 1) & 1, (flags >> 2) & 1);
+}
+
+void main() {
+    world = position;
+    direction = normal;
+    bool water = u_coverPixels > .5;
+    bool road = !water && material.z < 0.0;
+    owner = water || road ? 0u : uint(recordData.y);
+    maskLayer = road ? -1.0 - material.z : -1.0;
+    if (road || water) {
+        weights = color; // Road atlas coordinates and local mask UV.
+    } else if (material.w < 0.0) {
+        // Mixed ground uses palette slots. Resolve their layers once per vertex.
+        ivec4 slots = ivec4(-1.0 - material.w, material.xyz);
+        vec3 shares = vec3(0.0);
+        for (int i = 0; i < 4; i++) { shares += color[i] * land(int(u_terrain[slots[i]].x)); }
+        weights = vec4(shares, dot(color, vec4(1.0)));
+    } else {
+        weights = vec4(land(int(material.w)), 1.0);
+    }
+    float lift = (road ? .25 : water ? .15 : 0.0) * u_boardScale.z;
+    // The map's row zero is the lower edge in world coordinates.
+    gl_Position = vec4((position.xy - u_groundMap.xy) * 2.0 * u_groundMap.z - 1.0,
+          (position.z + lift - u_groundLevels.x) / -u_groundLevels.y, 1.0);
+}
