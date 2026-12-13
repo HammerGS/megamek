@@ -1,0 +1,62 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan;
+
+import static org.lwjgl.vulkan.VK11.*;
+import static org.megamek.render.vulkan.VulkanDevice.check;
+
+import java.nio.ByteBuffer;
+
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.*;
+
+/** Graphics pipeline state shared by the scene and the 2D overlay. The caller owns the pipeline and layout. */
+final class VulkanGraphicsPipeline {
+    private VulkanGraphicsPipeline() { }
+
+    /** A solid shadow omits the fragment shader. Pass null for absent depth or color attachments. */
+    static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
+          ByteBuffer fragment, VkPipelineVertexInputStateCreateInfo input, int topology,
+          VkPipelineDepthStencilStateCreateInfo depth, VkPipelineColorBlendAttachmentState.Buffer attachments) {
+        var vk = device.handle();
+        long vert = 0, frag = 0;
+        try (var stack = MemoryStack.stackPush()) {
+            vert = VulkanDevice.shaderModule(vk, vertex);
+            var stages = VkPipelineShaderStageCreateInfo.calloc(fragment == null ? 1 : 2, stack);
+            var main = stack.UTF8("main");
+            stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(main);
+            if (fragment != null) {
+                frag = VulkanDevice.shaderModule(vk, fragment);
+                stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
+            }
+            var assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(topology);
+            var viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
+            var dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
+                  .pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
+            var raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
+                  .polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE)
+                  .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
+            var sampling = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
+                  .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
+            var blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
+            if (attachments != null) { blend.pAttachments(attachments); }
+            var pipelineInfo = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default().pStages(stages)
+                  .pVertexInputState(input).pInputAssemblyState(assembly).pViewportState(viewport)
+                  .pDynamicState(dynamic).pRasterizationState(raster).pMultisampleState(sampling)
+                  .pDepthStencilState(depth).pColorBlendState(blend).layout(layout).renderPass(renderPass);
+            var result = stack.mallocLong(1);
+            check(vkCreateGraphicsPipelines(vk, cache, pipelineInfo, null, result), "Create graphics pipeline");
+            return result.get(0);
+        } finally {
+            vkDestroyShaderModule(vk, frag, null);
+            vkDestroyShaderModule(vk, vert, null);
+        }
+    }
+
+    static void viewport(VkCommandBuffer cmd, int width, int height, MemoryStack stack) {
+        var viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1);
+        vkCmdSetViewport(cmd, 0, viewport);
+        var scissor = VkRect2D.calloc(1, stack);
+        scissor.extent().set(width, height);
+        vkCmdSetScissor(cmd, 0, scissor);
+    }
+}

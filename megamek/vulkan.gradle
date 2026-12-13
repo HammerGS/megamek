@@ -12,7 +12,7 @@ sourceSets {
         java.srcDirs = ['vulkanCompiler']
         // The compiler reads GLSL resources and inlines game constants. Unrelated client bytecode must
         // not invalidate its JavaExec classpath or cause every shader to be baked again.
-        resources.srcDirs = ['resources', 'vulkan']
+        resources.srcDirs = ['resources', 'vulkan', project(':render-vulkan').file('src/main/resources')]
         resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
         compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
     }
@@ -133,7 +133,7 @@ tasks.register('vulkanPreview', JavaExec) {
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
         systemProperty 'present', present
-        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'eid']) {
+        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
         args providers.gradleProperty('vulkanDevice').getOrElse('')

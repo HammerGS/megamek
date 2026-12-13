@@ -1,0 +1,184 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan;
+
+import static org.lwjgl.vulkan.VK11.*;
+import static org.megamek.render.GlyphAtlas.*;
+import static org.megamek.render.vulkan.VulkanDevice.check;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.IdentityHashMap;
+
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.*;
+import org.megamek.render.GlyphAtlas;
+
+/** One ordered batch of solid rectangles and glyphs in top-left framebuffer pixels. */
+public final class VulkanUi implements GlyphAtlas.Sink, AutoCloseable {
+    private static final int STRIDE = 9 * Integer.BYTES;
+    private final VulkanDevice gpu;
+    private final VkDevice device;
+    private final GlyphAtlas atlas;
+    private final IdentityHashMap<VkCommandBuffer, Slot> slots = new IdentityHashMap<>();
+    private ByteBuffer instances = allocate(STRIDE * 128);
+    private VulkanImage masks;
+    private long sampler, setLayout, pool, set, layout, pipeline;
+    private long uploaded = -1, revision;
+
+    public VulkanUi(VulkanDevice gpu, long cache, VulkanTarget target, GlyphAtlas atlas,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        this.gpu = gpu;
+        this.atlas = atlas;
+        device = gpu.handle();
+        try (var stack = MemoryStack.stackPush()) {
+            masks = new VulkanImage(gpu, SIZE, SIZE, VK_FORMAT_R8_UNORM,
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+            descriptors(stack);
+            var result = stack.mallocLong(1);
+            var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(2 * Float.BYTES);
+            check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result), "Create UI layout");
+            layout = result.get(0);
+            var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+            var attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+            attributes.get(0).location(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            attributes.get(1).location(1).format(VK_FORMAT_R32G32B32A32_SFLOAT).offset(4 * Float.BYTES);
+            attributes.get(2).location(2).format(VK_FORMAT_R32_UINT).offset(8 * Float.BYTES);
+            var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+                  .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
+            var blend = VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15).blendEnable(true)
+                  .srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+                  .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE).dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+            pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vertex, fragment,
+                  input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, null, blend);
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private void descriptors(MemoryStack stack) {
+        var result = stack.mallocLong(1);
+        var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
+              .minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR)
+              .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        check(vkCreateSampler(device, info, null, result), "Create UI sampler");
+        sampler = result.get(0);
+        int type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        var binding = VkDescriptorSetLayoutBinding.calloc(1, stack).descriptorType(type).descriptorCount(1)
+              .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+        check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+              .pBindings(binding), null, result), "Create UI descriptors");
+        setLayout = result.get(0);
+        var sizes = VkDescriptorPoolSize.calloc(1, stack).type(type).descriptorCount(1);
+        check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1)
+              .pPoolSizes(sizes), null, result), "Create UI pool");
+        pool = result.get(0);
+        check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+              .descriptorPool(pool).pSetLayouts(stack.longs(setLayout)), result), "Allocate UI descriptors");
+        set = result.get(0);
+        var image = VkDescriptorImageInfo.calloc(1, stack).sampler(sampler).imageView(masks.view())
+              .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkUpdateDescriptorSets(device, VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(set)
+              .descriptorCount(1).descriptorType(type).pImageInfo(image), null);
+    }
+
+    private static ByteBuffer allocate(int bytes) {
+        return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+    }
+
+    public void clear() {
+        instances.clear();
+        revision++;
+    }
+
+    public void rectangle(float x, float y, float width, float height, int argb) {
+        quad(x, y, width, height, WHITE, WHITE, WHITE, WHITE, argb);
+    }
+
+    @Override
+    public void quad(float x, float y, float width, float height, float u0, float v0, float u1, float v1, int argb) {
+        if (instances.remaining() < STRIDE) {
+            instances = allocate(Math.multiplyExact(instances.capacity(), 2)).put(instances.flip());
+        }
+        instances.putFloat(x).putFloat(y).putFloat(width).putFloat(height)
+              .putFloat(u0).putFloat(v0).putFloat(u1).putFloat(v1).putInt(argb);
+        revision++;
+    }
+
+    /** One call after the scene. Each VulkanCommands slot waits on its own fence before reusing mapped data. */
+    public void draw(VkCommandBuffer cmd, VulkanTarget target) {
+        if (instances.position() == 0) { return; }
+        var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
+        try (var stack = MemoryStack.stackPush()) {
+            if (uploaded != atlas.revision()) {
+                slot.upload(cmd, stack);
+                uploaded = atlas.revision();
+            }
+            if (slot.version != revision) {
+                slot.vertices = slot.fit(slot.vertices, instances.position(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+                slot.vertices.mapped().put(0, instances, 0, instances.position());
+                slot.version = revision;
+            }
+            target.beginUi(cmd);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(set), null);
+            VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.floats(2f / target.width(), 2f / target.height()));
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.vertices.handle()), stack.longs(0));
+            vkCmdDraw(cmd, 4, instances.position() / STRIDE, 0, 0);
+            target.end(cmd);
+        }
+    }
+
+    private final class Slot {
+        private VulkanBuffer vertices, staging;
+        private long version = -1;
+
+        VulkanBuffer fit(VulkanBuffer buffer, int bytes, int usage) {
+            if (buffer != null && buffer.size() >= bytes) { return buffer; }
+            if (buffer != null) { buffer.close(); }
+            return new VulkanBuffer(gpu, Integer.highestOneBit(bytes - 1) * 2, usage, true);
+        }
+
+        void upload(VkCommandBuffer cmd, MemoryStack stack) {
+            int bytes = SIZE * atlas.rows();
+            staging = fit(staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            staging.mapped().put(0, atlas.mask(), 0, bytes);
+            var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(masks.handle())
+                  .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                  .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                  .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
+                  .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+            barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barrier);
+            var region = VkBufferImageCopy.calloc(1, stack);
+            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            region.imageExtent().set(SIZE, atlas.rows(), 1);
+            vkCmdCopyBufferToImage(cmd, staging.handle(), masks.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+            barrier.oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                  .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                  0, null, null, barrier);
+        }
+
+        void close() {
+            if (vertices != null) { vertices.close(); }
+            if (staging != null) { staging.close(); }
+        }
+    }
+
+    @Override
+    public void close() {
+        slots.values().forEach(Slot::close);
+        slots.clear();
+        vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipelineLayout(device, layout, null);
+        vkDestroyDescriptorPool(device, pool, null);
+        vkDestroyDescriptorSetLayout(device, setLayout, null);
+        vkDestroySampler(device, sampler, null);
+        if (masks != null) { masks.close(); }
+        pipeline = layout = pool = setLayout = sampler = 0;
+    }
+}

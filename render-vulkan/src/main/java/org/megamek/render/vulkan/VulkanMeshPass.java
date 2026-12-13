@@ -57,7 +57,6 @@ public final class VulkanMeshPass implements AutoCloseable {
         materials = textures.set();
         device = gpu.handle();
         limit = gpu.indirectLimit();
-        long vert = 0, frag = 0;
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
@@ -67,16 +66,7 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .pSetLayouts(sets).pPushConstantRanges(range), null, result), "Create mesh layout");
             layout = result.get(0);
 
-            vert = VulkanDevice.shaderModule(device, vertex);
             boolean solidDepth = depthOnly && input == Input.UNIT;
-            var stages = VkPipelineShaderStageCreateInfo.calloc(solidDepth ? 1 : 2, stack);
-            var main = stack.UTF8("main");
-            stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vert).pName(main);
-            if (!solidDepth) {
-                frag = VulkanDevice.shaderModule(device, fragment);
-                stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(frag).pName(main);
-            }
-
             var bindings = VkVertexInputBindingDescription.calloc(2, stack);
             bindings.get(0).binding(0).stride(wireframe ? Integer.BYTES : 16 * Float.BYTES)
                   .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
@@ -108,39 +98,20 @@ public final class VulkanMeshPass implements AutoCloseable {
             }
             var inputs = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(attributes);
-            var assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
-                  .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-            var viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
-            var dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-                  .pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-            var raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-                  .polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE)
-                  .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
-            var sampling = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
-                  .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
-            var blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-            if (!depthOnly) {
-                var outputs = VkPipelineColorBlendAttachmentState.calloc(2, stack);
+            var outputs = depthOnly ? null : VkPipelineColorBlendAttachmentState.calloc(2, stack);
+            if (outputs != null) {
                 for (int i = 0; i < outputs.capacity(); i++) {
                     outputs.get(i).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
                           | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
                 }
-                blend.pAttachments(outputs);
             }
-            var pipelineInfo = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default().pStages(stages)
-                  .pVertexInputState(inputs).pInputAssemblyState(assembly).pViewportState(viewport)
-                  .pDynamicState(dynamic).pRasterizationState(raster).pMultisampleState(sampling)
-                  .pDepthStencilState(depth).pColorBlendState(blend).layout(layout).renderPass(renderPass);
-            check(vkCreateGraphicsPipelines(device, cache, pipelineInfo, null, result), "Create mesh pipeline");
-            pipeline = result.get(0);
+            pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
+                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
-        } finally {
-            vkDestroyShaderModule(device, frag, null);
-            vkDestroyShaderModule(device, vert, null);
         }
     }
 
@@ -154,11 +125,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             var sets = set1 == 0 ? stack.longs(materials) : stack.longs(materials, set1);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
-            var viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1);
-            vkCmdSetViewport(cmd, 0, viewport);
-            var scissor = VkRect2D.calloc(1, stack);
-            scissor.extent().set(width, height);
-            vkCmdSetScissor(cmd, 0, scissor);
+            VulkanGraphicsPipeline.viewport(cmd, width, height, stack);
             var bytes = stack.malloc(CAMERA_BYTES);
             bytes.asFloatBuffer().put(camera, 0, CAMERA_BYTES / Float.BYTES);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes);

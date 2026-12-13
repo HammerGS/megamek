@@ -102,6 +102,9 @@ public final class VulkanShaders {
                 compile(compiler, options, output, "compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
                 compile(compiler, options, output, "cull", shaderc_compute_shader,
                       InstancePass.cull(InstancePass.Target.VULKAN, placement()));
+                String ui = "/org/megamek/render/vulkan/ui.";
+                compile(compiler, options, output, "ui.vert", shaderc_vertex_shader, read(ui + "vert"));
+                compile(compiler, options, output, "ui.frag", shaderc_fragment_shader, read(ui + "frag"));
                 for (boolean shadow : new boolean[] { false, true }) {
                     String name = shadow ? "shadow" : "mesh";
                     compile(compiler, options, output, name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));

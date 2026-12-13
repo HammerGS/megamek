@@ -1,0 +1,108 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.awt.Font;
+import java.awt.font.FontRenderContext;
+import java.awt.font.TextLayout;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+class GlyphAtlasTest {
+    private static final Font FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 60);
+
+    private record Quad(float x, float y, float width, float height, float u0, float v0, float u1, float v1, int argb) { }
+
+    private static List<Quad> quads(GlyphAtlas.Run run, float left, float baseline, float scale, int color) {
+        var result = new ArrayList<Quad>();
+        run.draw(left, baseline, scale, color, (x, y, w, h, u0, v0, u1, v1, argb) ->
+              result.add(new Quad(x, y, w, h, u0, v0, u1, v1, argb)));
+        return result;
+    }
+
+    @Test
+    void shapedRunsKeepSpacingAndBaselineWhenScaledAndReuseGlyphsAcrossCaptions() {
+        var atlas = new GlyphAtlas();
+        var text = " A A ";
+        var run = atlas.layout(FONT, text);
+        var reference = new TextLayout(text, FONT, new FontRenderContext(null, true, true));
+        assertEquals(reference.getAdvance(), run.width(), .001f);
+        var original = quads(run, 0, 0, 1, -1);
+        assertEquals(2, original.size());
+        assertTrue(original.getFirst().x > 0 && original.getFirst().y < 0);
+        long revision = atlas.revision();
+        assertSame(run, atlas.layout(FONT, text));
+        var scaled = quads(run, 13, 42, .25f, 0x99abcdef);
+        for (int i = 0; i < original.size(); i++) {
+            var q = original.get(i);
+            assertEquals(new Quad(13 + q.x / 4, 42 + q.y / 4, q.width / 4, q.height / 4,
+                  q.u0, q.v0, q.u1, q.v1, 0x99abcdef), scaled.get(i));
+        }
+        var single = quads(atlas.layout(FONT, "A"), 0, 0, 1, -1).getFirst();
+        assertEquals(revision, atlas.revision());
+        // In an RTL paragraph the trailing Latin letter is at the visual left.
+        var mixed = quads(atlas.layout(FONT, "\u05d0\u05d1 A"), 0, 0, 1, -1);
+        assertEquals(single, mixed.getFirst());
+    }
+
+    @Test
+    void coverageIsAntialiasedWithTransparentGuttersAndAnOpaqueSolidTexel() {
+        var atlas = new GlyphAtlas();
+        var fill = atlas.layout(FONT, "O");
+        var ring = atlas.layout(FONT, "O", 3);
+        assertEquals(fill.width(), ring.width());
+        var normal = quads(fill, 0, 0, 1, -1).getFirst();
+        var outline = quads(ring, 0, 0, 1, -1).getFirst();
+        assertTrue(outline.x < normal.x && outline.y < normal.y);
+        assertTrue(coverage(atlas, outline) > coverage(atlas, normal));
+
+        var mask = atlas.mask();
+        assertTrue(mask.isDirect() && mask.isReadOnly());
+        int solid = (int) (GlyphAtlas.WHITE * GlyphAtlas.SIZE);
+        assertEquals(255, Byte.toUnsignedInt(mask.get(solid * GlyphAtlas.SIZE + solid)));
+    }
+
+    private static int coverage(GlyphAtlas atlas, Quad q) {
+        int size = GlyphAtlas.SIZE;
+        int left = (int) (q.u0 * size), right = (int) (q.u1 * size);
+        int top = (int) (q.v0 * size), bottom = (int) (q.v1 * size);
+        var mask = atlas.mask().limit(atlas.rows() * size);
+        boolean partial = false;
+        int total = 0;
+        for (int y = top - 1; y <= bottom; y++) {
+            for (int x = left - 1; x <= right; x++) {
+                int ink = Byte.toUnsignedInt(mask.get(y * size + x));
+                if (x < left || x == right || y < top || y == bottom) { assertEquals(0, ink); }
+                partial |= ink > 0 && ink < 255;
+                total += ink;
+            }
+        }
+        assertTrue(partial);
+        return total;
+    }
+
+    @Test
+    void captionEvictionKeepsBorrowedRunsValidButResetInvalidatesTheirUvs() {
+        var atlas = new GlyphAtlas();
+        var held = atlas.layout(FONT, "0");
+        var original = quads(held, 0, 0, 1, -1);
+        for (int i = 1; i <= 2048; i++) { atlas.layout(FONT, Integer.toString(i)); }
+        long revision = atlas.revision();
+        assertNotSame(held, atlas.layout(FONT, "0"));
+        assertEquals(original, quads(held, 0, 0, 1, -1));
+        assertEquals(revision, atlas.revision());
+
+        // Two masks wider and taller than half the texture cannot fit side by side or on separate shelves.
+        atlas.layout(FONT, "M", GlyphAtlas.SIZE / 4f);
+        assertThrows(GlyphAtlas.Full.class, () -> atlas.layout(FONT, "W", GlyphAtlas.SIZE / 4f));
+        revision = atlas.revision();
+        atlas.reset();
+        assertTrue(atlas.revision() > revision);
+        assertEquals(1, atlas.rows());
+        assertThrows(IllegalStateException.class, () -> quads(held, 0, 0, 1, -1));
+        assertEquals(original, quads(atlas.layout(FONT, "0"), 0, 0, 1, -1));
+    }
+}
