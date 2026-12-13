@@ -28,11 +28,11 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final long[] pages;
     private long descriptor, wireDescriptor;
     private final Layout layout;
-    private final int count;
+    private final int count, boundVectors;
     private final int[] firstInstances, offsets;
     private final BitSet writable = new BitSet();
     private ByteBuffer scratch;
-    private FloatBuffer placements;
+    private FloatBuffer updates;
 
     private record Layout(int indices, int source, int runs, int groups, int spheres, int commands, int edges,
           int visible, int size) { }
@@ -82,9 +82,11 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         pages = wire == null ? null : new long[wire.pages()];
         count = commands.length / InstancePass.COMMAND_WORDS;
         if (count == 0 || count * InstancePass.COMMAND_WORDS != commands.length || count * InstancePass.PART_WORDS != parts.length
-              || vertices.length % 16 != 0 || instances.length % InstancePass.INSTANCE_FLOATS != 0) {
+              || vertices.length % 16 != 0 || instances.length % InstancePass.INSTANCE_FLOATS != 0
+              || bounds.length == 0 || bounds.length % 4 != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
+        boundVectors = bounds.length / 4;
         firstInstances = new int[count + 1];
         firstInstances[count] = instances.length / InstancePass.INSTANCE_FLOATS;
         offsets = explicitOffsets || !gpu.indirectFirstInstance() ? firstInstances : null;
@@ -162,12 +164,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return new Slice(arena.handle(), offset, (long) words * Integer.BYTES);
     }
 
-    /** Before the first changed run, order writes after initial uploads and any previous cull reads. */
+    /** Before changing runs or bounds, order writes after initial uploads and any previous cull reads. */
     public void beginUpdates(VkCommandBuffer cmd) {
         if (scratch == null) {
             // vkCmdUpdateBuffer copies its input while recording, up to 64 KiB per command.
-            scratch = MemoryUtil.memAlloc(Math.min(65536, layout.runs - layout.source));
-            placements = scratch.asFloatBuffer();
+            int bytes = Math.max(layout.runs - layout.source, layout.commands - layout.spheres);
+            scratch = MemoryUtil.memAlloc(Math.min(65536, bytes));
+            updates = scratch.asFloatBuffer();
         }
         updateBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
               VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -185,15 +188,28 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             throw new IllegalArgumentException("Invalid instance update for draw " + draw);
         }
         long start = layout.source + (long) firstInstance * InstancePass.INSTANCE_FLOATS * Float.BYTES;
-        for (int at = 0; at < floats; ) {
-            int n = Math.min(floats - at, placements.capacity());
-            placements.clear().put(records, at, n).flip();
-            vkCmdUpdateBuffer(cmd, arena.handle(), start + (long) at * Float.BYTES, placements);
-            at += n;
-        }
+        updateFloats(cmd, start, records, floats);
         // The fixed source, destination and mask remain intact, including when clearing a run.
         long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;
         vkCmdUpdateBuffer(cmd, arena.handle(), countOffset, scratch.clear().putInt(instances).flip());
+    }
+
+    /** Replace a disjoint range of culling spheres or level masks between beginUpdates and endUpdates. */
+    public void updateBounds(VkCommandBuffer cmd, int firstVector, float[] values) {
+        if (values.length == 0 || values.length % 4 != 0) {
+            throw new IllegalArgumentException("Expected complete culling vectors");
+        }
+        Objects.checkFromIndexSize(firstVector, values.length / 4, boundVectors);
+        updateFloats(cmd, layout.spheres + (long) firstVector * 4 * Float.BYTES, values, values.length);
+    }
+
+    private void updateFloats(VkCommandBuffer cmd, long start, float[] values, int floats) {
+        for (int at = 0; at < floats; ) {
+            int n = Math.min(floats - at, updates.capacity());
+            updates.clear().put(values, at, n).flip();
+            vkCmdUpdateBuffer(cmd, arena.handle(), start + (long) at * Float.BYTES, updates);
+            at += n;
+        }
     }
 
     /** Publish the updated input stream before the next cull. */
@@ -207,7 +223,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             var barrier = VkBufferMemoryBarrier.calloc(1, stack).sType$Default()
                   .srcAccessMask(sourceAccess).dstAccessMask(destinationAccess)
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                  .buffer(arena.handle()).offset(layout.source).size(layout.groups - layout.source);
+                  .buffer(arena.handle()).offset(layout.source).size(layout.commands - layout.source);
             vkCmdPipelineBarrier(cmd, from, to, 0, null, barrier, null);
         }
     }
@@ -225,6 +241,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public void cullWireframe(VkCommandBuffer cmd, float[] planes, int mask) {
         if (wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
         visibility.cull(cmd, wireDescriptor, planes, 0, 0, wire.draws(), mask, 0, 0);
+    }
+
+    /** Select levels independently within a draw using the table uploaded by updateBounds. */
+    public void cullGroups(VkCommandBuffer cmd, float[] planes, int firstLevel, boolean wireframe) {
+        Objects.checkIndex(firstLevel, boundVectors);
+        if (wireframe && wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
+        visibility.cullGroups(cmd, wireframe ? wireDescriptor : descriptor, planes, 0, 0,
+              wireframe ? wire.draws() : count, firstLevel);
     }
 
     /** Each page reads the existing vertex data with the original index stream as a uint attribute. */
@@ -272,7 +296,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (scratch != null) {
             MemoryUtil.memFree(scratch);
             scratch = null;
-            placements = null;
+            updates = null;
         }
         arena.close();
     }

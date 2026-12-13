@@ -3862,12 +3862,7 @@ final class GpuTerrain implements Disposable {
     }
 
     private static float hexPixels(Camera camera, BoundingBox bounds) {
-        if (camera.projection.val[Matrix4.M33] != 0) { return BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera); }
-        // Nearest possible depth: every point of a perspective chunk receives at least the required detail.
-        Vector3 nearest = new Vector3(camera.direction.x >= 0 ? bounds.min.x : bounds.max.x,
-              camera.direction.y >= 0 ? bounds.min.y : bounds.max.y,
-              camera.direction.z >= 0 ? bounds.min.z : bounds.max.z);
-        return BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera, nearest);
+        return BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera, bounds);
     }
 
     /** A bounded edit pipeline shares two CPU workers; GL collection/upload remains under the frame budget. */
@@ -12392,18 +12387,14 @@ final class GpuTerrain implements Disposable {
               objectsFar ? 1 : 0) == 1;
         reliefFar = perspective || TreeLod.level(TreeLod.PREPASS_RELIEF, BoardGeometry.width() * pixelsPerUnit,
               reliefFar ? 1 : 0) == 1;
-        Vector3 nearest = new Vector3();
         for (Chunk chunk : chunks) {
-            if (perspective) {
-                // A chunk uses its nearest possible depth, preserving detail for all of its trees and scatter.
-                pixelsPerUnit = BoardCamera.pixelsPerUnit(camera, nearest(camera, chunk.bounds, nearest));
-            }
+            if (perspective) { pixelsPerUnit = BoardCamera.pixelsPerUnit(camera, chunk.bounds); }
             scale(chunk, pixelsPerUnit);
         }
         takeLevels(camera);
         // Felled trees take the scale at their own nearest depth, as a chunk's do.
         if (perspective && destruction.groveCount() > 0) {
-            pixelsPerUnit = BoardCamera.pixelsPerUnit(camera, nearest(camera, destruction.bounds(new BoundingBox()), nearest));
+            pixelsPerUnit = BoardCamera.pixelsPerUnit(camera, destruction.bounds(new BoundingBox()));
         }
         destruction.detail(pixelsPerUnit);
     }
@@ -12560,12 +12551,6 @@ final class GpuTerrain implements Disposable {
             }
             chunk.levelsChanged = false;
         }
-    }
-
-    /** The corner of {@code box} nearest along the camera's view, where a perspective view chooses its detail. */
-    private static Vector3 nearest(Camera camera, BoundingBox box, Vector3 out) {
-        return out.set(camera.direction.x >= 0 ? box.min.x : box.max.x, camera.direction.y >= 0 ? box.min.y : box.max.y,
-              camera.direction.z >= 0 ? box.min.z : box.max.z);
     }
 
     /**

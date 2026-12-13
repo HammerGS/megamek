@@ -25,6 +25,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
+    private final VulkanLod.Group[] groups;
+    private final float[] masks;
+    private boolean perspective;
     private final VulkanMeshPass mesh, impostors, water, edges, tokens;
     private final VulkanUnits units;
     private final int firstRoad, afterRoad;
@@ -92,6 +95,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.batch = batch;
         picking = revision.picking();
         trees = revision.trees();
+        groups = revision.groups();
+        masks = new float[groups.length * 4];
         var box = revision.box();
         var sun = new Vector3(lighting.direction()).scl(-1);
         camera.light(box.getCenter(new Vector3()), box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width(), sun);
@@ -148,10 +153,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
-        float pixels = BoardCamera.pixelsPerUnit(board.camera);
-        lod.update(pixels, seconds, !eid);
-        trees.update(cmd, batch, pixels, seconds, !eid);
-        if (eid) {
+        detail(cmd, seconds);
+        if (perspective && groups.length != 0) {
+            batch.cullGroups(cmd, camera.planes, opaqueDraws + waterDraws, eid);
+        } else if (eid) {
             batch.cullWireframe(cmd, camera.planes, lod.current());
         } else {
             batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
@@ -179,6 +184,25 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;
+    }
+
+    private void detail(VkCommandBuffer cmd, float seconds) {
+        boolean cut = perspective != board.perspective();
+        perspective = board.perspective();
+        float now = cut ? 0 : seconds;
+        // The Vulkan camera already uses framebuffer pixels, even in a host running a separate GDX window.
+        float pixels = perspective ? 0 : 1 / board.camera.zoom;
+        if (!perspective) { lod.update(pixels, now, !eid); }
+        boolean changed = false;
+        for (int i = 0; i < groups.length; i++) {
+            changed |= groups[i].select(board, pixels, now, !eid, masks, i * 4);
+        }
+        if (changed) {
+            batch.beginUpdates(cmd);
+            batch.updateBounds(cmd, opaqueDraws + waterDraws, masks);
+            batch.endUpdates(cmd);
+        }
+        trees.update(cmd, batch, now, !eid);
     }
 
     private int shaded(VkCommandBuffer cmd, VulkanTarget target) {

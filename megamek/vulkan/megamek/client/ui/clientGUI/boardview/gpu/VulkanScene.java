@@ -55,7 +55,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int opaqueDraws,
-          VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, BoardAtmosphere.Settings atmosphere) { }
+          VulkanMaterials.Water water, BoundingBox waterBox, VulkanTrees trees, VulkanLod.Group[] groups,
+          BoardAtmosphere.Settings atmosphere) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -68,6 +69,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Group> placements = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
+    private final List<VulkanLod.Group> groups = new ArrayList<>();
+    private VulkanLod.Group chunk;
     private final FloatArray placement = new FloatArray(InstancePass.INSTANCE_FLOATS);
     private final FloatArray vertices = new FloatArray(), instances = new FloatArray(), bounds = new FloatArray();
     private final IntArray indices = new IntArray();
@@ -86,7 +89,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     static Revision prepare(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere) {
         var builder = new VulkanScene(scene);
-        float pixels = BoardCamera.pixelsPerUnit(camera.camera);
+        float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
         var lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
         var props = new VulkanProps(builder);
         var settings = TerrainSettings.capture();
@@ -105,7 +108,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             picking.putAll(prepared.topography());
             bridges.putAll(prepared.bridgeShapes());
             VulkanGround.emit(scene, prepared, owners, builder);
+            builder.chunk = new VulkanLod.Group();
             props.collect(scene, prepared, owners);
+            if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(prepared);
             water.collect(scene, prepared, owners);
         };
@@ -281,6 +286,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         output.add(0, id(scene, at), 0, 0);
     }
 
+    private void prop(FloatArray output, Coords at, Matrix4 transform, VulkanModel model) {
+        place(output, at, transform);
+        int first = output.size - InstancePass.INSTANCE_FLOATS;
+        output.items[first + 15] = groups.size();
+        chunk.hasStructures = true;
+        float[] sphere = model.bounds();
+        center.set(sphere[0], sphere[1], sphere[2]).mul(transform);
+        float radius = sphere[3] * Math.max(Math.abs(output.items[first + 3]), output.items[first + 6]);
+        chunk.box.ext(center, radius);
+    }
+
     @Override
     public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked, int mask) {
         if (!GpuTreeInstances.instanceable(transform)) {
@@ -294,23 +310,25 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             placements.add(result);
             return result;
         });
-        place(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform);
+        prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.model());
     }
 
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
     @Override
     public void unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
         var record = new FloatArray(InstancePass.INSTANCE_FLOATS);
-        place(record, at, transform);
-        placements.add(new Group(VulkanModel.baked(source), Map.of(mask, record)));
+        var model = VulkanModel.baked(source);
+        prop(record, at, transform, model);
+        placements.add(new Group(model, Map.of(mask, record)));
     }
 
     @Override
-    public void tree(Coords at, String species, VulkanModel[] levels, Matrix4 transform, float diameter) {
+    public void tree(Coords at, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox placed) {
         treeModels.putIfAbsent(species, levels);
         placement.clear();
         place(placement, at, transform);
-        trees.stand.add(species, diameter, placement.items, 0);
+        chunk.box.ext(placed);
+        trees.add(chunk, species, placed.getDimensions(center).len(), placement.items);
     }
 
     private void appendTrees(VulkanTextures textures, boolean impostors) {
@@ -407,10 +425,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             InstancePass.writePart(parts, i, i, 1, i, draw.first());
             InstancePass.writeCommand(commands, i, draw.count(), draw.instances(), draw.start(), draw.base(), draw.first());
         }
+        // Append the per-chunk mask table after the draw spheres, using the existing descriptor.
+        for (int i = 0; i < groups.size(); i++) { bounds.add(0, 0, 0, 0); }
         int[] order = indices.shrink();
         var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
         var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), extent, firstRoad, afterRoad,
-              meshDraws, opaqueDraws, liquid, waterBox, trees, atmosphere);
+              meshDraws, opaqueDraws, liquid, waterBox, trees, groups.toArray(VulkanLod.Group[]::new), atmosphere);
     }
 }

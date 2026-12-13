@@ -149,13 +149,28 @@ final class BoardCamera {
         return scenePixelScale() / worldUnitsPerPixel(camera, point);
     }
 
+    /** Use the nearest corner along the view direction so every part of a chunk has sufficient detail. */
+    static float pixelsPerUnit(Camera camera, BoundingBox box) {
+        return scenePixelScale() / worldUnitsPerPixel(camera, box);
+    }
+
+    static float worldUnitsPerPixel(Camera camera, BoundingBox box) {
+        Vector3 direction = camera.direction;
+        return worldUnitsPerPixel(camera, direction.x >= 0 ? box.min.x : box.max.x,
+              direction.y >= 0 ? box.min.y : box.max.y, direction.z >= 0 ? box.min.z : box.max.z);
+    }
+
     /** World distance corresponding to one logical screen pixel at the supplied point's camera depth. */
     static float worldUnitsPerPixel(Camera camera, Vector3 point) {
+        return worldUnitsPerPixel(camera, point.x, point.y, point.z);
+    }
+
+    private static float worldUnitsPerPixel(Camera camera, float x, float y, float z) {
         if (camera instanceof OrthographicCamera orthographic) { return orthographic.zoom; }
         if (camera instanceof BoardProjectionCamera board && !board.perspective) { return board.zoom; }
         float fieldOfView = camera instanceof BoardProjectionCamera board ? board.fieldOfView
               : camera instanceof PerspectiveCamera perspective ? perspective.fieldOfView : DEFAULT_FIELD_OF_VIEW;
-        float depth = new Vector3(point).sub(camera.position).dot(camera.direction);
+        float depth = camera.direction.dot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
         return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(fieldOfView / 2))
               / Math.max(1, camera.viewportHeight);
     }

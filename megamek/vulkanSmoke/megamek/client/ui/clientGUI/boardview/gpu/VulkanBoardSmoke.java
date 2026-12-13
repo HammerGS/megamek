@@ -23,11 +23,12 @@ public final class VulkanBoardSmoke {
     public static void main(String[] args) throws IOException {
         try (var gpu = VulkanDevice.open(args.length > 0 ? args[0] : "");
               // Each fixture uses three descriptor sets, freed with the pass.
-              var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 9,
+              var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 12,
                     shader("compact"), shader("cull"))) {
             System.out.println("Vulkan " + gpu.name() + ", portability subset " + gpu.portability());
-            verify(gpu.name(), data -> run(gpu, pass, data, 0, 0, 0));
+            verify(gpu.name(), data -> run(gpu, pass, data, 0, 0, 0, false));
             verifyMasks(gpu, pass);
+            verifyGroups(gpu, pass);
         }
         if (Boolean.getBoolean("compareOpenGl")) { OpenGlInstanceCheck.run(); }
     }
@@ -60,7 +61,7 @@ public final class VulkanBoardSmoke {
         }
         expected[INSTANCE_FLOATS + 7] = Float.floatToIntBits(-began);
         expected[3 * INSTANCE_FLOATS + 7] = Float.floatToIntBits(began);
-        run(gpu, pass, data, 1, 2, began);
+        run(gpu, pass, data, 1, 2, began, false);
         if (data[GROUP_A][1] != 4 || data[GROUP_A][6] != 0 || data[GROUP_B][1] != 3) {
             throw new AssertionError("Incorrect masked run counts");
         }
@@ -70,8 +71,42 @@ public final class VulkanBoardSmoke {
         System.out.println("Vulkan matched transition and settled run counts, stamps and instance order");
     }
 
+    /** Identical meshes at different depths share one draw, including the partial work group at its end. */
+    private static void verifyGroups(VulkanDevice gpu, VulkanInstancePass pass) {
+        int n = 67;
+        int[] source = new int[n * INSTANCE_FLOATS];
+        int one = Float.floatToIntBits(1), two = Float.floatToIntBits(2);
+        int[][] data = {
+              source, { 0, 0, n, 1 }, { 0, 1, 0, 0, 0, 1, 0, n },
+              { 0, 0, 0, one, one, two, two, 0, two, 0, 0, 0, two, one, one, 0, one, 0, 0, 0 },
+              new int[source.length], new int[2 * source.length],
+              { 3, 0, 0, 0, 0 }, { 3, 0, 0, 0, n }
+        };
+        int[] expected = new int[source.length];
+        int kept = 0;
+        for (int i = 0; i < n; i++) {
+            int at = i * INSTANCE_FLOATS;
+            source[at + 3] = source[at + 4] = source[at + 6] = one;
+            source[at + 13] = Float.floatToIntBits(100 + i);
+            source[at + 15] = Float.floatToIntBits(i % 4);
+            if (i % 4 == 1) { continue; }
+            int dest = kept++ * INSTANCE_FLOATS;
+            System.arraycopy(source, at, expected, dest, INSTANCE_FLOATS);
+            expected[dest + 7] = Float.floatToIntBits(i % 4 == 0 ? 2 : i % 4 == 2 ? -1 : 0);
+        }
+        run(gpu, pass, data, 0, 0, 0, true);
+        for (int draw = 0; draw < 2; draw++) {
+            int first = draw * expected.length;
+            int diff = Arrays.mismatch(expected, 0, expected.length, data[VISIBLE], first, first + expected.length);
+            if (diff >= 0 || data[GROUP_A + draw][1] != kept) {
+                throw new AssertionError("Incorrect per-group count or stamp at word " + diff);
+            }
+        }
+        System.out.println("Vulkan matched per-group detail levels, transitions and placement order");
+    }
+
     private static void run(VulkanDevice gpu, VulkanInstancePass pass, int[][] data,
-          int currentMask, int previousMask, float began) {
+          int currentMask, int previousMask, float began, boolean groups) {
         int alignment = Math.max(16, Math.toIntExact(gpu.storageAlignment()));
         int[] offsets = new int[data.length];
         int size = 0;
@@ -95,9 +130,14 @@ public final class VulkanBoardSmoke {
             long second = pass.bindings(s[SOURCE], s[VISIBLE], s[JOBS], s[GROUP_B], s[PARTS], s[BOUNDS]);
             int firstCount = data[GROUP_A].length / InstancePass.COMMAND_WORDS;
             pass.compact(cmd, compact, data[JOBS].length / InstancePass.JOB_WORDS);
-            pass.cull(cmd, first, PLANES, MIN_RADIUS, 0, firstCount, currentMask, previousMask, began);
-            pass.cull(cmd, second, PLANES, MIN_RADIUS, firstCount, data[GROUP_B].length / InstancePass.COMMAND_WORDS,
-                  currentMask, 0, began);
+            int secondCount = data[GROUP_B].length / InstancePass.COMMAND_WORDS;
+            if (groups) {
+                pass.cullGroups(cmd, first, PLANES, MIN_RADIUS, 0, firstCount, 1);
+                pass.cullGroups(cmd, second, PLANES, MIN_RADIUS, firstCount, secondCount, 1);
+            } else {
+                pass.cull(cmd, first, PLANES, MIN_RADIUS, 0, firstCount, currentMask, previousMask, began);
+                pass.cull(cmd, second, PLANES, MIN_RADIUS, firstCount, secondCount, currentMask, 0, began);
+            }
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
             commands.submit();
             commands.await();

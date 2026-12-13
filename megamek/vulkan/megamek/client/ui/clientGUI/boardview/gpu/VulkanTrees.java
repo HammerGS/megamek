@@ -4,90 +4,140 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.utils.FloatArray;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 
-/** The render thread owns the stand after installation. Its draws have fixed, disjoint slots in the board batch. */
+/** Each populated chunk selects detail independently. Each species still uses one draw per level across the board. */
 final class VulkanTrees {
+    private static final class Chunk {
+        final VulkanLod.Group group;
+        final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
+        float scale = Float.NaN, settles;
+
+        Chunk(VulkanLod.Group group) { this.group = group; }
+
+        boolean update(float now, boolean rewind, boolean dissolve) {
+            float pixels = group.pixels();
+            if (!rewind && pixels == scale && (settles == 0 || (dissolve && now < settles))) { return false; }
+            if (rewind || now <= 0) { stand.resetLevels(); }
+            scale = pixels;
+            int before = stand.runs;
+            settles = stand.detail(scale, now, rewind || !dissolve || now <= 0 ? 0 : TreeLod.DISSOLVE);
+            return stand.runs != before;
+        }
+    }
+
     private static final class Slot {
         final String species;
         final int level, first, capacity;
         final boolean impostor;
-        FloatArray uploaded;
+        final List<GpuTreeInstances.Stand> stands;
+        final FloatArray[] uploaded;
+        boolean active;
 
-        Slot(String species, int level, int first, int capacity, FloatArray uploaded, boolean impostor) {
+        Slot(String species, int level, FloatArray instances, boolean impostor, List<GpuTreeInstances.Stand> stands) {
             this.species = species;
             this.level = level;
-            this.first = first;
-            this.capacity = capacity;
-            this.uploaded = uploaded;
             this.impostor = impostor;
+            this.stands = stands;
+            first = instances.size / INSTANCE_FLOATS;
+            uploaded = new FloatArray[stands.size()];
+            // The static whole-board shadow uses every far mesh, even for a view showing only impostors.
+            active = level == TreeLod.IMPOSTOR - 1;
+            for (int i = 0; i < stands.size(); i++) {
+                var all = stands.get(i).trees.get(species);
+                if (active) {
+                    uploaded[i] = all;
+                    instances.addAll(all);
+                } else {
+                    instances.setSize(instances.size + all.size);
+                }
+            }
+            capacity = instances.size / INSTANCE_FLOATS - first;
+        }
+
+        /** Stand reuses unchanged runs. Only repack a draw when a contributing chunk changed this level. */
+        boolean collect(FloatArray records) {
+            boolean changed = false;
+            for (int i = 0; i < uploaded.length; i++) {
+                var run = stands.get(i).levels(species)[level];
+                var old = uploaded[i];
+                if (run == old) { continue; }
+                uploaded[i] = run;
+                changed |= run.size > 0 || (old != null && old.size > 0);
+            }
+            if (!changed) { return false; }
+            records.clear();
+            for (var run : uploaded) { records.addAll(run); }
+            active = records.size > 0;
+            // Flag camera-facing EID quads in the placement copy, leaving the shared stand records intact.
+            if (impostor) {
+                for (int at = 14; at < records.size; at += INSTANCE_FLOATS) { records.items[at] = 1; }
+            }
+            return true;
         }
     }
 
-    final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
+    private final List<Chunk> chunks = new ArrayList<>();
+    private final Map<String, List<GpuTreeInstances.Stand>> species = new HashMap<>();
     private final List<Slot> slots = new ArrayList<>();
+    private final FloatArray records = new FloatArray();
     private int firstDraw;
-    private float scale, clock, settles;
+    private float clock;
+
+    /** Placements arrive in prepared chunk order and are consumed before the caller reuses the array. */
+    void add(VulkanLod.Group group, String name, float diameter, float[] placement) {
+        if (chunks.isEmpty() || chunks.getLast().group != group) { chunks.add(new Chunk(group)); }
+        chunks.getLast().stand.add(name, diameter, placement, 0);
+    }
 
     void prepare(FloatArray instances, int draw) {
         firstDraw = draw;
         int size = 0;
-        for (var records : stand.trees.values()) { size = Math.addExact(size, records.size); }
+        for (var chunk : chunks) {
+            for (var entry : chunk.stand.trees.entrySet()) {
+                species.computeIfAbsent(entry.getKey(), key -> new ArrayList<>()).add(chunk.stand);
+                size = Math.addExact(size, entry.getValue().size);
+            }
+        }
         instances.ensureCapacity(Math.multiplyExact(size, TreeLod.LEVELS - 1));
     }
 
-    /** The static whole-board shadow uses the far mesh, even for a camera initially showing only impostors. */
     int reserve(String name, int level, FloatArray instances, boolean impostor) {
-        var all = stand.trees.get(name);
-        var caster = level == TreeLod.IMPOSTOR - 1 ? all : null;
-        int start = instances.size;
-        slots.add(new Slot(name, level, start / INSTANCE_FLOATS, all.size / INSTANCE_FLOATS, caster, impostor));
-        instances.setSize(start + all.size);
-        if (caster == null) { return 0; }
-        System.arraycopy(caster.items, 0, instances.items, start, caster.size);
-        return caster.size / INSTANCE_FLOATS;
+        var slot = new Slot(name, level, instances, impostor, species.get(name));
+        slots.add(slot);
+        records.ensureCapacity(slot.capacity * INSTANCE_FLOATS);
+        return slot.active ? slot.capacity : 0;
     }
 
     /** Only changed levels need a transfer. The GPU advances the dissolve from the original signed start time. */
-    void update(VkCommandBuffer cmd, VulkanIndexedBatch batch, float pixelsPerUnit, float now, boolean dissolve) {
-        if (slots.isEmpty()) { return; }
-        boolean rewind = now < clock || (now == 0 && pixelsPerUnit != scale);
+    void update(VkCommandBuffer cmd, VulkanIndexedBatch batch, float now, boolean dissolve) {
+        boolean changed = false;
+        for (int i = 0; i < chunks.size(); i++) { changed |= chunks.get(i).update(now, now < clock, dissolve); }
         clock = now;
-        if (!rewind && pixelsPerUnit == scale && (settles == 0 || (dissolve && now < settles))) { return; }
-        if (rewind) { stand.resetLevels(); }
-        scale = pixelsPerUnit;
-        int before = stand.runs;
-        settles = stand.detail(scale, now, rewind || !dissolve || now <= 0 ? 0 : TreeLod.DISSOLVE);
-        if (stand.runs == before) { return; }
+        if (!changed) { return; }
 
         boolean updating = false;
         for (int i = 0; i < slots.size(); i++) {
             var slot = slots.get(i);
-            var run = stand.levels(slot.species)[slot.level];
-            var old = slot.uploaded;
-            if (run == old) { continue; }
-            slot.uploaded = run;
-            if (run.size == 0 && (old == null || old.size == 0)) { continue; }
+            if (!slot.collect(records)) { continue; }
             if (!updating) {
                 batch.beginUpdates(cmd);
                 updating = true;
             }
-            // EID shares one shader across the entire stand. Flag the camera-facing quads in the placement copy.
-            if (slot.impostor) {
-                for (int at = 14; at < run.size; at += INSTANCE_FLOATS) { run.items[at] = 1; }
-            }
-            batch.updateRun(cmd, firstDraw + i, slot.first, slot.capacity, run.items, run.size);
+            batch.updateRun(cmd, firstDraw + i, slot.first, slot.capacity, records.items, records.size);
         }
         if (updating) { batch.endUpdates(cmd); }
     }
 
     boolean active(int fromDraw) {
         for (int i = fromDraw - firstDraw; i < slots.size(); i++) {
-            if (slots.get(i).uploaded.size > 0) { return true; }
+            if (slots.get(i).active) { return true; }
         }
         return false;
     }

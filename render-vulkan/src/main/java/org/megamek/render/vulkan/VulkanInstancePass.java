@@ -141,13 +141,28 @@ public final class VulkanInstancePass implements AutoCloseable {
     /** Select the union of two levels, stamping only runs exclusive to one side of an active transition. */
     public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int currentMask, int previousMask, float began) {
+        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1);
+    }
+
+    /**
+     * For a masked run, instance float 15 indexes the level table starting at firstLevel in the bounds buffer.
+     * Each vec4 holds the current mask, previous mask and dissolve start. Use exactly representable floats.
+     */
+    public void cullGroups(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int firstLevel) {
+        if (firstLevel < 0) { throw new IllegalArgumentException("Missing level table"); }
+        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel);
+    }
+
+    private void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int currentMask, int previousMask, float began, int firstLevel) {
         if (count == 0) { return; }
         try (var stack = MemoryStack.stackPush()) {
             var parameters = stack.malloc(InstancePass.CULL_BYTES);
             parameters.asFloatBuffer().put(planes, 0, InstancePass.PLANE_FLOATS);
             parameters.position(InstancePass.PLANE_FLOATS * Float.BYTES)
                   .putFloat(minRadius).putInt(firstPart).putInt(count)
-                  .putInt(currentMask).putInt(previousMask).putFloat(began).flip();
+                  .putInt(currentMask).putInt(previousMask).putFloat(began).putInt(firstLevel).flip();
             dispatch(cmd, set, cull, parameters, count);
         }
     }

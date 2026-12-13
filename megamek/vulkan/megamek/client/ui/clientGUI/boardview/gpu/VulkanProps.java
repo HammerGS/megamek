@@ -21,7 +21,7 @@ final class VulkanProps {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
         void unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
-        void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, float diameter);
+        void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
 
     private record Tree(VulkanModel[] levels, BoundingBox bounds) { }
@@ -35,7 +35,6 @@ final class VulkanProps {
     private final Map<KitKey, Building> buildings = new HashMap<>();
     private final Matrix4 world = new Matrix4(), module = new Matrix4();
     private final BoundingBox placed = new BoundingBox();
-    private final Vector3 dimensions = new Vector3();
     private final Sink sink;
 
     VulkanProps(Sink sink) { this.sink = sink; }
@@ -62,8 +61,7 @@ final class VulkanProps {
                     if (tree == null) { continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
                     place(owner, feature, support, tree.bounds().getDepth(), false);
-                    float diameter = placed.set(tree.bounds()).mul(world).getDimensions(dimensions).len();
-                    sink.tree(owner, feature.asset(), tree.levels(), world, diameter);
+                    sink.tree(owner, feature.asset(), tree.levels(), world, placed.set(tree.bounds()).mul(world));
                 }
             }
         }

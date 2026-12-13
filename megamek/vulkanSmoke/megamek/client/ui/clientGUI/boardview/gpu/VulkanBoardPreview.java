@@ -134,9 +134,39 @@ public final class VulkanBoardPreview {
           Path file) throws IOException {
         var orbit = camera.camera.combined.val.clone();
         camera.setFirstPerson(true);
-        camera.fly(1, 1, 0, BoardGeometry.height());
-        camera.look(4, 3);
+        flightStart(camera);
         capture(view.board(), view.target(), view.commands(), readback, scene, camera, file);
+        if (Boolean.getBoolean("checkLevels")) {
+            var transition = new KitTransition(WIDTH, HEIGHT);
+            int changed = 0;
+            // Only the eye moves. The saved orbit's zoom stays fixed, so using it for detail cannot pass.
+            for (int replay = 0; replay < 2; replay++) {
+                if (replay != 0) {
+                    camera.setFirstPerson(false);
+                    camera.setFirstPerson(true);
+                    flightStart(camera);
+                    render(view.board(), view.target(), view.commands(), readback, 0);
+                }
+                camera.fly(1, 0, 0, camera.camera.distance() * .3f);
+                for (int i = 0; i <= 4; i += replay == 0 ? 4 : 1) {
+                    float progress = i * .25f;
+                    var pixels = render(view.board(), view.target(), view.commands(), readback,
+                          1 + TreeLod.DISSOLVE * progress);
+                    if (replay == 0) {
+                        transition.endpoint(pixels);
+                    } else {
+                        changed = transition.check(pixels, progress);
+                    }
+                }
+            }
+            // A fixed flight need not cross a visible threshold on every map or framebuffer size.
+            String name = file.getFileName().toString();
+            if (changed == 0 && WIDTH == 1440 && HEIGHT == 960 && (name.equals("16x17 Industrial Park 1.board-flight.png")
+                  || name.equals("16x17 Nebraska South Orchard.board-flight.png"))) {
+                throw new AssertionError("No detail transition during forward flight at fixed orbit zoom");
+            }
+            System.out.printf("Flight at fixed orbit zoom changed %d detail pixels%n", changed);
+        }
         camera.setFirstPerson(false);
         if (!Arrays.equals(orbit, camera.camera.combined.val)) {
             throw new AssertionError("Leaving flight changed the orbit pose");
@@ -161,6 +191,11 @@ public final class VulkanBoardPreview {
         }
         System.out.printf("Flight verified orbit restoration and %.2f terrain clearance%n", clearance);
         camera.reset(scene);
+    }
+
+    private static void flightStart(BoardCamera camera) {
+        camera.fly(1, 1, 0, BoardGeometry.height());
+        camera.look(4, 3);
     }
 
     private static void present(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture, boolean visible) {

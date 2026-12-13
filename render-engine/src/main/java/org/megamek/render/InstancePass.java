@@ -14,7 +14,7 @@ public final class InstancePass {
     public static final int COMMAND_WORDS = 5;
     public static final int SOURCE = 0, TARGET = 1, JOBS = 2, COMMANDS = 3, PARTS = 5, BOUNDS = 6;
     public static final int PLANE_FLOATS = 16;
-    public static final int CULL_BYTES = PLANE_FLOATS * Float.BYTES + 2 * Float.BYTES + 4 * Integer.BYTES;
+    public static final int CULL_BYTES = PLANE_FLOATS * Float.BYTES + 2 * Float.BYTES + 5 * Integer.BYTES;
     private static final int MAX_GROUPS = 65535;
     private static final float SWAY_ROOM = 1.5f;
 
@@ -73,7 +73,7 @@ public final class InstancePass {
         String parameters = "vec4 u_planes[4];\nfloat u_minRadius;\nint u_firstPart, u_parts;";
         String code = CULL;
         if (target == Target.VULKAN) {
-            parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;";
+            parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;\nint u_levelBase;";
             code = "#define INSTANCE_LEVEL_MASKS\n" + code;
         }
         return source(target, code, parameters).replace("INSTANCE_PLACE", placement);
@@ -137,19 +137,31 @@ public final class InstancePass {
                   bool current = (run.w & u_currentMask) != 0;
                   bool previous = (run.w & u_previousMask) != 0;
                   if (run.w != 0 && !current && !previous) { continue; }
-                  bool changing = u_previousMask != 0 && current != previous;
-                  float stamp = current ? u_began : -u_began;
+                  bool grouped = u_levelBase >= 0 && run.w != 0;
+                  float runStamp = u_previousMask != 0 && current != previous ? (current ? u_began : -u_began) : 0.0;
           #endif
                   for (int start = 0; start < run.z; start += 64) {
                       int i = start + int(local);
                       int at = (run.x + i) * VEC4S;
                       bool shown = false;
+          #ifdef INSTANCE_LEVEL_MASKS
+                      float stamp = runStamp;
+          #endif
                       if (i < run.z) {
                           vec4 place = source[at], turn = source[at + 1];
                           vec3 centre = placePoint(place, turn, sphere.xyz);
                           float radius = sphere.w * max(abs(place.w), turn.z) * (source[at + 3].x > 0.5 ? SWAY_ROOM : 1.0);
                           shown = radius >= u_minRadius;
                           for (int p = 0; p < 4; p++) { shown = shown && dot(u_planes[p].xyz, centre) + u_planes[p].w >= -radius; }
+          #ifdef INSTANCE_LEVEL_MASKS
+                          if (shown && grouped) {
+                              vec3 levels = bounds[u_levelBase + int(source[at + 3].w)].xyz;
+                              bool entering = (run.w & int(levels.x)) != 0;
+                              bool leaving = (run.w & int(levels.y)) != 0;
+                              shown = entering || leaving;
+                              if (levels.y != 0.0 && entering != leaving) { stamp = entering ? levels.z : -levels.z; }
+                          }
+          #endif
                       }
                       kept[local] = shown ? 1u : 0u;
                       barrier();
@@ -167,7 +179,7 @@ public final class InstancePass {
                           target[to] = source[at];
                           vec4 turn = source[at + 1];
           #ifdef INSTANCE_LEVEL_MASKS
-                          if (changing) { turn.w = stamp; }
+                          if (stamp != 0.0) { turn.w = stamp; }
           #endif
                           target[to + 1] = turn;
                           for (int k = 2; k < VEC4S; k++) { target[to + k] = source[at + k]; }
