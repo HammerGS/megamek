@@ -93,8 +93,8 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     /** Where the owed hexes leave the map: the edge, from which hex, and the hexes of velocity left unused. */
     record Exit(Edge edge, Coords from, int unused) { }
 
-    /** Why the server would ask the pilot for a control roll after the move. */
-    enum Risk { STALL, OVER_SI, DOUBLE_VELOCITY, DIVE, HOVER }
+    /** Why the server would ask the pilot for a control roll after the move; LANDING is the Land slot's own. */
+    enum Risk { STALL, OVER_SI, DOUBLE_VELOCITY, DIVE, HOVER, LANDING }
 
     /** A control roll the move brings: its cause and target ({@link TargetRoll} values for none or impossible). */
     record Roll(Risk risk, int target) {

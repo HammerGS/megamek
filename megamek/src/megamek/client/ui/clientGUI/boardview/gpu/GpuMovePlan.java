@@ -29,6 +29,7 @@ import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widget.MegaMekButton;
 import megamek.common.Hex;
+import megamek.common.LandingDirection;
 import megamek.common.ManeuverType;
 import megamek.common.TargetRollModifier;
 import megamek.common.board.Board;
@@ -767,7 +768,7 @@ final class GpuMovePlan implements AutoCloseable {
     /** G11: undoes the last plan command; in flight, MegaMek's last step (its Backspace), or a whole Fly on. */
     void undo() {
         command(this::undoStep);
-        flight(md -> {
+        flight(true, md -> {
             MovePath path = md.getPlannedMovement();
             if ((flownFrom != null) && key(md).equals(flownTo)) {
                 md.plotPath(flownFrom);
@@ -826,6 +827,30 @@ final class GpuMovePlan implements AutoCloseable {
                 evading.getStepVector().removeIf(step -> step.getType() == MoveStepType.EVADE);
             }
             md.plotPath(evading);
+        });
+    }
+
+    /**
+     * A flight arms its landing (TW p. 86): the path becomes MegaMek's single LAND or VERTICAL_LAND step, as its Land
+     * plots before it asks to confirm, and confirming the move lands. MegaMek lands from the unit's hex before it flies,
+     * so a path that flies keeps flying; without room to land, MegaMek's reason toasts. Undo disarms it.
+     */
+    void land(boolean down) {
+        flight(true, md -> {
+            MovePath path = md.getPlannedMovement();
+            MoveStepType step = down ? MoveStepType.VERTICAL_LAND : MoveStepType.LAND;
+            int armed = landing(path) ? 1 : 0;
+            if (path.contains(step) || (path.length() != armed) || !(path.getEntity() instanceof IAero aero)) {
+                return;
+            }
+            String why = aero.hasRoomForLanding(down ? LandingDirection.VERTICAL : LandingDirection.HORIZONTAL);
+            if (why != null) {
+                toast(md, "GpuBoard.hud.flight.landRefused", why);
+                return;
+            }
+            MovePath landing = new MovePath(path.getGame(), path.getEntity());
+            landing.addStep(step);
+            md.plotPath(landing);
         });
     }
 
@@ -905,14 +930,21 @@ final class GpuMovePlan implements AutoCloseable {
     /**
      * EDT: runs MegaMek's board drag or click, its board tool outside the planner. A flight's that leaves its path
      * illegal, as a hex behind it that MegaMek's pathfinder reaches only by turning on the spot, keeps the route as it
-     * was, as the planner refuses a hex its unit cannot reach.
+     * was, as the planner refuses a hex its unit cannot reach. A flight with its landing armed flies nowhere: a click
+     * says why, a hover does nothing.
      */
-    void boardTool(Runnable action) {
+    void boardTool(Runnable action, boolean click) {
         MovementDisplay md = display;
         Entity entity = md == null ? null : acting(md);
         MovePath before = (entity != null) && (entity.getId() == entityId) && flies(entity)
               && (md.getGear() == MovementDisplay.GEAR_LAND) && !md.isSelectingHex() && !md.isSettingUpEntry()
               && (md.getPlannedMovement() != null) ? md.getPlannedMovement().clone() : null;
+        if ((before != null) && landing(before)) {
+            if (click) {
+                toast(md, "GpuBoard.hud.flight.landHeld");
+            }
+            return;
+        }
         action.run();
         MovePath after = before == null ? null : md.getPlannedMovement();
         if ((after != null) && (after.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)
@@ -1001,7 +1033,7 @@ final class GpuMovePlan implements AutoCloseable {
             external = false;
             record(md, before);
         });
-        flight(md -> md.actionPerformed(new ActionEvent(md, ActionEvent.ACTION_PERFORMED, formCommand)));
+        flight(true, md -> md.actionPerformed(new ActionEvent(md, ActionEvent.ACTION_PERFORMED, formCommand)));
     }
 
     /** Esc on a walk-on unit's bare placement: the unit leaves its entry hex to be placed again. */
@@ -1030,7 +1062,7 @@ final class GpuMovePlan implements AutoCloseable {
                 withdraw(md);
             }
         });
-        flight(md -> {
+        flight(true, md -> {
             MovePath path = md.getPlannedMovement();
             if (path.length() > base(path)) {
                 md.clear();
@@ -1123,6 +1155,11 @@ final class GpuMovePlan implements AutoCloseable {
      * local movement turn. MegaMek plots a flight, so the path it leaves is MegaMek's, as after its own buttons.
      */
     private void flight(Consumer<MovementDisplay> body) {
+        flight(false, body);
+    }
+
+    /** As {@link #flight(Consumer)}; an armed landing ends the path, so only the landing's own body runs past it. */
+    private void flight(boolean lands, Consumer<MovementDisplay> body) {
         source.command(() -> {
             MovementDisplay md = display;
             Entity entity = acting(md);
@@ -1130,8 +1167,17 @@ final class GpuMovePlan implements AutoCloseable {
                   || !flies(entity) || md.isSelectingHex() || md.isSettingUpEntry()) {
                 return;
             }
+            if (!lands && landing(md.getPlannedMovement())) {
+                toast(md, "GpuBoard.hud.flight.landHeld");
+                return;
+            }
             body.accept(md);
         });
+    }
+
+    /** Whether the path lands: an armed LAND or VERTICAL_LAND, which nothing may follow. */
+    private static boolean landing(MovePath path) {
+        return path.contains(MoveStepType.LAND) || path.contains(MoveStepType.VERTICAL_LAND);
     }
 
     /**
@@ -1147,6 +1193,10 @@ final class GpuMovePlan implements AutoCloseable {
             if ((entity == null) || (entity.getId() != entityId) || (md.getPlannedMovement() == null)
                   || planner(md, entity) || !entity.isDeployed() || md.isSelectingHex() || md.isSettingUpEntry()
                   || !facingMatters(entity)) {
+                return;
+            }
+            if (landing(md.getPlannedMovement())) {
+                toast(md, "GpuBoard.hud.flight.landHeld");
                 return;
             }
             body.accept(md);
@@ -1879,6 +1929,18 @@ final class GpuMovePlan implements AutoCloseable {
         if (flown != null) {
             checks.putIfAbsent(flown, List.of());
         }
+        MoveStep landing = null;
+        for (MoveStep step : path.getStepVector()) {
+            if (((step.getType() == MoveStepType.LAND) || (step.getType() == MoveStepType.VERTICAL_LAND))
+                  && (step.getPosition() != null)) {
+                landing = step;
+                break;
+            }
+        }
+        Place landed = (landing == null) ? null : new Place(landing.getPosition(), landing.getBoardId());
+        if (landed != null) {
+            checks.putIfAbsent(landed, List.of());
+        }
         List<Roll> rolls = new ArrayList<>(checks.size());
         for (Place place : checks.keySet()) {
             List<String> values = targets.getOrDefault(place, List.of());
@@ -1887,6 +1949,12 @@ final class GpuMovePlan implements AutoCloseable {
                 // The maneuver's plate names it and its thrust, where MegaMek flies it (mock 6)
                 String named = Messages.getString("GpuBoard.hud.roll.maneuver",
                       GpuFlightActions.name(maneuver.getManeuverType()), maneuver.getMp());
+                text = text.isEmpty() ? named : named + " · " + text;
+            }
+            if (place.equals(landed)) {
+                String named = (landing.getType() == MoveStepType.VERTICAL_LAND) || !(entity instanceof IAero lander)
+                      ? Messages.getString("GpuBoard.hud.roll.verticalLand")
+                      : Messages.getString("GpuBoard.hud.roll.land", lander.getLandingLength());
                 text = text.isEmpty() ? named : named + " · " + text;
             }
             rolls.add(new Roll(place.coords(), place.boardId(), text, title, checks.get(place)));

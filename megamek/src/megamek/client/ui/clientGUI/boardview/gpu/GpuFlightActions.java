@@ -7,6 +7,7 @@ import java.util.List;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.common.Hex;
+import megamek.common.LandingDirection;
 import megamek.common.ManeuverType;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -76,10 +77,51 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
     /**
      * How it may come down: {@code altitude} above the terrain, which a landing needs to be 1; whether it lands
      * {@code horizontal}ly (not a spheroid) or {@code vertical}ly (VSTOL or spheroid), whether it {@code hovers} (VSTOL)
-     * and whether the path is {@code hovering}.
+     * and whether the path is {@code hovering}. {@code strip} and {@code pad} are its horizontal and vertical landing
+     * from where it is, and {@code armed} the landing step the path makes (null while it flies on).
      */
-    record Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering) {
+    record Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering,
+          Approach strip, Approach pad, @Nullable MoveStepType armed) {
         static final Landing NONE = new Landing(0, false, false, false, false);
+
+        /** A landing with neither approach worked out. */
+        Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering) {
+            this(altitude, horizontal, vertical, hovers, hovering, Approach.NONE, Approach.NONE, null);
+        }
+
+        /** The approach of a vertical landing or of a horizontal one. */
+        Approach approach(boolean down) {
+            return down ? pad : strip;
+        }
+    }
+
+    /**
+     * A landing from the unit's hex and facing (TW p. 86): the control roll's {@code target}, the hexes it needs (a
+     * strip straight ahead, {@code length} hexes long, 8 or 5 for STOL and VSTOL, three wide for a DropShip; its own hex
+     * for a vertical landing, length 0), the {@code blocked} one nearest it that keeps it from landing, {@code distance}
+     * hexes from the unit (-1 for none), and MegaMek's reason it can't land ({@code why}, null when it can).
+     */
+    record Approach(int target, List<Coords> hexes, int length, @Nullable Coords blocked, int distance,
+          @Nullable String why) {
+        static final Approach NONE = new Approach(0, List.of(), 0, null, -1, null);
+
+        Approach {
+            hexes = List.copyOf(hexes);
+        }
+
+        boolean able() {
+            return !hexes.isEmpty() && (why == null);
+        }
+
+        /** Its control roll, "7+". */
+        String label() {
+            return new GpuFlight.Roll(GpuFlight.Risk.LANDING, target).label();
+        }
+
+        /** The odds of making its control roll, in whole percent. */
+        int odds() {
+            return new GpuFlight.Roll(GpuFlight.Risk.LANDING, target).odds();
+        }
     }
 
     /** The maneuvers it could make now. */
@@ -119,9 +161,65 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
         int carried = entity.getLaunchableFighters().size() + entity.getLaunchableSmallCraft().size()
               + entity.getLaunchableDropships().size();
         boolean carrier = !entity.getFighterBays().isEmpty() || !entity.getDockingCollars().isEmpty();
-        Landing landing = new Landing(altitude(entity, game), aero.canLandHorizontally(), aero.canLandVertically(),
-              aero.isVSTOL() && (board != null) && !board.isSpace(), path.contains(MoveStepType.HOVER));
+        int altitude = altitude(entity, game);
+        MoveStepType armed = path.contains(MoveStepType.LAND) ? MoveStepType.LAND
+              : path.contains(MoveStepType.VERTICAL_LAND) ? MoveStepType.VERTICAL_LAND : null;
+        // MegaMek lands from the unit's own hex, before it flies: an armed landing is the path's only step.
+        boolean lands = (board != null) && board.isGround() && (altitude == 1)
+              && (path.length() == ((armed == null) ? 0 : 1));
+        Landing landing = new Landing(altitude, aero.canLandHorizontally(), aero.canLandVertically(),
+              aero.isVSTOL() && (board != null) && !board.isSpace(), path.contains(MoveStepType.HOVER),
+              lands && aero.canLandHorizontally() ? approach(aero, entity, board, false) : Approach.NONE,
+              lands && aero.canLandVertically() ? approach(aero, entity, board, true) : Approach.NONE, armed);
         return new GpuFlightActions(maneuvers, planned, evade(entity, path), landing, carrier, carried, facing(path));
+    }
+
+    /**
+     * Its landing from where it is: MegaMek's control roll and reason it can't land (IAero.getLandingControlRoll,
+     * hasRoomForLanding), and the hexes MegaMek checks, the nearest that blocks it found as MegaMek checks them.
+     */
+    private static Approach approach(IAero aero, Entity entity, Board board, boolean down) {
+        Coords position = entity.getPosition();
+        Hex here = (position == null) ? null : board.getHex(position);
+        if (here == null) {
+            return Approach.NONE;
+        }
+        int facing = entity.getFacing();
+        List<Coords> hexes = new ArrayList<>();
+        if (down) {
+            hexes.add(position);
+        } else {
+            List<Coords> starts = new ArrayList<>(List.of(position));
+            if (entity instanceof Dropship) {
+                starts.add(position.translated((facing + 5) % 6));
+                starts.add(position.translated((facing + 1) % 6));
+            }
+            for (int ahead = 1; ahead <= aero.getLandingLength(); ahead++) {
+                for (Coords start : starts) {
+                    hexes.add(start.translated(facing, ahead));
+                }
+            }
+        }
+        Coords blocked = null;
+        for (Coords hex : hexes) {
+            if (blocks(entity, board, hex, down ? -1 : here.getLevel())) {
+                blocked = hex;
+                break;
+            }
+        }
+        LandingDirection direction = down ? LandingDirection.VERTICAL : LandingDirection.HORIZONTAL;
+        PilotingRollData roll = aero.getLandingControlRoll(aero.getCurrentVelocity(), position, facing, down);
+        return new Approach(roll.getValue(), hexes, down ? 0 : aero.getLandingLength(), blocked,
+              (blocked == null) ? -1 : position.distance(blocked), aero.hasRoomForLanding(direction));
+    }
+
+    /** Whether {@code coords} keeps it from landing, as IAero.hasRoomForLanding checks; a level of -1 isn't checked. */
+    private static boolean blocks(Entity entity, Board board, Coords coords, int level) {
+        Hex hex = board.getHex(coords);
+        return (hex == null) || (board.getBuildingAt(coords) != null) || !hex.isClearForLanding()
+              || ((level >= 0) && (hex.getLevel() != level))
+              || entity.getGame().getEntitiesVector(coords, board.getBoardId()).stream()
+              .anyMatch(other -> !other.isAirborne());
     }
 
     /**

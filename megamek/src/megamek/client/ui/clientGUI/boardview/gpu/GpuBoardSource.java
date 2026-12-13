@@ -31,8 +31,8 @@ import javax.swing.Timer;
 import jakarta.annotation.Nullable;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.ui.Messages;
-import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
+import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.MapMenu;
@@ -88,8 +88,8 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
-import megamek.common.units.MobileStructure;
 import megamek.common.units.Mek;
+import megamek.common.units.MobileStructure;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -2899,7 +2899,7 @@ final class GpuBoardSource implements BoardSource {
     public void click(Coords coords, boolean doubleClick, int modifiers) {
         SwingUtilities.invokeLater(() -> {
             if (acceptsInput()) {
-                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers));
+                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers), true);
                 refresh();
             }
         });
@@ -2937,7 +2937,7 @@ final class GpuBoardSource implements BoardSource {
 
     public void hover(Coords coords, int modifiers) {
         SwingUtilities.invokeLater(() -> {
-            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers)); }
+            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers), false); }
         });
     }
 

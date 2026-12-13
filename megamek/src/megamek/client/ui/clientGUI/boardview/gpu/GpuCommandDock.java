@@ -45,6 +45,7 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
+import megamek.common.enums.MoveStepType;
 import megamek.common.interfaces.IStartingPositions;
 import megamek.common.units.Entity;
 
@@ -629,11 +630,11 @@ final class GpuCommandDock implements GpuHud.Component {
         thrustMeter.preview(() -> evade.isOver() && !evade.isDisabled() ? evadePreview : 0);
         land = flightAction("land", "GpuBoard.hud.flight.act.land", "dock-land", false);
         landTip = ui.tip(land);
-        onChange(land, () -> run(LAND));
+        onChange(land, () -> land(false));
         verticalLand = flightAction("vertical-land", "GpuBoard.hud.flight.act.verticalLand", "dock-vertical-land",
               false);
         verticalLandTip = ui.tip(verticalLand);
-        onChange(verticalLand, () -> run(VERTICAL_LAND));
+        onChange(verticalLand, () -> land(true));
         hover = flightAction("hover", "GpuBoard.hud.flight.act.hover", "dock-hover", false);
         hoverTip = ui.tip(hover);
         onChange(hover, () -> run(HOVER));
@@ -1573,12 +1574,19 @@ final class GpuCommandDock implements GpuHud.Component {
         if (shown.elevation()) {
             showElevation(move);
         }
+        if (flight.actions().landing().armed() != null) {
+            holdForLanding();
+        }
         if (entering) {
             note(null, UiTheme.MUTED, "info");
             main(text("GpuBoard.hud.dock.confirmMove"), false);
         } else {
             showFlightNote(flight, name(unit));
-            if (flyingOff(flight)) {
+            GpuFlightActions.Landing landing = flight.actions().landing();
+            if (landing.armed() != null) {
+                GpuFlightActions.Approach approach = landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND);
+                main(text("GpuBoard.hud.flight.landNow", approach.label(), approach.odds()), enabled(done()));
+            } else if (flyingOff(flight)) {
                 BoardScene.Command off = command(FLY_OFF);
                 main(off == null ? text("GpuBoard.hud.flight.flyOff") : off.label(), enabled(off));
             } else if (flight.left() > 0) {
@@ -1612,6 +1620,23 @@ final class GpuCommandDock implements GpuHud.Component {
                   flight.fuelUsed()) : text("GpuBoard.hud.flight.fuel", flight.fuel()));
         }
         foot("", foot);
+    }
+
+    /**
+     * An armed landing ends the move, so the flight's other controls wait, each saying Undo flies on instead; the
+     * evade preview goes with them.
+     */
+    private void holdForLanding() {
+        String held = text("GpuBoard.hud.flight.landHeld");
+        List<UiButton> buttons = List.of(decelerate, accelerate, turnLeft, turnRight, goUp, goDown, maneuver, evade,
+              hover, ram, launch);
+        List<TextTooltip> tips = List.of(decelerateTip, accelerateTip, turnLeftTip, turnRightTip, goUpTip, goDownTip,
+              maneuverTip, evadeTip, hoverTip, ramTip, launchTip);
+        for (int i = 0; i < buttons.size(); i++) {
+            buttons.get(i).setDisabled(true);
+            tips.get(i).getActor().setText(held);
+        }
+        evadePreview = 0;
     }
 
     /** The thrust meter (spent of the safe thrust, the maximum) and the flown one (hexes flown of the velocity's). */
@@ -1661,9 +1686,11 @@ final class GpuCommandDock implements GpuHud.Component {
      * hovers instead.
      */
     private List<String> landingSlots(GpuFlightActions.Landing landing) {
-        boolean horizontal = landing.horizontal() && command(LAND) != null;
-        boolean vertical = landing.vertical() && command(VERTICAL_LAND) != null;
-        boolean lands = horizontal && enabled(command(LAND)) || vertical && enabled(command(VERTICAL_LAND));
+        // MegaMek's Land is disabled once a step is plotted, so an armed landing keeps its slot itself.
+        boolean armed = landing.armed() != null;
+        boolean horizontal = landing.horizontal() && (armed || command(LAND) != null);
+        boolean vertical = landing.vertical() && (armed || command(VERTICAL_LAND) != null);
+        boolean lands = armed || horizontal && enabled(command(LAND)) || vertical && enabled(command(VERTICAL_LAND));
         if (landing.hovers() && !lands && command(HOVER) != null) {
             return List.of(HOVER);
         }
@@ -1737,15 +1764,7 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         GpuFlightActions.Landing landing = actions.landing();
         for (UiButton button : List.of(land, verticalLand)) {
-            BoardScene.Command command = command(button == land ? LAND : VERTICAL_LAND);
-            boolean able = enabled(command);
-            button.setDisabled(!able);
-            actionSub(button, text(able ? "GpuBoard.hud.flight.act.landReady"
-                  : move.canUndo() ? "GpuBoard.hud.flight.act.landFirst"
-                  : landing.altitude() != 1 ? "GpuBoard.hud.flight.act.landAltitude"
-                  : "GpuBoard.hud.flight.act.unavailable"));
-            (button == land ? landTip : verticalLandTip).getActor().setText(command == null ? ""
-                  : text("GpuBoard.hud.flight.act.landTip", command.label()));
+            showLand(button, landing, button == verticalLand, move.canUndo());
         }
         BoardScene.Command hoverCommand = command(HOVER);
         hover.setDisabled(!enabled(hoverCommand));
@@ -1763,6 +1782,40 @@ final class GpuCommandDock implements GpuHud.Component {
         actionSub(launch, actions.carried() == 0 ? text("GpuBoard.hud.flight.act.launchNone")
               : text("GpuBoard.hud.flight.act.launchReady", actions.carried()));
         launchTip.getActor().setText(launchCommand == null ? "" : launchCommand.label());
+    }
+
+    /**
+     * Land or V-Land (mock 7): pressed once armed, where a second click lands; ready with its strip and control roll;
+     * blocked, how far ahead, with MegaMek's reason in the tooltip; or why it can't land now.
+     */
+    private void showLand(UiButton button, GpuFlightActions.Landing landing, boolean down, boolean moved) {
+        BoardScene.Command command = command(down ? VERTICAL_LAND : LAND);
+        GpuFlightActions.Approach approach = landing.approach(down);
+        boolean armed = landing.armed() == (down ? MoveStepType.VERTICAL_LAND : MoveStepType.LAND);
+        boolean able = armed || approach.able() && (enabled(command) || landing.armed() != null);
+        button.setDisabled(!able);
+        button.pressed(armed);
+        String sub;
+        String tip;
+        if (armed) {
+            sub = text("GpuBoard.hud.flight.act.landArmed", approach.label());
+            tip = text("GpuBoard.hud.flight.act.landArmedTip");
+        } else if (able) {
+            sub = down ? text("GpuBoard.hud.flight.act.landHere", approach.label())
+                  : text("GpuBoard.hud.flight.act.landStrip", approach.length(), approach.label());
+            tip = text("GpuBoard.hud.flight.act.landReadyTip", approach.label(), approach.odds());
+        } else if (approach.why() != null) {
+            sub = approach.distance() > 0 ? text("GpuBoard.hud.flight.act.landBlocked", approach.distance())
+                  : text("GpuBoard.hud.flight.act.landBlockedHere");
+            tip = approach.why();
+        } else {
+            sub = text(moved ? "GpuBoard.hud.flight.act.landFirst"
+                  : landing.altitude() != 1 ? "GpuBoard.hud.flight.act.landAltitude"
+                  : "GpuBoard.hud.flight.act.unavailable");
+            tip = command == null ? "" : text("GpuBoard.hud.flight.act.landTip", command.label());
+        }
+        actionSub(button, sub);
+        (down ? verticalLandTip : landTip).getActor().setText(tip);
     }
 
     /** Maneuver: how many are open now, or the one planned; the picker it opens says why the others are closed. */
@@ -1811,15 +1864,31 @@ final class GpuCommandDock implements GpuHud.Component {
         }
     }
 
+    /** Land's or V-Land's click: arms the landing, or lands once it is armed (mock 7). */
+    private void land(boolean down) {
+        GpuFlight flight = inputs == null ? null : inputs.frame().panels().move().traits().flight();
+        if (flight == null) {
+            return;
+        }
+        if (flight.actions().landing().armed() == (down ? MoveStepType.VERTICAL_LAND : MoveStepType.LAND)) {
+            main();
+        } else {
+            source.moves().land(down);
+        }
+    }
+
     /**
-     * The flight's note, the most pressing first: a stall, the control rolls the move brings, evading (what it costs
-     * the unit {@code name}), the overthrust that makes rolls harder, leaving the map, then where it may turn.
+     * The flight's note, the most pressing first: an armed landing, a stall, the control rolls the move brings, evading
+     * (what it costs the unit {@code name}), the overthrust that makes rolls harder, leaving the map, then where it may
+     * turn.
      */
     private void showFlightNote(GpuFlight flight, String name) {
         List<GpuFlight.Roll> rolls = flight.rolls().stream()
               .filter(roll -> roll.risk() != GpuFlight.Risk.STALL).toList();
         GpuFlightActions.Evade evading = flight.actions().evade();
-        if (flight.stalls()) {
+        if (flight.actions().landing().armed() != null) {
+            note(text("GpuBoard.hud.flight.noteLand", name), UiTheme.MINT, "land");
+        } else if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
         } else if (flight.actions().facing() != ManeuverType.MAN_NONE) {
             note(text("GpuBoard.hud.flight.noteFacing", GpuFlightActions.name(flight.actions().facing())),
@@ -1860,12 +1929,14 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** Whether the flight stands at the map's edge with hexes still owed: its main button flies it off. */
     private static boolean flyingOff(GpuFlight flight) {
-        return flight.left() > 0 && flight.owed().isEmpty() && flight.exit() != null;
+        return flight.left() > 0 && flight.owed().isEmpty() && flight.exit() != null
+              && flight.actions().landing().armed() == null;
     }
 
-    /** Whether the secondary button is Fly on: hexes are owed straight ahead of a unit that entered. */
+    /** Whether the secondary button is Fly on: hexes are owed straight ahead of a unit that entered and won't land. */
     private static boolean flyingOn(@Nullable GpuFlight flight, boolean entering) {
-        return flight != null && !entering && flight.left() > 0 && !flight.owed().isEmpty();
+        return flight != null && !entering && flight.left() > 0 && !flight.owed().isEmpty()
+              && flight.actions().landing().armed() == null;
     }
 
     /**

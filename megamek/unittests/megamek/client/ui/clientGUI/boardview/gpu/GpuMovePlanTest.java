@@ -929,6 +929,67 @@ class GpuMovePlanTest {
     }
 
     /**
+     * A flight at altitude 1 arms its landing (mock 7): the path becomes MegaMek's single LAND step, the strip is the 8
+     * hexes straight ahead with its control roll, and the route's plate names it. One Undo disarms it.
+     */
+    @Test
+    void aLandingArmsWithItsStripAndOneUndoDisarmsIt() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Coords start = selectLowFighter(moving).getPosition();
+            GpuMovePlan plan = plan(moving);
+            GpuFlightActions.Approach strip = shown(moving).traits().flight().actions().landing().strip();
+            assertTrue(strip.able(), String.valueOf(strip.why()));
+            assertEquals(5, strip.length(), "A STOL fighter");
+            assertEquals(5, strip.hexes().size());
+            assertEquals(start.translated(0), strip.hexes().getFirst(), "Straight ahead, north");
+            assertEquals(start.translated(0, 5), strip.hexes().getLast());
+
+            plan.land(false);
+            GpuMovePlan.Snapshot armed = shown(moving);
+            assertEquals(MoveStepType.LAND, armed.traits().flight().actions().landing().armed());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+            String named = Messages.getString("GpuBoard.hud.roll.land", 5);
+            assertTrue(armed.rolls().stream().anyMatch(roll -> roll.text().startsWith(named)), "The plate names it");
+
+            plan.flyOn();
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()), "Nothing follows a landing");
+
+            plan.undo();
+            assertNull(shown(moving).traits().flight().actions().landing().armed(), "One Undo disarms it");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /** A ground unit on the strip blocks the landing: the strip says how far ahead and why, and Land plots nothing. */
+    @Test
+    void aBlockedStripSaysWhereAndWontArm() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Coords start = selectLowFighter(moving).getPosition();
+            Entity tank = new MekFileParser(new File("testresources/megamek/common/units/Bulldog Medium Tank.blk"))
+                  .getEntity();
+            onSwing(() -> {
+                tank.setId(9);
+                tank.setOwner(moving.board.player);
+                tank.setPosition(start.translated(0, 4));
+                tank.setDeployed(true);
+                moving.board.game.addEntity(tank, false);
+                moving.board.source.refresh();
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            GpuFlightActions.Approach strip = shown(moving).traits().flight().actions().landing().strip();
+            assertFalse(strip.able());
+            assertNotNull(strip.why());
+            assertEquals(start.translated(0, 4), strip.blocked());
+            assertEquals(4, strip.distance());
+
+            plan.land(false);
+            assertNull(shown(moving).traits().flight().actions().landing().armed());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    /**
      * Drag turning is generic: a flight, which the planner leaves to MegaMek, turns its path's end toward the dragged
      * hex as MegaMek's Turn does, once it flew the 8 hexes a ground map wants. Its turns at the end are replaced, so a
      * drag that swings back spends nothing.
@@ -1630,6 +1691,33 @@ class GpuMovePlanTest {
         ((IAero) fighter).setNextVelocity(3);
         fighter.setAltitude(5);
         return select(moving, fighter, 5, new Coords(4, 12));
+    }
+
+    /**
+     * The Cheetah of {@link #selectAirborneFighter} at altitude 1 over the first hex of the board whose 5 hexes north,
+     * the strip a STOL landing needs, are clear and level with it.
+     */
+    private static Entity selectLowFighter(GpuMovementFixture moving) throws Exception {
+        Board board = moving.board.game.getBoard(0);
+        Coords start = null;
+        for (int y = board.getHeight() - 1; (y >= 5) && (start == null); y--) {
+            for (int x = 0; (x < board.getWidth()) && (start == null); x++) {
+                Coords at = new Coords(x, y);
+                int level = board.getHex(at).getLevel();
+                boolean clear = true;
+                for (int ahead = 1; ahead <= 5; ahead++) {
+                    Hex hex = board.getHex(at.translated(0, ahead));
+                    clear &= (hex != null) && hex.isClearForLanding() && (hex.getLevel() == level);
+                }
+                start = clear ? at : null;
+            }
+        }
+        assertNotNull(start, "The board has a flat strip");
+        Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        ((IAero) fighter).setCurrentVelocity(3);
+        ((IAero) fighter).setNextVelocity(3);
+        fighter.setAltitude(1);
+        return select(moving, fighter, 5, start);
     }
 
     /** A Bulldog Medium Tank with a Combat Vehicle Escape Pod in the rear, selected in the display at TANK. */

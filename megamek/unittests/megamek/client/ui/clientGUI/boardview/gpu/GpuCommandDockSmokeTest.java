@@ -57,6 +57,7 @@ import megamek.common.ResolvedAttack;
 import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
@@ -1184,6 +1185,56 @@ class GpuCommandDockSmokeTest {
             assertEquals(Messages.getString("GpuBoard.hud.flight.noteFacing",
                   GpuFlightActions.name(ManeuverType.MAN_SPLIT_S)), label(dock, "dock-stand-note"));
             hud.capture("g6-movement-flight-facing").dispose();
+
+            // At altitude 1 before it moves, Land shows its strip and roll, and a blocked one says where (mock 7).
+            List<BoardScene.Command> landable = aeroCommands.stream().map(c -> c.id().equals("MoveLand")
+                  ? command("MoveLand", "Land", true) : c).toList();
+            List<Coords> runway = List.of(new Coords(4, 3), new Coords(4, 2), new Coords(4, 1), new Coords(4, 0),
+                  new Coords(4, -1));
+            GpuFlightActions.Approach clear = new GpuFlightActions.Approach(7, runway, 5, null, -1, null);
+            GpuFlightActions.Landing low = new GpuFlightActions.Landing(1, true, false, false, false, clear,
+                  GpuFlightActions.Approach.NONE, null);
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, low,
+                  false, 0)), landable));
+            assertFalse(button(dock, "dock-land").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landStrip", 5, "7+"), sub(dock, "dock-land"));
+            click(hud, button(dock, "dock-land"));
+            verify(moves).land(false);
+            GpuFlightActions.Landing blocked = new GpuFlightActions.Landing(1, true, false, false, false,
+                  new GpuFlightActions.Approach(7, runway, 5, new Coords(4, 1), 3, "Ground units in the way"),
+                  GpuFlightActions.Approach.NONE, null);
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable,
+                  blocked, false, 0)), landable));
+            assertTrue(button(dock, "dock-land").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landBlocked", 3), sub(dock, "dock-land"));
+
+            // Armed, MegaMek's Land is disabled: the slot stays pressed, the main button lands with its roll, the mint
+            // note says how to fly on instead, and Fly on is gone. A second click on Land lands too.
+            GpuFlightActions.Landing armed = new GpuFlightActions.Landing(1, true, false, false, false, clear,
+                  GpuFlightActions.Approach.NONE, MoveStepType.LAND);
+            Shot landing = flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, armed,
+                  false, 0)), aeroCommands);
+            show(hud, dock, landing);
+            assertFalse(button(dock, "dock-land").isDisabled());
+            assertTrue(button(dock, "dock-land").isChecked(), "pressed while armed");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landArmed", "7+"), sub(dock, "dock-land"));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.landNow", "7+", 58)),
+                  button(dock, "dock-main").getText().toString());
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertTrue(label(dock, "dock-stand-note").startsWith(Messages.getString("GpuBoard.hud.flight.noteLand",
+                  "@").split("@")[0]), label(dock, "dock-stand-note"));
+            assertNull(dock.find("dock-secondary"), "no Fly on while it lands");
+            for (String held : List.of("dock-accelerate", "dock-turn-left", "dock-evade")) {
+                assertTrue(button(dock, held).isDisabled(), held + " waits while it lands");
+            }
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-land").dispose();
+            click(hud, button(dock, "dock-land"));
+            assertEquals(List.of(DONE), ran);
+            ran.clear();
 
             // At the north edge with velocity left: the main button flies off.
             GpuFlight edge = new GpuFlight(3, 3, 1, 0, 5, 8, 10, 16, 38, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
