@@ -214,6 +214,7 @@ public final class GpuBoardWindow {
     private final Timer startupTimer;
     private java.util.concurrent.CompletableFuture<?> plantsAhead;
     private volatile BoardSource source;
+    private boolean chooseBoardOnStart;
     private volatile String previewTitle;
     /** EDT-owned source of the current preview; null for a generated or assembled lobby map. */
     private File previewFile;
@@ -461,17 +462,18 @@ public final class GpuBoardWindow {
         try {
             BoardEditorSession editor = new BoardEditorSession();
             if (file != null) { editor.open(file.toPath()); }
-            else if (chooseFile && !editor.chooseOpen(owner)) { return; }
-            startEditor(owner, editor);
+            startEditor(owner, editor, file == null && chooseFile);
         } catch (IOException | RuntimeException failure) {
             reportPreviewFailure(owner, failure);
         }
     }
 
-    private static void startEditor(Window owner, BoardEditorSession editor) {
+    private static void startEditor(Window owner, BoardEditorSession editor, boolean chooseFile) {
         // Copy and Paste carry hexes as text between MegaMek windows and text editors, as the old editor did.
         editor.textClipboard(Toolkit.getDefaultToolkit().getSystemClipboard());
-        start(new GpuBoardWindow(null, null, () -> null, owner, editor, editor.game()));
+        var window = new GpuBoardWindow(null, null, () -> null, owner, editor, editor.game());
+        window.chooseBoardOnStart = chooseFile;
+        start(window);
     }
 
     /** EDT: reopen the source sheet or copy an assembled map before releasing its renderer. */
@@ -507,7 +509,7 @@ public final class GpuBoardWindow {
         }
         if (launcher == null || !launcher.isDisplayable()) { return; }
         try {
-            startEditor(launcher, session);
+            startEditor(launcher, session, false);
         } catch (RuntimeException | LinkageError failure) {
             reportPreviewFailure(launcher, failure);
         }
@@ -840,6 +842,7 @@ public final class GpuBoardWindow {
                 map.fileDialogs(() -> nativeOwner, busy -> post(battle -> battle.setInputBlocked(busy || modalOpen)));
                 map.notices(this::notice);
                 map.settings(this::clientSettings);
+                if (chooseBoardOnStart) { map.openInitialBoard(() -> close(true)); }
             }
             startupTimer.stop();
             // The board shown is the likeliest next one: the shader warm-up prepares it first from now on.
@@ -936,8 +939,8 @@ public final class GpuBoardWindow {
         SwingUtilities.invokeLater(() -> {
             try {
                 if (editor != null) {
-                    if (source != null) { source.endEditorStroke(); }
-                    if (editor.confirmDiscard(swingWindow)) { close(true); }
+                    if (source instanceof GpuMapSource map) { map.closeEditor(() -> close(true)); }
+                    else { close(true); }
                 } else if (gui == null) {
                     close(false);
                 } else {

@@ -713,6 +713,19 @@ final class GpuMapSource implements BoardSource {
         });
     }
 
+    /** Start screen → Open Map. Cancelling returns to the launcher instead of editing the blank document. */
+    void openInitialBoard(Runnable cancelled) {
+        if (!closed && editorFiles != null) { editorFiles.openInitialBoard(cancelled); }
+    }
+
+    /** EDT. Closing shares the editor's save workflow, including cancellation and validation. */
+    void closeEditor(Runnable confirmed) {
+        if (!closed && editorFiles != null) {
+            finishEditorStroke();
+            editorFiles.closeEditor(confirmed);
+        }
+    }
+
     @Override public GpuEditorFiles.Prompt editorFilePrompt() { return editorFiles == null ? null : editorFiles.prompt(); }
 
     @Override public void answerEditorFile(GpuEditorFiles.Prompt prompt, Path file, int answer) {

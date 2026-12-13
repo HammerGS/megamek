@@ -77,6 +77,18 @@ class GpuFileDialogSmokeTest {
                     hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
                     await(hud, source, () -> source.editorFilePrompt() == null);
 
+                    source.editorCommand(new BoardEditorSession.Command(BoardEditorSession.Action.NEW, "random", "12x14"),
+                          source.takeFrame().boardGeneration());
+                    await(hud, source, () -> hud.stage().getRoot().findActor("random-load") != null);
+                    assertTrue(hud.isModal());
+                    hud.stage().getRoot().findActor("random-load").fire(new ChangeEvent());
+                    await(hud, source, () -> hud.stage().getRoot().findActor("file-dialog") != null);
+                    hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+                    assertTrue(hud.isModal(), "Cancelling a preset returns to the random map form");
+                    hud.stage().getRoot().findActor("random-cancel").fire(new ChangeEvent());
+                    await(hud, source, () -> source.editorFilePrompt() == null);
+                    assertFalse(hud.isModal());
+
                     hud.stage().getRoot().findActor("tuning-button").fire(new ChangeEvent());
                     frame(hud, source);
                     hud.stage().getRoot().findActor("tuning-atmosphere-tab").fire(new ChangeEvent());
