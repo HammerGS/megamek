@@ -877,11 +877,13 @@ class BoardRoadTest {
         Random random = new Random(0xCAFE);
         for (int exits = 1; exits < 64; exits++) {
             var road = BoardRoad.clearance(BoardScenes.CENTER, exits);
+            var sampler = road.new MaskSampler();
             for (int i = 0; i < 128; i++) {
                 float x = random.nextFloat(-100, 100), y = random.nextFloat(-100, 100);
-                var together = road.pavedWear(x, y);
-                assertEquals(road.wheelDirection(x, y), together.heading());
-                assertEquals(road.wearLane(x, y), together.across());
+                assertEquals(road.distance(x, y), sampler.distance(x, y));
+                float across = sampler.pavedWear(x, y);
+                assertEquals(road.wheelDirection(x, y), sampler.heading);
+                assertEquals(road.wearLane(x, y), across);
             }
         }
     }

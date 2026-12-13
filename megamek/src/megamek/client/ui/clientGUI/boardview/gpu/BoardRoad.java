@@ -2361,8 +2361,12 @@ final class BoardRoad {
         return t * t * (3 - 2 * t);
     }
 
-    float distance(float x, float y) {
-        return Math.max(Math.max(pathSample(x, y, paths).edge(), endDistance(x, y)), squareEdge(x, y));
+    float distance(float x, float y) { return distance(x, y, new PathSample()); }
+
+    private float distance(float x, float y, PathSample sample) {
+        sample.reset(x, y, true);
+        sampleInterior(sample, paths, null, 0, -1, sampleBounds());
+        return Math.max(Math.max(sample.edge(), endDistance(x, y)), squareEdge(x, y));
     }
 
     /** The same nearest path supplies the wheel mask and the direction of shallow, elongated scuffs. */
@@ -2371,34 +2375,45 @@ final class BoardRoad {
         return new Vector2(sample.dx(), sample.dy()).nor();
     }
 
-    /** Wheel heading and lane position share their finite curve search, differing only at the open end segments. */
-    Track pavedWear(float x, float y) {
-        var paths = paintPaths();
-        byte[] ends = pathEnds();
-        PathSample closed = new PathSample(x, y, false);
-        sampleInterior(closed, paths, ends, ALL_ENDS, -1, sampleBounds());
-        PathSample open = new PathSample(closed);
-        sampleEnds(open, paths, ends, ALL_ENDS, -1, closed);
-        return new Track(new Vector2(closed.dx(), closed.dy()).nor(), wearLane(open, merged(x, y)));
+    /** One mask worker owns these queries. No projected segment or heading escapes to another worker. */
+    final class MaskSampler {
+        private final PathSample closed = new PathSample(), open = new PathSample();
+        final Vector2 heading = new Vector2();
+
+        float distance(float x, float y) { return BoardRoad.this.distance(x, y, closed); }
+
+        /** Heading and lane position share a finite curve search and differ only at the open ends. */
+        float pavedWear(float x, float y) {
+            var paths = paintPaths();
+            byte[] ends = pathEnds();
+            closed.reset(x, y, false);
+            sampleInterior(closed, paths, ends, ALL_ENDS, -1, sampleBounds());
+            open.copyFrom(closed);
+            sampleEnds(open, paths, ends, ALL_ENDS, -1, closed);
+            heading.set(closed.dx(), closed.dy()).nor();
+            return wearLane(open, merged(x, y));
+        }
     }
 
     /** One query's scratch/result; nearer branches may be visited first, but equal distances retain source order. */
     private static final class PathSample {
-        private final float x, y, margin;
-        private final boolean edgeNeeded;
-        private float distance = Float.POSITIVE_INFINITY, edge = Float.POSITIVE_INFINITY, dx, dy = 1, width;
-        private int nearestPath = Integer.MAX_VALUE, nearestSegment = Integer.MAX_VALUE;
+        private float x, y, margin;
+        private boolean edgeNeeded;
+        private float distance, edge, dx, dy, width;
+        private int nearestPath, nearestSegment;
 
-        PathSample(float x, float y) { this(x, y, true); }
-
-        PathSample(float x, float y, boolean edgeNeeded) {
+        void reset(float x, float y, boolean edgeNeeded) {
             this.x = x; this.y = y;
             this.edgeNeeded = edgeNeeded;
+            distance = edge = Float.POSITIVE_INFINITY;
+            dx = width = 0;
+            dy = 1;
+            nearestPath = nearestSegment = Integer.MAX_VALUE;
             // Conservative slack for the rounding of bounds versus the original projection arithmetic.
             margin = .0001f * (1 + Math.abs(x) + Math.abs(y));
         }
 
-        PathSample(PathSample source) {
+        void copyFrom(PathSample source) {
             x = source.x; y = source.y; margin = source.margin;
             edgeNeeded = source.edgeNeeded;
             distance = source.distance; edge = source.edge; dx = source.dx; dy = source.dy; width = source.width;
@@ -2571,7 +2586,8 @@ final class BoardRoad {
 
     private static PathSample pathSample(float x, float y, List<List<Point>> sampledPaths, byte[] ends, int open,
           int only, SampleBounds[] bounds) {
-        PathSample sample = new PathSample(x, y);
+        PathSample sample = new PathSample();
+        sample.reset(x, y, true);
         // Unbounded rays have no finite AABB. Their distance can prune the finite interior, without forcing every
         // ancestor of an open end to be traversed for every texel.
         sampleEnds(sample, sampledPaths, ends, open, only, null);

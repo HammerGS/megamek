@@ -102,6 +102,21 @@ class GpuRoadMasksTest {
     }
 
     @Test
+    void parallelRoadWearAndEdgesMatchSerialSampling() throws Exception {
+        var settings = TerrainSettings.capture();
+        var tile = BoardScenes.tile(BoardScenes.CENTER, BoardRoad.Kind.PAVED, 21, 0, BoardScene.Surface.GRASS);
+        var road = BoardRoad.clearance(BoardScenes.CENTER, 21);
+        try (var workers = TerrainSettings.workers(4)) {
+            for (var patch : GpuRoads.patches(tile, road)) {
+                if (patch.shape().isEmpty()) { continue; }
+                var serial = settings.call(() -> GpuRoads.mask(road, patch, 4));
+                var parallel = workers.submit(() -> settings.call(() -> GpuRoads.mask(road, patch, 4)));
+                assertEquals(serial, parallel.get(10, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
     void simultaneousTerrainWorkersBuildOneSharedMask() throws Exception {
         var masks = new GpuRoads.Masks();
         var result = mask(0xff778899);
