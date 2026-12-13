@@ -54,10 +54,6 @@ tasks.register('bakeVulkanShaders', JavaExec) {
     outputs.dir(shaders)
     def output = shaders.get().dir('megamek/client/ui/clientGUI/boardview/gpu/spv')
     args output.asFile
-    // A bake is a complete set. Omit renamed or retired binaries from incremental preview JARs.
-    doFirst {
-        output.asFileTree.matching { include '*.spv' }.each { java.nio.file.Files.delete(it.toPath()) }
-    }
 }
 
 // The readout and audio defaults look up these two files relative to the working directory.

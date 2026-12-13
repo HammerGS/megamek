@@ -73,5 +73,5 @@ tasks.register('bakeUiShaders', JavaExec) {
 }
 
 processResources {
-    from tasks.named('bakeUiShaders')
+    from(tasks.named('bakeUiShaders')) { include '**/*.spv' }
 }
