@@ -100,20 +100,20 @@ public final class ImageUtil {
     public static BufferedImage failStandardImage;
 
     /**
-     * @return an image in a format best fitting for hardware acceleration, if possible, else just the image passed to
-     *       it
+     * @return a translucent copy using the display format when available, or ARGB in headless mode
      */
     public static BufferedImage createAcceleratedImage(Image base) {
-        if ((GRAPHICS_CONFIGURATION == null) || (base == null)) {
+        if (base == null) {
             return null;
         }
-        BufferedImage acceleratedImage = GRAPHICS_CONFIGURATION.createCompatibleImage(base.getWidth(null),
-              base.getHeight(null),
-              Transparency.TRANSLUCENT);
-        Graphics2D graphics2D = acceleratedImage.createGraphics();
-        graphics2D.drawImage(base, 0, 0, base.getWidth(null), base.getHeight(null), null);
-        graphics2D.dispose();
-        return acceleratedImage;
+        BufferedImage copy = createAcceleratedImage(base.getWidth(null), base.getHeight(null));
+        Graphics2D graphics = copy.createGraphics();
+        try {
+            graphics.drawImage(base, 0, 0, null);
+        } finally {
+            graphics.dispose();
+        }
+        return copy;
     }
 
     /**

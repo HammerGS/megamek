@@ -37,12 +37,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.awt.Color;
-import java.awt.GraphicsEnvironment;
 import java.awt.image.BufferedImage;
 
 import megamek.client.ui.util.PlayerColour;
@@ -88,8 +86,6 @@ class EntityImageTest {
 
     @Test
     void aWholeImageKeepsItsSizeAndIsCamouflagedThroughout() {
-        // Without a display ImageUtil makes no accelerated image.
-        assumeFalse(GraphicsEnvironment.isHeadless());
         BufferedImage stitched = new BufferedImage(210, 216, BufferedImage.TYPE_INT_ARGB);
         int grey = 0xFF808080;
         stitched.setRGB(200, 200, grey);
