@@ -44,7 +44,8 @@ final class VulkanGround {
         return (wall ? WALL : GROUND)[family];
     }
 
-    static void emit(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Sink sink) {
+    static void emit(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Sink sink,
+          VulkanProps.Planting planting) {
         var waters = new IdentityHashMap<BoardSurface, GpuWaterCover>();
         for (Coords owner : owners) {
             var tile = scene.tile(owner);
@@ -69,7 +70,7 @@ final class VulkanGround {
             var shape = prepared.bridgeShapes().get(owner);
             if (shape != null) { bridge(sink, owner, shape, prepared.bridges().get(owner)); }
             float diameter = surface.relief.stoneDiameter();
-            if (diameter > 0 && BoardRelief.fieldAllowed(tile)) {
+            if (diameter > 0 && planting.field(tile)) {
                 sink.endHex(0);
                 for (var face : surface.faces) {
                     if (face.scatter()) { formed(scene, prepared, waters, sink, surface, face); }
@@ -77,7 +78,7 @@ final class VulkanGround {
                 sink.endHex(diameter);
             } else if (!tile.liquid().present() && surface.ramps == 0) {
                 float largest = 0;
-                for (var feature : tile.features()) {
+                for (var feature : planting.features(tile)) {
                     if (feature.kind() != BoardScene.FeatureKind.SCATTER
                           || !(BoardScatter.stone(feature.asset()) || feature.asset().equals("scatter-dry-grass"))) {
                         continue;

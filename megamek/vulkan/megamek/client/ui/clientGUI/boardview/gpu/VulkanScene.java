@@ -120,14 +120,22 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
     static final class Load {
         final TerrainLoadProgress progress = new TerrainLoadProgress();
-        private final BoardScene scene;
+        final BoardScene scene;
+        final VulkanProps.Planting planting;
         private final TerrainLod lod;
         private final BoardAtmosphere.Settings atmosphere;
         private final TerrainSettings settings = TerrainSettings.capture();
         private volatile boolean cancelled;
 
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere) {
-            this.scene = scene;
+            this(scene, camera, atmosphere, null, false);
+        }
+
+        Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
+              boolean reviewing) {
+            // Replay can consult the current planting, but cannot remove anything from the live board.
+            this.scene = state == null || reviewing ? scene : state.update(scene, settings);
+            planting = new VulkanProps.Planting(this.scene, state == null ? null : state.planting());
             float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
             lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
             this.atmosphere = atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere;
@@ -160,8 +168,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             picking.putAll(prepared.topography());
             builder.bridges.putAll(prepared.bridgeShapes());
             builder.chunk = new VulkanLod.Group();
-            VulkanGround.emit(scene, prepared, owners, builder);
-            props.collect(scene, prepared, owners);
+            VulkanGround.emit(scene, prepared, owners, builder, load.planting);
+            props.collect(scene, prepared, owners, load.planting);
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(prepared);
             water.collect(scene, prepared, owners);

@@ -115,12 +115,14 @@ final class VulkanBoardLoop {
             var sky = timeline.atmosphere();
             if (timeline.replaced()) { seconds = 0; }
             long began = System.nanoTime();
-            var revision = load(view, new VulkanScene.Load(scene, camera, lighting.apply(sky)));
+            var state = boardState();
+            var revision = load(view, new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
+                  timeline.playback.reviewing() || timeline.history.replaying()));
             if (revision == null) { return null; }
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
             if (source.isClosed() || !events(view)) { return null; }
-            if (!matches(scene, sky, revision.picking().settings())) { continue; }
+            if (!matches(scene, sky, revision.picking().settings(), state)) { continue; }
             System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
                   (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
             return revision;
@@ -173,8 +175,14 @@ final class VulkanBoardLoop {
         }
     }
 
-    private boolean matches(BoardScene installed, BoardAtmosphere.Settings sky, TerrainSettings settings) {
-        return !timeline.replaced() && timeline.scene().tiles() == installed.tiles()
+    /** HUD masking can omit the owner. Only the raw publication supplies persistent board history. */
+    private GpuBoardState boardState() {
+        return source.isEditor() ? null : timeline.frame().boardState();
+    }
+
+    private boolean matches(BoardScene installed, BoardAtmosphere.Settings sky, TerrainSettings settings,
+          GpuBoardState state) {
+        return !timeline.replaced() && state == boardState() && timeline.scene().tiles() == installed.tiles()
               && Objects.equals(sky, timeline.atmosphere()) && settings.equals(TerrainSettings.capture());
     }
 
@@ -224,6 +232,7 @@ final class VulkanBoardLoop {
         }
         installations++;
         var installed = board.scene();
+        var state = boardState();
         var sky = timeline.atmosphere();
         var settings = TerrainSettings.current();
         board.eid(eid);
@@ -236,7 +245,7 @@ final class VulkanBoardLoop {
             boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
-            if (!matches(installed, sky, settings) || !updateUnits(view, first)) {
+            if (!matches(installed, sky, settings, state) || !updateUnits(view, first)) {
                 source.setHover(null);
                 eid = board.eid();
                 seconds = board.seconds();

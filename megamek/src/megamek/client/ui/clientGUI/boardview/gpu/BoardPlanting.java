@@ -78,6 +78,19 @@ final class BoardPlanting {
               key -> new HashSet<>(features(scene, scene.tile(key)))).contains(feature);
     }
 
+    /** Window-thread filter for captured trees and scatter. Generated garden trees require a dome receiver. */
+    List<BoardScene.Feature> retainedFeatures(BoardScene.Tile tile) {
+        var at = tile.coords();
+        // remove() records changed hexes even if they reverted. A replay can also show an unvisited revision.
+        if (tile.features().isEmpty() || (tile == scene.tile(at) && !remaining.containsKey(at))) {
+            return tile.features();
+        }
+        var visible = tile.features().stream().filter(feature ->
+              (!GpuTerrain.naturalPlant(feature) && feature.kind() != BoardScene.FeatureKind.SCATTER)
+                    || allows(at, feature)).toList();
+        return visible.size() == tile.features().size() ? tile.features() : visible;
+    }
+
     /**
      * The hex's original support, which its planted models and field stones stand on, under the caller's settings.
      * Built on request and not kept: a chunk build holds it only while it places that hex. With the height field

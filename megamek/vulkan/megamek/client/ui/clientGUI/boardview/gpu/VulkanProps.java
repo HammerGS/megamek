@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,40 @@ final class VulkanProps {
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
 
+    /** Window-thread snapshot. Terrain workers never query the mutable planting or its placement cache. */
+    static final class Planting {
+        private final Map<Coords, List<BoardScene.Feature>> retained;
+        private final BitSet fields;
+        private final int height;
+
+        Planting(BoardScene scene, BoardPlanting planting) {
+            height = scene.height();
+            if (planting == null) {
+                retained = Map.of();
+                fields = null;
+                return;
+            }
+            fields = new BitSet(scene.tiles().size());
+            var changed = new HashMap<Coords, List<BoardScene.Feature>>();
+            for (var tile : scene.tiles()) {
+                if (planting.retainsField(tile.coords())) { fields.set(index(tile.coords())); }
+                var features = planting.retainedFeatures(tile);
+                if (features != tile.features()) { changed.put(tile.coords(), features); }
+            }
+            retained = Map.copyOf(changed);
+        }
+
+        private int index(Coords at) { return at.getX() * height + at.getY(); }
+
+        boolean field(BoardScene.Tile tile) {
+            return fields == null ? BoardRelief.fieldAllowed(tile) : fields.get(index(tile.coords()));
+        }
+
+        List<BoardScene.Feature> features(BoardScene.Tile tile) {
+            return retained.getOrDefault(tile.coords(), tile.features());
+        }
+    }
+
     private record Tree(VulkanModel[] levels, BoundingBox bounds) { }
     private record PieceKey(int level, String name) { }
     private record DoorKey(int level, GpuBuilding.Recipe recipe) { }
@@ -49,15 +84,15 @@ final class VulkanProps {
 
     VulkanProps(Sink sink) { this.sink = sink; }
 
-    void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+    void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting) {
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
-            if (BoardRelief.fieldAllowed(tile)) {
+            if (planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { shrub(owner, shrub.asset(), shrub.transform()); }
             }
-            for (var feature : tile.features()) {
+            for (var feature : planting.features(tile)) {
                 if (GpuAuthoredBuilding.supports(feature)) {
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
                     authored(scene, prepared.authored().get(layout));
