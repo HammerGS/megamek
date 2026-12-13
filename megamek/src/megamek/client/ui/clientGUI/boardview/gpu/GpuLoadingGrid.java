@@ -30,6 +30,7 @@ final class GpuLoadingGrid extends Widget {
     private final float[] vertices = new float[20];
     private TerrainLoadProgress.Sections sections = TerrainLoadProgress.Sections.EMPTY;
     private float pulse;
+    private String[] numbers = new String[0];
 
     GpuLoadingGrid(Skin skin) {
         white = skin.get("white", Texture.class);
@@ -64,30 +65,40 @@ final class GpuLoadingGrid extends Widget {
         float batchColor = batch.getPackedColor();
         batch.setColor(Color.WHITE);
         try {
-            for (int index = 0; index < sections.states().size(); index++) {
-                int column = index / rows, row = index % rows;
-                float mapX = (1 + column * 1.5f - across / 2) * radius;
-                float mapY = (down / 2 - (1 + 2 * row + column % 2) * HALF_HEIGHT) * radius;
-                float x = centerX + (turned ? -mapY : mapX);
-                float y = centerY + (turned ? -mapX : mapY);
-                var state = sections.states().get(index);
-                Color edge = switch (state) {
-                    case WAITING -> WAITING;
-                    case LOADING -> LOADING;
-                    case READY -> READY;
-                };
-                float inset = Math.min(2, radius * .12f);
-                hex(batch, x, y, radius - inset / 2, color(edge, 1, parentAlpha), turned);
-                float brightness = state == TerrainLoadProgress.SectionState.LOADING
-                      ? .30f + .12f * (1 + MathUtils.sin(pulse)) : 1;
-                Color fill = state == TerrainLoadProgress.SectionState.WAITING ? EMPTY : edge;
-                hex(batch, x, y, radius - inset, color(fill, brightness, parentAlpha), turned);
-                if (radius >= 14) {
-                    Color text = state == TerrainLoadProgress.SectionState.READY ? INK : TEXT;
-                    font.setColor(text.r, text.g, text.b, getColor().a * parentAlpha);
-                    label.setText(font, Integer.toString(TerrainLoadProgress.displayIndex(index, columns, rows) + 1));
-                    if (label.width < radius * 1.4f) {
-                        font.draw(batch, label, x - label.width / 2, y + label.height / 2);
+            // Draw the cells together, then the numbers. Interleaving them switches textures twice per section.
+            int count = sections.states().size();
+            float inset = Math.min(2, radius * .12f);
+            float brightness = .30f + .12f * (1 + MathUtils.sin(pulse));
+            boolean numbered = radius >= 14;
+            if (numbered && numbers.length < count) {
+                numbers = new String[count];
+                for (int i = 0; i < count; i++) { numbers[i] = Integer.toString(i + 1); }
+            }
+            for (int pass = 0; pass < (numbered ? 2 : 1); pass++) {
+                for (int index = 0; index < count; index++) {
+                    int column = index / rows, row = index % rows;
+                    float mapX = (1 + column * 1.5f - across / 2) * radius;
+                    float mapY = (down / 2 - (1 + 2 * row + column % 2) * HALF_HEIGHT) * radius;
+                    float x = centerX + (turned ? -mapY : mapX);
+                    float y = centerY + (turned ? -mapX : mapY);
+                    var state = sections.states().get(index);
+                    if (pass == 0) {
+                        Color edge = switch (state) {
+                            case WAITING -> WAITING;
+                            case LOADING -> LOADING;
+                            case READY -> READY;
+                        };
+                        hex(batch, x, y, radius - inset / 2, color(edge, 1, parentAlpha), turned);
+                        Color fill = state == TerrainLoadProgress.SectionState.WAITING ? EMPTY : edge;
+                        float light = state == TerrainLoadProgress.SectionState.LOADING ? brightness : 1;
+                        hex(batch, x, y, radius - inset, color(fill, light, parentAlpha), turned);
+                    } else {
+                        Color text = state == TerrainLoadProgress.SectionState.READY ? INK : TEXT;
+                        font.setColor(text.r, text.g, text.b, getColor().a * parentAlpha);
+                        label.setText(font, numbers[sections.number(index) - 1]);
+                        if (label.width < radius * 1.4f) {
+                            font.draw(batch, label, x - label.width / 2, y + label.height / 2);
+                        }
                     }
                 }
             }

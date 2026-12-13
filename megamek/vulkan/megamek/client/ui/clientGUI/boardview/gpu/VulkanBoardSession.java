@@ -36,7 +36,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
               var combat = new VulkanCombat();
               var damage = new VulkanDamage(gpu);
-              var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera, gameplay);
+              var ui = new VulkanBoardUi(gpu, cache.handle(), target, window, camera, gameplay);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, combat, damage);
@@ -172,7 +172,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     @Override
     public void accept(VkCommandBuffer cmd, VulkanTarget image) {
         if (board == null) {
-            image.begin(cmd);
+            image.begin(cmd, .045f, .065f, .075f);
             image.end(cmd);
         } else {
             board.accept(cmd, image);

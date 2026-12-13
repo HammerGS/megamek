@@ -153,13 +153,12 @@ final class VulkanBoardLoop {
     }
 
     /** Only the window owner services input, resize and presentation while Swing or the terrain worker prepares data. */
-    private <T> T await(VulkanBoardSession view, Future<T> ready, TerrainLoadProgress progress) throws IOException {
+    private <T> T await(VulkanBoardSession view, Future<T> ready, VulkanLoadProgress progress) throws IOException {
         try {
             while ((source == null || !source.isClosed()) && events(view)) {
                 if (!ready.isDone() && window.updateTarget(view.target(), view.chain())) {
                     float scale = window.metrics().framebufferScale(source == null ? 1 : source.uiPreferences().scale());
-                    view.ui().loading(progress == null ? null : progress.snapshot(), scale);
-                    loadingDialog(view, scale);
+                    loadingDialog(view, scale, progress);
                     if (view.present() && !loadingShown) {
                         loadingShown = true;
                         if (limit == 0) { showWindow(); }
@@ -207,7 +206,8 @@ final class VulkanBoardLoop {
         return true;
     }
 
-    private void loadingDialog(VulkanBoardSession view, float scale) throws IOException {
+    private void loadingDialog(VulkanBoardSession view, float scale, VulkanLoadProgress progress) throws IOException {
+        view.ui().loading(progress, host == null ? null : host.loadingMessage(), scale);
         if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
             var battle = view.ui().battle(view, game, timeline.history, host);
             battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, timeline.busy(), 0, scale);
@@ -234,7 +234,7 @@ final class VulkanBoardLoop {
             while (poll(view)) {
                 timeline.take(source, 0);
                 if (timeline.scene() != null) { return true; }
-                loadingDialog(view, window.metrics().framebufferScale(source.uiPreferences().scale()));
+                loadingDialog(view, window.metrics().framebufferScale(source.uiPreferences().scale()), null);
                 if (view.present()) { presented.accept(view, timeline.frame()); }
             }
             return false;

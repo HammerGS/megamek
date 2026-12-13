@@ -766,6 +766,7 @@ public final class GpuBoardWindow {
     }
 
     boolean preview() { return preview; }
+    String loadingMessage() { return loadingMessage; }
     String title() { return scene.title(); }
     boolean gameRequested() {
         if (closing || !GpuHost.isShowing(scene)) { return false; }
