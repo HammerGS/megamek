@@ -1462,29 +1462,44 @@ final class GpuArtilleryBlast {
      */
     void groundMarks(Consumer<GpuGroundDamage.Impact> receiver) {
         for (Blast blast : blasts) {
-            if (!leavesRingMarks(blast)) { continue; }
-            for (int index = 0; index < blast.pieces.size(); index++) {
-                Piece piece = blast.pieces.get(index);
-                boolean handled = blast.landed.get(index);
-                if (handled || blast.seconds < piece.landing()) { continue; }
-                blast.landed.set(index);
-                // One fragment per ring hex marks it, and a high-explosive shell's own crater marks its target hex.
-                // A cluster round has no crater, so every bomblet marks, the target hex's included.
-                if (!piece.marksGround() || !blast.onTerrain[index]) { continue; }
-                blast.marks++;
-                double damage = blast.style == Style.FUEL_AIR
-                      ? fuelAirMarkDamage(blast.area, piece.ring(), blast.intensity)
-                      : markDamage(blast.area, piece.ring());
-                ResolvedAttack.Shot markShot = blast.profile.withDamagePerHit(damage);
-                receiver.accept(new GpuGroundDamage.Impact(blast.attack, "artillery-debris-" + index,
-                      blast.ground.cpy(), blast.landings.get(index).cpy(), "bomb", markShot));
-            }
-            boolean allLanded = blast.landed.cardinality() == blast.pieces.size();
-            if (allLanded && !blast.marksReported) {
-                blast.marksReported = true;
-                LOGGER.debug("[ArtilleryBlast] {} debris marks over R{} around {}", blast.marks,
-                      blast.area.hexRadius(), blast.ground);
-            }
+            groundMarks(blast, blast.seconds, receiver);
+        }
+    }
+
+    /** A skipped flight has no live blast to advance. Resolve its landings without starting an animation. */
+    void completedMarks(Vector3 ground, ResolvedAttack.Shot profile, UnitAttack attack, int key,
+          Consumer<GpuGroundDamage.Impact> receiver) {
+        if (attack.landscape == null) { return; }
+        for (Blast blast : blasts) {
+            if (blast.key == key) { return; } // A burst already seen during playback keeps its own clock.
+        }
+        var blast = new Blast(ground, null, profile, attack, key, fuelAirStrength, null);
+        groundMarks(blast, Float.POSITIVE_INFINITY, receiver);
+    }
+
+    private static void groundMarks(Blast blast, float seconds, Consumer<GpuGroundDamage.Impact> receiver) {
+        if (!leavesRingMarks(blast)) { return; }
+        for (int index = 0; index < blast.pieces.size(); index++) {
+            Piece piece = blast.pieces.get(index);
+            boolean handled = blast.landed.get(index);
+            if (handled || seconds < piece.landing()) { continue; }
+            blast.landed.set(index);
+            // One fragment per ring hex marks it, and a high-explosive shell's own crater marks its target hex.
+            // A cluster round has no crater, so every bomblet marks, the target hex's included.
+            if (!piece.marksGround() || !blast.onTerrain[index]) { continue; }
+            blast.marks++;
+            double damage = blast.style == Style.FUEL_AIR
+                  ? fuelAirMarkDamage(blast.area, piece.ring(), blast.intensity)
+                  : markDamage(blast.area, piece.ring());
+            ResolvedAttack.Shot markShot = blast.profile.withDamagePerHit(damage);
+            receiver.accept(new GpuGroundDamage.Impact(blast.attack, "artillery-debris-" + index,
+                  blast.ground.cpy(), blast.landings.get(index).cpy(), "bomb", markShot));
+        }
+        boolean allLanded = blast.landed.cardinality() == blast.pieces.size();
+        if (allLanded && !blast.marksReported) {
+            blast.marksReported = true;
+            LOGGER.debug("[ArtilleryBlast] {} debris marks over R{} around {}", blast.marks,
+                  blast.area.hexRadius(), blast.ground);
         }
     }
 
