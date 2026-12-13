@@ -36,12 +36,26 @@ dependencies {
     vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
     vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
+    testRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
 }
 
 test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags 'vulkan' }
+}
+
+// Exercise the two library JARs without a desktop host, game assets, GLFW or shaderc.
+tasks.register('uiSmoke', Test) {
+    group = 'verification'
+    description = 'Check projected and screen-space UI layers on a Vulkan device.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.output + files(tasks.named('jar')) + configurations.testRuntimeClasspath
+    useJUnitPlatform { includeTags 'vulkan' }
+    systemProperty 'java.awt.headless', true
+    systemProperty 'org.lwjgl.system.stackSize', 256
+    systemProperty 'vulkanDevice', providers.gradleProperty('vulkanDevice').getOrElse('')
+    outputs.upToDateWhen { false }
 }
 
 configurations.shaderTools.outgoing.artifact(tasks.register('shaderToolsJar', Jar) {

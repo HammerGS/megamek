@@ -8,13 +8,14 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 /**
- * Offscreen color, optional object ID and reversed depth (near 1, far 0) for one frame slot. Use one graphics
+ * Offscreen color, optional object ID and optional reversed depth (near 1, far 0) for one frame slot. Use one graphics
  * queue. The caller owns the command buffer, readback buffer and completion fence. Retire only after completion.
  */
 public final class VulkanTarget implements AutoCloseable {
-    /** Display omits object IDs. Readback keeps them for diagnostics and sampled maps expose all three planes. */
-    public enum Mode { DISPLAY, READBACK, SAMPLED }
+    /** Flat layers need only color. Display adds depth. Readback and sampled maps also keep object IDs. */
+    public enum Mode { COLOR, DISPLAY, READBACK, SAMPLED }
 
+    private static final int[] COLOR = { VK_FORMAT_R8G8B8A8_UNORM };
     private static final int[] WITH_IDS = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT, VK_FORMAT_D32_SFLOAT };
     private static final int[] DISPLAY = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT };
     private static final int[] UI_FORMATS = { VK_FORMAT_R8G8B8A8_SRGB };
@@ -39,8 +40,12 @@ public final class VulkanTarget implements AutoCloseable {
 
     public VulkanTarget(VulkanDevice gpu, int width, int height, Mode mode) {
         sampled = mode == Mode.SAMPLED;
-        formats = mode == Mode.DISPLAY ? DISPLAY : WITH_IDS;
-        depthIndex = formats.length - 1;
+        formats = switch (mode) {
+            case COLOR -> COLOR;
+            case DISPLAY -> DISPLAY;
+            case READBACK, SAMPLED -> WITH_IDS;
+        };
+        depthIndex = mode == Mode.COLOR ? -1 : formats.length - 1;
         images = new VulkanImage[formats.length];
         this.gpu = gpu;
         this.device = gpu.handle();
@@ -86,7 +91,7 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     public long renderPass() { return pass; }
-    public long uiPass() { requireBoard(); return uiPass; }
+    public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
     public int width() { return width; }
     public int height() { return height; }
@@ -102,7 +107,7 @@ public final class VulkanTarget implements AutoCloseable {
         return vertexSamples;
     }
 
-    private void requireBoard() {
+    private void requireDisplay() {
         if (sampled) { throw new IllegalStateException("Sampled targets have no UI or transfer source"); }
     }
 
@@ -188,16 +193,16 @@ public final class VulkanTarget implements AutoCloseable {
     public void end(VkCommandBuffer cmd) { vkCmdEndRenderPass(cmd); }
 
     public int readbackBytes() {
-        requireBoard();
+        requireDisplay();
         return Math.multiplyExact(images.length * Integer.BYTES, Math.multiplyExact(width, height));
     }
 
     /**
-     * After end(), copy tight four-byte planes (RGBA, optional unsigned ID, float depth) to the supplied byte
+     * After end(), copy tight four-byte planes (RGBA, optional unsigned ID, optional float depth) to the supplied byte
      * offset. The caller must synchronize transfer writes before reading or reusing the destination range.
      */
     public void copyTo(VkCommandBuffer cmd, long buffer, long offset) {
-        requireBoard();
+        requireDisplay();
         long bytes = (long) width * height * Integer.BYTES;
         if (offset < 0 || (offset & 3) != 0 || offset > Long.MAX_VALUE - images.length * bytes) {
             throw new IllegalArgumentException("Invalid readback offset");
@@ -218,7 +223,8 @@ public final class VulkanTarget implements AutoCloseable {
     public long snapshotLayout() { return snapshot().samples.layout; }
 
     private Snapshot snapshot() {
-        requireBoard();
+        requireDisplay();
+        if (depthIndex < 0) { throw new IllegalStateException("Refraction requires a depth attachment"); }
         if (snapshot == null) { snapshot = new Snapshot(); }
         return snapshot;
     }
