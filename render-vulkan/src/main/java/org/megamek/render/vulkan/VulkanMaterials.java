@@ -15,12 +15,17 @@ import org.lwjgl.vulkan.*;
 public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
+    private static final int WIND_OFFSET = TERRAIN_FLOATS + 8, LIGHT_OFFSET = WIND_OFFSET + 4;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
     // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
     // between unit artwork and ground metadata. The artwork upload plane is independent of binding 10.
     private static final int CLOUD = 10;
+    // Upload index only. The water pass reuses the impostor atlas and shape bindings for waves and exposure.
+    private static final int EXPOSURE = HEXES + 1;
+    private final VulkanWaveField ocean;
+    private final float[] exposureMap;
     private static final int OVERLAY_FLOATS = 24;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -36,7 +41,10 @@ public final class VulkanMaterials implements AutoCloseable {
     private long layout, sampler, groundSampler, shadowSampler, maskSampler, overlaySampler;
 
     /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
-    public record Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail) { }
+    public record Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail, Exposure exposure) { }
+
+    /** Open water upwind and distance offshore packed vertically into a world-aligned RGBA8 texture. */
+    public record Exposure(int width, int height, ByteBuffer pixels, float[] mapping) { }
 
     /** Tiling noise, per-cell metadata and the additional std140 vectors read by the vegetation stages. */
     public record Cover(int size, ByteBuffer noise, int width, int height, ByteBuffer hexes, float[] parameters) { }
@@ -75,23 +83,30 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Upload once before first draw. The optional third array contains one byte per texel. */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow) {
-        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null);
+        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null, null);
     }
 
     /**
      * Reserve artwork when a scene can receive its first sprites later. The optional ground pass borrows another
-     * material set's color, data and field in place of the impostor and water bindings. It must outlive this set.
+     * material set's color, data and field in place of the impostor and water bindings. Both detail and the optional ocean field must outlive this set.
      */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
           VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail) {
+          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean) {
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
         this.shadow = shadow;
         this.detail = detail;
         device = gpu.handle();
         acceptsArtwork = artwork != null || reserveArtwork;
-        planes = new Plane[HEXES + 1];
+        this.ocean = ocean;
+        var exposure = water == null ? null : water.exposure;
+        if ((ocean == null) != (exposure == null)) { throw new IllegalArgumentException("Incomplete ocean"); }
+        planes = new Plane[EXPOSURE + 1];
+        exposureMap = exposure == null ? new float[4] : exposure.mapping;
+        if (exposure != null) {
+            planes[EXPOSURE] = new Plane(exposure.width, exposure.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+        }
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
         planes[1] = new Plane(size, size, levels, dataLayers, VK_FORMAT_R8G8B8A8_UNORM);
         if (metalLayers > 0) { planes[2] = new Plane(size, size, levels, metalLayers, VK_FORMAT_R8_UNORM); }
@@ -124,7 +139,8 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < planes.length; i++) {
                 var p = planes[i];
                 if (p == null) { continue; }
-                images[i] = VulkanImage.materialArray(gpu, p.width, p.height, p.levels, p.layers, p.format);
+                images[i] = i == EXPOSURE ? VulkanImage.sprite(gpu, p.width, p.height, p.levels, p.format)
+                      : VulkanImage.materialArray(gpu, p.width, p.height, p.levels, p.layers, p.format);
                 bytes = Math.addExact(bytes, p.bytes(true));
             }
             uploadBytes = bytes;
@@ -156,7 +172,7 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create layer sampler");
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
-            parameterBytes = (TERRAIN_FLOATS + 4 + LIGHT_FLOATS + EMPTY_CROP.length + CLEAR_SKY.length + extra) * Float.BYTES;
+            parameterBytes = (LIGHT_OFFSET + LIGHT_FLOATS + EMPTY_CROP.length + CLEAR_SKY.length + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(NEAR_SHADOW + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -178,6 +194,8 @@ public final class VulkanMaterials implements AutoCloseable {
     long layout() { return layout; }
     long set() { return current.set; }
     long unitSet() { return acceptsArtwork ? current.units : current.set; }
+    long waterSet() { return current.water; }
+    public VulkanWaveField ocean() { return ocean; }
     long groundSet() { return detail == null ? current.set : current.ground; }
 
     private static int type(int i) {
@@ -236,8 +254,13 @@ public final class VulkanMaterials implements AutoCloseable {
             current.write(current.image);
         }
         var target = current.board.mapped().asFloatBuffer();
-        target.position(TERRAIN_FLOATS + 4).put(light).put(crop).put(clouds == null ? CLEAR_SKY : projection);
+        target.position(LIGHT_OFFSET).put(light).put(crop).put(clouds == null ? CLEAR_SKY : projection);
         if (target.hasRemaining()) { target.put(camera, 20, 12); }
+    }
+
+    /** Only the water pass follows the slowly changing sea rather than the instantaneous wind. */
+    public void waterWind(float x, float y, float strength, float storm) {
+        current.board.mapped().asFloatBuffer().position(WIND_OFFSET).put(x).put(y).put(strength).put(storm);
     }
 
     private static final float[] CLEAR_SKY = new float[16];
@@ -251,13 +274,13 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private VulkanCloudField clouds;
-        private long pool, set, ground, units;
+        private long pool, set, ground, units, water;
         private VulkanImage image;
 
         Bindings(VulkanImage image) {
             try (var stack = MemoryStack.stackPush()) {
                 var result = stack.mallocLong(1);
-                int count = 1 + (detail == null ? 0 : 1) + (acceptsArtwork ? 1 : 0);
+                int count = 1 + (detail == null ? 0 : 1) + (acceptsArtwork ? 1 : 0) + (ocean == null ? 0 : 1);
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
                 sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count);
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
@@ -273,8 +296,10 @@ public final class VulkanMaterials implements AutoCloseable {
                 check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                       .descriptorPool(pool).pSetLayouts(layouts), sets), "Allocate materials");
                 set = sets.get(0);
-                if (detail != null) { ground = sets.get(1); }
-                if (acceptsArtwork) { units = sets.get(count - 1); }
+                int next = 1;
+                if (detail != null) { ground = sets.get(next++); }
+                if (acceptsArtwork) { units = sets.get(next++); }
+                if (ocean != null) { water = sets.get(next); }
                 params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
                 board = new VulkanBuffer(gpu, parameterBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
                 if (base != null) { board.mapped().put(0, base.board.mapped(), 0, parameterBytes); }
@@ -290,6 +315,7 @@ public final class VulkanMaterials implements AutoCloseable {
             write(set, null);
             if (detail != null) { write(ground, detail); }
             if (acceptsArtwork) { write(units, null); }
+            if (ocean != null) { write(water, null); }
         }
 
         private void write(long destination, VulkanMaterials extra) {
@@ -304,6 +330,11 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else if (i == MESH_FILTER || i == GROUND_FILTER) {
                         long filter = i == GROUND_FILTER && groundSampler != 0 ? groundSampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
+                    } else if (destination == water && (i == ATLAS || i == SHAPE)) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                              .imageView(i == ATLAS ? ocean.view() : images[EXPOSURE].view())
+                              .sampler(i == ATLAS ? sampler : maskSampler)
+                              .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
                     } else if (i == CLOUD && clouds != null) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(clouds.view())
                               .sampler(overlaySampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
@@ -363,7 +394,8 @@ public final class VulkanMaterials implements AutoCloseable {
         var target = base.board.mapped().asFloatBuffer();
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
-        target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(light);
+        target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(exposureMap);
+        target.put(0).put(0).put(0).put(1).put(light);
         target.put(EMPTY_CROP).put(CLEAR_SKY);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
@@ -382,6 +414,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if ((metal == null) != (planes[2] == null)
               || (cover == null) != (planes[NOISE] == null)
               || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
+              || (water == null || water.exposure == null) != (planes[EXPOSURE] == null)
               || (water == null || water.detail == null) != (planes[DETAIL] == null)
               || (water == null || water.field == null) != (planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
@@ -401,6 +434,7 @@ public final class VulkanMaterials implements AutoCloseable {
             case ARTWORK -> artwork.pixels;
             case NOISE -> cover.noise;
             case HEXES -> cover.hexes;
+            case EXPOSURE -> water.exposure.pixels;
             default -> throw new IllegalStateException("Unknown plane " + i);
         });
     }

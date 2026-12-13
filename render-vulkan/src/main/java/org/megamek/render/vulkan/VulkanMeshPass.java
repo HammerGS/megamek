@@ -160,16 +160,21 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     public void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long set1) {
         if ((wireframe || template) && set1 == 0) { throw new IllegalArgumentException("Missing vertex set"); }
-        try (var stack = MemoryStack.stackPush()) {
-            bindPipeline(cmd, width, height, units ? materials.unitSet() : materials.set(), set1, stack);
-            push(cmd, camera, stack);
-        }
+        bind(cmd, width, height, camera, units ? materials.unitSet() : materials.set(), set1);
+    }
+
+    public void bindWater(VkCommandBuffer cmd, int width, int height, float[] camera, long snapshot) {
+        bind(cmd, width, height, camera, materials.waterSet(), snapshot);
     }
 
     /** Ground draws can use the otherwise idle impostor bindings for full-resolution surface detail. */
     public void bindGround(VkCommandBuffer cmd, int width, int height, float[] camera) {
+        bind(cmd, width, height, camera, materials.groundSet(), 0);
+    }
+
+    private void bind(VkCommandBuffer cmd, int width, int height, float[] camera, long set, long set1) {
         try (var stack = MemoryStack.stackPush()) {
-            bindPipeline(cmd, width, height, materials.groundSet(), 0, stack);
+            bindPipeline(cmd, width, height, set, set1, stack);
             push(cmd, camera, stack);
         }
     }

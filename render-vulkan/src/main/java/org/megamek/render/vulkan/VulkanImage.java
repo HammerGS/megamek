@@ -36,10 +36,15 @@ final class VulkanImage implements AutoCloseable {
     }
 
     static VulkanImage field(VulkanDevice gpu, int side) {
+        return field(gpu, side, VK_FORMAT_R8G8B8A8_UNORM, 1);
+    }
+
+    static VulkanImage field(VulkanDevice gpu, int side, int format, int layers) {
         int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
               | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        return new VulkanImage(gpu, side, side, VK_FORMAT_R8G8B8A8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT,
-              VK_IMAGE_VIEW_TYPE_2D, Integer.SIZE - Integer.numberOfLeadingZeros(side), 1, VK_FORMAT_UNDEFINED);
+        return new VulkanImage(gpu, side, side, format, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+              layers == 1 ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+              Integer.SIZE - Integer.numberOfLeadingZeros(side), layers, VK_FORMAT_UNDEFINED);
     }
 
     static VulkanImage sprite(VulkanDevice gpu, int width, int height, int levels, int format) {
@@ -159,8 +164,8 @@ final class VulkanImage implements AutoCloseable {
                   .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
             range.levelCount(1);
             var blit = VkImageBlit.calloc(1, stack);
-            blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-            blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(range.layerCount());
+            blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(range.layerCount());
             for (int i = 1; i < levels; i++) {
                 range.baseMipLevel(i - 1);
                 vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,

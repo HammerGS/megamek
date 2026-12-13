@@ -49,7 +49,8 @@ record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffe
         if (atlas != null) {
             var lava = Surface.load(assets, true);
             surfaces.add(lava);
-            field = new VulkanMaterials.Water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()), 0, null);
+            field = new VulkanMaterials.Water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()),
+                  0, null, null);
             parameters[0] = 1f / (atlas.spacing() * atlas.width());
             parameters[1] = 1f / (atlas.spacing() * atlas.height());
             parameters[2] = -atlas.firstX() / (float) atlas.width();

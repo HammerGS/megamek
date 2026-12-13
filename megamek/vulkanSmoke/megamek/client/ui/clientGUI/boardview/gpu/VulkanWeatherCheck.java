@@ -79,6 +79,7 @@ final class VulkanWeatherCheck {
                     throw new AssertionError("Clear weather did not restore scene");
                 }
                 System.out.printf("Verified fog, sand, precipitation and surface depth at z=%.2f%n", z);
+                if (!lakes.hasNext()) { checkWaves(view, readback, clear); }
             }
             return lakes.hasNext();
         });
@@ -119,10 +120,85 @@ final class VulkanWeatherCheck {
         }
     }
 
+    /** Compare the turning sea with both settled winds at the same wave phase, independent of the sky clock. */
+    private static void checkWaves(VulkanBoardSession view, VulkanBuffer readback, int[] clear) {
+        float phase = GpuOcean.TRANSITION_SECONDS / 2;
+        int[] settled = clear;
+        int[] moving = waveFrame(view, readback, clear, phase);
+        if (!changed(clear, moving) || !Arrays.equals(clear, waveFrame(view, readback, clear, 0))) {
+            throw new AssertionError("Calm ripples must move and replay exactly");
+        }
+        var normal = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0,
+              new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .4f, 35));
+        var strong = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0,
+              new BoardAtmosphere.Effects(0, 0, 0, 0, 0, 1, 120));
+        var calm = BoardAtmosphere.DEFAULTS;
+        for (var sky : List.of(normal, strong, calm)) {
+            float wind = sky.effects().wind();
+            view.board().atmosphere(sky);
+            if (changed(settled, waveFrame(view, readback, clear, 0))) {
+                throw new AssertionError("Waves snapped when wind changed to " + wind);
+            }
+            var halfway = waveFrame(view, readback, clear, phase);
+            waveFrame(view, readback, clear, GpuOcean.TRANSITION_SECONDS);
+            settled = waveFrame(view, readback, clear, 0);
+            var next = waveFrame(view, readback, clear, phase);
+            if (!changed(moving, halfway) || !changed(halfway, next) || !changed(moving, next)) {
+                throw new AssertionError("Missing wave transition to wind " + wind);
+            }
+            if (!changed(settled, next) || !Arrays.equals(settled, waveFrame(view, readback, clear, 0))) {
+                throw new AssertionError("Missing or unstable waves at wind " + wind);
+            }
+            moving = next;
+        }
+        if (!Arrays.equals(clear, settled)) { throw new AssertionError("Calm sea did not return"); }
+        // Interrupt a turn at a nonzero phase. The new target must start from the mixture on screen.
+        view.board().atmosphere(strong);
+        waveFrame(view, readback, clear, 0);
+        var turning = waveFrame(view, readback, clear, phase);
+        view.board().atmosphere(normal);
+        if (changed(turning, waveFrame(view, readback, clear, phase))) {
+            throw new AssertionError("Wind retarget snapped during a turn");
+        }
+        waveFrame(view, readback, clear, phase + GpuOcean.TRANSITION_SECONDS);
+        if (!changed(turning, waveFrame(view, readback, clear, phase))) {
+            throw new AssertionError("Wind retarget froze the waves");
+        }
+
+        // Hold the reservoir geometry fixed to test wave shutdown and reseeding in isolation.
+        view.board().atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, calm.effects(), calm.pressure(),
+              calm.temperature(), calm.moonlight(), calm.taint(), 0));
+        var still = waveFrame(view, readback, clear, 0);
+        if (changed(still, waveFrame(view, readback, clear, phase))) {
+            throw new AssertionError("Reservoir waves persisted without gravity");
+        }
+        view.board().atmosphere(calm);
+        if (!Arrays.equals(clear, waveFrame(view, readback, clear, 0))) {
+            throw new AssertionError("Restoring gravity did not reseed calm water");
+        }
+        System.out.println("Verified wind transitions, retarget, replay, zero gravity, depth and water picks");
+    }
+
+    private static int[] waveFrame(VulkanBoardSession view, VulkanBuffer readback, int[] clear, float seconds) {
+        var pixels = sample(view, readback, 0, seconds);
+        checkGeometry(clear, pixels);
+        var hit = view.board().pick(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
+        if (hit == null || hit.face() != null || !CENTER.equals(hit.coords())
+              || pixels[COUNT + COUNT / 2 + WIDTH / 2] != VulkanScene.id(view.board().scene(), CENTER)) {
+            throw new AssertionError("Lost reservoir pick at wave time " + seconds);
+        }
+        return pixels;
+    }
+
     private static int[] frame(VulkanBoardSession view, VulkanBuffer readback, BoardAtmosphere.Settings settings,
           float seconds) {
         view.board().atmosphere(settings);
-        var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, seconds, 0);
+        return sample(view, readback, seconds, 0);
+    }
+
+    private static int[] sample(VulkanBoardSession view, VulkanBuffer readback, float seconds, float liquidSeconds) {
+        var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, seconds,
+              liquidSeconds);
         var result = new int[3 * COUNT];
         pixels.order(ByteOrder.nativeOrder()).asIntBuffer().get(result);
         return result;

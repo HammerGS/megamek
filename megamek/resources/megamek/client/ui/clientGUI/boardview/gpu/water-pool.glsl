@@ -140,12 +140,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float openWater = smoothstep(0.0, 4.0, dot(fetchMetres, vec4(1.0)));
 #endif
     vec3 scatter = waterScatter(mixture), froth = waterFroth(mixture, tint);
-    // Open water keeps this floor. Running water is too narrow for the wind to raise a sea on: a strong wind raises
-    // only short steep chop there, the ripple band, carried along with its current below. A descent keeps its own
-    // current-driven surface: its mesh normal, exactly up on level water, tilts from the lip.
-    vec3 minimum = mix(vec3(0.0, .08, .2) * openWater, vec3(0.0, 0.0, level), flowing);
-    vec3 lit = max(energy, minimum * (smoothstep(0.0, .01, shore) * waterWindShare(field))) * effects;
-    lit.yz *= mix(.75, 1.25, gust);
+    vec3 lit = waveLighting(field, energy, openWater, flowing, level, shore, gust) * effects;
     // In a unit's lee the wind's chop and ripples die down (the wake map's blue, the same read).
     float leeCalm = 1.0 - 0.85 * wake.b;
     lit.yz *= leeCalm;
@@ -174,16 +169,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
             chop = textureGrad(u_waterOcean1, rest * u_waterOceanScale.y, chopDx, chopDy);
             ripple = textureGrad(u_waterOcean2, rest * u_waterOceanScale.z, rippleDx, rippleDy);
         }
-        // A river's short chop is all the wave it has: its faces take the light as the sea's crests do.
-        broadSlope = swell.xy * lit.x + chop.xy * (lit.y * .35) + ripple.xy * (lit.z * flowing * 1.5);
-        slope = swell.xy * lit.x + chop.xy * lit.y + ripple.xy * (lit.z * .7);
-        // Metres above the mean surface, from the crests the geometry and the eye both see.
-        height = swell.z * energy.x + chop.z * energy.y;
-        // A river's short chop is steep enough in a gale to break at its highest crests: small flecks, never a sea's
-        // whitecaps. In a breeze its crests rarely reach that height.
-        float flecks = smoothstep(.06, .12, ripple.z) * lit.z * flowing;
-        // GpuOcean steers the open sea's whitecaps by this combination and lace (ocean-water-finish.frag).
-        whitecaps = max(max(swell.w * energy.x, chop.w * energy.y * .8), flecks);
+        waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, broadSlope, height, whitecaps);
         fineUV = u_waterOceanScale.z;
         noise = small.b;
     } else {

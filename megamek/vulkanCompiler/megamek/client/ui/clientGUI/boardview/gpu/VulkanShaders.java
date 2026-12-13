@@ -24,6 +24,9 @@ public final class VulkanShaders {
         }
     }
 
+    private static final String WAVE_PATCHES = "#define WAVE_PATCHES vec3(" + GpuOcean.SWELL_PATCH + ", "
+          + GpuOcean.CHOP_PATCH + ", " + GpuOcean.RIPPLE_PATCH + ")\n";
+
     private static String biomes() throws IOException {
         return String.join("\n", read("board-biomes.glsl"),
               "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH + ", " + BoardGeometry.TILE_HEIGHT + ");",
@@ -144,7 +147,9 @@ public final class VulkanShaders {
                       #define WATER_WIDTH u_boardScale.x
                       #define WATER_LEVEL u_boardScale.y
                       """ + read("liquid-flow.glsl") + "\n"
-                      + read("water-column.glsl") + "\n" + read("water-current.glsl") + "\n" + read("water-river.glsl");
+                      + WAVE_PATCHES + read("water-column.glsl") + "\n"
+                      + read("water-wave.glsl").replace("// WATER_CURRENT", read("water-current.glsl"))
+                      + "\n" + read("water-river.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
                 if (vulkan) {
@@ -203,10 +208,18 @@ public final class VulkanShaders {
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
             compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
                   String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));
-            compiler.compile("lava-fft", shaderc_compute_shader, String.join("\n", "#version 450",
-                  "#define WAVE_SIZE " + GpuOcean.SIZE, "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),
-                  "#define WAVE_LOOP " + GpuOcean.LOOP_SECONDS, "#define WAVE_METRES " + GpuOcean.LAVA_PATCH,
-                  read("ocean-spectrum.glsl"), read("wave-fft.glsl")));
+            String wave = String.join("\n", "#version 450", "#define WAVE_SIZE " + GpuOcean.SIZE,
+                  "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),
+                  "#define WAVE_LOOP " + GpuOcean.LOOP_SECONDS) + "\n";
+            String transform = read("ocean-spectrum.glsl") + "\n" + read("wave-fft.glsl");
+            compiler.compile("lava-fft", shaderc_compute_shader,
+                  wave + "#define WAVE_METRES " + GpuOcean.LAVA_PATCH + "\n" + transform);
+            String ocean = wave + WAVE_PATCHES;
+            compiler.compile("ocean-seed", shaderc_compute_shader,
+                  ocean + read("ocean-seed.glsl").replace("// OCEAN_INITIAL", read("ocean-initial.glsl")));
+            compiler.compile("ocean-fft", shaderc_compute_shader, ocean + transform);
+            compiler.compile("ocean-finish", shaderc_compute_shader, ocean + "#define FOAM_ONSET " + GpuOcean.FOAM_ONSET
+                  + "\n" + read("ocean-resolve.glsl").replace("// OCEAN_CREST", read("ocean-crest.glsl")));
             compiler.compile("compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
             compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, placement()));
             for (boolean shadow : new boolean[] { false, true }) {

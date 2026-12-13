@@ -24,16 +24,38 @@ final class GpuWaterExposure implements Disposable {
     /** Metres from land encoded; water-wave.glsl's WATER_OFFSHORE. Further out the sea is the open sea. */
     static final float OFFSHORE_METRES = 480;
     private List<BoardScene.Tile> previous;
-    private int[] levels;
-    private boolean[] land;
+    private Lattice cached;
     private Texture texture;
-    private int width, height;
     final float[] mapping = new float[4];
 
-    Texture texture() { return texture; }
+    /** Two tightly packed RGBA8 halves, fetch first. Height and world-to-UV mapping span the whole texture. */
+    record Prepared(int width, int height, byte[] fetch, byte[] offshore, float[] mapping) { }
 
-    void update(BoardScene scene) {
-        if (texture != null && (scene == null || previous == scene.tiles())) { return; }
+    private record Lattice(int width, int height, int[] levels, boolean[] land) {
+        boolean same(Lattice other) {
+            return other != null && width == other.width && height == other.height
+                  && Arrays.equals(levels, other.levels) && Arrays.equals(land, other.land);
+        }
+
+        Prepared pixels() {
+            float stepX = BoardGeometry.width() * .75f, stepY = BoardGeometry.height() * .5f;
+            float dx = stepX / BoardRelief.metres(1), dy = stepY / BoardRelief.metres(1);
+            // Texel centres follow column centres, with two rows per hex and odd columns offset one row.
+            float firstX = BoardGeometry.width() * .5f - stepX;
+            float firstY = -BoardGeometry.height() * .5f + stepY;
+            float[] mapping = { 1 / (stepX * width), -1 / (stepY * 2 * height),
+                  (.5f - firstX / stepX) / width, (.5f + firstY / stepY) / (2 * height) };
+            return new Prepared(width, 2 * height, fetch(levels, width, height, dx, dy),
+                  offshore(land, width, height, dx, dy), mapping);
+        }
+    }
+
+    /** Pure CPU preparation for renderers that upload the field with the board revision. */
+    static Prepared prepare(BoardScene scene) {
+        return lattice(scene).pixels();
+    }
+
+    private static Lattice lattice(BoardScene scene) {
         int w = scene == null ? 1 : scene.width() + 2, h = scene == null ? 1 : scene.height() * 2 + 4;
         int[] next = new int[w * h];
         Arrays.fill(next, LAND);
@@ -58,28 +80,27 @@ final class GpuWaterExposure implements Disposable {
                 }
             }
         }
+        return new Lattice(w, h, next, dry);
+    }
+
+    Texture texture() { return texture; }
+
+    void update(BoardScene scene) {
+        if (texture != null && (scene == null || previous == scene.tiles())) { return; }
+        Lattice next = lattice(scene);
         previous = scene == null ? null : scene.tiles();
-        if (texture != null && w == width && h == height && Arrays.equals(next, levels) && Arrays.equals(dry, land)) {
-            return;
-        }
-        float stepX = BoardGeometry.width() * .75f, stepY = BoardGeometry.height() * .5f;
-        byte[] fetch = fetch(next, w, h, stepX / BoardRelief.metres(1), stepY / BoardRelief.metres(1));
-        byte[] offshore = offshore(dry, w, h, stepX / BoardRelief.metres(1), stepY / BoardRelief.metres(1));
-        var pixels = new Pixmap(w, 2 * h, Pixmap.Format.RGBA8888);
+        if (next.same(cached)) { return; }
+        Prepared data = next.pixels();
+        var pixels = new Pixmap(data.width(), data.height(), Pixmap.Format.RGBA8888);
         try {
-            pixels.getPixels().put(fetch).put(offshore).flip();
+            pixels.getPixels().put(data.fetch()).put(data.offshore()).flip();
             if (texture != null) { texture.dispose(); }
             texture = new Texture(pixels);
             texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         } finally { pixels.dispose(); }
-        // Texel centres are at each column centre, with two rows per hex (odd columns offset one row).
-        float firstX = BoardGeometry.width() * .5f - stepX;
-        float firstY = -BoardGeometry.height() * .5f + stepY;
-        // The fetch is the texture's upper half; the distance from land lies half a texture below it.
-        mapping[0] = 1 / (stepX * w); mapping[1] = -1 / (stepY * 2 * h);
-        mapping[2] = (.5f - firstX / stepX) / w; mapping[3] = (.5f + firstY / stepY) / (2 * h);
-        levels = next; land = dry; width = w; height = h;
+        System.arraycopy(data.mapping(), 0, mapping, 0, mapping.length);
+        cached = next;
     }
 
     /**
@@ -141,6 +162,6 @@ final class GpuWaterExposure implements Disposable {
     @Override
     public void dispose() {
         if (texture != null) { texture.dispose(); }
-        texture = null; previous = null; levels = null; land = null;
+        texture = null; previous = null; cached = null;
     }
 }

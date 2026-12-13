@@ -110,6 +110,30 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float flow
     return RiverDetail(rapidDetail.rgb, capillary, drift, milk, rapids);
 }
 
+// Filter the three simulated bands with the local water column and wind exposure.
+vec3 waveLighting(vec4 field, vec3 energy, float openWater, float flowing, float level, float shore, float gust) {
+    // Open water keeps a minimum of short ripples. In a narrow river, strong wind raises only short chop
+    // carried along by the current. Where the surface tilts into a descent, the current takes over.
+    vec3 minimum = mix(vec3(0.0, .08, .2) * openWater, vec3(0.0, 0.0, level), flowing);
+    vec3 lit = max(energy, minimum * (smoothstep(0.0, .01, shore) * waterWindShare(field)));
+    lit.yz *= mix(.75, 1.25, gust);
+    return lit;
+}
+
+void waveSlopes(vec4 swell, vec4 chop, vec4 ripple, vec3 energy, vec3 lit, float flowing,
+      out vec2 slope, out vec2 broadSlope, out float height, out float whitecaps) {
+    // A river's short chop is all the wave it has: its faces take the light as the sea's crests do.
+    broadSlope = swell.xy * lit.x + chop.xy * (lit.y * .35) + ripple.xy * (lit.z * flowing * 1.5);
+    slope = swell.xy * lit.x + chop.xy * lit.y + ripple.xy * (lit.z * .7);
+    // Metres above the mean surface, from the crests the geometry and the eye both see.
+    height = swell.z * energy.x + chop.z * energy.y;
+    // A river's short chop is steep enough in a gale to break at its highest crests: small flecks, never a sea's
+    // whitecaps. In a breeze its crests rarely reach that height.
+    float flecks = smoothstep(.06, .12, ripple.z) * lit.z * flowing;
+    // GpuOcean steers the open sea's whitecaps by this combination and lace (ocean-water-finish.frag).
+    whitecaps = max(max(swell.w * energy.x, chop.w * energy.y * .8), flecks);
+}
+
 vec2 riverSlope(RiverDetail river, vec2 small, float running, float descent, float channel, float agitation,
       float detail, float wind) {
     return small * (0.004 + 0.046 * wind + .24 * running + .20 * descent) * detail

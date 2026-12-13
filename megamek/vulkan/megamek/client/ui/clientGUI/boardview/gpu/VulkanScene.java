@@ -926,7 +926,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Only refracting sheets need a copy of the underlying color and depth.
         waterBox.inf();
         int opaqueDraws = draws.size();
-        var liquid = water.pack(this, planting.wetland());
+        var liquid = water.pack(this, planting.wetland(), scene);
         endHex();
         int firstGlass = draws.size();
         appendGroups(panes, textures);

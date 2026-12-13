@@ -52,6 +52,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean perspective, grouped;
     private int scatter;
     private final VulkanWaveField waves;
+    private final VulkanOcean ocean;
     private final VulkanMeshPass mesh, impostors, magma, water, glass, edges, tokens;
     private final VulkanUnits units;
     private final VulkanMaterials materials;
@@ -161,6 +162,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.waves = waves;
         firstMagma = revision.firstMagma();
         this.water = water;
+        ocean = water == null ? null : new VulkanOcean();
         this.glass = glass;
         waterBox = revision.waterBox();
         opaqueDraws = revision.opaqueDraws();
@@ -427,6 +429,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection);
+        if (!snapshot.isEmpty()) {
+            ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
+                  light[8], light[9], light[10]);
+            materials.waterWind(ocean.windX(), ocean.windY(), ocean.strength(), ocean.storm());
+        }
         if (magma != null && !eid) {
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
@@ -448,7 +455,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!snapshot.isEmpty()) {
             long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
             camera.camera[19] = liquidSeconds;
-            water.bind(cmd, target.width(), target.height(), camera.camera, set);
+            water.bindWater(cmd, target.width(), target.height(), camera.camera, set);
             camera.camera[19] = seconds;
             calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
             target.end(cmd);

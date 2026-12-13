@@ -16,30 +16,7 @@ uniform vec2 u_drift;          // metres the foam travels downwind this frame
 uniform vec2 u_downwind;       // unit direction of the eased wind
 uniform sampler2D u_foam;      // R, G: compression at which the swell's and the chop's foam seeds (ocean-foam.frag)
 
-struct Crest {
-    vec4 shading;
-    float compression;
-    vec2 displacement;
-};
-
-Crest crest(int cascade, float texel, float choppiness) {
-    ivec2 at = ivec2(gl_FragCoord.xy);
-    vec3 here = oceanSample(cascade, at).xyz; // height, displacement X, displacement Y
-    // Fourth-order central differences retain about 93% of a five-texel sinusoid's analytic derivative.
-    // The precision tests measure this stencil approximation separately from half-float rounding.
-    vec3 dx = (8.0 * (oceanSample(cascade, at + ivec2(1, 0)).xyz - oceanSample(cascade, at - ivec2(1, 0)).xyz)
-          - (oceanSample(cascade, at + ivec2(2, 0)).xyz - oceanSample(cascade, at - ivec2(2, 0)).xyz)) / (12.0 * texel);
-    vec3 dy = (8.0 * (oceanSample(cascade, at + ivec2(0, 1)).xyz - oceanSample(cascade, at - ivec2(0, 1)).xyz)
-          - (oceanSample(cascade, at + ivec2(0, 2)).xyz - oceanSample(cascade, at - ivec2(0, 2)).xyz)) / (12.0 * texel);
-    // Tangents of the displaced surface: each rest point moves by the choppy offset and rises by the height.
-    vec3 alongX = vec3(1.0 + choppiness * dx.y, choppiness * dx.z, dx.x);
-    vec3 alongY = vec3(choppiness * dy.y, 1.0 + choppiness * dy.z, dy.x);
-    // Below zero the surface folds over itself: a breaking crest.
-    float jacobian = alongX.x * alongY.y - alongX.y * alongY.x;
-    vec3 normal = cross(alongX, alongY);
-    return Crest(vec4(-normal.xy / max(normal.z, .3), here.x, 0.0), clamp(1.0 - jacobian, 0.0, 1.0),
-          here.yz * choppiness);
-}
+// OCEAN_CREST
 
 // Foam drifts downwind and thins over several seconds after the crest has passed. It spreads mostly along the wind,
 // drawing out the streaks a sea leaves behind its breakers; as the wind turns, new streaks follow it. Whitecaps seed
@@ -61,9 +38,9 @@ float whiteness(float foam) {
 }
 
 void main() {
-    Crest longest = crest(0, u_texels.x, u_choppiness.x);
-    Crest middle = crest(1, u_texels.y, u_choppiness.y);
-    Crest shortest = crest(2, u_texels.z, u_choppiness.z);
+    Crest longest = crest(ivec2(gl_FragCoord.xy), 0, u_texels.x, u_choppiness.x);
+    Crest middle = crest(ivec2(gl_FragCoord.xy), 1, u_texels.y, u_choppiness.y);
+    Crest shortest = crest(ivec2(gl_FragCoord.xy), 2, u_texels.z, u_choppiness.z);
     vec2 seeding = texelFetch(u_foam, ivec2(0), 0).rg;
     fragColor = vec4(longest.shading.xyz, foam(longest, u_previous0, u_patches.x, seeding.x));
     chop = vec4(middle.shading.xyz, foam(middle, u_previous1, u_patches.y, seeding.y));

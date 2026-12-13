@@ -1,0 +1,60 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanWaveField;
+
+/** Keeps wind-dependent shading in step with the two spectra blended by the wave transform. */
+final class VulkanOcean {
+    private final float[] parameters = new float[12];
+    private final Vector3 from = new Vector3(), to = new Vector3(), target = new Vector3(), eased = new Vector3();
+    private VulkanWaveField field;
+    private float acceleration, previousTime, blend;
+
+    float windX() { return eased.x; }
+    float windY() { return eased.y; }
+    float strength() { return eased.z; }
+    float storm() { return GpuOcean.storm(eased.z); }
+
+    /** Wind direction is a unit vector. Only wave phases wrap, so a wind change can span a clock wrap. */
+    void update(VkCommandBuffer cmd, VulkanWaveField waves, float seconds, float gravity,
+          float windX, float windY, float strength) {
+        float time = seconds % GpuOcean.LOOP_SECONDS;
+        if (gravity <= 0) {
+            field = null;
+            eased.set(windX, windY, 0);
+            waves.update(cmd, time, 0, 1, 0);
+            return;
+        }
+
+        target.set(windX, windY, Math.clamp(strength, GpuOcean.CALM_BREEZE, 1));
+        boolean first = waves != field || gravity != acceleration;
+        if (first || !target.epsilonEquals(to, GpuOcean.WIND_EPSILON)) {
+            GpuOcean.seedParameters(target, gravity, parameters);
+            // Freeze the precise mixture on screen, even if the last wind change is still in progress.
+            parameters[8] = first ? -1 : GpuOcean.ease(blend);
+            waves.seed(cmd, parameters);
+            field = waves;
+            acceleration = gravity;
+            from.set(first ? target : eased);
+            to.set(target);
+            blend = first ? 1 : 0;
+        }
+
+        if (blend < 1) {
+            float delta = Math.max(0, seconds - previousTime);
+            blend = Math.min(1, blend + delta / GpuOcean.TRANSITION_SECONDS);
+        }
+        previousTime = seconds;
+        float weight = GpuOcean.ease(blend);
+        if (blend == 0) {
+            eased.set(from);
+        } else if (blend == 1) {
+            eased.set(to);
+        } else {
+            GpuOcean.easeWind(from, to, weight, eased);
+        }
+        waves.update(cmd, time, gravity, weight, eased.z);
+    }
+}

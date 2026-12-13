@@ -178,18 +178,6 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
-            if (Boolean.getBoolean("checkWeather")) {
-                for (boolean sand : new boolean[] { true, false }) {
-                    String label = sand ? "sand" : "fog";
-                    var effects = new BoardAtmosphere.Effects(0, 0, 0, sand ? 1 : 0, 0, .7f, 45);
-                    board.atmosphere(new BoardAtmosphere.Settings(13, 0, sand ? 0 : 1, 3, 0, 0, effects));
-                    profile(gpu, board, target, commands, label, null);
-                    save(render(board, target, commands, readback, 0), path.resolve(name + "-" + label + ".png"));
-                }
-                board.atmosphere(VulkanWeatherCheck.CLOUDS);
-                save(render(board, target, commands, readback, 0), path.resolve(name + "-clouds.png"));
-                board.atmosphere(lighting(fixture.start().scenarioAtmosphere()));
-            }
             if (Boolean.getBoolean("checkFlight")) {
                 flight(view, readback, scene, camera, path.resolve(name + "-flight.png"));
             }
@@ -213,13 +201,36 @@ public final class VulkanBoardPreview {
                 camera.reset(scene);
                 profile(gpu, board, target, commands, "eid-orbit", camera);
             }
-            // Run the wind integral last so the timing sample count cannot affect any capture.
-            if (Boolean.getBoolean("checkWeather") && Integer.getInteger("profileFrames", 0) > 0) {
+            // Profiling advances wind, waves and cloud drift. Finish every fixed-clock capture first.
+            if (Boolean.getBoolean("checkWeather")) {
                 board.eid(false);
                 camera.setTactical(false, scene);
                 camera.reset(scene);
-                board.atmosphere(VulkanWeatherCheck.CLOUDS);
-                profile(gpu, board, target, commands, "clouds", null);
+                record Weather(String label, BoardAtmosphere.Settings sky) { }
+                var views = List.of(
+                      new Weather("sand", new BoardAtmosphere.Settings(13, 0, 0, 3, 0, 0,
+                            new BoardAtmosphere.Effects(0, 0, 0, 1, 0, .7f, 45))),
+                      new Weather("fog", new BoardAtmosphere.Settings(13, 0, 1, 3, 0, 0,
+                            new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .7f, 45))),
+                      new Weather("clouds", VulkanWeatherCheck.CLOUDS));
+                for (var weather : views) {
+                    board.atmosphere(weather.sky());
+                    save(render(board, target, commands, readback, 0), path.resolve(name + "-" + weather.label() + ".png"));
+                }
+                // Compare clear and overcast with the same liquid clock above. Also capture a settled gale,
+                // then settle each profiled wind so changing the sample count never changes the sea state.
+                if (board.snapshotPixels() > 0) {
+                    save(render(board, target, commands, readback, 0, GpuOcean.TRANSITION_SECONDS),
+                          path.resolve(name + "-gale.png"));
+                }
+                if (Integer.getInteger("profileFrames", 0) > 0) {
+                    for (var weather : views) {
+                        board.atmosphere(weather.sky());
+                        render(board, target, commands, readback, 0);
+                        render(board, target, commands, readback, 0, GpuOcean.TRANSITION_SECONDS);
+                        profile(gpu, board, target, commands, weather.label(), null);
+                    }
+                }
             }
         }
     }

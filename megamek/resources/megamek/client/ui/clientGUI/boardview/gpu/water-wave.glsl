@@ -2,8 +2,15 @@
 // Shared by geometry and shading: how much of each wave cascade this water carries. Long waves need depth, width
 // and open water upwind to grow; bays, narrows and shallows keep only the shorter chop and ripples, and every
 // cascade dies out right at a bank. Open water that runs off the board continues beyond it (GpuWaterExposure).
+#ifdef VK_BOARD
+layout(binding=9) uniform sampler2D u_waterExposure;
+#define u_waterWind u_seaWind.xyz
+#define u_levelHeight u_boardScale.y
+#define u_metre u_boardScale.z
+#else
 uniform sampler2D u_waterExposure; // GpuWaterExposure: open water from the west, east, south and north
 uniform vec4 u_waterExposureMap;
+#endif
 const float WATER_FETCH = 600.0;   // metres of open water the exposure map encodes (GpuWaterExposure.FETCH_METRES)
 const float WATER_OFFSHORE = 480.0; // metres from land its lower half encodes (GpuWaterExposure.OFFSHORE_METRES)
 const float SHORE_RANGE = 0.4;     // hex widths of bank distance the field encodes (GpuWaterShader.SHORE_RANGE)

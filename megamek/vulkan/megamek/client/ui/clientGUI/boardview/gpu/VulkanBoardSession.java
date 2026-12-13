@@ -86,9 +86,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var shadow = new VulkanShadow(gpu, 2048, dynamic);
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(),
                         lava.layers(), 3 * lava.layers(), 0, shadow, 0, 0, 0, lava.field(), null, null, false, null,
-                        anisotropy, null);
+                        anisotropy, null, null);
+                  var ocean = refractive ? new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"),
+                        shader("ocean-fft"), shader("ocean-finish"), GpuOcean.SIZE, GpuOcean.deviates()) : null;
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy,
-                        crust ? volcanic : null);
+                        crust ? volcanic : null, ocean);
                   var waves = lava == null || lava.field() == null ? null
                         : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
                   var magma = waves == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
@@ -144,12 +146,13 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     }
 
     private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
-          VulkanMaterials.Artwork artwork, boolean dynamic, float anisotropy, VulkanMaterials detail) {
+          VulkanMaterials.Artwork artwork, boolean dynamic, float anisotropy, VulkanMaterials detail,
+          VulkanWaveField ocean) {
         var masks = revision.masks();
         return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(),
               revision.textures().layers(), revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail);
+              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail, ocean);
     }
 
     /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */

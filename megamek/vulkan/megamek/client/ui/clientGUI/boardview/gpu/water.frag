@@ -11,6 +11,7 @@ layout(location=1) out uint outID;
 
 layout(set=0,binding=6) uniform sampler2DArray u_field;
 layout(set=0,binding=7) uniform sampler2DArray u_detail;
+layout(set=0,binding=8) uniform sampler2DArray u_ocean;
 layout(set=1,binding=0) uniform sampler2D u_scene;
 layout(set=1,binding=1) uniform sampler2D u_depth;
 #define specularAntialiasingFlag
@@ -39,6 +40,12 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
 vec3 incident(vec2 pixel) {
     vec3 display = textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb;
     return inverseShoulder(toLinear(min(display, vec3(254.51 / 255.0)))) / u_illumination[1].w;
+}
+
+// Surface coordinates and explicit gradients in hex widths, including when a current restarts a phase.
+vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
+    float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band]);
+    return textureGrad(u_ocean, vec3(position * scale, band), dx * scale, dy * scale);
 }
 
 void main() {
@@ -73,20 +80,30 @@ void main() {
     float agitation = pool ? tint.z : 0.0;
     float detail = rainRippleDetail(dx, dy);
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
+    // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
+    // space as the wind turns, and filter the actual footprint before any divergent branches.
+    vec3 gust = textureLod(u_surfaceNoise, rainNoiseAt(p * .035), 0.0).rgb;
+    vec2 bend = (gust.gb - .5) * .12;
+    vec2 bendDx = dFdx(bend), bendDy = dFdy(bend);
     LiquidFlow flow = liquidFlow(u_levelClock, 2.4, broad.g);
     vec2 wx = CROSSING * dx, wy = CROSSING * dy;
-    vec2 drift = vec2(sin(u_levelClock * .47), cos(u_levelClock * .31)) * .025;
-    vec2 a = CROSSING * liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0) * 3.8 + drift;
-    vec2 b = CROSSING * liquidFlowUv(p, current, flow, 1, vec2(0.0), 0.0) * 3.8 + drift;
-    vec4 small = mix(riverSample(a, wx * 3.8, wy * 3.8), riverSample(b, wx * 3.8, wy * 3.8), flow.weight.y);
-    small *= mix(1.0, liquidFlowVariance(flow), flowing);
+    vec2 drift = u_waterWind.z > 0.0 ? vec2(sin(u_levelClock * .47), cos(u_levelClock * .31)) * .025 : vec2(0.0);
+    vec2 a = liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0);
+    vec2 b = liquidFlowUv(p, current, flow, 1, vec2(0.0), 0.0);
+    float preserve = mix(1.0, liquidFlowVariance(flow), flowing);
+    vec4 small = riverSample(CROSSING * a * 3.8 + drift, wx * 3.8, wy * 3.8);
+    if (flowing > 0.0) {
+        vec4 second = riverSample(CROSSING * b * 3.8 + drift, wx * 3.8, wy * 3.8);
+        small = mix(small, second, flow.weight.y) * preserve;
+    }
     small.rg = small.rg * CROSSING;
     vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
-    RiverDetail river = riverDetail(p, current, flow, flowing, running, descent, shore, fwidth(shore),
+    RiverDetail river = riverDetail(p + bend, current, flow, flowing, running, descent, shore, fwidth(shore),
           agitation, broad, small, uv, fieldPerHex);
 
     if (cut && !gl_FrontFacing) discard;
     waterCoast = fall ? 0.0 : 1.0 - flowing;
+    waterOpen = fall ? 0.0 : waterOffshore(world.xy);
     vec4 palette = waterPalette(tint.w);
     vec3 sunlight = sunlightAt(world);
     vec3 sun = directLight(sunlight, dot(face, L));
@@ -105,6 +122,7 @@ void main() {
         float rough;
         float froth = 1.0;
         float aerated = 0.0;
+        float crest = 0.0;
         if (fall) {
             // Crest speed 1.5 m/s. Flight time stretches the ribbons towards the foot of the fall.
             float fallen = sheet.y;
@@ -136,11 +154,44 @@ void main() {
             depth = mix(depth, .18 + .15 * streams.b, smoothstep(.0, .08, drop));
         } else {
             edge = smoothstep(0.0, .02, shore);
-            vec2 swell = riverSample(CROSSING * p * 1.65 + vec2(u_levelClock * .018, 0.0),
-                  wx * 1.65, wy * 1.65).rg * CROSSING * (.22 * (1.0 - flowing));
+            vec4 fetch = waterFetch(world.xy);
+            vec3 energy = waterWaveEnergy(world.xy, field, fetch);
+            float openWater = smoothstep(0.0, 4.0, dot(fetch, vec4(1.0)));
+            vec3 lit = waveLighting(field, energy, openWater, flowing, smoothstep(.975, .995, N.z), shore, gust.r);
+            // Reconstruct the rest point from the long band's horizontal displacement. The physical board,
+            // depth and picking stay on the canonical surface, including at waterfall lips and board cuts.
+            vec2 offset = vec2(0.0);
+            vec4 swell = vec4(0.0);
+            float compression = 0.0;
+            if (energy.x > 0.0) {
+                float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES.x);
+                vec4 shape = textureGrad(u_ocean, vec3(p * scale, 3.0), dx * scale, dy * scale);
+                offset = shape.xy * (energy.x * u_metre / WATER_WIDTH);
+                compression = shape.w * energy.x;
+                swell = oceanBand(0, p - offset, dx, dy);
+            }
+            vec2 shortA = a - offset + bend;
+            vec2 shortDx = dx + bendDx, shortDy = dy + bendDy;
+            vec4 chop = vec4(0.0), ripple = vec4(0.0);
+            if (lit.y > 0.0 || lit.z > 0.0) {
+                chop = oceanBand(1, shortA, shortDx, shortDy);
+                ripple = oceanBand(2, shortA, shortDx, shortDy);
+                if (flowing > 0.0) {
+                    vec2 shortB = b - offset + bend;
+                    chop = mix(chop, oceanBand(1, shortB, shortDx, shortDy), flow.weight.y);
+                    ripple = mix(ripple, oceanBand(2, shortB, shortDx, shortDy), flow.weight.y);
+                    chop.xyz *= preserve;
+                    ripple.xyz *= preserve / mix(1.0, u_seaWind.w, flowing);
+                }
+            }
+            vec2 slope, large;
+            float elevation, caps;
+            waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
+            crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
+                  smoothstep(.15, .55, compression));
             float channel = running * smoothstep(.0, .055, shore);
-            vec2 large = swell + river.rapid.rg * (.61 * running);
-            vec2 slope = swell + riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_wind.z);
+            large += river.rapid.rg * (.61 * running);
+            slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
             if (u_wetness > 0.0) { slope += rainRippleField(p, detail).xy; }
             vec3 broadNormal = normalize(N - vec3(large, 0.0));
             float slopeRoughness = waterSlopeRoughness(N);
@@ -152,12 +203,19 @@ void main() {
             float wash = foamCoverage(depth, shore);
             float boil = 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
             float landing = smoothstep(.27, .98, boil + small.b * .65) * boil;
-            foam = max(max(river.rapids, river.drift), landing) * churn * wash;
+            float whitecap = 0.0;
+            if (caps > 0.0) {
+                float lace = riverSample(CROSSING * p * 2.3 + .53, wx * 2.3, wy * 2.3).b;
+                float limit = 1.0 - .65 * caps;
+                whitecap = smoothstep(limit, limit + mix(.8, .12, detail), .5 + mix(small.b, lace, .6))
+                      * smoothstep(0.0, .35, caps) * churn;
+            }
+            foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
-            vec2 footprint = (abs(dx) + abs(dy)) * 256.0;
-            rough = clamp(.16 + .04 * u_wind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
+            vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
+            rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = max(rough, max(.22 * running, slopeRoughness));
         }
         N = shadingNormal(N, face, V);
@@ -192,8 +250,11 @@ void main() {
             vec3 body;
             float opacity;
             vec3 kept = waterTransmission(palette, depth);
-            waterBody(palette, depth, kept, waterScatter(palette), light, broad.r, .5, river.milk,
+            waterBody(palette, depth, kept, waterScatter(palette), light, broad.r, crest, river.milk,
                   small.b, running, body, opacity);
+            float behind = max(dot(normalize(-V.xy + 1e-5), normalize(L.xy + 1e-5)), 0.0);
+            body += waterShallows(palette) * (sun * (.15 + .85 * behind * behind) * .6 + light * .25)
+                  * crest * max(opacity, .35);
             body = mix(body, white * .85, aerated);
             opacity = mix(opacity, .85, aerated);
             // The refraction snapshot also contains rocks and objects with no bank profile.
