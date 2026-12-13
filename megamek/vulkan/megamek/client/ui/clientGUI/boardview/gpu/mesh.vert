@@ -30,6 +30,8 @@ void main() {
     precise vec4 clip = vec4(light, 1.0);
 #else
     world = placed;
+    // Scatter carries a signed brightness variation derived once from the plant's turn.
+    tint.rgb *= 1.0 + recordData.z;
     // As in GpuTreeInstances, project after placement. Road coats use tint.zw as signed mask UVs.
     if (color.a < 0.0 && material.z == 0.0 && material.w >= 0.0) {
         vec2 way = placeTurn(turn, vec3(uv, 0.0)).xy;

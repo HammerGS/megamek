@@ -2217,7 +2217,7 @@ final class GpuTerrain implements Disposable {
     }
 
     /** A scatter plant's shade by its turn, as the bake shaded each bush: 0.88 to 1.12 (tree-instances.glsl). */
-    private static final float SCATTER_TINT = .12f;
+    static final float SCATTER_TINT = .12f;
 
     private static Model foliage(Model model) { return foliage(model, 0); }
 

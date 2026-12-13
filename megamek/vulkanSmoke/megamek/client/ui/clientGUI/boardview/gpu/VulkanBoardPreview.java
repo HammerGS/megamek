@@ -22,6 +22,7 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.*;
 
@@ -124,6 +125,13 @@ public final class VulkanBoardPreview {
             if (Boolean.getBoolean("checkUi")) {
                 VulkanUiCheck.verify(view, readback, path.resolve(name + "-card.png"), fixture.start().tooltip());
             }
+            String field = System.getProperty("checkScatter", "");
+            if (!field.isBlank()) {
+                String[] xy = field.split(",");
+                scatter(view, readback, camera, new Coords(Integer.parseInt(xy[0]), Integer.parseInt(xy[1])),
+                      path.resolve(name + "-field.png"));
+                camera.reset(scene);
+            }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
             if (Boolean.getBoolean("checkFlight")) {
@@ -150,6 +158,70 @@ public final class VulkanBoardPreview {
                 profile(gpu, board, target, commands, "eid-orbit", camera);
             }
         }
+    }
+
+    /** Match the GL close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
+    private static void scatter(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
+          throws IOException {
+        var board = view.board();
+        var scene = board.scene();
+        var tile = scene.tile(at);
+        if (!BoardScatter.allowed(tile)) { throw new AssertionError("Expected open ground at " + at); }
+        camera.setIsometric(false);
+        camera.camera.zoom = .06f;
+        camera.center(BoardGeometry.center(at, tile.elevation()));
+        int bytes = WIDTH * HEIGHT * 4;
+        var frame = render(board, view.target(), view.commands(), readback, 0);
+        save(frame, file);
+        var close = ByteBuffer.allocate(bytes * 3).order(frame.order()).put(0, frame, 0, bytes * 3);
+        camera.setTactical(true, scene);
+        var bare = render(board, view.target(), view.commands(), readback, 0);
+        int id = VulkanScene.id(scene, at), leaves = 0, stones = 0;
+        for (int y = 4; y < HEIGHT; y += 8) {
+            for (int x = 4; x < WIDTH; x += 8) {
+                int i = (y * WIDTH + x) * 4;
+                if (bare.getInt(bytes + i) != id) { continue; }
+                float z = close.getFloat(2 * bytes + i);
+                if (z <= bare.getFloat(2 * bytes + i) + 4 * Math.ulp(1f)) { continue; }
+                var hit = board.pick(x, y, WIDTH, HEIGHT);
+                if (close.getInt(bytes + i) != id || hit == null || !hit.coords().equals(at) || hit.face() == null) {
+                    throw new AssertionError("Lost field owner at " + x + "," + y + ": " + hit);
+                }
+                var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
+                var hitPoint = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
+                float surface = depth(camera, hitPoint.cpy());
+                if (hit.face().scatter()) {
+                    // Relief stones, unlike captured rocks, are part of the canonical support mesh.
+                    if (Math.abs(z - surface) <= 4 * Math.ulp(1f)) { stones++; }
+                    continue;
+                }
+                if (z <= surface + 4 * Math.ulp(1f)) { throw new AssertionError("Scatter intercepted a ground pick"); }
+                if (BoardRelief.fieldAllowed(tile)) {
+                    leaves++;
+                    continue;
+                }
+                // Check interiors near authored centres. Leaf colour and shadow coverage change with the light.
+                float dx = (hitPoint.x - BoardGeometry.centerX(at)) / BoardGeometry.hexScale();
+                float dy = (hitPoint.y - BoardGeometry.centerY(at)) / BoardGeometry.hexScale();
+                for (var feature : tile.features()) {
+                    if (feature.kind() != BoardScene.FeatureKind.SCATTER
+                          || Math.hypot(dx - feature.x(), dy - feature.y()) > 1.5 * feature.scale()) { continue; }
+                    if (BoardScatter.stone(feature.asset())) { stones++; }
+                    if (feature.asset().equals("scatter-plant")) { leaves++; }
+                    break;
+                }
+            }
+        }
+        if (leaves == 0 || stones == 0) {
+            throw new AssertionError("Field samples: " + leaves + " leaves, " + stones + " stones");
+        }
+        camera.setTactical(false, scene);
+        var restored = render(board, view.target(), view.commands(), readback, 0);
+        if (close.mismatch(restored.slice(0, bytes * 3)) >= 0) {
+            throw new AssertionError("Field changed after tactical view");
+        }
+        System.out.printf("Verified %d shrub and %d stone samples at %s, stable picks and tactical return%n",
+              leaves, stones, at);
     }
 
     private static void flight(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene, BoardCamera camera,

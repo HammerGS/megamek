@@ -6,7 +6,6 @@ import static org.lwjgl.vulkan.VK11.*;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.Objects;
 
 import org.lwjgl.system.MemoryStack;
@@ -30,7 +29,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final Layout layout;
     private final int count, boundVectors;
     private final int[] firstInstances, offsets;
-    private final BitSet writable = new BitSet();
+    private final boolean writable;
     private ByteBuffer scratch;
     private FloatBuffer updates;
 
@@ -105,7 +104,6 @@ public final class VulkanIndexedBatch implements AutoCloseable {
                 ordered = ordered && parts[part] == i && parts[part + 1] == 1 && first >= 0
                       && jobs[job] == first && jobs[job + 1] == first && jobs[job + 2] >= 0
                       && jobs[job + 2] <= firstInstances[i + 1] - first;
-                if (ordered && jobs[job + 3] == 0) { writable.set(i); }
                 int at = i * InstancePass.COMMAND_WORDS;
                 int instance = offsets == null ? first : 0;
                 indirect[at + 4] = instance;
@@ -117,7 +115,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
                     indirect[edge + 3] = instance;
                 }
             }
-            if (!ordered) { writable.clear(); }
+            writable = ordered;
             descriptor = bindings(layout.commands, count, instances.length, jobs.length, bounds.length);
             if (wire != null && wire.draws() > 0) {
                 wireDescriptor = bindings(layout.edges, wire.draws(), instances.length, jobs.length, bounds.length);
@@ -177,13 +175,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               VK_ACCESS_TRANSFER_WRITE_BIT);
     }
 
-    /** Replace one unmasked run once per update pass. Capacity counts instances, floats counts used array elements. */
+    /** Replace one disjoint run once per update pass. Capacity counts instances, floats counts used array elements. */
     public void updateRun(VkCommandBuffer cmd, int draw, int firstInstance, int capacity, float[] records, int floats) {
         Objects.checkIndex(draw, count);
         Objects.checkFromIndexSize(firstInstance, capacity, firstInstances[draw + 1]);
         Objects.checkFromIndexSize(0, floats, records.length);
         int instances = floats / InstancePass.INSTANCE_FLOATS;
-        if (!writable.get(draw) || firstInstance != firstInstances[draw]
+        if (!writable || firstInstance != firstInstances[draw]
               || floats % InstancePass.INSTANCE_FLOATS != 0 || instances > capacity) {
             throw new IllegalArgumentException("Invalid instance update for draw " + draw);
         }

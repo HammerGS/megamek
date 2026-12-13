@@ -29,7 +29,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanTrees trees;
     private final VulkanLod.Group[] groups;
     private final float[] masks;
-    private boolean perspective;
+    private boolean perspective, grouped;
+    private int scatter;
     private final VulkanMeshPass mesh, impostors, water, edges, tokens;
     private final VulkanUnits units;
     private final int firstRoad, afterRoad;
@@ -164,12 +165,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
         detail(cmd, seconds);
-        if (perspective && groups.length != 0) {
+        if (grouped) {
             batch.cullGroups(cmd, camera.planes, opaqueDraws + waterDraws, eid);
         } else if (eid) {
             batch.cullWireframe(cmd, camera.planes, lod.current());
         } else {
-            batch.cull(cmd, camera.planes, 0, lod.current(), lod.previous(), lod.began());
+            batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began());
         }
         units.update(cmd, board, camera, eid, seconds);
         VulkanInstancePass.beforeDraw(cmd);
@@ -203,9 +204,23 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // The Vulkan camera already uses framebuffer pixels, even in a host running a separate GDX window.
         float pixels = perspective ? 0 : 1 / board.camera.zoom;
         if (!perspective) { lod.update(pixels, now, !eid); }
+        boolean dressing = !eid && !board.tactical();
+        boolean visible = false, hidden = false;
+        for (var group : groups) {
+            group.measure(board, pixels, dressing);
+            if (group.stoneDiameter > 0) {
+                if (group.stones()) { visible = true; }
+                else { hidden = true; }
+            }
+        }
+        // Keep the uniform fast path unless distance or different stone sizes require per-chunk masks.
+        grouped = perspective ? groups.length > 0 : visible && hidden;
+        scatter = dressing ? VulkanLod.SHRUBS | (visible ? VulkanLod.STONES : 0) : 0;
         boolean changed = false;
-        for (int i = 0; i < groups.length; i++) {
-            changed |= groups[i].select(board, pixels, now, !eid, masks, i * 4);
+        if (grouped) {
+            for (int i = 0; i < groups.length; i++) {
+                changed |= groups[i].select(perspective ? null : lod, now, !eid, masks, i * 4);
+            }
         }
         if (changed) {
             batch.beginUpdates(cmd);

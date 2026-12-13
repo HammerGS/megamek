@@ -3,32 +3,39 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.math.collision.BoundingBox;
 
-/** A bit per selectable structure level. Geometry shared by several levels belongs to all their masks. */
+/** Structure levels and field dressing share the draw mask used by the GPU visibility pass. */
 final class VulkanLod {
     static final int NEAR = 1, MIDDLE = 2, FAR = 4, MACHINES = 8, FINE = 16;
+    static final int SHRUBS = 32, STONES = 64;
 
     /** Keep each plant and its pipework at the same detail level within a prepared chunk. */
     static final class Group {
         final BoundingBox box = new BoundingBox().inf();
-        boolean hasStructures;
+        boolean hasStructures, hasShrubs;
+        float stoneDiameter;
         private final VulkanLod structures = new VulkanLod();
         private float pixels;
+        private int scatter;
 
         float pixels() { return pixels; }
+        boolean stones() { return (scatter & STONES) != 0; }
 
-        boolean select(BoardCamera board, float parallel, float now, boolean dissolve, float[] masks, int at) {
-            if (!board.perspective()) {
-                pixels = parallel;
-                return false;
-            }
-            pixels = 1 / BoardCamera.worldUnitsPerPixel(board.camera, box);
-            if (!hasStructures) { return false; }
-            structures.update(pixels, now, dissolve);
-            if (masks[at] == structures.current && masks[at + 1] == structures.previous
-                  && masks[at + 2] == structures.began) { return false; }
-            masks[at] = structures.current;
-            masks[at + 1] = structures.previous;
-            masks[at + 2] = structures.began;
+        void measure(BoardCamera board, float parallel, boolean dressing) {
+            pixels = board.perspective() ? 1 / BoardCamera.worldUnitsPerPixel(board.camera, box) : parallel;
+            boolean visible = stoneDiameter * pixels >= (stones() ? 1 : 1.5f);
+            scatter = dressing ? SHRUBS | (visible ? STONES : 0) : 0;
+        }
+
+        boolean select(VulkanLod parallel, float now, boolean dissolve, float[] masks, int at) {
+            if (!hasStructures && !hasShrubs && stoneDiameter == 0) { return false; }
+            if (hasStructures && parallel == null) { structures.update(pixels, now, dissolve); }
+            var lod = hasStructures && parallel != null ? parallel : structures;
+            // Keep dressing in both masks during structure fades. Shrubs carry their own per-instance timestamps.
+            int current = lod.current(scatter), previous = lod.previous(scatter);
+            if (masks[at] == current && masks[at + 1] == previous && masks[at + 2] == lod.began) { return false; }
+            masks[at] = current;
+            masks[at + 1] = previous;
+            masks[at + 2] = lod.began;
             return true;
         }
     }
@@ -52,6 +59,7 @@ final class VulkanLod {
     }
 
     int current() { return current; }
-    int previous() { return previous; }
+    int current(int scatter) { return current | scatter; }
+    int previous(int scatter) { return previous == 0 ? 0 : previous | scatter; }
     float began() { return began; }
 }

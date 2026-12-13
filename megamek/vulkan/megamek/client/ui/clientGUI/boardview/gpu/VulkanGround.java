@@ -29,6 +29,11 @@ final class VulkanGround {
               Vector3 na, Vector3 nb, Vector3 nc);
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
+
+        void scatter(Coords owner, int material, VertexInfo a, VertexInfo b, VertexInfo c);
+
+        /** A positive diameter finishes the field stones drawn separately from their supporting ground. */
+        void endHex(float stoneDiameter);
     }
 
     static String material(int family, boolean wall) {
@@ -51,16 +56,7 @@ final class VulkanGround {
                     blends(sink, owner, plan.blended());
                     // The sculpt plan already partitions the walls among its formed and blended faces.
                     for (var face : plan.formed()) {
-                        var water = GpuWaterCover.clippingWater(surface, face, scene, prepared.surfaces());
-                        if (water == null) {
-                            sculpt(sink, surface, face, Map.of());
-                        } else {
-                            var cover = waters.computeIfAbsent(water,
-                                  key -> GpuWaterCover.coveringWaters(scene, key, prepared.surfaces()));
-                            String name = faceMaterial(surface, face);
-                            GpuWaterCover.coveredPolygons(surface, face, cover, polygon ->
-                                  GpuWaterCover.fan(polygon, t -> vertices(sink, owner, name, t)));
-                        }
+                        formed(scene, prepared, waters, sink, surface, face);
                     }
                     for (var face : plan.ground()) { sculpt(sink, surface, face, Map.of()); }
                     for (var face : plan.bed()) { sculpt(sink, surface, face, plan.bedNormals()); }
@@ -70,6 +66,40 @@ final class VulkanGround {
             }
             var shape = prepared.bridgeShapes().get(owner);
             if (shape != null) { bridge(sink, owner, shape, prepared.bridges().get(owner)); }
+            float diameter = surface.relief.stoneDiameter();
+            if (diameter > 0 && BoardRelief.fieldAllowed(tile)) {
+                sink.endHex(0);
+                for (var face : surface.faces) {
+                    if (face.scatter()) { formed(scene, prepared, waters, sink, surface, face); }
+                }
+                sink.endHex(diameter);
+            } else if (!tile.liquid().present() && surface.ramps == 0) {
+                float largest = 0;
+                for (var feature : tile.features()) {
+                    if (feature.kind() != BoardScene.FeatureKind.SCATTER
+                          || !(BoardScatter.stone(feature.asset()) || feature.asset().equals("scatter-dry-grass"))) {
+                        continue;
+                    }
+                    if (largest == 0) { sink.endHex(0); }
+                    largest = Math.max(largest, GpuScatter.diameter(feature));
+                    GpuScatter.emit((material, a, b, c) -> sink.scatter(owner, material, a, b, c), tile, surface, feature);
+                }
+                if (largest > 0) { sink.endHex(largest); }
+            }
+        }
+    }
+
+    private static void formed(BoardScene scene, GpuTerrain.Prepared prepared, Map<BoardSurface, GpuWaterCover> waters,
+          Sink sink, BoardSurface surface, BoardSurface.Face face) {
+        var water = GpuWaterCover.clippingWater(surface, face, scene, prepared.surfaces());
+        if (water == null) {
+            sculpt(sink, surface, face, Map.of());
+        } else {
+            var cover = waters.computeIfAbsent(water,
+                  key -> GpuWaterCover.coveringWaters(scene, key, prepared.surfaces()));
+            String name = faceMaterial(surface, face);
+            GpuWaterCover.coveredPolygons(surface, face, cover, polygon ->
+                  GpuWaterCover.fan(polygon, t -> vertices(sink, surface.tile.coords(), name, t)));
         }
     }
 

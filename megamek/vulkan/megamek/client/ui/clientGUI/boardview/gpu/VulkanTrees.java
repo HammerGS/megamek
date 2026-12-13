@@ -48,7 +48,7 @@ final class VulkanTrees {
             first = instances.size / INSTANCE_FLOATS;
             uploaded = new FloatArray[stands.size()];
             // The static whole-board shadow uses every far mesh, even for a view showing only impostors.
-            active = level == TreeLod.IMPOSTOR - 1;
+            active = level == TreeLod.IMPOSTOR - 1 && TreeLod.pixels(species) != TreeLod.SCATTER;
             for (int i = 0; i < stands.size(); i++) {
                 var all = stands.get(i).trees.get(species);
                 if (active) {
@@ -102,10 +102,11 @@ final class VulkanTrees {
         for (var chunk : chunks) {
             for (var entry : chunk.stand.trees.entrySet()) {
                 species.computeIfAbsent(entry.getKey(), key -> new ArrayList<>()).add(chunk.stand);
-                size = Math.addExact(size, entry.getValue().size);
+                int levels = TreeLod.pixels(entry.getKey()).length;
+                size = Math.addExact(size, Math.multiplyExact(entry.getValue().size, levels));
             }
         }
-        instances.ensureCapacity(Math.multiplyExact(size, TreeLod.LEVELS - 1));
+        instances.ensureCapacity(size);
     }
 
     int reserve(String name, int level, FloatArray instances, boolean impostor) {

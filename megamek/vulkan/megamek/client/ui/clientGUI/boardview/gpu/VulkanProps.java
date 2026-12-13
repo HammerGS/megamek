@@ -45,10 +45,19 @@ final class VulkanProps {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
+            if (BoardRelief.fieldAllowed(tile)) {
+                for (var shrub : surface.relief.shrubs()) { shrub(owner, shrub.asset(), shrub.transform()); }
+            }
             for (var feature : tile.features()) {
                 // Authored objects can rest on other models or decks. Their placement needs those receivers.
                 if (feature.decoration() != null || feature.authoredPlacement()) { continue; }
-                if (BoardIndustrial.supports(feature)) {
+                if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
+                    if (!tile.liquid().present() && surface.ramps == 0) {
+                        var support = prepared.plantSupports().getOrDefault(owner, surface);
+                        var transform = GpuScatter.bush(tile, support, feature);
+                        if (transform != null) { shrub(owner, BoardScatter.plantAsset(tile.surface()), transform); }
+                    }
+                } else if (BoardIndustrial.supports(feature)) {
                     place(owner, feature, surface, 1, false);
                     industrial(owner, BoardIndustrial.layout(scene, tile));
                     sink.endStructure(owner);
@@ -99,17 +108,23 @@ final class VulkanProps {
         }
     }
 
+    private void shrub(Coords owner, String asset, Matrix4 transform) {
+        var plant = trees.computeIfAbsent(asset, this::tree);
+        sink.tree(owner, asset, plant.levels(), transform, placed.set(plant.bounds()).mul(transform));
+    }
+
     private Tree tree(String asset) {
-        var bounds = BoardModelBounds.bounds(asset);
-        if (bounds == null) { return null; }
+        var thresholds = TreeLod.pixels(asset);
+        var bounds = thresholds == TreeLod.SCATTER ? null : BoardModelBounds.bounds(asset);
+        if (bounds == null && thresholds != TreeLod.SCATTER) { return null; }
         var levels = RigidGlb.loadLods(RigidGlb.source(root, asset), root.toPath());
-        var models = new VulkanModel[TreeLod.LEVELS - 1];
+        var models = new VulkanModel[thresholds.length];
         for (int i = 0; i < models.length; i++) {
             models[i] = i > 0 && levels.get(i) == levels.get(i - 1) ? models[i - 1]
                   : VulkanModel.from((RigidGlb.Data) levels.get(i));
         }
         // Keep the same bounds at every level, including when a tree spans two levels.
-        return new Tree(models, new BoundingBox(new Vector3(bounds[0], bounds[1], bounds[2]),
+        return new Tree(models, bounds == null ? models[0].box() : new BoundingBox(new Vector3(bounds[0], bounds[1], bounds[2]),
               new Vector3(bounds[3], bounds[4], bounds[5])));
     }
 

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.Consumer;
 
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -109,8 +110,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
             picking.putAll(prepared.topography());
             builder.bridges.putAll(prepared.bridgeShapes());
-            VulkanGround.emit(scene, prepared, owners, builder);
             builder.chunk = new VulkanLod.Group();
+            VulkanGround.emit(scene, prepared, owners, builder);
             props.collect(scene, prepared, owners);
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(prepared);
@@ -146,13 +147,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return 1 + owner.getX() * scene.height() + owner.getY();
     }
 
-    private Surface surface(String name) {
+    private static VulkanModel.Material boardMaterial(String name) {
         var source = new RigidGlb.Data();
         RigidGlb.boardMaterial(source, name, name);
-        var material = VulkanModel.Material.read(source, source.materials.first());
+        return VulkanModel.Material.read(source, source.materials.first());
+    }
+
+    private Surface surface(String name) {
         float repeat = name.startsWith("roads/") ? BoardRelief.detailMetres(1) * assets.roadCoverage(name)
               : BoardRelief.metres(assets.sculptTile(name.substring("terrain/surfaces/".length())));
-        return new Surface(material, 1 / repeat, surfaces.size());
+        return new Surface(boardMaterial(name), 1 / repeat, surfaces.size());
     }
 
     private void beginHex(Coords next) {
@@ -223,6 +227,27 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
+    @Override
+    public void scatter(Coords at, int material, VertexInfo a, VertexInfo b, VertexInfo c) {
+        beginHex(at);
+        String name = GpuScatter.material(material);
+        // A swatch uses its authored UVs even when the same rock also has a projected cliff material.
+        var layer = surfaces.computeIfAbsent("scatter/" + name,
+              key -> new Surface(boardMaterial(name), 1, surfaces.size()));
+        scatterPoint(a, layer);
+        scatterPoint(b, layer);
+        scatterPoint(c, layer);
+    }
+
+    private void scatterPoint(VertexInfo v, Surface layer) {
+        vertices.add(v.position.x, v.position.y, v.position.z);
+        vertices.add(v.normal.x, v.normal.y, v.normal.z);
+        vertices.add(v.uv.x, v.uv.y);
+        vertices.add(v.color.r, v.color.g, v.color.b, v.color.a);
+        vertices.add(layer.material().roughness(), layer.material().metallic(), 0, layer.index());
+        weld(v.position);
+    }
+
     private void point(Vector3 p, Vector3 n, Surface layer, int axis) {
         position(p, n, axis, layer.scale());
         vertices.add(1, 1, 1, 1);
@@ -272,15 +297,23 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int index : order) { indices.add(base + index); }
     }
 
-    private void endHex() {
+    private void endHex() { endHex(0); }
+
+    @Override
+    public void endHex(float stoneDiameter) {
         if (indices.size == firstIndex) { return; }
         box.getCenter(center);
         bounds.add(center.x, center.y, center.z, center.dst(box.max));
         extent.ext(box);
-        box.inf();
         int first = instances.size / InstancePass.INSTANCE_FLOATS;
         place(instances, owner, identity);
-        draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1, 0));
+        if (stoneDiameter > 0) {
+            chunk.box.ext(box);
+            chunk.stoneDiameter = Math.max(chunk.stoneDiameter, stoneDiameter);
+            instances.items[instances.size - 1] = groups.size();
+        }
+        box.inf();
+        draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1, stoneDiameter > 0 ? VulkanLod.STONES : 0));
         firstIndex = indices.size;
         welded.clear();
     }
@@ -295,10 +328,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         place(output, at, transform);
         int first = output.size - InstancePass.INSTANCE_FLOATS;
         output.items[first + 15] = groups.size();
-        chunk.hasStructures = true;
         float[] sphere = model.bounds();
         center.set(sphere[0], sphere[1], sphere[2]).mul(transform);
         float radius = sphere[3] * Math.max(Math.abs(output.items[first + 3]), output.items[first + 6]);
+        chunk.hasStructures = true;
         chunk.box.ext(center, radius);
         // Fit a label to the complete near assembly, independent of the view's current detail level.
         if ((mask & VulkanLod.NEAR) != 0) {
@@ -352,7 +385,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         placement.clear();
         place(placement, at, transform);
         chunk.box.ext(placed);
-        if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
+        if (TreeLod.pixels(species) == TreeLod.SCATTER) {
+            chunk.hasShrubs = true;
+            double turns = Math.atan2(placement.items[5], placement.items[4]) / (2 * Math.PI);
+            placement.items[14] = GpuTerrain.SCATTER_TINT * (float) (2 * (turns - Math.floor(turns)) - 1);
+            placement.items[15] = groups.size();
+        } else if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) {
+            roof(at, placed);
+        }
         trees.add(chunk, species, placed.getDimensions(center).len(), placement.items);
     }
 
@@ -360,6 +400,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (var entry : treeModels.entrySet()) {
             var name = entry.getKey();
             var models = entry.getValue();
+            int mask = TreeLod.pixels(name) == TreeLod.SCATTER ? VulkanLod.SHRUBS : 0;
             int start = 0, base = 0;
             VulkanModel previous = null;
             for (int level = 0; level < models.length; level++) {
@@ -374,7 +415,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 }
                 int first = instances.size / InstancePass.INSTANCE_FLOATS;
                 int count = trees.reserve(name, level, instances, impostors);
-                draws.add(new Draw(start, model.indices().length, base, first, count, 0));
+                draws.add(new Draw(start, model.indices().length, base, first, count, mask));
                 bounds.addAll(model.bounds());
             }
         }
