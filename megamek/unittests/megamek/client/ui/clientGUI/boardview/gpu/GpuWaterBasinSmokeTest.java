@@ -85,8 +85,11 @@ class GpuWaterBasinSmokeTest {
                     var sun = frame.lighting().direction();
                     float bearing = (float) Math.toDegrees(Math.atan2(sun.x, -sun.y));
                     float tilt = (float) Math.toDegrees(Math.atan2(Math.hypot(sun.x, sun.y), -sun.z));
-                    // Leave enough separation for the steepest animated ripples to miss the mirror angle.
-                    if (view.equals("away")) { tilt += 40; }
+                    // Turning away as well as tilting keeps local ripple normals out of the mirror cone.
+                    if (view.equals("away")) {
+                        bearing += 180;
+                        tilt += 30;
+                    }
                     camera.orbit(bearing - camera.azimuth(), tilt - camera.tilt());
                     camera.update();
                     frame.prepare(terrain, camera, scene);

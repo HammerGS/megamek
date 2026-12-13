@@ -557,7 +557,7 @@ final class GpuAtmosphere implements Disposable {
     }
 
     /** Subtract exactly the half-float clear that was stored, so adaptation cannot reveal rounding residue. */
-    private static float clearComponent(float radiance) {
+    static float clearComponent(float radiance) {
         return Float.float16ToFloat(Float.floatToFloat16(radiance * GpuSceneRadiance.SCALE)) / GpuSceneRadiance.SCALE;
     }
 
