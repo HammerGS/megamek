@@ -431,7 +431,9 @@ final class GpuAtmosphere implements Disposable {
     }
 
     /** Linear light for smoke, spray and precipitation blended into the HDR scene. */
-    Color sceneParticleLight() {
+    Color sceneParticleLight() { return sceneParticleLight(lighting); }
+
+    static Color sceneParticleLight(BoardAtmosphere.Lighting lighting) {
         Color ground = lighting.groundLight();
         ground.r *= PARTICLE_ALBEDO;
         ground.g *= PARTICLE_ALBEDO;

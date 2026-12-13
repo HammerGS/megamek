@@ -148,6 +148,9 @@ final class GpuAttackEffects implements Disposable {
     }
 
     void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library, Map<String, ModelInstance> instances) {
+        // A completed shot holds callbacks into the terrain that was installed during its flight.
+        attack = null;
+        camera = null;
         this.volley = next;
         this.library = library;
         this.instances = instances;
@@ -185,6 +188,11 @@ final class GpuAttackEffects implements Disposable {
         return shake.apply(view);
     }
 
+    private GpuUnitModel assembly(BoardScene.Unit unit, ModelInstance instance) {
+        if (library != null) { return library.loaded(unit.model(), unit.id(), unit.part()); }
+        return instance instanceof GpuUnitInstance posed ? posed.visual() : null;
+    }
+
     private void prepare(UnitAttack next) {
         attack = next;
         muzzleCount = 0;
@@ -197,9 +205,10 @@ final class GpuAttackEffects implements Disposable {
         var event = attack.event;
         var unit = event.attacker();
         var instance = instances.get(unit.id() + ":" + unit.part());
-        var assembly = library == null ? null : library.loaded(unit.model(), unit.id(), unit.part());
+        var assembly = assembly(unit, instance);
         var receiving = event.target();
-        var victim = receiving == null ? null : instances.get(receiving.id() + ":" + receiving.part());
+        var victim = receiving == null || receiving.sensorContact() ? null
+              : instances.get(receiving.id() + ":" + receiving.part());
         UnitAttack.center(instance, unit.location(), point);
         attack.endpoint(victim, point, target);
         var internal = event.result().internalBlast();
@@ -363,6 +372,11 @@ final class GpuAttackEffects implements Disposable {
 
     int missileCount() { return missiles.missileCount(); }
     int smokeCount() { return missiles.smokeCount(); }
+    GpuMissileEffects missiles() { return missiles; }
+    GpuEffectBatch exhaust() { return missiles.exhaust(); }
+    GpuEffectBatch flames() { return flames; }
+    GpuEffectBatch beams() { return beams; }
+    GpuEffectBatch projectiles() { return projectiles; }
     List<Trace> emissions(UnitAttack shot) { return List.copyOf(traces.getOrDefault(shot, Map.of()).values()); }
     List<GpuMissileEffects.Launch> missileLaunches(UnitAttack shot) { return List.copyOf(launches.getOrDefault(shot, Map.of()).values()); }
 
@@ -521,6 +535,23 @@ final class GpuAttackEffects implements Disposable {
     /** With the dust of the structures coming down ({@code collapses}) beside the casualties' explosions. */
     void render(Camera camera, GpuEffectDepth depth, List<MeepleCasualties.Casualty> casualties,
           List<java.util.function.Consumer<GpuExplosionEffects>> collapses) {
+        if (!collectShots(camera, casualties, collapses)) { return; }
+        missiles.render(camera);
+        if (depth == null) { explosions.render(camera); }
+        else { explosions.render(camera, depth); }
+        // Alpha blending retains orange/red detail where flame puffs overlap instead of bleaching into a beam.
+        flames.render(camera, flames.size());
+        projectiles.render(camera, 0);
+        beams.render(camera, 0);
+    }
+
+    /** Generate the same quads and projectile poses as render, without an OpenGL context. */
+    void collect(Camera camera, GpuMissileEffects.Bodies bodies) {
+        if (collectShots(camera, List.of(), List.of())) { missiles.collect(camera, bodies); }
+    }
+
+    private boolean collectShots(Camera camera, List<MeepleCasualties.Casualty> casualties,
+          List<Consumer<GpuExplosionEffects>> collapses) {
         interceptionBeams.clear();
         airbursts = 0;
         explosions.begin();
@@ -530,7 +561,7 @@ final class GpuAttackEffects implements Disposable {
         beams.begin();
         projectiles.begin();
         if (volley.isEmpty() && artilleryBlasts.size() == 0 && minefields.isEmpty() && casualties.isEmpty()
-              && collapses.isEmpty()) { return; }
+              && collapses.isEmpty()) { return false; }
         this.camera = camera;
         casualties.forEach(casualty -> casualty.explosions(explosions));
         collapses.forEach(collapse -> collapse.accept(explosions));
@@ -546,13 +577,7 @@ final class GpuAttackEffects implements Disposable {
         renderInterceptions();
         artilleryBlasts.emit(explosions);
         artilleryBlasts.restingMines(explosions, minefields, minedLandscape);
-        missiles.render(camera);
-        if (depth == null) { explosions.render(camera); }
-        else { explosions.render(camera, depth); }
-        // Alpha blending retains orange/red detail where flame puffs overlap instead of bleaching into a beam.
-        flames.render(camera, flames.size());
-        projectiles.render(camera, 0);
-        beams.render(camera, 0);
+        return true;
     }
 
     private record CounterMuzzle(Vector3 origin, String effect) { }
@@ -562,16 +587,16 @@ final class GpuAttackEffects implements Disposable {
         // Counter-fire deals no damage of its own: its lasers keep the reference light, not the last shot's.
         beamScale = 1;
         for (var salvo : volley) {
-            if (salvo.defensive() || salvo.interception() == null) { continue; }
+            if (salvo.defensive() || salvo.interception() == null || salvo.event.attacker().sensorContact()) { continue; }
             var captured = launches.get(salvo);
             if (captured == null) { continue; }
             var counters = new java.util.ArrayList<CounterMuzzle>();
             for (var counter : volley) {
-                if (!counter.defensive() || counter.interception() == null
+                if (!counter.defensive() || counter.interception() == null || counter.event.attacker().sensorContact()
                       || !counter.interception().id().equals(salvo.interception().id())) { continue; }
                 var unit = counter.event.attacker();
                 var instance = instances.get(unit.id() + ":" + unit.part());
-                var assembly = library == null ? null : library.loaded(unit.model(), unit.id(), unit.part());
+                var assembly = assembly(unit, instance);
                 int before = counters.size();
                 if (assembly != null && instance != null) {
                     for (var binding : assembly.equipment()) {
@@ -1187,6 +1212,9 @@ final class GpuAttackEffects implements Disposable {
     @Override
     public void dispose() {
         attack = null;
+        camera = null;
+        minefields = Map.of();
+        minedLandscape = ray -> null;
         volley = List.of();
         instances = Map.of();
         library = null;

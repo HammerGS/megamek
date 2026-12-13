@@ -49,12 +49,19 @@ final class GpuMissileEffects implements Disposable {
     private static final float[] ROCKET_PLUME_ALPHAS = { .8f, .6f, .4f };
     /** How often the plume's fire changes shape, in flickers per second. */
     private static final float ROCKET_FLICKER_PER_SECOND = 24;
-    private static final int STRIDE = 7;
+    static final int STRIDE = 7;
     /** Arrow IV rounds a batch holds before it is drawn; a volley rarely has more than a few. */
     private static final int ARROW_IV_PER_BATCH = 32;
     private static final String MISSILE_MODEL = "models/effects/missile-body.glb";
     /** An Arrow IV round, authored in metres: 4 m long and twice its true thickness, so it reads at board zoom. */
     private static final String ARROW_IV_MODEL = "models/effects/arrow-iv.glb";
+
+    /** Borrowed axes and origin in world space. A consumer must copy them before returning. */
+    @FunctionalInterface
+    interface Bodies {
+        void add(Vector3 center, Vector3 side, Vector3 forward, Vector3 up, boolean arrowIV);
+    }
+
     /**
      * One weapon's missiles in flight.
      *
@@ -187,16 +194,19 @@ final class GpuMissileEffects implements Disposable {
     private float[] body;
     /** The Arrow IV round, or empty when its model is missing, which draws the plain missile instead. */
     private float[] arrowIVBody;
+    private final Bodies glBodies = this::missile;
+    private Camera glCamera;
     private Mesh mesh;
     private GpuShaderManager.Shared shader;
     private int offset, smokeCount, missileCount;
     private final Vector3 plume = new Vector3(), plumeAcross = new Vector3();
 
-    void begin() { launches.clear(); smokeCount = 0; missileCount = 0; }
+    void begin() { launches.clear(); smokeCount = 0; missileCount = 0; exhaust.begin(); }
     void add(Launch launch) { launches.add(launch); }
     void setSmokeLight(Color light) { exhaust.setSmokeLight(light); }
     int missileCount() { return missileCount; }
     int smokeCount() { return smokeCount; }
+    GpuEffectBatch exhaust() { return exhaust; }
 
     private static float launchDelay(Launch launch, int missile) {
         return Math.min(LAUNCH_JITTER_SECONDS, launch.attack.flightSeconds * .25f)
@@ -226,11 +236,24 @@ final class GpuMissileEffects implements Disposable {
 
     void render(Camera camera) {
         if (launches.isEmpty()) { return; }
+        glCamera = camera;
+        offset = 0;
+        try {
+            collect(camera, glBodies);
+            flush();
+        } finally {
+            glCamera = null;
+        }
+        exhaust.render(camera, smokeCount);
+    }
+
+    /** Sample the bodies, trails and motors together, without requiring a GPU context. */
+    void collect(Camera camera, Bodies bodies) {
+        if (launches.isEmpty()) { return; }
         int total = launches.stream().mapToInt(Launch::missiles).sum();
         int perMissile = Math.max(1, Math.min(SMOKE_PER_MISSILE, SMOKE_BUDGET / Math.max(1, total)));
         int smokeStride = Math.max(1, (total + SMOKE_BUDGET - 1) / SMOKE_BUDGET);
         right.set(camera.direction).crs(camera.up).nor();
-        offset = 0;
         smokeCount = 0;
         missileCount = 0;
         int ordinal = 0;
@@ -242,7 +265,11 @@ final class GpuMissileEffects implements Disposable {
                 if (t >= 0 && t < launch.endProgress(missile)) {
                     position(launch, missile, t, point);
                     position(launch, missile, Math.min(1, t + .002f), direction).sub(point).nor();
-                    missile(camera, point, direction, arrowIV);
+                    side.set(direction).crs(Vector3.Z);
+                    if (side.isZero(.001f)) { side.set(Vector3.X); }
+                    side.nor();
+                    up.set(side).crs(direction).nor();
+                    bodies.add(point, side, direction, up, arrowIV);
                     missileCount++;
                 }
                 if (ordinal % smokeStride != 0) { continue; }
@@ -266,7 +293,6 @@ final class GpuMissileEffects implements Disposable {
                 }
             }
         }
-        flush(camera);
         Arrays.sort(smoke, 0, smokeCount, Comparator.comparingDouble((Puff puff) -> puff.depth).reversed());
         exhaust.begin();
         for (int index = 0; index < smokeCount; index++) {
@@ -275,7 +301,8 @@ final class GpuMissileEffects implements Disposable {
             length.set(camera.up).scl(puff.radius);
             exhaust.quad(puff.center, width, length, -1, 0, puff.alpha);
         }
-        int drawnSmoke = exhaust.size();
+        // Count only emitted quads. A puff at zero opacity can be dropped by the batch.
+        smokeCount = exhaust.size();
         int flames = 0;
         for (var launch : launches) {
             boolean arrowIV = firesArrowIV(launch);
@@ -294,7 +321,6 @@ final class GpuMissileEffects implements Disposable {
                 flames++;
             }
         }
-        exhaust.render(camera, drawnSmoke);
     }
 
     /**
@@ -317,7 +343,7 @@ final class GpuMissileEffects implements Disposable {
      */
     private void rocketMotor(Camera camera, Vector3 tail, Vector3 back, float seconds, int missile) {
         // The plume grows with the round, so the motor still fits its tail.
-        float metre = BoardRelief.metres(ARROW_IV_SCALE);
+        float metre = scale(true);
         int flicker = (int) (seconds * ROCKET_FLICKER_PER_SECOND) + missile * 13;
         // Across the plume as the camera sees it; looking straight along the flight, any sideways direction will do.
         plumeAcross.set(back).crs(camera.direction);
@@ -341,16 +367,12 @@ final class GpuMissileEffects implements Disposable {
      * is in metres, so it is scaled to the board's metres, and drawn {@link #ARROW_IV_SCALE} larger; the plain
      * missile is already in board units.
      */
-    private void missile(Camera camera, Vector3 center, Vector3 forward, boolean arrowIV) {
+    private void missile(Vector3 center, Vector3 side, Vector3 forward, Vector3 up, boolean arrowIV) {
         if (mesh == null) { create(); }
         boolean drawsArrowIV = arrowIV && (arrowIVBody.length > 0);
         float[] template = drawsArrowIV ? arrowIVBody : body;
-        float scale = drawsArrowIV ? BoardRelief.metres(ARROW_IV_SCALE) : 1;
-        if (offset + template.length > vertices.length) { flush(camera); }
-        side.set(forward).crs(Vector3.Z);
-        if (side.isZero(.001f)) { side.set(Vector3.X); }
-        side.nor();
-        up.set(side).crs(forward).nor();
+        float scale = scale(drawsArrowIV);
+        if (offset + template.length > vertices.length) { flush(); }
         for (int i = 0; i < template.length; i += STRIDE) {
             float x = template[i] * scale, y = template[i + 1] * scale, z = template[i + 2] * scale;
             vertices[offset++] = center.x + side.x * x + forward.x * y + up.x * z;
@@ -361,7 +383,7 @@ final class GpuMissileEffects implements Disposable {
         }
     }
 
-    private void flush(Camera camera) {
+    private void flush() {
         if (offset == 0) { return; }
         mesh.setVertices(vertices, 0, offset);
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
@@ -370,7 +392,7 @@ final class GpuMissileEffects implements Disposable {
         Gdx.gl.glDisable(GL20.GL_BLEND);
         ShaderProgram program = shader.program();
         program.bind();
-        program.setUniformMatrix("u_projView", camera.combined);
+        program.setUniformMatrix("u_projView", glCamera.combined);
         mesh.render(program, GL20.GL_TRIANGLES, 0, offset / STRIDE);
         offset = 0;
     }
@@ -381,12 +403,26 @@ final class GpuMissileEffects implements Disposable {
         if (mesh == null) { create(); }
     }
 
+    static float scale(boolean arrowIV) { return arrowIV ? BoardRelief.metres(ARROW_IV_SCALE) : 1; }
+
+    /** Borrowed xyz/rgba triangles. An empty optional model falls back to the plain body and its scale. */
+    float[] template(boolean arrowIV) {
+        if (arrowIV) {
+            if (arrowIVBody == null) { arrowIVBody = arrowIVTemplate(); }
+            return arrowIVBody;
+        }
+        if (body == null) {
+            var plain = template(MISSILE_MODEL);
+            if (plain.length == 0) { throw new IllegalArgumentException("Empty missile body"); }
+            body = plain;
+        }
+        return body;
+    }
+
     private void create() {
-        body = template(MISSILE_MODEL);
-        if (body.length == 0) { throw new IllegalArgumentException("Empty missile body"); }
-        arrowIVBody = arrowIVTemplate();
+        int capacity = Math.max(MISSILES_PER_BATCH * template(false).length, ARROW_IV_PER_BATCH * template(true).length);
         shader = GpuShaderManager.shared(PROGRAM, GpuMissileEffects::colouredTriangles);
-        vertices = new float[Math.max(MISSILES_PER_BATCH * body.length, ARROW_IV_PER_BATCH * arrowIVBody.length)];
+        vertices = new float[capacity];
         mesh = new Mesh(false, vertices.length / STRIDE, 0, VertexAttribute.Position(), VertexAttribute.ColorUnpacked());
     }
 
