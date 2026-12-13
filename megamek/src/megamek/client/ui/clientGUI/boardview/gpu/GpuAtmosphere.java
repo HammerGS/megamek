@@ -332,19 +332,30 @@ final class GpuAtmosphere implements Disposable {
         return file.equals("atmosphere-fog.frag") ? GpuSceneRadiance.fragment(source) : source;
     }
 
+    /** Periodic 256 by 256 RG8 noise. Green samples the adjacent slice of the same field. */
+    static byte[] noiseRg() {
+        Random random = new Random(0x4d4d434c);
+        byte[] values = new byte[256 * 256 * 2];
+        for (int i = 0; i < values.length; i += 2) { values[i] = (byte) random.nextInt(256); }
+        for (int y = 0; y < 256; y++) {
+            for (int x = 0; x < 256; x++) {
+                int adjacent = ((y + 17) % 256) * 256 + (x + 37) % 256;
+                values[2 * (y * 256 + x) + 1] = values[2 * adjacent];
+            }
+        }
+        return values;
+    }
+
     /** Periodic two-channel noise, used by clouds and ground weather. The caller owns the texture. */
     static Texture noise() {
-        Random random = new Random(0x4d4d434c);
-        int[] values = new int[256 * 256];
-        for (int i = 0; i < values.length; i++) { values[i] = random.nextInt(256); }
+        byte[] values = noiseRg();
         Pixmap pixels = new Pixmap(256, 256, Pixmap.Format.RGBA8888);
         try {
-            for (int y = 0; y < 256; y++) {
-                for (int x = 0; x < 256; x++) {
-                    int adjacent = values[((y + 17) % 256) * 256 + (x + 37) % 256];
-                    pixels.drawPixel(x, y, (values[y * 256 + x] << 24) | (adjacent << 16) | 255);
-                }
+            var rgba = pixels.getPixels();
+            for (int i = 0; i < values.length; i += 2) {
+                rgba.put(values[i]).put(values[i + 1]).put((byte) 0).put((byte) 255);
             }
+            rgba.flip();
             Texture result = new Texture(pixels);
             result.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             result.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);

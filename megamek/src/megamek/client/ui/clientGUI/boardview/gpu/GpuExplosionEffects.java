@@ -24,6 +24,7 @@ import com.badlogic.gdx.utils.Disposable;
  */
 final class GpuExplosionEffects implements Disposable {
     static final int CAPACITY = 512;
+    static final int STRIDE = 32;
     /** A volume with a radius under this many scene pixels is drawn sharp, at the scene's resolution. */
     private static final float SHARP_PIXELS = 12;
     private static final Comparator<Volume> BACK_TO_FRONT = Comparator.comparingDouble((Volume v) -> v.depth).reversed();
@@ -51,7 +52,7 @@ final class GpuExplosionEffects implements Disposable {
         /** A dust cloud's front, thickness there, column radius and top, in radii; zero for a round volume. */
         final float[] cloud = new float[4];
         float grain;
-        boolean visible, sharp;
+        boolean sharp;
         Look look = Look.PLAIN;
     }
 
@@ -205,27 +206,60 @@ final class GpuExplosionEffects implements Disposable {
         render(camera, ownDepth);
     }
 
-    void render(Camera camera, GpuEffectDepth snapshot) {
-        if (count == 0) { return; }
-        prepare();
-        Texture depth = snapshot.capture();
-        int soft = 0, sharp = 0;
+    /** Keep culled volumes for lighting, sorting only the visible prefix for the two renderers. */
+    private int sortVisible(Camera camera) {
+        int visible = 0;
         for (int i = 0; i < count; i++) {
             Volume volume = volumes[i];
-            volume.depth = volume.center.dot(camera.direction);
             float reach = volume.radius * (1 + volume.stretch) * (1 + Math.max(0, volume.elongation));
-            volume.visible = camera.frustum.sphereInFrustum(volume.center, reach);
+            if (!camera.frustum.sphereInFrustum(volume.center, reach)) { continue; }
+            volume.depth = volume.center.dot(camera.direction);
             volume.sharp = volume.radius * BoardCamera.pixelsPerUnit(camera, volume.center) < SHARP_PIXELS;
-            if (volume.visible && volume.sharp) {
-                sharp++;
-            } else if (volume.visible) {
-                soft++;
-                // The layer clears and composites only where the soft volumes' proxies reach.
-                layer.cover(box(volume));
-            }
+            volumes[i] = volumes[visible];
+            volumes[visible++] = volume;
         }
-        if (soft + sharp == 0) { return; }
-        Arrays.sort(volumes, 0, count, BACK_TO_FRONT);
+        if (visible > 1) { Arrays.sort(volumes, 0, visible, BACK_TO_FRONT); }
+        return visible;
+    }
+
+    /** Write eight vec4s per visible volume back to front, returning the number of instances. */
+    int pack(Camera camera, float[] out) {
+        int visible = sortVisible(camera);
+        if (out.length < visible * STRIDE) { throw new IllegalArgumentException("Explosion instance capacity"); }
+        for (int i = 0; i < visible; i++) {
+            Volume v = volumes[i];
+            int at = i * STRIDE;
+            put(out, at, v.center.x, v.center.y, v.center.z, v.radius);
+            put(out, at + 4, v.age, v.fire, v.alpha, v.seed);
+            put(out, at + 8, v.axis.x, v.axis.y, v.axis.z, v.elongation);
+            put(out, at + 12, v.look.soot(), v.look.ember(), v.look.dust(), v.look.violence());
+            System.arraycopy(v.cloud, 0, out, at + 16, 4);
+            put(out, at + 20, wind.x, wind.y, wind.z, v.stretch);
+            put(out, at + 24, light.r, light.g, light.b, v.grain);
+            put(out, at + 28, sun.x, sun.y, sun.z, v.sharp ? 1 : 0);
+        }
+        return visible;
+    }
+
+    private static void put(float[] out, int at, float x, float y, float z, float w) {
+        out[at] = x;
+        out[at + 1] = y;
+        out[at + 2] = z;
+        out[at + 3] = w;
+    }
+
+    void render(Camera camera, GpuEffectDepth snapshot) {
+        int visible = sortVisible(camera);
+        if (visible == 0) { return; }
+        prepare();
+        Texture depth = snapshot.capture();
+        int soft = 0;
+        for (int i = 0; i < visible; i++) {
+            if (volumes[i].sharp) { continue; }
+            // The layer clears and composites only where the soft volumes' proxies reach.
+            layer.cover(box(volumes[i]));
+            soft++;
+        }
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthMask(false);
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -243,10 +277,10 @@ final class GpuExplosionEffects implements Disposable {
             shader.setUniformi("u_noise", 2);
             if (soft > 0) {
                 layer.begin(snapshot, camera);
-                draw(false, depth, 0, 0, layer.width(), layer.height());
+                draw(false, visible, depth, 0, 0, layer.width(), layer.height());
                 layer.end(snapshot, depth, camera);
             }
-            if (sharp > 0) { draw(true, depth, snapshot.x, snapshot.y, snapshot.width, snapshot.height); }
+            if (soft < visible) { draw(true, visible, depth, snapshot.x, snapshot.y, snapshot.width, snapshot.height); }
         } finally {
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
@@ -280,15 +314,15 @@ final class GpuExplosionEffects implements Disposable {
      * The visible volumes of one kind, back to front, into the bound target, whose viewport is given. Binds its inputs
      * itself: the layer's buffer and its drawing leave their own textures and program bound.
      */
-    private void draw(boolean sharp, Texture depth, int x, int y, int width, int height) {
+    private void draw(boolean sharp, int visible, Texture depth, int x, int y, int width, int height) {
         noise.bind(2);
         depth.bind(0);
         shader.bind();
         shader.setUniformf("u_viewport", x, y, width, height);
         Gdx.gl.glEnable(GL20.GL_CULL_FACE);
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < visible; i++) {
             Volume volume = volumes[i];
-            if (!volume.visible || volume.sharp != sharp) { continue; }
+            if (volume.sharp != sharp) { continue; }
             shader.setUniformf("u_centerRadius", volume.center.x, volume.center.y, volume.center.z, volume.radius);
             shader.setUniformf("u_stretch", volume.stretch);
             shader.setUniformf("u_effect", volume.age, volume.fire, volume.alpha, volume.seed);

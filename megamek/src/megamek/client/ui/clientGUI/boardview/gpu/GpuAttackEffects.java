@@ -429,6 +429,7 @@ final class GpuAttackEffects implements Disposable {
         return MathUtils.lerp(start, attack.roundContactSeconds(profiles[index], roundDelays[index]),
               emitted[index] == null ? 1 : emitted[index].progress());
     }
+    GpuExplosionEffects explosions() { return explosions; }
     int explosionCount() { return explosions.size(); }
     int artilleryBlastCount() { return artilleryBlasts.size(); }
 
