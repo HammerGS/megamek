@@ -61,9 +61,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         private BoardGeometry.Hit ground(Ray ray) {
-            var tiles = ray.direction.x == 0 && ray.direction.y == 0
-                  ? nearby(new BoundingBox(ray.origin, ray.origin)) : scene.tiles();
-            return BoardGeometry.hit(scene, ray, tiles, floor, surfaces::get);
+            return BoardGeometry.hit(scene, ray, BoardGeometry.rayCandidates(scene, ray), floor, surfaces::get);
         }
 
         BoardGeometry.Hit hit(Ray ray) {

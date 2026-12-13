@@ -296,6 +296,37 @@ final class BoardGeometry {
         return hit == null ? null : hit.coords();
     }
 
+    /**
+     * Traverse the ray's projection one column at a time, retaining scene order for equal-depth hits.
+     * Clip only in XY against the same expanded footprints as nearest(). This also covers raised roads,
+     * shorelines and cliffs without having to predict their height or keep a second spatial index.
+     */
+    static List<BoardScene.Tile> rayCandidates(BoardScene scene, Ray ray) {
+        double w = width(), h = height(), pitch = w * .75;
+        double ox = ray.origin.x, oy = ray.origin.y, dx = ray.direction.x, dy = ray.direction.y;
+        // Include the seam retry in hit() and roundoff when intersecting from a distant camera.
+        float extent = Math.max(Math.max(Math.abs(ray.origin.x), Math.abs(ray.origin.y)),
+              Math.max(scene.width() * width(), scene.height() * height()));
+        double margin = BoardRelief.overhang() + .002 * hexScale() + 16 * Math.ulp(extent);
+        int left = dx < 0 ? 0 : Math.max(0, (int) Math.ceil((ox - w - margin) / pitch));
+        int right = dx > 0 ? scene.width() - 1 : Math.min(scene.width() - 1, (int) Math.floor((ox + margin) / pitch));
+        var result = new ArrayList<BoardScene.Tile>();
+        for (int x = left; x <= right; x++) {
+            double enter = 0, leave = Double.POSITIVE_INFINITY;
+            if (dx != 0) {
+                double a = (x * pitch - margin - ox) / dx, b = (x * pitch + w + margin - ox) / dx;
+                enter = Math.max(0, Math.min(a, b));
+                leave = Math.max(a, b);
+            }
+            double from = oy + enter * dy, to = dy == 0 ? oy : oy + leave * dy;
+            double stagger = (x & 1) * h * .5;
+            int top = Math.max(0, (int) Math.ceil((-Math.max(from, to) - h - stagger - margin) / h));
+            int bottom = Math.min(scene.height() - 1, (int) Math.floor((-Math.min(from, to) - stagger + margin) / h));
+            for (int y = top; y <= bottom; y++) { result.add(scene.tile(x, y)); }
+        }
+        return result;
+    }
+
     /** Intersect the same triangles used to draw carved roads, banks, beds and exposed sides. */
     static Hit hit(BoardScene scene, Ray ray) {
         return hit(scene, ray, scene.tiles(), floor(scene));
