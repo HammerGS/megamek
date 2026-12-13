@@ -366,7 +366,8 @@ final class LobbyNativeDialogs {
     LobbyRequisitionPanel requisition(LobbyRequisitionPanel.Actions actions, Function<String, Drawable> sprites,
           LobbyRequisition requisition, LobbyForces forces, Runnable closed) {
         LobbyRequisitionPanel view = new LobbyRequisitionPanel(kit, actions, sprites, motion);
-        UiDialog dialog = begin(Messages.getString("Lobby.requisition.title"), OPTIONS_WIDTH, false, () -> {
+        String title = actions.browseOnly() ? "StartScreen.unitBrowser" : "Lobby.requisition.title";
+        UiDialog dialog = begin(Messages.getString(title), OPTIONS_WIDTH, false, () -> {
             view.dispose();
             if (requisitionView == view) {
                 requisitionView = null;

@@ -77,7 +77,6 @@ import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.swing.TokenMotion;
 import megamek.client.ui.dialogs.LicensingDialog;
 import megamek.client.ui.dialogs.MMAboutDialog;
-import megamek.client.ui.dialogs.UnitLoadingDialog;
 import megamek.client.ui.dialogs.buttonDialogs.BotConfigDialog;
 import megamek.client.ui.dialogs.buttonDialogs.CommonSettingsDialog;
 import megamek.client.ui.dialogs.helpDialogs.HelpDialog;
@@ -85,7 +84,6 @@ import megamek.client.ui.dialogs.helpDialogs.MMReadMeHelpDialog;
 import megamek.client.ui.dialogs.randomArmy.AbstractRandomArmyDialog;
 import megamek.client.ui.dialogs.randomArmy.MMMainMenuRandomArmyDialog;
 import megamek.client.ui.dialogs.releaseNotes.ReleaseNotes;
-import megamek.client.ui.dialogs.unitSelectorDialogs.MainMenuUnitBrowserDialog;
 import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.panels.skinEditor.SkinEditorMainGUIPanel;
 import megamek.client.ui.util.MegaMekController;
@@ -747,15 +745,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             case MAP_EDITOR -> showEditor();
             case OPEN_MAP -> showEditorOpen();
             case SKIN_EDITOR -> showSkinEditor();
-            case UNIT_BROWSER -> {
-                UnitLoadingDialog unitLoadingDialog = new UnitLoadingDialog(frame);
-                if (!MekSummaryCache.getInstance().isInitialized()) {
-                    unitLoadingDialog.setVisible(true);
-                }
-                MainMenuUnitBrowserDialog unitSelectorDialog = new MainMenuUnitBrowserDialog(frame, unitLoadingDialog);
-                new Thread(unitSelectorDialog, "Mek Selector Dialog").start();
-                unitSelectorDialog.setVisible(true);
-            }
             case RANDOM_ARMY -> {
                 if (randomArmyDialog == null) {
                     randomArmyDialog = new MMMainMenuRandomArmyDialog(frame);

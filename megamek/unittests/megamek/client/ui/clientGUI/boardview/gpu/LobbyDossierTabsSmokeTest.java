@@ -53,6 +53,34 @@ import org.junit.jupiter.api.Test;
 class LobbyDossierTabsSmokeTest {
 
     @Test
+    void mainMenuBrowserShowsUnrestrictedDossiersWithoutGameControls() throws Exception {
+        UiTestStage.run(ui -> {
+            LobbyNativeDialogs dialogs = new LobbyNativeDialogs(ui.kit, ui.stage, false);
+            GpuUnitBrowser browser = new GpuUnitBrowser(Runnable::run) {
+                @Override
+                public void search(RequisitionSearch.Query query, Consumer<RequisitionSearch.Result> done) {
+                    assertEquals(RequisitionCatalog.Rules.OPEN, query.rules());
+                    done.accept(new RequisitionSearch.Result(query, List.of(RequisitionRow.of(unit("AS7-D"))),
+                          1, List.of(), 0, 0));
+                }
+
+                @Override
+                public void sprites(List<MekSummary> units) { }
+            };
+            browser.browse(dialogs);
+            LobbyRequisitionPanel view = dialogs.requisitionView();
+            assertNotNull(view);
+            assertNull(view.body().findActor("lobby-requisition-strip"));
+            view.probePick();
+            run(ui, .05f);
+            assertTrue(view.dossierOpen());
+            dialogs.cancel();
+            assertTrue(browser.closed);
+            assertNull(dialogs.requisitionView());
+        });
+    }
+
+    @Test
     void theTabsShowTheirPagesAndStayFromUnitToUnit() throws Exception {
         EquipmentType.initializeTypes();
         Entity atlas = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();

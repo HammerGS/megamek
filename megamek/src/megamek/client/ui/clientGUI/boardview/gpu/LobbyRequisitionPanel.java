@@ -110,6 +110,11 @@ final class LobbyRequisitionPanel {
 
     /** What the Requisition view asks of the screen and window. */
     interface Actions {
+        /** A standalone catalogue has no game to add units to. */
+        default boolean browseOnly() {
+            return false;
+        }
+
         /** Runs {@code query} away from the GPU thread and hands its result back on it. */
         void search(RequisitionSearch.Query query, Consumer<RequisitionSearch.Result> done);
 
@@ -470,7 +475,9 @@ final class LobbyRequisitionPanel {
         totals = kit.typeLabel("", "small", "text.secondary");
         addedChips.space(space("xs")).wrap(false);
         addedChips.setName("lobby-requisition-added");
-        body.add(strip()).growX().pad(space("sm"), space("md"), space("md"), space("md")).row();
+        if (!actions.browseOnly()) {
+            body.add(strip()).growX().pad(space("sm"), space("md"), space("md"), space("md")).row();
+        }
         refreshFilters();
         refreshAdd();
     }

@@ -564,7 +564,7 @@ final class GpuStartScreen extends ApplicationAdapter {
                 items.add(overline("StartScreen.tools"));
                 items.add(item("button-quiet", "StartScreen.mapEditor", Action.MAP_EDITOR, null));
                 items.add(item("button-quiet", "StartScreen.openMap", Action.OPEN_MAP, null));
-                items.add(item("button-quiet", "StartScreen.unitBrowser", Action.UNIT_BROWSER, null));
+                items.add(tool("StartScreen.unitBrowser", () -> new GpuUnitBrowser(GpuHost::post).browse(dialogs)));
                 unitCacheItem = kit.button("button-quiet", null, Messages.getString("StartScreen.unitCache"),
                       StartUnitCachePage.detail());
                 leftAligned(unitCacheItem);
@@ -629,6 +629,13 @@ final class GpuStartScreen extends ApplicationAdapter {
                 stops(child);
             }
         }
+    }
+
+    private UiButton tool(String key, Runnable open) {
+        UiButton button = kit.button("button-quiet", null, Messages.getString(key), null);
+        leftAligned(button);
+        UiKit.onChange(button, open);
+        return button;
     }
 
     /** A menu button; with Ctrl held, it asks for {@code withControl} instead, where there is one. */
