@@ -224,7 +224,38 @@ public final class VulkanBoardPreview {
         var kind = crops ? BoardFields.crop(BoardFields.code(BoardFields.parcel(BoardGeometry.centerX(at) / metre,
               BoardGeometry.centerY(at) / metre))).name() : tussocks ? "TUSSOCK" : "GRASS";
         System.out.printf("Verified %d %s pixels at %s, stable ground picks and reuse of map %d%n", samples, kind, at, maps);
+        coverTransition(view, planted, readback, camera, at);
         if (crops) { fieldFade(view, readback, camera, at, id); }
+    }
+
+    /** Compare the template handoff to equally small zoom steps on either side, at a frozen clock. */
+    private static void coverTransition(VulkanBoardSession view, ByteBuffer previous, VulkanBuffer readback,
+          BoardCamera camera, Coords at) {
+        var board = view.board();
+        var center = BoardGeometry.center(at, board.scene().tile(at).elevation());
+        int radius = Math.min(Math.min(WIDTH, HEIGHT) / 2, 100);
+        for (int step = -3; step <= 3; step += 2) {
+            camera.camera.zoom = BoardGeometry.width() / (GroundCoverPlan.FINE_START + step * .001f);
+            camera.center(center);
+            var current = render(board, view.target(), view.commands(), readback, 0);
+            int changed = 0;
+            for (int y = HEIGHT / 2 - radius; y < HEIGHT / 2 + radius; y++) {
+                for (int x = WIDTH / 2 - radius; x < WIDTH / 2 + radius; x++) {
+                    int p = (y * WIDTH + x) * 4;
+                    for (int c = 0; c < 3; c++) {
+                        if (Math.abs((previous.get(p + c) & 255) - (current.get(p + c) & 255)) > 8) {
+                            changed++;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (step != -3) {
+                System.out.printf("Cover transition %s step %+d: %d changed pixels%n", at, step, changed);
+                if (changed > radius * radius / 25) { throw new AssertionError("Cover popped at " + at); }
+            }
+            previous.put(0, current, 0, WIDTH * HEIGHT * 4);
+        }
     }
 
     /** At the far end of the handoff the crop colour has to come from the ground alone. */

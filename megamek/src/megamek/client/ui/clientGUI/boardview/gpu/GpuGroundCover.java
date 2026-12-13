@@ -50,8 +50,7 @@ final class GpuGroundCover implements Disposable {
         final GpuInstancedMesh mesh;
         final ModelInstance instance;
 
-        Template(float[][] ribbons) {
-            var shape = GroundCoverPlan.ribbon(ribbons);
+        Template(GroundCoverPlan.Ribbon shape) {
             mesh = new GpuInstancedMesh(shape.points().length / 7, shape.indices().length,
                   new VertexAttributes(VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.ColorPacked()));
             mesh.setVertices(shape.points());
@@ -85,7 +84,7 @@ final class GpuGroundCover implements Disposable {
         // A blade that does not grow leaves every vertex outside the clip volume.
         return GpuShaderSource.coverVertex(source.replace("void main() {",
               wind + meadow + blade + "\nvoid main() {\nvec3 coverPosition, coverNormal; vec4 coverColor;\n"
-                    + "if (!grassBlade(a_position, coverPosition, coverNormal, coverColor)) {\n"
+                    + "if (!grassBlade(vec4(a_position, a_normal.x), coverPosition, coverNormal, coverColor)) {\n"
                     + "gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }\n"));
     }
 

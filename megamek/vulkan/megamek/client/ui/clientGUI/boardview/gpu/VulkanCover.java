@@ -68,10 +68,9 @@ final class VulkanCover implements AutoCloseable {
         var ribbons = new GroundCoverPlan.Ribbon[first.length - 1];
         int count = 0;
         for (var layer : plan.layers) {
-            for (var level : layer.kind.templates) {
-                var ribbon = GroundCoverPlan.ribbon(level);
+            for (var ribbon : layer.kind.templates) {
                 ribbons[count] = ribbon;
-                indexBytes += ribbon.points().length / 7 * 3 * Float.BYTES;
+                indexBytes += ribbon.points().length / 7 * 4 * Float.BYTES;
                 first[count + 1] = first[count] + ribbon.indices().length;
                 count++;
             }
@@ -82,8 +81,8 @@ final class VulkanCover implements AutoCloseable {
         var positions = data.asFloatBuffer();
         var indices = data.slice(indexBytes, data.capacity() - indexBytes).order(data.order()).asShortBuffer();
         for (var ribbon : ribbons) {
-            int base = positions.position() / 3;
-            for (int i = 0; i < ribbon.points().length; i += 7) { positions.put(ribbon.points(), i, 3); }
+            int base = positions.position() / 4;
+            for (int i = 0; i < ribbon.points().length; i += 7) { positions.put(ribbon.points(), i, 4); }
             for (short index : ribbon.indices()) { indices.put((short) (index + base)); }
         }
     }

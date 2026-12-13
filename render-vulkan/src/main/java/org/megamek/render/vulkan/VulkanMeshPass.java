@@ -50,7 +50,7 @@ public final class VulkanMeshPass implements AutoCloseable {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, fragment == null, 0, Input.UNIT);
     }
 
-    /** A position-only template placed procedurally by instance index. Set 1 supplies the sampled target. */
+    /** A four-float template placed procedurally by instance index. Set 1 supplies the sampled target. */
     public static VulkanMeshPass templates(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, long sampledLayout) {
         if (sampledLayout == 0) { throw new IllegalArgumentException("Missing sampled target layout"); }
@@ -96,7 +96,8 @@ public final class VulkanMeshPass implements AutoCloseable {
                 attributes.get(instance + 3).binding(1).location(13).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             }
             if (template) {
-                bindings.get(0).stride(3 * Float.BYTES);
+                bindings.get(0).stride(4 * Float.BYTES);
+                attributes.get(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
                 bindings.limit(1);
                 attributes.limit(1);
             } else if (solidDepth) {

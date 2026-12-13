@@ -212,7 +212,7 @@ bool groundCover(int part, out CoverRoot root) {
 
 // False when this blade is beyond the density its projected size allows, or grows nowhere: the caller skips the rest of
 // the program. A run draws the candidates its nearest tile needs; farther tiles need fewer of them.
-bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 color) {
+bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 color) {
     // A template's vertices carry their part in z (GpuGroundCover): 0 grass, a meadow's blade or earth tundra's sward;
     // 1 a wheat stalk of a field's stand, upright and stiff, its ear between WHEAT_EAR and the awns closing it; 2 a
     // maize plant's stalk and tassel and 3 to 8 its leaves; 10 a tundra tussock's blade.
@@ -240,6 +240,8 @@ bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     float density = (crop ? share * cropPlants(pixels) : tussock ? share * smoothstep(GRASS_TUFT_START, GRASS_TUFT_STAND, pixels)
           : share * smoothstep(GRASS_START_PIXELS, GRASS_FULL_PIXELS, pixels)) * float(GRASS_ROOTS_PER_HEX);
     if (density <= place.rank) { return false; }
+    // Fine strips start exactly on the coarse edges. Each root unfolds at its own projected size in flight.
+    float t = samplePoint.w + (samplePoint.y - samplePoint.w) * smoothstep(BLADE_FINE_START, BLADE_FINE_FULL, pixels);
     // The ranks between two candidates: the last one standing grows in over them.
     float apart = tussock ? float(GRASS_ROOTS_PER_HEX) / GRASS_TUFT_BLADES : float(GRASS_ROOTS_PER_HEX) / GRASS_TILE_BLADES;
     uint seed = floatBitsToUint(root.x) ^ (floatBitsToUint(root.y) * 1664525u) ^ uint(place.rank);
@@ -268,7 +270,6 @@ bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         float gust = vegetationGust(root.xy);
         // A blast's wind leans the stalk away from ground zero as its front passes (terrain-shocks.glsl).
         vec3 up = normalize(vec3(u_wind.xy * u_wind.z * (.04 + .04 * gust) + shockWind(root.xy) * .8, 1.0));
-        float t = samplePoint.y;
         float tone = grassRandom(seed + 71u);
         if (part == 2) {
             position = root + up * plant * t + side * samplePoint.x * u_coverHexWidth * (t > .9 ? .0016 : .0032) * growth;
@@ -296,7 +297,6 @@ bool grassBlade(vec3 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         return true;
     }
     float meadow = wheat || sward || tussock ? 1.0 : meadowCover(root.xy / u_worldMetre);
-    float t = samplePoint.y;
     float height = wheat ? u_levelHeight * CROP_HEIGHT * mix(.9, 1.06, variation)
           : u_coverHexWidth * mix(.025, GRASS_MAX_HEIGHT, variation) * mix(.55, 1.0, meadow);
     float width = wheat ? u_coverHexWidth * (t > WHEAT_EAR.x && t < WHEAT_EAR.y ? .0026 : .0009)

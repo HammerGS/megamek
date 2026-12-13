@@ -10,6 +10,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import com.badlogic.gdx.utils.ShortArray;
 import megamek.common.board.Coords;
 
 /** A view's visible rows of candidate ground cover. The backend draws each run over its own ground map. */
@@ -30,21 +31,19 @@ final class GroundCoverPlan {
      * below which fewer of them stand, each widening by as much (terrain-grass.glsl).
      */
     static final float TUFT_START_PIXELS = 100, TUFT_STAND_PIXELS = 140, TUFT_KEEP_PIXELS = 400;
-    /**
-     * The blade templates, coarse and fine: each a list of ribbons, each its part (terrain-grass.glsl) and its vertex
-     * pairs as fractions of its length, its tip closing it. Grass is one blade at two or four segments; wheat a stalk
-     * with its ear between vertices at .80 and .96 (terrain-crops.glsl's WHEAT_EAR falls just inside them) and the awns
-     * at the tip; maize its stalk and tassel (part 2) and six leaves alternating up it (parts 3 to 8), each a single
-     * segment in the coarse template, so a plant keeps its leaves across the switch; a tundra tussock's blade (part 10)
-     * arches out from its tuft's centre.
-     */
-    private static final float[][][] GRASS = { { { 0, 0, .5f } }, { { 0, 0, .25f, .5f, .75f } } };
-    private static final float[][][] TUSSOCK = { { { 10, 0, .5f } }, { { 10, 0, .25f, .5f, .75f } } };
-    private static final float[][][] WHEAT = { { { 1, 0, .8f, .96f } }, { { 1, 0, .45f, .8f, .83f, .96f } } };
-    private static final float[][][] MAIZE = {
-          { { 2, 0, .55f, .9f }, { 3, 0, .5f }, { 4, 0, .5f }, { 5, 0, .5f }, { 6, 0, .5f }, { 7, 0, .5f }, { 8, 0, .5f } },
-          { { 2, 0, .3f, .6f, .9f }, { 3, 0, .3f, .6f, .85f }, { 4, 0, .3f, .6f, .85f }, { 5, 0, .3f, .6f, .85f },
-                { 6, 0, .3f, .6f, .85f }, { 7, 0, .3f, .6f, .85f }, { 8, 0, .3f, .6f, .85f } } };
+    // Keep the cheap template at distance. Extra segments grow from a coarse vertex over the next 80 pixels.
+    static final float FINE_START = 280, FINE_FULL = 360;
+
+    // Each strip gives its part, then pairs of (coarse, fine) fractions starting at the root.
+    // Repeated coarse knots collapse onto the same edge. Keep wheat's ear knots on their side of WHEAT_EAR.
+    private static final float[][] GRASS = { { 0, 0, 0, 0, .25f, .5f, .5f, .5f, .75f } };
+    private static final float[][] TUSSOCK = { { 10, 0, 0, 0, .25f, .5f, .5f, .5f, .75f } };
+    private static final float[][] WHEAT = { { 1, 0, 0, 0, .45f, .8f, .8f, .96f, .83f, .96f, .96f } };
+    private static final float[][] MAIZE = {
+          { 2, 0, 0, 0, .3f, .55f, .6f, .9f, .9f }, leaf(3), leaf(4), leaf(5), leaf(6), leaf(7), leaf(8) };
+
+    private static float[] leaf(int part) { return new float[] { part, 0, 0, 0, .3f, .5f, .6f, .5f, .85f }; }
+
     /** The tallest standing blade, as a fraction of the hex width; shared with cosmetic shrub sizing. */
     static final float MAX_HEIGHT_FRACTION = .07f;
 
@@ -57,47 +56,44 @@ final class GroundCoverPlan {
           + "\n#define CROP_ROW_METRES " + BoardBiome.ROW_METRES + "\n#define CROP_SPACING " + GpuBiomeVegetation.CROP_SPACING
           + "\n#define CROP_ROW_HALF_WIDTH " + GpuBiomeVegetation.ROW_HALF_WIDTH
           + "\n#define CROP_STALK_REACH " + GpuBiomeVegetation.STALK_REACH
+          + "\n#define BLADE_FINE_START " + FINE_START + "\n#define BLADE_FINE_FULL " + FINE_FULL
           + "\n#define GRASS_MAX_HEIGHT " + MAX_HEIGHT_FRACTION + "\n";
 
-    /** One template's triangle list with position, normal and packed colour, seven floats per vertex. */
+    /** Both renderers read (side, fraction, part, coarse fraction). GL also needs its normal and colour slots. */
     record Ribbon(float[] points, short[] indices) { }
 
-    static Ribbon ribbon(float[][] ribbons) {
-        int vertices = 0, triangles = 0;
-        for (float[] ribbon : ribbons) {
-            vertices += (ribbon.length - 1) * 2 + 1;
-            triangles += (ribbon.length - 1) * 2 - 1;
-        }
-        float[] points = new float[vertices * 7];
-        short[] indices = new short[triangles * 3];
-        int vertex = 0, index = 0;
-        for (float[] ribbon : ribbons) {
-            int count = (ribbon.length - 1) * 2 + 1;
-            for (int i = 0; i < count; i++) {
-                int at = (vertex + i) * 7;
-                points[at] = i == count - 1 ? 0 : i % 2 == 0 ? -1 : 1;
-                points[at + 1] = i == count - 1 ? 1 : ribbon[1 + i / 2];
-                points[at + 2] = ribbon[0];
-                points[at + 5] = 1;
-                points[at + 6] = Color.WHITE.toFloatBits();
+    private static Ribbon ribbon(float[][] strips, boolean fine) {
+        var points = new FloatArray();
+        var indices = new ShortArray();
+        for (float[] strip : strips) {
+            int vertex = points.size / 7;
+            for (int pair = 1; pair < strip.length; pair += 2) {
+                float coarse = strip[pair];
+                if (!fine && pair > 1 && coarse == strip[pair - 2]) { continue; }
+                float t = fine ? strip[pair + 1] : coarse;
+                for (int side = -1; side <= 1; side += 2) {
+                    points.add(side, t, strip[0], coarse);
+                    points.add(0, 1, Color.WHITE.toFloatBits());
+                }
             }
+            points.add(0, 1, strip[0], 1);
+            points.add(0, 1, Color.WHITE.toFloatBits());
+            int count = points.size / 7 - vertex;
             for (int i = 0; i < count - 2; i++) {
-                indices[index++] = (short) (vertex + (i % 2 == 0 ? i : i + 1));
-                indices[index++] = (short) (vertex + (i % 2 == 0 ? i + 1 : i));
-                indices[index++] = (short) (vertex + i + 2);
+                indices.add((short) (vertex + (i % 2 == 0 ? i : i + 1)),
+                      (short) (vertex + (i % 2 == 0 ? i + 1 : i)), (short) (vertex + i + 2));
             }
-            vertex += count;
         }
-        return new Ribbon(points, indices);
+        return new Ribbon(points.toArray(), indices.toArray());
     }
 
     /** What a kind's tiles draw: its templates, the hexes it can grow on, and the instances a tile needs at a size. */
     enum Kind {
         GRASS(GroundCoverPlan.GRASS), TUSSOCK(GroundCoverPlan.TUSSOCK), WHEAT(GroundCoverPlan.WHEAT), MAIZE(GroundCoverPlan.MAIZE);
 
-        final float[][][] templates;
+        final Ribbon[] templates;
 
-        Kind(float[][][] templates) { this.templates = templates; }
+        Kind(float[][] strips) { templates = new Ribbon[] { ribbon(strips, false), ribbon(strips, true) }; }
 
         /** Whether a hex can grow it, or lend its ground to a neighbour that does (a blend reaches across an edge). */
         boolean grows(BoardScene.Tile tile) {
@@ -290,7 +286,10 @@ final class GroundCoverPlan {
             if (!visible) { return true; }
         }
         Vector3 eye = camera.position, view = camera.direction;
-        float half = (Math.abs(view.x) + Math.abs(view.y)) * tile / 2 + Math.abs(view.z) * (highest - lowest) / 2;
+        // Roots can drift past a tile by 5 m plus a .9 m radius for tussocks, or up to .15 m for crops.
+        float drift = BoardRelief.metres(grass && has(Kind.TUSSOCK) ? 5.9f : .15f);
+        float half = (Math.abs(view.x) + Math.abs(view.y)) * (tile / 2 + drift)
+              + Math.abs(view.z) * ((highest - lowest) / 2 + .001f * BoardGeometry.width());
         for (int row = (int) Math.floor(minY / tile); row <= Math.min((int) Math.floor(maxY / tile), tilesBottom + tilesUp - 1); row++) {
             // The outline's reach across this row of tiles: of every line between two of its points.
             float bottom = row * tile, top = bottom + tile, from = Float.POSITIVE_INFINITY, to = Float.NEGATIVE_INFINITY;
@@ -327,7 +326,7 @@ final class GroundCoverPlan {
                 }
             }
         }
-        fine = pixels >= 280;
+        fine = pixels >= FINE_START;
         return true;
     }
 
