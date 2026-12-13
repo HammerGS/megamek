@@ -8222,7 +8222,7 @@ final class GpuTerrain implements Disposable {
     }
 
     /** Open clear water (neither frozen nor molten, the clear palette): what a beach and a body of open water are of. */
-    private static boolean clearWater(BoardScene.Tile tile) {
+    static boolean clearWater(BoardScene.Tile tile) {
         return openWater(tile) != null && GpuWaterShader.palette(tile.liquid()) == GpuWaterShader.CLEAR;
     }
 
@@ -8485,8 +8485,14 @@ final class GpuTerrain implements Disposable {
     /** Ground's otherwise unused blue range holds the fractional water level, preserving sloped-bed optics. */
     static Color waterColor(float occlusion, float waterHeight, float tint) {
         float level = (waterHeight + BoardGeometry.hexScale()) / BoardGeometry.level();
+        return setWaterLevel(new Color(occlusion, 0, 0, tint), level);
+    }
+
+    static Color setWaterLevel(Color data, float level) {
         float whole = (float) Math.floor(level);
-        return new Color(occlusion, Math.clamp((whole + 64) / 255f, 0, 1), (level - whole) / 8, tint);
+        data.g = Math.clamp((whole + 64) / 255f, 0, 1);
+        data.b = (level - whole) / 8;
+        return data;
     }
 
     /**

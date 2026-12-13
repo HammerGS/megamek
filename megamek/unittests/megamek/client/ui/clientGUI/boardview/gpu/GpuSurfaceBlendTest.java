@@ -224,6 +224,30 @@ class GpuSurfaceBlendTest {
     }
 
     @Test
+    void subdividingASlopingRiverbedPreservesWaterHeightInThePackedMesh() {
+        var groups = new java.util.HashMap<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>>();
+        var polygon = List.of(new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0)).stream()
+              .map(p -> new MeshPartBuilder.VertexInfo().setPos(p).setNor(Vector3.Z).setUV(0, 0)
+                    .setCol(GpuTerrain.waterColor(1, p.x * .2f * BoardGeometry.level() - BoardGeometry.hexScale(),
+                          GpuTerrain.shoreTint(0, 0)))).toList();
+        GpuSurfaceBlend.appendPolygon(groups, BoardScene.Surface.SAND, polygon,
+              p -> BoardSurfaceBlend.solid(p.x < 0 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS), .4f);
+        int interior = 0;
+        for (var triangles : groups.values()) {
+            for (var t : triangles) {
+                for (var point : List.of(t.a(), t.b(), t.c())) {
+                    var v = point.vertex();
+                    int bits = Float.floatToRawIntBits(v.color.toFloatBits());
+                    float level = ((bits >> 8) & 255) - 64 + ((bits >> 16) & 255) * (8f / 255);
+                    assertEquals(.2f * v.position.x, level, 8f / 255, "Water level at " + v.position);
+                    if (v.position.y == 0 && Math.abs(v.position.x) < 1) { interior++; }
+                }
+            }
+        }
+        assertTrue(interior > 0, "Exercise the split edge across level zero");
+    }
+
+    @Test
     void coincidentCliffAndGroundVerticesKeepTheirDistinctShadingRoles() {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c,
               c.getX() < 4 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS, 0, -1, 0));
