@@ -36,7 +36,12 @@ final class VulkanRoads {
     private float[] scratch = new float[0];
 
     // Keep just position, normal and the two UV pairs until the shared mask has a place.
-    private record Coat(Coords owner, String material, Cell cell, float[] data, short[] indices) { }
+    private record Coat(Coords owner, String material, Cell cell, float[] data, short[] indices) {
+        int vertexCount() { return data.length / 10; }
+    }
+
+    int vertexFloats() { return coats.stream().mapToInt(coat -> coat.vertexCount() * 16).reduce(0, Math::addExact); }
+    int indexCount() { return coats.stream().mapToInt(coat -> coat.indices().length).reduce(0, Math::addExact); }
 
     VulkanRoads(GpuAssets assets) {
         this.assets = assets;
@@ -129,7 +134,7 @@ final class VulkanRoads {
         for (Cell cell : ordered) { cell.write(pixels, width, height, row); }
         for (Coat coat : coats) {
             var cell = coat.cell();
-            int count = coat.data().length / 10;
+            int count = coat.vertexCount();
             if (scratch.length < count * 16) { scratch = new float[count * 16]; }
             for (int i = 0; i < count; i++) {
                 int at = i * 16;

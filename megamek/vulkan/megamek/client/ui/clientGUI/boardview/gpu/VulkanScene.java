@@ -247,16 +247,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
             if (previous != null) { emit.accept(previous.join()); }
         }
-        // Keep coats in their own draw range, even if the first road shares the last ground hex.
-        builder.endHex();
-        int firstRoad = builder.draws.size();
-        load.check();
-        load.progress.begin("roads", 1);
-        var atlas = roads.pack(builder);
-        builder.endHex();
         var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
               floor, settings);
-        return builder.finish(hits, atlas, water, firstRoad, load);
+        return builder.finish(hits, roads, water, load);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -657,10 +650,42 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    private Revision finish(Picking picking, VulkanRoads.Atlas atlas, VulkanWater water, int firstRoad, Load load) {
+    /** Reserve the final arrays before the road atlas expands the compact coats into full vertices. */
+    private List<VulkanModel.Material> reserveMeshes(VulkanRoads roads, VulkanWater water) {
+        var materials = new ArrayList<VulkanModel.Material>();
+        int vertexFloats = Math.addExact(vertices.size, Math.addExact(roads.vertexFloats(), water.vertexFloats()));
+        int indexCount = Math.addExact(indices.size, Math.addExact(roads.indexCount(), water.indexCount()));
+        for (var group : placements) {
+            var model = group.model();
+            model.ranges().forEach(range -> materials.add(range.material()));
+            vertexFloats = Math.addExact(vertexFloats, model.packedSize());
+            indexCount = Math.addExact(indexCount, model.indices().length);
+        }
+        for (var models : treeModels.values()) {
+            for (int i = 0; i < models.length; i++) {
+                if (i > 0 && models[i] == models[i - 1]) { continue; }
+                models[i].ranges().forEach(range -> materials.add(range.material()));
+                vertexFloats = Math.addExact(vertexFloats, models[i].packedSize());
+                indexCount = Math.addExact(indexCount, models[i].indices().length);
+            }
+        }
+        if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
+        if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
+        return materials;
+    }
+
+    private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, Load load) {
+        load.check();
+        // Keep coats in their own draw range, even if the first road shares the last ground hex.
+        endHex();
+        int firstRoad = draws.size();
+        load.progress.begin("roads", 1);
+        var materials = reserveMeshes(roads, water);
+        var atlas = roads.pack(this);
+        endHex();
+        int afterRoad = draws.size();
         load.check();
         var atmosphere = load.atmosphere;
-        int afterRoad = draws.size();
         shared.clear();
         Surface soil = null;
         if (planting.wetland()) { GpuWaterShader.prepareDetail(); }
@@ -684,27 +709,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             terrainSlots = Math.max(terrainSlots, scorch + 1);
         }
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
-        var materials = new ArrayList<VulkanModel.Material>();
-        surfaces.values().forEach(layer -> materials.add(layer.material()));
-        int vertexFloats = Math.addExact(vertices.size, water.vertexFloats());
-        int indexCount = Math.addExact(indices.size, water.indexCount());
-        for (var group : placements) {
-            var model = group.model();
-            model.ranges().forEach(range -> materials.add(range.material()));
-            vertexFloats = Math.addExact(vertexFloats, model.packedSize());
-            indexCount = Math.addExact(indexCount, model.indices().length);
-        }
-        for (var models : treeModels.values()) {
-            for (int i = 0; i < models.length; i++) {
-                if (i > 0 && models[i] == models[i - 1]) { continue; }
-                models[i].ranges().forEach(range -> materials.add(range.material()));
-                vertexFloats = Math.addExact(vertexFloats, models[i].packedSize());
-                indexCount = Math.addExact(indexCount, models[i].indices().length);
-            }
-        }
-        // The final sizes are known. Avoid geometric growth and a second full copy when water is appended last.
-        if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
-        if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
+        // Keep the terrain and coat layers ahead of model materials in the texture array.
+        materials.addAll(0, surfaces.values().stream().map(Surface::material).toList());
         load.check();
         var textures = new VulkanTextures(materials, load.progress, () -> load.cancelled);
         load.check();
