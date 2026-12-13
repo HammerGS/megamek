@@ -46,6 +46,11 @@ final class GpuBoardMarks {
     @FunctionalInterface
     interface Triangle {
         void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity);
+
+        default void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, float opacity) {
+            triangle(a, b, c, color, opacity);
+            triangle(c, d, a, color, opacity);
+        }
     }
 
     /** The marks' bands by unit and by hex, in drawing order. */

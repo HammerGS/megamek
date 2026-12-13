@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
@@ -64,18 +65,12 @@ import megamek.logging.MMLogger;
  * they show changed. Owns its meshes, its pulse, its batch and its shape renderer on the GL thread.
  */
 final class GpuBoardOverlay implements Disposable {
-    /** One prototype pixel in hex radii at the prototype's Tactical View zoom, where 38 pixels are 1.25 radii. */
-    static final float PIXEL = 1.25f / 38;
     /** How far the route lies over the ground it crosses, in hex radii; a pinned waypoint's number sits on it there. */
     static final float ROUTE_LIFT = GpuMoveRoute.LIFT;
     /** The vertices of every route and movement mark (Sink). */
     private static final long VERTICES = VertexAttributes.Usage.Position | VertexAttributes.Usage.ColorPacked;
     /** A flight's thrust turns and its way off the map: the HUD's amber. */
     private static final Color FLIGHT_AMBER = new Color(1, .72f, .30f, 1);
-    /** overlay.js:66: the displayed weapon's mount arc, a wedge from .8 to 2.2 hex radii in 28 steps. */
-    private static final float WEDGE_INNER = .8f;
-    private static final float WEDGE_OUTER = 2.2f;
-    private static final int WEDGE_SEGMENTS = 28;
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardOverlay.class);
     /** An incoming artillery round's target mark: a red ring and centre, pulsing once in this many seconds. */
     private static final Color INCOMING_RED = new Color(1, .12f, .08f, 1);
@@ -741,10 +736,8 @@ final class GpuBoardOverlay implements Disposable {
         Sink sink = new Sink(material(tactical));
         // What a step says about its hex stays readable over the Tactical View's unit icons.
         Sink markers = new Sink(markerMaterial());
-        Map<Integer, BoardScene.Unit> shown = new HashMap<>();
-        scene.units().forEach(unit -> shown.putIfAbsent(unit.id(), unit));
-        BoardScene.Unit moving = shown.get(move.entityId());
-        if (GpuMovePlan.drawsRoute(move) && moving != null) {
+        BoardScene.Unit moving = GpuMovePlan.drawsRoute(move) ? unit(scene, move.entityId()) : null;
+        if (moving != null) {
             sink.material(material(true));
             route(sink, markers, moving);
             if (move.traits().flight() != null) {
@@ -752,25 +745,7 @@ final class GpuBoardOverlay implements Disposable {
             }
             sink.material(material(tactical));
         }
-        if (fire.active()) {
-            if (fire.frontArc() != null) {
-                outline(sink, fire.frontArc().hexes(), .03f, false, alpha(Color.WHITE, .3f));
-            }
-            if (fire.solution() != null && fire.solution().wedge() != null) {
-                wedge(sink, fire.solution().wedge());
-            }
-        }
-        BoardScene.Unit attacker = shown.get(physical.actorId());
-        if (physical.active() && attacker != null) {
-            for (int direction = 0; direction < 6; direction++) {
-                BoardScene.Tile tile = scene.tile(attacker.location().coords().translated(direction));
-                if (tile != null && tactical) {
-                    ring(sink, tile, 1.5f * PIXEL, .08f - .75f * PIXEL, 0, alpha(Color.WHITE, .35f));
-                } else if (tile != null) {
-                    ring(sink, tile, .03f, .1f, .02f, alpha(Color.WHITE, .22f));
-                }
-            }
-        }
+        BoardActionGeometry.draw(scene, surfaces, fire, physical, tactical, sink);
         movementMarkers = markers.end();
         return sink.end();
     }
@@ -1086,9 +1061,9 @@ final class GpuBoardOverlay implements Disposable {
         Color color = alpha(rgb(place.rgb()), strength);
         sink.fan(fill, alpha(rgb(place.rgb()), (selected ? .16f : .1f) * strength));
         if (tactical) {
-            ring(sink, tile, (selected ? 2.2f : 1.5f) * PIXEL, .06f, 0, color);
+            ring(scene, surfaces, sink, tile, (selected ? 2.2f : 1.5f) * PIXEL, .06f, 0, color);
         } else {
-            ring(sink, tile, selected ? .07f : .05f, .06f, .03f, color);
+            ring(scene, surfaces, sink, tile, selected ? .07f : .05f, .06f, .03f, color);
         }
         Coords escort = place.place().from();
         BoardScene.Tile escortTile = scene.tile(escort);
@@ -1277,7 +1252,7 @@ final class GpuBoardOverlay implements Disposable {
         sink.fan(fill, alpha(rgb(scoot.rgb()), (chosen ? .14f : .08f) * strength));
         float halfWidth = tactical ? (chosen ? 1.1f : .8f) * PIXEL : chosen ? .035f : .025f;
         for (int direction = 0; direction < 6; direction++) {
-            side(sink, tile, direction, halfWidth, true, color);
+            side(scene, surfaces, sink, tile, direction, halfWidth, true, color);
         }
         for (int index = 0; index < scoot.unitIds().size(); index++) {
             Coords from = scoot.from().get(index);
@@ -1374,7 +1349,7 @@ final class GpuBoardOverlay implements Disposable {
             }
         }
         if (!reached.isEmpty()) {
-            outline(sink, reached, .09f, true, alpha(DAMAGE_HIGH, 1));
+            outline(scene, surfaces, sink, reached, .09f, true, alpha(DAMAGE_HIGH, 1));
         }
         damageNumbers = Map.copyOf(numbers);
     }
@@ -1417,7 +1392,7 @@ final class GpuBoardOverlay implements Disposable {
                 }
             }
             if (!sets.get(band).isEmpty()) {
-                outline(sink, sets.get(band), .09f, band == sets.size() - 1, alpha(colors[band], 1));
+                outline(scene, surfaces, sink, sets.get(band), .09f, band == sets.size() - 1, alpha(colors[band], 1));
             }
         }
     }
@@ -1432,7 +1407,7 @@ final class GpuBoardOverlay implements Disposable {
             }
             fill = new Vector3[7];
             fill[0] = on(tile, BoardGeometry.center(coords, 0), .015f);
-            System.arraycopy(corners(tile, 1, .015f), 0, fill, 1, 6);
+            System.arraycopy(corners(scene, surfaces, tile, 1, .015f, Float.NaN), 0, fill, 1, 6);
             fills.put(coords, fill);
         }
         return fill;
@@ -1493,7 +1468,7 @@ final class GpuBoardOverlay implements Disposable {
             for (var leg : path.legs()) {
                 disc(sink, leg.to(), GpuMoveRoute.STEP_DOT, 16, alpha(moveColor(leg.band()), path.strength()));
             }
-            ring(markers, scene.tile(path.destination().coords()), .05f, .02f, .02f,
+            ring(scene, surfaces, markers, scene.tile(path.destination().coords()), .05f, .02f, .02f,
                   alpha(moveColor(path.band()), path.strength()), path.center().z);
         }
         var arrow = path.arrow();
@@ -1502,7 +1477,7 @@ final class GpuBoardOverlay implements Disposable {
         markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white);
         if (path.legs().isEmpty()) { return; }
         for (var pin : path.pins()) {
-            ring(markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
+            ring(scene, surfaces, markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
         }
     }
 
@@ -1676,115 +1651,11 @@ final class GpuBoardOverlay implements Disposable {
         return new Vector3(center).mulAdd(ahead, along).mulAdd(across, aside);
     }
 
-    /**
-     * overlay.js:66: the displayed weapon's mount arc as a flat mint wedge around the actor, from its start to its
-     * end clockwise, measured from the facing the weapon fires from (E3b's WeaponArc).
-     */
-    private void wedge(Sink sink, GpuFireOrders.WeaponArc arc) {
-        BoardScene.Tile tile = scene.tile(arc.origin());
-        if (tile == null) {
-            return;
-        }
-        Vector3 center = on(tile, BoardGeometry.center(arc.origin(), 0), .08f);
-        // FacingArc's end below its start wraps through 0; 0 to 360 is all around.
-        int degrees = arc.end() > arc.start() ? arc.end() - arc.start() : arc.end() + 360 - arc.start();
-        float from = (arc.facing() * 60 + arc.start()) * MathUtils.degreesToRadians;
-        float sweep = degrees * MathUtils.degreesToRadians / WEDGE_SEGMENTS;
-        Color color = alpha(MINT, .22f);
-        for (int step = 0; step < WEDGE_SEGMENTS; step++) {
-            float a = from + step * sweep;
-            float b = a + sweep;
-            sink.quad(polar(center, a, WEDGE_INNER), polar(center, a, WEDGE_OUTER), polar(center, b, WEDGE_OUTER),
-                  polar(center, b, WEDGE_INNER), color);
-        }
-    }
-
-    /** The point {@code distance} hex radii from {@code center}, {@code angle} radians clockwise from north. */
-    private Vector3 polar(Vector3 center, float angle, float distance) {
-        return new Vector3(center).add(MathUtils.sin(angle) * distance * radius,
-              MathUtils.cos(angle) * distance * radius, 0);
-    }
-
     private Color moveColor(GpuMovePlan.Band band) {
         return rgb(movementColors.get(band));
     }
 
     // Primitives. Sizes are in hex radii, as the prototype's (its hex radius is 1); dy lifts above the surface.
-
-    /** Engine.js hexRing: {@code width} radii wide, its outer edge {@code inset} radii inside the hex edge. */
-    private void ring(Sink sink, BoardScene.Tile tile, float width, float inset, float dy, Color color) {
-        ring(sink, tile, width, inset, dy, color, Float.NaN);
-    }
-
-    private void ring(Sink sink, BoardScene.Tile tile, float width, float inset, float dy, Color color, float plane) {
-        Vector3[] outer = corners(tile, 1 - inset, dy, plane);
-        Vector3[] inner = corners(tile, 1 - inset - width, dy, plane);
-        for (int corner = 0; corner < 6; corner++) {
-            int next = (corner + 1) % 6;
-            sink.quad(outer[corner], outer[next], inner[next], inner[corner], color);
-        }
-    }
-
-    /** The border of a set of hexes: the sides whose neighbour is outside it (overlay.js outlineSet). */
-    private void outline(Sink sink, Set<Coords> set, float halfWidth, boolean dashed, Color color) {
-        for (Coords coords : set) {
-            BoardScene.Tile tile = scene.tile(coords);
-            if (tile == null) {
-                continue;
-            }
-            for (int direction = 0; direction < 6; direction++) {
-                if (!set.contains(coords.translated(direction))) {
-                    side(sink, tile, direction, halfWidth, dashed, color);
-                }
-            }
-        }
-    }
-
-    /** A side of a set's border, just inside the hex edge (overlay.js outlineSet). */
-    private void side(Sink sink, BoardScene.Tile tile, int direction, float halfWidth, boolean dashed, Color color) {
-        edge(sink, tile, direction, .97f, halfWidth, .035f, dashed, color);
-    }
-
-    /**
-     * The side of a hex toward MegaMek direction {@code direction} at {@code fraction} of the radius: solid, or the
-     * prototype's three dashes of 20 % every 34 %.
-     */
-    private void edge(Sink sink, BoardScene.Tile tile, int direction, float fraction, float halfWidth, float dy,
-          boolean dashed, Color color) {
-        Vector3[] corners = corners(tile, fraction, dy);
-        int edge = Math.floorMod(1 - direction, 6);
-        Vector3 a = corners[edge];
-        Vector3 b = corners[(edge + 1) % 6];
-        if (!dashed) {
-            segment(sink, a, b, halfWidth, color);
-            return;
-        }
-        for (float t = 0; t < 1; t += .34f) {
-            segment(sink, lerp(a, b, t), lerp(a, b, Math.min(1, t + .2f)), halfWidth, color);
-        }
-    }
-
-    /** A band from a to b; vertical floor changes use crossed ribbons so every camera bearing can see them. */
-    private void segment(Sink sink, Vector3 a, Vector3 b, float halfWidth, Color color) {
-        float dx = b.x - a.x;
-        float dy = b.y - a.y;
-        float length = (float) Math.hypot(dx, dy);
-        if (length < .001f) {
-            if (Math.abs(a.z - b.z) >= .001f) {
-                float width = halfWidth * radius;
-                sink.quad(a.cpy().add(width, 0, 0), a.cpy().add(-width, 0, 0),
-                      b.cpy().add(-width, 0, 0), b.cpy().add(width, 0, 0), color);
-                sink.quad(a.cpy().add(0, width, 0), a.cpy().add(0, -width, 0),
-                      b.cpy().add(0, -width, 0), b.cpy().add(0, width, 0), color);
-            }
-            return;
-        }
-        float scale = halfWidth * radius / length;
-        float x = -dy * scale;
-        float y = dx * scale;
-        sink.quad(new Vector3(a.x + x, a.y + y, a.z), new Vector3(a.x - x, a.y - y, a.z),
-              new Vector3(b.x - x, b.y - y, b.z), new Vector3(b.x + x, b.y + y, b.z), color);
-    }
 
     private void disc(Sink sink, Vector3 center, float discRadius, int segments, Color color) {
         float size = discRadius * radius;
@@ -1802,7 +1673,7 @@ final class GpuBoardOverlay implements Disposable {
             float from = MathUtils.PI2 * i / segments;
             float to = MathUtils.PI2 * (i + 1) / segments;
             sink.quad(around(center, from, outer), around(center, to, outer), around(center, to, inner),
-                  around(center, from, inner), color);
+                  around(center, from, inner), color, color.a);
         }
     }
 
@@ -1810,26 +1681,6 @@ final class GpuBoardOverlay implements Disposable {
     private Vector3 around(Vector3 center, float angle, float distance) {
         return new Vector3(center).add(MathUtils.cos(angle) * distance * radius,
               MathUtils.sin(angle) * distance * radius, 0);
-    }
-
-    /** The six corners of a hex scaled by {@code fraction} about its centre, on its surface. */
-    private Vector3[] corners(BoardScene.Tile tile, float fraction, float dy) {
-        return corners(tile, fraction, dy, Float.NaN);
-    }
-
-    private Vector3[] corners(BoardScene.Tile tile, float fraction, float dy, float plane) {
-        Vector3 center = BoardGeometry.center(tile.coords(), 0);
-        Vector3[] corners = new Vector3[6];
-        for (int corner = 0; corner < 6; corner++) {
-            Vector3 point = BoardGeometry.inset(BoardGeometry.corner(tile.coords(), 0, corner), center, 1 - fraction);
-            if (Float.isFinite(plane)) {
-                point.z = plane + dy * radius;
-            } else {
-                on(tile, point, dy);
-            }
-            corners[corner] = point;
-        }
-        return corners;
     }
 
     private boolean onGround(BoardScene.Waypoint point) {
@@ -1896,7 +1747,7 @@ final class GpuBoardOverlay implements Disposable {
     }
 
     /** One model of vertex-coloured triangles, in parts small enough for 16-bit indices. */
-    private static final class Sink {
+    private static final class Sink implements Triangle {
         /** ModelBuilder starts a new mesh once one holds 32768 vertices, so a part may add this many more. */
         private static final int PART_VERTICES = 30000;
         private final ModelBuilder builder = new ModelBuilder();
@@ -1917,6 +1768,12 @@ final class GpuBoardOverlay implements Disposable {
         }
 
         void triangle(Vector3 a, Vector3 b, Vector3 c, Color color) {
+            triangle(a, b, c, color, color.a);
+        }
+
+        @Override
+        public void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity) {
+            if (color.a != opacity) { color = alpha(color, opacity); }
             MeshPartBuilder mesh = reserve(3);
             mesh.triangle(mesh.vertex(a, null, color, null), mesh.vertex(b, null, color, null),
                   mesh.vertex(c, null, color, null));
@@ -1936,7 +1793,9 @@ final class GpuBoardOverlay implements Disposable {
             mesh.triangle(center, previous, first);
         }
 
-        void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color) {
+        @Override
+        public void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, float opacity) {
+            if (color.a != opacity) { color = alpha(color, opacity); }
             MeshPartBuilder mesh = reserve(4);
             short first = mesh.vertex(a, null, color, null);
             short second = mesh.vertex(b, null, color, null);
