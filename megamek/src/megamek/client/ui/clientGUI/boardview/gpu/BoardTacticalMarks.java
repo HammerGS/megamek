@@ -69,11 +69,14 @@ final class BoardTacticalMarks {
      * after each velocity change only add stray borders.
      */
     BoardTactical capture(BoardClientState view, boolean planner) {
-        return capture(view, planner, false);
+        return capture(view, planner, false, List.of());
     }
 
-    /** As {@link #capture(BoardClientState, boolean)}, leaving out the movement envelope for a {@code flight}. */
-    BoardTactical capture(BoardClientState view, boolean planner, boolean flight) {
+    /**
+     * As {@link #capture(BoardClientState, boolean)}, leaving out the movement envelope for a {@code flight}; a
+     * spheroid's {@code reach} (its own envelope marks, else empty) takes its place.
+     */
+    BoardTactical capture(BoardClientState view, boolean planner, boolean flight, List<TacticalMark> reach) {
         Board board = view.getBoard();
         Game game = view.getGame();
         List<TacticalMark> marks = view.getMarks();
@@ -87,6 +90,7 @@ final class BoardTacticalMarks {
             // Areas lie under the other markings, as on the 2D board.
             marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea)
                   .filter(mark -> !flight || !(mark instanceof TacticalMark.Envelope)).toList());
+            marks(graphics, view, reach);
             orbitalBombardment(graphics, view);
             BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                   local -> hexes(local, view.getHighlightedEntityHexes(), hex -> outline(hex, UIUtil.uiGreen(), 2)));

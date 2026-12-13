@@ -158,8 +158,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
             return;
         }
         if (!ghost.home() && inputs.view().hoveredUnit() != move.entityId()) {
+            // A ghost over the unit's own hex (an Immelmann's climb) would read through any of the tag: it hides.
+            boolean over = !move.route().isEmpty() && move.route().getLast().coords().equals(position(inputs, move));
             nameplates.yieldTo(move.entityId(), new Rectangle(ghost.ground().x - ghost.width() / 2, ghost.ground().y,
-                  ghost.width(), ghost.height()));
+                  ghost.width(), ghost.height()), over ? 0 : GpuNameplates.YIELDED_TAG_OPACITY);
         }
         // Walk-on step 1: Enter settles the entry hex, facing, height, mode and setup; step 2's ✕ goes back to it.
         entering = settingUp && entry.placed();
@@ -170,6 +172,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         boolean waits = !entering && !usable(command(mainId));
         chip.main(entering ? text("GpuBoard.hud.move.entry.enter")
               : staying ? text("GpuBoard.hud.move.hold")
+              : flight ? text("GpuBoard.hud.move.confirmFlight", flying.thrust(), flying.safe())
               : text("GpuBoard.hud.move.confirmPlan", move.typeLabel(), move.cost(), move.budget()),
               entering ? text("GpuBoard.hud.move.entry.enterTip",
                     GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
@@ -226,6 +229,12 @@ final class GpuMoveConfirm implements GpuHud.Component {
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)), true, root.getParent(),
                   ghost.middle(), ghost.width, chip);
         }
+    }
+
+    /** The unit's hex on the board now, or null off it. */
+    private static Coords position(GpuHud.Inputs inputs, GpuMovePlan.Snapshot move) {
+        GpuBattleStatus.UnitStatus unit = GpuHudState.unit(inputs.frame().status(), move.entityId());
+        return unit == null ? null : unit.position();
     }
 
     /** The route's gait colour: its last step's band in the player's movement colours, or null. */
@@ -322,7 +331,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
             }
             coords = last.coords();
             level = last.level();
-            home = onBoard && coords.equals(unit.position());
+            // A flight's ghost that climbs or dives in place (an Immelmann, a Split-S) hangs over the unit, not on it.
+            BoardScene.Unit drawn = flight ? drawn(scene, move.entityId()) : null;
+            home = onBoard && coords.equals(unit.position())
+                  && (drawn == null || Math.abs(drawn.location().elevation() - level) < .5f);
         }
         BoardScene.Tile tile = scene.tile(coords);
         Vector2 point = tile == null ? null : screen(inputs, tile, level);

@@ -2049,7 +2049,7 @@ final class GpuCommandDock implements GpuHud.Component {
         } else if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
         } else if (flight.spheroid() != null && flight.spheroid().sinks()) {
-            note(text("GpuBoard.hud.flight.noteSpheroidSinks"), UiTheme.AMBER, "warn");
+            note(text("GpuBoard.hud.flight.noteSpheroidSinks", flight.spheroid().reach()), UiTheme.AMBER, "warn");
         } else if (flight.actions().facing() != ManeuverType.MAN_NONE) {
             note(text("GpuBoard.hud.flight.noteFacing", GpuFlightActions.name(flight.actions().facing())),
                   UiTheme.MINT, "turn-right");

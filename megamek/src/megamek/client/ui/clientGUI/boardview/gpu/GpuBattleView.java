@@ -43,8 +43,10 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.ConvexHull;
 import com.badlogic.gdx.math.Interpolation;
+import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Plane;
 import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -2609,6 +2611,8 @@ class GpuBattleView extends ApplicationAdapter {
 
 
     /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
+    /** A turning drag reads no facing this close to the model's middle, in hex widths. */
+    private static final float AIM_DEAD_ZONE = .3f;
     private static final float STACK_SPREAD = 0.22f;
 
     /**
@@ -3888,6 +3892,63 @@ class GpuBattleView extends ApplicationAdapter {
             return unitPicking.distance(ghost, ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
         }
 
+        /**
+         * The hex beside {@code from} a turning drag aims at. The pointer is read around the model it turns (the
+         * route's ghost there, else the selected unit), on the level plane at that model's height: a flight's model
+         * hangs high above its hex, where the ground under the pointer lies elsewhere. Null over the HUD and near the
+         * model's middle, where no facing reads.
+         */
+        private Coords aimFrom(Coords from, int x, int y) {
+            if (ui.hit(x, y)) {
+                return null;
+            }
+            Vector3 pivot = turnPivot(from);
+            if (pivot == null) {
+                return pick(x, y);
+            }
+            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            Vector3 point = new Vector3();
+            if (!Intersector.intersectRayPlane(ray, new Plane(Vector3.Z, -pivot.z), point)) {
+                return null;
+            }
+            float dx = point.x - pivot.x;
+            float dy = point.y - pivot.y;
+            float dead = BoardGeometry.width() * AIM_DEAD_ZONE;
+            if (dx * dx + dy * dy < dead * dead) {
+                return null;
+            }
+            Coords aimed = null;
+            float best = Float.NEGATIVE_INFINITY;
+            for (int direction = 0; direction < 6; direction++) {
+                Coords next = from.translated(direction);
+                float nx = BoardGeometry.centerX(next) - BoardGeometry.centerX(from);
+                float ny = BoardGeometry.centerY(next) - BoardGeometry.centerY(from);
+                float along = (nx * dx + ny * dy) / (float) Math.sqrt(nx * nx + ny * ny);
+                if (along > best) {
+                    best = along;
+                    aimed = next;
+                }
+            }
+            return aimed;
+        }
+
+        /** Where the model a drag on {@code from} turns stands: the route's ghost there, else the selected unit. */
+        private Vector3 turnPivot(Coords from) {
+            ModelInstance ghost = overlay.ghostInstance();
+            if (ghost != null && from.equals(overlay.ghostHex())) {
+                return ghost.transform.getTranslation(new Vector3());
+            }
+            for (BoardScene.Unit unit : scene == null ? List.<BoardScene.Unit>of() : scene.units()) {
+                ModelInstance instance = unit.id() == scene.selectedId() && from.equals(unit.location().coords())
+                      ? unitInstances.get(unit.id() + ":" + unit.part()) : null;
+                if (instance != null) {
+                    return instance.transform.getTranslation(new Vector3());
+                }
+            }
+            return null;
+        }
+
         private Pick pickSelection(int x, int y) {
             if (scene == null || reloadingAssets || assetReloadFailed) {
                 return new Pick(null, Entity.NONE, Float.NaN, false);
@@ -4056,9 +4117,10 @@ class GpuBattleView extends ApplicationAdapter {
                 return true;
             }
             if (facingFrom != null && ui instanceof GpuHud hud) {
-                // Deployment's turning drag: the placed unit faces the hex under the pointer; the release clicks nothing.
+                // Deployment's turning drag: the placed unit faces the pointer around the model it turns; the release
+                // clicks nothing.
                 dragged = true;
-                Coords at = ui.hit(x, y) ? null : pick(x, y);
+                Coords at = aimFrom(facingFrom, x, y);
                 if (at != null && !at.equals(facingFrom) && !at.equals(facedHex)
                       && hud.facesFrom(facingFrom, facedHex != null)) {
                     facedHex = at;

@@ -1384,7 +1384,8 @@ class GpuCommandDockSmokeTest {
             assertNull(dock.find("dock-decelerate"));
             assertNull(dock.find("dock-accelerate"));
             assertFalse(button(dock, "dock-turn-left").isDisabled());
-            assertEquals(Messages.getString("GpuBoard.hud.flight.noteSpheroidSinks"), label(dock, "dock-stand-note"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteSpheroidSinks", 8),
+                  label(dock, "dock-stand-note"));
             assertEquals(Messages.getString("GpuBoard.hud.flight.movedNone", 8), label(dock, "dock-flown"));
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-flight-spheroid").dispose();
