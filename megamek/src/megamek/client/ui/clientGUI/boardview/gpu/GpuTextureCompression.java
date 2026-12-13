@@ -271,7 +271,10 @@ final class GpuTextureCompression {
      * null where the code cannot be named, and then nothing is kept.
      */
     static String cookKey(List<String> parts) {
-        String code = code();
+        return cookKey(code(), parts);
+    }
+
+    static String cookKey(String code, List<String> parts) {
         if (code == null) { return null; }
         var digest = sha256();
         digest.update(code.getBytes(StandardCharsets.UTF_8));
@@ -369,11 +372,40 @@ final class GpuTextureCompression {
         }
     }
 
+    /** Hash only the classes involved in a fixed cooking pipeline. JAR and loose classes share the same keys. */
+    static String cookingCode(Class<?>... classes) {
+        var hash = sha256();
+        hash.update(libraryVersions().getBytes(StandardCharsets.UTF_8));
+        var names = new java.util.TreeSet<String>();
+        try {
+            for (var type : classes) {
+                for (var member : type.getNestMembers()) {
+                    names.add("/" + member.getName().replace('.', '/') + ".class");
+                }
+            }
+            byte[] buffer = new byte[16384];
+            for (String path : names) {
+                try (var input = GpuTextureCompression.class.getResourceAsStream(path)) {
+                    if (input == null) { return null; }
+                    for (int n; (n = input.read(buffer)) > 0;) { hash.update(buffer, 0, n); }
+                }
+            }
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            LOGGER.info("Cannot fingerprint material classes: {}", failure.toString());
+            return null;
+        }
+        return HexFormat.of().formatHex(hash.digest());
+    }
+
+    private static String libraryVersions() {
+        return "libGDX " + com.badlogic.gdx.Version.VERSION + " LWJGL " + org.lwjgl.Version.getVersion();
+    }
+
     private static String code;
     private static boolean codeRead;
 
     /**
-     * The code that cooks, for every {@link #cookKey}: a digest of the libraries' versions and of each place on the
+     * The code for OpenGL arrays with arbitrary layer suppliers: a digest of the libraries' versions and of each place on the
      * class path that holds this package, a folder by its class files' names, lengths and times, a jar by its path,
      * length and time. A build that changes how a layer is made therefore never reads one an older build made. Null
      * where a place is neither.
@@ -382,7 +414,7 @@ final class GpuTextureCompression {
         if (codeRead) { return code; }
         codeRead = true;
         var lines = new java.util.TreeSet<String>();
-        lines.add("libGDX " + com.badlogic.gdx.Version.VERSION + " LWJGL " + org.lwjgl.Version.getVersion());
+        lines.add(libraryVersions());
         try {
             var loader = GpuTextureCompression.class.getClassLoader();
             String folder = GpuTextureCompression.class.getPackageName().replace('.', '/');

@@ -31,6 +31,12 @@ final class VulkanTextures {
     static final int SIZE = 512;
     static final int LEVELS = GpuTextureCompression.levelCount(SIZE, SIZE);
 
+    // Only CPU map decoding, channel packing and mip generation affect the stored RGBA chains.
+    // Include new cooking dependencies here. HUD, shader and device changes reuse the same files.
+    private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanTextures.class,
+          GpuTextureCompression.class, GpuAssets.class, GpuColorTexture.class, GpuLinearImage.class, GpuColor.class,
+          GpuMaterialMaps.class, GodotMaterial.class);
+
     private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final Planes standard, trees;
@@ -183,7 +189,7 @@ final class VulkanTextures {
             // Embedded images retain their path and index even when a GLB is edited.
             if (image != null && image.encoded() != null) { parts.add(GpuTextureCompression.digest(image.encoded())); }
         }
-        return GpuTextureCompression.cookKey(parts);
+        return GpuTextureCompression.cookKey(COOKING_CODE, parts);
     }
 
     /** Keep all maps in one source-checked KTX. Normal mip levels are already RGBA before packing XY for Vulkan. */
