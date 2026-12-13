@@ -61,7 +61,6 @@ import megamek.client.lobby.RequisitionSearch;
 import megamek.client.lobby.RequisitionSkills;
 import megamek.client.lobby.UnitConfigForm;
 import megamek.client.ui.Messages;
-import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
@@ -562,7 +561,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
 
             @Override
             public void helpContents() {
-                window.runMenuItem(ClientGUI.HELP_CONTENTS);
+                window.helpContents();
             }
 
             @Override

@@ -415,6 +415,14 @@ public final class BotSetupForm {
         refreshPresets();
     }
 
+    /** The Connect page supplies the bot name before a client, other players or a board exist. */
+    public static BotSetupForm connecting(String name) {
+        ClientPreferences preferences = PreferenceManager.getClientPreferences();
+        return new BotSetupForm(name, name, Set.of(), new BehaviorSettings(), null, preferences.getUseCASPAR(),
+              preferences.getEnableExperimentalBotFeatures(), Presets.factory(), Map.of(), null,
+              new BotTargetPicker(false, List.of(), Map.of(), Map.of()));
+    }
+
     /**
      * Swing thread: the setup of the local bot {@code fixedName} (null for a new bot), read from the client as the
      * Swing dialog reads it.

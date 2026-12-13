@@ -383,6 +383,36 @@ class LobbyNativeDialogsSmokeTest {
     }
 
     @Test
+    void connectAsBotWaitsForConfirmationAndKeepsTheNameFromTheConnectPage() {
+        UiTestStage.run(ui -> {
+            GpuStartWindow window = mock(GpuStartWindow.class);
+            when(window.content()).thenReturn(mock(StartScreenContent.class));
+            GpuStartScreen screen = new GpuStartScreen(window, false, GUIPreferences.getInstance());
+            screen.kit = ui.kit;
+            screen.stage = ui.stage;
+            screen.dialogs = new LobbyNativeDialogs(ui.kit, ui.stage, false);
+            screen.connectPage.buildConnectPage();
+            List<LobbyPlayerController.BotSetup> joined = new ArrayList<>();
+            screen.connectPage.configureBot(BotSetupForm.connecting("Visitor"), joined::add);
+            ui.draw();
+            assertNull(ui.stage.getRoot().findActor("bot-name"));
+            click(ui, find(ui, "bot-cancel"));
+            assertTrue(joined.isEmpty());
+            assertFalse(screen.dialogs.isOpen());
+
+            screen.connectPage.configureBot(BotSetupForm.connecting("Visitor"), joined::add);
+            ui.draw();
+            click(ui, find(ui, "bot-ok"));
+            assertEquals(1, joined.size());
+            assertEquals("Visitor", joined.getFirst().name());
+            assertEquals(AIType.PRINCESS, joined.getFirst().type());
+            assertNotNull(joined.getFirst().behavior());
+            assertFalse(screen.dialogs.isOpen());
+            screen.dialogs.dispose();
+        });
+    }
+
+    @Test
     void theBotSetupHandsBackWhatWasClicked() {
         UiTestStage.run(ui -> {
             Map<String, BehaviorSettings> stored = new TreeMap<>();

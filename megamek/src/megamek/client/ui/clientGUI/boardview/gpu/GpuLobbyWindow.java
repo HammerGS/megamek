@@ -24,10 +24,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
-import javax.swing.JMenu;
-import javax.swing.JMenuItem;
-import javax.swing.JPopupMenu;
-import javax.swing.MenuElement;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
@@ -1231,41 +1227,14 @@ public final class GpuLobbyWindow {
         });
     }
 
-    /**
-     * Any thread: runs the hidden menu bar's item whose action command is {@code command} (an item made from an action
-     * answers to its text), as clicking it did.
-     */
-    void runMenuItem(String command) {
+    /** Open the guide over this lobby, reading its chapters off the render thread. */
+    void helpContents() {
         SwingUtilities.invokeLater(() -> {
-            if (closing || swingDialogs.blocked()) {
-                return;
-            }
-            JMenuItem item = menuItem(gui.getMenuBar(), command);
-            if (item == null) {
-                LOGGER.warn("No lobby menu item {}", command);
-            } else if (item.isEnabled()) {
-                item.doClick(0);
+            if (!closing && !swingDialogs.blocked()) {
+                tools.helpDocument(Messages.getString("CommonMenuBar.HelpMenu"),
+                      new File(MMConstants.MEGAMEK_README_FILE_PATH));
             }
         });
-    }
-
-    private static @Nullable JMenuItem menuItem(MenuElement parent, String command) {
-        for (MenuElement element : parent.getSubElements()) {
-            if (element instanceof JMenu menu) {
-                JMenuItem found = menuItem(menu.getPopupMenu(), command);
-                if (found != null) {
-                    return found;
-                }
-            } else if (element instanceof JMenuItem item && command.equals(item.getActionCommand())) {
-                return item;
-            } else if (element instanceof JPopupMenu popup) {
-                JMenuItem found = menuItem(popup, command);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
     }
 
     /** Any thread: asks for a file through the system's dialog and saves the game to it, as the menu bar's Save did. */
@@ -1726,6 +1695,17 @@ public final class GpuLobbyWindow {
     /** The lobby's file routes, which ask the system's file dialog; Swing thread. */
     LobbyFiles files() {
         return files;
+    }
+
+    /** Routes a report from a game error to the lobby that owns the client. */
+    public static boolean showBugReport(@Nullable Client client) {
+        GpuLobbyWindow window = active;
+        if (client == null || window == null || window.closing || window.screen == null
+              || window.gui.getClient() != client) {
+            return false;
+        }
+        window.reportBug();
+        return true;
     }
 
     /** Any thread: shows Report a Bug natively over the lobby; its button packages the game and the logs. */

@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -39,6 +40,9 @@ import com.badlogic.gdx.utils.Os;
 import com.badlogic.gdx.utils.SharedLibraryLoader;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
+import megamek.client.bot.AIType;
+import megamek.client.bot.princess.BehaviorSettings;
+import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.HelpDocument;
 import megamek.client.lobby.LobbyError;
 import megamek.client.lobby.LobbyFiles;
@@ -870,6 +874,17 @@ public final class GpuStartWindow {
         } else {
             start(connects, request);
         }
+    }
+
+    /** EDT. Open the native bot settings before joining, using the same launch lifecycle as a player. */
+    public static void configureBot(String name, BiConsumer<AIType, BehaviorSettings> join) {
+        GpuStartWindow window = open;
+        if (window == null || window.closeRequested) {
+            return;
+        }
+        BotSetupForm form = BotSetupForm.connecting(name);
+        window.post(() -> window.screen.connectPage.configureBot(form,
+              setup -> start(chosen -> join.accept(chosen.type(), chosen.behavior()), setup)));
     }
 
     /** Any thread: asks MegaMek, on the Swing thread, to host the saved game the Load game page describes. */

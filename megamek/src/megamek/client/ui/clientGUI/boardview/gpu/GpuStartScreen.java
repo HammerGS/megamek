@@ -562,8 +562,8 @@ final class GpuStartScreen extends ApplicationAdapter {
                       scenarioPage::lastScenario));
                 items.add(pageButton("button-secondary", "StartScreen.connect", Page.CONNECT));
                 items.add(overline("StartScreen.tools"));
-                items.add(item("button-quiet", "StartScreen.mapEditor", Action.MAP_EDITOR, null));
-                items.add(item("button-quiet", "StartScreen.openMap", Action.OPEN_MAP, null));
+                items.add(tool("StartScreen.mapEditor", () -> window.dispatch(Action.MAP_EDITOR)));
+                items.add(tool("StartScreen.openMap", () -> window.dispatch(Action.OPEN_MAP)));
                 items.add(tool("StartScreen.unitBrowser", () -> new GpuUnitBrowser(GpuHost::post).browse(dialogs)));
                 unitCacheItem = kit.button("button-quiet", null, Messages.getString("StartScreen.unitCache"),
                       StartUnitCachePage.detail());
@@ -571,7 +571,8 @@ final class GpuStartScreen extends ApplicationAdapter {
                 UiKit.onChange(unitCacheItem, () -> showPage(Page.UNIT_CACHE));
                 items.add(unitCacheItem);
                 items.add(tool("StartScreen.randomArmy", () -> new StartRandomArmy(this).open()));
-                items.add(item("button-quiet", "StartScreen.skinEditor", Action.SKIN_EDITOR, null));
+                items.add(tool("StartScreen.skinEditor", () -> dialogs.confirm(Messages.getString("StartScreen.skinEditor"),
+                      Messages.getString("StartScreen.skinEditorWarning"), () -> window.dispatch(Action.SKIN_EDITOR))));
             } else if (shown == Page.MAIN) {
                 content.menu().forEach(entry -> items.add(menuItem(entry)));
             } else {
@@ -635,14 +636,6 @@ final class GpuStartScreen extends ApplicationAdapter {
         UiButton button = kit.button("button-quiet", null, Messages.getString(key), null);
         leftAligned(button);
         UiKit.onChange(button, open);
-        return button;
-    }
-
-    /** A menu button; with Ctrl held, it asks for {@code withControl} instead, where there is one. */
-    private UiButton item(String style, String key, Action action, Action withControl) {
-        UiButton button = kit.button(style, null, Messages.getString(key), null);
-        leftAligned(button);
-        UiKit.onChange(button, () -> window.dispatch(withControl != null && controlHeld() ? withControl : action));
         return button;
     }
 
