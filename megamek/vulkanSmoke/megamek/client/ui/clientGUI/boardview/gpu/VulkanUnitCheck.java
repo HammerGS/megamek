@@ -24,7 +24,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var after = fixture.after();
         var from = center(fixture.movement().path().getFirst());
         var to = center(fixture.movement().path().getLast());
-        var playback = new UnitPlayback();
+        var playback = fixture.timeline();
         boolean tactical = camera.tactical(), eid = board.eid();
         board.eid(false);
         camera.setTactical(false, before);
@@ -35,14 +35,10 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             board.units(empty, playback);
             var image = render(board, target, commands, readback, 0);
             var clean = ByteBuffer.allocate(image.remaining()).order(image.order()).put(image.duplicate()).flip();
-            playback.accept(List.of(new BoardScene.SceneUpdate(before)), before, ignored -> false);
             int id = fixture.id();
             var start = check.frame(playback, before, id, from, null);
             var speed = UnitMotion.Speed.NORMAL;
-            playback.accept(List.of(fixture.movement(), new BoardScene.SceneUpdate(after)), after, ignored -> false);
-            playback.advance(0, speed);
-            var motion = playback.motions.get(id);
-            if (motion == null || !motion.isMoving()) { throw new AssertionError("No walk queued"); }
+            var motion = fixture.startWalk(playback);
             playback.advance(.5 * motion.remainingSeconds() / speed.rate, speed);
             var position = motion.surfacePosition(after);
             if (Math.min(position.dst(from), position.dst(to)) < from.dst(to) * .2f) {

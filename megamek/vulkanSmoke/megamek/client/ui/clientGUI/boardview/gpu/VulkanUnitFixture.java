@@ -22,6 +22,20 @@ import megamek.common.units.UnitLocation;
 
 /** A live board source captures a sensor update and a friendly walk on the EDT. */
 record VulkanUnitFixture(BoardScene before, BoardScene after, BoardScene.Movement movement, int id) {
+    UnitPlayback timeline() {
+        var playback = new UnitPlayback();
+        playback.accept(List.of(new BoardScene.SceneUpdate(before)), before, ignored -> false);
+        return playback;
+    }
+
+    UnitMotion startWalk(UnitPlayback playback) {
+        playback.accept(List.of(movement, new BoardScene.SceneUpdate(after)), after, ignored -> false);
+        playback.advance(0, UnitMotion.Speed.NORMAL);
+        var motion = playback.motions.get(id);
+        if (motion == null || !motion.isMoving()) { throw new AssertionError("No walk queued"); }
+        return motion;
+    }
+
     static VulkanUnitFixture capture(File input) throws Exception {
         var game = new Game();
         var board = GpuBoardWindow.loadPreview(input);

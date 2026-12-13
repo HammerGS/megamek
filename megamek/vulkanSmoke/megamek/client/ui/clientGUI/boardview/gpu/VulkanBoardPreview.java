@@ -116,7 +116,7 @@ public final class VulkanBoardPreview {
                   board.uploadBytes(), board.stagingBytes(), cache.loaded(), cache.save());
             if (present) {
                 board.eid(eid);
-                present(window, gpu, target, board, camera, scene, visible);
+                present(window, gpu, target, board, camera, fixture, visible);
             } else {
                 try (var readback = new VulkanBuffer(gpu, 12 * WIDTH * HEIGHT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                     var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
@@ -158,7 +158,18 @@ public final class VulkanBoardPreview {
     }
 
     private static void present(VulkanWindow window, VulkanDevice gpu, VulkanTarget target, VulkanBoardRenderer board,
-          BoardCamera camera, BoardScene scene, boolean visible) {
+          BoardCamera camera, VulkanUnitFixture fixture, boolean visible) {
+        var scene = fixture.before();
+        var playback = fixture.movement() == null ? null : fixture.timeline();
+        var motion = playback == null ? null : fixture.startWalk(playback);
+        var destination = motion == null ? null : motion.destination();
+        var speed = UnitMotion.Speed.NORMAL;
+        double testStep = motion == null ? 0 : motion.remainingSeconds() / speed.rate / 6;
+        if (motion != null) {
+            var start = motion.position().cpy();
+            camera.center(start.lerp(destination, .5f));
+            camera.zoom(BoardGeometry.width() / (160 * camera.camera.zoom));
+        }
         try (var chain = new VulkanSwapchain(gpu);
               var input = new VulkanInput(window.handle(), scene, camera, (x, y) -> {
                   var unit = board.pickUnit(x, y, window.width(), window.height());
@@ -169,14 +180,24 @@ public final class VulkanBoardPreview {
                   var hit = board.pick(x, y, window.width(), window.height());
                   window.title(hit == null ? "MegaMek" : "MegaMek - " + hit.coords().getBoardNum());
               })) {
-            int shown = 0;
+            int shown = 0, advanced = -1;
             while (window.poll(target, chain)) {
-                input.update(target.width(), target.height(), board);
+                float elapsed = input.update(target.width(), target.height(), board);
                 if (!visible && shown < 8) { camera.orbit(.5f, 0); }
+                if (playback != null && playback.busy() && (visible || advanced != shown)) {
+                    // The hidden resize test must cross the walk even on fast or heavily loaded machines.
+                    advanced = shown;
+                    double step = visible ? elapsed : testStep;
+                    playback.advance(shown == 0 ? 0 : step, speed);
+                    board.units(playback.present(fixture.after()), playback);
+                }
                 if (!chain.present(target, board)) { continue; }
                 shown++;
                 if (!visible) {
-                    if (shown == 4) { window.resize(1024, 768); }
+                    if (shown == 4) {
+                        if (motion != null && !motion.isMoving()) { throw new AssertionError("Walk skipped resize"); }
+                        window.resize(1024, 768);
+                    }
                     if (shown == 8) {
                         window.resize(WIDTH, HEIGHT);
                         board.eid(false);
@@ -185,7 +206,12 @@ public final class VulkanBoardPreview {
                     if (shown == 12) { break; }
                 }
             }
-            System.out.println("Presented " + shown + " board frames");
+            if (!visible && motion != null && (motion.isMoving()
+                  || !motion.position().epsilonEquals(destination, .001f))) {
+                throw new AssertionError("Walk ended at " + motion.position() + " instead of " + destination
+                      + " after " + shown + " frames");
+            }
+            System.out.println("Presented " + shown + " board frames" + (motion == null ? "" : " with unit playback"));
         }
     }
 

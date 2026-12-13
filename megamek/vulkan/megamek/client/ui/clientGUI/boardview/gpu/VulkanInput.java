@@ -125,9 +125,10 @@ final class VulkanInput implements AutoCloseable {
     }
 
     /** After polling, apply input in framebuffer pixels. Picks use a top-left origin, zoom uses bottom-left. */
-    void update(int framebufferWidth, int framebufferHeight, VulkanBoardRenderer board) {
+    /** Return the same elapsed time used by the camera to the board's animation clock. */
+    float update(int framebufferWidth, int framebufferHeight, VulkanBoardRenderer board) {
         glfwGetWindowSize(window, width, height);
-        if (framebufferWidth <= 0 || framebufferHeight <= 0 || width[0] <= 0 || height[0] <= 0) { return; }
+        if (framebufferWidth <= 0 || framebufferHeight <= 0 || width[0] <= 0 || height[0] <= 0) { return 0; }
         float sx = (float) framebufferWidth / width[0], sy = (float) framebufferHeight / height[0];
         glfwGetWindowContentScale(window, dpiX, dpiY);
         logicalScale = DisplayScale.calculate(width[0], height[0], Math.max(dpiX[0], dpiY[0]), sx, 1);
@@ -188,6 +189,7 @@ final class VulkanInput implements AutoCloseable {
                 pick.accept((int) (clickX * sx), (int) (clickY * sy));
             }
         }
+        return elapsed;
     }
 
     private static void free(Callback callback) {
