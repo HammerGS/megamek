@@ -35,11 +35,12 @@ import megamek.common.weapons.TeleMissile;
  * still owes, each marked with the turn it allows there; {@code exit} where those leave the map, null while they end on
  * it. {@code rolls} are the control rolls the move would make the server ask for (MovePathHandler), {@code stalls}
  * whether one of them is a stall. {@code fuel} is the fuel left and {@code fuelUsed} what the move burns, both -1
- * without fuel consumption. {@code actions} are its maneuvers, evading, landing and launching.
+ * without fuel consumption. {@code actions} are its maneuvers, evading, landing and launching. {@code spheroid} is set
+ * while it moves as a spheroid in atmosphere, which its velocity doesn't carry: nothing is owed then.
  */
 record GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
       Turn turnLeft, Turn turnRight, List<Owed> owed, @Nullable Exit exit, List<Roll> rolls, int fuel,
-      int fuelUsed, GpuFlightActions actions) {
+      int fuelUsed, GpuFlightActions actions, @Nullable Spheroid spheroid) {
 
     /** On a ground map, the hexes a fighter flies before its first thrust turn and between turns (TW p. 241). */
     static final int GROUND_TURN_HEXES = 8;
@@ -48,6 +49,21 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
         owed = List.copyOf(owed);
         rolls = List.copyOf(rolls);
     }
+
+    /** A flight that isn't a spheroid in atmosphere. */
+    GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
+          Turn turnLeft, Turn turnRight, List<Owed> owed, @Nullable Exit exit, List<Roll> rolls, int fuel,
+          int fuelUsed, GpuFlightActions actions) {
+        this(start, velocity, left, thrust, safe, max, togo, scale, flown, turnLeft, turnRight, owed, exit, rolls, fuel,
+              fuelUsed, actions, null);
+    }
+
+    /**
+     * A spheroid in atmosphere (TW; MoveStep): it turns free and moves up to {@code reach} hexes (8 on a ground map)
+     * for 1 thrust, whatever its velocity. {@code sinks}: the plan spends no thrust and doesn't descend, so it drops 1
+     * altitude at the end of the move (MovePathHandler).
+     */
+    record Spheroid(int reach, boolean sinks) { }
 
     /** A flight without actions (tests and previews). */
     GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
@@ -69,7 +85,7 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     /** This flight with other actions. */
     GpuFlight withActions(GpuFlightActions changed) {
         return new GpuFlight(start, velocity, left, thrust, safe, max, togo, scale, flown, turnLeft, turnRight, owed,
-              exit, rolls, fuel, fuelUsed, changed);
+              exit, rolls, fuel, fuelUsed, changed, spheroid);
     }
 
     /** A map edge the flight leaves by. */
@@ -182,13 +198,19 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
         int scale = ground ? 16 : 1;
         int velocity = path.getFinalVelocity();
         int flown = path.getHexesMoved();
-        int togo = Math.max(0, velocity * scale - flown);
+        Spheroid spheroid = null;
+        if ((game != null) && Compute.useSpheroidAtmosphere(game, entity)) {
+            spheroid = new Spheroid(ground ? GROUND_TURN_HEXES : 1, aero.isSpheroid() && entity.isAirborne()
+                  && (path.getMpUsed() == 0) && (path.getFinalNDown() == 0));
+        }
+        int togo = (spheroid != null) ? 0 : Math.max(0, velocity * scale - flown);
         boolean legal = path.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL;
-        Turn left = turn(entity, path, MoveStepType.TURN_LEFT, ground);
-        Turn right = turn(entity, path, MoveStepType.TURN_RIGHT, ground);
+        Turn turnLeft = turn(entity, path, MoveStepType.TURN_LEFT, ground);
+        Turn turnRight = turn(entity, path, MoveStepType.TURN_RIGHT, ground);
         List<Owed> owed = new ArrayList<>();
         Exit exit = null;
-        if (legal && (path.getFinalCoords() != null) && (game != null) && !game.useVectorMove()) {
+        if (legal && (spheroid == null) && (path.getFinalCoords() != null) && (game != null)
+              && !game.useVectorMove()) {
             exit = owe(path, togo, board, owed);
         }
         List<Roll> rolls = (game == null) ? List.of() : rolls(aero, entity, path);
@@ -202,9 +224,10 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
                 used *= 2;
             }
         }
-        return new GpuFlight(aero.getCurrentVelocity(), velocity, path.getFinalVelocityLeft(), path.getMpUsed(),
-              entity.getWalkMP(), entity.getRunMP(), togo, scale, flown, left, right, owed, exit, rolls, fuel, used,
-              GpuFlightActions.of(aero, entity, path, board));
+        int left = (spheroid != null) ? 0 : path.getFinalVelocityLeft();
+        return new GpuFlight(aero.getCurrentVelocity(), velocity, left, path.getMpUsed(), entity.getWalkMP(),
+              entity.getRunMP(), togo, scale, flown, turnLeft, turnRight, owed, exit, rolls, fuel, used,
+              GpuFlightActions.of(aero, entity, path, board), spheroid);
     }
 
     /**

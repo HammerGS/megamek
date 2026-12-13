@@ -3877,6 +3877,17 @@ class GpuBattleView extends ApplicationAdapter {
             return picked;
         }
 
+        /** The hex of the route's ghost when the pointer is on it, else null. */
+        private Coords ghostPressed(int x, int y) {
+            ModelInstance ghost = scene == null ? null : overlay.ghostInstance();
+            if (ghost == null) {
+                return null;
+            }
+            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            return unitPicking.distance(ghost, ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
+        }
+
         private Pick pickSelection(int x, int y) {
             if (scene == null || reloadingAssets || assetReloadFailed) {
                 return new Pick(null, Entity.NONE, Float.NaN, false);
@@ -3967,7 +3978,10 @@ class GpuBattleView extends ApplicationAdapter {
                   && !hud.picking()) {
                 Pick press = pickSelection(x, y);
                 Coords pressed = press.coords();
-                facingFrom = hud.facesFrom(pressed) ? pressed : null;
+                // A press on the route's ghost turns it, though a flight's ghost hangs above another hex.
+                Coords onGhost = ghostPressed(x, y);
+                facingFrom = onGhost != null && hud.facesFrom(onGhost) ? onGhost
+                      : hud.facesFrom(pressed) ? pressed : null;
                 facedHex = null;
                 placingFrom = facingFrom == null && placingGhost != null && pressed != null
                       && pressed.equals(placingHex) && hud.deployTurns() ? pressed : null;

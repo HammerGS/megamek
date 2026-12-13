@@ -84,12 +84,13 @@ final class GpuCommandDock implements GpuHud.Component {
      * (GpuMoveContext); {@code jump} the Jump gait of a unit that has jump MP and
      * {@code elevation} the elevation stepper of a unit that flies or dives; {@code run} the Run gait of a unit faster
      * running than walking (not infantry, which move at one speed); {@code setup} the ids of the deploying unit's setup
-     * tiles (GpuDeploySetup); {@code flightActions} the ids of a flight's action slots.
+     * tiles (GpuDeploySetup); {@code flightActions} the ids of a flight's action slots; {@code spheroid} a spheroid in
+     * atmosphere's flight row, without the velocity it doesn't use.
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
           boolean stop, boolean legend, boolean steps, boolean back, boolean context,
           boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
-          List<List<String>> travel, List<String> flightActions) { }
+          List<List<String>> travel, List<String> flightActions, boolean spheroid) { }
 
     /**
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
@@ -196,9 +197,13 @@ final class GpuCommandDock implements GpuHud.Component {
     private static final String EVADE = MoveCommand.MOVE_EVADE_AERO.getCmd();
     private static final String LAND = MoveCommand.MOVE_LAND.getCmd();
     private static final String VERTICAL_LAND = MoveCommand.MOVE_VERT_LAND.getCmd();
+    /** A VSTOL's one landing slot, not a MegaMek command: it opens the runway or vertical choice. */
+    private static final String LANDING = "dock.landing";
     private static final String HOVER = MoveCommand.MOVE_HOVER.getCmd();
     private static final String RAM = MoveCommand.MOVE_RAM.getCmd();
     private static final String LAUNCH = MoveCommand.MOVE_LAUNCH.getCmd();
+    /** The craft the launch note names with their rolls before it counts the rest. */
+    private static final int LAUNCH_ROLLERS_NAMED = 3;
     /** A flight action's height: its caption over a short sub-label, lower than the row above. */
     private static final float FLIGHT_ACTION = 40;
     /** The velocity read-out's least width, wide enough for "3→4". */
@@ -356,6 +361,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private final TextTooltip landTip;
     private final UiButton verticalLand;
     private final TextTooltip verticalLandTip;
+    /** A VSTOL's landing slot, which opens {@link #landingForm} with Land and V-Land side by side. */
+    private final UiButton landChoice;
+    private final TextTooltip landChoiceTip;
+    private final LandingForm landingForm;
     private final UiButton hover;
     private final TextTooltip hoverTip;
     private final UiButton ram;
@@ -652,6 +661,10 @@ final class GpuCommandDock implements GpuHud.Component {
               false);
         verticalLandTip = ui.tip(verticalLand);
         onChange(verticalLand, () -> land(true));
+        landChoice = flightAction("land", "GpuBoard.hud.flight.act.land", "dock-landing", true);
+        landChoiceTip = ui.tip(landChoice);
+        onChange(landChoice, this::openLanding);
+        landingForm = new LandingForm();
         hover = flightAction("hover", "GpuBoard.hud.flight.act.hover", "dock-hover", false);
         hoverTip = ui.tip(hover);
         onChange(hover, () -> run(HOVER));
@@ -943,7 +956,8 @@ final class GpuCommandDock implements GpuHud.Component {
               setup == null ? List.of() : setup.tiles().stream().map(GpuDeploySetup.Tile::id).toList(),
               variant == Variant.BOT_ORDERS ? botTravelRows().stream()
                     .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of(),
-              variant == Variant.FLIGHT ? flightSlots() : List.of());
+              variant == Variant.FLIGHT ? flightSlots() : List.of(),
+              variant == Variant.FLIGHT && panels.move().traits().flight().spheroid() != null);
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
@@ -997,8 +1011,8 @@ final class GpuCommandDock implements GpuHud.Component {
             root.validate();
         }
         if (variant == Variant.STATUS || variant == Variant.GAME) { drawer.close(); }
-        drawer.update(!drawer.isOpen() ? null : drawer.form() != null ? launching() : drawer.isPicking() ? maneuvers()
-              : more());
+        drawer.update(!drawer.isOpen() ? null : drawer.form() == landingForm ? landings()
+              : drawer.form() != null ? launching() : drawer.isPicking() ? maneuvers() : more());
     }
 
     /** The variant of the phase and turn (plan C.2). */
@@ -1178,12 +1192,17 @@ final class GpuCommandDock implements GpuHud.Component {
             }
             case FLIGHT -> {
                 // Decelerate and Accelerate around the velocity, Turn left and Turn right with their price, then the
-                // altitude stepper.
-                row1.add(decelerate).growX().uniformX().minWidth(0).height(TALL);
-                row1.add(velocity).minWidth(VELOCITY).height(TALL);
-                row1.add(accelerate).growX().uniformX().minWidth(0).height(TALL);
-                row1.add(turnLeft).width(TURN_BUTTON).height(TALL);
-                row1.add(turnRight).width(TURN_BUTTON).height(TALL);
+                // altitude stepper. A spheroid in atmosphere has no velocity to change: its turns take the row.
+                if (!shape.spheroid()) {
+                    row1.add(decelerate).growX().uniformX().minWidth(0).height(TALL);
+                    row1.add(velocity).minWidth(VELOCITY).height(TALL);
+                    row1.add(accelerate).growX().uniformX().minWidth(0).height(TALL);
+                    row1.add(turnLeft).width(TURN_BUTTON).height(TALL);
+                    row1.add(turnRight).width(TURN_BUTTON).height(TALL);
+                } else {
+                    row1.add(turnLeft).growX().uniformX().minWidth(0).height(TALL);
+                    row1.add(turnRight).growX().uniformX().minWidth(0).height(TALL);
+                }
                 if (shape.elevation()) {
                     row1.add(elevation).minWidth(ELEVATION).height(TALL);
                     Table spinner = new Table();
@@ -1565,7 +1584,9 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
         boolean entering = move.traits().entering();
         head(text("GpuBoard.hud.dock.flightPlan", name(unit)), false);
-        span(entering ? walkOnPrompt(unit) : flight.scale() > 1 ? text("GpuBoard.hud.flight.scale", flight.scale())
+        GpuFlight.Spheroid spheroid = flight.spheroid();
+        span(entering ? walkOnPrompt(unit) : spheroid != null ? text("GpuBoard.hud.flight.spheroid")
+              : flight.scale() > 1 ? text("GpuBoard.hud.flight.scale", flight.scale())
               : "", entering ? UiTheme.AMBER : UiTheme.MUTED);
         flightStep(decelerate, decelerateTip, command(DECELERATE), entering, move.canUndo());
         flightStep(accelerate, accelerateTip, command(ACCELERATE), entering, move.canUndo());
@@ -1594,7 +1615,7 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         GpuFlightActions.Ramming ramming = flight.actions().ramming();
         if (flight.actions().landing().armed() != null) {
-            hold(text("GpuBoard.hud.flight.landHeld"), List.of(land, verticalLand));
+            hold(text("GpuBoard.hud.flight.landHeld"), List.of(land, verticalLand, landChoice));
         } else if (ramming.picking()) {
             hold(text("GpuBoard.hud.flight.ramPicking"), List.of(ram));
         } else if (ramming.armed() != null) {
@@ -1661,9 +1682,9 @@ final class GpuCommandDock implements GpuHud.Component {
      */
     private void hold(String held, List<UiButton> kept) {
         List<UiButton> buttons = List.of(decelerate, accelerate, turnLeft, turnRight, goUp, goDown, maneuver, evade,
-              land, verticalLand, hover, ram, launch);
+              land, verticalLand, landChoice, hover, ram, launch);
         List<TextTooltip> tips = List.of(decelerateTip, accelerateTip, turnLeftTip, turnRightTip, goUpTip, goDownTip,
-              maneuverTip, evadeTip, landTip, verticalLandTip, hoverTip, ramTip, launchTip);
+              maneuverTip, evadeTip, landTip, verticalLandTip, landChoiceTip, hoverTip, ramTip, launchTip);
         for (int i = 0; i < buttons.size(); i++) {
             if (!kept.contains(buttons.get(i))) {
                 buttons.get(i).setDisabled(true);
@@ -1681,6 +1702,15 @@ final class GpuCommandDock implements GpuHud.Component {
               + (evading.planned() ? " " + text("GpuBoard.hud.flight.thrustEvade", evading.cost()) : ""));
         thrustCaption.setColor(flight.overThrust() ? UiTheme.AMBER : UiTheme.MUTED);
         thrustMax.setText(text("GpuBoard.hud.flight.max", flight.max()));
+        GpuFlight.Spheroid spheroid = flight.spheroid();
+        if (spheroid != null) {
+            // A spheroid's flown meter is its hexes of the reach 1 thrust buys.
+            flownMeter.set(Math.min(flight.flown(), spheroid.reach()), 0, spheroid.reach());
+            flownCaption.setText(flight.flown() == 0 ? text("GpuBoard.hud.flight.movedNone", spheroid.reach())
+                  : text("GpuBoard.hud.flight.moved", flight.flown(), spheroid.reach()));
+            flownToGo.setText("");
+            return;
+        }
         flownMeter.set(flight.flown(), 0, flight.total());
         flownCaption.setText(flight.total() == 0 ? text("GpuBoard.hud.flight.flownNone")
               : text("GpuBoard.hud.flight.flown", flight.flown(), flight.total()));
@@ -1717,8 +1747,8 @@ final class GpuCommandDock implements GpuHud.Component {
     }
 
     /**
-     * The landing slot: Land, V-Land for a spheroid, both side by side for a VSTOL; a VSTOL that can't land now
-     * hovers instead.
+     * The landing slot: Land, V-Land for a spheroid, or for a VSTOL one slot that opens the choice of both; a VSTOL
+     * that can't land now hovers instead.
      */
     private List<String> landingSlots(GpuFlightActions.Landing landing) {
         // MegaMek's Land is disabled once a step is plotted, so an armed landing keeps its slot itself.
@@ -1728,6 +1758,10 @@ final class GpuCommandDock implements GpuHud.Component {
         boolean lands = armed || horizontal && enabled(command(LAND)) || vertical && enabled(command(VERTICAL_LAND));
         if (landing.hovers() && !lands && command(HOVER) != null) {
             return List.of(HOVER);
+        }
+        // A VSTOL gets one slot that opens the choice: two halves of a slot cut both captions short.
+        if (horizontal && vertical) {
+            return List.of(LANDING);
         }
         List<String> slots = new ArrayList<>();
         if (horizontal) {
@@ -1739,25 +1773,15 @@ final class GpuCommandDock implements GpuHud.Component {
         return slots;
     }
 
-    /** The flight's actions row: a slot per action, Land and V-Land sharing one. */
+    /** The flight's actions row: a slot per action. */
     private void layoutFlightActions(List<String> slots) {
         flightActions.clearChildren();
-        float side = slots.contains(LAND) && slots.contains(VERTICAL_LAND) ? 5 : 6;
-        land.pad(0, side, 0, side);
-        verticalLand.pad(0, side, 0, side);
-        Table landing = null;
+        // The landing choice renames Land and V-Land while it holds them.
+        land.setText(UiTheme.upper(text("GpuBoard.hud.flight.act.land")));
+        verticalLand.setText(UiTheme.upper(text("GpuBoard.hud.flight.act.verticalLand")));
         for (String slot : slots) {
-            UiButton button = flightActionButton(slot);
-            if (slot.equals(LAND) || slot.equals(VERTICAL_LAND)) {
-                if (landing == null) {
-                    landing = new Table();
-                    flightActions.add(landing).growX().uniformX().minWidth(0).height(FLIGHT_ACTION).padLeft(GAP);
-                }
-                landing.add(button).growX().uniformX().minWidth(0).height(FLIGHT_ACTION)
-                      .padLeft(landing.getCells().isEmpty() ? 0 : SEGMENT);
-            } else {
-                flightActions.add(button).growX().uniformX().minWidth(0).height(FLIGHT_ACTION).padLeft(GAP);
-            }
+            flightActions.add(flightActionButton(slot)).growX().uniformX().minWidth(0).height(FLIGHT_ACTION)
+                  .padLeft(GAP);
         }
         if (flightActions.getCells().notEmpty()) {
             flightActions.getCells().first().padLeft(0);
@@ -1775,6 +1799,8 @@ final class GpuCommandDock implements GpuHud.Component {
             return land;
         } else if (slot.equals(VERTICAL_LAND)) {
             return verticalLand;
+        } else if (slot.equals(LANDING)) {
+            return landChoice;
         } else if (slot.equals(HOVER)) {
             return hover;
         } else if (slot.equals(RAM)) {
@@ -1800,6 +1826,9 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuFlightActions.Landing landing = actions.landing();
         for (UiButton button : List.of(land, verticalLand)) {
             showLand(button, landing, button == verticalLand, move.canUndo());
+        }
+        if (slots.contains(LANDING)) {
+            showLandChoice(landing);
         }
         BoardScene.Command hoverCommand = command(HOVER);
         hover.setDisabled(!enabled(hoverCommand));
@@ -1894,6 +1923,29 @@ final class GpuCommandDock implements GpuHud.Component {
         (down ? verticalLandTip : landTip).getActor().setText(tip);
     }
 
+    /**
+     * A VSTOL's landing slot: pressed while a landing is armed, naming its kind and roll, or while its choice is open;
+     * otherwise ready while either kind can land, or why neither can now.
+     */
+    private void showLandChoice(GpuFlightActions.Landing landing) {
+        MoveStepType armed = landing.armed();
+        landChoice.pressed((armed != null) || (drawer.form() == landingForm));
+        if (armed != null) {
+            boolean down = armed == MoveStepType.VERTICAL_LAND;
+            landChoice.setDisabled(false);
+            actionSub(landChoice, text(down ? "GpuBoard.hud.flight.act.landArmedVertical"
+                  : "GpuBoard.hud.flight.act.landArmedRunway", landing.approach(down).label()));
+            landChoiceTip.getActor().setText(text("GpuBoard.hud.flight.act.landArmedTip"));
+            return;
+        }
+        boolean able = !land.isDisabled() || !verticalLand.isDisabled();
+        landChoice.setDisabled(!able);
+        actionSub(landChoice, able ? text("GpuBoard.hud.flight.act.landChoose")
+              : land.details.getFirst().getText().toString());
+        landChoiceTip.getActor().setText(able ? text("GpuBoard.hud.flight.act.landChooseTip")
+              : landTip.getActor().getText().toString());
+    }
+
     /** Maneuver: how many are open now, or the one planned; the picker it opens says why the others are closed. */
     private void showManeuver(GpuFlightActions actions) {
         if (actions.planned() != ManeuverType.MAN_NONE) {
@@ -1950,7 +2002,20 @@ final class GpuCommandDock implements GpuHud.Component {
             main();
         } else {
             source.moves().land(down);
+            if (drawer.form() == landingForm) {
+                drawer.close();
+            }
         }
+    }
+
+    /** The craft {@code rolling} names in the launch note with their rolls, the first three and a count of the rest. */
+    private static String launchRollers(List<GpuFlightActions.Rolling> rolling) {
+        List<String> names = rolling.stream().limit(LAUNCH_ROLLERS_NAMED)
+              .map(roll -> text("GpuBoard.hud.flight.launchRoller", roll.craft().name(), roll.roll().label()))
+              .toList();
+        String named = String.join(", ", names);
+        return rolling.size() > LAUNCH_ROLLERS_NAMED
+              ? text("GpuBoard.hud.flight.launchRollersMore", named, rolling.size() - LAUNCH_ROLLERS_NAMED) : named;
     }
 
     /**
@@ -1973,12 +2038,18 @@ final class GpuCommandDock implements GpuHud.Component {
                   UiTheme.MINT, "ram");
         } else if (flight.actions().launching().planned() > 0) {
             GpuFlightActions.Launching launching = flight.actions().launching();
-            int launchRolls = launching.rolls();
-            note(launchRolls > 0 ? text("GpuBoard.hud.flight.noteLaunchRolls", launching.planned(), launchRolls, name)
-                  : text("GpuBoard.hud.flight.noteLaunch", launching.planned(), name),
-                  launchRolls > 0 || launching.damages() ? UiTheme.AMBER : UiTheme.MINT, "rocket");
+            List<GpuFlightActions.Rolling> rolling = launching.rolling();
+            String launchNote = rolling.isEmpty() ? text("GpuBoard.hud.flight.noteLaunch", launching.planned(), name)
+                  : text("GpuBoard.hud.flight.noteLaunchRolls", launching.planned(), rolling.size(), name,
+                        launchRollers(rolling));
+            if (launching.damages()) {
+                launchNote += " " + text("GpuBoard.hud.flight.launch.damages");
+            }
+            note(launchNote, !rolling.isEmpty() || launching.damages() ? UiTheme.AMBER : UiTheme.MINT, "rocket");
         } else if (flight.stalls()) {
             note(text("GpuBoard.hud.flight.noteStall"), UiTheme.CORAL, "cancel");
+        } else if (flight.spheroid() != null && flight.spheroid().sinks()) {
+            note(text("GpuBoard.hud.flight.noteSpheroidSinks"), UiTheme.AMBER, "warn");
         } else if (flight.actions().facing() != ManeuverType.MAN_NONE) {
             note(text("GpuBoard.hud.flight.noteFacing", GpuFlightActions.name(flight.actions().facing())),
                   UiTheme.MINT, "turn-right");
@@ -2011,6 +2082,8 @@ final class GpuCommandDock implements GpuHud.Component {
                   ? " " + text("GpuBoard.hud.flight.noteNextFree", free) : ""), UiTheme.MUTED, "turn-right");
         } else if (flight.left() > 0 && flight.turnLeft().why() != null) {
             note(flight.turnLeft().why(), UiTheme.MUTED, "turn-right");
+        } else if (flight.spheroid() != null) {
+            note(text("GpuBoard.hud.flight.noteSpheroid", flight.spheroid().reach()), UiTheme.MUTED, "info");
         } else {
             note(null, UiTheme.MUTED, "info");
         }
@@ -2938,6 +3011,75 @@ final class GpuCommandDock implements GpuHud.Component {
         return (inputs == null) || (variant != Variant.FLIGHT) ? null : inputs.frame().panels().move().traits().flight();
     }
 
+    /**
+     * A VSTOL's landing slot: lands once a landing is armed, as that kind's own button does; otherwise opens or closes
+     * the choice of runway or vertical.
+     */
+    private void openLanding() {
+        GpuFlight flight = shownFlight();
+        MoveStepType armed = flight == null ? null : flight.actions().landing().armed();
+        if (armed != null) {
+            land(armed == MoveStepType.VERTICAL_LAND);
+            return;
+        }
+        More content = drawer.form() == landingForm ? null : landings();
+        if (content == null) {
+            drawer.close();
+        } else {
+            menu.cancel();
+            drawer.toggle(content);
+        }
+    }
+
+    /** The landing choice while the shown flight's row has the VSTOL's landing slot and nothing is armed, else null. */
+    More landings() {
+        GpuFlight flight = shownFlight();
+        if ((flight == null) || (shown == null) || !shown.flightActions().contains(LANDING)
+              || (flight.actions().landing().armed() != null)) {
+            return null;
+        }
+        landingForm.hold();
+        return More.form(landingForm.title(), landingForm);
+    }
+
+    /** A VSTOL's landing choice in the drawer: Land and V-Land side by side, each with its strip and control roll. */
+    private final class LandingForm implements GpuMoreDrawer.Form {
+        private final Table body = new Table();
+        private final Label foot = ui.label(text("GpuBoard.hud.flight.landing.foot"), "hud-small", 11.5f,
+              UiTheme.MUTED);
+
+        /** Moves Land and V-Land out of the actions row into the form, named for the choice. */
+        void hold() {
+            if (land.getParent() == body && verticalLand.getParent() == body) {
+                return;
+            }
+            body.clearChildren();
+            land.setText(UiTheme.upper(text("GpuBoard.hud.flight.act.landRunway")));
+            verticalLand.setText(UiTheme.upper(text("GpuBoard.hud.flight.act.landVertical")));
+            body.add(land).growX().uniformX().minWidth(0).height(FLIGHT_ACTION + 8);
+            body.add(verticalLand).growX().uniformX().minWidth(0).height(FLIGHT_ACTION + 8).padLeft(GAP);
+        }
+
+        String title() {
+            return text("GpuBoard.hud.flight.landing.title");
+        }
+
+        @Override
+        public String lead() {
+            return text("GpuBoard.hud.flight.landing.lead");
+        }
+
+        @Override
+        public Actor body() {
+            return body;
+        }
+
+        @Override
+        public Actor foot() {
+            return foot;
+        }
+    }
+
     private String carrierName() {
         return name(state.presented(inputs.frame().panels().move().entityId()));
     }
@@ -3420,7 +3562,12 @@ final class GpuCommandDock implements GpuHud.Component {
         if (variant == Variant.FLIGHT) {
             shown.add(ACCELERATE);
             shown.add(DECELERATE);
-            shown.addAll(flightSlots());
+            List<String> slots = flightSlots();
+            shown.addAll(slots);
+            if (slots.contains(LANDING)) {
+                shown.add(LAND);
+                shown.add(VERTICAL_LAND);
+            }
         }
         return shown;
     }

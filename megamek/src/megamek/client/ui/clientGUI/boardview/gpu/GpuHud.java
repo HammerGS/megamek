@@ -693,11 +693,13 @@ final class GpuHud implements GpuBoardHud {
         if (status.phase().isMovement()) {
             GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
             BoardScene scene = inputs.frame().scene();
+            GpuFlight flight = plan.traits().flight();
+            // A spheroid in atmosphere turns free in place though MegaMek disables its Turn.
+            boolean turnsFree = flight != null && (flight.turnLeft().free() || flight.turnRight().free());
             if (!plan.active() || !plan.facingMatters()
-                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene))) {
+                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene) || turnsFree)) {
                 return false;
             }
-            GpuFlight flight = plan.traits().flight();
             if (flight != null) {
                 if (flight.owed().stream().anyMatch(owed -> owed.mark() != GpuFlight.Mark.NONE
                       && owed.boardId() == scene.boardId() && coords.equals(owed.coords()))) {
@@ -1435,6 +1437,10 @@ final class GpuHud implements GpuBoardHud {
             if (unit != null) {
                 select(unit.id());
             }
+        } else if (phase.isMovement() && shift && data.move().active() && data.move().traits().flight() != null) {
+            // A flight turns toward the hex at its route's end, a spheroid in atmosphere too, whose MegaMek Turn (and
+            // so its Shift+click) is disabled though it turns free.
+            source.moves().faceToward(coords, inputs.frame().scene().boardId());
         } else {
             // Deployment, the targeting display's phases (D1), non-planner movement and every other tool of the turn.
             if (unit != null && !own) { state.inspected = unit.id(); }

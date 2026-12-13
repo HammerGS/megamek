@@ -48,6 +48,7 @@ import megamek.common.moves.MovePathSummary;
 import megamek.common.moves.MoveStep;
 import megamek.common.options.OptionsConstants;
 import megamek.common.rolls.TargetRoll;
+import megamek.common.units.Aero;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
@@ -650,12 +651,28 @@ final class GpuMovePlan implements AutoCloseable {
             if (faceManeuver(md, (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6)) {
                 return;
             }
-            if (direction < 0) {
-                md.turnLeft();
-            } else {
-                md.turnRight();
-            }
+            turnEnd(md, (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6);
         });
+    }
+
+    /**
+     * EDT: turns the path's end to {@code wanted} as MegaMek's Turn does. A spheroid in atmosphere turns free in place
+     * (MoveStep charges it nothing), but MegaMek's display disables its Turn command
+     * (MovementDisplay.updateAeroButtons) and so its Turn and Shift+click, so its turn steps are added here. A turn
+     * MegaMek refuses keeps the path.
+     */
+    private void turnEnd(MovementDisplay md, int wanted) {
+        MovePath path = md.getPlannedMovement();
+        if (!Compute.useSpheroidAtmosphere(source.currentView().game, path.getEntity())) {
+            md.faceToward(path.getFinalCoords().translated(wanted), path.getFinalBoardId());
+            return;
+        }
+        MovePath turned = path.clone();
+        turned.rotatePathfinder(wanted, false, ManeuverType.MAN_NONE);
+        if ((turned.length() > path.length())
+              && (turned.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL)) {
+            md.plotPath(turned);
+        }
     }
 
     /**
@@ -752,7 +769,7 @@ final class GpuMovePlan implements AutoCloseable {
                     md.plotPath(bare);
                 }
                 if (md.getPlannedMovement().getFinalFacing() != wanted) {
-                    md.faceToward(end.translated(wanted), boardId);
+                    turnEnd(md, wanted);
                 }
             }
             MovePath turned = md.getPlannedMovement();
@@ -2132,9 +2149,11 @@ final class GpuMovePlan implements AutoCloseable {
         EntityMovementMode movement = step.getMovementMode();
         boolean flying = (step.getAltitude() > 0)
               || ((movement.isVTOL() || movement.isWiGE()) && (step.getClearance() > 0));
-        // As GpuBoardSource's unitWaypoint places them: an aerospace flies its altitude above the hex.
-        float level = ((step.getAltitude() > 0) ? step.getAltitude() : step.getElevation())
-              + ((hex == null) ? 0 : hex.getLevel());
+        // As GpuBoardSource's unitWaypoint places them: an aerospace flies its altitude above the hex. A landing step
+        // keeps the airborne sentinel elevation at altitude 0; it sets down on the hex.
+        int height = (step.getAltitude() > 0) ? step.getAltitude()
+              : (step.getElevation() >= Aero.AERO_EFFECTIVE_ELEVATION) ? 0 : step.getElevation();
+        float level = height + ((hex == null) ? 0 : hex.getLevel());
         EntityMovementType type = step.getMovementType(last);
         // Match StepSprite: the movement compiler marks each boosted step, including VTOL jet boosters.
         Band band = switch (type) {

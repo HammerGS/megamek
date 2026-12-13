@@ -100,13 +100,22 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
 
         /** The control rolls the planned launch makes: a craft's through a door that takes more than two. */
         int rolls() {
-            int rolls = 0;
+            return rolling().size();
+        }
+
+        /** The planned craft that make a control roll, in launch order, each with its roll. */
+        List<Rolling> rolling() {
+            List<Rolling> rolling = new ArrayList<>();
             for (Bay bay : bays) {
-                for (int modifier : bay.modifiers((int) bay.craft().stream().filter(Craft::planned).count())) {
-                    rolls += modifier > 0 ? 1 : 0;
+                List<Craft> planned = bay.craft().stream().filter(Craft::planned).toList();
+                int[] modifiers = bay.modifiers(planned.size());
+                for (int i = 0; i < planned.size(); i++) {
+                    if (modifiers[i] > 0) {
+                        rolling.add(new Rolling(planned.get(i), planned.get(i).roll(modifiers[i])));
+                    }
                 }
             }
-            return rolls;
+            return rolling;
         }
 
         /** The craft that could launch now. */
@@ -169,6 +178,9 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
             return new GpuFlight.Roll(GpuFlight.Risk.LAUNCH, piloting + modifier);
         }
     }
+
+    /** A planned craft that leaves through a crowded door and the control roll it makes. */
+    record Rolling(Craft craft, GpuFlight.Roll roll) { }
 
     /**
      * What {@code entity} could launch at the end of {@code path}: its bays and collars with the craft each holds, those

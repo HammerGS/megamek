@@ -1935,7 +1935,8 @@ final class GpuBoardSource implements BoardSource {
               firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
-              markers, tacticalMarks.capture(view, ownSteps).withRuler(rulerSnapshot.ruler()),
+              markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null)
+                    .withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,

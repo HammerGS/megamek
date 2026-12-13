@@ -734,6 +734,11 @@ final class GpuBoardOverlay implements Disposable {
         return mover == null || arrival == null ? null : arrival.coords();
     }
 
+    /** The route's ghost as last drawn, for picking it, or null without one. */
+    ModelInstance ghostInstance() {
+        return ghostHex() == null ? null : ghost;
+    }
+
     /**
      * The plotted route's ghost (rebuild plan A.7 G4): a copy of the instance the view draws for the moving unit
      * ({@code shown} gives it for a scene unit, or null), sharing its meshes, at the route's destination in the final

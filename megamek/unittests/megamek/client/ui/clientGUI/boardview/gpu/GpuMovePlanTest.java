@@ -931,6 +931,43 @@ class GpuMovePlanTest {
     }
 
     /**
+     * A spheroid in atmosphere turns free in place, though MegaMek's display disables its Turn command: the turn
+     * arrows and a drag toward a hex both turn it, spending no thrust.
+     */
+    @Test
+    void aSpheroidInAtmosphereTurnsFreeInPlace() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity union = selectCarrier(moving);
+            GpuMovePlan plan = plan(moving);
+            int facing = shown(moving).facing();
+
+            plan.turn(1);
+            assertEquals((facing + 1) % 6, shown(moving).facing(), "The turn arrow turns it");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().getMpUsed()), "for free");
+            assertEquals(union.getPosition(), onSwing(() -> moving.display.getPlannedMovement().getFinalCoords()));
+
+            plan.faceToward(union.getPosition().translated((facing + 3) % 6), 0);
+            assertEquals((facing + 3) % 6, shown(moving).facing(), "A drag turns it to face the hex");
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().getMpUsed()));
+
+            GpuFlight flight = shown(moving).traits().flight();
+            assertNotNull(flight.spheroid(), "It moves as a spheroid");
+            assertEquals(8, flight.spheroid().reach());
+            assertTrue(flight.spheroid().sinks(), "Spending no thrust drops it an altitude");
+            assertTrue(flight.owed().isEmpty(), "Its velocity owes nothing");
+
+            Coords target = union.getPosition().translated((facing + 3) % 6, 3);
+            onSwing(() -> {
+                moving.display.plotTo(target, 0);
+                return null;
+            });
+            flight = shown(moving).traits().flight();
+            assertEquals(1, flight.thrust(), "A move costs 1 thrust");
+            assertFalse(flight.spheroid().sinks(), "and holds its altitude");
+        }
+    }
+
+    /**
      * A flight at altitude 1 arms its landing (mock 7): the path becomes MegaMek's single LAND step, the strip is the 8
      * hexes straight ahead with its control roll, and the route's plate names it. One Undo disarms it.
      */
@@ -952,6 +989,8 @@ class GpuMovePlanTest {
             assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
             String named = Messages.getString("GpuBoard.hud.roll.land", 5);
             assertTrue(armed.rolls().stream().anyMatch(roll -> roll.text().startsWith(named)), "The plate names it");
+            // MegaMek keeps the airborne sentinel elevation (999) on the LAND step; the route sets down on the hex.
+            assertTrue(armed.route().getLast().level() < 5, "The route ends on the ground, not 999 levels up");
 
             plan.flyOn();
             assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()), "Nothing follows a landing");

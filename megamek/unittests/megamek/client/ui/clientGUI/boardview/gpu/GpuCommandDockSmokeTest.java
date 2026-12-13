@@ -1236,6 +1236,36 @@ class GpuCommandDockSmokeTest {
             assertEquals(List.of(DONE), ran);
             ran.clear();
 
+            // A VSTOL lands on a runway or vertically: one Land slot keeps the row's captions whole and opens the
+            // choice in the drawer, each kind with its strip and roll. Choosing one arms it and closes the choice.
+            List<BoardScene.Command> vstolCommands = new ArrayList<>(landable);
+            vstolCommands.add(command("MoveVLand", "Vertical Land", true));
+            GpuFlightActions.Approach here = new GpuFlightActions.Approach(8, List.of(new Coords(4, 3)), 1, null, -1,
+                  null);
+            GpuFlightActions.Landing vstol = new GpuFlightActions.Landing(1, true, true, false, false, clear, here,
+                  null);
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, vstol,
+                  false, 0)), vstolCommands));
+            assertNull(dock.find("dock-land"), "Land waits in the choice");
+            assertNull(dock.find("dock-vertical-land"));
+            assertFalse(button(dock, "dock-landing").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landChoose"), sub(dock, "dock-landing"));
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            click(hud, button(dock, "dock-landing"));
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, vstol,
+                  false, 0)), vstolCommands));
+            assertTrue(dock.dock().drawer().isOpen());
+            UiButton vertical = dock.drawer().findActor("dock-vertical-land");
+            assertNotNull(vertical);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landHere", "8+"),
+                  vertical.details.getFirst().getText().toString());
+            hud.capture("g6-movement-flight-land-choice").dispose();
+            click(hud, vertical);
+            verify(moves).land(true);
+            assertFalse(dock.dock().drawer().isOpen(), "choosing closes the choice");
+
             // Picking a ram's target (mock 7): Ram is pressed and counts what is in reach, the main button waits for
             // the map's click, and the flight's other controls hold.
             GpuFlightActions.Ram lucifer = new GpuFlightActions.Ram(11, "Lucifer", new Coords(4, 2), 0, 8, 42, 9,
@@ -1327,6 +1357,9 @@ class GpuCommandDockSmokeTest {
             Shot carrier = flight(new GpuFlight(2, 2, 0, 0, 3, 5, 0, 16, 32, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
                   List.of(), null, List.of(), 400, 0, carrying), carrierCommands);
             show(hud, dock, carrier);
+            String launchNote = label(dock, "dock-stand-note");
+            assertTrue(launchNote.contains("Lucifer LCF-R16 ") && launchNote.contains(" when movement ends"),
+                  "The launch note names each craft that rolls and says when the results show: " + launchNote);
             assertFalse(button(dock, "dock-launch").isDisabled());
             assertEquals(Messages.getString("GpuBoard.hud.flight.act.launching", 5), sub(dock, "dock-launch"));
             click(hud, button(dock, "dock-launch"));
@@ -1341,6 +1374,20 @@ class GpuCommandDockSmokeTest {
             hud.capture("g6-movement-flight-launch").dispose();
             click(hud, go);
             verify(moves).launch(Map.of(0, List.of(21, 22, 23, 24, 25)), Map.of());
+
+            // A spheroid in atmosphere has no velocity to change: its free turns take the row, its meter counts the
+            // 8 hexes 1 thrust buys, and spending no thrust warns that it sinks an altitude.
+            GpuFlight.Turn freeTurn = new GpuFlight.Turn(true, 0, null, null);
+            Shot sphere = flight(new GpuFlight(2, 0, 0, 0, 3, 5, 0, 16, 0, freeTurn, freeTurn, List.of(), null,
+                  List.of(), 400, 0, GpuFlightActions.NONE, new GpuFlight.Spheroid(8, true)), aeroCommands);
+            show(hud, dock, sphere);
+            assertNull(dock.find("dock-decelerate"));
+            assertNull(dock.find("dock-accelerate"));
+            assertFalse(button(dock, "dock-turn-left").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteSpheroidSinks"), label(dock, "dock-stand-note"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.movedNone", 8), label(dock, "dock-flown"));
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-spheroid").dispose();
         });
     }
 
