@@ -34,10 +34,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var target = new VulkanTarget(gpu, width, height, mode);
               var background = new VulkanBackground(gpu, cache.handle(), target.renderPass(),
                     shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
+              var combat = new VulkanCombat();
               var ui = new VulkanBoardUi(gpu, cache.handle(), target, camera);
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
-            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background);
+            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, combat);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -49,7 +50,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
-          VulkanBackground background) {
+          VulkanBackground background, VulkanCombat combat) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
         }
@@ -62,6 +63,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             if (revision == null) { return frames.run(empty()); }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
+            if (dynamic) { combat.prepare(gpu, cache.handle(), target, revision.atmosphere()); }
             var vertex = shader("mesh.vert");
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
@@ -91,6 +93,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         revision.trees().firstDraw() - revision.afterRoad());
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, materials, visibility, mesh, shadow,
                         depth, impostors, water, edges, tokens, unitDepth, ghost, units, cover, background, offsets)) {
+                if (dynamic) { board.combat(combat); }
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;

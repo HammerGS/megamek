@@ -41,6 +41,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private int scatter;
     private final VulkanMeshPass mesh, impostors, water, edges, tokens;
     private final VulkanUnits units;
+    private VulkanCombat combat;
+    private int combatDraws;
     private final VulkanCover cover;
     private final VulkanShadow shadow;
     private final VulkanMeshPass depth;
@@ -183,6 +185,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }
 
+    VulkanCombat combat(VulkanCombat next) {
+        var previous = combat;
+        combat = next;
+        return previous;
+    }
+
+    int combatDraws() { return combatDraws; }
+    int combatModels() { return combat == null ? 0 : combat.models(); }
+
     void status(GpuBattleStatus.Snapshot status) { units.status(status); }
 
     boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
@@ -298,7 +309,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 target.end(cmd);
             }
         }
-        calls += units.drawOverlays(cmd, target, camera);
+        combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera, units);
+        calls += combatDraws + units.drawOverlays(cmd, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;

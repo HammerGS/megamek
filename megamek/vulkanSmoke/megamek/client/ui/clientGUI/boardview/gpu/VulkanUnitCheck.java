@@ -10,11 +10,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
+import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.WeaponType;
+import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -46,12 +50,16 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             }
             render(board, view.target(), view.commands(), readback, 0);
             long sensorBytes = view.gpu().memoryUsage().bufferBytes();
-            check.replay(fixture, view);
             check.visibility(fixture, view, path.resolve(name + "-units-focus.png"));
             long backup = view.gpu().memoryUsage().bufferBytes() - sensorBytes;
             if (backup <= 0) { throw new AssertionError("Expected shadow backup on first caster"); }
             System.out.printf("Deferred %d shadow bytes until first visible caster%n", backup);
             VulkanModelUnitCheck.verify(view, readback, fixture, camera, path, name);
+            try {
+                check.replay(fixture, view, path, name);
+            } finally {
+                view.display(UnitDisplayMode.ALL_MEEPLES);
+            }
             // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
             var empty = before.withUnits(List.of());
             board.units(empty, playback);
@@ -109,17 +117,21 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
     }
 
     /** A report can start and finish an animation without any new server publications. */
-    private void replay(VulkanUnitFixture fixture, VulkanBoardSession view) throws IOException {
+    private void replay(VulkanUnitFixture fixture, VulkanBoardSession view, Path path, String name) throws IOException {
         var units = view.units();
         var start = fixture.start();
         var scene = start.scene();
         var actor = scene.units().stream().filter(unit -> unit.id() == fixture.id()).findFirst().orElseThrow();
         int enemy = fixture.tracked().movements().getFirst().entityId();
         var target = scene.units().stream().filter(unit -> unit.id() == enemy).findFirst().orElseThrow();
-        var result = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT,
+        var equipment = actor.model().state().structure().equipment();
+        var laser = equipment.stream()
+              .filter(mount -> !mount.rear() && "LA".equals(mount.location()) && "laser".equals(mount.family()))
+              .findFirst().orElseThrow();
+        var result = new ResolvedAttack(new UUID(7, 820), ResolvedAttack.Kind.SHOT,
               new UnitLocation(actor.id(), actor.location().coords(), 0, 0, scene.boardId()),
               new UnitLocation(target.id(), target.location().coords(), 0, 0, scene.boardId()),
-              Targetable.TYPE_ENTITY, 0, "ISMediumLaser", 4, true);
+              Targetable.TYPE_ENTITY, laser.index(), laser.internalName(), Mek.LOC_LEFT_ARM, true);
         var event = new GpuReportLog.CombatEvent(result.id(), 1, GamePhase.FIRING, result.kind(),
               actor.id(), target.id(), "Medium Laser", "LA", true, 5, List.of(), null, 0);
         var reports = new GpuReportLog.Snapshot(1, GamePhase.FIRING_REPORT, List.of(), Map.of(), List.of(event),
@@ -131,28 +143,127 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         timeline.accept(start, 0, false);
         var shot = new BoardScene.Combat(result, actor, target, target.location());
         timeline.accept(idle.withTimeline(List.of(shot)), 0, false);
+        attackFrame(timeline, idle, units, null);
         timeline.accept(idle, 10, false);
         var history = timeline.history;
         if (timeline.busy() || !timeline.apply(board, true) || history.takeShown().size() != 1) {
             throw new AssertionError("Live shot did not settle with a single popup");
         }
-        new VulkanUiCheck(view, readback, copyFrame()).firing(idle, timeline, shot);
+        var settled = copyFrame();
+        if (board.combatDraws() != 0) { throw new AssertionError("Live shot continued drawing after completion"); }
+        new VulkanUiCheck(view, readback, settled).firing(idle, timeline, shot);
         for (boolean replay : List.of(false, true)) {
-            if (replay) { history.replay(null); }
-            else { history.replayStep(history.played().getFirst()); }
+            if (replay) {
+                view.display(UnitDisplayMode.MODELS);
+                settled = copyFrame();
+                if (units.modelsDrawn() != scene.units().size()) { throw new AssertionError("Missing Atlas models"); }
+                history.replay(null);
+            } else {
+                history.replayStep(history.played().getFirst());
+            }
             int before = units.poseRevision();
             timeline.accept(idle, .01, false);
             if (!timeline.busy() || timeline.running() || !timeline.apply(board, false)
                   || before == units.poseRevision() || !history.takeShown().isEmpty()) {
                 throw new AssertionError("Review missed the initial pose, counted as live or popped up early");
             }
+            attackFrame(timeline, idle, units, replay ? path.resolve(name + "-units-laser.png") : null);
             int started = units.poseRevision();
             timeline.accept(idle, 10, false);
             if (timeline.busy() || !timeline.apply(board, false) || started == units.poseRevision()
                   || !history.takeShown().equals(history.played())) {
                 throw new AssertionError("Review failed to settle or lost the impact popup");
             }
+            var finalFrame = render(board, this.target, commands, readback, 0);
+            if (board.combatDraws() != 0 || !settled.equals(finalFrame)) {
+                throw new AssertionError("Lingering review effect or pose with " + units.modelsDrawn() + " models");
+            }
         }
+
+        var type = (WeaponType) EquipmentType.get("ISSRM6");
+        var rack = equipment.stream().filter(mount -> type.getInternalName().equals(mount.internalName()))
+              .findFirst().orElseThrow();
+        int count = type.getRackSize();
+        var profile = new ResolvedAttack.Shot("", Set.of(), false, false, 1, count, false, count);
+        var salvo = new ResolvedAttack(new UUID(7, 821), result.kind(), result.attacker(), result.target(),
+              result.targetType(), rack.index(), rack.internalName(), Mek.LOC_LEFT_TORSO, true, null, profile);
+        var launch = new BoardScene.Combat(salvo, actor, target, target.location());
+        timeline.accept(idle.withTimeline(List.of(launch)), 0, false);
+        attackFrame(timeline, idle, units, path.resolve(name + "-units-missiles.png"));
+        timeline.accept(idle, 10, false);
+        if (timeline.busy() || !timeline.apply(board, false)
+              || !settled.equals(render(board, this.target, commands, readback, 0))
+              || board.combatModels() != 0 || board.combatDraws() != 0) {
+            throw new AssertionError("Missiles or exhaust survived the salvo");
+        }
+    }
+
+    /** Sample the shot on the playback clock, then redraw the identical pose with only combat effects enabled. */
+    private void attackFrame(VulkanPlayback timeline, BoardSource.Frame idle, VulkanUnits units, Path output)
+          throws IOException {
+        var attack = timeline.playback.attack();
+        if (attack == null || attack.event.attacker() == null || attack.event.target() == null) {
+            throw new AssertionError("Missing captured shot or participants");
+        }
+        var result = attack.event.result();
+        boolean missiles = result.shot() != null && result.shot().missiles() > 0;
+        String effect = missiles ? "missile" : "laser";
+        if (!effect.equals(attack.effect(attack.event.entityId(), result.equipmentIndex()))) {
+            throw new AssertionError("Expected " + effect + " effect");
+        }
+        if (!timeline.apply(board, false)) { throw new AssertionError("Missing attack artwork"); }
+        var ready = copyFrame();
+        double firing = UnitAttack.ANTICIPATION_SECONDS
+              + (missiles ? attack.flightSeconds * .5 : UnitAttack.RECOIL_KICK_SECONDS);
+        timeline.accept(idle, (firing - attack.seconds) / timeline.history.speed().rate, false);
+        if (!timeline.apply(board, false) || attack.flight() <= 0 || attack.flight() >= 1) {
+            throw new AssertionError("Expected a shot in flight");
+        }
+        ByteBuffer pose;
+        var effects = board.combat(null);
+        try {
+            pose = copyFrame();
+            if (board.combatDraws() != 0) { throw new AssertionError("Combat pass still active"); }
+        } finally {
+            board.combat(effects);
+        }
+        var image = render(board, target, commands, readback, 0);
+        if (output != null) {
+            var source = attack.event.attacker();
+            var posed = units.combatInstances().get(source.id() + ":" + source.part());
+            if (!(posed instanceof GpuUnitInstance model) || model.visual().equipment().stream()
+                  .filter(attack::fires).flatMap(binding -> binding.emitters().stream())
+                  .noneMatch(e -> effect.equals(e.effect()) && model.getNode(e.node()) != null)) {
+                throw new AssertionError("Missing model emitter for " + effect);
+            }
+            save(image, output);
+        }
+        if (missiles && (board.combatModels() == 0 || board.combatDraws() < 2)) {
+            throw new AssertionError("Expected missile bodies and a separate exhaust pass");
+        }
+        int bytes = target.width() * target.height() * 4;
+        if (!pose.slice(bytes, 2 * bytes).equals(image.slice(bytes, 2 * bytes))) {
+            throw new AssertionError("Shot changed picking IDs or depth");
+        }
+        var scene = timeline.scene();
+        int first = scene.tiles().size() + 1;
+        int actor = first + scene.units().indexOf(attack.event.attacker());
+        int victim = first + scene.units().indexOf(attack.event.target());
+        int moved = 0, changed = 0, visible = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            int id = pose.getInt(bytes + i);
+            if (id == actor && ready.getInt(bytes + i) == actor
+                  && pose.getInt(2 * bytes + i) != ready.getInt(2 * bytes + i)) { moved++; }
+            if (id == victim) { visible++; }
+            if (pose.getInt(i) != image.getInt(i)) { changed++; }
+        }
+        if (actor < first || victim < first || (!missiles && moved == 0) || visible == 0
+              || board.combatDraws() == 0 || changed == 0) {
+            throw new AssertionError(effect + " pose check found " + moved + " moving pixels, " + visible
+                  + " target pixels, " + changed + " effect pixels in " + board.combatDraws() + " draws");
+        }
+        System.out.printf("Verified %d %s pixels, %d projectile models and %d draws with unchanged IDs and depth%n",
+              changed, effect, board.combatModels(), board.combatDraws());
     }
 
     private void visibility(VulkanUnitFixture fixture, VulkanBoardSession view, Path focus) throws IOException {

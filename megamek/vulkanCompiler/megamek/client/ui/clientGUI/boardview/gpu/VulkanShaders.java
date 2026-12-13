@@ -133,6 +133,22 @@ public final class VulkanShaders {
         return prefix + source.replace("MODEL_LIGHTING", lighting);
     }
 
+    /** Bake the shipped effects for linear blending directly into the board's sRGB target. */
+    private static String effect(String file) throws IOException {
+        String body = read(file).replace("#version 330 core", "#version 450")
+              .replace("in vec2 v_uv;", "layout(location=0) in vec2 v_uv;")
+              .replace("in vec2 v_effect;", "layout(location=1) in vec2 v_effect;")
+              .replace("in vec4 v_color;", "layout(location=2) in vec4 v_color;")
+              .replace("// LIGHT_MODEL", read("color-space.glsl"));
+        if (file.equals("particles.frag")) {
+            String smoke = read("particles-smoke.glsl").replace("uniform vec3 u_light;",
+                  "layout(push_constant) uniform Light { layout(offset=64) vec3 u_light; };");
+            body = body.replace("// PARTICLE_APPEARANCE", String.join("\n", smoke,
+                  read("particles-fire.glsl"), read("particles-jet.glsl")));
+        }
+        return body;
+    }
+
     public static void main(String[] args) throws IOException {
         try (var compiler = new SpirvCompiler(args[0])) {
             compiler.compile("backdrop.vert", shaderc_vertex_shader, String.join("\n", "#version 450",
@@ -157,6 +173,12 @@ public final class VulkanShaders {
             compiler.compile("cover-wheat.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "1"));
             compiler.compile("cover-maize.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "2"));
             compiler.compile("cover-tussock.vert", shaderc_vertex_shader, cover.replace("COVER_KIND", "10"));
+            compiler.compile("effect-model.vert", shaderc_vertex_shader, read("effect-model.vert"));
+            compiler.compile("missile.frag", shaderc_fragment_shader, effect("missile.frag"));
+            compiler.compile("effect-quads.vert", shaderc_vertex_shader, read("effect-quads.vert"));
+            for (String name : new String[] { "particles.frag", "projectiles.frag", "beams.frag" }) {
+                compiler.compile(name, shaderc_fragment_shader, effect(name));
+            }
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
             compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
