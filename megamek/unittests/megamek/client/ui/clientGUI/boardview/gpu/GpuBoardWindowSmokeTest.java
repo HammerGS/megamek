@@ -1292,11 +1292,9 @@ class GpuBoardWindowSmokeTest {
      * under load), so a few rendered frames alone do not show that the request arrived.
      */
     private static void awaitCenterRequest(long sequence) throws Exception {
-        var applied = GpuBattleView.class.getDeclaredField("centerSequence");
-        applied.setAccessible(true);
         await(() -> onGl(() -> {
             GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
-            return applied.getLong(battle) >= sequence && !battle.boardCamera.isFraming();
+            return battle.cameraFocus.sequence() >= sequence && !battle.boardCamera.isFraming();
         }));
     }
 

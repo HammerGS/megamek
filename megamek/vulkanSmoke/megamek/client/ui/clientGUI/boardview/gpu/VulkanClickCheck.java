@@ -11,6 +11,7 @@ import megamek.client.event.BoardViewEvent;
 import megamek.client.event.BoardViewListenerAdapter;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.common.Player;
+import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
@@ -85,12 +86,59 @@ final class VulkanClickCheck {
                     throw new AssertionError("Expected one board selection " + selected);
                 }
             });
+            deploymentFocus();
             System.out.printf("Verified unit %d focus, playback lock and Swing selection from a Vulkan pick%n", id);
         } finally {
             VulkanUiCheck.onSwing(() -> {
                 if (source != null) { source.close(); }
                 if (view != null) { view.close(); }
             });
+        }
+    }
+
+    private void deploymentFocus() throws IOException {
+        VulkanUiCheck.onSwing(() -> {
+            game.setPhase(GamePhase.DEPLOYMENT);
+            source.refresh();
+        });
+        var camera = VulkanMapPreview.camera(idle.scene(), null, 1);
+        var timeline = new VulkanPlayback(camera);
+        timeline.take(source, 0);
+        camera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+        var initial = camera.focus.cpy();
+        var scene = timeline.scene();
+        var automatic = new Coords(scene.width() / 4, scene.height() / 2);
+        var requested = new Coords(3 * scene.width() / 4, scene.height() / 2);
+
+        VulkanUiCheck.onSwing(() -> {
+            view.centerOnHex(automatic);
+            source.refresh();
+        });
+        timeline.take(source, 0);
+        camera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+        if (!timeline.frame().status().phase().isDeployment()
+              || !automatic.equals(timeline.frame().centerRequest().coords())) {
+            throw new AssertionError("Missing automatic deployment request");
+        }
+        if (!camera.focus.epsilonEquals(initial, .001f)) {
+            throw new AssertionError("Automatic deployment centering moved the camera");
+        }
+
+        source.centerOnHex(requested);
+        VulkanUiCheck.onSwing(() -> { });
+        timeline.take(source, 0);
+        camera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+        var target = BoardGeometry.center(requested, scene.tile(requested).elevation());
+        if (!camera.focus.epsilonEquals(target, .001f)) {
+            throw new AssertionError("Player's deployment request did not center " + requested);
+        }
+
+        camera.pan(24, 0);
+        var panned = camera.focus.cpy();
+        timeline.take(source, 0);
+        camera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+        if (panned.epsilonEquals(target, .001f) || !camera.focus.epsilonEquals(panned, .001f)) {
+            throw new AssertionError("An old deployment request overrode a manual pan");
         }
     }
 }

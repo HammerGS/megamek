@@ -16,7 +16,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanBoardLoop {
     private BoardSource source;
     private final VulkanWindow window;
-    private final VulkanPlayback timeline = new VulkanPlayback();
+    private final VulkanPlayback timeline;
     private final BoardCamera camera;
     private GpuBoardClicks clicks;
     private final int limit;
@@ -31,6 +31,8 @@ final class VulkanBoardLoop {
         this.limit = limit;
         this.start = start;
         camera = VulkanMapPreview.camera(null, window, 1);
+        camera.setIsometric(true);
+        timeline = new VulkanPlayback(camera);
     }
 
     int run(String filter, boolean offsets, Future<? extends BoardSource> opening, boolean gameplay) throws IOException {
@@ -41,10 +43,10 @@ final class VulkanBoardLoop {
                 if (source instanceof GpuBoardSource game) {
                     clicks = new GpuBoardClicks(game, new GpuHudState(timeline.history));
                 }
-                timeline.take(source, 0);
                 var size = window.metrics();
-                camera.resize(window.width(), window.height(), timeline.scene(),
+                camera.resize(window.width(), window.height(), null,
                       size.drawable() ? size.framebufferScale(source.uiPreferences().scale()) : 1);
+                timeline.take(source, 0);
             }
             return prepare(view);
         }, true, offsets, gameplay, this::frames);
@@ -58,11 +60,7 @@ final class VulkanBoardLoop {
         while (!source.isClosed() && timeline.scene() != null) {
             var scene = timeline.scene();
             var sky = timeline.atmosphere();
-            if (timeline.replaced()) {
-                camera.boardChanged();
-                camera.reset(scene);
-                seconds = 0;
-            }
+            if (timeline.replaced()) { seconds = 0; }
             long began = System.nanoTime();
             var revision = load(view, new VulkanScene.Load(scene, camera, sky));
             if (revision == null) { return null; }
