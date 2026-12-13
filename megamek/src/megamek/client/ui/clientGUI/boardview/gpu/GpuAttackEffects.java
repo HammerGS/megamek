@@ -154,11 +154,13 @@ final class GpuAttackEffects implements Disposable {
         this.volley = next;
         this.library = library;
         this.instances = instances;
-        var retained = new java.util.HashSet<>(next);
-        retained.addAll(completed);
-        launches.keySet().retainAll(retained);
-        traces.keySet().retainAll(retained);
-        groundComplete.retainAll(retained);
+        if (!launches.isEmpty() || !traces.isEmpty() || !groundComplete.isEmpty()) {
+            var retained = new java.util.HashSet<>(next);
+            retained.addAll(completed);
+            launches.keySet().retainAll(retained);
+            traces.keySet().retainAll(retained);
+            groundComplete.retainAll(retained);
+        }
         missiles.begin();
         // Keep the last frame's fireballs until render() so lights() can illuminate the opaque pass.
     }
