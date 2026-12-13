@@ -23,6 +23,7 @@ final class VulkanBattleHud implements AutoCloseable {
     private final VulkanTarget target;
     final BoardCamera camera;
     private final GpuBoardSource source;
+    private final GpuBattleCues cues;
     final GpuBoardKeys keys;
     private final VulkanSprites sprites;
     private final VulkanHudBatch batch;
@@ -47,6 +48,7 @@ final class VulkanBattleHud implements AutoCloseable {
         this.target = target;
         this.camera = camera;
         this.source = source;
+        cues = new GpuBattleCues(history);
         keys = new GpuBoardKeys(camera);
         fieldOfView = new VulkanFieldOfView(gpu, cache, target);
         sprites = new VulkanSprites(gpu, cache, target);
@@ -123,6 +125,7 @@ final class VulkanBattleHud implements AutoCloseable {
         pick = pointer;
         // Normal frames have already applied this state before playback and camera framing.
         if (models == null) { hud.updateState(next, playing, source.dialog()); }
+        else { cues.track(next.boardGeneration(), next.status(), playing); }
         hovered = hud.clicks.clickedUnit(next, pick.coords(), pick.entityId());
     }
 
@@ -156,6 +159,7 @@ final class VulkanBattleHud implements AutoCloseable {
         var view = units == null ? GpuHud.HudView.EMPTY
               : units.hudView(camera, stage().getWidth(), scale, busy, pick, hovered, frame.panels().fire());
         sprites.clear();
+        cues.project(hud, units == null ? null : units.scene(), frame.status(), camera);
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
             hud.boardTags(units == null ? null : units.scene(), camera,
                   units == null ? Map.of() : units.damageNumbers(), List.of());

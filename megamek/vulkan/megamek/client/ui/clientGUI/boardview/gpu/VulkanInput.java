@@ -6,14 +6,17 @@ import static org.lwjgl.glfw.GLFW.*;
 import java.awt.event.InputEvent;
 import java.util.ArrayDeque;
 import java.util.EnumSet;
+import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.system.Callback;
 import org.lwjgl.system.Platform;
@@ -29,9 +32,13 @@ final class VulkanInput implements AutoCloseable {
     private VulkanBoardRenderer shown;
     private BoardSource.Frame publication;
     private int startX, startY;
+    private GpuBots.Waypoint waypoint;
+    private Vector3 carried;
+    private GpuBoardClicks.Pick destination = GpuBoardClicks.Pick.NONE;
     private boolean widget, minimap, blocked;
     // GLFW can deliver several releases in one poll. Pair them by release time, independent of presentation latency.
-    private record Click(double x, double y, int button, int modifiers, long releasedAt) { }
+    private record Click(double x, double y, int button, int modifiers, long releasedAt,
+          GpuBots.Waypoint waypoint, Coords to) { }
     private final ArrayDeque<Click> pending = new ArrayDeque<>();
     private final EnumSet<KeyCommandBind> held = EnumSet.noneOf(KeyCommandBind.class);
     private final ArrayDeque<Integer> presses = new ArrayDeque<>();
@@ -112,7 +119,7 @@ final class VulkanInput implements AutoCloseable {
 
     void button(double px, double py, int pressed, int action, int mods) {
         if (blocked) { return; }
-        if (pressed == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS && aiming()) {
+        if (pressed == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS && (aiming() || waypoint != null)) {
             cancelPointer();
             return;
         }
@@ -145,14 +152,45 @@ final class VulkanInput implements AutoCloseable {
         }
         battle.hud.boardPress();
         if (code == GLFW_MOUSE_BUTTON_LEFT && shown != null && px >= 0 && py >= 0 && publication != null
-              && publication.status().myTurn()
-              && (publication.status().phase().isMovement() || publication.status().phase().isDeployment())) {
+              && !battle.hud.picking()
+              && !GpuBoardSource.isMeasurement(GpuBoardClicks.clickModifiers(publication, pressModifiers))) {
+            var status = publication.status();
+            boolean facing = status.myTurn() && (status.phase().isMovement() || status.phase().isDeployment());
+            var bots = publication.panels().bots();
+            if (!facing && (bots == null || bots.bots().isEmpty())) { return false; }
             startX = px;
             startY = py;
             var pick = shown.selection(px, py, size.pixelWidth(), size.pixelHeight());
-            battle.hud.facing.begin(pick.coords(), battle.placingHex(), pressModifiers);
+            boolean turning = facing && battle.hud.facing.begin(pick.coords(), battle.placingHex(), pressModifiers);
+            if (!turning && pick.entityId() == Entity.NONE) {
+                waypoint = battle.hud.waypointFlag(pick.coords());
+                if (waypoint != null && !current(waypoint)) { cancelPointer(); }
+            }
         }
         return false;
+    }
+
+    /** The HUD owns route editing. Only a flag still present on the displayed board may be moved. */
+    private boolean current(GpuBots.Waypoint flag) {
+        return !battle.hud.state.playbackBusy() && !battle.hud.isModal() && publication.panels().los().pending() == 0
+              && flag.equals(battle.hud.waypointFlag(flag.hex()))
+              && shown.scene().markers().stream().anyMatch(flag::flaggedBy);
+    }
+
+    private void carry(WindowMetrics size, double x, double y) {
+        int px = size.pixelX(x), py = size.pixelY(y);
+        var point = px < 0 || py < 0 || battle.hud.hit(px, py) ? null
+              : shown.boardPoint(px, py, size.pixelWidth(), size.pixelHeight());
+        // Exclude the moving coin before selecting the destination beneath it.
+        if (!Objects.equals(point, carried)) {
+            shown.carry(waypoint, point);
+            carried = point;
+        }
+        destination = GpuBoardClicks.Pick.NONE;
+        if (point != null) {
+            var at = shown.selection(px, py, size.pixelWidth(), size.pixelHeight());
+            destination = new GpuBoardClicks.Pick(at.coords(), Entity.NONE, at.floorZ(), false);
+        }
     }
 
     private void up(double x, double y, int code) {
@@ -164,11 +202,21 @@ final class VulkanInput implements AutoCloseable {
             // Stage records a pointer even when no actor consumes touchDown.
             battle.stage().touchUp(px, py, 0, code);
             if (widget) { return; }
+            if (dragged && waypoint != null) {
+                // A complete drag may arrive in one poll. Save its destination, then revalidate on presentation.
+                carry(size, x, y);
+                battle.hud.clicks.cancelClick();
+                if (destination.coords() != null) {
+                    pending.addLast(new Click(x, y, code, pressModifiers, TimeUtils.millis(),
+                          waypoint, destination.coords()));
+                }
+                return;
+            }
             if (dragged && aiming()) { battle.hud.facing.place(pressModifiers, startX, startY); }
             battle.hud.facing.interrupt();
         }
         if (dragged || code != GLFW_MOUSE_BUTTON_LEFT && (battle == null || code != GLFW_MOUSE_BUTTON_RIGHT)) { return; }
-        pending.addLast(new Click(x, y, code, pressModifiers, TimeUtils.millis()));
+        pending.addLast(new Click(x, y, code, pressModifiers, TimeUtils.millis(), waypoint, null));
     }
 
     VulkanBattleHud battle() { return battle; }
@@ -233,6 +281,12 @@ final class VulkanInput implements AutoCloseable {
     }
 
     private void release() {
+        if (waypoint != null) {
+            shown.carry(null, null);
+            waypoint = null;
+            carried = null;
+            destination = GpuBoardClicks.Pick.NONE;
+        }
         button = -1;
         widget = minimap = false;
         if (dragged && orbiting) { glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL); }
@@ -241,7 +295,7 @@ final class VulkanInput implements AutoCloseable {
 
     void key(VulkanWindow host, int key, int action, int mods) {
         if (blocked) { return; }
-        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && aiming()) {
+        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && (aiming() || waypoint != null)) {
             cancelPointer();
             return;
         }
@@ -297,7 +351,7 @@ final class VulkanInput implements AutoCloseable {
         logicalScale = viewport.uiScale(preference);
         if (scale != sx * logicalScale || camera.camera.viewportWidth != viewport.pixelWidth()
               || camera.camera.viewportHeight != viewport.pixelHeight()) {
-            if (minimap) { cancelPointer(); }
+            if (minimap || waypoint != null) { cancelPointer(); }
             scale = sx * logicalScale;
             camera.resize(viewport.pixelWidth(), viewport.pixelHeight(), scene, scale);
         }
@@ -363,6 +417,7 @@ final class VulkanInput implements AutoCloseable {
             }
             wheel = 0;
         }
+        if (dragged && waypoint != null) { carry(viewport, lastX, lastY); }
         return elapsed;
     }
 
@@ -385,7 +440,10 @@ final class VulkanInput implements AutoCloseable {
         }
         var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE
               : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
-        if (battle != null && !widget && !dragged) {
+        if (dragged && waypoint != null) {
+            next = destination;
+            battle.services.cursor(SystemCursor.Hand);
+        } else if (battle != null && !widget && !dragged) {
             // A unit standing on a reachable destination can be a move click, even under a stationary pointer.
             if (next.coords() != null && (battle.hud.boardUnit(next.coords(), next.entityId()) != Entity.NONE
                   || battle.hud.waypointFlag(next.coords()) != null)) {
@@ -419,10 +477,10 @@ final class VulkanInput implements AutoCloseable {
     }
 
     void clearPick() {
+        cancelGestures();
         shown = null;
         publication = null;
         hover = null;
-        cancelGestures();
         previous = glfwGetTime();
     }
 
@@ -455,6 +513,7 @@ final class VulkanInput implements AutoCloseable {
             discardClick();
             return;
         }
+        if (waypoint != null && !current(waypoint)) { cancelPointer(); }
         while (!pending.isEmpty()) {
             click(host, board, source, frame, pending.removeFirst());
             // The first click may open a prompt before the next one is dispatched.
@@ -474,6 +533,15 @@ final class VulkanInput implements AutoCloseable {
             return;
         }
         if (battle != null) {
+            if (click.waypoint() != null && !current(click.waypoint())) {
+                battle.hud.clicks.cancelClick();
+                return;
+            }
+            if (click.to() != null) {
+                battle.hud.clicks.cancelClick();
+                battle.hud.moveWaypoint(click.waypoint(), click.to());
+                return;
+            }
             var picked = board.selection(x, y, host.width(), host.height());
             boolean plain = click.button() == GLFW_MOUSE_BUTTON_LEFT
                   && GpuBoardClicks.clickModifiers(frame, click.modifiers()) == 0;

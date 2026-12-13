@@ -271,8 +271,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return picking.hit(VulkanCamera.ray(board, x, y, width, height));
     }
 
-    /** Terrain stays fixed for this installation. A stationary pointer only needs to retest moving unit poses. */
-    GpuBoardClicks.Pick selection(int x, int y, int width, int height) {
+    void carry(GpuBots.Waypoint flag, Vector3 point) { units.carry(flag, point); }
+
+    /** A drag follows the walkable floor. The selection under the flag uses the very same ray. */
+    Vector3 boardPoint(int x, int y, int width, int height) {
+        point(x, y, width, height);
+        var floor = pointed.floor();
+        return floor == null ? null : pointer.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance()));
+    }
+
+    private void point(int x, int y, int width, int height) {
         if (pointer == null || x != pointerX || y != pointerY || width != pointerWidth || height != pointerHeight
               || pointerView != board.revision()) {
             pointer = VulkanCamera.ray(board, x, y, width, height);
@@ -282,11 +290,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             pointerX = x;
             pointerY = y;
             pointed = picking.pointed(pointer);
-        } else if (pointerPoses == units.poseRevision()) {
-            return hovered;
+            hovered = null;
         }
-        pointerPoses = units.poseRevision();
-        hovered = selection(pointer, units.pick(pointer), pointed);
+    }
+
+    /** Terrain stays fixed for this installation. A stationary pointer only needs to retest moving poses. */
+    GpuBoardClicks.Pick selection(int x, int y, int width, int height) {
+        point(x, y, width, height);
+        if (hovered == null || pointerPoses != units.poseRevision()) {
+            pointerPoses = units.poseRevision();
+            hovered = selection(pointer, units.pick(pointer), pointed);
+        }
         return hovered;
     }
 

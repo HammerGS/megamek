@@ -99,6 +99,8 @@ final class VulkanUnits implements AutoCloseable {
     private final Map<BoardMarker.Kind, Integer> markerSlots = new EnumMap<>(BoardMarker.Kind.class);
     private final Map<BoardMarker.Kind, Symbol> symbols = new EnumMap<>(BoardMarker.Kind.class);
     private final Map<BoardMarker, Coin> coins = new LinkedHashMap<>();
+    private GpuMarkers.Drag drag = GpuMarkers.Drag.NONE;
+    private boolean markerLayout;
     private final UnitBounds.Frame posed = new UnitBounds.Frame();
     private final List<BoundingBox> occupied = new ArrayList<>();
     private List<BoardMarker> captured = List.of();
@@ -474,9 +476,10 @@ final class VulkanUnits implements AutoCloseable {
         if (refit) { previous.setBounds(0, 0, 0, 0); }
         if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
         boolean contacts = sensors != null && sensors.used > 0;
-        if (rebuild || (contacts || !coins.isEmpty()) && (moved || !GpuMarkers.flat(camera.camera))) {
+        if (rebuild || markerLayout || (contacts || !coins.isEmpty()) && (moved || !GpuMarkers.flat(camera.camera))) {
             if (contacts) { faceSensors(camera, seconds); }
-            if (!coins.isEmpty()) { faceCoins(camera, seconds, rebuild || moved || contacts); }
+            if (!coins.isEmpty()) { faceCoins(camera, seconds, rebuild || moved || contacts || markerLayout); }
+            markerLayout = false;
             for (var run : runs) {
                 boolean symbol = sensors != null && run == sensors.run
                       || run.draw >= groups.size() && run.draw < groups.size() + symbols.size();
@@ -625,6 +628,18 @@ final class VulkanUnits implements AutoCloseable {
         return GpuMarkers.sensorSize(camera.camera, byHex.getOrDefault(sensor.location().coords(), List.of()).size());
     }
 
+    void carry(GpuBots.Waypoint flag, Vector3 point) {
+        if (flag == null || point == null) {
+            if (drag == GpuMarkers.Drag.NONE) { return; }
+            drag = GpuMarkers.Drag.NONE;
+        } else {
+            drag = new GpuMarkers.Drag(flag::flaggedBy, point);
+        }
+        // Picking changes immediately, including during a drag before the next frame has been recorded.
+        poseRevision++;
+        markerLayout = true;
+    }
+
     private void faceCoins(BoardCamera camera, float seconds, boolean layout) {
         if (layout) {
             posed.begin();
@@ -632,13 +647,11 @@ final class VulkanUnits implements AutoCloseable {
             for (var group : groups.values()) {
                 for (int i = 0; i < group.used; i++) { occupied.add(posed.get(group.active[i])); }
             }
-            for (var group : byHex.values()) {
-                GpuMarkers.arrange(group, occupied, camera.camera, (marker, view, support, size) -> {
-                    var coin = coins.get(marker);
-                    coin.support = support;
-                    coin.size = size;
-                });
-            }
+            drag.place(byHex.values(), occupied, camera.camera, (marker, view, support, size) -> {
+                var coin = coins.get(marker);
+                coin.support = support;
+                coin.size = size;
+            });
         }
         for (var symbol : symbols.values()) { symbol.run().used = 0; }
         for (var entry : coins.entrySet()) {
@@ -784,6 +797,7 @@ final class VulkanUnits implements AutoCloseable {
         if (dirty) { return null; }
         BoardMarker picked = null;
         for (var entry : coins.entrySet()) {
+            if (drag.carries(entry.getKey())) { continue; }
             float distance = picking.distance(entry.getValue().pose, ray);
             if (distance < nearerThan) {
                 nearerThan = distance;

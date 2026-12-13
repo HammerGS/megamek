@@ -103,9 +103,7 @@ final class GpuMarkers implements Disposable {
     private List<BoardMarker> previousMarkers = List.of();
     private Map<Coords, List<BoardMarker>> groups = Map.of();
     private float clock;
-    /** The markers a drag carries, which stand alone at {@code carriedAt} (a world point) instead of on their hex. */
-    private Predicate<BoardMarker> carried = marker -> false;
-    private Vector3 carriedAt;
+    private Drag drag = Drag.NONE;
 
     /** Full games prepare these during loading; map-only views skip the shared tactical artwork entirely. */
     void prepareModels() {
@@ -187,19 +185,34 @@ final class GpuMarkers implements Disposable {
      * A drag carries the markers {@code which} picks: they stand alone on the board point {@code at}, out of their hex's
      * group and out of picking, until {@link #drop}. A null point leaves them on their hex.
      */
-    void carry(Predicate<BoardMarker> which, Vector3 at) {
-        carried = which;
-        carriedAt = at == null ? null : new Vector3(at);
-    }
+    void carry(Predicate<BoardMarker> which, Vector3 at) { drag = new Drag(which, at); }
 
-    void drop() {
-        carried = marker -> false;
-        carriedAt = null;
-    }
+    void drop() { drag = Drag.NONE; }
 
-    /** Whether a drag carries {@code marker} off its hex. */
-    boolean carries(BoardMarker marker) {
-        return carriedAt != null && carried.test(marker);
+    boolean carries(BoardMarker marker) { return drag.carries(marker); }
+
+    /** A drag affects only presentation. Its flag leaves the source group until the pointer leaves the board. */
+    record Drag(Predicate<BoardMarker> which, Vector3 at) {
+        static final Drag NONE = new Drag(marker -> false, null);
+
+        Drag {
+            if (at != null) { at = at.cpy(); }
+        }
+
+        boolean carries(BoardMarker marker) { return at != null && which.test(marker); }
+
+        void place(Collection<List<BoardMarker>> groups, Collection<BoundingBox> bounds, Camera camera,
+              Placement placement) {
+            for (var all : groups) {
+                var group = at == null ? all : all.stream().filter(marker -> !carries(marker)).toList();
+                arrange(group, bounds, camera, placement);
+            }
+            if (at != null) {
+                float size = markerSize(camera, 1, false);
+                groups.stream().flatMap(List::stream).filter(this::carries)
+                      .forEach(marker -> placement.stand(marker, camera, at, size));
+            }
+        }
     }
 
     static Map<Coords, List<BoardMarker>> grouped(List<BoardMarker> coins) {
@@ -212,7 +225,7 @@ final class GpuMarkers implements Disposable {
     }
 
     /** Both renderers clear the same posed bounds and arrange each hex's symbols in publication order. */
-    static void arrange(List<BoardMarker> group, Collection<BoundingBox> bounds, Camera camera, Placement placement) {
+    private static void arrange(List<BoardMarker> group, Collection<BoundingBox> bounds, Camera camera, Placement placement) {
         if (group.isEmpty()) { return; }
         Coords coords = group.getFirst().coords();
         int count = group.size();
@@ -230,15 +243,7 @@ final class GpuMarkers implements Disposable {
     void update(Collection<ModelInstance> units, Camera camera) {
         labels.begin(previousMarkers);
         List<BoundingBox> bounds = groups.isEmpty() ? List.of() : units.stream().map(UnitBounds::world).toList();
-        for (List<BoardMarker> all : groups.values()) {
-            List<BoardMarker> group = carriedAt == null ? all : all.stream().filter(marker -> !carries(marker)).toList();
-            arrange(group, bounds, camera, this::stand);
-        }
-        if (carriedAt != null) {
-            float size = markerSize(camera, 1, false);
-            groups.values().stream().flatMap(List::stream).filter(this::carries)
-                  .forEach(marker -> stand(marker, camera, carriedAt, size));
-        }
+        drag.place(groups.values(), bounds, camera, this::stand);
     }
 
     private void stand(BoardMarker marker, Camera camera, Vector3 support, float size) {

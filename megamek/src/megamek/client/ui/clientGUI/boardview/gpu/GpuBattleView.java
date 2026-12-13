@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -74,7 +73,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
-import megamek.common.game.Game;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.units.Entity;
 import megamek.common.weapons.handlers.AreaEffectHelper;
@@ -120,6 +118,7 @@ class GpuBattleView extends ApplicationAdapter {
     private final UnitPlayback playback = new UnitPlayback(this::completeMovement);
     /** The round's playback history (A.10): it feeds and reviews the playback; the HUD steers it. */
     private final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
+    private final GpuBattleCues cues = new GpuBattleCues(history);
     final BoardCameraFocus cameraFocus = new BoardCameraFocus(boardCamera, playback, history);
     private final BoardSurface.Cache groundSurfaces = new BoardSurface.Cache();
     private final Map<Integer, UnitMotion> motions = playback.motions;
@@ -1278,7 +1277,7 @@ class GpuBattleView extends ApplicationAdapter {
         overlay.setIncomingTargets(playback.attacks(), Gdx.graphics.getDeltaTime());
         // Movement annotations show through scenery; draw the destination ghost after the route and the units.
         overlay.renderMarks(boardCamera.camera, hexCentred()::get);
-        overlay.renderArrivals(boardCamera.camera, arrivalNotices, scene.boardId(), TimeUtils.millis());
+        overlay.renderArrivals(boardCamera.camera, cues.notices(), scene.boardId(), TimeUtils.millis());
         overlay.render(boardCamera.camera);
         renderHoverRings();
         var ghosts = ghosts();
@@ -1484,12 +1483,13 @@ class GpuBattleView extends ApplicationAdapter {
         if (!pointerOverHud) {
             cursor(boardCursor(view.hoveredUnit(), Gdx.input.getX(), Gdx.input.getY()));
         }
+        if (ui instanceof GpuHud hud) {
+            cues.project(hud, frame.scene() == null ? null : scene, shownStatus, boardCamera);
+        }
         // The HUD shows the tuning controls' own values, not the settings of the terrain on display.
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
             ui.cameraGesture(boardInput.panning && boardInput.dragged || !keys.held.isEmpty());
             if (ui instanceof GpuHud hud) {
-                hud.arrivals(arrivalCues(frame.scene() != null));
-                hud.incoming(incomingCues(frame.scene() != null));
                 hud.boardTags(frame.scene() == null ? null : scene, boardCamera, overlay.damageNumbers(), overlay.botTags());
                 hud.routeRolls(GpuBoardTagProjection.routeRolls(scene, frame, hud.state, boardCamera,
                       ui.stage(), layoutScale));
@@ -1721,61 +1721,6 @@ class GpuBattleView extends ApplicationAdapter {
         lines.rectLine(a.x, a.y, b.x, b.y, BoardGeometry.hexScale());
         lines.end();
         lines.identity();
-    }
-
-    /**
-     * Other players' arrivals still marked, each with where its hex lies in stage units (y up), off the stage where
-     * the camera does not show it; a hex behind the camera lies far out in its direction.
-     */
-    private List<GpuArrivalCues.Cue> arrivalCues(boolean drawn) {
-        if (!drawn || scene == null || arrivalNotices.isEmpty()) {
-            return List.of();
-        }
-        List<GpuArrivalCues.Cue> cues = new ArrayList<>(arrivalNotices.size());
-        for (GpuArrivalCues.Arrival arrival : arrivalNotices) {
-            if (arrival.boardId() != scene.boardId() || scene.tile(arrival.hex()) == null) {
-                continue;
-            }
-            cues.add(new GpuArrivalCues.Cue(arrival, stagePoint(arrival.hex())));
-        }
-        return cues;
-    }
-
-    /** The edges the player's units still walk on from, each with where it lies in stage units (y up). */
-    private List<GpuIncomingCues.Cue> incomingCues(boolean drawn) {
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (!drawn || scene == null || status == null || status.phase().isLounge()) {
-            return List.of();
-        }
-        List<GpuIncomingCues.Cue> cues = new ArrayList<>();
-        Coords middle = new Coords(scene.width() / 2, scene.height() / 2);
-        Vector3 centre = new Vector3(BoardGeometry.centerX(middle), BoardGeometry.centerY(middle), 0);
-        float step = Math.abs(BoardGeometry.centerX(new Coords(1, 0)) - BoardGeometry.centerX(new Coords(0, 0)));
-        for (GpuIncomingCues.Edge edge : GpuIncomingCues.edges(status, scene.width(), scene.height())) {
-            if (scene.tile(edge.hex()) != null) {
-                // Just outside the board beyond the edge hex, so the plate does not cover the strip it marks.
-                Vector3 hex = hexPoint(edge.hex());
-                Vector3 out = new Vector3(hex.x - centre.x, hex.y - centre.y, 0).nor().scl(step * 1.4f);
-                cues.add(new GpuIncomingCues.Cue(edge, stagePoint(hex.add(out))));
-            }
-        }
-        return cues;
-    }
-
-    /** Where a hex lies in stage units (y up); a hex behind the camera lies far out in its direction. */
-    private Vector2 stagePoint(Coords coords) {
-        return stagePoint(hexPoint(coords));
-    }
-
-    /** The hex's centre on the plane of the hex annotations, in world units. */
-    private Vector3 hexPoint(Coords coords) {
-        return GpuBoardTagProjection.hexPoint(scene, coords);
-    }
-
-    /** Where a world point lies in stage units (y up); a point behind the camera lies far out in its direction. */
-    private Vector2 stagePoint(Vector3 hex) {
-        var camera = boardCamera.camera;
-        return GpuBoardTagProjection.stagePoint(camera, ui.stage().getWidth() / camera.viewportWidth, hex);
     }
 
     /**
@@ -2169,7 +2114,7 @@ class GpuBattleView extends ApplicationAdapter {
                 anchor = visual.anchor(instance, boardCamera.camera);
             }
             float hoverLift = 0;
-            long arrivalStart = placing ? 0 : arrivalStarts.getOrDefault(unit.id(), 0L);
+            long arrivalStart = placing ? 0 : cues.materializeStart(unit.id());
             shown.built = rebuilt && ghost > 0 ? playback.built() : 1;
             float arrival = Math.min(GpuUnitShader.Shown.materialized(arrivalStart), shown.built);
             // A flier holds still while it materializes, and bobs once it is whole.
@@ -2236,151 +2181,13 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
 
-    /**
-     * Deployment's materialize: since when each unit has been seen waiting off the board this phase, and when each
-     * placed unit began to build up (by anyone). A unit builds up as it appears on a hex after it waited off the board
-     * for a moment; units standing when the phase began never do, nor does one whose snapshot listed it without its
-     * hex only briefly, and an arrival in progress never starts over. One cleared and placed again builds up again.
-     */
-    private static final long ARRIVAL_SETTLE_MILLIS = 300;
     /** How long another player's arrival or move stays marked on the board and at the window's edge. */
     static final long ARRIVAL_NOTICE_MILLIS = 4500;
-    private final Map<Integer, Long> offBoardSince = new HashMap<>();
-    private final Map<Integer, Long> arrivalStarts = new HashMap<>();
-    private final List<GpuArrivalCues.Arrival> arrivalNotices = new ArrayList<>();
-    /** Every unit the status has listed this deployment phase. */
-    private final Set<Integer> knownUnits = new HashSet<>();
 
     private void trackArrivals() {
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (status == null) {
-            return;
-        }
-        trackDriveIns(status);
-        long now = TimeUtils.millis();
-        arrivalNotices.removeIf(notice -> now - notice.start() > ARRIVAL_NOTICE_MILLIS);
-        trackMoves(status, now);
-        if (!status.phase().isDeployment()) {
-            offBoardSince.clear();
-            arrivalStarts.clear();
-            if (!status.phase().isMovement()) {
-                arrivalNotices.clear();
-            }
-            knownUnits.clear();
-            return;
-        }
-        arrivalStarts.values().removeIf(start -> now - start > GpuUnitShader.Shown.MATERIALIZE_MILLIS);
-        boolean primed = !knownUnits.isEmpty();
-        for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            int id = listed.id();
-            // Other players' units are listed only once they stand on the board, so one first listed during the
-            // phase has just deployed.
-            boolean appeared = knownUnits.add(id) && primed && listed.side() != GpuBattleStatus.Side.OWN;
-            if (listed.position() == null) {
-                offBoardSince.putIfAbsent(id, now);
-                continue;
-            }
-            Long since = appeared ? Long.valueOf(0) : offBoardSince.remove(id);
-            if (since == null || now - since < ARRIVAL_SETTLE_MILLIS || arrivalStarts.containsKey(id)) {
-                continue;
-            }
-            arrivalStarts.put(id, now);
-            LOGGER.debug("[GpuDeploy] {} ({}) materializes at {}", listed.name(), id, listed.position());
-            if (listed.side() != GpuBattleStatus.Side.OWN && !listed.sensorContact()) {
-                arrivalNotices.removeIf(notice -> notice.id() == id);
-                arrivalNotices.add(new GpuArrivalCues.Arrival(id, listed.side(),
-                      listed.label().isEmpty() ? listed.name() : listed.label(), listed.position(), listed.boardId(),
-                      now));
-            }
-        }
-    }
-
-    /** A unit as the status first listed it this movement phase, and whether it is done now. */
-    private record MovementStart(Coords position, int facing, boolean done) { }
-
-    /** Every unit the status has listed this movement phase. */
-    private final Map<Integer, MovementStart> movementUnits = new HashMap<>();
-    /**
-     * Other players' units that moved, held or walked on this movement phase and are not marked yet, each with what it
-     * did; {@link #moveIdleSince} holds since when the board has been idle for each (0 while it plays), and
-     * {@link #moveReplayed} those whose replay has started.
-     */
-    private final Map<Integer, GpuArrivalCues.Kind> unmarkedMoves = new HashMap<>();
-    private final Map<Integer, Long> moveIdleSince = new HashMap<>();
-    private final Set<Integer> moveReplayed = new HashSet<>();
-    /** How long an idle board waits for a move's replay before marking the unit where it stands anyway. */
-    private static final long MOVE_REPLAY_WAIT = 1000;
-
-    /**
-     * Another player's unit ends its movement: it gets the deployment's arrival notice on the hex its move ended, so a
-     * bot's quick moves are not missed. A unit that moved is marked once its replay has walked it there; one that held
-     * (neither left its hex nor turned) is marked at once. Under walk-on deployment, one entering the board is marked
-     * as deployed (its entry hex, where MegaMek may list it first, is only a step of that move): other players' units
-     * are listed only once they stand on the board, so one first listed during the phase has just walked on.
-     */
-    private void trackMoves(GpuBattleStatus.Snapshot status, long now) {
-        if (!status.phase().isMovement()) {
-            movementUnits.clear();
-            unmarkedMoves.clear();
-            moveIdleSince.clear();
-            moveReplayed.clear();
-            return;
-        }
-        boolean primed = !movementUnits.isEmpty();
-        boolean walkOn = Game.rulesManager.getRulesGame().isWalkOnDeployment();
-        for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            int id = listed.id();
-            MovementStart start = movementUnits.get(id);
-            movementUnits.put(id, start == null ? new MovementStart(listed.position(), listed.facing(), listed.done())
-                  : new MovementStart(start.position(), start.facing(), listed.done()));
-            if (listed.side() == GpuBattleStatus.Side.OWN || listed.sensorContact() || listed.position() == null) {
-                continue;
-            }
-            if (start == null) {
-                if (primed && walkOn) {
-                    unmarkedMoves.put(id, GpuArrivalCues.Kind.DEPLOYED);
-                }
-            } else if (!start.done() && listed.done()) {
-                boolean held = listed.position().equals(start.position()) && listed.facing() == start.facing();
-                unmarkedMoves.putIfAbsent(id, held ? GpuArrivalCues.Kind.HELD : GpuArrivalCues.Kind.MOVED);
-            }
-        }
-        if (unmarkedMoves.isEmpty()) {
-            return;
-        }
-        boolean busy = playbackBusy();
-        for (Iterator<Map.Entry<Integer, GpuArrivalCues.Kind>> iterator = unmarkedMoves.entrySet().iterator();
-              iterator.hasNext(); ) {
-            Map.Entry<Integer, GpuArrivalCues.Kind> pending = iterator.next();
-            int id = pending.getKey();
-            UnitMotion motion = motions.get(id);
-            if (motion != null && motion.isMoving()) {
-                moveReplayed.add(id);
-                continue;
-            }
-            // Its own replay has ended: marked at once, though other units' moves may still play.
-            if (pending.getValue() != GpuArrivalCues.Kind.HELD && !moveReplayed.contains(id)) {
-                if (busy) {
-                    moveIdleSince.put(id, 0L);
-                    continue;
-                }
-                long since = moveIdleSince.merge(id, now, (was, idle) -> was == 0 ? idle : was);
-                if (now - since < MOVE_REPLAY_WAIT) {
-                    continue;
-                }
-            }
-            iterator.remove();
-            moveIdleSince.remove(id);
-            moveReplayed.remove(id);
-            GpuBattleStatus.UnitStatus shown = GpuHudState.unit(status, id);
-            if (shown == null || shown.position() == null) {
-                continue;
-            }
-            arrivalNotices.removeIf(notice -> notice.id() == id);
-            arrivalNotices.add(new GpuArrivalCues.Arrival(id, shown.side(),
-                  shown.label().isEmpty() ? shown.name() : shown.label(), shown.position(), shown.boardId(), now,
-                  pending.getValue()));
-        }
+        if (shownStatus == null) { return; }
+        trackDriveIns(shownStatus);
+        cues.track(boardGeneration, shownStatus, playbackBusy());
     }
 
     /**
