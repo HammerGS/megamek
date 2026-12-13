@@ -868,7 +868,7 @@ final class GpuBoardSource implements BoardSource {
             points.add(unitWaypoint(entity, start.coords(), start.elevation(), start.facing(),
                   startAltitude > 0 ? startAltitude : flightAltitude, start.form()).withProneCause(start.proneCause())
                   .withFallSide(start.fallSide()).withHullDown(start.hullDown()));
-        } else if (frame != null) {
+        } else if (hasPreviousScene()) {
             frame.scene().units().stream().filter(unit -> unit.id() == entityId && !unit.sensorContact())
                   .findFirst().ifPresent(unit -> points.add(unit.location()));
         }
@@ -939,7 +939,7 @@ final class GpuBoardSource implements BoardSource {
             // sent first (onto a structure it broke, holdCollapse), starts there too; once the scene shows it there, the
             // walk would replay from the rubble. A turn in place or a walk back to its hex ends in its own hex.
             boolean shown = captured != null && !path.getLast().coords().equals(captured.location().coords())
-                  && !points.isEmpty() && samePlace(points.getFirst(), captured.location()) && frame != null
+                  && !points.isEmpty() && samePlace(points.getFirst(), captured.location()) && hasPreviousScene()
                   && frame.scene().units().stream()
                         .anyMatch(unit -> unit.id() == entityId && samePlace(unit.location(), captured.location()));
             if (view == movingView && !shown) {
@@ -1052,7 +1052,7 @@ final class GpuBoardSource implements BoardSource {
             return;
         }
         reports.combat(result, attacker, event.target(), view.game.getRoundCount(), view.game.getPhase());
-        if (result.kind() == megamek.common.ResolvedAttack.Kind.DEATH && frame != null
+        if (result.kind() == megamek.common.ResolvedAttack.Kind.DEATH && hasPreviousScene()
               && frame.scene().units().stream().anyMatch(unit -> unit.id() == attacker.getId() && unit.attachment() != null)) {
             return; // Exterior casualties remain on their carrier until its resolved release, rather than collapsing in midair.
         }
@@ -1075,7 +1075,7 @@ final class GpuBoardSource implements BoardSource {
         int receivingPart = targetByHex ? armedPart(armedHexes(target), result.target().coords()) : -1;
         var receiving = target == null || targetByHex && receivingPart < 0 ? null
               : unit(target, receivingPart, result.target().coords(), false, usedImages);
-        if (frame != null) {
+        if (hasPreviousScene()) {
             var observed = frame.scene().units().stream().collect(Collectors.toMap(BoardScene.Unit::id,
                   java.util.function.Function.identity(), (first, second) -> first));
             if (observed.containsKey(firing.id())) { firing = firing.withAttachment(observed.get(firing.id()).attachment()); }
@@ -1668,6 +1668,11 @@ final class GpuBoardSource implements BoardSource {
         return result;
     }
 
+    /** Only this board's last publication can supply a prior pose or a passenger's appearance. */
+    private boolean hasPreviousScene() {
+        return frame != null && frame.scene() != null && frame.boardGeneration() == boardGeneration;
+    }
+
     private Frame capture() {
         refreshPreferences();
         boolean changedState = false;
@@ -1690,6 +1695,8 @@ final class GpuBoardSource implements BoardSource {
             }
         }
         Board current = view.isClosed() ? null : view.getBoard();
+        // A new game can publish an empty placeholder before the first board packet arrives.
+        if (current != null && (current.getWidth() == 0 || current.getHeight() == 0)) { current = null; }
         if (changedState || current != board) {
             if (board != null) { board.removeBoardListener(boardListener); }
             board = current;
@@ -1729,7 +1736,8 @@ final class GpuBoardSource implements BoardSource {
         view.setVisibleArea(() -> {
             Rectangle area = visibleArea;
             Board currentBoard = view.getBoard();
-            return area == null ? new double[] { 0, 0, 1, 1 } : new double[] {
+            return area == null || currentBoard == null || currentBoard != board ? new double[] { 0, 0, 1, 1 }
+                  : new double[] {
                   area.x / (double) currentBoard.getWidth(), area.y / (double) currentBoard.getHeight(),
                   (area.x + area.width) / (double) currentBoard.getWidth(),
                   (area.y + area.height) / (double) currentBoard.getHeight() };
@@ -1800,7 +1808,7 @@ final class GpuBoardSource implements BoardSource {
             }
             if (attachment != null) {
                 Entity carrier = view.game.getEntity(attachment.carrierId());
-                var before = frame == null ? null : frame.scene().units().stream()
+                var before = !hasPreviousScene() ? null : frame.scene().units().stream()
                       .filter(unit -> unit.id() == entity.getId() && !unit.sensorContact()).findFirst().orElse(null);
                 units.add((entity.isDestroyed() || entity.isDoomed()) && before != null ? before
                       : unit(entity, -1, carrier.getPosition(), false, usedImages).withAttachment(attachment));
@@ -1819,7 +1827,7 @@ final class GpuBoardSource implements BoardSource {
                       units.add(unit(entity, part, coords, false, usedImages)));
             }
         }
-        if (frame != null) {
+        if (hasPreviousScene()) {
             for (var passenger : frame.scene().units()) {
                 if (passenger.attachment() == null || !passenger.attachment().hostile()
                       || units.stream().anyMatch(unit -> unit.id() == passenger.id())) { continue; }

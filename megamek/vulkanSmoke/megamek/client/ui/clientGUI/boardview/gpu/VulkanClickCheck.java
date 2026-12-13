@@ -36,6 +36,11 @@ final class VulkanClickCheck {
         this.actor = actor;
     }
 
+    Game game() {
+        GpuBoardSource.requireSwingThread();
+        return game;
+    }
+
     private void open() {
         game.setPhase(GamePhase.PHYSICAL);
         try {

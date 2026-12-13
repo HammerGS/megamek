@@ -58,10 +58,15 @@ public final class VulkanBoardPreview {
               scene.height(), scene.tiles().stream().mapToInt(tile -> tile.features().size()).sum(), (loaded - start) / 1e6);
         boolean visible = Boolean.getBoolean("showWindow");
         boolean updates = Boolean.getBoolean("checkUpdates");
-        boolean present = visible || updates || Boolean.getBoolean("present");
+        boolean game = Boolean.getBoolean("checkGame");
+        boolean present = visible || updates || game || Boolean.getBoolean("present");
         boolean eid = Boolean.getBoolean("eid");
         try (var source = captured.source();
               var window = present ? VulkanWindow.standalone("MegaMek", WIDTH, HEIGHT, false) : null) {
+            if (game) {
+                VulkanGameCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
+                return;
+            }
             if (updates) {
                 VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
                 return;
