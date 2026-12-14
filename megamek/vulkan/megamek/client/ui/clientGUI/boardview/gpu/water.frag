@@ -100,7 +100,7 @@ void main() {
     // Capture gradients together before rejecting coverage or choosing the surface program.
     vec3 wxWorld = dFdx(world), wyWorld = dFdy(world);
     vec3 face = visibleFace(wxWorld, wyWorld, V);
-    float variance = normalVariance(dFdx(N), dFdy(N));
+    float variance = specularVariance(N);
     vec2 planeSlope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
     vec2 dx = dFdx(p), dy = dFdy(p);
     float height = tint.z * (120.0 * WATER_LEVEL / WATER_WIDTH);
@@ -289,7 +289,7 @@ void main() {
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
         }
         N = shadingNormal(N, face, V);
-        rough = max(rough, antialiasedRoughness(.16, variance));
+        rough = max(rough, boardRoughness(.16, variance));
         const vec3 f0 = vec3(.02037);
         float fresnel = specularAlbedo(max(dot(N, V), 0.0), rough, f0).r;
         vec3 reflected = reflect(-V, N);

@@ -20,8 +20,8 @@ void main() {
     vec3 V = towardEye(world);
     vec3 face = visibleFace(dFdx(world), dFdy(world), V);
     vec3 N = shadingNormal(normalize(direction), face, V);
-    float variance = normalVariance(dFdx(N), dFdy(N));
-    float rough = antialiasedRoughness(clamp(finish.g * surface.x, MIN_ROUGHNESS, 1.0), variance);
+    float variance = specularVariance(N);
+    float rough = boardRoughness(clamp(finish.g * surface.x, MIN_ROUGHNESS, 1.0), variance);
     // Premultiply the pigment alone. The outside surface still reflects the sun and sky at full strength.
     vec3 lit = boardSurface(base.rgb * base.a, N, face, V, rough, 0.0, finish.r, 0.0);
     outColor = vec4(exposed(lit), base.a);

@@ -36,9 +36,9 @@ void main() {
     position.xy -= waves.zw * .30 * bank;
     Volcanic material = magmaSurface(position, face, V, magmaDrift(face, current, bank, waves), bank, waves);
     material = magmaChill(material, shore);
-    float variance = normalVariance(dFdx(material.normal), dFdy(material.normal));
+    float variance = specularVariance(material.normal);
     vec3 N = shadingNormal(material.normal, geometric, V);
-    float rough = antialiasedRoughness(clamp(material.surface.g, MIN_ROUGHNESS, 1.0), variance);
+    float rough = boardRoughness(clamp(material.surface.g, MIN_ROUGHNESS, 1.0), variance);
     vec3 skin = boardSurface(material.albedo, N, geometric, V, rough, 0.0, material.surface.b, 0.0);
     outColor = vec4(toDisplay(exposed(skin + magmaRadiance(material, bank, 1.0))), 1.0);
     outID = objectID;

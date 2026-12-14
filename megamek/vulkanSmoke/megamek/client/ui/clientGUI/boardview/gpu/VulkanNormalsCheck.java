@@ -7,6 +7,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.verif
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.function.IntUnaryOperator;
 
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -17,6 +18,9 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
           throws IOException {
         var board = view.board();
         boolean enabled = board.normalMaps(), eid = board.eid();
+        var switches = board.switches();
+        var option = BoardSwitch.SPECULAR_ANTI_ALIASING;
+        var toggled = switches.with(option, !switches.on(option));
         var check = new VulkanNormalsCheck(view, readback);
         try {
             board.eid(false);
@@ -30,16 +34,31 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             if (!picks.equals(verifyPicks(board, board.scene(), camera, flat))) {
                 throw new AssertionError("Normal maps changed the visible picks");
             }
-            compare(mapped, flat, view.target().width() * view.target().height(), 0, "normal maps");
+            int pixels = view.target().width() * view.target().height();
+            compare(mapped, flat, pixels, 0, "normal maps", covered -> Math.max(1, covered / 1000));
             if (!mapped.equals(check.frame(true))) {
                 throw new AssertionError("Normal maps did not reproduce the original frame after toggling");
+            }
+            board.switches(toggled);
+            var filtered = check.frame(true);
+            // A dry, matte board may have no narrow highlight at this scale. Kozice has sunlit wet banks.
+            boolean highlights = name.endsWith("Kozice Valley (CDS).board");
+            compare(mapped, filtered, pixels, 0, "specular anti-aliasing", covered -> highlights ? 1 : 0);
+            board.switches(switches);
+            if (!mapped.equals(check.frame(true))) {
+                throw new AssertionError("Specular anti-aliasing did not restore the original frame");
             }
             board.eid(true);
             mapped.put(0, check.frame(true), 0, mapped.capacity());
             if (!mapped.equals(check.frame(false))) {
                 throw new AssertionError("Normal maps changed EID color, depth or IDs");
             }
+            board.switches(toggled);
+            if (!mapped.equals(check.frame(true))) {
+                throw new AssertionError("Specular anti-aliasing changed EID color, depth or IDs");
+            }
         } finally {
+            board.switches(switches);
             board.normalMaps(enabled);
             board.eid(eid);
         }
@@ -69,7 +88,7 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             var flat = check.frame(true);
             save(flat, path.resolve(name + "-relief-off.png"));
             compare(raised, flat, view.target().width() * view.target().height(), VulkanScene.id(scene, at),
-                  "parallax at " + at.getBoardNum());
+                  "parallax at " + at.getBoardNum(), covered -> 1);
             board.parallax(true);
             if (!raised.equals(check.frame(true))) {
                 throw new AssertionError("Parallax changed the replay at " + at);
@@ -94,7 +113,8 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
         return VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
     }
 
-    private static void compare(ByteBuffer mapped, ByteBuffer flat, int pixels, int owner, String label) {
+    private static void compare(ByteBuffer mapped, ByteBuffer flat, int pixels, int owner, String label,
+          IntUnaryOperator minimumChanged) {
         int plane = pixels * Integer.BYTES;
         int mismatch = mapped.slice(plane, 2 * plane).mismatch(flat.slice(plane, 2 * plane));
         if (mismatch >= 0) {
@@ -118,7 +138,7 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             total += delta;
         }
         if (covered == 0) { throw new AssertionError("No visible surface for " + label); }
-        if (changed == 0 || (owner == 0 && changed < covered / 1000)) {
+        if (changed < minimumChanged.applyAsInt(covered)) {
             throw new AssertionError(label + " affected only " + changed + " of " + covered + " pixels");
         }
         System.out.printf("Verified %s changed %d/%d pixels, mean RGB change %.3f, exact depth and IDs%n",

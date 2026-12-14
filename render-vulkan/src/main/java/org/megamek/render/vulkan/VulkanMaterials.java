@@ -292,7 +292,7 @@ public final class VulkanMaterials implements AutoCloseable {
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
     public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop,
           VulkanCloudField clouds, float[] projection, float[] cover, float vegetationPhase, boolean normalMaps,
-          boolean parallax) {
+          boolean parallax, boolean specularAA) {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
@@ -311,7 +311,9 @@ public final class VulkanMaterials implements AutoCloseable {
         var target = current.board.mapped().asFloatBuffer();
         putLight(target.position(LIGHT_OFFSET - 6), light, vegetationPhase);
         target.put(crop).put(clouds == null ? CLEAR_SKY : projection);
-        target.position(SURFACE_OFFSET).put(normalMaps ? 1 : 0).put(parallax ? 1 : 0).position(COVER_OFFSET);
+        // The third word is the immutable layer count shared by relief and road masks.
+        target.position(SURFACE_OFFSET).put(normalMaps ? 1 : 0).put(parallax ? 1 : 0);
+        target.position(SURFACE_OFFSET + 3).put(specularAA ? 1 : 0);
         // The three light rows and three live vegetation vectors precede the static layer table.
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
@@ -507,7 +509,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
         putLight(target, light, 0);
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
-        target.put(1).put(1).put(relief.length / 4).put(0);
+        target.put(1).put(1).put(relief.length / 4).put(1);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

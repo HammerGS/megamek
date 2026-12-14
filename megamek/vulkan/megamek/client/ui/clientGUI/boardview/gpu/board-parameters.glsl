@@ -30,6 +30,7 @@ layout(std140, binding=5) uniform Board {
     float u_normalMaps;
     float u_parallax;
     float u_reliefLayers;
+    float u_specularAA;
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;
@@ -68,4 +69,5 @@ vec4 terrainMaterial(vec4 m) {
 #else
 uniform vec4 u_terrain[64], u_illumination[2];
 const float u_normalMaps = 1.0;
+const float u_specularAA = 1.0;
 #endif

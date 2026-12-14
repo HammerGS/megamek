@@ -6,6 +6,17 @@ float bedDepth = 0.0, caustic = 0.0, terrainCavity = 1.0;
 float volcanic = 0.0;
 #endif
 
+// The switch is uniform across the draw. Take derivatives before cutouts and keep the final
+// roughness separate for surfaces with late wear or wetness and impostors with baked variance.
+float specularVariance(vec3 normal) {
+    if (u_specularAA < .5) { return 0.0; }
+    return normalVariance(dFdx(normal), dFdy(normal));
+}
+
+float boardRoughness(float roughness, float variance) {
+    return u_specularAA > .5 ? antialiasedRoughness(roughness, variance) : roughness;
+}
+
 vec3 exposed(vec3 radiance) {
     return shoulder(radiance * u_illumination[1].w);
 }

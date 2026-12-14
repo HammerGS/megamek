@@ -795,7 +795,7 @@ void main() {
     }
 #endif
     N = shadingNormal(N, face, V);
-    float variance = normalVariance(dFdx(N), dFdy(N));
+    float variance = specularVariance(N);
 #endif
 #ifndef OPAQUE_GROUND
     if (coat) {
@@ -821,7 +821,7 @@ void main() {
 #endif
 #endif
 #ifndef SHADOW_PASS
-    float rough = antialiasedRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
+    float rough = boardRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
 #ifdef IMPOSTOR_PASS
     vec3 L = normalize(-u_light[2].xyz);
     float NoL = max(dot(N, L), 0.0);

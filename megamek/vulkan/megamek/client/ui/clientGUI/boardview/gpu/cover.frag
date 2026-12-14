@@ -32,7 +32,7 @@ void main() {
     vec3 N = grounded ? leaf : normalize(mix(vec3(0.0, 0.0, 1.0), leaf, .45));
     float facing = dot(N, V);
     if (grounded && facing < .05) { N = normalize(N + V * (.05 - facing)); }
-    float variance = normalVariance(dFdx(N), dFdy(N));
+    float variance = specularVariance(N);
 #ifdef REED_PASS
     // Sample before any discard. Adjacent detail levels own complementary intervals of the same pixel mask.
     vec4 plant = texture(sampler2DArray(albedoMap, plantFilter), vec3(texCoord, u_groundMap.y));
@@ -61,7 +61,7 @@ void main() {
     vec3 leafColor = materialReflectance(wetAlbedo(pigment, .25 * u_wetness));
     leafColor = levelGrade(leafColor, min(world.z / u_boardScale.y, 0.0));
     float film = .6 * u_wetness;
-    rough = antialiasedRoughness(mix(clamp(rough, MIN_ROUGHNESS, 1.0), .06, film), variance);
+    rough = boardRoughness(mix(clamp(rough, MIN_ROUGHNESS, 1.0), .06, film), variance);
     vec3 linear = boardBlade(leafColor, N, N, V, rough, film, v_coverData.y);
 #ifdef REED_PASS
     linear += u_coverRun.rgb;
