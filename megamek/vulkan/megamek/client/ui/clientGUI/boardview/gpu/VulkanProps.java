@@ -2,6 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
@@ -263,13 +267,26 @@ final class VulkanProps {
         return z;
     }
 
-    private record Tree(VulkanModel[] levels, BoundingBox bounds) { }
+    /** Editor revisions may share the decoded local meshes. Each load still resolves placements and materials. */
+    record Tree(VulkanModel[] levels, BoundingBox bounds, RigidGlb.Source source, FileTime modified, long length) {
+        long bytes() {
+            // The file size also covers embedded texture payloads. Missing LODs alias the previous mesh.
+            long bytes = length;
+            VulkanModel last = null;
+            for (var model : levels) {
+                if (model != last) { bytes += 4L * (model.vertices().length + model.indices().length); }
+                last = model;
+            }
+            return bytes;
+        }
+    }
     private record PieceKey(int level, String name) { }
     private record DoorKey(int level, GpuBuilding.Recipe recipe) { }
     private record KitKey(String asset, float scale) { }
 
     private final File root = new File(Configuration.dataDir(), "models/board");
-    private final Map<String, Tree> trees = new HashMap<>();
+    private final Map<String, Tree> previousTrees;
+    private final Map<String, Tree> trees = new LinkedHashMap<>();
     private final Map<BoardRail.Layout, RigidGlb.Data> rails = new HashMap<>();
     private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
     private final Map<KitKey, Building> buildings = new HashMap<>();
@@ -277,16 +294,33 @@ final class VulkanProps {
     private final BoundingBox placed = new BoundingBox();
     private final Sink sink;
 
-    VulkanProps(Sink sink) { this.sink = sink; }
+    VulkanProps(Sink sink, Map<String, Tree> previousTrees) {
+        this.sink = sink;
+        this.previousTrees = previousTrees;
+    }
 
-    void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting) {
+    Map<String, Tree> retainTrees(long room) {
+        var retained = new HashMap<String, Tree>();
+        for (var entry : trees.entrySet()) {
+            long size = entry.getValue().bytes();
+            if (size <= room) {
+                retained.put(entry.getKey(), entry.getValue());
+                room -= size;
+            }
+        }
+        return retained;
+    }
+
+    /** A section with missing vegetation must retry placement on the next build. */
+    boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting) {
+        boolean complete = true;
         List<Pending> pending = null;
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
             if (planting.field(tile)) {
-                for (var shrub : surface.relief.shrubs()) { plant(owner, shrub.asset(), shrub.transform()); }
+                for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
             }
             Colony colony = null;
             for (var feature : planting.features(tile)) {
@@ -317,7 +351,7 @@ final class VulkanProps {
                     if (!tile.liquid().present() && surface.ramps == 0) {
                         var support = prepared.plantSupports().getOrDefault(owner, surface);
                         var transform = GpuScatter.bush(tile, support, feature);
-                        if (transform != null) { plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
+                        if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
                     }
                 } else if (BoardIndustrial.supports(feature)) {
                     sink.beginStructure(feature);
@@ -339,7 +373,7 @@ final class VulkanProps {
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE && BoardFungus.asset(feature.asset())) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
-                    if (tree == null) { continue; }
+                    if (tree == null) { complete = false; continue; }
                     if (colony == null) { colony = new Colony(scene, tile); }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
                     if (colony.place(tile, feature, support, tree.bounds().getDepth(), world)) {
@@ -349,13 +383,14 @@ final class VulkanProps {
                     }
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE && !BoardFeatures.rigid(feature.asset())) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
-                    if (tree == null) { continue; }
+                    if (tree == null) { complete = false; continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
                     place(owner, feature, support, tree.bounds().getDepth(), false);
                     sink.tree(owner, feature.asset(), tree.levels(), world, VulkanModel.transformBounds(placed.set(tree.bounds()), world));
                 }
             }
         }
+        return complete;
     }
 
     /** The cliff and road clearances can move already packed fungi into one another. Refit on the
@@ -512,9 +547,11 @@ final class VulkanProps {
         }
     }
 
-    void plant(Coords owner, String asset, Matrix4 transform) {
+    boolean plant(Coords owner, String asset, Matrix4 transform) {
         var plant = trees.computeIfAbsent(asset, this::tree);
+        if (plant == null) { return false; }
         sink.tree(owner, asset, plant.levels(), transform, VulkanModel.transformBounds(placed.set(plant.bounds()), transform));
+        return true;
     }
 
     private Tree tree(String asset) {
@@ -522,7 +559,18 @@ final class VulkanProps {
         var bounds = thresholds == TreeLod.SCATTER ? null : BoardModelBounds.bounds(asset);
         if (bounds == null && thresholds != TreeLod.SCATTER) { return null; }
         var source = RigidGlb.source(root, asset);
-        if (!source.file().isFile()) { return null; }
+        BasicFileAttributes file;
+        try {
+            file = Files.readAttributes(source.file().toPath(), BasicFileAttributes.class);
+        } catch (IOException unavailable) {
+            return null;
+        }
+        if (!file.isRegularFile()) { return null; }
+        var previous = previousTrees.get(asset);
+        if (previous != null && previous.source().equals(source)
+              && previous.modified().equals(file.lastModifiedTime()) && previous.length() == file.size()) {
+            return previous;
+        }
         var levels = RigidGlb.loadLods(source, root.toPath());
         var models = new VulkanModel[thresholds.length];
         for (int i = 0; i < models.length; i++) {
@@ -531,7 +579,7 @@ final class VulkanProps {
         }
         // Keep the same bounds at every level, including when a tree spans two levels.
         return new Tree(models, bounds == null ? models[0].box() : new BoundingBox(new Vector3(bounds[0], bounds[1], bounds[2]),
-              new Vector3(bounds[3], bounds[4], bounds[5])));
+              new Vector3(bounds[3], bounds[4], bounds[5])), source, file.lastModifiedTime(), file.size());
     }
 
     private void place(Coords owner, BoardScene.Feature feature, BoardSurface surface, float height, boolean assembled) {

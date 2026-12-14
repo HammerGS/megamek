@@ -215,8 +215,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         void append(VulkanScene builder, VulkanProps props, Map<Coords, BoardTacticalGeometry.Surface> hits) {
             hits.putAll(picking);
             builder.chunk = new VulkanLod.Group();
-            int base = builder.vertices.size / 16;
-            builder.vertices.addAll(vertices);
+            int base = builder.vertexFloats() / 16;
+            builder.restored.add(new Restored(builder.vertices.size, vertices));
+            builder.restoredFloats = Math.addExact(builder.restoredFloats, vertices.length);
             builder.indices.ensureCapacity(indices.length);
             int start = 0;
             for (Range range : ranges) {
@@ -243,7 +244,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final boolean riverbed;
         private long bytes;
         private int reused;
-        private int vertexFloats, indexCount;
+        private int indexCount;
+        private Map<String, VulkanProps.Tree> plants;
         private final VulkanGeometry geometry = new VulkanGeometry();
         private VulkanWater.Layout water;
 
@@ -390,19 +392,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var settings = load.settings;
         load.progress.task.begin("layout", 1);
         var builder = new VulkanScene(scene);
-        var props = new VulkanProps(builder);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var candidates = snapshot == null ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
+        var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
         var previousGeometry = candidates.isEmpty() ? null : cache.last.geometry;
-        // Avoid growing and recopying the packed arrays for each batch of restored chunks.
-        // The previous size is a hint. reserveMeshes computes the exact lengths after the edit.
-        if (!candidates.isEmpty()) {
-            builder.vertices.ensureCapacity(cache.last.vertexFloats);
-            builder.indices.ensureCapacity(cache.last.indexCount);
-        }
+        if (!candidates.isEmpty()) { builder.indices.ensureCapacity(cache.last.indexCount); }
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false, cache != null);
         var magma = new VulkanWater(true, false);
@@ -426,6 +423,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
                 builder.capture = builder.new Capture();
             }
+            int first = builder.indices.size;
             VulkanGround.emit(scene, prepared, owners, builder, load.planting);
             if (snapshot != null) {
                 builder.endHex();
@@ -434,7 +432,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (builder.capture == null) { builder.reeds.collect(scene, prepared, owners); }
             else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
             packing.advance();
-            props.collect(scene, prepared, owners, load.planting);
+            if (!props.collect(scene, prepared, owners, load.planting)) { builder.capture = null; }
             packing.advance();
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(roadRuns);
@@ -446,6 +444,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 builder.capture = null;
             }
             packing.advance();
+            // Capture needs scratch-relative indices. Rebase only after saving the local mesh.
+            int shift = builder.restoredFloats / 16;
+            if (shift != 0) {
+                for (int i = first; i < builder.indices.size; i++) { builder.indices.items[i] += shift; }
+            }
             magma.collect(scene, prepared, owners);
             packing.advance();
             load.progress.finish();
@@ -513,8 +516,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
         load.check();
         if (cache != null) {
+            // Terrain takes priority. Retain only models actually used here, within the existing editor budget.
+            snapshot.plants = props.retainTrees(Snapshot.LIMIT - snapshot.bytes);
             snapshot.water = water.layout;
-            snapshot.vertexFloats = revision.batch().vertices().length;
             snapshot.indexCount = revision.batch().indices().length;
             cache.last = snapshot;
         }
@@ -909,7 +913,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void endSection(VulkanGeometry previous) {
-        geometry.section(vertices.size / 16, indices.size, draws.size(), previous);
+        geometry.section(vertexFloats() / 16, indices.size, draws.size(), previous);
     }
 
     private void endHex() { endHex(0); }
@@ -1219,10 +1223,40 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new VulkanMaterials.Cover(size, copy, scene.width(), scene.height(), hexes, params);
     }
 
+    // Only newly emitted ground needs writable scratch space. Restored chunks already own their vertex
+    // arrays. Splice them straight into the final allocation once the sizes of roads, models and water are known.
+    private record Restored(int offset, float[] points) { }
+    private final List<Restored> restored = new ArrayList<>();
+    private int restoredFloats;
+
+    private int vertexFloats() { return Math.addExact(vertices.size, restoredFloats); }
+
+    private void reserveVertices(int capacity) {
+        if (restored.isEmpty()) {
+            if (vertices.items.length != capacity) { vertices.items = Arrays.copyOf(vertices.items, capacity); }
+            return;
+        }
+        var packed = new float[capacity];
+        int from = 0, to = 0;
+        for (var chunk : restored) {
+            int count = chunk.offset() - from;
+            System.arraycopy(vertices.items, from, packed, to, count);
+            to += count;
+            from = chunk.offset();
+            System.arraycopy(chunk.points(), 0, packed, to, chunk.points().length);
+            to += chunk.points().length;
+        }
+        System.arraycopy(vertices.items, from, packed, to, vertices.size - from);
+        vertices.size = vertexFloats();
+        vertices.items = packed;
+        restored.clear();
+        restoredFloats = 0;
+    }
+
     /** Reserve the final arrays before the road atlas expands the compact coats into full vertices. */
     private List<VulkanModel.Material> reserveMeshes(VulkanRoads roads, VulkanWater water, VulkanWater magma) {
         var materials = new ArrayList<VulkanModel.Material>();
-        int vertexFloats = Math.addExact(vertices.size, Math.addExact(roads.vertexFloats(), water.vertexFloats()));
+        int vertexFloats = Math.addExact(vertexFloats(), Math.addExact(roads.vertexFloats(), water.vertexFloats()));
         int indexCount = Math.addExact(indices.size, Math.addExact(roads.indexCount(), water.indexCount()));
         vertexFloats = Math.addExact(vertexFloats, magma.vertexFloats());
         indexCount = Math.addExact(indexCount, magma.indexCount());
@@ -1247,7 +1281,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 indexCount = Math.addExact(indexCount, models[i].indices().length);
             }
         }
-        if (vertices.items.length != vertexFloats) { vertices.items = Arrays.copyOf(vertices.items, vertexFloats); }
+        reserveVertices(vertexFloats);
         if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
         return materials;
     }
