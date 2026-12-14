@@ -310,6 +310,9 @@ final class GpuFamilyPrograms {
             built.remove(program);
             variant.release();
         }
+        // The last scan can have found only in-flight variants. Losing their helper makes them
+        // eligible again even if no further material is requested (for example in tactical view).
+        waiting |= !compiling.isEmpty();
         compiling.clear();
     }
 
@@ -336,7 +339,7 @@ final class GpuFamilyPrograms {
             variant.deferred = current;
             List<Object> program = new ArrayList<>(List.of(variant.key));
             program.addAll(variant.sampleConfiguration);
-            built.remove(program);
+            waiting |= built.remove(program);
         } catch (RuntimeException failure) {
             // Its draws keep the generic program, and a broken variant is not tried again in this configuration.
             variant.failed = current;
@@ -346,6 +349,8 @@ final class GpuFamilyPrograms {
         } finally {
             freshLinks += preparation.freshLinks() - started;
         }
+        // An older lighting configuration occupied this variant while the new queue was scanned.
+        waiting |= !current;
         variant.release();
         return changed;
     }
