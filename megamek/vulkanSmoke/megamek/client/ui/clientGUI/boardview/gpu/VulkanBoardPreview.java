@@ -346,6 +346,25 @@ public final class VulkanBoardPreview {
         if (board.coverRedraws() != maps || planted.mismatch(restored.slice(0, bytes * 3)) != -1) {
             throw new AssertionError("Unchanged cover was rebuilt or changed after tactical view");
         }
+        if (!tussocks) {
+            var before = board.switches();
+            var density = crops ? BoardSwitch.CROP_SHARE : BoardSwitch.MEADOW_SHARE;
+            board.switches(before.with(density, 0).with(BoardSwitch.TERRAIN_ANISOTROPY, 1));
+            var reduced = render(board, view.target(), view.commands(), readback, 0);
+            int cleared = 0;
+            for (int offset = 0; offset < bytes; offset += 4) {
+                if (reduced.getInt(bytes + offset) == id && planted.getInt(bytes + offset) == id
+                      && planted.getFloat(2 * bytes + offset) > reduced.getFloat(2 * bytes + offset) + minimum) {
+                    cleared++;
+                }
+            }
+            if (cleared < 16) { throw new AssertionError("Changing " + density + " left the plants in place"); }
+            board.switches(before);
+            var resumed = render(board, view.target(), view.commands(), readback, 0);
+            if (planted.mismatch(resumed.slice(0, bytes * 3)) != -1) {
+                throw new AssertionError("Restoring cover and filtering changed the board");
+            }
+        }
         float metre = BoardRelief.metres(1);
         var kind = crops ? BoardFields.crop(BoardFields.code(BoardFields.parcel(BoardGeometry.centerX(at) / metre,
               BoardGeometry.centerY(at) / metre))).name() : tussocks ? "TUSSOCK" : "GRASS";

@@ -82,6 +82,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private GpuBoardClicks.Pick hovered;
     private final VulkanIndexedBatch batch;
     private final VulkanScene.Picking picking;
+    private final float[] coverParameters;
+    private BoardSwitches switches;
     private final Map<Coords, BoundingBox> roofs;
 
     private final long uploadBytes;
@@ -170,6 +172,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         waterDraws = totalDraws - opaqueDraws - revision.glassDraws();
         this.batch = batch;
         picking = revision.picking();
+        switches = picking.settings().switches();
+        coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
         trees = revision.trees();
         groups = revision.groups();
@@ -233,6 +237,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     /** Borrowed from the live HUD for this frame, after opaque surfaces and before tactical marks. */
     void fieldOfView(VulkanFieldOfView field) { fieldOfView = field; }
     long uploadBytes() { return uploadBytes; }
+    BoardSwitches switches() { return switches; }
+
+    void switches(BoardSwitches next) {
+        if (switches.equals(next)) { return; }
+        switches = next;
+        float filter = switches.get(BoardSwitch.TERRAIN_ANISOTROPY);
+        materials.anisotropy(filter);
+        if (magma != null) { magma.materials().anisotropy(filter); }
+        VulkanScene.coverSettings(coverParameters, switches);
+    }
+
     void setGrass(boolean enabled, float height) {
         if (cover != null) { cover.setGrass(enabled, height); }
     }
@@ -402,7 +417,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (refit) { shadow(cmd); }
         if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
-              picking.settings().switches().on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
+              switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
         if (nearRefit) {
             if (nearShadow == null) { nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null); }
             cast(cmd, nearLight, nearShadow);
@@ -410,7 +425,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && cover != null) {
             // Explicit samples may use a different time from the presentation clock.
             float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
-            cover.prepare(cmd, batch, picking, board, afterRoad, firstMagma,
+            cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase);
         }
         detail(cmd, seconds);
@@ -432,7 +447,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
-        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection);
+        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, coverParameters);
         if (!snapshot.isEmpty()) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
                   light[8], light[9], light[10]);
@@ -442,7 +457,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
-            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection);
+            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, null);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }

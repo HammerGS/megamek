@@ -127,6 +127,9 @@ final class BoardGeometry {
         revision++;
     }
 
+    /** Current controls even inside the scope of a previously installed terrain build. */
+    static int liveRevision() { return revision; }
+
     static int revision() {
         TerrainSettings settings = TerrainSettings.current();
         return settings == null ? revision : settings.revision();

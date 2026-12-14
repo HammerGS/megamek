@@ -98,12 +98,11 @@ final class VulkanCover implements AutoCloseable {
         push[28] = height;
     }
 
-    void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, VulkanScene.Picking picking, BoardCamera board,
+    void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, BoardScene scene, BoardCamera board, BoardSwitches switches,
           int afterRoad, int opaque, int water, float phase) {
         visible = false;
         if (map == null || board.tactical()) { return; }
-        var switches = picking.settings().switches();
-        plan.prepare(picking.scene(), board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
+        plan.prepare(scene, board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
         if (!plan.mapped) { return; }
         visible = true;
         push[27] = phase;

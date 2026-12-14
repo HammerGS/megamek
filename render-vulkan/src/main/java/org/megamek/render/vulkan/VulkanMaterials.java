@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.function.IntFunction;
 
@@ -41,6 +42,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private final boolean acceptsArtwork;
     private final VulkanImage[] images;
     private int uploadBytes;
+    private final HashMap<Float, Long> groundSamplers = new HashMap<>();
+    private float filterLevel;
     private long layout, sampler, groundSampler, shadowSampler, maskSampler, overlaySampler;
 
     /** Borrowed sky volume and its world origin, strength, inverse extents and cell width. */
@@ -157,19 +160,10 @@ public final class VulkanMaterials implements AutoCloseable {
             }
             uploadBytes = bytes;
             var result = stack.mallocLong(1);
-            var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
-                  .minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR)
-                  .mipmapMode(VK_SAMPLER_MIPMAP_MODE_LINEAR).maxLod(VK_LOD_CLAMP_NONE);
+            var info = materialSampler(stack);
             check(vkCreateSampler(device, info, null, result), "Create kit sampler");
             sampler = result.get(0);
-            // The same images serve projected ground and mesh cutouts. Keep alpha coverage independent of filtering.
-            float limit = Math.min(anisotropy, gpu.maxAnisotropy());
-            if (limit > 1) {
-                info.anisotropyEnable(true).maxAnisotropy(limit);
-                check(vkCreateSampler(device, info, null, result), "Create material sampler");
-                groundSampler = result.get(0);
-                info.anisotropyEnable(false);
-            }
+            anisotropy(anisotropy);
             var clamped = VkSamplerCreateInfo.calloc(stack).sType$Default()
                   .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
                   .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
@@ -200,6 +194,29 @@ public final class VulkanMaterials implements AutoCloseable {
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
+        }
+    }
+
+    private static VkSamplerCreateInfo materialSampler(MemoryStack stack) {
+        return VkSamplerCreateInfo.calloc(stack).sType$Default().minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR)
+              .mipmapMode(VK_SAMPLER_MIPMAP_MODE_LINEAR).maxLod(VK_LOD_CLAMP_NONE);
+    }
+
+    /** Select terrain filtering before lighting. Retain old samplers for submitted frames and later level changes. */
+    public void anisotropy(float requested) {
+        float level = requested > 1 ? Math.min(requested, gpu.maxAnisotropy()) : 1;
+        if (level == filterLevel) { return; }
+        // Mesh cutouts always use the ordinary trilinear sampler to preserve their alpha coverage.
+        groundSampler = level > 1 ? groundSamplers.computeIfAbsent(level, this::createGroundSampler) : sampler;
+        filterLevel = level;
+    }
+
+    private long createGroundSampler(float level) {
+        try (var stack = MemoryStack.stackPush()) {
+            var result = stack.mallocLong(1);
+            var info = materialSampler(stack).anisotropyEnable(true).maxAnisotropy(level);
+            check(vkCreateSampler(device, info, null, result), "Create material sampler");
+            return result.get(0);
         }
     }
 
@@ -251,7 +268,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
     public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop,
-          VulkanCloudField clouds, float[] projection) {
+          VulkanCloudField clouds, float[] projection, float[] cover) {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
@@ -264,10 +281,13 @@ public final class VulkanMaterials implements AutoCloseable {
             if (near != null) { current.near = near; }
             if (clouds != null) { current.clouds = clouds; }
             current.write(current.image);
+        } else if (current.filter != groundSampler) {
+            current.writeTerrain();
         }
         var target = current.board.mapped().asFloatBuffer();
         target.position(LIGHT_OFFSET).put(light).put(crop).put(clouds == null ? CLEAR_SKY : projection);
-        if (target.hasRemaining()) { target.put(camera, 20, 12); }
+        // The three light rows and three live vegetation vectors precede the static layer table.
+        if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
 
     /** Only the water pass follows the slowly changing sea rather than the instantaneous wind. */
@@ -286,7 +306,7 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanBuffer params = new VulkanBuffer(gpu, OVERLAY_FLOATS * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private VulkanCloudField clouds;
-        private long pool, set, ground, units, water;
+        private long pool, set, ground, units, water, filter;
         private VulkanImage image;
 
         Bindings(VulkanImage image) {
@@ -324,10 +344,16 @@ public final class VulkanMaterials implements AutoCloseable {
 
         void write(VulkanImage layer) {
             image = layer;
-            write(set, null);
-            if (detail != null) { write(ground, detail); }
+            writeTerrain();
             if (acceptsArtwork) { write(units, null); }
             if (ocean != null) { write(water, null); }
+        }
+
+        // Only these sets sample projected ground. The detail set also filters the borrowed crust images.
+        private void writeTerrain() {
+            write(set, null);
+            if (detail != null) { write(ground, detail); }
+            filter = groundSampler;
         }
 
         private void write(long destination, VulkanMaterials extra) {
@@ -340,7 +366,7 @@ public final class VulkanMaterials implements AutoCloseable {
                         var buffer = i == PARAMS ? board : params;
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
                     } else if (i == MESH_FILTER || i == GROUND_FILTER) {
-                        long filter = i == GROUND_FILTER && groundSampler != 0 ? groundSampler : sampler;
+                        long filter = i == GROUND_FILTER ? groundSampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
                     } else if (destination == water && (i == ATLAS || i == SHAPE)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
@@ -370,7 +396,7 @@ public final class VulkanMaterials implements AutoCloseable {
                                 filter = texture == null ? sampler : extra.maskSampler;
                             } else if (i == ATLAS || i == SHAPE) {
                                 texture = extra.images[i - ATLAS];
-                                filter = groundSampler != 0 ? groundSampler : sampler;
+                                filter = groundSampler;
                             }
                         }
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
@@ -574,7 +600,8 @@ public final class VulkanMaterials implements AutoCloseable {
         if (base != null) { base.close(); base = null; }
         vkDestroyDescriptorSetLayout(device, layout, null);
         vkDestroySampler(device, sampler, null);
-        vkDestroySampler(device, groundSampler, null);
+        for (long filter : groundSamplers.values()) { vkDestroySampler(device, filter, null); }
+        groundSamplers.clear();
         vkDestroySampler(device, shadowSampler, null);
         vkDestroySampler(device, maskSampler, null);
         vkDestroySampler(device, overlaySampler, null);

@@ -134,6 +134,8 @@ final class GpuBoardTuning {
     private final Map<BoardSwitch, Control> switchSliders = new EnumMap<>(BoardSwitch.class);
     /** The set picking Custom restores: the last Custom set shown or saved, or null before there is one. */
     private BoardSwitches custom;
+    /** Immutable snapshot read by both renderers each frame. */
+    private BoardSwitches activeSwitches;
     private final CheckBox depthCues;
     private final CheckBox vignette;
     private final CheckBox impactShake;
@@ -1237,12 +1239,9 @@ final class GpuBoardTuning {
     }
 
     /** The quality switches the controls hold: a preset's values or a Custom set. */
-    BoardSwitches switches() {
-        BoardSwitches set = BoardSwitches.of(BoardSwitches.Preset.MEDIUM);
-        for (var entry : switchBoxes.entrySet()) { set = set.with(entry.getKey(), entry.getValue().isChecked()); }
-        for (var entry : switchSliders.entrySet()) { set = set.with(entry.getKey(), entry.getValue().slider().getValue()); }
-        return set;
-    }
+    BoardSwitches switches() { return activeSwitches; }
+
+    boolean draggingDetail() { return switchSliders.get(BoardSwitch.DETAIL_SCALE).slider().isDragging(); }
 
     /** SMAA on the window's 3D scene. */
     boolean antiAliasing() {
@@ -1286,13 +1285,13 @@ final class GpuBoardTuning {
                 box.addListener(new ChangeListener() {
                     @Override
                     public void changed(ChangeEvent event, Actor actor) {
-                        if (!syncing) { applySwitch(); }
+                        if (!syncing) { applySwitch(s); }
                     }
                 });
                 switchBoxes.put(s, box);
             } else {
                 Control control = controls(skin, List.of(new Knob(s.label, s.min, s.max, s.step, s.step < 1 ? "%.2f" : "%.0f")),
-                      this::applySwitch, 0).getFirst();
+                      () -> applySwitch(s), 0).getFirst();
                 control.slider().setName(name);
                 control.slider().addListener(new TextTooltip(s.help, skin, "menu"));
                 switchSliders.put(s, control);
@@ -1302,6 +1301,7 @@ final class GpuBoardTuning {
 
     /** Shows a set on the switches' controls and the preset it is. */
     private void showSwitches(BoardSwitches set) {
+        activeSwitches = set;
         syncing = true;
         for (var entry : switchBoxes.entrySet()) { entry.getValue().setChecked(set.on(entry.getKey())); }
         for (var entry : switchSliders.entrySet()) { entry.getValue().slider().setValue(set.get(entry.getKey())); }
@@ -1319,11 +1319,14 @@ final class GpuBoardTuning {
     }
 
     /** A switch changed: the preset shown follows the values, and a Custom set becomes the one Custom brings back. */
-    private void applySwitch() {
-        BoardSwitches set = switches();
-        if (set.preset() == BoardSwitches.Preset.CUSTOM) { custom = set; }
+    private void applySwitch(BoardSwitch changed) {
+        activeSwitches = changed.toggle()
+              ? activeSwitches.with(changed, switchBoxes.get(changed).isChecked())
+              : activeSwitches.with(changed, switchSliders.get(changed).slider().getValue());
+        BoardSwitches.Preset preset = activeSwitches.preset();
+        if (preset == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
         syncing = true;
-        quality.setSelected(set.preset());
+        quality.setSelected(preset);
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
         updateSwitchOptions();

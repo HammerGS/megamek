@@ -171,10 +171,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final VulkanLoadProgress progress;
         final BoardScene scene;
         final VulkanProps.Planting planting;
-        private final TerrainLod lod;
+        final TerrainLod lod;
         private final boolean playing;
         private final BoardAtmosphere.Settings atmosphere;
-        private final TerrainSettings settings = TerrainSettings.capture();
+        private final TerrainSettings settings;
         private volatile boolean cancelled;
 
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere) {
@@ -183,14 +183,24 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
               boolean reviewing) {
+            this(scene, camera, atmosphere, state, reviewing, BoardSwitches.BASE);
+        }
+
+        Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
+              boolean reviewing, BoardSwitches switches) {
+            settings = TerrainSettings.capture(switches);
             // Replay can consult the current planting, but cannot remove anything from the live board.
             playing = state != null || !scene.units().isEmpty();
             this.scene = state == null || reviewing ? scene : state.update(scene, settings);
             progress = new VulkanLoadProgress(this.scene.width(), this.scene.height());
             planting = new VulkanProps.Planting(this.scene, state == null ? null : state.planting());
-            float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
-            lod = TerrainLod.select(BoardGeometry.width() * pixels, null, 1);
+            lod = detail(camera, switches.get(BoardSwitch.DETAIL_SCALE));
             this.atmosphere = atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere;
+        }
+
+        static TerrainLod detail(BoardCamera camera, float scale) {
+            float pixels = 1 / BoardCamera.worldUnitsPerPixel(camera.camera);
+            return TerrainLod.select(BoardGeometry.width() * pixels, null, scale);
         }
 
         Revision build() { return settings.call(() -> prepare(this)); }
@@ -785,6 +795,23 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return terrainSlot(surfaces.computeIfAbsent(name, this::surface));
     }
 
+    /** Only these switches change the set of texture array layers reserved by the terrain build. */
+    static boolean sameLayers(BoardSwitches built, BoardSwitches active) {
+        if (built == active) { return true; }
+        boolean second = active.on(BoardSwitch.GROUND_SECOND_LAYER);
+        return built.on(BoardSwitch.GROUND_SECOND_LAYER) == second
+              && (!second || built.on(BoardSwitch.GROUND_WEAR_THROUGH) == active.on(BoardSwitch.GROUND_WEAR_THROUGH));
+    }
+
+    static void coverSettings(float[] params, BoardSwitches switches) {
+        if (params.length == 0) { return; }
+        params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
+        params[13] = switches.get(BoardSwitch.CROP_SHARE);
+        params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
+        params[23] = switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? 2 : 1;
+        if (!switches.on(BoardSwitch.GROUND_TONE_PATCHES)) { params[23] *= -1; }
+    }
+
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
     private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
           int gravel, int arid, int cap) {
@@ -813,13 +840,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         params[95] = BoardScene.Surface.TROPICAL.ordinal();
         params[96] = BoardScene.Surface.VOLCANO.ordinal();
         params[97] = cap;
-        params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
-        params[13] = switches.get(BoardSwitch.CROP_SHARE);
-        params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
+        coverSettings(params, switches);
         params[15] = -1;
         params[22] = soil == null ? -1 : soil.index();
-        params[23] = switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? 2 : 1;
-        if (!switches.on(BoardSwitch.GROUND_TONE_PATCHES)) { params[23] *= -1; }
         // The ground contact pass lowers each structure by the maximum blade height.
         params[16] = extent.min.z - metres - GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
         params[17] = params[16] - extent.max.z - metres;

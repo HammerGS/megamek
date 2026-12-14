@@ -236,6 +236,10 @@ tasks.register('vulkanPreview', JavaExec) {
             systemProperty 'checkUpdates', updates
             def game = providers.gradleProperty('checkGame').getOrElse('false').toBoolean()
             systemProperty 'checkGame', game
+            if (game) {
+                // The HUD check changes real controls. Isolate preference reads and writes from the player.
+                systemProperty 'cfgfilename', layout.buildDirectory.file('vulkan/game-check.xml').get().asFile.absolutePath
+            }
             def client = providers.gradleProperty('checkClient').getOrElse('false').toBoolean()
             if (providers.gradleProperty('checkFallback').getOrElse('false').toBoolean()) {
                 client = true

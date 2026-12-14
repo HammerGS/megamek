@@ -57,6 +57,13 @@ final class VulkanBoardUi implements AutoCloseable {
     /** Reinstall terrain with the current selection, including a launch override before the HUD opens. */
     UnitDisplayMode unitDisplayMode() { return battle == null ? initialMode : battle.tuning.unitDisplayMode(); }
 
+    /** HUD changes precede their asynchronous preference writes and survive a terrain installation. */
+    BoardSwitches switches(BoardSource.UiPreferences saved) {
+        return battle == null ? saved.display().switches() : battle.tuning.switches();
+    }
+
+    boolean draggingDetail() { return battle != null && battle.tuning.draggingDetail(); }
+
     VulkanUi.Layer panel() { return panel; }
 
     void clear() {

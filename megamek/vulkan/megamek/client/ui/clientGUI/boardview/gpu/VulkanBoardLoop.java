@@ -36,6 +36,7 @@ final class VulkanBoardLoop {
     private UnaryOperator<BoardAtmosphere.Settings> lighting = UnaryOperator.identity();
     private boolean eid;
     private VulkanBoardRenderer.Time time;
+    private TerrainLod installedDetail;
 
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
@@ -128,13 +129,17 @@ final class VulkanBoardLoop {
             if (timeline.replaced()) { time = null; }
             long began = System.nanoTime();
             var state = boardState();
-            var revision = load(view, new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
-                  timeline.playback.reviewing() || timeline.history.replaying()));
+            var request = new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
+                  timeline.playback.reviewing() || timeline.history.replaying(), view.ui().switches(source.uiPreferences()));
+            var revision = load(view, request);
             if (revision == null) { return null; }
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
             if (source.isClosed() || !events(view)) { return null; }
-            if (!matches(scene, revision.picking().settings(), state)) { continue; }
+            if (!matches(scene, revision.picking().settings(), state, view.ui().switches(source.uiPreferences()))) {
+                continue;
+            }
+            installedDetail = request.lod;
             System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
                   (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
             return revision;
@@ -196,8 +201,9 @@ final class VulkanBoardLoop {
         return source.isEditor() ? null : timeline.frame().boardState();
     }
 
-    private boolean matches(BoardScene installed, TerrainSettings settings, GpuBoardState state) {
-        if (timeline.replaced() || state != boardState() || !settings.equals(TerrainSettings.capture())) { return false; }
+    private boolean matches(BoardScene installed, TerrainSettings settings, GpuBoardState state, BoardSwitches switches) {
+        if (timeline.replaced() || state != boardState() || settings.revision() != BoardGeometry.liveRevision()
+              || !VulkanScene.sameLayers(settings.switches(), switches)) { return false; }
         var next = timeline.scene();
         // A preview can recapture labels without changing the ground. Compare each new publication just once.
         return next.tiles() == installed.tiles() || host != null && host.preview()
@@ -255,6 +261,7 @@ final class VulkanBoardLoop {
         var state = boardState();
         BoardAtmosphere.Settings sky = null;
         var settings = TerrainSettings.current();
+        float detailScale = settings.switches().get(BoardSwitch.DETAIL_SCALE);
         board.eid(eid && !camera.tactical());
         if (time != null) { board.resume(time); }
         boolean first = true;
@@ -271,12 +278,22 @@ final class VulkanBoardLoop {
                 sky = timeline.atmosphere();
                 board.atmosphere(lighting.apply(sky));
             }
-            if (!matches(installed, settings, state) || !updateUnits(view, first)) {
+            var switches = view.ui().switches(preferences);
+            // A slider drag immediately thins the cover. Rebuild the static mesh only at a new level on release.
+            boolean rebuild = false;
+            float scale = switches.get(BoardSwitch.DETAIL_SCALE);
+            if (scale != detailScale && !view.ui().draggingDetail()) {
+                rebuild = installedDetail != VulkanScene.Load.detail(camera, scale)
+                      || installedDetail == TerrainLod.COARSE && (detailScale > 1) != (scale > 1);
+                detailScale = scale;
+            }
+            if (rebuild || !matches(installed, settings, state, switches) || !updateUnits(view, first)) {
                 source.setHover(null);
                 eid = board.eid();
                 time = board.time();
                 return true;
             }
+            board.switches(switches);
             installed = timeline.scene();
             if (visibleRevision != camera.revision()) {
                 source.setVisibleArea(camera.visibleArea(timeline.scene()));
