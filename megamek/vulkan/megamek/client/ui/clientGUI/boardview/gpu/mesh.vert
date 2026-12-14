@@ -8,6 +8,10 @@ layout(location=15) in vec4 turn;
 layout(location=2) out vec2 texCoord;
 layout(location=3) out vec4 tint;
 layout(location=4) flat out vec4 surface;
+#ifdef CRYSTAL_PASS
+layout(location=8) out vec3 crystalLocal;
+layout(location=10) flat out vec4 crystalFrame;
+#endif
 #ifdef SOIL_PASS
 layout(location=8) out vec4 bankProfile;
 layout(location=10) out vec4 lowerCover;
@@ -48,6 +52,11 @@ void main() {
 #endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
     texCoord = uv;
+#ifdef CRYSTAL_PASS
+    // Each instanced volume stays in its small local frame, even on the far side of a large board.
+    crystalLocal = position;
+    crystalFrame = vec4(turn.xy, place.w, turn.z);
+#endif
     tint = color;
 #ifdef SOIL_PASS
     // Decode before interpolation. Keep the distance from the toe across the wall and its adjoining floor.

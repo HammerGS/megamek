@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -68,6 +69,23 @@ class BoardCrystalTest {
                 }
             }
         }
+    }
+
+    @Test
+    void facetsUseIndexedPositionsAndRejectAnInteriorFace() {
+        // Two unused attributes surround a translated tetrahedron's positions. Reverse one face and repeat another.
+        float[] vertices = { 99, 7, 4, 2, 99, 99, 9, 4, 2, 99, 99, 7, 6, 2, 99, 99, 7, 4, 4, 99, 99, 7, 4, 0, 99 };
+        int[] indices = { 0, 1, 2, 2, 1, 0, 0, 2, 3, 0, 1, 3, 1, 2, 3 };
+        float[] planes = BoardCrystalOptics.planes(vertices, 5, 1, indices, "prism");
+        assertEquals(16, planes.length);
+        for (int i = 0; i < planes.length; i += 4) {
+            float x = planes[i], y = planes[i + 1], z = planes[i + 2];
+            assertEquals(1, x * x + y * y + z * z, .0001);
+            assertTrue(x * 7.5f + y * 4.5f + z * 2.5f < planes[i + 3], "Centre is behind the outward plane");
+        }
+        // A second triangle below the base puts vertices on both sides of the retained face.
+        indices[5] = 4;
+        assertThrows(IllegalArgumentException.class, () -> BoardCrystalOptics.planes(vertices, 5, 1, indices, "open"));
     }
 
     @Test

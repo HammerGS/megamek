@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Objects;
 
 import org.lwjgl.system.MemoryStack;
@@ -478,6 +479,18 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh) {
         return draw(cmd, mesh, 0, count);
+    }
+
+    /** Replay contiguous spans of an indirect range, sharing the existing visibility and instance records. */
+    public void drawSelected(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length, BitSet selected, boolean include) {
+        int end = first + length;
+        while (first < end) {
+            int start = include ? selected.nextSetBit(first) : selected.nextClearBit(first);
+            if (start < 0 || start >= end) { return; }
+            int stop = include ? selected.nextClearBit(start) : selected.nextSetBit(start);
+            first = stop < 0 ? end : Math.min(stop, end);
+            draw(cmd, mesh, start, first - start);
+        }
     }
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length) {

@@ -158,7 +158,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanMaterials.Water water,
           BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
-          VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
+          VulkanTrees trees, BitSet transmitting, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
           VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
@@ -208,6 +208,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int firstIndex;
     private int terrainSlots;
     private final BitSet crustDraws = new BitSet();
+    private final BitSet transmitting = new BitSet();
     private boolean drawCrust;
     private final float metres = BoardRelief.metres(1);
 
@@ -1154,9 +1155,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked, int mask) {
         if (!GpuTreeInstances.instanceable(transform)) {
-            var mesh = new GeneratedMesh();
-            for (var node : source.nodes) { mesh.placed(source, node, transform); }
-            unique(at, mesh.data(source.id, source), identity, mask);
+            // Tilt and unequal scales do not fit the instance format. Transform indexed primitives directly,
+            // keeping each crystal closed and avoiding a triangle-list copy at large world coordinates.
+            var local = new Matrix4(transform).setTranslation(0, 0, 0);
+            var position = new Matrix4().setToTranslation(transform.getTranslation(new Vector3()));
+            placements.add(baked(at, VulkanModel.from(source, local), position, mask));
             return;
         }
         var group = sharedModel(source, baked);
@@ -1177,7 +1180,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
     @Override
     public VulkanModel unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
-        var group = baked(at, source, transform, mask);
+        var group = baked(at, VulkanModel.baked(source), transform, mask);
         placements.add(group);
         return group.model();
     }
@@ -1185,12 +1188,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void glass(Coords at, RigidGlb.Data source, Matrix4 transform) {
         // As for floor slabs, all levels share the panes. They neither cast shadows nor join the pick shell.
-        panes.add(baked(at, source, transform, VulkanLod.FLOORS));
+        panes.add(baked(at, VulkanModel.baked(source), transform, VulkanLod.FLOORS));
     }
 
-    private Group baked(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
+    private Group baked(Coords at, VulkanModel model, Matrix4 transform, int mask) {
         var record = new FloatArray(InstancePass.INSTANCE_FLOATS);
-        var model = VulkanModel.baked(source);
         prop(record, at, transform, model, mask);
         return new Group(model, Map.of(mask, record));
     }
@@ -1250,6 +1252,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 }
                 int first = instances.size / InstancePass.INSTANCE_FLOATS;
                 trees.reserve(name, level, instances, impostors);
+                if (model.transmits()) { transmitting.set(draws.size()); }
                 draws.add(new Draw(start, model.indices().length, base, first, 0, mask));
                 bounds.addAll(model.bounds());
             }
@@ -1425,7 +1428,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void appendGroups(List<Group> pass, VulkanTextures textures) {
         for (var group : pass) {
             var model = group.model();
+            boolean filter = model.transmits();
             for (var run : group.runs().entrySet()) {
+                if (filter) { transmitting.set(draws.size()); }
                 var records = run.getValue();
                 draws.add(new Draw(indices.size, model.indices().length, vertices.size / 16,
                       instances.size / InstancePass.INSTANCE_FLOATS, records.size / InstancePass.INSTANCE_FLOATS, run.getKey()));
@@ -1587,7 +1592,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 for (var flag : flags.flags) { flag.firstVertex += geometry.tailVertexShift(); }
             }
         }
-        commands = trees.appendCasters(jobs, parts, commands, instances);
+        commands = trees.appendCasters(jobs, parts, commands, instances, transmitting);
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         if (editor != null) {
             var section = new VulkanSection.Index(scene, batch, trees, firstTranslucent, editor.identifiers);
@@ -1605,7 +1610,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               plainGround(firstRoad), meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent, paintDraws,
               volcanic, liquid,
-              waterBox, currents, water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
+              waterBox, currents, water.spray(), flags, trees, transmitting, groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
 }

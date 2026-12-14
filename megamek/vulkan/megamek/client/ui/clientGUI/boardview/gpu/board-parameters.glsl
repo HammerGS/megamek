@@ -32,6 +32,7 @@ layout(std140, binding=5) uniform Board {
     float u_reliefLayers;
     float u_filters; // Bit 0 filters specular highlights. Bit 1 softens shadows with caster distance.
     float u_fallTime; // Accumulated seconds at standard gravity for currents, falls, spray and foam.
+    float u_transmission; // Direct light through static coloured volumes.
     vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.
     vec4 u_aoFootprint; // ZW give the constant and distance-scaled world footprint per pixel.
 #if defined(COVER_PASS) || defined(SOIL_PASS)

@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, TRANSLUCENT, OVERLAY }
+    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, TRANSMISSION, TRANSLUCENT, OVERLAY }
     private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
 
@@ -110,6 +110,11 @@ public final class VulkanMeshPass implements AutoCloseable {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, sampledLayout, Input.TEMPLATE);
     }
 
+    static VulkanMeshPass transmission(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.TRANSMISSION);
+    }
+
     boolean wireframe() { return wireframe; }
 
     private VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
@@ -170,6 +175,8 @@ public final class VulkanMeshPass implements AutoCloseable {
                 attributes.get(3).set(attributes.get(instance));
                 attributes.get(4).binding(1).location(12).offset(4 * Float.BYTES).format(VK_FORMAT_R32_UINT);
                 attributes.limit(5);
+            } else if (input == Input.TRANSMISSION) {
+                attributes.limit(instance + 2);
             } else if (solidDepth) {
                 // Just the position and the four transform records.
                 for (int i = 0; i < 4; i++) { attributes.get(i + 1).set(attributes.get(instance + i)); }
@@ -187,10 +194,12 @@ public final class VulkanMeshPass implements AutoCloseable {
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
             boolean translucent = input == Input.TRANSLUCENT;
             if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
-            if (overlay) { depth = null; }
+            if (overlay || input == Input.TRANSMISSION) { depth = null; }
             var outputs = depthOnly ? null : switch (input) {
                 case OVERLAY, TRANSLUCENT -> VulkanGraphicsPipeline.premultiplied(stack);
                 case COVERAGE -> VulkanGraphicsPipeline.coverage(stack);
+                case TRANSMISSION -> VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(7)
+                      .blendEnable(true).srcColorBlendFactor(VK_BLEND_FACTOR_DST_COLOR).dstColorBlendFactor(VK_BLEND_FACTOR_ZERO);
                 default -> VulkanGraphicsPipeline.opaque(stack);
             };
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,

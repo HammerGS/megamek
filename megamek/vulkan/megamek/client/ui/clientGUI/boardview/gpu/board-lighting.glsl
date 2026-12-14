@@ -33,8 +33,22 @@ vec3 sunlightAt(vec3 position) {
 
 float contactVisibility = 1.0;
 
+#ifdef RECEIVE_TRANSMISSION
+layout(set=1, binding=1) uniform sampler2D lightFilter;
+#endif
+
 vec3 directLight(vec3 sunlight, float incidence) {
     if (u_illumination[0].w <= 0.0) { return sunlight; }
+#ifdef RECEIVE_TRANSMISSION
+    if (u_transmission > .5
+#ifdef CRYSTAL_PASS
+          && !ruby()
+#endif
+    ) {
+        vec2 uv = lightPosition.xy * vec2(.5, -.5) + .5;
+        sunlight *= textureLod(lightFilter, uv, 0.0).rgb;
+    }
+#endif
     float visible = min(contactVisibility, visibility(max(incidence, 0.0)));
     return sunlight * mix(1.0, visible, u_illumination[0].w);
 }
@@ -67,6 +81,10 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
 #endif
     vec3 f0 = mix(vec3(mix(.04, .02037, film)), base, metal);
     vec3 diffuse = base * (1.0 - metal);
+#ifdef CRYSTAL_PASS
+    // Partition non-reflected light between the front, back, suspended inclusions and clear internal paths.
+    if (ruby()) { f0 = vec3(.0758); diffuse *= .34; }
+#endif
     float nv = max(0.0, dot(N, V));
     vec3 compensation = specularMultiscatter(nv, rough, f0);
     vec3 sunlight = sunlightAt(world);
@@ -128,6 +146,14 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     } else if (transmission > 0.0) {
         // The weave scatters part of the light from the opposite side. Share the same shadow lookup.
         matte = mix(matte, diffuse * max(0.0, -dot(N, L)), transmission);
+        incidence = abs(incidence);
+    }
+#endif
+#ifdef CRYSTAL_PASS
+    if (ruby()) {
+        vec3 through = min(base * .10, max(vec3(0.0), 1.0 - base));
+        indirect += ground * (1.0 - specular) * through * occlusion;
+        if (incidence < 0.0) { matte = through * diffuseReflectance(-N, L, -V, rough, f0); }
         incidence = abs(incidence);
     }
 #endif

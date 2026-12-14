@@ -190,7 +190,7 @@ final class GpuShaderSource {
     /** Imported models (model.frag) share the terrain's lighting and its one entry, without its material libraries. */
     static String modelLighting(String source) {
         String functions = sharedLighting() + read("water-optics.glsl") + read("surface-shading.glsl")
-              + read("model-surface.glsl");
+              + read("model-surface.glsl").replace("// RUBY_TRANSPORT", read("ruby-transport.glsl"));
         return replaceOnce(source, "void main() {", "// model-lighting-functions\n" + functions + "\nvoid main() {",
               "model");
     }

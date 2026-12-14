@@ -137,7 +137,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
             boolean effects = combat.install(gpu, cache.handle(), target, weather.volumes, revision, dynamic);
             var vertex = shader("mesh.vert");
-            var fragment = shader("mesh.frag");
+            boolean crystals = revision.textures().crystals();
+            var modelVertex = crystals ? shader("crystal.vert") : vertex;
+            var fragment = shader(crystals ? "crystal.frag" : "mesh.frag");
             var lava = revision.magma();
             boolean crust = revision.hasCrust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
@@ -164,9 +166,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
                         volcanic, vertex, shader("magma.frag"), waves.layout());
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                        vertex, fragment, false);
+                        modelVertex, fragment, false);
                   var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
-                        : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials, vertex, fragment, 1);
+                        : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials, modelVertex, fragment, 1);
                   var roads = revision.firstRoad() < revision.afterRoad() ? VulkanMeshPass.coverage(gpu,
                         cache.handle(), target.renderPass(), materials, vertex, shader("road.frag"), 0) : null;
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -236,7 +238,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               textures.layers(), textures.metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
               revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail, ocean,
-              sky, textures.relief(), cache);
+              sky, textures.surfaceData(), cache);
     }
 
     /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */

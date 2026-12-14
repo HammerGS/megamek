@@ -66,6 +66,14 @@ bool canopyCard() {
     return surface.y <= -2.0 && surface.x >= 0.0 && surface.z >= 0.0 && surface.w >= 0.0;
 }
 #endif
+#ifdef CRYSTAL_PASS
+layout(location=8) in vec3 crystalLocal;
+layout(location=10) flat in vec4 crystalFrame;
+bool ruby() { return surface.y >= 32.0 && surface.x >= 0.0 && surface.w >= 0.0; }
+#endif
+#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
+#define RECEIVE_TRANSMISSION
+#endif
 MODEL_LIGHTING
 // The half-resolution grid is centred on even scene pixels. Reject samples across
 // depth edges before interpolating sky and contact visibility.
@@ -689,6 +697,9 @@ void main() {
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
 #else
         vec2 finish = surface.xy;
+#ifdef CRYSTAL_PASS
+        if (ruby()) { finish.y = 0.0; }
+#endif
 #endif
         float finishLod = lod;
 #ifdef THIN_LIGHTING
@@ -994,6 +1005,9 @@ void main() {
 #endif
     }
 #endif
+#ifdef CRYSTAL_PASS
+    if (ruby()) { N = crystalPolish(N, face, min(length(wx), length(wy))); }
+#endif
     N = shadingNormal(N, face, V);
     float variance = specularVariance(N);
 #endif
@@ -1071,6 +1085,9 @@ void main() {
     }
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
+#ifdef CRYSTAL_PASS
+    if (ruby()) { linear += .4 * crystalTransport(base.rgb, face, V, rough); }
+#endif
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
 #ifdef ROAD_PASS

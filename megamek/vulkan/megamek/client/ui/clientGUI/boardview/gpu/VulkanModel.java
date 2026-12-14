@@ -39,7 +39,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         }
     }
 
-    record Range(int first, int end, Material material) { }
+    record Range(int first, int end, Material material, float[] facets) { }
 
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
           RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
@@ -74,6 +74,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   blended, paint, relief, height);
         }
 
+        boolean ruby() { return "crystal".equals(id); }
+
         boolean canopy() { return GpuTerrain.canopyCard(id); }
 
         // A palm frond can contain sixteen triangles before the exporter repeats it in reverse.
@@ -92,17 +94,18 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         }
     }
 
-    static VulkanModel from(RigidGlb.Data data) {
+    static VulkanModel from(RigidGlb.Data data) { return from(data, new Matrix4()); }
+
+    static VulkanModel from(RigidGlb.Data data, Matrix4 parent) {
         // Match generated geometry's material order without expanding every shared vertex into triangle lists.
         var groups = new LinkedHashMap<String, List<Part>>();
-        var identity = new Matrix4();
         GeneratedMesh.PartConsumer collect = (material, vertices, indices, frame, normals, mirror) -> {
             if (indices.length != 0 && !material.endsWith(GeneratedMesh.BUILDING_FLOOR)) {
                 groups.computeIfAbsent(material, key -> new ArrayList<>())
                       .add(new Part(vertices, indices, frame, normals, mirror));
             }
         };
-        for (var node : data.nodes) { GeneratedMesh.visit(data, node, identity, collect); }
+        for (var node : data.nodes) { GeneratedMesh.visit(data, node, parent, collect); }
         var materials = materials(data);
         var builder = new Builder();
         // Reserve from the indexed source, without assuming it has only one mesh or is placed only once.
@@ -115,7 +118,15 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         builder.packed.ensureCapacity(floats);
         builder.indices.ensureCapacity(elements);
         int[] remap = new int[largest];
-        groups.forEach((id, parts) -> builder.placed(Objects.requireNonNull(materials.get(id), id), parts, remap));
+        groups.forEach((id, parts) -> {
+            var surface = Objects.requireNonNull(materials.get(id), id);
+            // Even coincident corners must retain the optical volume of their own prism.
+            if (surface.ruby()) {
+                for (var part : parts) { builder.placed(surface, List.of(part), remap); }
+            } else {
+                builder.placed(surface, parts, remap);
+            }
+        });
         // Normalize signed zero as in the baked path only after welding has preserved the seams.
         builder.translate(0, Vector3.Zero);
         return builder.build();
@@ -162,7 +173,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
                     int first = packed.size / RigidGlb.STRIDE;
-                    var welded = byMaterial.computeIfAbsent(material.id(), key -> new GeneratedMesh.Welder(packed, RigidGlb.STRIDE));
+                    var welded = material.ruby() ? new GeneratedMesh.Welder(packed, RigidGlb.STRIDE)
+                          : byMaterial.computeIfAbsent(material.id(), key -> new GeneratedMesh.Welder(packed, RigidGlb.STRIDE));
                     int startIndex = indices.size;
                     int window = material.reverseWindow();
                     for (int i = 0; i < part.indices.length; i += 3) {
@@ -172,7 +184,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                         }
                         finishTriangle(startIndex, window);
                     }
-                    finishRange(material, first);
+                    finishRange(material, first, startIndex, offset);
                 }
             }
             translate(start, offset);
@@ -199,7 +211,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 for (int i = 0; i < part.indices.length; i += 3) {
                     // Keep the original 16-bit part boundaries, including the scope of reversed-face detection.
                     if (count == GeneratedMesh.MAX_PART_VERTICES) {
-                        finishRange(material, first);
+                        finishRange(material, first, startIndex, Vector3.Zero);
                         first = packed.size / RigidGlb.STRIDE;
                         startIndex = indices.size;
                         count = 0;
@@ -217,7 +229,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     count += 3;
                 }
             }
-            finishRange(material, first);
+            finishRange(material, first, startIndex, Vector3.Zero);
         }
 
         /** Cutouts are two-sided. Keep the provoking vertex and compare complete welded records within the part. */
@@ -235,9 +247,18 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             }
         }
 
-        private void finishRange(Material material, int first) {
+        private void finishRange(Material material, int first, int firstIndex, Vector3 offset) {
             int end = packed.size / RigidGlb.STRIDE;
-            if (first != end) { ranges.add(new Range(first, end, material)); }
+            if (first == end) { return; }
+            float[] facets = null;
+            if (material.ruby()) {
+                int[] order = Arrays.copyOfRange(indices.items, firstIndex, indices.size);
+                facets = BoardCrystalOptics.planes(packed.items, RigidGlb.STRIDE, 0, order, material.id());
+                for (int i = 0; i < facets.length; i += 4) {
+                    facets[i + 3] += facets[i] * offset.x + facets[i + 1] * offset.y + facets[i + 2] * offset.z;
+                }
+            }
+            ranges.add(new Range(first, end, material, facets));
         }
 
         VulkanModel build() {
@@ -261,6 +282,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         return result.shrink();
     }
 
+    boolean transmits() {
+        return ranges.getFirst().facets() != null && ranges.stream().allMatch(range -> range.facets() != null);
+    }
+
     boolean impostor() {
         return ranges.size() == 1 && VulkanTextures.impostor(ranges.getFirst().material().id());
     }
@@ -279,7 +304,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // Dielectric branch cards use the metal selector for transmission.
             // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
             float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)
-                  : material.metallic();
+                  : range.facets() != null ? textures.volume(range.facets()) : material.metallic();
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;

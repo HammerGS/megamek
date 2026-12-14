@@ -6,6 +6,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.BitSet;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -67,6 +68,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     final VulkanSection section;
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
+    private final BitSet transmitting;
     private final VulkanFlags flags;
     private final VulkanLod.Group[] groups;
     private final float[] masks;
@@ -121,7 +123,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
           VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanBoardSession.Filters filters,
           VulkanWeather weather,
-          VulkanCombat combat, VulkanDamage damage, boolean offsets, VulkanGeometry.Cache geometry) {
+          VulkanCombat combat, VulkanDamage damage, boolean offsets, VulkanGeometry.Cache geometry) throws IOException {
         damage.install(revision.picking());
         var materials = mesh.materials();
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu, geometry) + units.uploadBytes(gpu);
@@ -144,6 +146,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, roads, foliage, impostors, magma,
                   waves, water, spray, glass, edges, tokens, units, cover, background, filters, shadow, depth, damage,
                   bytes, uploads.stagingBytes(), weather, combat);
+            if (!revision.transmitting().isEmpty()) {
+                // Half-width on compact boards. Retain a full texel footprint on large maps.
+                int size = renderer.lightSpan < BoardGeometry.width() * 64 ? shadow.size() / 2 : shadow.size();
+                materials.transmission(filters.cache(), size, shader("transmission.vert"), shader("transmission.frag"));
+            }
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
             if (magma != null) {
@@ -154,7 +161,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             renderer.shadow(cmd);
             uploads.submit();
             return renderer;
-        } catch (RuntimeException | Error failure) {
+        } catch (IOException | RuntimeException | Error failure) {
             if (batch != null) { batch.close(); }
             throw failure;
         }
@@ -213,6 +220,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
         trees = revision.trees();
+        transmitting = revision.transmitting();
         trees.install(batch, depth);
         groups = revision.groups();
         masks = new float[groups.length * 4];
@@ -471,10 +479,18 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeDraw(cmd);
         map.begin(cmd);
         depth.bind(cmd, map.size(), map.size(), light.camera);
-        batch.draw(cmd, depth, 0, stationary);
-        layer.drawStatic(cmd);
+        batch.drawSelected(cmd, depth, 0, stationary, transmitting, false);
+        layer.drawStatic(cmd, depth);
         if (magma != null) { batch.draw(cmd, depth, firstMagma, opaqueDraws - firstMagma); }
         map.end(cmd);
+        // Transmission is world-anchored. The near depth crop and moving leaves can change independently.
+        var transmission = materials.transmission();
+        if (map == shadow && transmission != null) {
+            var filter = transmission.begin(cmd, light.camera);
+            batch.drawSelected(cmd, filter, 0, stationary, transmitting, true);
+            layer.drawStatic(cmd, filter);
+            transmission.end(cmd);
+        }
         VulkanInstancePass.beforeRewrite(cmd);
     }
 

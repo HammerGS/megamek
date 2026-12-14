@@ -19,6 +19,7 @@ import java.util.stream.IntStream;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
+import com.badlogic.gdx.utils.FloatArray;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /**
@@ -42,6 +43,7 @@ final class VulkanTextures {
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final Planes standard, trees;
     private final float[] coordinates, relief;
+    private FloatArray volumes;
     private final int metalLayers;
     private final ByteBuffer metal;
 
@@ -58,8 +60,26 @@ final class VulkanTextures {
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
     ByteBuffer finish() { return standard.finish.duplicate(); }
-    /** Signed UV depths and the deep parallax layer range, indexed by physical layer before the metal selector. */
-    float[] relief() { return relief; }
+    /** Relief by texture layer, then optional crystal planes. The sparse damage directory follows both. */
+    float[] surfaceData() { return volumes == null ? relief : volumes.shrink(); }
+
+    boolean crystals() { return volumes != null; }
+
+    /** Encode the vector offset and facet count in ruby's unused metal factor. A regular metal is in [0,1]. */
+    float volume(float[] planes) {
+        if (planes.length == 0) { return 0; }
+        if (volumes == null) {
+            volumes = new FloatArray(layers() * 4 + planes.length);
+            volumes.setSize(layers() * 4);
+            System.arraycopy(relief, 0, volumes.items, 0, relief.length);
+        }
+        int offset = volumes.size / 4;
+        int id = Math.addExact(Math.multiplyExact(offset, BoardCrystalOptics.MAX_FACETS), planes.length / 4 - 1);
+        if (id >= 1 << 24) { throw new IllegalStateException("Too many crystal facets"); }
+        volumes.addAll(planes);
+        return id;
+    }
+
     int metalLayers() { return metalLayers; }
     ByteBuffer metal() { return metal == null ? null : metal.duplicate(); }
 

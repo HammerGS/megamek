@@ -98,8 +98,8 @@ float shadowVisibility(sampler2D depthsMap, vec3 q, float bias, float scale) {
     return mix(mix(lit.x, lit.y, f.x), mix(lit.z, lit.w, f.x), f.y);
 }
 
-float visibility(float NoL) {
-    vec3 q = lightPosition * 0.5 + 0.5;
+float visibilityAt(vec3 lightClip, float NoL) {
+    vec3 q = lightClip * 0.5 + 0.5;
 #ifdef VK_BOARD
     q.y = 1.0 - q.y;
 #endif
@@ -107,7 +107,7 @@ float visibility(float NoL) {
     float bias = 0.35 + (1.0 - NoL) * 1.3;
 #ifdef VK_BOARD
     if (u_shadowCrop.w > 0.0) {
-        vec2 scaled = lightPosition.xy * u_shadowCrop.z;
+        vec2 scaled = lightClip.xy * u_shadowCrop.z;
         vec2 delta = abs(scaled - u_shadowBlend.xy);
         float weight = u_shadowCrop.w * (1.0 - smoothstep(u_shadowBlend.z, u_shadowBlend.w, max(delta.x, delta.y)));
         if (weight > 0.0) {
@@ -121,3 +121,5 @@ float visibility(float NoL) {
 #endif
     return shadowVisibility(u_shadow, q, bias, 1.0);
 }
+
+float visibility(float NoL) { return visibilityAt(lightPosition, NoL); }

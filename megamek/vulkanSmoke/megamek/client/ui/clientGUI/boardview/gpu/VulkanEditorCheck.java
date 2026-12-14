@@ -127,7 +127,8 @@ final class VulkanEditorCheck {
         if (!Arrays.equals(cached.plainGround(), fresh.plainGround())
               || !equalBits(cached.terrain(), fresh.terrain()) || cached.scorchSlot() != fresh.scorchSlot()
               || !equalBits(cached.cover().parameters(), fresh.cover().parameters())
-              || !equalBits(actual.relief(), expected.relief()) || actual.layers() != expected.layers()
+              || !equalBits(actual.surfaceData(), expected.surfaceData()) || actual.layers() != expected.layers()
+              || !cached.transmitting().equals(fresh.transmitting())
               || !actual.albedo().equals(expected.albedo()) || !actual.finish().equals(expected.finish())
               || !Objects.equals(actual.metal(), expected.metal())) {
             throw new AssertionError("Cached material slots differ from fresh build at step " + step);

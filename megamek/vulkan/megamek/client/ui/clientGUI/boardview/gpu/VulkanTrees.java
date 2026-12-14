@@ -6,6 +6,7 @@ import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -114,6 +115,7 @@ final class VulkanTrees {
     private boolean blowing;
     private VulkanIndexedBatch batch;
     private VulkanMeshPass depth;
+    private BitSet transmitting;
     final Layer wide = new Layer(), near = new Layer();
 
     /** Placements arrive in prepared chunk order and are consumed before the caller reuses the array. */
@@ -201,7 +203,8 @@ final class VulkanTrees {
     int nearDraw(int caster) { return nearDraws[caster - firstCaster]; }
     boolean sways() { return !crowns.isEmpty(); }
 
-    int[] appendCasters(int[] jobs, int[] parts, int[] camera, FloatArray instances) {
+    int[] appendCasters(int[] jobs, int[] parts, int[] camera, FloatArray instances, BitSet transmitting) {
+        this.transmitting = transmitting;
         firstCaster = camera.length / InstancePass.COMMAND_WORDS;
         end = firstCaster + casterCount();
         if (firstCaster == end) { return camera; }
@@ -235,6 +238,7 @@ final class VulkanTrees {
                 }
                 int from = choice * InstancePass.COMMAND_WORDS;
                 int command = draw + level * casterCount();
+                if (transmitting.get(choice)) { transmitting.set(command); }
                 InstancePass.writePart(parts, command, draw, 1, choice, first);
                 InstancePass.writeCommand(commands, command, camera[from], slot.capacity, camera[from + 2],
                       camera[from + 3], first);
@@ -325,20 +329,22 @@ final class VulkanTrees {
             }
         }
 
-        private void draw(VkCommandBuffer cmd, int first, int limit) {
+        private void draw(VkCommandBuffer cmd, VulkanMeshPass pass, int first, int limit) {
             for (int level = 0; level < MESH_LEVELS; level++) {
                 int from = Math.max(first, starts[level + 1]), to = Math.min(limit, starts[level]);
-                if (to > from) { batch.draw(cmd, depth, from + level * casterCount(), to - from); }
+                if (to > from) {
+                    batch.drawSelected(cmd, pass, from + level * casterCount(), to - from, transmitting, pass != depth);
+                }
             }
         }
 
-        void drawStatic(VkCommandBuffer cmd) { draw(cmd, firstCaster, firstMoving); }
+        void drawStatic(VkCommandBuffer cmd, VulkanMeshPass pass) { draw(cmd, pass, firstCaster, firstMoving); }
 
         void cull(VkCommandBuffer cmd, VulkanCamera light) { cull(cmd, light, firstMoving, end, sample); }
 
         void draw(VkCommandBuffer cmd, VulkanCamera light, int size) {
             depth.bind(cmd, size, size, light.camera);
-            draw(cmd, firstMoving, end);
+            draw(cmd, depth, firstMoving, end);
         }
     }
 

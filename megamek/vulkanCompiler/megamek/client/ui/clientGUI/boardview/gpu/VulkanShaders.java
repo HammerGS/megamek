@@ -45,6 +45,11 @@ public final class VulkanShaders {
 
     private static String mesh(String file, boolean vulkan, boolean shadow, boolean cameraDepth) throws IOException {
         String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
+        boolean crystal = file.startsWith("crystal.");
+        if (crystal) {
+            file = file.replace("crystal.", "mesh.");
+            prefix += "#define CRYSTAL_PASS\n#define CRYSTAL_WIDTH " + BoardGeometry.TILE_WIDTH + "\n";
+        }
         if (file.equals("reeds.frag")) {
             prefix += "#define REED_PASS\n";
             file = "cover.frag";
@@ -64,6 +69,11 @@ public final class VulkanShaders {
             prefix += vulkan
                   ? "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; float u_levelClock; vec4 u_light[3]; };\n"
                   : "uniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
+        }
+        if (file.equals("transmission.vert")) { return prefix + placement() + read(file); }
+        if (file.equals("transmission.frag")) {
+            return prefix + "#define CRYSTAL_WIDTH " + BoardGeometry.TILE_WIDTH + "\n" + read("board-parameters.glsl")
+                  + "\n" + damage() + "\n" + read(file).replace("// CRYSTAL_FACETS", read("crystal-facets.glsl"));
         }
         if (cameraDepth) { prefix += "#define CAMERA_DEPTH\n"; }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
@@ -211,6 +221,9 @@ public final class VulkanShaders {
                 }
             }
         }
+        if (crystal && file.equals("mesh.frag")) {
+            lighting += "\n" + read("crystal-facets.glsl") + "\n" + read("board-crystal.glsl").replace("// RUBY_TRANSPORT", read("ruby-transport.glsl"));
+        }
         if (!shadow || cameraDepth) {
             String dissolve = read("level-dissolve.glsl")
                   .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");
@@ -328,7 +341,8 @@ public final class VulkanShaders {
                 compiler.compile(name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
-            for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
+            for (String name : new String[] { "crystal.vert", "crystal.frag", "impostor.vert", "impostor.frag",
+                  "transmission.vert", "transmission.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
                   "spray.vert", "spray.frag", "road.frag" }) {
