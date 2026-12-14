@@ -88,6 +88,9 @@ void main() {
     world = p.xyz;
     // Scatter carries a signed brightness variation derived once from the plant's turn.
     tint.rgb *= 1.0 + recordData.z;
+#if defined(VK_BOARD) && !defined(SOIL_PASS)
+    if (material.y == -2.0 && material.x >= 0.0 && material.z > 0.0) { tint.rgb *= crownPigment(turn.xy); }
+#endif
     // As in GpuTreeInstances, project after placement. Road coats use tint.zw as signed mask UVs.
     if (color.a < 0.0 && material.z == 0.0 && material.w >= 0.0) {
         vec2 way = placeTurn(turn, vec3(uv, 0.0)).xy;

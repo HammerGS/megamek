@@ -47,6 +47,42 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void lowCutoffCanopiesKeepGapsWithoutChangingColourOrSharingOrdinaryMips() {
+        assertTrue(GpuColorTexture.canopyCoverage("canopy-cutout", .30f));
+        assertFalse(GpuColorTexture.canopyCoverage("canopy-snow-cutout", .30f));
+        assertFalse(GpuColorTexture.canopyCoverage("canopy-cutout", .50f));
+        assertFalse(GpuColorTexture.canopyCoverage("impostor", .30f));
+
+        // Alternating three leaves and five holes per row. Plain averaging closes every gap at mip four.
+        Texel leaf = i -> i % 8 < 3 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
+        var plain = GpuColorTexture.allLevels(image(128, 128, leaf), false);
+        var canopy = GpuColorTexture.canopyLevels(image(128, 128, leaf));
+        try {
+            assertEquals(plain.image().getPixels(), canopy.image().getPixels());
+            for (int level = 0; level < plain.levels().length; level++) {
+                var before = plain.levels()[level];
+                var after = canopy.levels()[level];
+                for (int i = 0; i < before.limit(); i++) {
+                    int value = before.get(i) & 255;
+                    if (i % 4 != 3 || value == 0 || value == 255 || level >= plain.levels().length - 2) {
+                        assertEquals(value, after.get(i) & 255);
+                    }
+                }
+            }
+            assertTrue((plain.levels()[3].get(3) & 255) > .30f * 255);
+            assertTrue((canopy.levels()[3].get(3) & 255) < .30f * 255);
+        } finally {
+            plain.image().dispose();
+            canopy.image().dispose();
+        }
+        var color = GpuTextureCompression.prepare(image(128, 128, leaf), GpuTextureCompression.Kind.COLOR).levels();
+        var leaves = GpuTextureCompression.prepare(image(128, 128, leaf), GpuTextureCompression.Kind.CANOPY).levels();
+        assertEquals(color.data()[0], leaves.data()[0]);
+        assertTrue(bc4First(color.data()[4], 0) > .30f * 255);
+        assertTrue(bc4First(leaves.data()[4], 0) < .30f * 255);
+    }
+
+    @Test
     void aCookedArrayIsReadWhileItsSourcesStand() throws IOException {
         Path source = Files.writeString(cache.resolve("source.txt"), "one");
         byte[] original = Files.readAllBytes(source);

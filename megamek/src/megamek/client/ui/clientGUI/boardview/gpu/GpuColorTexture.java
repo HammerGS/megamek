@@ -86,6 +86,30 @@ final class GpuColorTexture {
         return levels(image, paint, true);
     }
 
+    /** These branch cards accept less than half a texel of foliage. Snow and denser cutouts use their own coverage. */
+    static boolean canopyCoverage(String materialId, float cutoff) {
+        return "canopy-cutout".equals(materialId) && cutoff == .30f;
+    }
+
+    /**
+     * Keep gaps between leaves open when filtering broadens the edges of low-cutoff cards. Adjust only the
+     * finished mip alpha so the next level still averages the original coverage and linear colour. The curve
+     * fixes zero and one. Ease it out before the last two levels, where a single average could erase a branch.
+     */
+    static Cutout canopyLevels(Pixmap image) {
+        var chain = allLevels(image, false);
+        int count = chain.levels().length;
+        for (int mip = 1; mip <= count - 2; mip++) {
+            float strength = Math.min(.65f, Math.min(.17f * mip, .27f * (count - 1 - mip)));
+            var pixels = chain.levels()[mip - 1];
+            for (int at = 3; at < pixels.limit(); at += 4) {
+                int alpha = pixels.get(at) & 255;
+                pixels.put(at, (byte) Math.round(alpha - strength * alpha * (1 - alpha / 255f)));
+            }
+        }
+        return chain;
+    }
+
     private static Cutout levels(Pixmap image, boolean paint, boolean always) {
         if (!always && (image.getFormat() == Pixmap.Format.RGB888 || opaque(image))) { return new Cutout(image, null); }
         if (image.getFormat() != Pixmap.Format.RGBA8888) {

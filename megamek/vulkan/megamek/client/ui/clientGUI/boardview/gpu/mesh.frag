@@ -97,7 +97,7 @@ uniform sampler2DArray u_metal;
 #endif
 
 // VulkanTextures keeps the array layer in the integer part. Its exact fraction selects zero, one, or
-// the compact metal map. The fraction is below 0.5, so all filtered array reads use the original layer.
+// the compact metal or leaf transmission map. The fraction is below 0.5, so all filtered array reads use the original layer.
 // Keep the explicit mesh LOD for alpha coverage. Projected surfaces use both gradient axes at every layer.
 vec3 materialAt(vec3 uv, float lod, mat2 grad, bool projected, out vec2 normal) {
     vec4 data = projected ? textureGrad(u_groundFinish, uv, grad[0], grad[1]) : textureLod(u_finish, uv, lod);
@@ -558,6 +558,7 @@ void main() {
     vec3 N = coherence > 1e-5 ? impostorNormal(meanNormal) : normalize(direction);
     if (dot(N, V) < 0.0) { N = -N; }
     vec3 face = N;
+    base.rgb *= mix(crownPigment(v_impostorTree.xy), vec3(1.0), tint.g);
     // The card stores occlusion, solid fraction, leaf roughness and leaf transmission in that order.
     vec3 orm = vec3(tint.r, mix(tint.b, 0.9, tint.g), 0.0);
     float variance = 1.0 - coherence;
@@ -598,7 +599,8 @@ void main() {
     vec3 N = slopeNormal;
 #ifdef THIN_LIGHTING
     // The branch plane supplies UV gradients and coverage. Its winding is unrelated to the foliage normal.
-    bool canopy = !coat && canopyCard();
+    bool canopy = canopyCard();
+    bool branch = canopy && surface.y == -2.0 && surface.z > 0.0;
     if (canopy) { face = dot(N, V) < 0.0 ? -N : N; }
 #endif
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
@@ -647,8 +649,7 @@ void main() {
 #endif
     {
 #if defined(VK_BOARD) && defined(THIN_LIGHTING)
-        // All continuous gradients are available. Keep helper lanes alive for the final normal
-        // derivatives when specular filtering is enabled. Cutouts never use relief UVs.
+        // Keep helper lanes alive through the final mapped normal derivatives when filtering is enabled.
         earlyCutout = foliageOnly && surface.z > 0.0 && u_specularAA < .5;
         if (earlyCutout) {
             base = textureLod(u_albedo, uv, lod) * tint;
@@ -674,14 +675,18 @@ void main() {
 #else
         vec2 finish = surface.xy;
 #endif
-        orm = materialAt(uv, lod, mat2(0.0), false, xy) * vec3(1.0, finish);
+        float finishLod = lod;
 #ifdef THIN_LIGHTING
-        // A canopy card carries leaf transmission in the roughness channel. Snow blocks transmission.
-        if (canopy) {
-            orm.b = surface.y == -2.0 ? -orm.g : 0.0;
-            orm.g = 1.0;
-        }
+        if (branch) { finishLod += BRANCH_DETAIL_BIAS; }
 #endif
+        orm = materialAt(uv, finishLod, mat2(0.0), false, xy);
+#ifdef THIN_LIGHTING
+        if (canopy) {
+            if (branch) { orm.b = -orm.b; }
+            else { orm.gb = vec2(1.0, 0.0); }
+        } else
+#endif
+        { orm.gb *= finish; }
 #ifdef ROAD_PASS
         vec2 metres = vec2(world.x, -world.y) / u_boardScale.z;
         float pixel = max(max(length(wx.xy), length(wy.xy)) / u_boardScale.z, .00001);
@@ -699,6 +704,11 @@ void main() {
             vec3 detail = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 #ifdef ROAD_PASS
             detail.xy *= bump.z;
+#elif defined(THIN_LIGHTING)
+            if (branch) {
+                // Match the signed 8-bit neutral (128) of the authored spray normals.
+                detail = branchRelief((xy * 255.0 - 1.0) / 254.0, uv.xy, du, dv);
+            }
 #endif
             N = normalize(mat3(tangent, bitangent, N) * detail);
         }
@@ -934,7 +944,6 @@ void main() {
     }
 #endif
     if (absorption > 0.0) { base.rgb = wetAlbedo(base.rgb, absorption); }
-    orm.g = mix(orm.g, .06, film);
     if (projected) {
 #ifdef CRUST_PASS
         vec3 ungraded = base.rgb;
@@ -990,6 +999,16 @@ void main() {
 #endif
 #endif
 #if !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
+#ifdef THIN_LIGHTING
+    // Evaluate the leaf finish only on surviving fragments. Its UV footprint was taken before cutout.
+    if (branch) {
+        branchSurface(texCoord, du, dv, -orm.b, base.rgb, orm.g);
+        base.rgb = materialReflectance(base.rgb);
+    }
+#endif
+#ifndef IMPOSTOR_PASS
+    orm.g = mix(orm.g, .06, film);
+#endif
     float rough = boardRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
 #ifdef IMPOSTOR_PASS
     vec3 L = normalize(-u_light[2].xyz);

@@ -96,7 +96,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     // Thin cards have a canopy or fabric normal independent of their triangle plane.
     if (u_filters >= 2.0 && incidence > 0.0
 #ifdef THIN_LIGHTING
-          && transmission <= 0.0
+          && transmission <= 0.0 && !canopyCard()
 #endif
     ) { receiverGradient = receiverPlane(face, L); }
 #endif

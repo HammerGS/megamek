@@ -1,4 +1,12 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+// Vary the balance of warm and cool foliage using the placement's fixed rotation. The same rotation
+// reaches all three meshes and the distant atlas, independent of camera, wind and draw order.
+vec3 crownPigment(vec2 turn) {
+    float warmth = turn.y;
+    float value = .15 * turn.x * turn.y;
+    return vec3(1.0 + value) + vec3(.19, .06, -.12) * warmth;
+}
+
 // Ease the bend in above the roots. The distant baked frame follows this curve at the crown centre.
 float trunkBend(float heightMetres) {
     return heightMetres / (1.0 + heightMetres);

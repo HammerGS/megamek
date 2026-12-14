@@ -24,8 +24,8 @@ import org.megamek.render.vulkan.VulkanMaterials;
 /**
  * Shared CPU input for the reference and Vulkan draws. Each mip contains every layer in the same order and
  * rows retain the authored UV orientation. Finish packs occlusion, roughness and tangent XY in RGBA8.
- * On canopy cards the broad leaf lobe has fixed roughness, so G stores the authored transmission.
- * Black and white metal maps need no extra read. Remaining R8 layers form a separate dense array.
+ * The sparse R8 array holds metal or, on dielectric leaf cards, transmission. Constant black and
+ * white channels need no extra read. Cached RGBA mips retain all channels until the final pack.
  * Impostors store colour and linear normal/depth in a separate pair of native-resolution arrays.
  */
 final class VulkanTextures {
@@ -65,7 +65,11 @@ final class VulkanTextures {
 
     float coordinate(VulkanModel.Material material) {
         int slot = layer(material);
-        return material.metallic() == 0 || material.canopy() || impostor(material.id()) ? slot : coordinates[slot];
+        return usesChannel(material) ? coordinates[slot] : slot;
+    }
+
+    private static boolean usesChannel(VulkanModel.Material material) {
+        return !impostor(material.id()) && (material.canopy() || material.metallic() != 0);
     }
 
     VulkanMaterials.Atlas atlas() {
@@ -105,12 +109,17 @@ final class VulkanTextures {
 
     static boolean impostor(String materialId) { return "impostor".equals(materialId); }
 
+    private static boolean canopyCoverage(VulkanModel.Material m) {
+        return !m.paintMask() && m.height() == null && GpuColorTexture.canopyCoverage(m.id(), m.alphaCutoff());
+    }
+
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
     private record Maps(String color, String normal, String finish, String occlusion, boolean paint,
           RigidGlb.Relief relief) {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
             this(m.id().startsWith("flag:") ? m.id()
+                        : canopyCoverage(m) ? "canopy-gaps:" + key(m.albedo())
                         : m.canopy() ? "canopy:" + key(m.albedo())
                         : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
                   impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
@@ -130,14 +139,14 @@ final class VulkanTextures {
         paints.forEach((key, value) -> artwork.put(value, key));
         var unique = new ArrayList<VulkanModel.Material>();
         var atlases = new ArrayList<VulkanModel.Material>();
-        var metallic = new BitSet();
+        var channels = new BitSet();
         for (var m : materials) {
             int slot = slots.computeIfAbsent(new Maps(m), ignored -> {
                 var list = impostor(m.id()) ? atlases : unique;
                 list.add(m);
                 return list.size() - 1;
             });
-            if (!impostor(m.id()) && !m.canopy() && m.metallic() != 0) { metallic.set(slot); }
+            if (usesChannel(m)) { channels.set(slot); }
         }
         if (slots.isEmpty()) {
             // A sky or space board can have no textured surfaces. Keep the shared sampler bindings valid.
@@ -186,7 +195,7 @@ final class VulkanTextures {
                 }
                 // Repack only after writing the original KTX, and before the worker reuses its read buffer.
                 if (target == standard) {
-                    metals[slot] = packFinish(slot, directions, metallic.get(slot), m.canopy());
+                    metals[slot] = packFinish(slot, directions, channels.get(slot), m.canopy());
                 }
             }
         });
@@ -297,13 +306,13 @@ final class VulkanTextures {
         try {
             if (source.getWidth() == target.width && source.getHeight() == target.height
                   && source.getFormat() == Pixmap.Format.RGBA8888) {
-                colorLevels(target, slot, source, false);
+                colorLevels(target, slot, source, false, false);
             } else {
                 var scaled = new GpuLinearImage(target.width, target.height);
                 scaled.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(),
                       0, 0, target.width, target.height);
                 var image = scaled.ldr();
-                try { colorLevels(target, slot, image, false); }
+                try { colorLevels(target, slot, image, false, false); }
                 finally { image.dispose(); }
             }
         } finally { source.dispose(); }
@@ -335,14 +344,14 @@ final class VulkanTextures {
             if (layout == GpuMaterialMaps.Layout.COLOR_HEIGHT || m.height() != null) {
                 box(standard, slot, standard.color, rgba);
             } else {
-                colorLevels(standard, slot, image, m.paintMask());
+                colorLevels(standard, slot, image, m.paintMask(), canopyCoverage(m));
             }
         } finally { image.dispose(); }
     }
 
-    private static void colorLevels(Planes target, int slot, Pixmap image, boolean paint) {
+    private static void colorLevels(Planes target, int slot, Pixmap image, boolean paint, boolean canopy) {
         target.layer(target.color, 0, slot).put(image.getPixels().duplicate());
-        var chain = GpuColorTexture.allLevels(image, paint).levels();
+        var chain = (canopy ? GpuColorTexture.canopyLevels(image) : GpuColorTexture.allLevels(image, paint)).levels();
         for (int i = 1; i < target.levels; i++) { target.layer(target.color, i, slot).put(chain[i - 1]); }
     }
 
@@ -389,21 +398,21 @@ final class VulkanTextures {
     }
 
     /** Preserve every authored texel, including the last mip. All-zero and all-white chains need no R8 layer. */
-    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean metallic, boolean canopy) {
-        byte first = metallic ? standard.layer(standard.finish, 0, slot).get(2) : 0;
+    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean enabled, boolean canopy) {
+        int component = canopy ? 3 : 2;
+        byte first = enabled ? standard.layer(standard.finish, 0, slot).get(component) : 0;
         byte[] channel = null;
         int pixels = 0;
         for (int level = 0; level < LEVELS; level++) {
             var packed = standard.layer(standard.finish, level, slot);
             var normal = directions == null ? null : directions[level];
             for (int at = 0; at < packed.capacity(); at += 4, pixels++) {
-                byte value = metallic ? packed.get(at + 2) : 0;
+                byte value = enabled ? packed.get(at + component) : 0;
                 if (channel == null && (value != first || first != 0 && first != -1)) {
                     channel = new byte[offset(LEVELS, 1, 1)];
                     if (first != 0) { Arrays.fill(channel, 0, pixels, first); }
                 }
                 if (channel != null) { channel[pixels] = value; }
-                if (canopy) { packed.put(at + 1, packed.get(at + 3)); }
                 packed.put(at + 2, normal == null ? (byte) 128 : normal.get(at));
                 packed.put(at + 3, normal == null ? (byte) 128 : normal.get(at + 1));
             }

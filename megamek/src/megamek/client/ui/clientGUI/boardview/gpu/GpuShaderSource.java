@@ -110,6 +110,7 @@ final class GpuShaderSource {
             case "CUTOUT_FADE" -> "cutout-fade.glsl";
             case "LEVEL_DISSOLVE" -> "level-dissolve.glsl";
             case "IMPOSTOR_FRAMES" -> "impostor-frames.glsl";
+            case "CANOPY_LIGHT" -> "canopy-light.glsl";
             case "IMPOSTOR_SAMPLE" -> "impostor-sample.glsl";
             case "SCENE_RADIANCE" -> "scene-radiance.glsl";
             case "OVERLAY_CONTRAST" -> "overlay-contrast.glsl";

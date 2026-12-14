@@ -77,6 +77,7 @@ public final class VulkanKitSmoke {
                 var mesh = i >= 6 ? foliage : structures;
                 String label = NAMES[i / 3] + "-lod" + i % 3;
                 var view = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
+                if (!present && i == 6) { KitFrame.verifyCanopy(frames[i], textures, view.vertices); }
                 boolean sweep = !present && i % 3 != 0;
                 if (sweep) {
                     view.transition(1);

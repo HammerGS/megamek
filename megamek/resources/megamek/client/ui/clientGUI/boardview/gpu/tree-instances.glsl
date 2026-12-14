@@ -9,12 +9,16 @@ layout(location = 13) in vec4 a_instance2;
 // x: its run's piece record (GpuIndirectInstances#Pieces): what moves it, 0 for nothing (a standing prop); y, z, w
 // unused.
 layout(location = 12) in vec4 a_instance3;
+#if defined(treeWindFlag) && defined(textureFlag)
+uniform float u_foliageProxy;
+uniform float u_foliage;
+#endif
 #ifdef levelDissolveFlag
 // When the tree or kit structure began dissolving between detail levels: positive at the level it takes, negative at
 // the one it leaves, 0 at rest (GpuTreeInstances.Stand#detail, GpuTerrain.Prop#dissolve).
 flat out float v_levelDissolve;
 // A plant's shade from its turn (#instanceTint), for its fragment's colour (terrain-foliage.frag).
-flat out float v_instanceTint;
+flat out vec3 v_instanceTint;
 // Its amplitude: a scatter plant's (GpuTerrain#SCATTER_TINT), 0 for a tree, whose colour is its own.
 uniform float u_instanceTint;
 #endif
@@ -38,8 +42,15 @@ vec3 instanceScale() {
 #ifdef levelDissolveFlag
 // The shade a scatter bush took by its turn when it was baked: 1 + amplitude * (2 * turn / 360 degrees - 1), so 0.88
 // to 1.12 at an amplitude of 0.12, read from the instance's turn (its cosine and sine).
-float instanceTint() {
-    return 1.0 + u_instanceTint * (2.0 * fract(atan(a_instance1.y, a_instance1.x) * 0.15915494) - 1.0);
+vec3 instanceTint() {
+#ifdef treeWindFlag
+#ifdef impostorFlag
+    return crownPigment(a_instance1.xy);
+#elif defined(textureFlag) && defined(alphaTestFlag)
+    if (u_foliageProxy > .5 && u_foliage == 1.0) { return crownPigment(a_instance1.xy); }
+#endif
+#endif
+    return vec3(1.0 + u_instanceTint * (2.0 * fract(atan(a_instance1.y, a_instance1.x) * 0.15915494) - 1.0));
 }
 #endif
 
@@ -110,10 +121,6 @@ vec3 instancePlace(vec3 p) {
 vec2 crownLean = vec2(0.0);
 vec2 crownShear = vec2(0.0);
 vec4 crownWavesData = vec4(0.0);
-#ifdef textureFlag
-uniform float u_foliageProxy;
-uniform float u_foliage;
-#endif
 #endif
 
 vec3 instancePosition(vec3 p) {

@@ -85,6 +85,38 @@ final class KitFrame {
         return treeLevels().subList(0, count).stream().map(model -> VulkanModel.from((RigidGlb.Data) model)).toList();
     }
 
+    /** Both kit renderers share the Vulkan upload. Check its leaf channels against the board material independently. */
+    static void verifyCanopy(VulkanModel tree, VulkanTextures textures, float[] vertices) {
+        var range = tree.ranges().stream().filter(r -> r.material().id().equals("canopy-cutout"))
+              .findFirst().orElseThrow();
+        var material = range.material();
+        int vertex = range.first() * 16;
+        int layer = textures.layer(material);
+        // Decode the vertex as mesh.frag does. Selectors zero and one cannot carry varying transmission.
+        int transmission = Math.round((vertices[vertex + 15] - layer) * 4096) - 2;
+        if (vertices[vertex + 13] != -2 || transmission < 0 || transmission >= textures.metalLayers()) {
+            throw new AssertionError("Missing leaf transmission layer for " + material.id());
+        }
+        var board = GpuMaterialMaps.boardMaterial(new File(material.albedo().file()), GpuMaterialMaps.boardTextures());
+        if (board == null) { throw new AssertionError("Missing canopy material for " + material.albedo().file()); }
+        var source = GpuMaterialMaps.pack(board, GpuMaterialMaps.Layout.OCCLUSION);
+        try {
+            int size = textures.size(), pixels = size * size;
+            var expected = GpuColorTexture.arrayPixels(source, size, size, false);
+            var finish = textures.finish();
+            var channel = textures.metal();
+            for (int p = 0; p < pixels; p++) {
+                int at = 4 * (layer * pixels + p);
+                if (finish.get(at) != expected.get(4 * p) || finish.get(at + 1) != expected.get(4 * p + 1)
+                      || channel.get(transmission * pixels + p) != expected.get(4 * p + 2)) {
+                    throw new AssertionError("Leaf occlusion, roughness or transmission changed at texel " + p);
+                }
+            }
+        } finally {
+            source.dispose();
+        }
+    }
+
     /** The same source indices can belong to several placements, including a mirrored hierarchy. */
     static void verifyIndexedPlacement() {
         var source = (RigidGlb.Data) treeLevels().getFirst();

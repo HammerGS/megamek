@@ -154,6 +154,7 @@ public final class VulkanShaders {
                   + (vulkan ? "\n" + read("cloud-shadow.glsl") + "\n#define skyVisibilityFlag\n" : "\n")
                   + read("sky-visibility.glsl")
                   + "\n" + read("visibility.glsl") + "\n" + read("board-lighting.glsl");
+            if (!road && file.equals("mesh.frag")) { lighting += "\n" + read("canopy-light.glsl"); }
             if (file.equals("cover.frag")) {
                 lighting += "\n" + read("rain-surface.glsl") + "\n" + read("terrain-ground-color.glsl");
                 return prefix + source.replace("// COVER_LIGHTING", lighting);
@@ -174,7 +175,7 @@ public final class VulkanShaders {
             if (vulkan && file.equals("mesh.frag")) { lighting += "\n" + read("model-parallax.glsl"); }
             if (impostor) {
                 prefix += "#define IMPOSTOR_PASS\n";
-                lighting += "\n" + read("impostor-sample.glsl")
+                lighting += "\n" + read("tree-crown.glsl") + "\n" + read("impostor-sample.glsl")
                       .replace("// IMPOSTOR_FRAMES", read("impostor-frames.glsl"))
                       .replace("in vec3 v_impostorPoint;", "layout(location=2) in vec3 v_impostorPoint;")
                       .replace("flat in vec3 v_impostorFrame;", "layout(location=6) flat in vec3 v_impostorFrame;")

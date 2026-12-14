@@ -269,7 +269,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             var material = range.material();
             float repeat = material.boardUV();
             float layer = textures.coordinate(material);
-            // Branch cards have one broad lobe. Their finish G carries transmission instead of roughness.
+            // Dielectric branch cards use the metal selector for transmission.
             // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
             float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)
                   : material.metallic();
