@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.awt.event.InputEvent;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.FutureTask;
@@ -19,6 +20,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -33,6 +35,8 @@ final class VulkanEditorCheck {
     private final GpuMapSource source;
     private final float[] depths = new float[2];
     private int step;
+    private byte[] shaded, edges;
+    private long editedUpload, repeatedUpload;
 
     private VulkanEditorCheck(GpuMapSource source) {
         this.source = source;
@@ -61,7 +65,7 @@ final class VulkanEditorCheck {
         try {
             var check = new VulkanEditorCheck(source);
             VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, check.camera,
-                  ignored -> check.revision(), false, offsets, null, check::sample);
+                  ignored -> check.revision(), true, offsets, null, check::sample);
             System.out.println("Verified Vulkan editor depth and picks through sculpt, undo, redo and Ctrl-click,"
                   + " plus cache parity for interior, corner and FAR builds");
         } finally {
@@ -81,14 +85,15 @@ final class VulkanEditorCheck {
         }
         timeline.take(source, 0);
         var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
+        if (step == 9) { return load.build(); }
         var revision = load.build(cache);
-        if (step == 1 && cache.reused() <= 0) {
+        if ((step == 1 || step == 7) && cache.reused() <= 0) {
             throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
         }
         if (step == 6 && (load.lod != TerrainLod.FAR || cache.reused() != 0)) {
             throw new AssertionError("Zooming out should rebuild all terrain at FAR");
         }
-        if (step == 1 || step == 5 || step == 6) {
+        if (step == 1 || step == 5 || step == 6 || step == 7) {
             compare(revision, new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere()).build());
         }
         return revision;
@@ -97,10 +102,9 @@ final class VulkanEditorCheck {
     private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
         var a = cached.batch();
         var b = fresh.batch();
-        if (!equalBits(a.vertices(), b.vertices()) || !Arrays.equals(a.indices(), b.indices())
+        if (!equalBits(a.vertices(), b.vertices()) || !sameTriangles(a, b)
               || !equalBits(a.instances(), b.instances()) || !Arrays.equals(a.jobs(), b.jobs())
-              || !Arrays.equals(a.parts(), b.parts()) || !equalBits(a.bounds(), b.bounds())
-              || !Arrays.equals(a.commands(), b.commands())) {
+              || !Arrays.equals(a.parts(), b.parts()) || !equalBits(a.bounds(), b.bounds())) {
             throw new AssertionError("Cached batch differs from fresh build at step " + step);
         }
         var actual = cached.textures();
@@ -123,6 +127,25 @@ final class VulkanEditorCheck {
         }
     }
 
+    /** Compare addresses after removing the editor's reserved space and each EID page's vertex base. */
+    static boolean sameTriangles(VulkanScene.Batch cached, VulkanScene.Batch fresh) {
+        var layout = cached.geometry();
+        var a = cached.commands();
+        var b = fresh.commands();
+        if (a.length != b.length || cached.indices().length != fresh.indices().length) { return false; }
+        for (int i = 0; i < a.length; i += InstancePass.COMMAND_WORDS) {
+            if (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 4] != b[i + 4]) { return false; }
+            if (a[i] == 0) { continue; }
+            int start = layout.logicalIndex(a[i + 2]);
+            if (start != b[i + 2] || layout.logicalIndex(a[i + 2] + a[i] - 1) != start + a[i] - 1) { return false; }
+            for (int j = start; j < start + a[i]; j++) {
+                int point = layout.logicalVertex(cached.indices()[j] + a[i + 3]);
+                if (point != fresh.indices()[j] + b[i + 3]) { return false; }
+            }
+        }
+        return true;
+    }
+
     private static boolean equalBits(float[] a, float[] b) {
         if (a.length != b.length) { return false; }
         for (int i = 0; i < a.length; i++) {
@@ -138,7 +161,7 @@ final class VulkanEditorCheck {
     private boolean sample(VulkanBoardSession view) {
         var board = view.board();
         var scene = board.scene();
-        var at = step < 5 ? CENTER : CORNER;
+        var at = step == 5 || step == 6 ? CORNER : CENTER;
         int level = step < 5 ? step % 2 : 1;
         if (scene.tile(at).elevation() != level) {
             throw new AssertionError("Wrong editor level at step " + step + ": " + scene.tile(at).elevation());
@@ -166,6 +189,7 @@ final class VulkanEditorCheck {
                 throw new AssertionError("Editor depth did not follow the document at step " + step);
             }
         }
+        if (step >= 7) { compareFrames(view, board); }
         var frame = timeline.frame();
         switch (step++) {
             case 0 -> VulkanInput.editGround(source, frame, board, ray, 0);
@@ -177,8 +201,44 @@ final class VulkanEditorCheck {
                 VulkanInput.editGround(source, frame, board, centerRay(), 0);
             }
             case 5 -> camera.look(BoardGeometry.center(CORNER, 0), BoardGeometry.width() / 6);
+            case 6 -> {
+                camera.center(BoardGeometry.center(CENTER, 0));
+                VulkanInput.editGround(source, frame, board, centerRay(), 0);
+            }
+            case 7, 8 -> { } // Repeat once from resident data, then compare with a fresh dense installation.
             default -> { return false; }
         }
         return true;
+    }
+
+    private void compareFrames(VulkanBoardSession view, VulkanBoardRenderer board) {
+        try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            shaded = comparePixels(shaded, pixels, "shaded");
+            board.eid(true);
+            pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            edges = comparePixels(edges, pixels, "wireframe");
+            board.eid(false);
+        }
+        if (step == 7) { editedUpload = board.uploadBytes(); }
+        if (step == 8) { repeatedUpload = board.uploadBytes(); }
+        if (step == 9) {
+            System.out.printf("Editor sculpt %,d bytes, repeat %,d bytes, fresh %,d bytes%n",
+                  editedUpload, repeatedUpload, board.uploadBytes());
+            if (Math.max(editedUpload, repeatedUpload) >= board.uploadBytes()) {
+                throw new AssertionError("No upload reuse");
+            }
+        }
+    }
+
+    private static byte[] comparePixels(byte[] previous, ByteBuffer pixels, String mode) {
+        if (previous == null) {
+            var captured = new byte[pixels.remaining()];
+            pixels.get(0, captured);
+            return captured;
+        }
+        if (!ByteBuffer.wrap(previous).equals(pixels)) { throw new AssertionError("Editor " + mode + " changed"); }
+        return previous;
     }
 }

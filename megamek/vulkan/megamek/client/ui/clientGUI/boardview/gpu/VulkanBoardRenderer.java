@@ -20,6 +20,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanGeometry;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -118,10 +119,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
           VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanBoardSession.Filters filters,
           VulkanWeather weather,
-          VulkanCombat combat, VulkanDamage damage, boolean offsets) {
+          VulkanCombat combat, VulkanDamage damage, boolean offsets, VulkanGeometry.Cache geometry) {
         damage.install(revision.picking());
         var materials = mesh.materials();
-        long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu) + units.uploadBytes(gpu);
+        long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu, geometry) + units.uploadBytes(gpu);
         if (volcanic != null) { bytes += volcanic.uploadBytes(); }
         bytes += weather.volumes.uploadBytes();
         VulkanIndexedBatch batch = null;
@@ -136,7 +137,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 var lava = revision.magma();
                 volcanic.upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
             }
-            batch = revision.batch().upload(gpu, visibility, uploads, offsets);
+            batch = revision.batch().upload(gpu, visibility, uploads, offsets, geometry);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, roads, foliage, impostors, magma,
                   waves, water, spray, glass, edges, tokens, units, cover, background, filters, shadow, depth, damage,

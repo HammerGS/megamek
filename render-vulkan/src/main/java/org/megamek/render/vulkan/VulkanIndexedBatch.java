@@ -29,6 +29,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private static final int MIN_GAP_WORDS = 4096 / Float.BYTES;
 
     private final VulkanBuffer arena;
+    private final VulkanGeometry.Cache retained;
     private final VulkanInstancePass visibility;
     private final VulkanWireframe wire;
     private final long[] pages;
@@ -44,11 +45,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
           int visible, int size) { }
 
     private static Layout layout(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
-          int[] parts, float[] bounds, int[] commands, VulkanWireframe wire) {
-        if (wire != null) { wire.checkBounds(vertices.length / VERTEX_FLOATS, commands.length / InstancePass.COMMAND_WORDS); }
+          int[] parts, float[] bounds, int[] commands, VulkanWireframe wire, VulkanGeometry geometry) {
+        int vertexCount = geometry == null ? vertices.length / VERTEX_FLOATS : geometry.vertices();
+        if (wire != null) { wire.checkBounds(vertexCount, commands.length / InstancePass.COMMAND_WORDS); }
         int align = Math.max(16, Math.toIntExact(gpu.storageAlignment()));
-        int indexOffset = Math.multiplyExact(vertices.length, Float.BYTES);
-        int source = after(indexOffset, indices.length, align);
+        int indexOffset = Math.multiplyExact(vertexCount, VERTEX_BYTES);
+        int source = after(indexOffset, geometry == null ? indices.length : geometry.indices(), align);
         int runs = after(source, instances.length, align);
         int groups = after(runs, jobs.length, align);
         int spheres = after(groups, parts.length, align);
@@ -121,12 +123,19 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     public static int uploadBytes(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
           int[] parts, float[] bounds, int[] commands, VulkanWireframe wire) {
-        var layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
+        return uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, null, null);
+    }
+
+    public static int uploadBytes(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
+          int[] parts, float[] bounds, int[] commands, VulkanWireframe wire, VulkanGeometry geometry,
+          VulkanGeometry.Cache retained) {
+        var layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, geometry);
+        int saved = retained == null ? 0 : retained.savedBytes(gpu, layout.size, geometry);
         // Buffer copies skip the padding between independently aligned destinations.
         int placements = ordered(jobs, parts, commands.length / InstancePass.COMMAND_WORDS,
               instances.length / InstancePass.INSTANCE_FLOATS) ? initialWords(jobs, null) : instances.length;
         int words = vertices.length + indices.length + placements + jobs.length + parts.length + bounds.length;
-        return words * Integer.BYTES + (layout.visible - layout.commands);
+        return words * Integer.BYTES + (layout.visible - layout.commands) - saved;
     }
 
     /** Commands and part records follow InstancePass. Part W is the first output instance. */
@@ -139,6 +148,17 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public VulkanIndexedBatch(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads,
           float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds,
           int[] commands, boolean explicitOffsets, VulkanWireframe wire) {
+        this(gpu, visibility, uploads, vertices, indices, instances, jobs, parts, bounds, commands, explicitOffsets,
+              wire, null, null);
+    }
+
+    /** A retained arena outlives the batch. Descriptors still belong to this visibility pass. */
+    public VulkanIndexedBatch(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads,
+          float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds,
+          int[] commands, boolean explicitOffsets, VulkanWireframe wire, VulkanGeometry geometry,
+          VulkanGeometry.Cache retained) {
+        if ((geometry == null) != (retained == null)) { throw new IllegalArgumentException("Missing geometry or cache"); }
+        this.retained = retained;
         this.visibility = visibility;
         this.wire = wire;
         pages = wire == null ? null : new long[wire.pages()];
@@ -148,12 +168,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               || (count != 0 && bounds.length == 0) || bounds.length % 4 != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
-        indexCount = indices.length;
+        indexCount = geometry == null ? indices.length : geometry.indices();
         boundVectors = bounds.length / 4;
         firstInstances = new int[count + 1];
         firstInstances[count] = instances.length / InstancePass.INSTANCE_FLOATS;
         offsets = explicitOffsets || !gpu.indirectFirstInstance() ? firstInstances : null;
-        layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
+        layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, geometry);
         // Empty static scenes can still draw independent dynamic batches and a background.
         if (count == 0) {
             if (layout.size != 0) { throw new IllegalArgumentException("Unused geometry in empty batch"); }
@@ -161,9 +181,10 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             arena = null;
             return;
         }
-        arena = new VulkanBuffer(gpu, layout.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
-              | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-              false);
+        int usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
+              | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        arena = retained == null ? new VulkanBuffer(gpu, layout.size, usage, false)
+              : retained.acquire(gpu, layout.size, usage);
         try {
             int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
             writableRuns = ordered(jobs, parts, count, firstInstances[count]) ? jobs.length / InstancePass.JOB_WORDS : 0;
@@ -188,8 +209,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
                     pages[i] = visibility.vertices(slice(wire.base(i) * VERTEX_BYTES, wire.vertices(i) * VERTEX_FLOATS));
                 }
             }
-            upload(uploads, 0, vertices);
-            upload(uploads, layout.indices, indices);
+            if (retained == null) {
+                upload(uploads, 0, vertices);
+                upload(uploads, layout.indices, indices);
+            } else {
+                retained.upload(geometry, uploads, vertices, indices);
+            }
             if (writableRuns > 0) {
                 initialWords(jobs, (start, words) -> uploads.copyTo(arena, layout.source + start * Float.BYTES, words,
                       (dst, first, n) -> dst.asFloatBuffer().put(instances, start + first, n)));
@@ -251,6 +276,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (vertices.length % VERTEX_FLOATS != 0) { throw new IllegalArgumentException("Expected complete vertices"); }
         Objects.checkFromIndexSize(firstVertex, vertices.length / VERTEX_FLOATS, layout.indices / VERTEX_BYTES);
         if (vertices.length == 0) { return; }
+        if (retained != null) { retained.verticesChanged(firstVertex, vertices.length / VERTEX_FLOATS); }
         int start = firstVertex * VERTEX_BYTES, bytes = vertices.length * Float.BYTES;
         reserveUpdates(bytes);
         // Filled and shadow passes fetch attributes. Wireframe indexes the same bytes through a vertex shader SSBO.
@@ -467,6 +493,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             scratch = null;
             updates = null;
         }
-        if (arena != null) { arena.close(); }
+        if (retained != null && arena != null) { retained.release(); }
+        else if (arena != null) { arena.close(); }
     }
 }

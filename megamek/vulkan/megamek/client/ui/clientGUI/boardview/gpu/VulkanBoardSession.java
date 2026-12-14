@@ -42,6 +42,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
               var horizons = new Horizons();
               var textures = new VulkanMaterials.TextureCache();
+              var geometry = new VulkanGeometry.Cache();
               var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target);
               var combat = new VulkanCombat();
               var damage = new VulkanDamage(gpu);
@@ -50,7 +51,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var input = window == null ? null : new VulkanInput(window, camera)) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
-                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons, textures);
+                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation), combat,
+                  damage, horizons, textures, geometry);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -102,7 +104,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
           VulkanBackdrop background, Filters filters, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage,
-          Horizons horizons, VulkanMaterials.TextureCache textures) {
+          Horizons horizons, VulkanMaterials.TextureCache textures, VulkanGeometry.Cache geometry) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui, filters);
         }
@@ -110,7 +112,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
               Frames frames) throws IOException {
             // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
-            if (revision == null || !revision.editing()) { textures.close(); }
+            if (revision == null || !revision.editing()) {
+                textures.close();
+                geometry.close();
+            }
             boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
             var sceneTarget = filters.fsr().scene(target);
             if (!refractive) { sceneTarget.releaseSnapshot(); }
@@ -183,8 +188,12 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         revision.trees().firstDraw() - revision.afterRoad(), crust, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
                         foliage, shadow, depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth,
-                        ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets)) {
-                if (revision.editing()) { textures.commit(); }
+                        ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets,
+                        revision.editing() ? geometry : null)) {
+                if (revision.editing()) {
+                    textures.commit();
+                    geometry.commit();
+                }
                 units.outlines = outlines;
                 units.wake = wake;
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.

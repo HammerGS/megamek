@@ -1,0 +1,136 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.megamek.render.InstancePass.COMMAND_WORDS;
+
+import org.junit.jupiter.api.Test;
+
+class VulkanGeometryTest {
+    private record Packed(VulkanGeometry geometry, VulkanWireframe wire, int[] indices, int[] commands) {
+        int firstIndex(int draw) { return commands[draw * COMMAND_WORDS + 2]; }
+
+        int firstVertex(int draw) {
+            return commands[draw * COMMAND_WORDS + 3] + indices[geometry.logicalIndex(firstIndex(draw))];
+        }
+    }
+
+    @Test
+    void growingAndShrinkingOneChunkKeepsTheNextTrianglesInPlace() {
+        var original = fan(48, null);
+        var grew = fan(49, original.geometry());
+        var shrank = fan(47, grew.geometry());
+        for (var edited : new Packed[] { grew, shrank }) {
+            assertEquals(original.firstVertex(1), edited.firstVertex(1));
+            assertEquals(original.firstIndex(1), edited.firstIndex(1));
+        }
+    }
+
+    @Test
+    void growthBeyondBothSlotsLeavesRoomForAnotherEdit() {
+        var original = fan(48, null);
+        int triangles = Math.max(original.firstVertex(1), original.firstIndex(1) / 3) + 1;
+        var larger = fan(triangles, original.geometry());
+        assertTrue(larger.firstVertex(1) >= triangles + 2);
+        assertTrue(larger.firstIndex(1) >= 3 * triangles);
+        var next = fan(triangles + 1, larger.geometry());
+        assertEquals(larger.firstVertex(1), next.firstVertex(1));
+        assertEquals(larger.firstIndex(1), next.firstIndex(1));
+    }
+
+    /** The first section is an editable triangle fan. The second always has one unchanged triangle. */
+    private static Packed fan(int triangles, VulkanGeometry previous) {
+        int vertices = triangles + 2, count = 3 * triangles;
+        var geometry = new VulkanGeometry();
+        geometry.section(vertices, count, 1, previous);
+        geometry.section(vertices + 3, count + 3, 2, previous);
+        int[] indices = new int[count + 3];
+        for (int i = 0; i < triangles; i++) {
+            indices[3 * i + 1] = i + 1;
+            indices[3 * i + 2] = i + 2;
+        }
+        for (int i = 0; i < 3; i++) { indices[count + i] = vertices + i; }
+        int[] commands = { count, 1, 0, 0, 0, 3, 1, count, 0, 1 };
+        return pack(geometry, indices, commands, vertices + 3, 2);
+    }
+
+    @Test
+    void clearingTheLastGeometryLeavesAnEmptyBatch() {
+        var previous = fan(2, null).geometry();
+        var cleared = new VulkanGeometry();
+        cleared.section(0, 0, 0, previous);
+        cleared.section(0, 0, 0, previous);
+        cleared.prepare(new int[0], new int[0], 0, 0);
+        assertEquals(0, cleared.vertices());
+        assertEquals(0, cleared.indices());
+    }
+
+    @Test
+    void emptySectionsAndSharedTailMeshesPreserveEveryDraw() {
+        var geometry = new VulkanGeometry();
+        geometry.section(0, 0, 0, null);
+        geometry.section(3, 3, 1, null);
+        geometry.section(3, 3, 1, null);
+        geometry.section(6, 6, 2, null);
+        geometry.section(6, 6, 2, null);
+        int[] indices = { 0, 1, 2, 3, 4, 5, 0, 1, 2, 2, 3, 0, 0, 1, 2 };
+        int[] commands = {
+              3, 1, 0, 0, 0,
+              3, 1, 3, 0, 1,
+              6, 2, 6, 6, 2,
+              6, 0, 6, 6, 4,
+              3, 1, 12, 10, 4
+        };
+        var packed = pack(geometry, indices, commands, 13, 4);
+        assertEquals(packed.firstIndex(2), packed.firstIndex(3));
+        assertEquals(packed.firstVertex(2), packed.firstVertex(3));
+        assertEquals(packed.firstIndex(2) + 6, packed.firstIndex(4));
+        assertEquals(packed.firstVertex(2) + 4, packed.firstVertex(4));
+    }
+
+    @Test
+    void wireframePagesAddressTheSamePhysicalVerticesAsIndexedDraws() {
+        // Sparse vertex IDs cross the 128 MiB storage limit without allocating the vertex data.
+        int far = (128 << 20) / (16 * Float.BYTES) + 1;
+        var geometry = new VulkanGeometry();
+        geometry.section(3, 3, 1, null);
+        int[] indices = { 0, 1, 2, 0, 1, 2 };
+        int[] commands = { 3, 1, 0, 0, 0, 3, 1, 3, far, 1 };
+        var packed = pack(geometry, indices, commands, far + 3, 2);
+        assertEquals(2, packed.wire().pages());
+        assertEquals(1, packed.wire().first(1));
+    }
+
+    /** Resolve each device index through the dense upload arrays and compare with the original triangle. */
+    private static Packed pack(VulkanGeometry geometry, int[] indices, int[] commands, int vertices, int opaque) {
+        int[] original = indices.clone(), draws = commands.clone();
+        var wire = geometry.prepare(indices, commands, vertices, opaque);
+        assertEquals(opaque, wire.draws());
+        wire.checkBounds(geometry.vertices(), commands.length / COMMAND_WORDS);
+        int page = 0;
+        for (int draw = 0; draw < commands.length / COMMAND_WORDS; draw++) {
+            int at = draw * COMMAND_WORDS, first = commands[at + 2], base = commands[at + 3];
+            assertEquals(draws[at], commands[at]);
+            assertEquals(draws[at + 1], commands[at + 1]);
+            assertEquals(draws[at + 4], commands[at + 4]);
+            assertEquals(0, first % 3);
+            assertTrue(first >= 0 && first + commands[at] <= geometry.indices());
+            if (draw < opaque) {
+                if (draw == wire.end(page)) { page++; }
+                assertTrue(wire.first(page) <= draw && draw < wire.end(page));
+                assertEquals(wire.base(page), base);
+                assertEquals(0, base % 4);
+            }
+            for (int i = 0; i < commands[at]; i++) {
+                int logical = geometry.logicalIndex(first + i);
+                assertEquals(draws[at + 2] + i, logical);
+                int index = indices[logical];
+                if (draw < opaque) { assertTrue(index >= 0 && index < wire.vertices(page)); }
+                assertTrue(base + index >= 0 && base + index < geometry.vertices());
+                assertEquals(draws[at + 3] + original[logical], geometry.logicalVertex(base + index));
+            }
+        }
+        return new Packed(geometry, wire, indices, commands);
+    }
+}

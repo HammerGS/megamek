@@ -28,6 +28,7 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanGeometry;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -106,14 +107,27 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Batch(float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds,
-          int[] commands, VulkanWireframe wire) {
-        int uploadBytes(VulkanDevice gpu) {
-            return VulkanIndexedBatch.uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
+          int[] commands, VulkanWireframe wire, VulkanGeometry geometry) {
+        Batch(float[] vertices, int[] indices, float[] instances, int[] jobs, int[] parts, float[] bounds,
+              int[] commands, VulkanWireframe wire) {
+            this(vertices, indices, instances, jobs, parts, bounds, commands, wire, null);
+        }
+
+        int uploadBytes(VulkanDevice gpu) { return uploadBytes(gpu, null); }
+
+        int uploadBytes(VulkanDevice gpu, VulkanGeometry.Cache cache) {
+            return VulkanIndexedBatch.uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire,
+                  geometry, cache);
         }
 
         VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass pass, VulkanUploads uploads, boolean offsets) {
+            return upload(gpu, pass, uploads, offsets, null);
+        }
+
+        VulkanIndexedBatch upload(VulkanDevice gpu, VulkanInstancePass pass, VulkanUploads uploads, boolean offsets,
+              VulkanGeometry.Cache cache) {
             return new VulkanIndexedBatch(gpu, pass, uploads, vertices, indices, instances, jobs, parts, bounds, commands,
-                  offsets, wire);
+                  offsets, wire, geometry, cache);
         }
     }
 
@@ -123,7 +137,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags, VulkanTrees trees,
           VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
           VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
-          List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores, boolean editing) { }
+          List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
+        boolean editing() { return batch.geometry() != null; }
+    }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -228,6 +244,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private long bytes;
         private int reused;
         private int vertexFloats, indexCount;
+        private final VulkanGeometry geometry = new VulkanGeometry();
 
         Snapshot(VulkanScene builder, Load load, float floor) {
             this.scene = builder.scene;
@@ -317,7 +334,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private Capture capture;
-    private boolean editing;
+    private VulkanGeometry geometry;
 
     /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
     static final class Load {
@@ -375,9 +392,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var props = new VulkanProps(builder);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
-        builder.editing = cache != null;
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var candidates = snapshot == null ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
+        if (snapshot != null) { builder.geometry = snapshot.geometry; }
+        var previousGeometry = candidates.isEmpty() ? null : cache.last.geometry;
         // Avoid growing and recopying the packed arrays for each batch of restored chunks.
         // The previous size is a hint. reserveMeshes computes the exact lengths after the edit.
         if (!candidates.isEmpty()) {
@@ -408,7 +426,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 builder.capture = builder.new Capture();
             }
             VulkanGround.emit(scene, prepared, owners, builder, load.planting);
-            if (snapshot != null) { builder.endHex(); }
+            if (snapshot != null) {
+                builder.endHex();
+                builder.endSection(previousGeometry);
+            }
             if (builder.capture == null) { builder.reeds.collect(scene, prepared, owners); }
             else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
             packing.advance();
@@ -460,6 +481,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                             if (builder.matches(saved)) {
                                 load.progress.start();
                                 saved.append(builder, props, picking);
+                                builder.endSection(previousGeometry);
                                 builder.reeds.append(saved.reeds());
                                 water.append(saved.water());
                                 snapshot.keep(key, saved);
@@ -881,6 +903,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         for (int index : order) { indices.add(base + index); }
+    }
+
+    private void endSection(VulkanGeometry previous) {
+        geometry.section(vertices.size / 16, indices.size, draws.size(), previous);
     }
 
     private void endHex() { endHex(0); }
@@ -1359,9 +1385,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int i = 0; i < groups.size(); i++) { bounds.add(0, 0, 0, 0); }
         int[] order = indices.shrink();
         load.check();
-        var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
+        var points = vertices.shrink();
+        var wire = geometry == null ? VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws)
+              : geometry.prepare(order, commands, vertices.size / 16, opaqueDraws);
+        if (geometry != null) {
+            geometry.seal(points, order);
+            if (flags != null) {
+                flags.firstIndex += geometry.tailIndexShift();
+                for (var flag : flags.flags) { flag.firstVertex += geometry.tailVertexShift(); }
+            }
+        }
         commands = trees.appendCasters(jobs, parts, commands, instances);
-        var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
+        var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         bridges.forEach((at, span) -> {
             var props = roofs.putIfAbsent(at, span.bounds());
             if (props != null) { props.ext(span.bounds()); }
@@ -1369,6 +1404,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox, currents,
               water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
-              Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores(), editing);
+              Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
 }
