@@ -21,7 +21,7 @@ public final class VulkanShadow implements AutoCloseable {
     private final VulkanDevice gpu;
     private final int size;
     private final VulkanImage depth;
-    private VulkanBuffer cache;
+    private VulkanImage cache;
     private boolean cached;
     private long pass, overlay, framebuffer;
 
@@ -97,8 +97,9 @@ public final class VulkanShadow implements AutoCloseable {
         if (!cached) {
             // Empty rosters and sensor contacts need no backup. A refit already erased the old casters.
             if (cache == null) {
-                cache = new VulkanBuffer(gpu, Math.multiplyExact(Math.multiplyExact(size, size), Float.BYTES),
-                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+                // Keep both ends of the copy in the device's native tiled depth format.
+                cache = new VulkanImage(gpu, size, size, FORMAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                      | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
             }
             copy(cmd, true, 0, 0, size, size);
             cached = true;
@@ -110,33 +111,36 @@ public final class VulkanShadow implements AutoCloseable {
 
     private void copy(VkCommandBuffer cmd, boolean save, int x, int y, int width, int height) {
         try (var stack = MemoryStack.stackPush()) {
-            int layout = save ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            int source = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            int layout = save ? source : target;
             int access = save ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_TRANSFER_WRITE_BIT;
-            var image = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(depth.handle())
+            var image = VkImageMemoryBarrier.calloc(save ? 2 : 1, stack);
+            var map = image.get(0).sType$Default().image(depth.handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                   .oldLayout(READ_ONLY).newLayout(layout).srcAccessMask(MAP_ACCESS).dstAccessMask(access);
-            image.subresourceRange().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).levelCount(1).layerCount(1);
-            // This map is shared across frames. Wait for both depth stores and all previous shadow samples.
-            vkCmdPipelineBarrier(cmd, MAP_STAGES, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, image);
-
-            var region = VkBufferImageCopy.calloc(1, stack).bufferOffset(((long) y * size + x) * Float.BYTES)
-                  .bufferRowLength(size);
-            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
-            region.imageOffset().set(x, y, 0);
-            region.imageExtent().set(width, height, 1);
-            VkBufferMemoryBarrier.Buffer saved = null;
-            int destinations = MAP_STAGES;
+            map.subresourceRange().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).levelCount(1).layerCount(1);
+            int readers = MAP_STAGES;
             if (save) {
-                vkCmdCopyImageToBuffer(cmd, depth.handle(), layout, cache.handle(), region);
-                saved = VkBufferMemoryBarrier.calloc(1, stack).sType$Default().buffer(cache.handle()).size(cache.size())
-                      .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                      .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
-                destinations |= VK_PIPELINE_STAGE_TRANSFER_BIT;
-            } else {
-                vkCmdCopyBufferToImage(cmd, cache.handle(), depth.handle(), layout, region);
+                // A refit discards the entire backup, after its last restore has finished reading it.
+                image.get(1).set(map).image(cache.handle()).oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(target)
+                      .srcAccessMask(0).dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+                readers |= VK_PIPELINE_STAGE_TRANSFER_BIT;
             }
-            image.oldLayout(layout).newLayout(READ_ONLY).srcAccessMask(access).dstAccessMask(MAP_ACCESS);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, destinations, 0, null, saved, image);
+            vkCmdPipelineBarrier(cmd, readers, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, image);
+            var region = VkImageCopy.calloc(1, stack);
+            region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
+            region.dstSubresource().set(region.srcSubresource());
+            region.srcOffset().set(x, y, 0);
+            region.dstOffset().set(x, y, 0);
+            region.extent().set(width, height, 1);
+            vkCmdCopyImage(cmd, save ? depth.handle() : cache.handle(), source,
+                  save ? cache.handle() : depth.handle(), target, region);
+            map.oldLayout(layout).newLayout(READ_ONLY).srcAccessMask(access).dstAccessMask(MAP_ACCESS);
+            if (save) {
+                image.get(1).oldLayout(target).newLayout(source)
+                      .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
+            }
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, readers, 0, null, null, image);
         }
     }
 
