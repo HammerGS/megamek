@@ -9231,7 +9231,7 @@ final class GpuTerrain implements Disposable {
     private static boolean routeCoat(RoadPatch patch) { return patch.flat() || patch.source().road() != BoardRoad.Kind.NONE; }
 
     /** {@code at}'s road coats in {@code side}, as {@link #roads} draws them. */
-    private static List<RoadPatch> coats(RouteSide side, Coords at) {
+    static List<RoadPatch> coats(RouteSide side, Coords at) {
         return side.infrastructure().roads().getOrDefault(at, List.of()).stream().filter(GpuTerrain::routeCoat).toList();
     }
 
@@ -9258,7 +9258,13 @@ final class GpuTerrain implements Disposable {
     }
 
     /** {@code scene}'s surfaces and shared infrastructure of {@code coords}, as a chunk at {@code lod} prepares them. */
-    private record RouteSide(BoardScene scene, Map<Coords, BoardSurface> surfaces, Infrastructure infrastructure) {
+    record RouteSide(BoardScene scene, Map<Coords, BoardSurface> surfaces, Infrastructure infrastructure) {
+        Prepared prepared() {
+            return new Prepared(surfaces, null, null, Map.of(), Map.of(), Map.of(), Map.of(),
+                  infrastructure.roads(), infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), Set.of(), Map.of(), false, infrastructure.authored(),
+                  Map.of());
+        }
+
         static RouteSide of(BoardScene scene, List<Coords> coords, TerrainLod lod, TerrainSettings settings, boolean columns) {
             Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
             var tiles = coords.stream().map(scene::tile).toList();
@@ -9288,7 +9294,7 @@ final class GpuTerrain implements Disposable {
      * {@code before} at {@code lod}: walls, rails, bridges, road furniture and the road coats reaching the tile, also
      * where only a neighbour's join changes them. CPU only.
      */
-    private static RouteChange compare(BoardScene before, BoardScene after, List<Coords> candidates, TerrainLod lod,
+    static RouteChange compare(BoardScene before, BoardScene after, List<Coords> candidates, TerrainLod lod,
           TerrainSettings settings, boolean columns) {
         var routed = candidates.stream().filter(at -> routed(before, at) || routed(after, at)).toList();
         var was = RouteSide.of(before, routed, lod, settings, columns);
@@ -9398,10 +9404,7 @@ final class GpuTerrain implements Disposable {
 
     /** {@code side}'s route pieces of {@code coords}, built as a chunk at {@code lod} builds them, owned by {@code owner}. */
     private Map<Coords, List<ModelInstance>> pieces(EditorRoutes owner, RouteSide side, List<Coords> coords, TerrainLod lod) {
-        var infrastructure = side.infrastructure();
-        var prepared = new Prepared(side.surfaces(), null, null, Map.of(), Map.of(), Map.of(), Map.of(),
-              infrastructure.roads(), infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), Set.of(), Map.of(), false, infrastructure.authored(),
-              Map.of());
+        var prepared = side.prepared();
         var build = new ChunkBuild(side.scene(), 0, 0, floor, lod, columns(), false, prepared, null,
               new TerrainLoadProgress());
         build.preview = owner;

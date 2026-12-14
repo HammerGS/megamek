@@ -202,6 +202,15 @@ public final class VulkanShapes implements AutoCloseable {
         try (var group = begin(cmd, target)) { return group.draw(this, view); }
     }
 
+    /** Draw a single triangle stream at two intensities without duplicating its vertices. */
+    public void ghost(VkCommandBuffer cmd, VulkanTarget target, float[] view, float occluded) {
+        if (!triangles || firstVisible != 0) { throw new IllegalStateException("Expected one triangle range"); }
+        if (points.position() == 0) { return; }
+        try (var group = begin(cmd, target)) {
+            render(group, view, 0, 0, 0, occluded, 0, points.position() / STRIDE);
+        }
+    }
+
     public int lineCount() {
         if (triangles) { throw new IllegalStateException("Expected a line batch"); }
         return points.position() / (2 * STRIDE);
@@ -220,15 +229,15 @@ public final class VulkanShapes implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             group.vertices(slot.update(gpu, points, revision), stack);
             // A negative alpha selects vertex colors. Both pipelines share the push constant layout.
-            int hiddenCount = triangles ? firstVisible : occluded > 0 ? count : 0;
+            int hiddenCount = occluded > 0 ? count : firstVisible;
             var constants = stack.mallocFloat(20);
             constants.put(0, view, 0, 16).put(16, r).put(17, g).put(18, b);
-            constants.put(19, triangles ? -1 : hiddenCount > 0 ? occluded : 1);
+            constants.put(19, (triangles ? -1 : 1) * (occluded > 0 ? occluded : 1));
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants);
             if (hiddenCount > 0) {
                 group.draw(hidden, first, hiddenCount);
-                if (!triangles) {
-                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants.put(19, 1));
+                if (occluded > 0) {
+                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants.put(19, triangles ? -1 : 1));
                 }
             }
             if (firstVisible < count) { group.draw(visible, first + firstVisible, count - firstVisible); }

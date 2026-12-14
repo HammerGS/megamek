@@ -96,7 +96,7 @@ final class GpuEditorPreview implements Disposable {
      * a wide brush show by its footprint and stand-ins only, as building a ghost each (a decal's projection, a route's
      * ground) would stall the frame.
      */
-    private static final int GHOSTS = 200;
+    static final int GHOSTS = 200;
     /** A centreline's half width, in hex widths. */
     private static final float LINE = .02f;
     /** Height fields that stand as volumes: every blueprint height field but a bridge's deck. */
@@ -479,7 +479,7 @@ final class GpuEditorPreview implements Disposable {
      * Whether the event's object {@code feature} of {@code tile} shows as an object ghost: a placed object or authored
      * scenery, not a route piece, and new or going.
      */
-    private static boolean objectGhost(BoardScene.Tile tile, BoardScene.Feature feature, boolean erase) {
+    static boolean objectGhost(BoardScene.Tile tile, BoardScene.Feature feature, boolean erase) {
         return (feature.decoration() != null || feature.authoredPlacement()) && !GpuTerrain.routeFeature(tile, feature)
               && (erase || !tile.features().contains(feature));
     }

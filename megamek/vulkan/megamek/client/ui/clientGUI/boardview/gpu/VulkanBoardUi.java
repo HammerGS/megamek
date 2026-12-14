@@ -33,6 +33,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private List<Coords> footprint;
     private GpuEditorPreview.Data preview;
     private int red, gold;
+    private VulkanEditorGhosts ghosts;
     private float top = Float.NaN;
     private GlyphAtlas atlas;
     private Font regular;
@@ -71,6 +72,7 @@ final class VulkanBoardUi implements AutoCloseable {
     VulkanUi.Layer panel() { return panel; }
 
     void clear() {
+        if (ghosts != null) { ghosts.clear(); }
         if (renderer != null) { renderer.clear(); }
         if (battle != null) { battle.clear(); }
         if (outline != null) { outline.clear(); }
@@ -197,6 +199,7 @@ final class VulkanBoardUi implements AutoCloseable {
         var chain = view.chain();
         if (battle == null) {
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
+            if (source.isEditor()) { ghosts = new VulkanEditorGhosts(bands()); }
             battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
             battle.tuning.onVsync(enabled -> {
@@ -267,6 +270,7 @@ final class VulkanBoardUi implements AutoCloseable {
     /** Reuse the editor's published footprint. A delayed preview must never mark the previous pointer. */
     void brush(VulkanBoardRenderer board, Coords center, List<Coords> cells, GpuEditorPreview.Data data) {
         if (!center.equals(data.at())) { data = GpuEditorPreview.Data.NONE; }
+        if (ghosts != null) { ghosts.update(board.picking(), data); }
         if (center.equals(hovered) && data == preview && cells.equals(footprint)) { return; }
         var scene = board.scene();
         hovered = center;
@@ -321,6 +325,7 @@ final class VulkanBoardUi implements AutoCloseable {
 
     void draw(VkCommandBuffer cmd, GpuRoutePulse pulse) {
         if (projection != null && footprint != null) {
+            if (ghosts != null) { ghosts.draw(cmd, target, projection); }
             float faded = GpuBattleView.HOVER_OCCLUDED_ALPHA;
             try (var pass = outline.begin(cmd, target)) {
                 pass.lines(outline, projection, 0, red, 1, 1, 1, faded);
@@ -331,6 +336,7 @@ final class VulkanBoardUi implements AutoCloseable {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target); }
+        if (battle != null) { battle.preview = preview; }
         if (renderer != null) { renderer.draw(cmd, battle, camera.camera, pulse); }
     }
 

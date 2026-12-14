@@ -350,17 +350,30 @@ final class VulkanProps {
 
     /** A section with missing vegetation must retry placement on the next build. */
     boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting) {
+        return collect(scene, prepared, owners, planting, false);
+    }
+
+    void preview(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+        collect(scene, prepared, owners, null, true);
+    }
+
+    void preview(Coords owner, BoardScene.Feature feature) {
+        deferred.add(List.of(new Pending(owner, feature)));
+    }
+
+    private boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
+          boolean routes) {
         boolean complete = true;
         List<Pending> pending = null;
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
-            GpuGeysers.addLava(geysers, scene, surface);
-            if (!surface.columns() && planting.field(tile)) {
+            if (!routes) { GpuGeysers.addLava(geysers, scene, surface); }
+            if (!routes && !surface.columns() && planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
             }
-            if (!surface.columns() && tile.surface() == BoardScene.Surface.FUNGUS) {
+            if (!routes && !surface.columns() && tile.surface() == BoardScene.Surface.FUNGUS) {
                 var faces = new ArrayList<>(surface.faces);
                 prepared.walls().getOrDefault(owner, Map.of()).values().forEach(faces::addAll);
                 for (var shelf : BoardFungus.cliffs(scene, tile, faces)) {
@@ -368,7 +381,8 @@ final class VulkanProps {
                 }
             }
             BoardPlantColony colony = null;
-            for (var feature : planting.features(tile)) {
+            for (var feature : routes ? BoardFeatures.fittedControls(scene, tile) : planting.features(tile)) {
+                if (routes && !GpuTerrain.routeFeature(tile, feature)) { continue; }
                 if (surface.columns() && (feature.kind() == BoardScene.FeatureKind.TREE
                       || feature.kind() == BoardScene.FeatureKind.SCATTER) && feature.decoration() == null) { continue; }
                 if (GpuAuthoredBuilding.supports(feature)) {

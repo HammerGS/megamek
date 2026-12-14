@@ -136,7 +136,7 @@ final class VulkanDecals {
         return new Layer(layers.size(), material);
     }
 
-    private static void addFaces(String receiver, List<VulkanBuildingPick> parts, List<BoardSurface.Face> result) {
+    static void addFaces(String receiver, List<VulkanBuildingPick> parts, List<BoardSurface.Face> result) {
         if (parts == null) { return; }
         var a = new Vector3();
         var b = new Vector3();

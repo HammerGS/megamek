@@ -72,7 +72,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
     }
 
     /** The flag's flat preview uses the same two-sided cloth as the installed, animated model. */
-    private static RigidGlb.Data flag() {
+    static RigidGlb.Data flag() {
         var source = GpuFlag.data();
         var mesh = source.meshes.first();
         var cloth = mesh.vertices;

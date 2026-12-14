@@ -7,6 +7,6 @@ void main() {
     gl_Position = projection * vec4(point, 1.0);
     gl_Position.y = -gl_Position.y;
     // Triangles supply linear RGBA8. Lines supply just the original float alpha in the first channel.
-    vec4 tint = color.a < 0.0 ? pigment : vec4(color.rgb, color.a * pigment.r);
+    vec4 tint = color.a < 0.0 ? vec4(pigment.rgb, -color.a * pigment.a) : vec4(color.rgb, color.a * pigment.r);
     ink = vec4(tint.rgb * tint.a, tint.a);
 }
