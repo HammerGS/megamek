@@ -317,6 +317,7 @@ final class VulkanBoardLoop {
                 tuning.syncCamera();
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.tuneWeather(tuning);
+                board.antiAliasing(tuning.antiAliasing());
                 board.depthCues(tuning.depthCues());
                 board.vignette(tuning.vignette());
                 board.eid(tuning.wireframe());
@@ -331,6 +332,7 @@ final class VulkanBoardLoop {
                 }
                 view.input().battle(battle);
             } else {
+                board.antiAliasing(preferences.display().antiAliasing());
                 board.depthCues(preferences.display().depthCues());
                 board.vignette(preferences.display().vignette());
             }

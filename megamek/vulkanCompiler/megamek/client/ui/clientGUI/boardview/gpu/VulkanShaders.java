@@ -250,7 +250,12 @@ public final class VulkanShaders {
                 compiler.compile(name + ".vert", shaderc_vertex_shader, falling.replace("// WEATHER_CONDITION", condition));
                 compiler.compile(name + ".frag", shaderc_fragment_shader, particle.replace("// WEATHER_CONDITION", condition));
             }
+            // FOV and SMAA share the vertex-free fullscreen triangle.
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
+            for (String name : new String[] { "smaa-edges.frag", "smaa-weights.frag", "smaa-blend.frag" }) {
+                compiler.compile(name, shaderc_fragment_shader,
+                      read(name).replace("#version 330 core", "#version 450\n#define VK_BOARD"));
+            }
             compiler.compile("unit-mask.frag", shaderc_fragment_shader, read("unit-mask.frag"));
             compiler.compile("cut-mask.frag", shaderc_fragment_shader, read("cut-mask.frag"));
             compiler.compile("unit-outline.frag", shaderc_fragment_shader, read("unit-outline.frag")

@@ -33,6 +33,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height, mode);
               var background = new VulkanBackdrop();
+              var smaa = new VulkanSmaa(gpu, cache.handle());
               var volumes = new VulkanVolumes(gpu, cache.handle(), target,
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
@@ -44,7 +45,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
-            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
+            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, smaa,
                   new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
@@ -96,7 +97,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
-          VulkanBackdrop background, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage, Horizons horizons) {
+          VulkanBackdrop background, VulkanSmaa smaa, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage,
+          Horizons horizons) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
         }
@@ -167,7 +169,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
                         depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth, ghost,
                         units, cover,
-                        background, weather, effects ? combat : null, damage, offsets)) {
+                        background, smaa, weather, effects ? combat : null, damage, offsets)) {
                 units.outlines = outlines;
                 units.wake = wake;
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.

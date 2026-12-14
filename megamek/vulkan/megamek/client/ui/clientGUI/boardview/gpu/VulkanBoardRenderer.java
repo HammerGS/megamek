@@ -1,7 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+
 import java.awt.Rectangle;
+import java.io.IOException;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -21,6 +24,7 @@ import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
 import org.megamek.render.vulkan.VulkanShadow;
+import org.megamek.render.vulkan.VulkanSmaa;
 import org.megamek.render.vulkan.VulkanSprayPass;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanTimings;
@@ -43,6 +47,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
     private final VulkanBackdrop background;
+    private final VulkanSmaa smaa;
+    private boolean antiAliasing;
     private final VulkanWeather weather;
     private final boolean space;
     private BoardAtmosphere.Settings atmosphere;
@@ -103,7 +109,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
           VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanSprayPass spray,
           VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanWeather weather,
+          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanSmaa smaa,
+          VulkanWeather weather,
           VulkanCombat combat, VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
         var materials = mesh.materials();
@@ -125,7 +132,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, waves,
-                  water, spray, glass, edges, tokens, units, cover, background, shadow, depth, damage, bytes,
+                  water, spray, glass, edges, tokens, units, cover, background, smaa, shadow, depth, damage, bytes,
                   uploads.stagingBytes(), weather, combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
@@ -146,7 +153,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
           VulkanMeshPass water, VulkanSprayPass spray, VulkanMeshPass glass, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackdrop background,
+          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanSmaa smaa,
           VulkanShadow shadow, VulkanMeshPass depth,
           VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
         this.gpu = gpu;
@@ -154,6 +161,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.background = background;
+        this.smaa = smaa;
         this.weather = weather;
         materials = mesh.materials();
         this.damage = damage;
@@ -248,6 +256,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         weather.relight(picking.scene(), atmosphere, light, worldLight[7]);
         if (combat != null) { combat.atmosphere(atmosphere, light, worldLight[7]); }
     }
+
+    void antiAliasing(boolean enabled) throws IOException {
+        if (enabled && !smaa.ready()) {
+            smaa.prepare(shader("fov.vert"), shader("smaa-edges.frag"), shader("smaa-weights.frag"),
+                  shader("smaa-blend.frag"), GpuSmaa.tableBytes("smaa-area.bin"), GpuSmaa.tableBytes("smaa-search.bin"));
+        }
+        antiAliasing = enabled;
+    }
+
+    boolean antiAliasing() { return antiAliasing; }
 
     void depthCues(boolean enabled) { weather.depthCues = enabled; }
 
@@ -583,6 +601,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
         calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds,
               !eid && !board.tactical());
+        if (timings != null && antiAliasing) { timings.mark(cmd); }
+        calls += smaa.draw(cmd, target, antiAliasing && !eid);
+        if (timings != null && antiAliasing) { timings.mark(cmd); }
         if (fieldOfView != null) {
             fieldOfView.draw(cmd, board, camera);
             calls++;
