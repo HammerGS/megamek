@@ -6,6 +6,7 @@ import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
@@ -29,6 +30,9 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanShapes outline, bands;
     private float[] projection;
     private Coords hovered;
+    private List<Coords> footprint;
+    private GpuEditorPreview.Data preview;
+    private int red, gold;
     private float top = Float.NaN;
     private GlyphAtlas atlas;
     private Font regular;
@@ -71,6 +75,8 @@ final class VulkanBoardUi implements AutoCloseable {
         if (battle != null) { battle.clear(); }
         if (outline != null) { outline.clear(); }
         hovered = null;
+        footprint = null;
+        preview = null;
         projection = null;
         clearText();
     }
@@ -240,6 +246,9 @@ final class VulkanBoardUi implements AutoCloseable {
     void hover(VulkanBoardRenderer board, GpuBoardClicks.Pick pick) {
         var scene = board.scene();
         var at = pick.coords();
+        boolean wasBrush = footprint != null;
+        footprint = null;
+        preview = null;
         if (at == null || scene.tile(at) == null) {
             if (hovered != null) { outline.clear(); }
             hovered = null;
@@ -247,7 +256,7 @@ final class VulkanBoardUi implements AutoCloseable {
             return;
         }
         float height = GpuHexHover.top(scene, at, pick.floorZ());
-        if (at.equals(hovered) && Float.compare(top, height) == 0) { return; }
+        if (!wasBrush && at.equals(hovered) && Float.compare(top, height) == 0) { return; }
         hovered = at;
         top = height;
         projection = board.projection();
@@ -255,8 +264,70 @@ final class VulkanBoardUi implements AutoCloseable {
         GpuHexHover.outline(scene, at, top, outline::line);
     }
 
+    /** Reuse the editor's published footprint. A delayed preview must never mark the previous pointer. */
+    void brush(VulkanBoardRenderer board, Coords center, List<Coords> cells, GpuEditorPreview.Data data) {
+        if (!center.equals(data.at())) { data = GpuEditorPreview.Data.NONE; }
+        if (center.equals(hovered) && data == preview && cells.equals(footprint)) { return; }
+        var scene = board.scene();
+        hovered = center;
+        footprint = cells;
+        preview = data;
+        projection = board.projection();
+        outline.clear();
+        float alpha = data.hexes().isEmpty() ? 1 : .35f;
+        if (cells.isEmpty()) { ring(scene, center, alpha); }
+        for (Coords cell : cells) { ring(scene, cell, alpha); }
+        if (!data.erase()) {
+            for (Coords cell : data.hexes()) { ring(scene, cell, 1); }
+        }
+        red = outline.lineCount();
+        if (data.erase()) {
+            for (Coords cell : data.hexes()) { ring(scene, cell, 1); }
+        }
+        for (Coords cell : data.stubs()) {
+            if (scene.tile(cell) == null) { continue; }
+            ring(scene, cell, 1);
+            ring(cell, BoardTacticalGeometry.floatingZ(scene, cell), GpuBattleView.HOVER_HEX_INSET + .05f, 1);
+        }
+        decks(data, true);
+        gold = outline.lineCount();
+        decks(data, false);
+    }
+
+    private void decks(GpuEditorPreview.Data data, boolean removed) {
+        for (var deck : data.decks()) {
+            if (removed == deck.removed()) {
+                ring(deck.at(), (deck.level() + .06f) * BoardGeometry.level(), GpuBattleView.HOVER_HEX_INSET, 1);
+            }
+        }
+    }
+
+    private void ring(BoardScene scene, Coords cell, float alpha) {
+        if (scene.tile(cell) != null) {
+            ring(cell, BoardTacticalGeometry.floatingZ(scene, cell), GpuBattleView.HOVER_HEX_INSET, alpha);
+        }
+    }
+
+    private void ring(Coords at, float z, float inset, float alpha) {
+        var center = BoardGeometry.center(at, 0);
+        var first = BoardGeometry.inset(BoardGeometry.corner(at, 0, 0), center, inset);
+        var a = first;
+        for (int edge = 1; edge <= 6; edge++) {
+            var b = edge == 6 ? first : BoardGeometry.inset(BoardGeometry.corner(at, 0, edge), center, inset);
+            outline.line(a.x, a.y, z, b.x, b.y, z, alpha);
+            a = b;
+        }
+    }
+
     void draw(VkCommandBuffer cmd, GpuRoutePulse pulse) {
-        if (projection != null) {
+        if (projection != null && footprint != null) {
+            float faded = GpuBattleView.HOVER_OCCLUDED_ALPHA;
+            try (var pass = outline.begin(cmd, target)) {
+                pass.lines(outline, projection, 0, red, 1, 1, 1, faded);
+                pass.lines(outline, projection, red, gold - red, 1, .33f, .3f, faded);
+                pass.lines(outline, projection, gold, outline.lineCount() - gold, 1, .65f, .12f, faded);
+            }
+        } else if (projection != null) {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target); }

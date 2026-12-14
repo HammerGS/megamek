@@ -492,6 +492,7 @@ final class VulkanInput implements AutoCloseable {
 
     /** Query only poses actually presented. Moving the camera or replacing units can change a stationary pick. */
     GpuBoardClicks.Pick hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board, boolean moving) {
+        if (stroke != null) { return stroke.hover(); }
         int px = -1, py = -1;
         SystemCursor cursor = SystemCursor.Arrow;
         if (!blocked && !widget && !dragged && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
@@ -507,6 +508,10 @@ final class VulkanInput implements AutoCloseable {
                 px = -1;
             }
         }
+        if (editor != null) {
+            VulkanEditorStroke.preview(editor, editorPicking, px < 0 || py < 0 ? null
+                  : VulkanCamera.ray(camera, px, py, size.pixelWidth(), size.pixelHeight()));
+        }
         var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE
               : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
         if (dragged && waypoint != null) {
@@ -521,11 +526,11 @@ final class VulkanInput implements AutoCloseable {
             }
             battle.services.cursor(cursor);
         }
-        if (stroke == null && !next.equals(hover)) {
+        if (!next.equals(hover)) {
             hover = next;
             source.setHover(hover.coords(), hover.pointedZ());
         }
-        return hover == null ? GpuBoardClicks.Pick.NONE : hover;
+        return hover;
     }
 
     GpuBoardClicks.Pick hovered() {

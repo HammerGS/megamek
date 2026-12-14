@@ -149,6 +149,13 @@ public final class VulkanShapes implements AutoCloseable {
             return stream.render(this, view, 0, 0, 0, 0, 0, stream.points.position() / STRIDE);
         }
 
+        /** Multiple line colours can share a single vertex upload and attachment pass. */
+        public void lines(VulkanShapes stream, float[] view, int first, int count, float r, float g, float b,
+              float occluded) {
+            java.util.Objects.checkFromIndexSize(first, count, stream.lineCount());
+            stream.render(this, view, r, g, b, occluded, first * 2, count * 2);
+        }
+
         public int range(VulkanShapes stream, float[] view, int first, int count) {
             if (stream.firstVisible != 0) { throw new IllegalStateException("Range contains hidden triangles"); }
             java.util.Objects.checkFromIndexSize(first, count, stream.triangleCount());
@@ -195,6 +202,11 @@ public final class VulkanShapes implements AutoCloseable {
         try (var group = begin(cmd, target)) { return group.draw(this, view); }
     }
 
+    public int lineCount() {
+        if (triangles) { throw new IllegalStateException("Expected a line batch"); }
+        return points.position() / (2 * STRIDE);
+    }
+
     public int triangleCount() {
         if (!triangles) { throw new IllegalStateException("Expected a triangle batch"); }
         return points.position() / (3 * STRIDE);
@@ -214,7 +226,7 @@ public final class VulkanShapes implements AutoCloseable {
             constants.put(19, triangles ? -1 : hiddenCount > 0 ? occluded : 1);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants);
             if (hiddenCount > 0) {
-                group.draw(hidden, 0, hiddenCount);
+                group.draw(hidden, first, hiddenCount);
                 if (!triangles) {
                     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, constants.put(19, 1));
                 }

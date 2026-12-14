@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
 
+import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.util.LauncherReadySignal;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -434,7 +435,15 @@ final class VulkanBoardLoop {
             if (!view.present(source, frame)) { continue; }
             if (battle != null) { battle.services.frameRate.presented(System.nanoTime()); }
             if (host != null) { host.boardDrawn(checkArtwork); }
-            view.ui().hover(board, view.input().hover(source, size, board, timeline.playback.movement() != null));
+            var pointer = view.input().hover(source, size, board, timeline.playback.movement() != null);
+            var tool = source.isEditor() ? source.editorState() : null;
+            if (tool != null && tool.tool() != Tool.SELECT
+                  && pointer.coords() != null) {
+                view.ui().brush(board, pointer.coords(), source.editorBrush(pointer.coords(), frame.boardGeneration()),
+                      source.editorPreview());
+            } else {
+                view.ui().hover(board, pointer);
+            }
             presented.accept(view, frame);
             first = false;
             if (++shown == 1) {

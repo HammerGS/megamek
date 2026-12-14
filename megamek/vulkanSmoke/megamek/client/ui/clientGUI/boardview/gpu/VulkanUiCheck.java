@@ -10,6 +10,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.swing.SwingUtilities;
 
@@ -79,9 +80,28 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (changed < 6 || shifted < 6 || changed > w * h / 8) {
             throw new AssertionError("Unexpected hover coverage " + changed + ", changed floor " + shifted);
         }
+        var at = pick.coords();
+        var adjacent = at.allAdjacent().stream().filter(c -> board.scene().tile(c) != null).findFirst().orElseThrow();
+        var cells = List.of(at, adjacent);
+        view.ui().brush(board, at, cells, GpuEditorPreview.Data.NONE);
+        var white = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (white.equals(normal)) { throw new AssertionError("Brush lost its second hex"); }
+        var deck = new GpuEditorPreview.DeckOutline(adjacent, board.scene().tile(adjacent).elevation() + 1, false);
+        var preview = new GpuEditorPreview.Data(at, true, List.of(at), Map.of(), List.of(), 0, "",
+              List.of(adjacent), List.of(deck), Map.of(), true);
+        view.ui().brush(board, at, cells, preview);
+        var marked = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (marked.equals(white) || !marked.equals(draw().slice(0, bytes))) {
+            throw new AssertionError("Unstable editor erase and route outlines");
+        }
+        view.ui().brush(board, adjacent, cells, preview);
+        if (!white.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale editor preview"); }
+        view.ui().hover(board, pick);
+        if (!normal.equals(draw().slice(0, bytes))) { throw new AssertionError("Brush survived tool change"); }
         view.ui().hover(board, GpuBoardClicks.Pick.NONE);
         if (!clean.equals(draw())) { throw new AssertionError("Hover survived pointer exit"); }
-        System.out.printf("Verified hover (%d pixels) and raised floor (%d changed pixels)%n", changed, shifted);
+        System.out.printf("Verified hover (%d pixels), raised floor (%d changed pixels) and brush outlines%n",
+              changed, shifted);
     }
 
     private void loading() throws IOException {
