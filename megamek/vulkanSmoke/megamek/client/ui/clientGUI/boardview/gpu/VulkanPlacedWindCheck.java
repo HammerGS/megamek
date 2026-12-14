@@ -110,8 +110,33 @@ record VulkanPlacedWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
         if (tree < 32 || bush < 16 || gust < 16) {
             throw new AssertionError("Moving pixels for tree " + tree + ", bush " + bush + ", gust " + gust);
         }
-        System.out.printf("Verified editor tree and grouped scatter gusts, %d and %d moving pixels, calm placement and pause%n",
-              tree, bush);
+        int flex = crownMotion(reference, above);
+        System.out.printf("Verified editor tree and scatter gusts, %d and %d moving pixels, %d at equal trunk lean, "
+              + "calm placement and pause%n", tree, bush, flex);
+    }
+
+    /** At a zero of the broad wave, a half turn preserves both the root sine and its second harmonic.
+     * Hold the weather clock still so that only local branch motion can distinguish those poses. */
+    private int crownMotion(ByteBuffer reference, float above) {
+        var board = view.board();
+        board.atmosphere(wind(1, 90));
+        var saved = board.time();
+        try {
+            double phase = .13 * BoardGeometry.centerX(TREE) / BoardRelief.metres(1);
+            board.resume(new VulkanBoardRenderer.Time(0, phase, 0));
+            reference.put(0, geometry(0), 0, 2 * BYTES);
+            // Bound the noise of small differences in shader and host trigonometry.
+            board.resume(new VulkanBoardRenderer.Time(0, phase + .0001, 0));
+            int noise = motion(reference, geometry(0), above, TREE);
+            board.resume(new VulkanBoardRenderer.Time(0, phase + Math.PI, 0));
+            int moved = motion(reference, geometry(0), above, TREE);
+            if (moved <= noise) {
+                throw new AssertionError("Crown moved as one piece, " + moved + " pixels vs " + noise + " noise");
+            }
+            return moved;
+        } finally {
+            board.resume(saved);
+        }
     }
 
     /** The equal-height roots are 1.5 hex widths apart. A leaked group index shears the right bush north. */

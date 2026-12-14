@@ -136,6 +136,9 @@ public final class VulkanShaders {
                 source = source.replace("// IMPOSTOR_POSITION",
                       read("impostor-frames.glsl") + "\n" + read("impostor-position.glsl"));
             }
+            if (vulkan && (file.equals("mesh.vert") || file.equals("impostor.vert"))) {
+                prefix += read("tree-crown.glsl") + "\n";
+            }
             return prefix + source.replace("INSTANCE_PLACE", placement());
         }
         if (file.equals("eid.frag")) { return prefix + source; }
@@ -296,10 +299,10 @@ public final class VulkanShaders {
             // Apply the gust during compaction, once per visible tree instance across all of its vertices.
             String foliage = String.join("\n", placement(), "#define INSTANCE_SWAY", read("terrain-vegetation-wind.glsl"),
                   """
-                  vec4 windRecord(vec4 place, vec4 record) {
+                  void windRecord(vec4 place, inout vec4 record, inout vec4 extra) {
                       vec2 lean = treeLean(place.xy, u_windField.zw, u_phase, u_windField.xy);
                       record.xw = vec2(1.0 + lean.x, lean.y);
-                      return record;
+                      extra = crownWaves(place.xy, u_windField.zw, u_phase, length(u_windField.xy));
                   }
                   """);
             compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, foliage));

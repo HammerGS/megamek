@@ -605,7 +605,8 @@ final class GpuTreeInstances {
         // The camera's foliage and its depth twin sway together. Cached shadows and both EID passes keep
         // their rest pose in ambient wind. The vegetation include already supplies the shared blast response.
         String motion = foliage ? "terrain-vegetation-wind.glsl" : "terrain-shocks.glsl";
-        return GpuShaderSource.read("instance-place.glsl") + "\n" + (foliage ? "#define treeWindFlag\n" : "")
+        return GpuShaderSource.read("instance-place.glsl") + "\n" + (foliage ? "#define treeWindFlag\n"
+              + GpuShaderSource.read("tree-crown.glsl") + "\n" : "")
               + GpuShaderSource.read("tree-instances.glsl", Map.of("TREE_MOTION", motion));
     }
 

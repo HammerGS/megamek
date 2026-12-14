@@ -24,6 +24,14 @@ vec2 treeLean(vec2 metres, vec2 prevailing, float phase, vec2 wind) {
     return wind * (.018 + .012 * windWave(metres, prevailing, phase));
 }
 
+// Faster fronts travel with the broad gust. Integer harmonics keep the phase wrap continuous.
+// The direction here is in inverse world metres. Keep local coordinates independent of camera and LOD.
+vec4 crownWaves(vec2 root, vec2 bearing, float phase, float strength) {
+    float wave = dot(root, bearing) * .13 - phase;
+    float side = dot(root, vec2(-bearing.y, bearing.x));
+    return vec4(3.0 * wave + .47 * side, 5.0 * wave - .91 * side, strength, length(bearing));
+}
+
 #ifdef MEADOW_SURFACE
 // The same front tips the unresolved blades and the grass mesh. Fade before the short
 // wave (about nine metres between crests) is too narrow for two samples per cycle.

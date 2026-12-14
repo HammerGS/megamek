@@ -72,7 +72,7 @@ public final class InstancePass {
 
     /**
      * Pass the same point transform as the consuming vertex shader, including any authoring overrides.
-     * A Vulkan placement source may define INSTANCE_SWAY and supply vec4 windRecord(vec4 place, vec4 record)
+     * A Vulkan placement source may define INSTANCE_SWAY and supply windRecord(place, record, extra)
      * to pose visible instances once per placement. A positive motion tag above 0.5 reserves sway room.
      */
     public static String cull(Target target, String placement) {
@@ -190,17 +190,18 @@ public final class InstancePass {
                           if (stamp != 0.0) { turn.w = stamp; }
           #endif
                           target[to + 1] = turn;
-                          target[to + 2] = source[at + 2];
+                          vec4 extra = source[at + 2];
                           vec4 record = source[at + 3];
           #ifdef INSTANCE_SWAY
                           if (record.x > 0.5) {
                               // A masked source may carry a chunk index where the camera expects Y lean.
                               if (run.w != 0) { record.w = 0.0; }
                               if (any(notEqual(u_windField.xy, vec2(0.0)))) {
-                                  record = windRecord(source[at], record);
+                                  windRecord(source[at], record, extra);
                               }
                           }
           #endif
+                          target[to + 2] = extra;
                           target[to + 3] = record;
                       }
                       barrier();

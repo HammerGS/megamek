@@ -5,6 +5,9 @@ layout(location=2) in vec2 uv;
 layout(location=3) in vec4 color;
 layout(location=4) in vec4 material;
 layout(location=12) in vec4 recordData;
+#ifdef VK_BOARD
+layout(location=13) in vec4 crownWavesData;
+#endif
 layout(location=14) in vec4 place;
 layout(location=15) in vec4 turn;
 
@@ -29,7 +32,8 @@ void main() {
 #ifdef VK_BOARD
     // Translate the entire distant crown and its depth bound together, keeping the baked frame intact.
     if (recordData.x > .5) {
-        vec2 offset = vec2(recordData.x - 1.0, recordData.w) * (position.z * turn.z);
+        float height = max(position.z * turn.z, 0.0);
+        vec2 offset = vec2(recordData.x - 1.0, recordData.w) * (height * trunkBend(height * crownWavesData.w));
         world.xy += offset;
         front.xy += offset;
     }

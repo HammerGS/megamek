@@ -108,13 +108,29 @@ vec3 instancePlace(vec3 p) {
 
 #ifdef treeWindFlag
 vec2 crownLean = vec2(0.0);
+vec2 crownShear = vec2(0.0);
+vec4 crownWavesData = vec4(0.0);
+#ifdef textureFlag
+uniform float u_foliageProxy;
+uniform float u_foliage;
+#endif
 #endif
 
 vec3 instancePosition(vec3 p) {
     vec3 placed = instancePlace(p);
 #ifdef treeWindFlag
-    // Keep the root fixed. The same shear carries the mesh and the impostor's depth sphere.
-    placed.xy += crownLean * max(p.z * a_instance1.z, 0.0);
+#ifdef impostorFlag
+    float height = max(p.z * a_instance1.z, 0.0);
+    placed.xy += crownLean * (height * trunkBend(height * crownWavesData.w));
+#else
+    if (crownWavesData.z > 0.0) {
+        float tip = 0.0;
+#ifdef textureFlag
+        if (u_foliageProxy > .5) { tip = branchTip(a_texCoord0.y, u_foliage == 2.0); }
+#endif
+        placed += crownOffset(instanceTurn(p * instanceScale()), crownLean, crownWavesData, tip, crownShear);
+    }
+#endif
 #endif
     return falling ? fallShift + fallScale * (fallTurn * (placed - fallPivot)) : placed;
 }
@@ -122,7 +138,7 @@ vec3 instancePosition(vec3 p) {
 vec3 instanceNormal(vec3 n) {
     vec3 placed = instanceTurn(n / instanceScale());
 #ifdef treeWindFlag
-    placed.z -= dot(placed.xy, crownLean);
+    placed.z -= dot(placed.xy, crownShear);
 #endif
     return normalize(falling ? fallTurn * placed : placed);
 }
@@ -172,7 +188,9 @@ mat3 fallRotation(vec3 axis, float angle) {
 void swayBegin() {
 #ifdef treeWindFlag
     if (piece.x > .5 && u_wind.z > 0.0) {
-        crownLean = treeLean(a_instance0.xy / u_metre, u_prevailingDirection, u_vegetationPhase, u_wind.xy * u_wind.z);
+        vec2 bearing = u_prevailingDirection / u_metre;
+        crownLean = treeLean(a_instance0.xy, bearing, u_vegetationPhase, u_wind.xy * u_wind.z);
+        crownWavesData = crownWaves(a_instance0.xy, bearing, u_vegetationPhase, u_wind.z);
     }
 #endif
     vec2 wind = shockWind(a_instance0.xy);
@@ -424,7 +442,8 @@ vec3 impostorPosition(vec3 corner) {
     vec3 placed = instanceTurn((vec3(0.0, 0.0, corner.z) + v_impostorPoint) * scale) + a_instance0.xyz;
 #ifdef treeWindFlag
     // Move the baked frame intact by the offset at the centre of the crown.
-    placed.xy += crownLean * (corner.z * scale.z);
+    float height = max(corner.z * scale.z, 0.0);
+    placed.xy += crownLean * (height * trunkBend(height * crownWavesData.w));
 #endif
     // A far tree leans or falls with its quad: its frames, made from above its horizon, still read at a few pixels.
     return falling ? fallShift + fallTurn * (placed - fallPivot) : placed;

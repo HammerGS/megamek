@@ -25,6 +25,9 @@ layout(location=7) flat out float v_levelDissolve;
 layout(location=9) flat out int surfaceOwner;
 #endif
 #endif
+#if defined(VK_BOARD) && !defined(SOIL_PASS)
+layout(location=13) in vec4 crownWavesData;
+#endif
 INSTANCE_PLACE
 invariant gl_Position;
 void main() {
@@ -32,8 +35,13 @@ void main() {
     vec4 p = vec4(placed, 1.0);
 #if defined(VK_BOARD) && !defined(SOIL_PASS)
     // Camera and light compact the same travelling wind at the foot of each living plant.
-    vec2 lean = recordData.x > .5 ? vec2(recordData.x - 1.0, recordData.w) : vec2(0.0);
-    p.xy += lean * max(placed.z - place.z, 0.0);
+    vec2 shear = vec2(0.0);
+    if (recordData.x > .5 && crownWavesData.z > 0.0) {
+        vec2 lean = vec2(recordData.x - 1.0, recordData.w);
+        vec3 local = placeTurn(turn, position * placeScale(place, turn));
+        float tip = material.y == -2.0 || material.y == -3.0 ? branchTip(uv.y, material.y == -3.0) : 0.0;
+        p.xyz += crownOffset(local, lean, crownWavesData, tip, shear);
+    }
 #endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
     texCoord = uv;
@@ -74,8 +82,7 @@ void main() {
     }
     direction = placeTurn(turn, normal / placeScale(place, turn));
 #if defined(VK_BOARD) && !defined(SOIL_PASS)
-    // Inverse transpose of the height-dependent shear.
-    direction.z -= dot(direction.xy, lean);
+    direction.z -= dot(direction.xy, shear);
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD

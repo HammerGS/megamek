@@ -21,7 +21,8 @@ import org.megamek.render.vulkan.VulkanMeshPass;
 
 /** Each populated chunk selects detail independently. Each species still uses one draw per level across the board. */
 final class VulkanTrees {
-    private static final float MAX_LEAN = .03f; // treeLean in terrain-vegetation-wind.glsl
+    // treeLean plus the outer branch motion in tree-crown.glsl, including vertical travel.
+    private static final float MAX_LEAN = .04f;
     private static final int MESH_LEVELS = TreeLod.IMPOSTOR;
     // On Iris Xe, denser cutouts more than tripled windy forest preparation at 1080p.
     // Always allow the coarsest authored mesh, even for a very dense crown.
@@ -156,8 +157,8 @@ final class VulkanTrees {
         float root = transform.val[Matrix4.M23];
         float reach = MAX_LEAN * Math.max(0, box.max.z - root);
         group.reach = Math.max(group.reach, reach);
-        group.boxes.add(box.min.x - reach, box.min.y - reach, box.min.z);
-        group.boxes.add(box.max.x + reach, box.max.y + reach, box.max.z);
+        group.boxes.add(box.min.x - reach, box.min.y - reach, box.min.z - .15f * reach);
+        group.boxes.add(box.max.x + reach, box.max.y + reach, box.max.z + .15f * reach);
     }
 
     void prepare(FloatArray instances, int draw) {

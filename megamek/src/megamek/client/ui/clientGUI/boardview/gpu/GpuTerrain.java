@@ -4216,12 +4216,12 @@ final class GpuTerrain implements Disposable {
             viewSized.clear(i);
             kept[at] = box.min.x; kept[at + 1] = box.min.y; kept[at + 2] = box.min.z;
             kept[at + 3] = box.max.x; kept[at + 4] = box.max.y; kept[at + 5] = box.max.z;
-            // treeLean can move the crown by 3% of its height. Pad only the camera test, keeping the
+            // Crown motion reaches 4% of height horizontally and .6% vertically. Pad the camera test, keeping the
             // physical bounds and shadow cache fixed while wind changes.
             float sway = chunks.get(i).treeDiameter * .04f;
             viewIn.set(i, sway == 0 ? camera.frustum.boundsInFrustum(box)
                   : camera.frustum.boundsInFrustum(box.getCenterX(), box.getCenterY(), box.getCenterZ(),
-                        box.getWidth() * .5f + sway, box.getHeight() * .5f + sway, box.getDepth() * .5f));
+                        box.getWidth() * .5f + sway, box.getHeight() * .5f + sway, box.getDepth() * .5f + .15f * sway));
         }
     }
 
