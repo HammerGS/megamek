@@ -315,12 +315,12 @@ final class GpuRoads {
         return surface != null && surface.lines;
     }
 
-    private static float finish(Patch patch) {
+    static int finish(Patch patch) {
         boolean transition = patch.fade() != null && patch.fade().join() != null && !track(patch);
         // Positive: material joins (1, 2) or paint (3). Negative: loose (-1), a paved carriageway's wear (-2), landing
         // asphalt (-3) or aggregate/soil (-4), a loose road's track (-5; -6 on a built deck; its maps tell dirt from
         // gravel), a loose road's grit carried onto a paved one (-7), colony slabs (-8).
-        float finish = slab(patch) ? -8
+        int finish = slab(patch) ? -8
               : track(patch) ? patch.fade().deck() ? -6 : -5
               : carried(patch) || spill(patch) ? -7
               : patch.fade() != null && patch.fade().wheels() ? -2
@@ -367,7 +367,7 @@ final class GpuRoads {
      * finish offset by 8, and its wet response in 255ths. Unmerged coats keep white.
      */
     static float coat(int maps, Patch patch, float response) {
-        return Color.toFloatBits(maps, Math.round(finish(patch)) + 8, Math.round(response * 255), 255);
+        return Color.toFloatBits(maps, finish(patch) + 8, Math.round(response * 255), 255);
     }
 
     /** Region placement is vertex data; only the atlas page and actual surface state split draw calls. */

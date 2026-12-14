@@ -115,6 +115,7 @@ final class GpuShaderSource {
             case "OVERLAY_CONTRAST" -> "overlay-contrast.glsl";
             case "LIGHT_MODEL" -> "light-model.glsl";
             case "MODEL_FRAME" -> "model-frame.glsl";
+            case "MODEL_PARALLAX" -> "model-parallax.glsl";
             case "UNIT_THERMAL" -> "unit-thermal.glsl";
             case "FULL_SIZE_MAPS" -> "full-size-maps.glsl";
             case "SURFACE_NOISE" -> "surface-noise.glsl";
@@ -143,6 +144,7 @@ final class GpuShaderSource {
             case "OCEAN_CREST" -> "ocean-crest.glsl";
             case "OCEAN_FINISH" -> "ocean-finish.glsl";
             case "ROAD_TRACK" -> "road-track.glsl";
+            case "ROAD_WEAR" -> "road-wear.glsl";
             case "terrain-ground-color-functions" -> "terrain-ground-color.glsl";
             case "WATER_COLUMN" -> "water-column.glsl";
             case "WATER_BED" -> "water-bed.glsl";

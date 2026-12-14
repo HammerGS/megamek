@@ -224,8 +224,8 @@ class GpuShaderReloadTest {
     private static Stream<Arguments> shaderFiles() {
         return Stream.of("resources", "megamek/resources").flatMap(root -> Stream.of("light-model.glsl",
               "color-space.glsl", "model.vert", "tree-instances.glsl", "water-spray.glsl", "cloud-surface.glsl",
-              "model.frag", "model-surface.glsl", "model-frame.glsl", "model-colour-slots.glsl",
-              "road-mask.vert", "terrain-blend.vert",
+              "model.frag", "model-surface.glsl", "model-frame.glsl", "model-parallax.glsl", "model-colour-slots.glsl",
+              "road-mask.vert", "road-track.glsl", "road-wear.glsl", "terrain-blend.vert",
               "ground-surface.glsl", "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl",
               "water-river.glsl", "water-bed.glsl", "water-interactions.glsl",
               "terrain-road.frag", "water-fall.frag", "water-spray.frag", "water-cut.frag",
@@ -244,6 +244,7 @@ class GpuShaderReloadTest {
             case "tree-instances.glsl" -> GpuTreeInstances.vertex(unitVertex());
             case "water-spray.glsl" -> GpuWaterfall.vertex(unitVertex());
             case "road-mask.vert" -> GpuRoads.vertex(unitVertex());
+            case "road-track.glsl", "road-wear.glsl" -> GpuTerrain.litFragment("terrain-road.frag");
             case "terrain-blend.vert" -> GpuSurfaceBlend.vertex(unitVertex());
             case "cloud-surface.glsl", "ground-surface.glsl" -> GpuTerrain.litFragment("terrain-normal.frag");
             case "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl",
@@ -267,7 +268,8 @@ class GpuShaderReloadTest {
             case "terrain-magma-solid.frag", "terrain-magma-flow.frag" -> GpuTerrain.litFragment(name);
             case "ocean-finish.glsl" -> GpuOcean.fragment("ocean-water-finish.frag") + GpuOcean.fragment("ocean-lava-finish.frag");
             case "ocean-water-finish.frag", "ocean-lava-finish.frag" -> GpuOcean.fragment(name);
-            case "model.frag", "model-surface.glsl", "model-frame.glsl", "light-model.glsl" -> GpuUnitShader.fragment();
+            case "model.frag", "model-surface.glsl", "model-frame.glsl", "model-parallax.glsl",
+                  "light-model.glsl" -> GpuUnitShader.fragment();
             default -> unitVertex();
         };
     }

@@ -41,28 +41,7 @@ vec3 modelVertexNormal(vec3 geometric) {
 }
 
 #ifdef modelReliefFlag
-// Godot's heightmap parallax (StandardMaterial3D): the view, in the UV frame, moves every map's read across the relief.
-// Deep parallax marches from the maximum layers at grazing views to the minimum head-on, then interpolates the crossing.
-vec2 modelParallax(vec3 view, vec3 tangent, vec3 bitangent, vec3 normal, vec2 ux, vec2 uy) {
-    vec3 v = normalize(vec3(dot(view, tangent), dot(view, bitangent), dot(view, normal)));
-    vec2 reach = v.xy * u_modelRelief.xy;
-    // A relief shallower than half a pixel moves nothing visible: skip its reads.
-    if (dot(reach, reach) < .25 * max(dot(ux, ux), dot(uy, uy))) return vec2(0.0);
-    float depth = 1.0 - textureGrad(u_modelHeight, v_modelUV, ux, uy).r;
-    if (u_modelRelief.w < 1.0) return -reach * depth;
-    float layers = mix(u_modelRelief.w, u_modelRelief.z, abs(v.z));
-    vec2 delta = reach / layers;
-    vec2 shift = vec2(0.0);
-    float current = 0.0;
-    for (int layer = 0; layer < 128 && current < depth; layer++) {
-        shift -= delta;
-        depth = 1.0 - textureGrad(u_modelHeight, v_modelUV + shift, ux, uy).r;
-        current += 1.0 / layers;
-    }
-    float after = depth - current;
-    float before = 1.0 - textureGrad(u_modelHeight, v_modelUV + shift + delta, ux, uy).r - current + 1.0 / layers;
-    return after - before < -1e-6 ? mix(shift, shift + delta, after / (after - before)) : shift;
-}
+// MODEL_PARALLAX
 #endif
 
 vec3 modelNormal(vec3 view, out vec3 geometric) {
@@ -78,7 +57,9 @@ vec3 modelNormal(vec3 view, out vec3 geometric) {
     vec3 tangent, bitangent;
     if (modelFrame(normal, dx, dy, ux, uy, tangent, bitangent)) {
 #ifdef modelReliefFlag
-        if (u_normalMaps > .5) modelShift = modelParallax(view, tangent, bitangent, normal, ux, uy);
+        if (u_normalMaps > .5) {
+            modelShift = modelParallax(vec3(v_modelUV, 0.0), u_modelRelief, view, tangent, bitangent, normal, ux, uy);
+        }
 #endif
 #ifdef normalTextureFlag
         if (u_normalMaps > .5) {
