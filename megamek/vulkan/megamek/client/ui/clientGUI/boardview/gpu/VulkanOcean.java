@@ -11,7 +11,7 @@ final class VulkanOcean {
     private final Vector3 from = new Vector3(), to = new Vector3(), target = new Vector3(), eased = new Vector3();
     private final GpuOcean.Gust gust = new GpuOcean.Gust();
     private VulkanWaveField field;
-    private float acceleration, previousTime, blend;
+    private float acceleration, turnStart, blend;
 
     float windX() { return eased.x; }
     float windY() { return eased.y; }
@@ -43,14 +43,15 @@ final class VulkanOcean {
             acceleration = gravity;
             from.set(first ? target : eased);
             to.set(target);
+            turnStart = seconds;
             blend = first ? 1 : 0;
         }
 
+        // Sample an in-progress turn on the liquid clock. Rewinding a preview must not count the
+        // same interval twice. A finished transition keeps its new spectrum across subsequent loops.
         if (blend < 1) {
-            float delta = Math.max(0, seconds - previousTime);
-            blend = Math.min(1, blend + delta / GpuOcean.TRANSITION_SECONDS);
+            blend = Math.clamp((seconds - turnStart) / GpuOcean.TRANSITION_SECONDS, 0, 1);
         }
-        previousTime = seconds;
         float weight = GpuOcean.ease(blend);
         if (blend == 0) {
             eased.set(from);

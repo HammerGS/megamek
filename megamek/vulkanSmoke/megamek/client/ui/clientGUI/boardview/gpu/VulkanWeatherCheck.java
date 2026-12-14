@@ -266,6 +266,10 @@ final class VulkanWeatherCheck {
                 throw new AssertionError("Waves snapped when wind changed to " + wind);
             }
             var halfway = waveFrame(view, readback, clear, phase);
+            if (!Arrays.equals(settled, waveFrame(view, readback, clear, 0))
+                  || !Arrays.equals(halfway, waveFrame(view, readback, clear, phase))) {
+                throw new AssertionError("Wind turn did not replay at " + wind);
+            }
             waveFrame(view, readback, clear, GpuOcean.TRANSITION_SECONDS);
             settled = waveFrame(view, readback, clear, 0);
             var next = waveFrame(view, readback, clear, phase);
