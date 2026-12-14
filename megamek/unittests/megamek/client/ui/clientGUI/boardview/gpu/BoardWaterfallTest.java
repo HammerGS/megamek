@@ -26,6 +26,79 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardWaterfallTest {
+    @Test
+    void moltenSheetTracksTravelTimeFromTheCrestAndRejoinsBothPools() {
+        var scene = GpuMagmaSmokeTest.scene(false);
+        var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
+        var drop = surface.waterfalls.getFirst();
+        var streams = GpuWaterfall.streams(surface, drop);
+        assertTrue(streams.size() >= 2);
+        List<Vector3[]> paths = new ArrayList<>();
+        for (var stream : streams) {
+            var columns = stream.columns();
+            if (!paths.isEmpty()) {
+                var previous = paths.getLast();
+                assertEquals(previous[0], columns[0][0]);
+                assertEquals(previous[1], columns[0][1], "The entire crest is fed by the same pool");
+                int mid = previous.length / 2;
+                assertTrue(previous[mid].dst(columns[0][mid]) > .001f, "Cliff must be visible between the streams");
+            }
+            paths.addAll(List.of(columns));
+        }
+        var flight = new ArrayList<Float>();
+        var weight = new ArrayList<Float>();
+        MeshPartBuilder mesh = mock(MeshPartBuilder.class);
+        when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
+            MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
+            flight.add(vertex.uv.y);
+            weight.add(vertex.color.r);
+            return (short) (flight.size() - 1);
+        });
+        GpuWaterfall.sheet(mesh, surface, drop, null, streams);
+        int rows = paths.getFirst().length;
+        assertEquals(paths.size() * rows, weight.size());
+        for (int i = 0; i < paths.size(); i++) {
+            Vector3[] path = paths.get(i);
+            int start = i * rows;
+            assertEquals(0, weight.get(start));
+            assertEquals(0, weight.get(start + rows - 1));
+            assertEquals(1, weight.get(start + rows / 2));
+            assertEquals(0, flight.get(start + 1), .0001);
+            float previous = 0;
+            for (int r = 2; r < rows; r++) {
+                float dt = flight.get(start + r) - flight.get(start + r - 1);
+                assertTrue(dt > 0, "Travel time must increase all the way around the bend");
+                float speed = path[r].dst(path[r - 1]) / dt;
+                assertTrue(speed >= previous - .01f, "The molten sheet must accelerate down the face");
+                previous = speed;
+            }
+            assertTrue(previous > BoardRelief.metres(8));
+        }
+    }
+
+    @Test
+    void everyMoltenStreamLandsOnTheDrawnPoolEvenAtTheEdges() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
+        int checked = 0;
+        for (var tile : scene.tiles()) {
+            if (!tile.liquid().molten()) { continue; }
+            var surface = new BoardSurface(scene, tile);
+            for (var drop : surface.waterfalls) {
+                var below = tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
+                var pool = new BoardSurface(scene, scene.tile(below));
+                for (var stream : GpuWaterfall.streams(surface, drop)) {
+                    for (var path : stream.columns()) {
+                        Vector3 p = path[path.length - 1];
+                        float z = BoardSurface.sampleHeight(pool.waterFaces, p.x, p.y, Float.NaN);
+                        assertEquals(z, p.z, .001f, "Stream must meet the pool at " + below + " near " + p);
+                    }
+                    checked++;
+                }
+            }
+        }
+        assertTrue(checked > 0);
+    }
+
     @ParameterizedTest
     @EnumSource(TerrainLod.class)
     void collapsedFreeBankLipKeepsFiniteSheetNormals(TerrainLod lod) {
@@ -47,7 +120,9 @@ class BoardWaterfallTest {
                 normals.add(new Vector3(vertex.normal));
                 return (short) (normals.size() - 1);
             });
-            GpuWaterfall.sheet(mesh, surface, drop, null);
+            var streams = GpuWaterfall.streams(surface, drop);
+            assertEquals(1, streams.size());
+            GpuWaterfall.sheet(mesh, surface, drop, null, streams);
             assertEquals(grid.length * rows, normals.size());
             for (int column : new int[] { 0, columns }) {
                 assertEquals(grid[column][0], grid[column][1], "Exercise the collapsed free-bank lip");

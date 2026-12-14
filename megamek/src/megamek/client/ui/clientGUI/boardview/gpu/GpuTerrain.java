@@ -5463,22 +5463,24 @@ final class GpuTerrain implements Disposable {
                           sheet.spray());
                 }
                 for (BoardSurface.Side drop : surface.waterfalls) {
-                    destination.add(fall, mesh -> GpuWaterfall.sheet(mesh, surface, drop, chunk.ground.waterField));
+                    var streams = GpuWaterfall.streams(surface, drop);
+                    destination.add(fall, mesh -> GpuWaterfall.sheet(mesh, surface, drop, chunk.ground.waterField, streams));
                     if (back != null) {
-                        destination.add(back, mesh -> GpuWaterfall.sheet(mesh, surface, drop, chunk.ground.waterField));
+                        destination.add(back, mesh -> GpuWaterfall.sheet(mesh, surface, drop, chunk.ground.waterField, streams));
                     }
                     if (spray != null) {
                         destination.add(spray, mesh -> GpuWaterfall.spray(mesh, surface, drop));
                     }
                     // The fall lands out in the receiving hex and throws its spray up around there.
-                    Vector3[][] grid = GpuWaterfall.grid(surface, drop);
                     float around = spray == null ? 0 : GpuWaterfall.sprayReach();
                     float above = spray == null ? 0 : GpuWaterfall.sprayHeight(BoardGeometry.waterZ(tile) - drop.lowA());
-                    for (Vector3[] column : grid) {
-                        for (Vector3 p : column) { chunk.bounds.ext(p); }
-                        Vector3 landing = column[column.length - 1];
-                        chunk.bounds.ext(landing.x - around, landing.y - around, landing.z)
-                              .ext(landing.x + around, landing.y + around, landing.z + above);
+                    for (var stream : streams) {
+                        for (Vector3[] column : stream.columns()) {
+                            for (Vector3 p : column) { chunk.bounds.ext(p); }
+                            Vector3 landing = column[column.length - 1];
+                            chunk.bounds.ext(landing.x - around, landing.y - around, landing.z)
+                                  .ext(landing.x + around, landing.y + around, landing.z + above);
+                        }
                     }
                 }
             }
@@ -6517,6 +6519,10 @@ final class GpuTerrain implements Disposable {
                     tile.glass.addAll(chunk.glass.subList(glass, chunk.glass.size()));
                     tile.bounds.set(chunk.bounds);
                     tile.scatterDiameter = chunk.scatterDiameter;
+                }
+                if (tile.water != null && scene.tile(coords).liquid().molten()) {
+                    var surface = prepared.surfaces().get(coords);
+                    GpuGeysers.addLava(chunk.geysers, scene, surface == null ? tile.water.surface(scene) : surface);
                 }
                 bounds.ext(tile.bounds);
                 scatterDiameter = Math.max(scatterDiameter, tile.scatterDiameter);
@@ -10918,7 +10924,8 @@ final class GpuTerrain implements Disposable {
             geysers.add(chunk.geysers, camera);
         }
         fungus.render(camera, clock, windMotion.trail());
-        geysers.render(camera, clock, gravity, windMotion.trail(), atmosphere == null ? Color.WHITE : atmosphere.groundLight());
+        geysers.render(camera, clock, magmaClock, gravity, windMotion.trail(),
+              atmosphere == null ? Color.WHITE : atmosphere.groundLight());
     }
 
     int geyserParticles() { return geysers.particles(); }

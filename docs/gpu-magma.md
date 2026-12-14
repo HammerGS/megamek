@@ -33,11 +33,12 @@ use the same solid evaluation. World-space coordinates continue across adjoining
 hexes. Each active triplanar axis evaluates one coherent material projection.
 Flowing lava uses two modest, successive world-space shears to vary the source's
 alignment without additional texture fetches or folded UVs. Their restrained
-amplitudes keep downstream rafts readable; cooled crust retains
-its gentle warp. Colour, heat, height and normals use the same coordinates. Normal gradients,
-view directions and flow directions include the warp's Jacobian; mip derivatives are
-taken after the warp. Smooth triplanar weights cover tops, slopes, curved fall lips
-and vertical cuts without switching projection abruptly.
+amplitudes keep downstream rafts readable. Cooled crust retains its gentle warp.
+Colour, heat, height and normals use the same coordinates. The shader captures the
+pixel footprint in world space before branching, then transforms it, the view
+direction and normal gradients with the warp's Jacobian at the source point.
+Smooth triplanar weights cover tops, slopes and exposed vertical cuts.
+Falling sheets use the curved path of the waterfall mesh.
 
 ### Motion and cooling
 
@@ -46,8 +47,10 @@ OpenGL and Vulkan both call `magmaFlowSurface`. Water and lava share the
 The board builds separate textures to keep neighbouring liquids independent.
 Lava packs the two current components into the same signed bytes as water
 with a smaller range of ±1/16 hex per second. The bank distance gradient
-steers the flow along the walls and slows the outer crust. This is computed
-when building the field. The lip of a drop stays hot where the level field ends.
+steers the flow along the walls and slows the outer crust. A single 3×3
+average of the guided velocities softens abrupt shear near tight bends.
+Both steps run when building the lava field. The lip of a drop stays hot
+where the level field ends.
 
 A closed pool uses a single continuous projection. The separate 128-square
 lava FFT in `GpuOcean` supplies slow horizontal displacement and slopes. It
@@ -59,16 +62,27 @@ spreading, opening and closing gaps over the moving heat. The slopes contribute
 to the surface normal. None of this motion changes geometry or picking.
 
 Ordinary reaches target about 2.4 m/s at 1 g. Horizontal input speed is capped at 3.6 m/s.
-On steep sheets gravity takes over along the downward tangent, reaching 4.8 m/s
-on a vertical face from either side.
+The field already includes the speed gained on one- and two-level descents.
+Keeping this transport in map space avoids applying the slope twice. On exposed
+vertical cuts the downward tangent supplies 4.8 m/s from either side.
 
 `magmaParcel` traces a point along the current using a midpoint step. The
 first velocity estimates the midpoint, and the field at that point determines
 the displacement. Neighbouring pixels can therefore travel at continuously
 different speeds through a bend. Field padding lets the trace cross chunk edges.
+Each parcel samples the convection field and evaluates the texture warp at the
+traced position. This carries small eddies, cracks and their heat downstream together.
+The shader compares local speed with the speed one second upstream. A faster
+reach pulls the crust apart along its cracks. A slower reach piles the crust
+up. The response is bounded and uses speed so turning alone leaves the skin intact.
+
 To limit distortion, the shader traces from nearby reference times spaced
-3.6 gravity-scaled seconds apart. Each gets a fresh texture origin. The time of
-the overlap varies spatially while both samples follow the same local velocity.
+3.6 gravity-scaled seconds apart. Each gets a fresh texture origin. Two slow
+waves move the overlap through the river without changing the speed of either
+sample. A coarse mip of the molten relief travels downstream with the crust
+and breaks the transition into smaller pieces. Its timing offset stays within
+the interval where both ends resolve to the same material. The shader skips
+the second trace outside the 34% overlap.
 
 Within each sample, a broad view of the molten relief collects pieces of
 basalt into rafts. The difference in relief, cooling near the bank and the
@@ -81,12 +95,38 @@ This surface approximation does not simulate heat transfer or conserve volume.
 
 At close range a single projected layer uses up to nine map reads, including
 the optional molten relief reread, the broader height sample and three basalt
-maps. A directed current uses one or two moving layers with one extra field
-read per trace. Very slow margins also blend in the anchored pool material.
+maps. A directed current uses one upstream speed sample, one relief mask and one or two moving
+layers. Each trace samples the current at its midpoint and the FFT at its source.
+Very slow margins also blend in the anchored pool material.
 Still pools use only the anchored material. Sloped surfaces may use several
 projection axes. The field, FFT and lighting reads are separate. Both kinds
 of lava use diffuse lighting for cold rock, with no glossy coat. Heat is added
 after shadowing. The solid basalt retains its dimmer red fissures.
+
+### Lava falls and spatter
+
+For drops of three levels or more, `GpuWaterfall.streams` divides a molten
+crest into a broad channel and smaller rivulets. The channels share the
+upper rim, then contract and separate at different heights. Their widths
+and throws depend on the hex and edge, so changing the camera or level of
+detail keeps them in place. Joined mouths retain their shared corner.
+The lower pool keeps more rock at its sides, and each stream spreads onto
+the surface at its own landing height. Water retains a single sheet.
+
+`GpuWaterfall.sheet` sums segment length divided by mean speed, starting at
+2.4 m/s at the crest and gaining speed with lost height. The UVs carry the
+coordinate along the crest and this travel time. Red blends the ends into
+the pools. Green measures the distance into a stream from its free edges.
+OpenGL and Vulkan use the same moving folds to tear thin edges into clots
+while the thick core stays connected. The flow clock accounts for gravity.
+
+`GpuGeysers` follows each stream from its lip to its landing. Loose fragments
+fall in arcs beside the stream. Short fans of spray continue between larger
+bursts at the foot. Vents and shallow grades retain their intermittent bursts.
+These effects share the existing culled spray batch and its 96-quad limit per
+source. They leave geyser state and game rules unchanged.
+
+### Light and glow
 
 All main 3D boards capture the scene in RGBA16F, preserving radiance above diffuse
 white through linear material outputs and scene blending. Only boards containing
@@ -164,11 +204,16 @@ cooling skin alongside HDR rifts, gravity pause/recovery, motion continuity,
 day/night rendering and live material edits. The motion test tracks six speeds
 in both the crust and the heat and compares changes over 0.7 and 1.4 seconds at multiple
 starting times to catch the former rhythmic return of bright patches.
+It also measures local changes in heat after subtracting downstream travel
+and checks their correlation one reference interval later. Sheet tests check
+motion at two speeds and the increasing speed along the actual mesh.
+It also follows a patch for 40 pixels in uniform flow with and without a frozen
+convection field and checks exposed heat under acceleration and deceleration.
 The review also exposed a zero normal at
 collapsed waterfall-lip endpoints: `GpuWaterfall` now uses the limiting outward
 path tangent there, preserving mouth slope and mesh positions. The shared repair
-applies to both water and molten falls. All 23 waterfall geometry tests pass.
-The boundary palette shares its warped projection and finite derivatives before
+applies to both water and molten falls.
+The boundary palette shares its world-space footprint before
 coverage branches. It skips zero-weight volcanic overlays only after shore
 coverage is resolved, and retains any volcanic substrate that can acquire sand
 exposure. One surface sample supplies both crust and cooled-bank palette entries;

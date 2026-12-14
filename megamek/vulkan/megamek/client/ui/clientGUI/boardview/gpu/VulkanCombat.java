@@ -122,8 +122,10 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     /** Resolve contacts against the current poses before drawing any ground, including completed-only frames. */
-    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds, BoardWind.Motion wind) {
-        sceneryCount = scenery == null || wind == null ? 0 : scenery.collect(camera.camera, windSeconds, wind.trail());
+    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds, float magmaSeconds,
+          BoardWind.Motion wind) {
+        sceneryCount = scenery == null || wind == null ? 0
+              : scenery.collect(camera.camera, windSeconds, magmaSeconds, wind.trail());
         plain.clear();
         large.clear();
         drawnVolumes = 0;

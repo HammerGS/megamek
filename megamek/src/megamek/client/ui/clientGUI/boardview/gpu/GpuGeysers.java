@@ -16,7 +16,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
 
-/** Cosmetic water and steam from the installed geyser assets. The server alone changes eruption state. */
+/** Water, steam and molten spatter. The server alone changes the state of a geyser. */
 final class GpuGeysers implements Disposable {
     static final String GEYSERS = "scenery/geysers/";
     private static final int CAPACITY = 4096;
@@ -29,8 +29,10 @@ final class GpuGeysers implements Disposable {
 
     private final Vector2 travel = new Vector2(), tip = new Vector2();
 
-    /** Chunk-owned positions, replaced atomically with the scenery that owns them. */
-    record Emitter(Vector3 origin, float scale, float phase, boolean active, boolean magma) { }
+    /** Landings retain the incoming direction and free-fall height. A model vents vertically and gives off steam. */
+    record Emitter(Vector3 origin, float scale, float phase, boolean active, boolean magma, Vector3 inlet) {
+        boolean falling() { return inlet != null && inlet.z > origin.z; }
+    }
 
     /**
      * A geyser asset's emitter at its vent, {@code vent} model units up ({@link #vent}). Each geyser comes in two looks,
@@ -43,7 +45,42 @@ final class GpuGeysers implements Disposable {
         boolean magma = state.equals("magma");
         Vector3 origin = new Vector3(0, 0, vent).mul(transform);
         float scale = transform.getScale(new Vector3()).x;
-        return new Emitter(origin, scale, noise(origin.x * .17f + origin.y * .31f), state.endsWith("-erupting"), magma);
+        return new Emitter(origin, scale, noise(origin.x * .17f + origin.y * .31f), state.endsWith("-erupting"), magma, null);
+    }
+
+    /** Bind impacts to the liquid mesh once per terrain build. Level reaches and cooled crust have none. */
+    static void addLava(List<Emitter> sources, BoardScene scene, BoardSurface surface) {
+        var tile = surface.tile;
+        if (!tile.liquid().molten() || tile.frozen()) { return; }
+        var at = tile.coords();
+        float seed = at.getX() * 1.73f + at.getY() * 5.59f;
+        for (var drop : surface.waterfalls) {
+            float height = BoardGeometry.waterZ(tile) - drop.lowA();
+            for (var stream : GpuWaterfall.streams(surface, drop)) {
+                var columns = stream.columns();
+                var path = columns[columns.length / 2];
+                Vector3 origin = path[path.length - 1];
+                float phase = noise(seed + drop.edge() + 9 * stream.first());
+                float span = columns[0][1].dst(columns[columns.length - 1][1]);
+                float scale = Math.min(Math.min(BoardRelief.metres(.56f), .043f * height),
+                      BoardRelief.metres(.25f) + .068f * span);
+                sources.add(new Emitter(origin, scale, phase, false, true, path[1]));
+            }
+        }
+        // A graded sheet has no separate curtain. Sample its foot on the receiving tile.
+        for (int d = 0; d < 6; d++) {
+            var upper = scene.tile(at.translated(d));
+            if (!BoardSurface.waterSlope(tile, upper) || upper.elevation() <= tile.elevation()) { continue; }
+            float phase = noise(seed + d + 17);
+            var origin = BoardGeometry.center(at, 0);
+            var inlet = BoardGeometry.center(upper.coords(), 0);
+            origin.lerp(inlet, .24f + .13f * phase);
+            origin.z = BoardSurface.sampleHeight(surface.waterFaces, origin.x, origin.y, Float.NaN);
+            if (!Float.isFinite(origin.z)) { continue; }
+            inlet.z = origin.z;
+            float scale = BoardRelief.metres(.08f * (upper.elevation() - tile.elevation()));
+            sources.add(new Emitter(origin, scale, phase, false, true, inlet));
+        }
     }
 
     /** The top of a geyser model's water or lava, where it vents: the steam and the eruption start there. */
@@ -60,8 +97,13 @@ final class GpuGeysers implements Disposable {
 
     void add(List<Emitter> sources, Camera camera) {
         for (Emitter source : sources) {
+            float radius = (source.active() ? 26 : 14) * source.scale();
             point.set(source.origin()).add(0, 0, source.active() ? 17 * source.scale() : 3 * source.scale());
-            if (camera.frustum.sphereInFrustum(point, (source.active() ? 26 : 14) * source.scale())
+            if (source.falling()) {
+                radius += .5f * point.dst(source.inlet());
+                point.lerp(source.inlet(), .5f);
+            }
+            if (camera.frustum.sphereInFrustum(point, radius)
                   && source.scale() * BoardCamera.pixelsPerUnit(camera, point) > .18f) { visible.add(source); }
         }
     }
@@ -94,14 +136,14 @@ final class GpuGeysers implements Disposable {
         }
     }
 
-    void render(Camera camera, float seconds, float gravity, BoardWind.Trail wind, Color light) {
+    void render(Camera camera, float seconds, float magmaSeconds, float gravity, BoardWind.Trail wind, Color light) {
         spray.setSmokeLight(light);
-        collect(camera, seconds, gravity, wind);
+        collect(camera, seconds, magmaSeconds, gravity, wind);
         spray.render(camera, spray.size());
     }
 
     /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
-    GpuEffectBatch collect(Camera camera, float seconds, float gravity, BoardWind.Trail wind) {
+    GpuEffectBatch collect(Camera camera, float seconds, float magmaSeconds, float gravity, BoardWind.Trail wind) {
         spray.begin();
         if (visible.isEmpty()) { return spray; }
         // Time from the vent to the jet's nominal apex, using the droplets' gravity and 25-unit rise.
@@ -112,7 +154,10 @@ final class GpuGeysers implements Disposable {
             Emitter source = visible.get(n);
             float scale = source.scale(), seed = source.phase() * 31;
             float detail = MathUtils.clamp(scale * BoardCamera.pixelsPerUnit(camera, source.origin()) / 2, .25f, 1);
-            if (!source.magma()) {
+            if (source.magma()) {
+                if (gravity > 0) { spatter(camera, source, magmaSeconds, detail); }
+                if (source.inlet() != null) { continue; }
+            } else {
                 point.set(source.origin()).add(0, 0, .045f * scale);
                 width.set(6.7f * scale, 0, 0); length.set(0, 6.7f * scale, 0);
                 spray.quad(point, width, length, -1, 400 + phase(seconds / 8 + seed), .46f);
@@ -167,6 +212,90 @@ final class GpuGeysers implements Disposable {
             }
         }
         return spray;
+    }
+
+    /** A short sheet of melt stretches, tears, then falls back in heavier clots and fine beads.
+     * The board's magma clock already includes gravity. Sample both ends of each strand on the same arc. */
+    private void spatter(Camera camera, Emitter source, float seconds, float detail) {
+        float scale = source.scale();
+        float g = BoardRelief.metres(BoardAtmosphere.STANDARD_GRAVITY);
+        float rise = (float) Math.sqrt(22 * scale / g);
+        boolean falling = source.falling();
+        float period = rise * (3.1f + 1.25f * source.phase());
+        float cycle = seconds / period + source.phase();
+        float seed = (float) Math.floor(cycle) * 3.79f + source.phase() * 51;
+        float elapsed = phase(cycle) * period - noise(seed + 18) * .45f * rise;
+        if (!falling && (elapsed <= 0 || elapsed >= 2.55f * rise)) { return; }
+        float speed = g * rise * (.68f + .32f * noise(seed + 1));
+        travel.setZero();
+        if (source.inlet() != null) {
+            travel.set(source.origin().x - source.inlet().x, source.origin().y - source.inlet().y)
+                  .nor().scl(falling ? .20f : .18f);
+        }
+        int strands = Math.round(5 + 7 * detail);
+        // Falling melt keeps throwing short fans of splash between the larger, intermittent bursts.
+        int splash = falling ? Math.round(5 + 7 * detail) : 0;
+        // Each short fan also emits a bead and a falling clot. Reserve all three within MAX_PER_SOURCE.
+        int fragments = Math.min(Math.round(12 + 47 * detail), MAX_PER_SOURCE - 2 * strands - 3 * splash);
+        if (falling) { fallingClots(camera, source, seconds, g, splash); }
+        for (int i = -splash; i < strands + fragments; i++) {
+            boolean sheet = i < strands;
+            int id;
+            float angle, t, vz, launch;
+            if (i < 0) {
+                id = 71 - i;
+                float channel = source.phase() * 31 + id;
+                vz = g * rise * (.24f + .37f * noise(channel));
+                float hop = seconds * g / (2 * vz) + noise(channel + 11);
+                angle = channel + (float) Math.floor(hop) * 2.399963f;
+                t = phase(hop) * 2 * vz / g;
+                launch = g * rise * .68f;
+            } else {
+                id = sheet ? i : 12 + i - strands;
+                angle = seed + id * 2.399963f;
+                t = elapsed - .53f * rise * noise(angle + 5);
+                vz = speed * (.47f + .53f * noise(angle + 7));
+                launch = speed;
+            }
+            float age = t * g / (2 * vz);
+            if (age <= 0 || age >= 1) { continue; }
+            float scatter = (.06f + (falling ? .41f : sheet ? .14f : .27f) * noise(angle + 9)) * launch;
+            float vx = launch * travel.x + MathUtils.cos(angle) * scatter;
+            float vy = launch * travel.y + MathUtils.sin(angle) * scatter;
+            point.set(source.origin()).add(vx * t, vy * t, (vz - .5f * g * t) * t);
+            float alpha = Math.min(1, Math.min(age * 16, (1 - age) * 9));
+            float size = scale * (.26f + .74f * noise(angle + 2));
+            if (sheet) {
+                float start = Math.max(0, t - .72f * rise);
+                end.set(source.origin()).add(vx * start, vy * start, (vz - .5f * g * start) * start);
+                float intact = 1 - BoardRelief.smooth((age - .31f) / .32f);
+                spray.ribbon(camera, end, point, size * (falling ? 1.22f : 1.65f), 500 + id + age, alpha * intact);
+            }
+            spray.billboard(camera, point, size * (sheet ? .48f : .26f), 600 + id + age, alpha);
+        }
+    }
+
+    /** Torn fragments follow the same throw as the stream with a little lateral scatter. Each falls
+     * through the full drop under gravity, leaving a longer glowing tail as it gathers speed. */
+    private void fallingClots(Camera camera, Emitter source, float seconds, float g, int count) {
+        Vector3 lip = source.inlet(), foot = source.origin();
+        float height = lip.z - foot.z;
+        float flight = (float) Math.sqrt(2 * height / g);
+        for (int i = 0; i < count; i++) {
+            float seed = 31 * source.phase() + i * 2.399963f;
+            float cycle = seconds / flight + noise(seed);
+            float age = phase(cycle);
+            seed += (float) Math.floor(cycle) * 3.73f;
+            float size = source.scale() * (.17f + .52f * noise(seed + 1));
+            float span = source.scale() * (1.4f + 4.6f * noise(seed + 5));
+            float x = foot.x - lip.x + MathUtils.cos(seed) * span;
+            float y = foot.y - lip.y + MathUtils.sin(seed) * span;
+            float tail = Math.max(0, age - (.009f + .022f * noise(seed + 8)));
+            point.set(lip).add(x * age, y * age, -height * age * age);
+            end.set(lip).add(x * tail, y * tail, -height * tail * tail);
+            float alpha = BoardRelief.smooth((age - .12f) / .23f) * BoardRelief.smooth((1 - age) / .07f);
+            spray.ribbon(camera, end, point, size, 585 + i + .43f * age, alpha);
+        }
     }
 
     int particles() { return spray.size(); }

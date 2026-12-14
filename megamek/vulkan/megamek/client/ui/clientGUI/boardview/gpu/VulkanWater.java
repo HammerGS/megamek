@@ -231,7 +231,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             }
             // Use the authored sheet's full vertex layout, leaving its alpha channel for the pool palette.
             for (var side : picking.waterfalls()) {
-                GpuWaterfall.sheet(falls, surface, side, null);
+                GpuWaterfall.sheet(falls, surface, side, null, GpuWaterfall.streams(surface, side));
                 if (!molten) { GpuWaterfall.spray(surface, side, this); }
             }
         }

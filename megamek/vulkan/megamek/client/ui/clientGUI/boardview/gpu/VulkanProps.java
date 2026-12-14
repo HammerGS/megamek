@@ -89,11 +89,11 @@ final class VulkanProps {
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
     private Map<String, Float> vents;
-    private List<GpuGeysers.Emitter> geysers;
+    private final List<GpuGeysers.Emitter> geysers = new ArrayList<>();
     private Map<Coords, BoundingBox> colonies;
     private List<GpuFungus.Emitter> spores;
 
-    List<GpuGeysers.Emitter> geysers() { return geysers == null ? List.of() : List.copyOf(geysers); }
+    List<GpuGeysers.Emitter> geysers() { return List.copyOf(geysers); }
 
     List<GpuFungus.Emitter> spores() {
         if (colonies == null) { return List.of(); }
@@ -132,7 +132,6 @@ final class VulkanProps {
         if (asset.startsWith(GpuGeysers.GEYSERS)) {
             if (vents == null) {
                 vents = new HashMap<>();
-                geysers = new ArrayList<>();
             }
             float height = vents.computeIfAbsent(asset, ignored -> vent(model));
             var emitter = GpuGeysers.emitter(asset, pose, height);
@@ -319,6 +318,7 @@ final class VulkanProps {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
+            GpuGeysers.addLava(geysers, scene, surface);
             if (planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
             }

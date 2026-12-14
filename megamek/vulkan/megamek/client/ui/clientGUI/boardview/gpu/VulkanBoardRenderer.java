@@ -573,7 +573,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             pointer = null;
         }
         if (combat != null) {
-            combat.collect(board, units, damage, seconds, eid || board.tactical() ? null : weather.surfaceWind);
+            // Airborne ejecta can cross dry rock. Keep them with the other scene effects when sampling
+            // surface motion independently. During play both clocks advance together under the same gravity.
+            combat.collect(board, units, damage, seconds, magmaSeconds(seconds),
+                  eid || board.tactical() ? null : weather.surfaceWind);
         }
         damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);
@@ -760,6 +763,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return calls;
     }
 
+    private float magmaSeconds(float liquidSeconds) {
+        return (float) (magmaTime + (liquidSeconds - (float) seconds) * magmaRate);
+    }
+
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
         if (timings != null) { timings.mark(cmd); }
@@ -782,7 +789,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (drawsImpostors()) { calls += drawRange(cmd, target, impostors, meshDraws, firstMagma); }
         if (magma != null) {
             float clock = camera.camera[19];
-            camera.camera[19] = (float) (magmaTime + (liquidSeconds - (float) seconds) * magmaRate);
+            camera.camera[19] = magmaSeconds(liquidSeconds);
             magma.bind(cmd, target.width(), target.height(), camera.camera, waves.set());
             camera.camera[19] = clock;
             calls += batch.draw(cmd, magma, firstMagma, opaqueDraws - firstMagma);

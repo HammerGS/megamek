@@ -886,7 +886,7 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("solidRelief")) {
             materialProbe(result, "solid-relief", Map.of("magma-solid.glsl",
                   functionBody(GpuShaderSource.readDisk("magma-solid.glsl"),
-                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
+                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin)",
                         "return magmaSample(uv, dx, dy, eye, false);")));
             report.append("Solid-relief removes crust/bank relief tracing and displaced surface reread. ")
                   .append("All four material maps and flowing lava remain; displaced texture values/coverage change.\n");
@@ -894,7 +894,7 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("solidMaterial")) {
             materialProbe(result, "solid-material", Map.of("magma-solid.glsl",
                   functionBody(GpuShaderSource.readDisk("magma-solid.glsl"),
-                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
+                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin)",
                         "return Volcanic(vec3(.2), vec3(0.0, 0.0, 1.0), vec4(.5, .92, 1.0, 0.0), vec2(.1, .1), vec3(0.0));")));
             report.append("Solid-material neutralizes static volcanic sampling/relief, keeping volcanic identity ")
                   .append("and the flowing shader. Constant-dependent projection work can fold; height/lighting change.\n");
@@ -902,7 +902,7 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("lavaPhase")) {
             String flow = GpuShaderSource.readDisk("magma-flow.glsl");
             materialProbe(result, "lava-phase", Map.of("magma-flow.glsl",
-                  GpuShaderSource.replaceOnce(flow, "if (fade > .30)", "if (false)", "lava-phase")));
+                  GpuShaderSource.replaceOnce(flow, "if (fade > 1.0 - overlap)", "if (false)", "lava-phase")));
             report.append("Lava-phase times one midpoint trace per moving surface. ")
                   .append("Skipping the overlap exposes the change of reference material.\n");
         }

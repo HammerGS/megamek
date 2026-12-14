@@ -43,7 +43,7 @@ final class VulkanSceneryEffects {
         gravity = gravityScale * BoardAtmosphere.STANDARD_GRAVITY;
     }
 
-    int collect(Camera camera, float seconds, BoardWind.Trail wind) {
+    int collect(Camera camera, float seconds, float magmaSeconds, BoardWind.Trail wind) {
         int count = 0;
         if (fungus != null) {
             fungus.begin();
@@ -54,7 +54,7 @@ final class VulkanSceneryEffects {
         if (geysers != null) {
             geysers.begin();
             geysers.add(vents, camera);
-            spray = geysers.collect(camera, seconds, gravity, wind);
+            spray = geysers.collect(camera, seconds, magmaSeconds, gravity, wind);
             count += spray.size();
         }
         return count;

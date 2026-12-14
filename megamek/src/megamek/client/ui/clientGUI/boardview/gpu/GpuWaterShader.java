@@ -639,9 +639,9 @@ final class GpuWaterShader extends Attribute {
             }
             if (minX > maxX) { return null; }
             float spacing = BoardGeometry.height() / 16;
-            // A lava midpoint can reach 8.62 m plus 1.89 m of convection beyond the surface. Leave room
-            // for both bilinear taps and their bank gradients, including at the next chunk's edge.
-            int padding = molten ? 8 : 1;
+            // Preserve the 10.51 m lava sampling margin across chunks. Beyond that reach the
+            // bilinear taps, viscous smoothing and bank gradients need another 2.5 texels.
+            int padding = molten ? 9 : 1;
             int firstX = (int) Math.floor(minX / spacing) - padding, firstY = (int) Math.floor(minY / spacing) - padding;
             int width = (int) Math.ceil(maxX / spacing) - firstX + padding + 1;
             int height = (int) Math.ceil(maxY / spacing) - firstY + padding + 1;
@@ -685,7 +685,10 @@ final class GpuWaterShader extends Attribute {
                     buffer.put((row * width + column) * 4 + 1, unit(blurred / 16 / DEPTH_RANGE));
                 }
             }
-            if (molten) { guideLavaAlongBanks(pixels, width, height, spacing); }
+            if (molten) {
+                guideLavaAlongBanks(pixels, width, height, spacing);
+                diffuseLavaCurrent(pixels, width, height);
+            }
             return new Prepared(width, height, spacing, firstX, firstY, pixels, pools);
         }
 
@@ -707,6 +710,26 @@ final class GpuWaterShader extends Attribute {
                     float drag = 1 - .55f * wall;
                     pixels[p + 2] = (byte) (128 + Math.round((vx - cross * nx) * drag));
                     pixels[p + 3] = (byte) (128 + Math.round((vy - cross * ny) * drag));
+                }
+            }
+        }
+
+        /** One viscous smoothing step keeps tight turns from stretching rock into streaks. The field
+         * extends past the visible banks, so the same nine samples are available across chunk borders. */
+        private static void diffuseLavaCurrent(byte[] pixels, int width, int height) {
+            int stride = width * 4;
+            byte[] guided = pixels.clone();
+            for (int y = 2; y < height - 2; y++) {
+                for (int x = 2; x < width - 2; x++) {
+                    int p = y * stride + x * 4;
+                    for (int channel = p + 2; channel <= p + 3; channel++) {
+                        int sum = 0;
+                        for (int row = channel - stride; row <= channel + stride; row += stride) {
+                            sum += Byte.toUnsignedInt(guided[row - 4]) + Byte.toUnsignedInt(guided[row])
+                                  + Byte.toUnsignedInt(guided[row + 4]);
+                        }
+                        pixels[channel] = (byte) ((sum + 4) / 9);
+                    }
                 }
             }
         }

@@ -2925,7 +2925,10 @@ final class BoardSurface {
      */
     private float mouthLimit(int k, boolean plunge) {
         float scale = BoardGeometry.hexScale(), reach = relief.cornerReach(k);
-        float opening = (BEACH - (plunge ? PLUNGE_OPENING : MOUTH_OPENING)) * scale * 1.1547005f;
+        // Water needs room for the whole sheet. Lava contracts into streams, so leave the bank at the
+        // foot of the cliff instead of projecting two triangular corners of melt under the free sides.
+        float cut = plunge ? (tile.liquid().molten() ? HUG : PLUNGE_OPENING) : MOUTH_OPENING;
+        float opening = (BEACH - cut) * scale * 1.1547005f;
         // Past a bank a deck has moved, a riverside's width across the corner, so the shore runs out to the mouth's end
         // without crossing the bank; elsewhere over lower land as at a corner that stays.
         if (relief.bayAt(k)) { return reach + BEACH * scale * 1.1547005f; }

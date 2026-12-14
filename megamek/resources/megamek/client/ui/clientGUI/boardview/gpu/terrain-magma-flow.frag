@@ -2,6 +2,11 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 layout(location = 0) out vec4 fragColor;
 in vec3 v_normal;
+uniform float u_magmaMode;
+#if defined(volcanicFlag) && defined(colorFlag)
+in vec2 v_magmaUV;
+in vec4 v_color;
+#endif
 uniform float u_normalMaps;
 // 1 for a mirror image drawn as it is (a placed geyser), whose reversed winding turns its visible faces into back faces.
 uniform float u_mirrored;
@@ -14,15 +19,15 @@ void main() {
     vec3 eye = -viewDirection();
     vec2 current = vec2(0.0);
     float shore = .4, bank;
-    vec4 waves = vec4(0.0);
     if (u_magmaFieldMap.x > 0.0) {
         vec4 field = magmaField(v_cloudPosition.xy);
         current = magmaCurrent(field);
         shore = magmaShore(field);
     }
-    if (u_magmaOceanScale > 0.0) {
-        waves = texture(u_magmaOcean, v_cloudPosition.xy * u_magmaOceanScale);
-    }
-    Volcanic material = magmaFlowSurface(position, face, eye, current, waves, shore, bank);
+    vec4 sheet = vec4(0.0);
+#if defined(volcanicFlag) && defined(colorFlag)
+    if (u_magmaMode == 2.0) sheet = vec4(v_magmaUV, v_color.rg);
+#endif
+    Volcanic material = magmaFlowSurface(position, face, eye, current, sheet, shore, bank);
     fragColor = magmaOutput(magmaChill(material, shore), geometric, bank, 1.0);
 }

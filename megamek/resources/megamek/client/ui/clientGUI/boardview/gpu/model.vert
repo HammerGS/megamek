@@ -27,9 +27,12 @@ uniform mat3 u_normalMatrix;
 out vec3 v_normal;
 #endif // normalFlag
 
-#ifdef textureFlag
+#if defined(textureFlag) || defined(volcanicFlag)
 in vec2 a_texCoord0;
-#endif // textureFlag
+#endif
+#ifdef volcanicFlag
+out vec2 v_magmaUV;
+#endif
 
 #ifdef diffuseTextureFlag
 uniform vec4 u_diffuseUVTransform;
@@ -193,6 +196,9 @@ out vec3 v_ambientLight;
 #endif // lightingFlag
 
 void main() {
+	#ifdef volcanicFlag
+		v_magmaUV = a_texCoord0;
+	#endif
 	#ifdef diffuseTextureFlag
 		v_diffuseUV = u_diffuseUVTransform.xy + a_texCoord0 * u_diffuseUVTransform.zw;
 	#endif //diffuseTextureFlag

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -63,6 +64,77 @@ class GpuGeysersTest {
     }
 
     @Test
+    void onlyMoltenDescentsAndVentsThrowSpatter() {
+        GdxNativesLoader.load();
+        var scene = GpuMagmaSmokeTest.scene(false);
+        List<GpuGeysers.Emitter> impacts = new ArrayList<>();
+        for (int x : new int[] { 2, 6 }) {
+            for (int y : new int[] { 1, 4 }) {
+                var surface = new BoardSurface(scene, scene.tile(new Coords(x, y)));
+                GpuGeysers.addLava(impacts, scene, surface);
+            }
+        }
+        assertTrue(impacts.isEmpty(), "Neither solid crust nor a level pool launches spatter");
+        var grade = new BoardSurface(scene, scene.tile(new Coords(6, 2)));
+        GpuGeysers.addLava(impacts, scene, grade);
+        assertFalse(impacts.isEmpty());
+        var small = impacts.getFirst();
+        assertEquals(grade.waterHeight(small.origin().x, small.origin().y), small.origin().z, .001f);
+        impacts.clear();
+        var fall = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
+        GpuGeysers.addLava(impacts, scene, fall);
+        var streams = GpuWaterfall.streams(fall, fall.waterfalls.getFirst());
+        assertTrue(streams.size() > 1);
+        for (int i = 0; i < streams.size(); i++) {
+            var columns = streams.get(i).columns();
+            Vector3[] middle = columns[columns.length / 2];
+            assertEquals(middle[1], impacts.get(i).inlet());
+            assertEquals(middle[middle.length - 1], impacts.get(i).origin(), "Splash must follow its own stream");
+        }
+        var impact = impacts.getFirst();
+        assertTrue(impact.magma() && impact.scale() > small.scale());
+        assertTrue(impact.inlet().z > impact.origin().z);
+        assertTrue(impact.origin().z < BoardGeometry.waterZ(fall.tile));
+
+        var camera = new OrthographicCamera(60, 60);
+        camera.position.set(impact.origin()).add(0, 0, 50);
+        camera.update();
+        var geysers = new GpuGeysers();
+        geysers.add(List.of(impact), camera);
+        var wind = new BoardWind.Motion().trail();
+        boolean ribbons = false, clots = false;
+        int least = 96, most = 0;
+        for (int frame = 0; frame < 180; frame++) {
+            float time = frame / 30f;
+            var spray = geysers.collect(camera, 0, time, 9.81f, wind);
+            least = Math.min(least, spray.size());
+            most = Math.max(most, spray.size());
+            assertTrue(spray.size() <= 96);
+            for (int i = 0; i < spray.size() * 32; i += 8) {
+                float kind = spray.vertices()[i + 5];
+                ribbons |= kind >= 500 && kind < 600;
+                clots |= kind >= 600 && kind < 700;
+            }
+            float[] before = spray.vertices().clone();
+            assertArrayEquals(before, geysers.collect(camera, 7, time, 2, wind).vertices(),
+                  "Changing gravity cannot move the burst until the magma clock advances");
+        }
+        assertTrue(ribbons && clots && least > 0 && most > least * 2, "Low splashes continue between bursts");
+        assertEquals(0, geysers.collect(camera, 7, 1, 0, wind).size());
+        geysers.begin();
+        var pose = new Matrix4().setToTranslation(impact.origin());
+        var vent = GpuGeysers.emitter("scenery/geysers/magma", pose, 0);
+        geysers.add(List.of(vent), camera);
+        int steam = geysers.collect(camera, 7, 0, 0, wind).size();
+        assertTrue(steam > 0);
+        int peak = 0;
+        for (int frame = 0; frame < 180; frame++) {
+            peak = Math.max(peak, geysers.collect(camera, 7, frame / 30f, 9.81f, wind).size());
+        }
+        assertTrue(peak > steam && peak <= 96, "Magma vents retain steam and share the same bounded spray batch");
+    }
+
+    @Test
     void dropletsAdvanceOnTheSharedClockAndStayWithinTheCullingEnvelope() {
         var source = GpuGeysers.emitter("scenery/geysers/water-erupting", new Matrix4(), .84f);
         var geysers = new GpuGeysers();
@@ -105,14 +177,14 @@ class GpuGeysersTest {
         var motion = new BoardWind.Motion();
         var breeze = new Vector3();
         motion.update(new Vector3(1, 0, .8f), 5, breeze);
-        var spray = geysers.collect(camera, 5, 9.8f, motion.trail());
+        var spray = geysers.collect(camera, 5, 5, 9.8f, motion.trail());
         assertTrue(spray.size() > 25);
         float[] before = spray.vertices().clone();
         motion.update(Vector3.Zero, 5, breeze);
-        assertArrayEquals(before, geysers.collect(camera, 5, 9.8f, motion.trail()).vertices(), .0001f);
+        assertArrayEquals(before, geysers.collect(camera, 5, 5, 9.8f, motion.trail()).vertices(), .0001f);
         var calm = new BoardWind.Motion();
         calm.update(Vector3.Zero, 5, breeze);
-        var still = geysers.collect(camera, 5, 9.8f, calm.trail());
+        var still = geysers.collect(camera, 5, 5, 9.8f, calm.trail());
         boolean steam = false, jet = false, drops = false;
         for (int i = 0; i < still.size() * 32; i += 8) {
             if (Math.abs(before[i] - still.vertices()[i]) < .01f) { continue; }
