@@ -43,7 +43,7 @@ public final class VulkanDevice implements AutoCloseable {
     private String name;
     private int apiVersion;
     private boolean portability;
-    private boolean indirectFirstInstance;
+    private boolean indirectFirstInstance, independentBlend, bc4;
     private int indirectLimit, maxImageArrayLayers;
     private float maxAnisotropy;
     private int[] memoryTypes;
@@ -80,6 +80,8 @@ public final class VulkanDevice implements AutoCloseable {
     public VkDevice handle() { return device; }
     public VkPhysicalDevice physical() { return physical; }
     public boolean indirectFirstInstance() { return indirectFirstInstance; }
+    public boolean independentBlend() { return independentBlend; }
+    public boolean bc4() { return bc4; }
     public int indirectLimit() { return indirectLimit; }
     public float maxAnisotropy() { return maxAnisotropy; }
     public int maxImageArrayLayers() { return maxImageArrayLayers; }
@@ -244,6 +246,14 @@ public final class VulkanDevice implements AutoCloseable {
         }
     }
 
+    private boolean supportsBc4(MemoryStack stack) {
+        var format = VkFormatProperties.malloc(stack);
+        vkGetPhysicalDeviceFormatProperties(physical, VK_FORMAT_BC4_UNORM_BLOCK, format);
+        int required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+              | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        return (format.optimalTilingFeatures() & required) == required;
+    }
+
     private void createDevice() {
         try (var stack = MemoryStack.stackPush()) {
             var queues = VkDeviceQueueCreateInfo.calloc(1, stack).sType$Default()
@@ -255,11 +265,15 @@ public final class VulkanDevice implements AutoCloseable {
             var available = VkPhysicalDeviceFeatures.malloc(stack);
             vkGetPhysicalDeviceFeatures(physical, available);
             indirectFirstInstance = available.drawIndirectFirstInstance();
+            independentBlend = available.independentBlend();
+            bc4 = available.textureCompressionBC() && !Boolean.getBoolean("org.megamek.render.vulkan.disableBC4")
+                  && supportsBc4(stack);
             if (!available.samplerAnisotropy()) { maxAnisotropy = 1; }
             boolean multi = available.multiDrawIndirect();
             if (!multi) { indirectLimit = 1; }
             var enabled = VkPhysicalDeviceFeatures.calloc(stack).drawIndirectFirstInstance(indirectFirstInstance)
-                  .multiDrawIndirect(multi).samplerAnisotropy(maxAnisotropy > 1);
+                  .multiDrawIndirect(multi).independentBlend(independentBlend).textureCompressionBC(bc4)
+                  .samplerAnisotropy(maxAnisotropy > 1);
             var info = VkDeviceCreateInfo.calloc(stack).sType$Default().pQueueCreateInfos(queues)
                   .pEnabledFeatures(enabled);
             var names = stack.mallocPointer(3);

@@ -8,7 +8,8 @@ layout(std430, binding=14) readonly buffer GroundChanges {
     float u_activeShocks;
     vec2 u_groundDamageSize;
     vec2 u_groundScorch;
-    int u_surfacePages[];
+    // Four floats per material with the sparse five-word damage records immediately after the table.
+    int u_surfaceData[];
 };
 #define u_shockCount int(u_activeShocks)
 #else

@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, TRANSLUCENT, OVERLAY }
+    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, TRANSLUCENT, OVERLAY }
     private final boolean wireframe, template, overlay, units;
     private long layout, pipeline;
 
@@ -41,6 +41,17 @@ public final class VulkanMeshPass implements AutoCloseable {
     public static VulkanMeshPass specialized(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, int... constants) {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.MESH, constants);
+    }
+
+    /**
+     * A surface with straight alpha and ordinary depth and ID writes. Fragment constant 0 selects blending.
+     * Without independent blending the shader must discard uncovered samples and return opaque color.
+     */
+    public static VulkanMeshPass coverage(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        boolean blend = gpu.independentBlend();
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0,
+              blend ? Input.COVERAGE : Input.MESH, blend ? VK_TRUE : VK_FALSE);
     }
 
     /** Write color on or behind the existing surface without changing its reversed depth. */
@@ -160,8 +171,11 @@ public final class VulkanMeshPass implements AutoCloseable {
             boolean translucent = input == Input.TRANSLUCENT;
             if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
             if (overlay) { depth = null; }
-            var outputs = depthOnly ? null : overlay || translucent
-                  ? VulkanGraphicsPipeline.premultiplied(stack) : VulkanGraphicsPipeline.opaque(stack);
+            var outputs = depthOnly ? null : switch (input) {
+                case OVERLAY, TRANSLUCENT -> VulkanGraphicsPipeline.premultiplied(stack);
+                case COVERAGE -> VulkanGraphicsPipeline.coverage(stack);
+                default -> VulkanGraphicsPipeline.opaque(stack);
+            };
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs,
                   translucent ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, fragmentConstants);

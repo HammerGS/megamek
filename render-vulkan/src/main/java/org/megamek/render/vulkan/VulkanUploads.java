@@ -68,16 +68,22 @@ public final class VulkanUploads implements AutoCloseable {
     static int alignedBytes(int bytes) { return Math.addExact(bytes, 3) & -4; }
 
     /** Consume the returned range before reserving another. A full region may be submitted immediately. */
-    Range reserve(int bytes) {
+    Range reserve(int bytes) { return reserve(bytes, 4); }
+
+    /** Compressed image copies also align the buffer offset to the texel block size. */
+    Range reserve(int bytes, int alignment) {
         command();
         int length = alignedBytes(bytes);
         if (bytes <= 0 || length > capacity) { throw new IllegalArgumentException("Invalid upload size " + bytes); }
-        if (length > capacity - used) {
+        int padding = -used & (alignment - 1);
+        if (length > capacity - used - padding) {
             if (second == null) { throw new IllegalArgumentException("Upload exceeds staging buffer"); }
             current.submit();
             current = current == first ? second : first;
             cmd = current.begin();
             used = 0;
+        } else {
+            used += padding;
         }
         int offset = (current == first ? 0 : capacity) + used;
         used += length;

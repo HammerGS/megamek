@@ -28,6 +28,8 @@ layout(std140, binding=5) uniform Board {
     mat4 u_cloudProjection; // Zero for a clear or tactical sky.
     vec4 u_sprayPath[5]; // Pairs of XY displacements at half-second intervals.
     float u_normalMaps;
+    float u_parallax;
+    float u_reliefLayers;
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

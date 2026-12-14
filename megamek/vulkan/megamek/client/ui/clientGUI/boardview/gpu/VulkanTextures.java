@@ -41,7 +41,7 @@ final class VulkanTextures {
     private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final Planes standard, trees;
-    private final float[] coordinates;
+    private final float[] coordinates, relief;
     private final int metalLayers;
     private final ByteBuffer metal;
 
@@ -58,6 +58,8 @@ final class VulkanTextures {
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
     ByteBuffer finish() { return standard.finish.duplicate(); }
+    /** Signed UV depths and the deep parallax layer range, indexed by physical layer before the metal selector. */
+    float[] relief() { return relief; }
     int metalLayers() { return metalLayers; }
     ByteBuffer metal() { return metal == null ? null : metal.duplicate(); }
 
@@ -104,14 +106,15 @@ final class VulkanTextures {
     static boolean impostor(String materialId) { return "impostor".equals(materialId); }
 
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
-    private record Maps(String color, String normal, String finish, String occlusion, boolean paint) {
+    private record Maps(String color, String normal, String finish, String occlusion, boolean paint,
+          RigidGlb.Relief relief) {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
             this(m.id().startsWith("flag:") ? m.id()
                         : m.canopy() ? "canopy:" + key(m.albedo())
                         : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
                   impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
-                  key(m.finish()), key(m.occlusion()), m.paintMask());
+                  key(m.finish()), key(m.occlusion()), m.paintMask(), m.relief());
         }
 
         private static String key(RigidGlb.Image image) { return image == null ? null : image.key(); }
@@ -141,6 +144,7 @@ final class VulkanTextures {
             standard = new Planes(1, 1, 1);
             trees = null;
             coordinates = new float[0];
+            relief = new float[0];
             metalLayers = 0;
             metal = null;
             return;
@@ -148,6 +152,7 @@ final class VulkanTextures {
         standard = new Planes(SIZE, SIZE, unique.size());
         trees = atlases.isEmpty() ? null : new Planes(384, 192, atlases.size());
         coordinates = new float[layers()];
+        relief = reliefParameters(unique);
         byte[][] metals = new byte[layers()][];
         unique.addAll(atlases);
         // Limit simultaneous decodes of full-size source maps. Workers write disjoint absolute layer slices.
@@ -202,11 +207,25 @@ final class VulkanTextures {
         }
     }
 
+    private static float[] reliefParameters(List<VulkanModel.Material> layers) {
+        float[] values = null;
+        for (int i = 0; i < layers.size(); i++) {
+            var map = layers.get(i).relief();
+            if (map == null) { continue; }
+            if (values == null) { values = new float[4 * layers.size()]; }
+            values[4 * i] = map.depthU();
+            values[4 * i + 1] = map.depthV();
+            values[4 * i + 2] = map.minimumLayers();
+            values[4 * i + 3] = map.maximumLayers();
+        }
+        return values == null ? new float[0] : values;
+    }
+
     private String cacheKey(VulkanModel.Material m, Planes target) {
         String format = target == trees ? "Vulkan atlas " + target.width + "x" + target.height
               : "Vulkan material " + SIZE;
         var parts = new ArrayList<>(List.of(format, new Maps(m).toString()));
-        for (var image : new RigidGlb.Image[] { m.albedo(), m.normal(), m.finish(), m.occlusion() }) {
+        for (var image : new RigidGlb.Image[] { m.albedo(), m.normal(), m.finish(), m.occlusion(), m.height() }) {
             // Embedded images retain their path and index even when a GLB is edited.
             if (image != null && image.encoded() != null) { parts.add(GpuTextureCompression.digest(image.encoded())); }
         }
@@ -231,7 +250,7 @@ final class VulkanTextures {
                 atlas(slot, m);
                 return null;
             }
-            if (artwork == null) { color(slot, m); }
+            if (artwork == null) { color(slot, m, scratch); }
             else { cutout(target, slot, BoardFlagCloth.paint(artwork.flag(), artwork.colours())); }
             return finish(slot, m, scratch);
         });
@@ -299,16 +318,22 @@ final class VulkanTextures {
         } finally { shape.dispose(); }
     }
 
-    private void color(int slot, VulkanModel.Material m) {
+    private void color(int slot, VulkanModel.Material m, ByteBuffer scratch) {
         if (GpuBiomeVegetation.SEDGE.equals(m.id())) {
             cutout(standard, slot, GpuMaterialMaps.color(GpuBiomeVegetation.SEDGE));
             return;
         }
         var image = new Pixmap(SIZE, SIZE, Pixmap.Format.RGBA8888);
         try {
-            var layout = pixels(image.getPixels(), m.albedo(), ModelTexture.USAGE_DIFFUSE);
-            if (layout == GpuMaterialMaps.Layout.COLOR_HEIGHT) {
-                box(standard, slot, standard.color, image.getPixels());
+            var rgba = image.getPixels();
+            var layout = pixels(rgba, m.albedo(), ModelTexture.USAGE_DIFFUSE);
+            if (m.height() != null) {
+                // HEIGHT applies the authored inversion. Filter height linearly, independently of colour coverage.
+                pixels(scratch, m.height(), GpuMaterialMaps.HEIGHT_USAGE);
+                for (int at = 0; at < rgba.capacity(); at += 4) { rgba.put(at + 3, scratch.get(at)); }
+            }
+            if (layout == GpuMaterialMaps.Layout.COLOR_HEIGHT || m.height() != null) {
+                box(standard, slot, standard.color, rgba);
             } else {
                 colorLevels(standard, slot, image, m.paintMask());
             }

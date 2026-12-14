@@ -11,8 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
 import com.badlogic.gdx.math.Matrix4;
@@ -236,7 +237,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var roads = new VulkanRoads(builder.assets);
         var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
         var paint = BoardDecals.index(scene);
-        Consumer<GpuTerrain.Prepared> emit = prepared -> {
+        BiConsumer<GpuTerrain.Prepared, ForkJoinPool> emit = (prepared, workers) -> {
             load.check();
             // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
             var owners = new ArrayList<>(prepared.topography().keySet());
@@ -252,7 +253,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             props.collect(scene, prepared, owners, load.planting);
             packing.advance();
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
-            roads.collect(prepared);
+            roads.collect(prepared, workers);
             packing.advance();
             water.collect(scene, prepared, owners);
             packing.advance();
@@ -283,11 +284,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     var section = load.progress.start();
                     var next = workers.submit(() -> settings.call(() -> GpuTerrain.preparePersistent(scene, column, row,
                           floor, load.lod, currents, settings, paint, load::check, section, masks, load.roots)));
-                    if (previous != null) { emit.accept(previous.join()); }
+                    if (previous != null) { emit.accept(previous.join(), workers); }
                     previous = next;
                 }
             }
-            if (previous != null) { emit.accept(previous.join()); }
+            if (previous != null) { emit.accept(previous.join(), workers); }
             sky = heights.join();
         }
         props.decorations(scene, picking, builder.bridges, builder.buildings);
@@ -654,16 +655,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void patch(Coords at, String name, float[] data, int count, short[] order, int length) {
         beginHex(at);
         var layer = surfaces.computeIfAbsent(name, this::surface);
-        String road = name.startsWith("roads/") ? name.substring("roads/".length()) : null;
-        // Keep the fractional part below .5, as for the metal selector. The atlas still samples the same mask.
-        float retention = GpuTerrain.roadResponse(road) * .25f;
+        // The mask region occupies the second lane. Both road finish factors fit in the first as UNORM12.
+        int finish = Math.round(Math.clamp(layer.material().roughness(), 0, 1) * 4095) << 12
+              | Math.round(Math.clamp(layer.material().metallic(), 0, 1) * 4095);
         int base = vertices.size / 16;
         for (int i = 0; i < count * 16; i += 16) {
             box.ext(data[i], data[i + 1], data[i + 2]);
-            data[i + 12] = layer.material().roughness();
-            data[i + 13] = layer.material().metallic();
-            // Negative cutoffs identify masked coats. Their tint carries both sets of mask coordinates.
-            data[i + 14] = -1 - data[i + 14] - retention;
+            data[i + 12] = finish;
             data[i + 15] = layer.index();
         }
         vertices.addAll(data, 0, count * 16);

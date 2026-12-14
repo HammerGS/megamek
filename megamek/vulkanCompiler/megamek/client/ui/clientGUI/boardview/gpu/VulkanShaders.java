@@ -62,7 +62,12 @@ public final class VulkanShaders {
                   : "uniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
         }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
-        if (vulkan && !shadow && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
+        boolean road = file.equals("road.frag");
+        if (road) {
+            file = "mesh.frag";
+            prefix += "#define ROAD_PASS\n";
+        }
+        if (!shadow && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
         if (file.equals("soil.vert")) {
             return prefix + "#define SOIL_PASS\n" + read("board-parameters.glsl") + "\n"
                   + read("mesh.vert").replace("INSTANCE_PLACE", placement());
@@ -102,7 +107,8 @@ public final class VulkanShaders {
         }
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");
-            return prefix + source.replace("// MAP_GROWTH", growth);
+            return prefix + source.replace("// MAP_GROWTH", String.join("\n", growth, read("road-mask.glsl"),
+                  read("road-track.glsl")));
         }
         if (file.equals("reeds.vert")) {
             String reeds = String.join("\n", damage(), read("terrain-vegetation-wind.glsl"),
@@ -161,6 +167,7 @@ public final class VulkanShaders {
                             read("liquid-flow.glsl"), molten));
             }
             lighting += "\n" + read("model-frame.glsl");
+            if (vulkan && file.equals("mesh.frag")) { lighting += "\n" + read("model-parallax.glsl"); }
             if (impostor) {
                 prefix += "#define IMPOSTOR_PASS\n";
                 lighting += "\n" + read("impostor-sample.glsl")
@@ -187,6 +194,12 @@ public final class VulkanShaders {
                     lighting += "\n" + read("backdrop-clouds.glsl") + "\n" + read("rain-surface.glsl")
                           + "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
                           + damage() + "\n" + read("scar-material.glsl");
+                    if (road) {
+                        lighting += "\n" + String.join("\n", read("road-mask.glsl"), read("road-track.glsl"),
+                              "const vec4 roadProfile = vec4(" + BoardRoad.JOIN_REACH + ", " + BoardRoad.WHEEL_OFFSET
+                                    + ", " + BoardRoad.TRACK_HALF_WIDTH + ", " + GpuRoads.WHEEL_TINT + ");",
+                              read("board-road.glsl").replace("// ROAD_WEAR", read("road-wear.glsl")));
+                    }
                 }
             }
             String dissolve = read("level-dissolve.glsl")
@@ -298,7 +311,7 @@ public final class VulkanShaders {
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
-                  "spray.vert", "spray.frag" }) {
+                  "spray.vert", "spray.frag", "road.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

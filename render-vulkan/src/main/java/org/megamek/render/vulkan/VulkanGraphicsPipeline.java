@@ -76,6 +76,15 @@ final class VulkanGraphicsPipeline {
         return outputs;
     }
 
+    /** Straight coverage blends RGB over the opaque scene. Leave its alpha intact and write the ID unblended. */
+    static VkPipelineColorBlendAttachmentState.Buffer coverage(MemoryStack stack) {
+        var outputs = opaque(stack);
+        outputs.get(0).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT)
+              .blendEnable(true).srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
+              .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+        return outputs;
+    }
+
     static VkPipelineColorBlendAttachmentState.Buffer premultiplied(MemoryStack stack) {
         return VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15).blendEnable(true)
               .srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)

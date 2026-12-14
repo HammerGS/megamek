@@ -23,17 +23,35 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
           RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
-          float boardUV, boolean blended, boolean paintMask) {
+          float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height) {
+        Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
+              RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
+              float boardUV, boolean blended, boolean paintMask) {
+            this(id, baseColor, roughness, metallic, alphaCutoff, albedo, normal, finish, occlusion, boardUV,
+                  blended, paintMask, null, null);
+        }
+
         static Material read(RigidGlb.Data source, ModelMaterial model) {
             String id = model.id;
             var surface = id.equals(AuthoredBoardClip.CAP) ? new RigidGlb.Surface(.85f, 0, null)
                   : Objects.requireNonNull(source.surfaces.get(id), id);
             var c = model.diffuse;
+            boolean blended = source.blends.containsKey(id) || model.opacity < 1;
+            boolean paint = source.paintMasks.contains(id);
+            // Only opaque UV surfaces can lend their alpha channel to relief. Projected terrain owns its height.
+            var relief = surface.relief();
+            if (relief != null && (blended || paint || c.a < 1 || source.alphaTests.containsKey(id)
+                  || GpuTerrain.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
+                  || GpuBiomeVegetation.SEDGE.equals(id) || (surface.board() != null && GpuMaterialMaps.sculpted(surface.board()))
+                  || (relief.depthU() == 0 && relief.depthV() == 0))) {
+                relief = null;
+            }
+            var height = relief == null ? null : Objects.requireNonNull(source.images.get(relief.map()), relief.map());
             return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(), surface.metallic(),
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
                   image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
-                  source.blends.containsKey(id) || model.opacity < 1, source.paintMasks.contains(id));
+                  blended, paint, relief, height);
         }
 
         boolean canopy() { return GpuTerrain.canopyCard(id); }

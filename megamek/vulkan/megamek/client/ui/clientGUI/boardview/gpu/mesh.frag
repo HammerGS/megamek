@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(SOIL_PASS) || defined(CRUST_PASS)
-// These pipelines draw only the opaque prefix before firstRoad. Coats, cutouts and dissolves use mesh.frag.
+// These pipelines draw only the opaque prefix before firstRoad. Coats and cutouts need late depth tests.
 #define OPAQUE_GROUND
 layout(early_fragment_tests) in;
 #endif
@@ -107,12 +107,12 @@ vec4 surfaceDamage(vec3 normal, vec3 wx, vec3 wy) {
     uint slot = (uint(surfaceOwner) * 31u ^ uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u
           ^ uint(cell.z) * 83492791u ^ uint(side)) & mask;
     for (;;) {
-        uint at = slot * 5u;
-        int owner = u_surfacePages[at];
+        uint at = uint(u_reliefLayers) * 4u + slot * 5u;
+        int owner = u_surfaceData[at];
         if (owner == 0) { return vec4(0.0); }
-        int page = u_surfacePages[at + 4];
-        if (owner == surfaceOwner && (page & 7) == side && u_surfacePages[at + 1] == cell.x
-              && u_surfacePages[at + 2] == cell.y && u_surfacePages[at + 3] == cell.z) {
+        int page = u_surfaceData[at + 4];
+        if (owner == surfaceOwner && (page & 7) == side && u_surfaceData[at + 1] == cell.x
+              && u_surfaceData[at + 2] == cell.y && u_surfaceData[at + 3] == cell.z) {
             vec2 p = axis == 0 ? local.yz : axis == 1 ? local.xz : local.xy;
             vec2 dx = axis == 0 ? wx.yz : axis == 1 ? wx.xz : wx.xy;
             vec2 dy = axis == 0 ? wy.yz : axis == 1 ? wy.xz : wy.xy;
@@ -413,11 +413,16 @@ void main() {
     vec2 dx = dFdx(texels), dy = dFdy(texels);
     float footprint = max(dot(dx, dx), dot(dy, dy));
     float lod = 0.5 * log2(max(1.0, footprint));
-    bool mixed = surface.w < 0.0;
-#ifdef OPAQUE_GROUND
-    const bool coat = false;
+#ifdef ROAD_PASS
+    const bool mixed = false, coat = true;
+    float roadOpacity, roadWater, roadResponse;
 #else
+    bool mixed = surface.w < 0.0;
+#ifdef SHADOW_PASS
     bool coat = surface.z < 0.0;
+#else
+    const bool coat = false;
+#endif
 #endif
     vec4 base;
 #ifdef SHADOW_PASS
@@ -432,14 +437,36 @@ void main() {
     vec3 N = slopeNormal;
 #ifdef THIN_LIGHTING
     // The branch plane supplies UV gradients and coverage. Its winding is unrelated to the foliage normal.
-    bool canopy = canopyCard();
+    bool canopy = !coat && canopyCard();
     if (canopy) { face = dot(N, V) < 0.0 ? -N : N; }
 #endif
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
     vec3 orm;
+#ifdef ROAD_PASS
+    const bool projected = false;
+    float layer = -1.0 - surface.z;
+    int tag = int(round(fract(layer) * 64.0));
+    vec4 mask = roadMask(vec3(tint.xy, floor(layer)), surface.y);
+    // Differentiate the continuous slab phase before unwrapping it. This keeps the mip and tangent
+    // frame stable at the join between two slab periods, including when a section curves.
+    vec2 phase = (mask.rg * 255.0 - 128.0) / 127.0;
+    vec2 turn = vec2(-phase.y, phase.x) / (6.2831853 * max(dot(phase, phase), .0001));
+    vec2 slabX = vec2(dFdx(mask.b), dot(turn, dFdx(phase)));
+    vec2 slabY = vec2(dFdy(mask.b), dot(turn, dFdy(phase)));
+    if ((tag & 15) == 0) {
+        uv.xy = vec2(mask.b, dot(phase, phase) > .000001 ? atan(phase.y, phase.x) / 6.2831853 : 0.0);
+        du = slabX;
+        dv = slabY;
+        float size = float(textureSize(u_albedo, 0).x);
+        lod = .5 * log2(max(1.0, max(dot(du, du), dot(dv, dv)) * size * size));
+    }
+    vec3 anchored = uv;
+#else
+    bool projected = mixed || surface.x < 0.0;
+#endif
 #ifdef VK_BOARD
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
-    if (surface.y == -10.0) {
+    if (!coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
         vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
         outColor = vec4(toDisplay(exposed(sky)), 1.0);
@@ -447,7 +474,6 @@ void main() {
         return;
     }
     vec2 rain;
-    bool projected = mixed || surface.x < 0.0;
 #ifdef CRUST_PASS
     prepareCrust(slopeNormal, V);
 #endif
@@ -463,14 +489,56 @@ void main() {
 #endif
     {
         vec2 xy;
-        base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
-        orm = materialAt(uv, lod, mat2(0.0), false, xy) * vec3(1.0, surface.xy);
         vec3 tangent, bitangent;
-        if (u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
-            xy = xy * 2.0 - 1.0;
-            vec3 mapped = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
-            N = normalize(mat3(tangent, bitangent, N) * mapped);
+        bool mapped = u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent);
+#if defined(THIN_LIGHTING) && defined(VK_BOARD)
+        // Move the material together. The coat mask, silhouette coverage and world-space damage stay fixed.
+        if (mapped && u_parallax > .5 && uv.z < u_reliefLayers) {
+            int at = 4 * int(uv.z);
+            vec4 relief = intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1],
+                  u_surfaceData[at + 2], u_surfaceData[at + 3]));
+            uv.xy += modelParallax(uv, relief, V, tangent, bitangent, N, du, dv);
         }
+#endif
+        base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
+#ifdef ROAD_PASS
+        int factors = int(surface.x);
+        vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
+#else
+        vec2 finish = surface.xy;
+#endif
+        orm = materialAt(uv, lod, mat2(0.0), false, xy) * vec3(1.0, finish);
+#ifdef THIN_LIGHTING
+        // A canopy card carries leaf transmission in the roughness channel. Snow blocks transmission.
+        if (canopy) {
+            orm.b = surface.y == -2.0 ? -orm.g : 0.0;
+            orm.g = 1.0;
+        }
+#endif
+#ifdef ROAD_PASS
+        vec2 metres = vec2(world.x, -world.y) / u_boardScale.z;
+        float pixel = max(max(length(wx.xy), length(wy.xy)) / u_boardScale.z, .00001);
+        vec3 bump;
+        // Anchor cutouts to the unshifted height so changing parallax never changes depth or IDs.
+        float grain = all(equal(uv.xy, anchored.xy)) ? base.a : textureLod(u_albedo, anchored, lod).a;
+        roadOpacity = roadCoat(mask, tag, metres, pixel, anchored, lod, grain, base, orm, bump, roadWater, roadResponse);
+#endif
+        if (mapped) {
+#ifdef ROAD_PASS
+            xy = (xy * 255.0 - 128.0) / 127.0;
+#else
+            xy = xy * 2.0 - 1.0;
+#endif
+            vec3 detail = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+#ifdef ROAD_PASS
+            detail.xy *= bump.z;
+#endif
+            N = normalize(mat3(tangent, bitangent, N) * detail);
+        }
+#ifdef ROAD_PASS
+        // Rut walls and potholes come from the road profile, independently of the normal texture.
+        N = normalize(N + vec3(bump.xy, 0.0));
+#endif
     }
     N *= side;
     float film = 0.0;
@@ -650,7 +718,9 @@ void main() {
     }
 #endif
     if (u_wetness > 0.0 && (projected || coat)) {
-        if (coat) { rain = vec2(fract(-1.0 - surface.z) * 4.0, smoothstep(.2, .8, slopeNormal.z)); }
+#ifdef ROAD_PASS
+        rain = vec2(roadResponse, smoothstep(.2, .8, slopeNormal.z));
+#endif
         float wet = u_wetness * rain.y;
 #ifdef SOIL_PASS
         if (bankProfile.y < 0.0) { wet *= 1.0 - smoothstep(0.0, 1.0, -bankProfile.x); }
@@ -664,7 +734,11 @@ void main() {
             float pixels = inversesqrt(max(1e-10, min(dot(dx, dx), dot(dy, dy))));
             float detail = clamp((pixels - 12.0) / 28.0, 0.0, 1.0);
             if (detail > 0.0) {
-                float pool = rainPuddle(p, wet, rain.x) * smoothstep(.97, .999, face.z) * detail;
+                float pool = rainPuddle(p, wet, rain.x);
+#ifdef ROAD_PASS
+                pool = max(pool, roadWater * smoothstep(.1, .8, wet));
+#endif
+                pool *= smoothstep(.97, .999, face.z) * detail;
                 if (pool > 0.0) {
                     vec2 rings = rainRippleField(p, rainRippleDetail(dx, dy)).xy;
                     N = normalize(mix(N, normalize(vec3(rings, 1.0)), pool * retention));
@@ -681,8 +755,6 @@ void main() {
         float wet = surface.y == -2.0 ? u_wetness : 0.0;
         absorption = .2 * wet;
         film = .15 * wet;
-        orm.b = surface.y == -2.0 ? -orm.g : 0.0;
-        orm.g = 1.0;
     }
 #endif
     if (absorption > 0.0) { base.rgb = wetAlbedo(base.rgb, absorption); }
@@ -728,7 +800,11 @@ void main() {
 #ifndef OPAQUE_GROUND
     if (coat) {
         if (any(lessThan(tint.zw, vec2(0.0))) || any(greaterThan(tint.zw, vec2(1.0)))) { discard; }
-        if (textureLod(u_mask, vec3(tint.xy, -1.0 - surface.z), 0.0).r < 0.5) { discard; }
+#ifdef ROAD_PASS
+        if (roadOpacity <= 0.0 || (!blendRoad && roadOpacity < .5)) { discard; }
+#else
+        if (textureLod(u_mask, vec3(tint.xy, floor(-1.0 - surface.z)), 0.0).r < .5) { discard; }
+#endif
     } else if (!mixed && surface.z > 0.0) {
         float alpha = base.a;
         if (abs(alpha - surface.z) < 0.01) {
@@ -785,6 +861,9 @@ void main() {
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
+#ifdef ROAD_PASS
+    if (blendRoad) { outColor.a = roadOpacity; }
+#endif
     outID = objectID;
 #endif
 }

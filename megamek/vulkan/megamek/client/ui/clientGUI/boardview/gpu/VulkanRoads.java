@@ -2,12 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -16,11 +17,11 @@ import megamek.common.board.Coords;
 
 /** Collects the prepared road coats without retaining their terrain chunks, then packs the board's coverage masks. */
 final class VulkanRoads {
-    /** Tightly packed R8_UNORM layers, sampled linearly at level zero. */
+    /** BC4 layers. Each mask uses one cell for coverage, plus three adjacent cells for variable colour or wear. */
     record Atlas(int width, int height, int layers, ByteBuffer pixels) { }
 
     interface Sink {
-        /** Borrowed vertices in order of position, normal, UV, atlas UV, local mask UV, two free lanes, layer and slot. */
+        /** Borrowed vertices with position, normal, UV, atlas UV, local mask UV, finish, mask region, coat tag and slot. */
         void patch(Coords owner, String material, float[] vertices, int vertexCount, short[] indices, int indexCount);
     }
 
@@ -36,7 +37,7 @@ final class VulkanRoads {
     private float[] scratch = new float[0];
 
     // Keep just position, normal and the two UV pairs until the shared mask has a place.
-    private record Coat(Coords owner, String material, Cell cell, float[] data, short[] indices) {
+    private record Coat(Coords owner, String material, int metadata, Cell cell, float[] data, short[] indices) {
         int vertexCount() { return data.length / 10; }
     }
 
@@ -48,7 +49,7 @@ final class VulkanRoads {
         mesh.begin(GpuRoads.VERTICES, GL20.GL_TRIANGLES);
     }
 
-    void collect(GpuTerrain.Prepared prepared) {
+    void collect(GpuTerrain.Prepared prepared, ForkJoinPool workers) {
         var owners = new ArrayList<>(prepared.roads().keySet());
         owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
         for (Coords owner : owners) {
@@ -61,17 +62,18 @@ final class VulkanRoads {
                 String material = road == null ? "terrain/surfaces/" + texture : "roads/" + road;
                 float coverage = road == null ? assets.sculptCoverage(texture) : assets.roadCoverage(material);
                 var mask = new GpuRoads.Mask(LOCAL, p.mask());
+                var cell = cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers));
                 // Prepared triangles already carry the lift. A slab side can append four vertices per request.
                 GpuRoads.write(() -> {
-                    if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p.mask().pixels()); }
+                    if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p, cell); }
                     return mesh;
                 }, p.triangles(), p.patch(), mask, surface, p.source().coords(), p.flat(), 0, coverage, false, null);
-                save(owner, material, p.mask().pixels());
+                save(owner, material, p, cell);
             }
         }
     }
 
-    private void save(Coords owner, String material, BoardScene.Pixels pixels) {
+    private void save(Coords owner, String material, GpuTerrain.RoadPatch patch, Cell cell) {
         int count = mesh.getNumVertices();
         if (count == 0) { return; }
         int stride = mesh.getFloatsPerVertex();
@@ -86,25 +88,35 @@ final class VulkanRoads {
         short[] indices = new short[mesh.getNumIndices()];
         mesh.getIndices(indices, 0);
         mesh.clear();
-        coats.add(new Coat(owner, material, cells.computeIfAbsent(pixels, Cell::new), data, indices));
+        int metadata = GpuRoads.finish(patch.patch()) + 8;
+        if ("roads/dirt".equals(material)) { metadata |= 16; }
+        coats.add(new Coat(owner, material, metadata, cell, data, indices));
     }
 
-    /** One texel of repeated edge on all sides keeps bilinear samples inside this mask's cell. */
+    /** Compress each unique mask once while later terrain sections are preparing. */
     private static final class Cell {
-        final BoardScene.Pixels pixels;
+        final int width, height;
+        final ForkJoinTask<GpuRoadMaskAtlas.Cell> task;
         int x, y, layer;
 
-        Cell(BoardScene.Pixels pixels) { this.pixels = pixels; }
+        Cell(BoardScene.Pixels pixels, ForkJoinPool workers) {
+            width = pixels.width();
+            height = pixels.height();
+            task = workers.submit(() -> GpuRoadMaskAtlas.encode(pixels));
+        }
 
-        void write(ByteBuffer out, int width, int height, IntBuffer row) {
-            int w = pixels.width(), h = pixels.height();
-            for (int r = -1; r <= h; r++) {
-                // writeRgba expands compressed runs once. The low byte is coverage even on a tinted or worn coat.
-                pixels.writeRgba(row.clear(), Math.clamp(r, 0, h - 1) * w, w);
-                int start = (layer * height + y + r) * width + x;
-                out.put(start - 1, (byte) row.get(0));
-                for (int i = 0; i < w; i++) { out.put(start + i, (byte) row.get(i)); }
-                out.put(start + w, (byte) row.get(w - 1));
+        // One exact 24-bit tint (0xRRGGBB) or the negative stride to the three wear channels, in texels.
+        float region() {
+            var mask = task.join();
+            return mask.tint() >= 0 ? mask.tint() : -((mask.width() / 2 << 12) | mask.height() / 2);
+        }
+
+        void write(ByteBuffer out, int pageWidth, int pageHeight) {
+            var mask = task.join();
+            int bytes = mask.width() / 4 * 8;
+            int at = ((layer * pageHeight + y - 1) / 4 * (pageWidth / 4) + (x - 1) / 4) * 8;
+            for (int row = 0; row < mask.height() / 4; row++) {
+                out.put(at + row * (pageWidth / 4 * 8), mask.blocks(), row * bytes, bytes);
             }
         }
     }
@@ -113,10 +125,11 @@ final class VulkanRoads {
     Atlas pack(Sink sink) {
         if (coats.isEmpty()) { return null; }
         var ordered = new ArrayList<>(cells.values());
-        ordered.sort(Comparator.comparingInt((Cell c) -> c.pixels.height()).reversed());
+        ordered.sort(Comparator.comparingInt((Cell c) -> c.task.join().height()).reversed());
         int x = 0, y = 0, bottom = 0, width = 0, height = 0, layer = 0;
         for (Cell cell : ordered) {
-            int w = cell.pixels.width() + 2, h = cell.pixels.height() + 2;
+            var mask = cell.task.join();
+            int w = mask.width(), h = mask.height();
             if (w > PAGE || h > PAGE) { throw new IllegalArgumentException("Road mask exceeds atlas page"); }
             if (x + w > PAGE) { x = 0; y = bottom; }
             if (y + h > PAGE) { x = y = bottom = 0; layer++; }
@@ -128,23 +141,25 @@ final class VulkanRoads {
             width = Math.max(width, x);
             height = Math.max(height, bottom);
         }
-        width = (width + 3) & ~3;
-        var pixels = ByteBuffer.allocateDirect(Math.multiplyExact(width * height, layer + 1));
-        var row = IntBuffer.allocate(width);
-        for (Cell cell : ordered) { cell.write(pixels, width, height, row); }
+        var pixels = ByteBuffer.allocateDirect(Math.multiplyExact(width * height / 2, layer + 1));
+        for (Cell cell : ordered) { cell.write(pixels, width, height); }
         for (Coat coat : coats) {
             var cell = coat.cell();
+            // A negative cutoff marks a coat. Five fractional bits below .5 keep array sampling on the same layer.
+            float tag = -1 - cell.layer - coat.metadata() / 64f;
+            float region = cell.region();
             int count = coat.vertexCount();
             if (scratch.length < count * 16) { scratch = new float[count * 16]; }
             for (int i = 0; i < count; i++) {
                 int at = i * 16;
                 System.arraycopy(coat.data(), i * 10, scratch, at, 8);
                 float u = coat.data()[i * 10 + 8], v = coat.data()[i * 10 + 9];
-                scratch[at + 8] = (cell.x + u * cell.pixels.width()) / width;
-                scratch[at + 9] = (cell.y + v * cell.pixels.height()) / height;
+                scratch[at + 8] = (cell.x + u * cell.width) / width;
+                scratch[at + 9] = (cell.y + v * cell.height) / height;
                 scratch[at + 10] = u;
                 scratch[at + 11] = v;
-                scratch[at + 14] = cell.layer;
+                scratch[at + 13] = region;
+                scratch[at + 14] = tag;
             }
             sink.patch(coat.owner(), coat.material(), scratch, count, coat.indices(), coat.indices().length);
         }

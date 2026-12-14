@@ -11,7 +11,7 @@ INSTANCE_PLACE
 layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=2) out vec4 weights;
-layout(location=3) flat out float maskLayer;
+layout(location=3) flat out vec2 maskRegion;
 layout(location=4) flat out uint owner;
 
 // The map needs just three shares from each ground layer: grass, earth and snow.
@@ -31,7 +31,7 @@ void main() {
     bool road = !water && !structure && surface.z < 0.0;
     // A low-altitude cloud deck has a picking ID but cannot inherit layer zero's grass.
     owner = water || road || structure || surface.y == -10.0 ? 0u : uint(recordData.y);
-    maskLayer = road ? -1.0 - surface.z : -1.0;
+    maskRegion = road ? vec2(-1.0 - surface.z, surface.y) : vec2(-1.0);
     if (road || water || structure) {
         weights = color; // Road atlas coordinates and local mask UV.
     } else if (surface.w < 0.0) {
