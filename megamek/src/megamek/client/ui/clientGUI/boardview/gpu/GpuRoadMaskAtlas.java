@@ -131,17 +131,34 @@ final class GpuRoadMaskAtlas implements Disposable {
         }
         int cells = tint < 0 ? 2 : 1;
         ByteBuffer blocks = ByteBuffer.allocateDirect(cells * cw / 4 * cells * ch / 4 * 8).order(ByteOrder.LITTLE_ENDIAN);
-        int[] block = new int[16];
+        int[] rows = new int[4], block = new int[16];
         Bc4 encoder = new Bc4();
         for (int by = 0; by < cells * ch; by += 4) {
+            int top = by % ch - 1;
+            for (int i = 0; i < 4; i++) { rows[i] = Math.clamp(top + i, 0, height - 1) * width; }
             for (int bx = 0; bx < cells * cw; bx += 4) {
                 // RGBA's shift to each cell's channel: A, then R right of it, G under it, B right of and under it.
                 int shift = bx < cw ? by < ch ? 0 : 16 : by < ch ? 24 : 8;
-                for (int i = 0; i < 16; i++) {
-                    int x = Math.clamp(bx % cw + (i & 3) - 1, 0, width - 1), y = Math.clamp(by % ch + (i >> 2) - 1, 0, height - 1);
-                    block[i] = rgba[y * width + x] >>> shift & 255;
+                int x = bx % cw - 1, x1 = x + 1, x2 = x + 2, x3 = x + 3;
+                if (x < 0 || x3 >= width) {
+                    x = Math.clamp(x, 0, width - 1);
+                    x1 = Math.min(x1, width - 1);
+                    x2 = Math.min(x2, width - 1);
+                    x3 = Math.min(x3, width - 1);
                 }
-                blocks.putLong(encoder.encode(block));
+                int first = rgba[rows[0] + x] >>> shift & 255;
+                int different = 0;
+                for (int row = 0; row < 4; row++) {
+                    int at = rows[row], i = 4 * row;
+                    block[i] = rgba[at + x] >>> shift & 255;
+                    block[i + 1] = rgba[at + x1] >>> shift & 255;
+                    block[i + 2] = rgba[at + x2] >>> shift & 255;
+                    block[i + 3] = rgba[at + x3] >>> shift & 255;
+                    different |= (first ^ block[i]) | (first ^ block[i + 1])
+                          | (first ^ block[i + 2]) | (first ^ block[i + 3]);
+                }
+                // Solid blocks use the same value for both endpoints and zero indices.
+                blocks.putLong(different == 0 ? first * 0x101L : encoder.encode(block));
             }
         }
         return new Cell(cells * cw, cells * ch, tint, blocks.flip());
@@ -166,7 +183,6 @@ final class GpuRoadMaskAtlas implements Disposable {
                     innerMax = Math.max(innerMax, v);
                 }
             }
-            if (min == max) { return max | (long) min << 8; }
             long eight = fitted(values, max, min);
             long eightError = error;
             if (eightError == 0 || min > 0 && max < 255) { return eight; }
@@ -181,6 +197,7 @@ final class GpuRoadMaskAtlas implements Disposable {
         /** Endpoints (e0, e1) with the nearest indices, and once more refitted to those indices; the better code. */
         private long fitted(int[] values, int e0, int e1) {
             long code = code(values, e0, e1);
+            if (error == 0) { return code; }
             long first = error;
             boolean eight = e0 > e1;
             double aa = 0, ab = 0, bb = 0, av = 0, bv = 0;
