@@ -134,6 +134,7 @@ final class VulkanUnits implements AutoCloseable {
     VulkanUnitVisibility outlines;
     private float growth;
     private int uploadedRuns, shadowPasses;
+    private boolean restored;
 
     void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex) {
         if (marks == null) {
@@ -342,6 +343,7 @@ final class VulkanUnits implements AutoCloseable {
             // New artwork may be entirely anonymous. It may never trigger another shadow draw.
             restore(cmd, shadow, previous);
             restore(cmd, nearShadow, previousNear);
+            restored = true;
             uploads.submit();
         }
         System.out.printf("Replaced unit artwork, %d upload bytes in %.1f ms%n", bytes, (System.nanoTime() - start) / 1e6);
@@ -420,17 +422,21 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
-          boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags) {
+          boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags, VulkanTrees trees) {
         nearShadow = near;
+        boolean redraw = refit || restored;
+        restored = false;
         if (refit) { previous.setBounds(0, 0, 0, 0); }
         if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
         if (batch == null) {
             // A deployment zone or moving cloth can be visible before the first unit is placed.
             tactical = camera.tactical();
-            if (flags != null) {
-                boolean changed = flags.update(cmd, List.of(), thermal || tactical);
-                if (changed || refit || previous.isEmpty()) { shadows(cmd, frame, shadow, previous, flags); }
-                if (near != null && (changed || nearRefit)) { shadows(cmd, nearLight, near, previousNear, flags); }
+            boolean changed = flags != null && (flags.update(cmd, List.of(), thermal || tactical) || previous.isEmpty());
+            if (changed || trees.wide.changed || redraw) {
+                shadows(cmd, frame, shadow, previous, flags, trees.wide);
+            }
+            if (near != null && (changed || redraw || nearRefit || trees.near.changed)) {
+                shadows(cmd, nearLight, near, previousNear, flags, trees.near);
             }
             return;
         }
@@ -487,7 +493,7 @@ final class VulkanUnits implements AutoCloseable {
             if (!pending.isEmpty()) { finishCombat(attacks); }
             dirty = false;
         }
-        boolean changed = false, relight = refit;
+        boolean changed = false, relight = redraw;
         boolean contacts = sensors != null && sensors.used > 0;
         if (rebuild || markerLayout || (contacts || !coins.isEmpty()) && (moved || !GpuMarkers.flat(camera.camera))) {
             if (contacts) { faceSensors(camera, seconds); }
@@ -509,41 +515,48 @@ final class VulkanUnits implements AutoCloseable {
         if (flags != null) {
             relight |= flags.update(cmd, physical, thermal || tactical) || previous.isEmpty();
         }
-        if (relight) { shadows(cmd, frame, shadow, previous, flags); }
-        if (near != null && (relight || nearRefit)) { shadows(cmd, nearLight, near, previousNear, flags); }
-        if (visible && (changed || relight || nearRefit || !Arrays.equals(culledPlanes, frame.planes))) {
+        boolean wideMoved = relight || trees.wide.changed;
+        boolean nearMoved = near != null && (relight || nearRefit || trees.near.changed);
+        if (wideMoved) { shadows(cmd, frame, shadow, previous, flags, trees.wide); }
+        if (nearMoved) { shadows(cmd, nearLight, near, previousNear, flags, trees.near); }
+        if (visible && (changed || wideMoved || nearMoved || !Arrays.equals(culledPlanes, frame.planes))) {
             batch.cullPrefix(cmd, frame.planes, 0, drawCount(), 0);
             System.arraycopy(frame.planes, 0, culledPlanes, 0, culledPlanes.length);
         }
     }
 
-    /** Restore only the old footprint. A stationary unit never requires a second light pass. */
+    /** Restore the previous footprint once, then redraw every moving caster that can overlap it. */
     private void shadows(VkCommandBuffer cmd, VulkanCamera frame, VulkanShadow shadow, Rectangle previous,
-          VulkanFlags flags) {
+          VulkanFlags flags, VulkanTrees.Layer foliage) {
         moving.inf();
         if (casters.isValid()) { moving.ext(casters); }
         if (flags != null) {
             for (var flag : flags.flags) { moving.ext(flag.posed); }
         }
         if (moving.isValid()) { frame.shadowArea(moving, shadow.size(), footprint); }
-        if (!moving.isValid() || footprint.isEmpty()) {
+        else { footprint.setBounds(0, 0, 0, 0); }
+        if (foliage.active) {
+            if (footprint.isEmpty()) { footprint.setBounds(foliage.area); }
+            else { footprint.add(foliage.area); }
+        }
+        if (footprint.isEmpty()) {
             restore(cmd, shadow, previous);
             return;
         }
-        if (casters.isValid()) {
-            batch.cullPrefix(cmd, frame.lightPlanes, 0, drawCount(), 0);
-            VulkanInstancePass.beforeDraw(cmd);
-        }
+        if (casters.isValid()) { batch.cullPrefix(cmd, frame.lightPlanes, 0, drawCount(), 0); }
+        if (foliage.active) { foliage.cull(cmd, frame); }
+        if (casters.isValid() || foliage.active) { VulkanInstancePass.beforeDraw(cmd); }
         shadowPasses++;
         shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
         if (casters.isValid()) {
             depth.bind(cmd, shadow.size(), shadow.size(), frame.camera);
             batch.draw(cmd, depth, 0, drawCount());
         }
+        if (foliage.active) { foliage.draw(cmd, frame, shadow.size()); }
         if (flags != null) { flags.shadow(cmd, shadow.size(), frame); }
         previous.setBounds(footprint);
         shadow.end(cmd);
-        if (casters.isValid()) { VulkanInstancePass.beforeRewrite(cmd); }
+        if (casters.isValid() || foliage.active) { VulkanInstancePass.beforeRewrite(cmd); }
     }
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,

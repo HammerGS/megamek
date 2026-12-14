@@ -76,6 +76,8 @@ public final class VulkanBoardPreview {
             if (updates) {
                 VulkanPlantingCheck.verify();
                 VulkanFlagCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+                VulkanTreeShadowCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+                VulkanPlacedWindCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanRailCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanEditorCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
@@ -104,6 +106,8 @@ public final class VulkanBoardPreview {
         }
         if (Boolean.getBoolean("checkWeather")) {
             VulkanFlagCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+            VulkanTreeShadowCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+            VulkanPlacedWindCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanSprayCheck.verify(args[0]);
             VulkanWeatherCheck.verify(args[0]);
         }

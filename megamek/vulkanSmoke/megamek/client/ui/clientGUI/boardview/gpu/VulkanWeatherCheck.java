@@ -375,7 +375,8 @@ final class VulkanWeatherCheck {
                 if (burning && x == 4 && y == 6) {
                     effect = new BoardFireSmoke(Terrains.FIRE_LVL_NORMAL, SmokeCloud.SMOKE_NONE);
                 }
-                tiles.add(new BoardScene.Tile(at, ground, List.of(), BoardScene.Cover.NONE, false, false,
+                // Keep the weather receiver free of swaying shrubs. The whole depth and ID images must match.
+                tiles.add(new BoardScene.Tile(at, ground, List.of(), BoardScene.Cover.NONE, true, false,
                       List.of(), null, null, effect, false, null));
             }
         }

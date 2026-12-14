@@ -11,9 +11,11 @@ layout(location=4) flat out vec4 surface;
 #ifdef SOIL_PASS
 layout(location=8) out vec3 bankProfile;
 #endif
+#if !defined(SHADOW_PASS) || defined(VK_BOARD)
+layout(location=12) in vec4 recordData;
+#endif
 #ifndef SHADOW_PASS
 layout(location=1) in vec3 normal;
-layout(location=12) in vec4 recordData;
 layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=5) flat out uint objectID;
@@ -28,6 +30,11 @@ invariant gl_Position;
 void main() {
     precise vec3 placed = placePoint(place, turn, position);
     vec4 p = vec4(placed, 1.0);
+#if defined(VK_BOARD) && !defined(SOIL_PASS)
+    // Camera and light compact the same travelling wind at the foot of each living plant.
+    vec2 lean = recordData.x > .5 ? vec2(recordData.x - 1.0, recordData.w) : vec2(0.0);
+    p.xy += lean * max(placed.z - place.z, 0.0);
+#endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
     texCoord = uv;
     tint = color;
@@ -50,11 +57,6 @@ void main() {
 #ifdef SHADOW_PASS
     precise vec4 clip = vec4(light, 1.0);
 #else
-#if defined(VK_BOARD) && !defined(SOIL_PASS)
-    // The root and the cached shadow stay at rest. The crown bends with the same front as the ground cover.
-    vec2 lean = recordData.x > .5 ? vec2(recordData.x - 1.0, recordData.w) : vec2(0.0);
-    p.xy += lean * max(placed.z - place.z, 0.0);
-#endif
     world = p.xyz;
     // Scatter carries a signed brightness variation derived once from the plant's turn.
     tint.rgb *= 1.0 + recordData.z;

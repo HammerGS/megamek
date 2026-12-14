@@ -146,7 +146,7 @@ final class VulkanProps {
                       BoardFeatures.label(tile, feature), feature.parts());
                 // An upright, unmodified living plant can use the same gusts and LODs as a native stand.
                 if (BoardWind.sways(key.path()) && key.colours().equals(BoardDecoration.Colours.NONE)
-                      && key.label() == null && key.parts() == 0 && GpuTreeInstances.placeable(pose)) {
+                      && key.label().isEmpty() && key.parts() == 0 && GpuTreeInstances.placeable(pose)) {
                     var plant = trees.computeIfAbsent(key.path(), this::tree);
                     if (plant != null) {
                         sink.tree(at, key.path(), plant.levels(), pose, placed.set(plant.bounds()).mul(pose));
@@ -180,7 +180,7 @@ final class VulkanProps {
             if (model == previous) { continue; }
             previous = model;
             RigidGlb.recolour(model, asset.colours());
-            if (asset.label() != null) { RigidGlb.label(model, asset.label()); }
+            if (!asset.label().isEmpty()) { RigidGlb.label(model, asset.label()); }
             if (asset.parts() != 0) {
                 for (int i = model.nodes.size - 1; i >= 0; i--) {
                     if (!BoardGroundCut.shown(RigidGlb.part(model.nodes.get(i).id), asset.parts())) {

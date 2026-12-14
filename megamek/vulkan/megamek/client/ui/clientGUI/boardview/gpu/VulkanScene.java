@@ -140,6 +140,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private VulkanFlags flags;
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
     private final List<VulkanBuildingPick> buildings = new ArrayList<>();
+    private final List<VulkanBuildingPick> placedPlants = new ArrayList<>();
     private final Map<VulkanModel, VulkanBuildingPick.Faces> pickMeshes = new IdentityHashMap<>();
     private String receiver;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
@@ -286,6 +287,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         props.decorations(scene, picking, builder.bridges, builder.buildings);
         builder.prepareFlags(load.atmosphere);
+        // Flags already account for these trunks via the tree stands.
+        builder.buildings.addAll(builder.placedPlants);
         var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
               floor, settings);
         return builder.finish(hits, roads, water, magma, load, sky);
@@ -686,13 +689,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         chunk.box.ext(center, radius);
         // Each near part once, including standard pipes. Fine pipe tessellation and distant LODs are alternatives.
         if (receiver != null && (mask & VulkanLod.NEAR) != 0) {
-            var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
-            buildings.add(new VulkanBuildingPick(at, transform, receiver, model.box(), faces));
+            buildings.add(pick(at, transform, model));
         }
         // Fit a label to the complete near assembly, independent of the view's current detail level.
         if ((mask & (VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR))) != 0) {
             structure.ext(model.box(), transform);
         }
+    }
+
+    private VulkanBuildingPick pick(Coords at, Matrix4 transform, VulkanModel model) {
+        var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
+        return new VulkanBuildingPick(at, transform, receiver, model.box(), faces);
     }
 
     @Override
@@ -816,19 +823,24 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void tree(Coords at, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox placed) {
+        // Retain the placed object's near pick proxy, independent of visual wind and camera LOD.
+        if (receiver != null) { placedPlants.add(pick(at, transform, levels[0])); }
         treeModels.putIfAbsent(species, levels);
         placement.clear();
         place(placement, at, transform);
         chunk.box.ext(placed);
         float diameter = placed.getDimensions(center).len();
+        // Culling reads the optional group index before replacing the record with the crown's XY shear.
+        if (BoardWind.sways(species)) {
+            placement.items[12] = 1;
+            trees.crown(species, levels[TreeLod.IMPOSTOR - 1].box(), transform);
+        }
         if (TreeLod.pixels(species) == TreeLod.SCATTER) {
             chunk.shrubDiameter = Math.max(chunk.shrubDiameter, diameter);
             double turns = Math.atan2(placement.items[5], placement.items[4]) / (2 * Math.PI);
             placement.items[14] = GpuTerrain.SCATTER_TINT * (float) (2 * (turns - Math.floor(turns)) - 1);
             placement.items[15] = groups.size();
         } else {
-            // Culling writes the visible crown's lean into the two spare components of the picking record.
-            if (BoardWind.sways(species)) { placement.items[12] = 1; }
             if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
         }
         trees.add(chunk, species, diameter, placement.items);
@@ -852,8 +864,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     previous = model;
                 }
                 int first = instances.size / InstancePass.INSTANCE_FLOATS;
-                int count = trees.reserve(name, level, instances, impostors);
-                draws.add(new Draw(start, model.indices().length, base, first, count, mask));
+                trees.reserve(name, level, instances, impostors);
+                draws.add(new Draw(start, model.indices().length, base, first, 0, mask));
                 bounds.addAll(model.bounds());
             }
         }
@@ -1097,8 +1109,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         endHex();
         int firstGlass = draws.size();
         appendGroups(panes, textures);
-        int[] jobs = new int[draws.size() * InstancePass.JOB_WORDS];
-        int[] parts = new int[draws.size() * InstancePass.PART_WORDS];
+        int jobsCount = draws.size() + trees.casterCount();
+        int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];
+        int[] parts = new int[jobsCount * InstancePass.PART_WORDS];
         int[] commands = new int[draws.size() * InstancePass.COMMAND_WORDS];
         for (int i = 0; i < draws.size(); i++) {
             var draw = draws.get(i);
@@ -1111,6 +1124,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int[] order = indices.shrink();
         load.check();
         var wire = VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws);
+        commands = trees.appendCasters(jobs, parts, commands, instances);
         var batch = new Batch(vertices.shrink(), order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire);
         bridges.forEach((at, span) -> {
             var props = roofs.putIfAbsent(at, span.bounds());

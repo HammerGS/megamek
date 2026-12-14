@@ -147,9 +147,10 @@ public final class VulkanMeshPass implements AutoCloseable {
                 for (int i = 0; i < 4; i++) { attributes.get(i + 1).set(attributes.get(instance + i)); }
                 attributes.limit(5);
             } else if (depthOnly) {
-                // The cutout shadow pass uses neither normal nor object ID.
+                // Cutout shadows omit normals but still need the per-instance deformation record.
                 attributes.get(1).set(attributes.get(6));
-                attributes.limit(6);
+                attributes.get(6).set(attributes.get(7));
+                attributes.limit(7);
             }
             var inputs = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(attributes);

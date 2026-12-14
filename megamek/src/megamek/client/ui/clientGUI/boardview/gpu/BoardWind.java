@@ -11,6 +11,7 @@ final class BoardWind {
 
     /** Only live, flexible crowns use ambient sway. Rocks, bare trunks and rigid plants keep their pose. */
     static boolean sways(String asset) {
+        if (asset.startsWith("scatter/bush-") && asset.endsWith("-levels")) { return true; }
         return asset.startsWith("vegetation/") && !BoardFeatures.rigid(asset) && !BoardTreeCoverage.bare(asset);
     }
 
@@ -24,6 +25,11 @@ final class BoardWind {
           new Wave(457 * HOUR, .12, .042, -.075),
           new Wave(997 * HOUR, .05, .019, .036)
     };
+
+    /** Bound the whole gust cycle from the forward and lateral wave amplitudes. */
+    static float peak(float strength) {
+        return Math.min(1, 1.4f * strength);
+    }
 
     /** The broad front in terrain-vegetation-wind.glsl reaches downwind flagpoles later. */
     static float flagPhase(Matrix4 pole, Vector3 prevailing, float phase) {

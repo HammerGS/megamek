@@ -32,7 +32,25 @@ class BoardWindTest {
         assertTrue(BoardWind.sways("vegetation/pine-tall"));
         assertFalse(BoardWind.sways("vegetation/tree-dead-split"));
         assertFalse(BoardWind.sways("vegetation/cactus-old"));
+        assertFalse(BoardWind.sways("vegetation/tree-dead-snow"));
+        assertFalse(BoardWind.sways("fungus/scatter-spores"));
+        assertFalse(BoardWind.sways("mars/antler-crown"));
+        assertFalse(BoardWind.sways("crystal/cover-fan"));
         assertFalse(BoardWind.sways("scatter/rock"));
+        assertFalse(BoardWind.sways("scatter/stone-block-0"));
+        assertFalse(BoardWind.sways("scatter/stone-boulder-1"));
+    }
+
+    @Test
+    void fieldShrubsAndCapturedBushesSwayInDryAndGreenBiomes() {
+        for (var surface : new BoardScene.Surface[] { BoardScene.Surface.DIRT, BoardScene.Surface.GRASS }) {
+            for (int variant = 0; variant < BoardScatter.BUSHES / 2; variant++) {
+                var asset = BoardScatter.bushAsset(surface, variant);
+                assertTrue(BoardWind.sways(asset), asset);
+            }
+        }
+        assertTrue(BoardWind.sways(BoardScatter.plantAsset(BoardScene.Surface.DESERT)));
+        assertTrue(BoardWind.sways(BoardScatter.plantAsset(BoardScene.Surface.TROPICAL)));
     }
 
     @Test
@@ -50,7 +68,7 @@ class BoardWindTest {
                     assertTrue(path.travel.isZero());
                     continue;
                 }
-                assertTrue(air.z > 0 && air.z <= 1);
+                assertTrue(air.z > 0 && air.z <= BoardWind.peak(strength));
                 assertEquals(1, air.x * air.x + air.y * air.y, .000001);
                 assertTrue(air.x * mean.x + air.y * mean.y > Math.cos(Math.toRadians(20)));
                 float turn = air.x * mean.y - air.y * mean.x;
