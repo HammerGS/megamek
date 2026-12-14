@@ -65,6 +65,7 @@ final class VulkanGameCheck {
         }
         var preferences = GUIPreferences.getInstance();
         preferences.setBoardQuality("MEDIUM");
+        preferences.setBoardAntiAliasing("Off");
         preferences.setBoardDepthCues(true);
         preferences.setBoardVignette(false);
         expected = BoardSwitches.saved(preferences);
@@ -91,6 +92,8 @@ final class VulkanGameCheck {
             throw new AssertionError("Stale terrain switches on frame " + presented + ": " + TerrainSettings.current());
         }
         if (!saved.switches().equals(BoardSwitches.overridden() ? BoardSwitches.BASE : expected)
+              || tuning.antiAliasing() == initial || saved.antiAliasing() == initial
+              || session.board().antiAliasing() == initial
               || tuning.depthCues() != initial || saved.depthCues() != initial
               || tuning.vignette() == initial || saved.vignette() == initial) {
             throw new AssertionError("Unexpected display settings on frame " + presented + ": " + saved);
@@ -105,6 +108,7 @@ final class VulkanGameCheck {
         display.<Slider>findActor("tuning-terrain-anisotropy").setValue(filtering);
         display.<Slider>findActor("tuning-meadow-share").setValue(meadow);
         display.<CheckBox>findActor("tuning-high-shadows").toggle();
+        display.<SelectBox<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
         display.<CheckBox>findActor("tuning-depth-cues").toggle();
         display.<CheckBox>findActor("tuning-vignette").toggle();
         // Let the controls' queued preference writes reach the source before the next frame.

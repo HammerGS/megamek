@@ -99,7 +99,7 @@ public final class VulkanBoardPreview {
             String name = input.getFileName().toString();
             boolean wind = !present && Boolean.getBoolean("checkWeather") && name.endsWith("Kozice Valley (CDS).board");
             VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera),
-                  visible || eid || wind, Boolean.getBoolean("explicitOffsets"), null, view -> {
+                  visible || eid || wind || Boolean.getBoolean("checkSmaa"), Boolean.getBoolean("explicitOffsets"), null, view -> {
                       if (present) {
                           view.board().eid(eid);
                           present(view, camera, fixture, visible);
@@ -198,6 +198,14 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            if (Boolean.getBoolean("checkSmaa")) {
+                VulkanSmaaCheck.verify(view, readback, camera, path, name);
+                if (Integer.getInteger("profileFrames", 0) > 0) {
+                    board.antiAliasing(true);
+                    profile(gpu, board, target, commands, "iso-smaa", null);
+                    board.antiAliasing(false);
+                }
+            }
             if (Boolean.getBoolean("checkFlight")) {
                 flight(view, readback, scene, camera, path.resolve(name + "-flight.png"));
             }
@@ -735,6 +743,8 @@ public final class VulkanBoardPreview {
         int count = Integer.getInteger("profileFrames", 0);
         if (count <= 0) { return; }
         long[] cpu = new long[count], total = new long[count];
+        long[] smaa = board.antiAliasing() ? new long[count] : null;
+        int intervals = smaa == null ? 3 : 5;
         long[] cull = new long[count], opaque = new long[count], overlays = new long[count];
         int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
         boolean advanceWeather = switch (view) {
@@ -743,8 +753,8 @@ public final class VulkanBoardPreview {
         };
         double startSeconds = board.time().seconds();
         try (var second = new VulkanCommands(gpu);
-              var even = new VulkanTimings(gpu, first, 3);
-              var odd = new VulkanTimings(gpu, second, 3)) {
+              var even = new VulkanTimings(gpu, first, intervals);
+              var odd = new VulkanTimings(gpu, second, intervals)) {
             // Warm the pipelines for 30 frames. Read each slot's last sample after the final submission.
             for (int frame = -30; frame < count + 2; frame++) {
                 var commands = (frame & 1) == 0 ? first : second;
@@ -752,11 +762,14 @@ public final class VulkanBoardPreview {
                 commands.await();
                 if (timer.read() && frame >= 2) {
                     long a = timer.elapsedNanos(0), b = timer.elapsedNanos(1), c = timer.elapsedNanos(2);
-                    if (a >= 0 && b >= 0 && c >= 0) {
+                    long filter = smaa == null ? 0 : timer.elapsedNanos(3);
+                    long labels = smaa == null ? 0 : timer.elapsedNanos(4);
+                    if (a >= 0 && b >= 0 && c >= 0 && filter >= 0 && labels >= 0) {
+                        if (smaa != null) { smaa[samples] = filter; }
                         cull[samples] = a;
                         opaque[samples] = b;
-                        overlays[samples] = c;
-                        total[samples++] = a + b + c;
+                        overlays[samples] = c + labels;
+                        total[samples++] = a + b + c + labels + filter;
                     }
                 }
                 if (frame >= count) { continue; }
@@ -793,6 +806,7 @@ public final class VulkanBoardPreview {
         report("GPU cull", cull, samples);
         report("GPU opaque", opaque, samples);
         report("GPU water, overlays and weather", overlays, samples);
+        if (smaa != null) { report("GPU SMAA including scene copy", smaa, samples); }
         report("GPU frame", total, samples);
     }
 
