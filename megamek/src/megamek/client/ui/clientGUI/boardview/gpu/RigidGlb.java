@@ -704,17 +704,24 @@ final class RigidGlb {
             require(document.getSkins() == null && document.getAnimations() == null,
                   "Rigid kits use runtime animation");
             require(document.getScene() != null, "GLB needs a default scene");
-            // Resolve local images explicitly; the glTF reader never fetches a URI from the network.
+            // jgltf detects the PNG or JPEG format by signature. The texture loader uses the validated
+            // local path, so the model never needs a second copy of an external image's compressed data.
+            Map<String, String> paths = new HashMap<>();
             for (var reference : binary.getImageReferences()) {
                 var path = imagePath(file, textureRoot, reference.getUri());
-                reference.getTarget().accept(ByteBuffer.wrap(Files.readAllBytes(path)));
+                paths.put(reference.getUri(), path.toString());
+                try (var stream = Files.newInputStream(path)) {
+                    reference.getTarget().accept(ByteBuffer.wrap(stream.readNBytes(16)));
+                }
             }
             var model = GltfModelCreatorV2.create(binary);
             Map<TextureModel, Image> images = new IdentityHashMap<>();
             for (var texture : model.getTextureModels()) {
                 var image = texture.getImageModel();
-                require(Set.of("image/png", "image/jpeg").contains(image.getMimeType()), "Expected a PNG or JPEG image");
-                String path = image.getUri() == null ? null : imagePath(file, textureRoot, image.getUri()).toString();
+                require("image/png".equals(image.getMimeType()) || "image/jpeg".equals(image.getMimeType()),
+                      "Expected a PNG or JPEG image");
+                String path = image.getUri() == null ? null : paths.get(image.getUri());
+                require(image.getUri() == null || path != null, "Missing external image reference");
                 byte[] encoded = null;
                 String key = path;
                 if (path == null) {

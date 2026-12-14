@@ -48,6 +48,7 @@ final class GeneratedMesh {
     static final String BUILDING_FLOOR = "#floor";
     /** A mesh's vertex count limit: kit parts index their vertices with shorts. */
     private static final int MESH_VERTICES = 65_536;
+    static final int MAX_PART_VERTICES = MESH_VERTICES / 3 * 3;
     final Map<String, FloatArray> parts = new LinkedHashMap<>();
     /** The level of detail it is generated for, 0 the near one: a generator lays at a far level only what shows there. */
     final int lod;
@@ -110,6 +111,16 @@ final class GeneratedMesh {
 
     /** A complete authored node hierarchy, retaining its transforms rather than treating it as a kit layout sheet. */
     void placed(ModelData source, ModelNode node, Matrix4 parent) {
+        visit(source, node, parent, (material, vertices, indices, frame, normals, mirror) ->
+              transform(material, vertices, indices, frame, normals, mirror, null));
+    }
+
+    interface PartConsumer {
+        void accept(String material, float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals, boolean mirror);
+    }
+
+    /** Preserve node order, material assignments and winding while allowing consumers to keep indexed geometry. */
+    static void visit(ModelData source, ModelNode node, Matrix4 parent, PartConsumer sink) {
         Matrix4 frame = new Matrix4(parent).mul(new Matrix4(node.translation == null ? Vector3.Zero : node.translation,
               node.rotation == null ? new Quaternion() : node.rotation, node.scale == null ? new Vector3(1, 1, 1) : node.scale));
         Matrix3 normals = new Matrix3().set(frame).inv().transpose();
@@ -119,7 +130,7 @@ final class GeneratedMesh {
             for (var nodePart : node.parts) {
                 if (index != null) {
                     for (var part : index.getOrDefault(nodePart.meshPartId, List.of())) {
-                        transform(nodePart.materialId, part.vertices(), part.indices(), frame, normals, mirror, null);
+                        sink.accept(nodePart.materialId, part.vertices(), part.indices(), frame, normals, mirror);
                     }
                     continue;
                 }
@@ -127,12 +138,12 @@ final class GeneratedMesh {
                     var mesh = source.meshes.get(meshIndex);
                     for (var part : mesh.parts) {
                         if (!part.id.equals(nodePart.meshPartId)) { continue; }
-                        transform(nodePart.materialId, mesh.vertices, part.indices, frame, normals, mirror, null);
+                        sink.accept(nodePart.materialId, mesh.vertices, part.indices, frame, normals, mirror);
                     }
                 }
             }
         }
-        if (node.children != null) { for (var child : node.children) { placed(source, child, frame); } }
+        if (node.children != null) { for (var child : node.children) { visit(source, child, frame, sink); } }
     }
 
     /**
@@ -196,17 +207,21 @@ final class GeneratedMesh {
         for (int i = 0; i < indices.length; i += 3) {
             for (int k = 0; k < 3; k++) {
                 int at = Short.toUnsignedInt(indices[i + (mirror && k > 0 ? 3 - k : k)]) * RigidGlb.STRIDE;
-                point.set(vertices[at], vertices[at + 1], vertices[at + 2]).mul(frame);
-                if (positions != null) {
-                    positions.add(new Vector3(point));
-                    continue;
+                if (positions == null) {
+                    appendVertex(target, vertices, at, frame, normals, point);
+                } else {
+                    positions.add(new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]).mul(frame));
                 }
-                target.add(point.x, point.y, point.z);
-                point.set(vertices[at + 3], vertices[at + 4], vertices[at + 5]).mul(normals).nor();
-                target.add(point.x, point.y, point.z);
-                target.addAll(vertices, at + 6, RigidGlb.STRIDE - 6);
             }
         }
+    }
+
+    static void appendVertex(FloatArray target, float[] vertices, int at, Matrix4 frame, Matrix3 normals, Vector3 point) {
+        point.set(vertices[at], vertices[at + 1], vertices[at + 2]).mul(frame);
+        target.add(point.x, point.y, point.z);
+        point.set(vertices[at + 3], vertices[at + 4], vertices[at + 5]).mul(normals).nor();
+        target.add(point.x, point.y, point.z);
+        target.addAll(vertices, at + 6, RigidGlb.STRIDE - 6);
     }
 
     /**
@@ -458,7 +473,7 @@ final class GeneratedMesh {
         }
         parts.forEach((material, vertices) -> {
             // Triangles remain whole; split large authored models across meshes with 16-bit indices.
-            int limit = (MESH_VERTICES / 3) * 3 * RigidGlb.STRIDE;
+            int limit = MAX_PART_VERTICES * RigidGlb.STRIDE;
             for (int start = 0; start < vertices.size; start += limit) {
                 int size = Math.min(limit, vertices.size - start);
                 var mesh = new ModelMesh();

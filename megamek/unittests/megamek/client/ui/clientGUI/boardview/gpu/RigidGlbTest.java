@@ -337,10 +337,22 @@ class RigidGlbTest {
         textured.putArray("textures").addObject().put("source", 0);
         ((ObjectNode) textured.get("materials").get(0).get("pbrMetallicRoughness"))
               .putObject("baseColorTexture").put("index", 0);
-        Files.write(directory.resolve("foliage.png"), encodedImage("png"));
-        var data = RigidGlb.load(file(textured, false));
-        assertEquals(directory.resolve("foliage.png").toString(), data.materials.first().textures.first().fileName);
-        ((ObjectNode) textured.get("images").get(0)).put("uri", "https://invalid.example/foliage.png");
+        var image = (ObjectNode) textured.get("images").get(0);
+        for (String format : new String[] { "png", "jpg" }) {
+            var path = directory.resolve("foliage." + format);
+            image.put("uri", path.getFileName().toString());
+            var model = file(textured, false);
+            assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(model));
+            Files.write(path, new byte[16]);
+            assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(model));
+            Files.write(path, encodedImage(format));
+            var data = (RigidGlb.Data) RigidGlb.load(model);
+            var key = data.materials.first().textures.first().fileName;
+            assertEquals(path.toString(), key);
+            assertEquals(key, data.images.get(key).file());
+            assertNull(data.images.get(key).encoded());
+        }
+        image.put("uri", "https://invalid.example/foliage.png");
         var remote = file(textured, false);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(remote));
     }

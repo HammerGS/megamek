@@ -2,13 +2,17 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
+import com.badlogic.gdx.math.Matrix3;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -67,11 +71,40 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     }
 
     static VulkanModel from(RigidGlb.Data data) {
-        // A GLB can have nested nodes and mirrored transforms.
-        var mesh = new GeneratedMesh();
+        // Match generated geometry's material order without expanding every shared vertex into triangle lists.
+        var groups = new LinkedHashMap<String, List<Part>>();
         var identity = new Matrix4();
-        for (var node : data.nodes) { mesh.placed(data, node, identity); }
-        return baked(mesh.data(data.id, data));
+        GeneratedMesh.PartConsumer collect = (material, vertices, indices, frame, normals, mirror) -> {
+            if (indices.length != 0 && !material.endsWith(GeneratedMesh.BUILDING_FLOOR)) {
+                groups.computeIfAbsent(material, key -> new ArrayList<>())
+                      .add(new Part(vertices, indices, frame, normals, mirror));
+            }
+        };
+        for (var node : data.nodes) { GeneratedMesh.visit(data, node, identity, collect); }
+        var materials = materials(data);
+        var builder = new Builder();
+        // Reserve from the indexed source, without assuming it has only one mesh or is placed only once.
+        int floats = 0, elements = 0, largest = 0;
+        for (var mesh : data.meshes) {
+            floats = Math.addExact(floats, mesh.vertices.length);
+            largest = Math.max(largest, mesh.vertices.length / RigidGlb.STRIDE);
+            for (var part : mesh.parts) { elements = Math.addExact(elements, part.indices.length); }
+        }
+        builder.packed.ensureCapacity(floats);
+        builder.indices.ensureCapacity(elements);
+        int[] remap = new int[largest];
+        groups.forEach((id, parts) -> builder.placed(Objects.requireNonNull(materials.get(id), id), parts, remap));
+        // Normalize signed zero as in the baked path only after welding has preserved the seams.
+        builder.translate(0, Vector3.Zero);
+        return builder.build();
+    }
+
+    private record Part(float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals, boolean mirror) { }
+
+    private static Map<String, Material> materials(RigidGlb.Data source) {
+        var materials = new HashMap<String, Material>();
+        for (var model : source.materials) { materials.put(model.id, Material.read(source, model)); }
+        return materials;
     }
 
     /** GeneratedMesh has already applied every transform. Preserve its indices and material order. */
@@ -88,8 +121,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         private final List<Range> ranges = new ArrayList<>();
 
         void add(RigidGlb.Data source, Vector3 offset) {
-            var materials = new HashMap<String, Material>();
-            for (var model : source.materials) { materials.put(model.id, Material.read(source, model)); }
+            var materials = materials(source);
             var parts = new HashMap<String, Material>();
             for (var node : source.nodes) {
                 for (var part : node.parts) {
@@ -111,25 +143,70 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     var welded = byMaterial.computeIfAbsent(material.id(), key -> new GeneratedMesh.Welder(packed, RigidGlb.STRIDE));
                     int startIndex = indices.size;
                     for (int i = 0; i < part.indices.length; i += 3) {
-                        int face = indices.size;
                         for (int k = i; k < i + 3; k++) {
                             int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
                             indices.add(welded.add(mesh.vertices, at));
                         }
-                        // Leaf cards often repeat their two triangles backwards. Both passes already draw both sides.
-                        if (material.alphaCutoff() > 0 && (reversed(startIndex, face, 6) || reversed(startIndex, face, 3))) {
-                            indices.truncate(face);
-                        }
+                        finishTriangle(material, startIndex);
                     }
-                    int end = packed.size / RigidGlb.STRIDE;
-                    if (first != end) { ranges.add(new Range(first, end, material)); }
+                    finishRange(material, first);
                 }
             }
+            translate(start, offset);
+        }
+
+        private void translate(int start, Vector3 offset) {
             for (int i = start; i < packed.size; i += RigidGlb.STRIDE) {
                 packed.items[i] += offset.x;
                 packed.items[i + 1] += offset.y;
                 packed.items[i + 2] += offset.z;
             }
+        }
+
+        /** Transform each referenced input vertex once per placement. Weld across parts with the same finish. */
+        private void placed(Material material, List<Part> parts, int[] remap) {
+            var welded = new GeneratedMesh.Welder(packed, RigidGlb.STRIDE);
+            var point = new Vector3();
+            int first = packed.size / RigidGlb.STRIDE;
+            int startIndex = indices.size;
+            int count = 0;
+            for (var part : parts) {
+                Arrays.fill(remap, 0, part.vertices.length / RigidGlb.STRIDE, 0);
+                for (int i = 0; i < part.indices.length; i += 3) {
+                    // Keep the original 16-bit part boundaries, including the scope of reversed-face detection.
+                    if (count == GeneratedMesh.MAX_PART_VERTICES) {
+                        finishRange(material, first);
+                        first = packed.size / RigidGlb.STRIDE;
+                        startIndex = indices.size;
+                        count = 0;
+                    }
+                    for (int k = 0; k < 3; k++) {
+                        int src = Short.toUnsignedInt(part.indices[i + (part.mirror && k > 0 ? 3 - k : k)]);
+                        if (remap[src] == 0) {
+                            GeneratedMesh.appendVertex(packed, part.vertices, src * RigidGlb.STRIDE,
+                                  part.frame, part.normals, point);
+                            remap[src] = welded.weldLast() + 1;
+                        }
+                        indices.add(remap[src] - 1);
+                    }
+                    finishTriangle(material, startIndex);
+                    count += 3;
+                }
+            }
+            finishRange(material, first);
+        }
+
+        private void finishTriangle(Material material, int startIndex) {
+            // Leaf cards often repeat their two triangles backwards. Both passes already draw both sides.
+            int face = indices.size - 3;
+            if (material.alphaCutoff() > 0 && (reversed(startIndex, face, 6) || reversed(startIndex, face, 3))) {
+                indices.truncate(face);
+            }
+        }
+
+        private void finishRange(Material material, int first) {
+            int end = packed.size / RigidGlb.STRIDE;
+            if (first != end) { ranges.add(new Range(first, end, material)); }
         }
 
         /** Compare complete welded vertices within this part. Any change of UVs, normals or colours keeps both faces. */
@@ -149,7 +226,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             Vector3 center = box.getCenter(new Vector3());
             float radius = center.dst(box.max);
             if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
-            return new VulkanModel(packed.toArray(), indices.toArray(),
+            return new VulkanModel(packed.shrink(), indices.shrink(),
                   new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
         }
     }

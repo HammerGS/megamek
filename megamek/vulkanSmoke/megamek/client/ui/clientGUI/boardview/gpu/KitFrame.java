@@ -3,9 +3,14 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
@@ -70,12 +75,41 @@ final class KitFrame {
               null, BoardFireSmoke.NONE, false, null);
     }
 
-    static List<VulkanModel> trees(int count) {
+    private static List<ModelData> treeLevels() {
         prepare();
         var root = new File(Configuration.dataDir(), "models/board");
-        var source = RigidGlb.source(root, "vegetation/tree");
-        var data = RigidGlb.loadLods(source, root.toPath());
-        return data.subList(0, count).stream().map(model -> VulkanModel.from((RigidGlb.Data) model)).toList();
+        return RigidGlb.loadLods(RigidGlb.source(root, "vegetation/tree"), root.toPath());
+    }
+
+    static List<VulkanModel> trees(int count) {
+        return treeLevels().subList(0, count).stream().map(model -> VulkanModel.from((RigidGlb.Data) model)).toList();
+    }
+
+    /** The same source indices can belong to several placements, including a mirrored hierarchy. */
+    static void verifyIndexedPlacement() {
+        var source = (RigidGlb.Data) treeLevels().getFirst();
+        var parent = new ModelNode();
+        parent.children = source.nodes.toArray(ModelNode.class);
+        parent.translation = new Vector3(10, 7, -2);
+        parent.rotation = new Quaternion(Vector3.Z, 30);
+        parent.scale = new Vector3(-2, 1, .65f);
+        source.nodes.add(parent);
+        var generated = new GeneratedMesh();
+        for (var node : source.nodes) { generated.placed(source, node, new Matrix4()); }
+        var reference = VulkanModel.baked(generated.data(source.id, source));
+        var indexed = VulkanModel.from(source);
+        if (!Arrays.equals(indexed.vertices(), reference.vertices()) || !Arrays.equals(indexed.indices(), reference.indices())
+              || !Arrays.equals(indexed.bounds(), reference.bounds()) || indexed.ranges().size() != reference.ranges().size()) {
+            throw new AssertionError("Indexed placement differs from generated triangles");
+        }
+        for (int i = 0; i < reference.ranges().size(); i++) {
+            var a = reference.ranges().get(i);
+            var b = indexed.ranges().get(i);
+            if (a.first() != b.first() || a.end() != b.end() || !a.material().id().equals(b.material().id())) {
+                throw new AssertionError("Changed material range " + i);
+            }
+        }
+        System.out.println("Verified repeated and mirrored model placement");
     }
 
 }
