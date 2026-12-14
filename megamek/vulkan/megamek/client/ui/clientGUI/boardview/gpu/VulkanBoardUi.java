@@ -214,7 +214,7 @@ final class VulkanBoardUi implements AutoCloseable {
                 battle.tuning.conditionsEditor(host::cards);
             }
         }
-        if (battle.editor != null) { battle.editor.picking = view.board().picking(); }
+        if (battle.editor != null) { battle.editor.install(view.board()); }
         battle.tuning.showFullscreen(window.fullscreen());
         battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
         return battle;

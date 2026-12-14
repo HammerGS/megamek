@@ -14,7 +14,7 @@ import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
@@ -31,7 +31,7 @@ final class GpuEditorBadges implements Disposable {
     private Map<Coords, List<BoardEditorTerrain.Badge>> previous;
 
     /** Borrows the view's active annotation batch and roof bounds; only the artwork atlas belongs to this renderer. */
-    void render(SpriteBatch batch, Camera camera, float layoutScale, BoardScene scene,
+    void render(Batch batch, Camera camera, float layoutScale, BoardScene scene,
           Map<Coords, List<BoardEditorTerrain.Badge>> badges, Function<Coords, BoundingBox> roofs, Coords hovered) {
         if (badges != previous) {
             var used = new HashSet<>(badges.values());

@@ -7,6 +7,7 @@ import java.util.Set;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
@@ -80,29 +81,41 @@ final class GpuTraceOverlay implements Disposable {
 
     /** Fades towards shown while enabled in the top view, otherwise towards hidden, and draws the image over the scene. */
     void render(BoardCamera camera, Settings settings, float delta) {
+        render(camera, settings, delta, null);
+    }
+
+    void render(BoardCamera camera, Settings settings, float delta, Batch output) {
         boolean wanted = settings.enabled() && topView(camera);
         shown = MathUtils.clamp(shown + (wanted ? delta : -delta) / FADE_SECONDS, 0, 1);
         if (shown == 0 || settings.opacity() <= 0 || !load(settings.file())) {
             return;
         }
+        if (output != null) {
+            draw(output, camera, settings);
+            return;
+        }
         if (batch == null) {
             batch = new SpriteBatch(1, sprites);
         }
-        Rectangle area = bounds(settings, texture.getWidth(), texture.getHeight());
         // Over the terrain, units and effects at every height; the markers, grid and labels drawn later stay above it.
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDisable(GL20.GL_CULL_FACE);
         Gdx.gl.glDepthMask(false);
         try {
-            batch.setProjectionMatrix(camera.camera.combined);
-            batch.setColor(1, 1, 1, Math.min(255, settings.opacity()) / 255f * shown);
-            batch.begin();
-            batch.draw(texture, area.x, area.y, area.width, area.height);
-            batch.end();
+            draw(batch, camera, settings);
         } finally {
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glDisable(GL20.GL_BLEND);
         }
+    }
+
+    private void draw(Batch output, BoardCamera camera, Settings settings) {
+        Rectangle area = bounds(settings, texture.getWidth(), texture.getHeight());
+        output.setProjectionMatrix(camera.camera.combined);
+        output.setColor(1, 1, 1, Math.min(255, settings.opacity()) / 255f * shown);
+        output.begin();
+        output.draw(texture, area.x, area.y, area.width, area.height);
+        output.end();
     }
 
     /** Loads the image file once per change of the setting; a file that does not load is reported once and skipped. */
@@ -115,7 +128,7 @@ final class GpuTraceOverlay implements Disposable {
             loaded = file;
             if (!file.isBlank()) {
                 try {
-                    texture = new Texture(Gdx.files.absolute(new File(file).getAbsolutePath()), true);
+                    texture = new Texture(Gdx.files.absolute(new File(file).getAbsolutePath()), com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888, true);
                     texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                 } catch (GdxRuntimeException failure) {
                     LOGGER.warn("The trace overlay image {} could not be loaded: {}", file, failure.getMessage());

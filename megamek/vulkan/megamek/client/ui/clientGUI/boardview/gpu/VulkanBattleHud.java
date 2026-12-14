@@ -115,10 +115,10 @@ final class VulkanBattleHud implements AutoCloseable {
             if (changedTurn) { hud.clicks.cancelClick(); }
         }
         frame = next;
+        pick = pointer;
         if (hud == null) { return; }
         units = models;
         busy = playing;
-        pick = pointer;
         // Normal frames have already applied this state before playback and camera framing.
         if (models == null) { hud.updateState(next, playing, game.dialog()); }
         else { cues.track(next.boardGeneration(), next.status(), playing); }
@@ -187,7 +187,7 @@ final class VulkanBattleHud implements AutoCloseable {
                       camera, stage(), scale));
             }
             ui.update(frame, view, game == null ? null : game.dialog(), source.uiPreferences());
-            if (editor != null) { editor.draw(source, (GpuMapHud) ui, scale, width, height); }
+            if (editor != null) { editor.draw(source, (GpuMapHud) ui, scale, width, height, pick.coords()); }
             if (hud != null) { markerLabels(); }
             if (preview != null && !preview.label().isEmpty()) { previewLabel(); }
             if (ui.isModal()) { keys.cancel(source); }
@@ -199,6 +199,7 @@ final class VulkanBattleHud implements AutoCloseable {
     public void close() {
         try (fieldOfView) {
             keys.cancel(source);
+            if (editor != null) { editor.dispose(); }
             labels.dispose();
             ui.dispose();
         }
