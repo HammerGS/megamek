@@ -24,9 +24,18 @@
 // divisions guarded against a black or white ring. It sharpens EASU's output into the window, which also receives the
 // scene's hardware depth for overlay occlusion.
 layout(location = 0) out vec4 fragColor;
+#ifdef VK_BOARD
+layout(set=0, binding=1) uniform sampler2D u_color;
+layout(set=0, binding=2) uniform sampler2D u_depth;
+#ifdef READBACK_IDS
+layout(set=0, binding=3) uniform usampler2D u_ids;
+layout(location=1) out uint outID;
+#endif
+#else
 in vec2 v_uv;
 uniform sampler2D u_color;
 uniform sampler2D u_depth;
+#endif
 // FsrRcasCon's strength for a sharpness of 1 stop below the maximum, exp2(-1): at AMD's .2 stops, photographed rock
 // came out crunchier than at 100% render resolution.
 const float SHARPNESS = .5;
@@ -35,7 +44,11 @@ const float LIMIT = .25 - 1.0 / 16.0;
 
 void main() {
     ivec2 last = textureSize(u_color, 0) - 1;
+#ifdef VK_BOARD
+    ivec2 at = ivec2(gl_FragCoord.xy);
+#else
     ivec2 at = ivec2(v_uv * vec2(last + 1));
+#endif
     //    b
     //  d e f
     //    h
@@ -51,5 +64,14 @@ void main() {
     vec3 lobes = max(-hitMin, hitMax);
     float lobe = max(-LIMIT, min(max(lobes.r, max(lobes.g, lobes.b)), 0.0)) * SHARPNESS;
     fragColor = vec4((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), 1.0);
+#ifdef VK_BOARD
+    // Map each pixel centre to one source texel. Adjacent IDs and depth must agree even at exact half-pixel ties.
+    ivec2 source = ((2 * at + 1) * textureSize(u_depth, 0)) / (2 * (last + 1));
+    gl_FragDepth = texelFetch(u_depth, source, 0).r;
+#ifdef READBACK_IDS
+    outID = texelFetch(u_ids, source, 0).r;
+#endif
+#else
     gl_FragDepth = texture(u_depth, v_uv).r;
+#endif
 }

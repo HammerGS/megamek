@@ -29,6 +29,7 @@ public final class VulkanTarget implements AutoCloseable {
     private final VulkanDevice gpu;
     private final VkDevice device;
     private final boolean sampled;
+    private final boolean filtered;
     private int width, height;
     private final int[] formats;
     private final int depthIndex;
@@ -42,6 +43,11 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     public VulkanTarget(VulkanDevice gpu, int width, int height, Mode mode) {
+        this(gpu, width, height, mode, false);
+    }
+
+    private VulkanTarget(VulkanDevice gpu, int width, int height, Mode mode, boolean filtered) {
+        this.filtered = filtered;
         sampled = mode == Mode.SAMPLED || mode == Mode.MASK;
         formats = switch (mode) {
             case COLOR -> COLOR;
@@ -68,6 +74,7 @@ public final class VulkanTarget implements AutoCloseable {
             for (int i = 0; i < images.length; i++) {
                 int usage = (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                       | (i == depthIndex ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+                if (filtered) { usage |= VK_IMAGE_USAGE_SAMPLED_BIT; }
                 if (!sampled && i == depthIndex) {
                     usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 }
@@ -101,6 +108,35 @@ public final class VulkanTarget implements AutoCloseable {
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
     VulkanImage color() { requireDisplay(); return images[0]; }
+    public boolean hasIds() { return formats == WITH_IDS; }
+    VulkanImage ids() { return images[1]; }
+
+    /** A lower resolution scene has the same render pass contract as its display, plus fragment sampling. */
+    VulkanTarget scaled(int width, int height) {
+        requireDisplay();
+        if (!hasDepth()) { throw new IllegalStateException("Scene scaling requires depth"); }
+        return new VulkanTarget(gpu, width, height, hasIds() ? Mode.READBACK : Mode.DISPLAY, true);
+    }
+
+    /** Sample the completed scene in place, then restore the layout used by readback and the next frame. */
+    void filterLayout(MemoryStack stack, VkCommandBuffer cmd, boolean read) {
+        int transfer = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shader = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        int before = VK_PIPELINE_STAGE_TRANSFER_BIT | DRAW_STAGES;
+        int fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        var barriers = VkImageMemoryBarrier.calloc(images.length, stack);
+        for (int i = 0; i < images.length; i++) {
+            int access = VK_ACCESS_TRANSFER_READ_BIT | (i == depthIndex
+                  ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+            barriers.get(i).sType$Default().image(images[i].handle())
+                  .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                  .oldLayout(read ? transfer : shader).newLayout(read ? shader : transfer)
+                  .srcAccessMask(read ? access : VK_ACCESS_SHADER_READ_BIT)
+                  .dstAccessMask(read ? VK_ACCESS_SHADER_READ_BIT : access)
+                  .subresourceRange().aspectMask(aspect(i)).levelCount(1).layerCount(1);
+        }
+        vkCmdPipelineBarrier(cmd, read ? before : fragment, read ? fragment : before, 0, null, null, barriers);
+    }
+
     boolean hasDepth() { return depthIndex >= 0; }
     VulkanImage mask() {
         if (formats != MASK) { throw new IllegalStateException("Expected an object mask"); }
