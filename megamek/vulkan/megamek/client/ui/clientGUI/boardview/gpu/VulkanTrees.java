@@ -48,18 +48,18 @@ final class VulkanTrees {
 
     private static final class Slot {
         final String species;
-        final int level, first, capacity;
+        final int level, capacity;
         final boolean impostor;
         final List<GpuTreeInstances.Stand> stands;
         final FloatArray[] uploaded;
-        boolean active;
+        int offset, count;
 
         Slot(String species, int level, FloatArray instances, boolean impostor, List<GpuTreeInstances.Stand> stands) {
             this.species = species;
             this.level = level;
             this.impostor = impostor;
             this.stands = stands;
-            first = instances.size / INSTANCE_FLOATS;
+            int first = instances.size / INSTANCE_FLOATS;
             uploaded = new FloatArray[stands.size()];
             for (var stand : stands) {
                 instances.setSize(instances.size + stand.trees.get(species).size);
@@ -69,19 +69,28 @@ final class VulkanTrees {
 
         /** Stand reuses unchanged runs. Only repack a draw when a contributing chunk changed this level. */
         boolean collect(FloatArray records) {
-            boolean changed = false;
+            int first = -1, end = 0, floats = 0;
             for (int i = 0; i < uploaded.length; i++) {
-                var stand = stands.get(i);
-                var run = stand.levels(species)[level];
+                var run = stands.get(i).levels(species)[level];
                 var old = uploaded[i];
-                if (run == old) { continue; }
-                uploaded[i] = run;
-                changed |= run.size > 0 || (old != null && old.size > 0);
+                if (run != old) {
+                    uploaded[i] = run;
+                    if (run.size > 0 || (old != null && old.size > 0)) {
+                        if (first < 0) {
+                            first = i;
+                            offset = floats / INSTANCE_FLOATS;
+                        }
+                        end = i + 1;
+                    }
+                }
+                floats += run.size;
             }
-            if (!changed) { return false; }
+            if (first < 0) { return false; }
+            // A size change shifts the remaining records. Shrinking at the tail can update just the count.
+            if (floats != count * INSTANCE_FLOATS) { end = uploaded.length; }
+            count = floats / INSTANCE_FLOATS;
             records.clear();
-            for (var run : uploaded) { records.addAll(run); }
-            active = records.size > 0;
+            for (int i = first; i < end; i++) { records.addAll(uploaded[i]); }
             // Flag camera-facing EID quads in the placement copy, leaving the shared stand records intact.
             if (impostor) {
                 for (int at = 14; at < records.size; at += INSTANCE_FLOATS) { records.items[at] = 1; }
@@ -343,14 +352,14 @@ final class VulkanTrees {
                 batch.beginUpdates(cmd);
                 updating = true;
             }
-            batch.updateRun(cmd, firstDraw + i, slot.first, slot.capacity, records.items, records.size);
+            batch.patchRun(cmd, firstDraw + i, slot.offset, slot.count, records.items, records.size);
         }
         if (updating) { batch.endUpdates(cmd); }
     }
 
     boolean active(int fromDraw) {
         for (int i = fromDraw - firstDraw; i < slots.size(); i++) {
-            if (slots.get(i).active) { return true; }
+            if (slots.get(i).count > 0) { return true; }
         }
         return false;
     }

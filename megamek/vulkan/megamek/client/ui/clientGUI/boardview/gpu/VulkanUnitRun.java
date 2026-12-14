@@ -84,7 +84,7 @@ final class VulkanUnitRun {
 
     void write(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
         int floats = used * INSTANCE_FLOATS;
-        batch.updateRun(cmd, draw, first, capacity, records, floats);
+        batch.patchRun(cmd, draw, 0, used, records, floats);
         System.arraycopy(records, 0, uploaded, 0, floats);
         submitted = used;
     }

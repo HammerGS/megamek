@@ -93,7 +93,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     /**
      * For ordered jobs, count and optionally upload only the occupied spans. Compute reads each run's live
-     * prefix, and updateRun replaces that entire prefix before increasing its count. Capacity never changes.
+     * prefix. When growing it, callers must supply all newly visible records. Capacity never changes.
      */
     private static int initialWords(int[] jobs, Region region) {
         int start = 0, end = 0, words = 0;
@@ -275,18 +275,21 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     }
 
-    /** Replace one disjoint run once per update pass. Capacity counts instances, floats counts used array elements. */
-    public void updateRun(VkCommandBuffer cmd, int draw, int firstInstance, int capacity, float[] records, int floats) {
+    /**
+     * Update one disjoint draw once per pass. Offset and the new total count are in instances.
+     * Unwritten instances retain their previous values. A growing run must include its entire new tail.
+     */
+    public void patchRun(VkCommandBuffer cmd, int draw, int offset, int instances, float[] records, int floats) {
         Objects.checkIndex(draw, writableRuns);
+        int first = firstInstances[draw];
         int limit = draw + 1 == writableRuns ? firstInstances[count] : firstInstances[draw + 1];
-        Objects.checkFromIndexSize(firstInstance, capacity, limit);
+        Objects.checkFromIndexSize(first, instances, limit);
         Objects.checkFromIndexSize(0, floats, records.length);
-        int instances = floats / InstancePass.INSTANCE_FLOATS;
-        if (firstInstance != firstInstances[draw]
-              || floats % InstancePass.INSTANCE_FLOATS != 0 || instances > capacity) {
-            throw new IllegalArgumentException("Invalid instance update for draw " + draw);
+        Objects.checkFromIndexSize(offset, floats / InstancePass.INSTANCE_FLOATS, instances);
+        if (floats % InstancePass.INSTANCE_FLOATS != 0) {
+            throw new IllegalArgumentException("Incomplete instance update for draw " + draw);
         }
-        long start = layout.source + (long) firstInstance * InstancePass.INSTANCE_FLOATS * Float.BYTES;
+        long start = layout.source + (long) (first + offset) * InstancePass.INSTANCE_FLOATS * Float.BYTES;
         updateFloats(cmd, start, records, floats);
         // The fixed source, destination and mask remain intact, including when clearing a run.
         long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;

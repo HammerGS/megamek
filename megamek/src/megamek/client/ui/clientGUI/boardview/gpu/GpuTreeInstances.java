@@ -389,12 +389,17 @@ final class GpuTreeInstances {
             if (previous != null && previous[TreeLod.LEVELS] != sizes.size) { previous = null; }
             if (previous == null) { dissolves.remove(species); }
             Dissolve dissolve = dissolves.get(species);
-            if (own.length < sizes.size) { own = new int[sizes.size]; }
+            float[] thresholds = TreeLod.pixels(species);
             boolean unchanged = previous != null && dissolve == null;
+            if (unchanged && forced < 0 && sizes.size > 2 * TreeLod.LEVELS
+                  && sameRanges(sizes, thresholds, previous)) {
+                return levels.get(species);
+            }
+            if (own.length < sizes.size) { own = new int[sizes.size]; }
             for (int i = 0, was = 0; i < sizes.size; i++) {
                 while (previous != null && was < TreeLod.LEVELS - 1 && i >= previous[was + 1]) { was++; }
                 own[i] = forced >= 0 ? forced : holds(dissolve, i) ? was
-                      : TreeLod.level(TreeLod.pixels(species), sizes.get(i) * pixelsPerUnit, was);
+                      : TreeLod.level(thresholds, sizes.get(i) * pixelsPerUnit, was);
                 unchanged &= own[i] == was;
             }
             // Most zoom steps cross no threshold for this species. Reuse its runs without allocating a new split.
@@ -462,6 +467,19 @@ final class GpuTreeInstances {
             levels.put(species, result);
             if (old == null || !Arrays.equals(old, result)) { runs++; }
             return result;
+        }
+
+        /** Within each settled level the diameters are sorted and have the same hysteresis. Check only the ends. */
+        private boolean sameRanges(FloatArray sizes, float[] thresholds, int[] previous) {
+            for (int level = 0; level < TreeLod.LEVELS; level++) {
+                int first = previous[level], last = previous[level + 1] - 1;
+                if (first > last) { continue; }
+                if (TreeLod.level(thresholds, sizes.get(first) * pixelsPerUnit, level) != level
+                      || TreeLod.level(thresholds, sizes.get(last) * pixelsPerUnit, level) != level) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** Whether a species' tree is dissolving: it holds its level until the dissolve ends. */

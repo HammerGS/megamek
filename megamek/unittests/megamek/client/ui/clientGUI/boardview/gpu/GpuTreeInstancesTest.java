@@ -123,6 +123,33 @@ class GpuTreeInstancesTest {
     }
 
     @Test
+    void denseStandsMatchIndividualTreeLevelsThroughZoomReversals() {
+        for (String species : new String[] { "tree", "scatter/bush" }) {
+            var stand = new GpuTreeInstances.Stand(16);
+            float[] record = new float[16];
+            int[] levels = new int[128];
+            for (int i = 1; i <= levels.length; i++) {
+                record[13] = i;
+                stand.add(species, i / 64f, record, 0);
+            }
+            for (int step = 1; step < 240; step++) {
+                float scale = 120 - Math.abs(120 - step);
+                stand.detail(scale, step, 0);
+                int[] counts = new int[TreeLod.LEVELS];
+                var runs = stand.levels(species);
+                for (int i = levels.length; i > 0; i--) {
+                    int level = TreeLod.level(TreeLod.pixels(species), i / 64f * scale, levels[i - 1]);
+                    levels[i - 1] = level;
+                    assertPackedTree(runs[level], counts[level]++, i, 0);
+                }
+                for (int level = 0; level < counts.length; level++) {
+                    assertEquals(counts[level] * 16, runs[level].size);
+                }
+            }
+        }
+    }
+
+    @Test
     void replayStartsWithFreshLevelsEvenInsideTheHysteresisBand() {
         var stand = new GpuTreeInstances.Stand();
         stand.add("tree", new Matrix4(), 1);

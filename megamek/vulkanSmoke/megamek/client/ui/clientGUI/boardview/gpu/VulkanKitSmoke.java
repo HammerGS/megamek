@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -190,32 +191,38 @@ public final class VulkanKitSmoke {
             var upload = uploads.begin();
             try (var batch = data.upload(gpu, compute, uploads, offsets)) {
                 uploads.finish();
-                for (int count : new int[] { 0, capacity, 2 }) {
-                    if (count == 2) {
-                        System.arraycopy(view.direct, fixed * INSTANCE_FLOATS, records, 0, 2 * INSTANCE_FLOATS);
-                    }
-                    var cmd = count == 0 ? upload : commands.begin();
+                record Patch(int offset, int count, int firstId, int lastId, float[] values) { }
+                int firstId = fixed + 1, lastId = fixed + 2;
+                float[] pair = Arrays.copyOfRange(view.direct, fixed * INSTANCE_FLOATS, view.objects * INSTANCE_FLOATS);
+                float[] tail = Arrays.copyOfRange(pair, INSTANCE_FLOATS, pair.length);
+                for (Patch patch : List.of(
+                      new Patch(0, 0, 0, 0, new float[0]),
+                      new Patch(0, capacity, firstId + view.objects, lastId + view.objects, records),
+                      new Patch(capacity - 1, capacity, firstId + view.objects, lastId, tail),
+                      new Patch(1, 1, firstId + view.objects, 0, new float[0]),
+                      new Patch(0, 2, firstId, lastId, pair))) {
+                    var cmd = patch.count == 0 ? upload : commands.begin();
                     batch.beginUpdates(cmd);
-                    batch.updateRun(cmd, 1, fixed, capacity, records, count * INSTANCE_FLOATS);
+                    batch.patchRun(cmd, 1, patch.offset, patch.count, patch.values, patch.values.length);
                     batch.endUpdates(cmd);
                     VulkanInstancePass.beforeRewrite(cmd);
                     draw(cmd, target, mesh, batch, view, null);
                     read(cmd, target, readback, commands);
                     for (int p = 0; p < ids.length; p++) {
                         int actual = pixels.get(ids.length + p);
-                        int expected = ids[p];
-                        if (expected > fixed && count == capacity) { expected += view.objects; }
-                        // Clearing may uncover the background or another tree behind the removed pair.
-                        boolean cleared = count == 0 && expected > fixed;
-                        if (cleared ? actual < 0 || actual > fixed : actual != expected) {
-                            throw new AssertionError("Run length " + count + " at pixel " + p
+                        int expected = ids[p] == firstId ? patch.firstId : ids[p] == lastId ? patch.lastId : ids[p];
+                        // Removing a tree may reveal the background, a fixed tree or the surviving first tree.
+                        boolean removed = ids[p] > fixed && expected == 0;
+                        boolean revealed = (actual >= 0 && actual <= fixed) || actual == patch.firstId;
+                        if (removed ? !revealed : actual != expected) {
+                            throw new AssertionError("Run length " + patch.count + " at pixel " + p
                                   + ", original ID " + ids[p] + ", got " + actual);
                         }
                     }
                 }
             }
         }
-        System.out.println("Vulkan tree IDs matched after clear, 1025-instance replacement and restore");
+        System.out.println("Vulkan tree IDs matched after clear, 1025-instance replacement, tail edit, shrink and restore");
     }
 
     private static void sweep(VulkanCommands commands, VulkanTarget target, VulkanMeshPass mesh, VulkanBuffer readback,
