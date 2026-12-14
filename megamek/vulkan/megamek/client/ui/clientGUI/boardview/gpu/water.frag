@@ -339,8 +339,14 @@ void main() {
             float knee = .225 * max(L.z, 0.0);
             if (glint > knee) glint = knee + knee * (glint - knee) / glint;
         }
+        // On steep beds the projected foam stretches down the face. Break it into
+        // strands with the current's small eddies and scatter light as in the free fall.
+        float steep = smoothstep(.46, .92, tilt);
+        float bubbles = dot(river.capillary, vec2(.83, .71)) + .32 * river.rapid.g;
+        foam *= 1.0 - steep * detail * .64 * (1.0 - smoothstep(-.36, .12, bubbles));
+        froth *= 1.0 + .56 * bubbles * steep * detail;
         vec3 white = toLinear(vec3(.94, .97, 1.0))
-              * mix(light, fallIrradiance(light, sky, sunlight * max(L.z, 0.0)), spill);
+              * mix(light, fallIrradiance(light, sky, sunlight * max(L.z, 0.0)), max(spill, steep));
         vec3 bed = vec3(0.0);
         vec3 column = vec3(0.0);
         if (pool) {
