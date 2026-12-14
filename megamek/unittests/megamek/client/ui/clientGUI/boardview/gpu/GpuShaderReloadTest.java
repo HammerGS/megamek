@@ -227,7 +227,7 @@ class GpuShaderReloadTest {
               "model.frag", "model-surface.glsl", "model-frame.glsl", "model-parallax.glsl", "model-colour-slots.glsl",
               "road-mask.vert", "road-track.glsl", "road-wear.glsl", "terrain-blend.vert",
               "ground-surface.glsl", "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl",
-              "water-river.glsl", "water-bed.glsl", "water-interactions.glsl",
+              "water-river.glsl", "water-bed.glsl", "water-interactions.glsl", "water-discharge.glsl", "water-sheet.glsl",
               "terrain-road.frag", "water-fall.frag", "water-spray.frag", "water-cut.frag",
               "weather-particles.vert", "weather-particles.frag", "weather-rain.glsl", "weather-snow.glsl",
               "weather-hail.glsl", "weather-sand.glsl", "particles-smoke.glsl", "particles-fire.glsl", "particles-jet.glsl",
@@ -242,7 +242,8 @@ class GpuShaderReloadTest {
     private static String compose(String name) {
         return switch (name) {
             case "tree-instances.glsl" -> GpuTreeInstances.vertex(unitVertex());
-            case "water-spray.glsl" -> GpuWaterfall.vertex(unitVertex());
+            case "water-spray.glsl", "water-discharge.glsl" -> GpuWaterfall.vertex(unitVertex());
+            case "water-sheet.glsl" -> GpuTerrain.litFragment("water-fall.frag");
             case "road-mask.vert" -> GpuRoads.vertex(unitVertex());
             case "road-track.glsl", "road-wear.glsl" -> GpuTerrain.litFragment("terrain-road.frag");
             case "terrain-blend.vert" -> GpuSurfaceBlend.vertex(unitVertex());

@@ -424,6 +424,7 @@ final class GpuTerrain implements Disposable {
                 private final int normalMapsUniform = register("u_normalMaps");
                 private final int iceNormalsUniform = register("u_iceNormals");
                 private final int magmaTimeUniform = register("u_magmaTime");
+                private final int fallTimeUniform = register("u_fallTime");
                 private final int magmaOceanUniform = register("u_magmaOcean");
                 private final int magmaOceanScaleUniform = register("u_magmaOceanScale");
                 private final int roadProfileUniform = register("u_roadProfile");
@@ -589,6 +590,7 @@ final class GpuTerrain implements Disposable {
                     set(normalMapsUniform, normalMaps ? 1f : 0f);
                     set(iceNormalsUniform, normalMaps ? 1f : 0f);
                     set(magmaTimeUniform, magmaClock);
+                    set(fallTimeUniform, magmaClock);
                     set(magmaOceanScaleUniform, lavaOcean.texture() == null ? 0f : GpuOcean.lavaScale());
                     set(roadProfileUniform, BoardRoad.JOIN_REACH, BoardRoad.WHEEL_OFFSET,
                           BoardRoad.TRACK_HALF_WIDTH, GpuRoads.WHEEL_TINT);
@@ -5466,18 +5468,18 @@ final class GpuTerrain implements Disposable {
                           sheet.spray());
                 }
                 for (BoardSurface.Side drop : surface.waterfalls) {
-                    var streams = GpuWaterfall.streams(surface, drop);
-                    destination.add(fall, mesh -> GpuWaterfall.sheet(mesh, surface, drop, chunk.ground.waterField, streams));
+                    var cascade = field.sheet(surface, drop);
+                    destination.add(fall, mesh -> cascade.draw(mesh, surface, drop, field));
                     if (back != null) {
-                        destination.add(back, mesh -> GpuWaterfall.sheet(mesh, surface, drop, chunk.ground.waterField, streams));
+                        destination.add(back, mesh -> cascade.draw(mesh, surface, drop, field));
                     }
                     if (spray != null) {
-                        destination.add(spray, mesh -> GpuWaterfall.spray(mesh, surface, drop));
+                        destination.add(spray, mesh -> GpuWaterfall.spray(mesh, surface, drop, cascade));
                     }
                     // The fall lands out in the receiving hex and throws its spray up around there.
                     float around = spray == null ? 0 : GpuWaterfall.sprayReach();
                     float above = spray == null ? 0 : GpuWaterfall.sprayHeight(BoardGeometry.waterZ(tile) - drop.lowA());
-                    for (var stream : streams) {
+                    for (var stream : cascade.streams()) {
                         for (Vector3[] column : stream.columns()) {
                             for (Vector3 p : column) { chunk.bounds.ext(p); }
                             Vector3 landing = column[column.length - 1];

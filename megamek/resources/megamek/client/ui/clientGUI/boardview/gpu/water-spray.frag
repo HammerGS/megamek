@@ -57,7 +57,7 @@ void main() {
     // fades away.
     float fade = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(mix(mix(0.55, 0.8, droplet), 0.3, mist), 1.0, age))
           * v_color.b;
-    float density = mix(mix(0.95 * mix(0.65, 1.0, grain), 0.9, droplet), 0.3, mist);
+    float density = mix(mix(.76 * mix(.48, 1.0, grain), .97, droplet), .21, mist);
     alpha = shape * fade * density * mix(0.6, 1.0, detail) * effects;
     // Spray scatters sunlight forward: it glows when seen against the sun.
 #ifndef VK_BOARD

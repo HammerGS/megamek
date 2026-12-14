@@ -605,6 +605,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
+        if (spray != null) { materials.waterfall(weather.surfaceWind.trail().offsets, magmaSeconds(liquidSeconds)); }
         if (!snapshot.isEmpty()) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
@@ -638,7 +639,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
             target.end(cmd);
         }
-        calls += drawSpray(cmd, target, liquidSeconds);
+        // Like airborne lava, spray can cross dry ground. It follows scene time when a capture
+        // advances the surface alone. Both use the same gravity clock in play.
+        calls += drawSpray(cmd, target, seconds);
         if (!eid && glass != null) {
             glass.beginTranslucent(cmd, target, camera.camera);
             int first = opaqueDraws + waterDraws;
@@ -671,8 +674,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         System.arraycopy(camera.camera, 0, sprayParams, 0, sprayParams.length);
         // Camera-facing strips derive their axes from the projection. Use the spare eye slot for gravity.
         sprayParams[16] = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
-        sprayParams[19] = seconds;
-        materials.sprayPath(weather.surfaceWind.trail().offsets);
+        sprayParams[19] = magmaSeconds(seconds);
         spray.draw(cmd, target, sprayParams);
         return 1;
     }

@@ -11,7 +11,7 @@ import org.lwjgl.vulkan.*;
 
 /** Instanced spray strips with read-only scene depth. Launch data is immutable across all frames. */
 public final class VulkanSprayPass implements AutoCloseable {
-    private static final int STRIDE = 11;
+    private static final int STRIDE = 13;
     private static final int STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     private final VkDevice device;
     private final VulkanMaterials materials;
@@ -19,7 +19,7 @@ public final class VulkanSprayPass implements AutoCloseable {
     private final VulkanBuffer buffer;
     private long pipeline, layout;
 
-    /** Each launch stores its origin and palette, unit direction, then the four particle parameters. */
+    /** Each launch stores its origin and palette, direction, particle parameters and the sheet's UV at impact. */
     public VulkanSprayPass(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials materials,
           float[] launches, ByteBuffer vertex, ByteBuffer fragment) {
         if (launches.length == 0 || launches.length % STRIDE != 0) {
@@ -39,10 +39,11 @@ public final class VulkanSprayPass implements AutoCloseable {
             layout = result.get(0);
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(STRIDE * Float.BYTES)
                   .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-            var attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+            var attributes = VkVertexInputAttributeDescription.calloc(4, stack);
             attributes.get(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             attributes.get(1).location(1).offset(4 * Float.BYTES).format(VK_FORMAT_R32G32B32_SFLOAT);
             attributes.get(2).location(2).offset(7 * Float.BYTES).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+            attributes.get(3).location(3).offset(11 * Float.BYTES).format(VK_FORMAT_R32G32_SFLOAT);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()

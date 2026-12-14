@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -65,7 +64,10 @@ final class GpuWaterShader extends Attribute {
      * A stretch of the line where a fall lands, the water it spreads into lying to the right of {@code from} to
      * {@code to}, and the radius of the boil it churns up.
      */
-    record Impact(Vector3 from, Vector3 to, float radius) { }
+    record Impact(GpuWaterfall.Landing start, GpuWaterfall.Landing end, float radius, float rate) {
+        Vector3 from() { return start.point(); }
+        Vector3 to() { return end.point(); }
+    }
     /** Most landing stretches one pool churns with; the shader's arrays hold this many. */
     static final int MAX_IMPACTS = 12;
     /** Farthest a boil reaches from its landing, in radii: 2.4 past a band of 0.7 behind the curtain. */
@@ -84,30 +86,31 @@ final class GpuWaterShader extends Attribute {
         mode = falling ? Mode.FALL : Mode.SURFACE;
         this.procedural = procedural;
         this.field = field;
-        impacts = falling || field == null ? List.of() : impacts(scene, tile, field::surface);
+        impacts = falling || field == null ? List.of() : impacts(scene, tile, field.pools);
     }
 
     /**
      * Where falls land near this pool: into it and into its neighbours at its level, so the boil of a fall that lands
      * by a corner spreads on across every hex around it without a seam. Each landing follows its crest in two
-     * stretches; the nearest are kept. {@code surfaces} gives the surface of the open water at a hex, or null.
+     * stretches; the nearest are kept.
      */
-    static List<Impact> impacts(BoardScene scene, BoardScene.Tile tile, Function<Coords, BoardSurface> surfaces) {
+    static List<Impact> impacts(BoardScene scene, BoardScene.Tile tile, Pools field) {
         List<Coords> pools = new ArrayList<>(List.of(tile.coords()));
         for (int direction = 0; direction < 6; direction++) {
             BoardScene.Tile beside = scene.tile(tile.coords().translated(direction));
             if (beside != null && beside.elevation() == tile.elevation()
                   && tile.joins(beside, direction)) {
-                BoardSurface frozen = beside.frozen() ? surfaces.apply(beside.coords()) : null;
-                if (!beside.frozen() || frozen != null && !frozen.waterFaces.isEmpty()) { pools.add(beside.coords()); }
+                if (!beside.frozen() || field.get(beside.coords()) != null) { pools.add(beside.coords()); }
             }
         }
         Vector3 middle = BoardGeometry.center(tile.coords(), 0);
         List<Impact> hits = new ArrayList<>();
         for (Coords pool : pools) {
             for (int direction = 0; direction < 6; direction++) {
-                BoardSurface upper = surfaces.apply(pool.translated(direction));
-                if (upper == null || upper.tile.frozen()) { continue; }
+                var source = scene.tile(pool.translated(direction));
+                if (source == null || source.frozen() || source.elevation() <= tile.elevation()
+                      || !source.liquid().connects(tile.liquid())) { continue; }
+                BoardSurface upper = field.get(source.coords()).surface;
                 for (BoardSurface.Side fall : upper.waterfalls) {
                     Coords below = upper.tile.coords().translated(BoardGeometry.edgeDirection(fall.edge()));
                     if (!below.equals(pool)) { continue; }
@@ -115,14 +118,14 @@ final class GpuWaterShader extends Attribute {
                     float radius = (0.12f + 0.05f * (float) Math.sqrt(Math.min(4, levels))) * BoardGeometry.width();
                     // A narrow stream cannot churn a lake-sized disk. Leave quieter water beside its impact.
                     radius = Math.min(radius, Math.max(2 * BoardGeometry.hexScale(), .3f * fall.a().dst(fall.b())));
-                    float start = upper.fallJoins(fall, true) ? 0 : .08f;
-                    float end = upper.fallJoins(fall, false) ? 1 : .92f;
-                    Vector3 from = GpuWaterfall.landing(upper, fall, start);
+                    var sheet = field.sheet(upper, fall);
+                    radius *= (float) Math.sqrt(sheet.rate());
+                    var from = sheet.at(sheet.start());
                     for (int k = 1; k <= 2; k++) {
-                        Vector3 to = GpuWaterfall.landing(upper, fall, start + (end - start) * k / 2f);
+                        var to = sheet.at(BoardRelief.lerp(sheet.start(), sheet.end(), k / 2f));
                         // The boil reaches 2.4 radii past a band of 0.7 radius behind the curtain.
-                        if (distance(middle, from, to) < BoardGeometry.width() * .6f + BOIL_REACH * radius) {
-                            hits.add(new Impact(from, to, radius));
+                        if (distance(middle, from.point(), to.point()) < BoardGeometry.width() * .6f + BOIL_REACH * radius) {
+                            hits.add(new Impact(from, to, radius, sheet.rate()));
                         }
                         from = to;
                     }
@@ -237,12 +240,24 @@ final class GpuWaterShader extends Attribute {
                     }
                 }
             });
-            shader.register("u_splashRadii[" + index + "]", new BaseShader.LocalSetter() {
+            shader.register("u_splashFlow[" + index + "]", new BaseShader.LocalSetter() {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
                     var water = attributes.get(GpuWaterShader.class, TYPE);
                     if (water != null && impactIndex < water.impacts.size()) {
-                        target.set(id, water.impacts.get(impactIndex).radius() / BoardGeometry.width());
+                        var impact = water.impacts.get(impactIndex);
+                        target.set(id, impact.radius() / BoardGeometry.width(), impact.rate(),
+                              impact.start().across(), impact.end().across());
+                    }
+                }
+            });
+            shader.register("u_splashDelay[" + index + "]", new BaseShader.LocalSetter() {
+                @Override
+                public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
+                    var water = attributes.get(GpuWaterShader.class, TYPE);
+                    if (water != null && impactIndex < water.impacts.size()) {
+                        var impact = water.impacts.get(impactIndex);
+                        target.set(id, impact.start().delay(), impact.end().delay());
                     }
                 }
             });
@@ -779,11 +794,7 @@ final class GpuWaterShader extends Attribute {
             return pools.agitation(point);
         }
 
-        /** The surface of the open water at {@code coords}, or null where there is none. */
-        BoardSurface surface(Coords coords) {
-            Pool pool = pools.get(coords);
-            return pool == null ? null : pool.surface;
-        }
+        GpuWaterfall.Sheet sheet(BoardSurface surface, BoardSurface.Side drop) { return pools.sheet(surface, drop); }
 
         /** Mesh construction has consumed these samples; rendering needs only the texture and its transform. */
         void finish() { pools = null; }
@@ -798,6 +809,7 @@ final class GpuWaterShader extends Attribute {
         private final Map<Coords, BoardFlow.Current> currents;
         private final Map<Coords, BoardSurface> surfaces;
         private final Map<Coords, Pool> pools = new HashMap<>();
+        private final Map<BoardSurface.Side, GpuWaterfall.Sheet> sheets = new HashMap<>();
         private final boolean molten;
         /** Open water of the hex nearest the last sample and of its neighbours; lattice rows revisit each hex often. */
         private final Pool[] candidates = new Pool[7];
@@ -815,6 +827,50 @@ final class GpuWaterShader extends Attribute {
             this.currents = currents;
             this.surfaces = surfaces;
             this.molten = molten;
+        }
+
+        /** Several receiving pools can see one landing. Build the same sheet once with this field's currents. */
+        GpuWaterfall.Sheet sheet(BoardSurface surface, BoardSurface.Side drop) {
+            return sheets.computeIfAbsent(drop, side -> GpuWaterfall.sheet(surface, side,
+                  molten ? 0 : supply(surface, side)));
+        }
+
+        /** Visual discharge relative to a full, fast river. Use only connected approaches on or above
+         * the lip. A deep plunge pool cannot feed its own waterfall. Share the inflow across outlets
+         * in proportion to their width and the component of the current crossing each one. */
+        private float supply(BoardSurface surface, BoardSurface.Side drop) {
+            var tile = surface.tile;
+            var at = tile.coords();
+            var owner = get(at);
+            float width = drop.a().dst(drop.b());
+            float pouring = BoardSurface.pouring(tile.waterDepth(), width);
+            float incoming = 0, wet = 0;
+            for (int d = 0; d < 6; d++) {
+                var other = scene.tile(at.translated(d));
+                if (other == null || other.elevation() < tile.elevation() || other.frozen() || !tile.joins(other, d)) {
+                    continue;
+                }
+                var flow = currents.get(other.coords());
+                if (flow == null) { continue; }
+                float dx = owner.centerX - BoardGeometry.centerX(other.coords());
+                float dy = owner.centerY - BoardGeometry.centerY(other.coords());
+                float along = -dx * flow.u() + dy * flow.v() * BoardGeometry.height() / BoardGeometry.width();
+                if (along <= 0) { continue; }
+                float speed = along / (float) Math.hypot(dx, dy);
+                incoming += speed;
+                wet += speed * BoardSurface.pouring(other.waterDepth(), width);
+            }
+            if (incoming > 0) { pouring = Math.min(pouring, wet / incoming); }
+            float pull = 0, total = 0;
+            for (var outlet : surface.waterfalls) {
+                var normal = surface.crest(outlet).outward();
+                float share = .06f + Math.max(0, normal.x * owner.currentX + normal.y * owner.currentY);
+                if (outlet.equals(drop)) { pull = share; }
+                total += share * outlet.a().dst(outlet.b());
+            }
+            float speed = (float) Math.hypot(owner.currentX, owner.currentY);
+            float volume = .18f + speed + .62f * incoming;
+            return Math.clamp(pouring * volume * pull / Math.max(total, .001f), .08f, 1);
         }
 
         Pool get(Coords coords) {

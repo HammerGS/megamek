@@ -26,6 +26,81 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardWaterfallTest {
+    private static final Coords LIP = new Coords(4, 3);
+
+    /** Keep a deep lip and change just the water feeding it or the basin it drains into. */
+    private static BoardScene feeder(int upstream, int rapids, int basin, int height, boolean split) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 8; y++) {
+                var at = new Coords(x, y);
+                boolean branch = split && at.equals(LIP.translated(2));
+                boolean above = y <= LIP.getY() && !branch;
+                int depth = x != LIP.getX() && !branch ? -1 : !above ? basin : at.equals(LIP) ? 2 : upstream;
+                var liquid = depth < 0 ? BoardLiquid.NONE : new BoardLiquid(BoardLiquid.Kind.WATER, "", above ? rapids : 0);
+                tiles.add(BoardScenes.newTile(at, above ? height : 0, depth, false, 0, BoardScene.Surface.ROCK,
+                      List.of(), List.of(), liquid));
+            }
+        }
+        return new BoardScene(0, 9, 8, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    private static List<GpuWaterfall.Sheet> sheets(BoardScene scene) {
+        var surface = new BoardSurface(scene, scene.tile(LIP));
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
+        return surface.waterfalls.stream().map(side -> pools.sheet(surface, side)).toList();
+    }
+
+    @Test
+    void upstreamWaterSetsTheWidthAndSpeedAndSplitsBetweenOutlets() {
+        var trickle = sheets(feeder(0, 0, 2, 4, false)).getFirst();
+        var full = sheets(feeder(2, 0, 2, 4, false)).getFirst();
+        var rapid = sheets(feeder(2, 2, 2, 4, false)).getFirst();
+        assertTrue(trickle.rate() < full.rate() && full.rate() < rapid.rate());
+        assertTrue(trickle.start() > full.start() && full.start() > rapid.start());
+        assertTrue(trickle.at(.5f).delay() > full.at(.5f).delay() && full.at(.5f).delay() > rapid.at(.5f).delay());
+        assertEquals(full.rate(), sheets(feeder(2, 0, 5, 4, false)).getFirst().rate(), .0001f);
+        assertTrue(sheets(feeder(2, 0, 2, 7, false)).getFirst().at(.5f).delay() > full.at(.5f).delay() + .5f);
+        var fork = sheets(feeder(2, 0, 2, 4, true));
+        assertEquals(2, fork.size());
+        for (var arm : fork) {
+            assertTrue(arm.rate() > 0 && arm.rate() < full.rate(), "A fork shares its supply");
+        }
+        assertTrue(sheets(feeder(2, 0, 2, 2, false)).isEmpty(), "A grade cannot launch cliff spray");
+    }
+
+    @Test
+    void sprayAndFoamSampleTheActualLandingLine() {
+        int previous = 0;
+        for (int depth : new int[] { 0, 1, 2 }) {
+            var scene = feeder(depth, 0, 1, 5, false);
+            var surface = new BoardSurface(scene, scene.tile(LIP));
+            var drop = surface.waterfalls.getFirst();
+            var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
+            var sheet = pools.sheet(surface, drop);
+            var impacts = GpuWaterShader.impacts(scene, scene.tile(LIP.translated(3)), pools);
+            assertEquals(2, impacts.size());
+            for (var hit : impacts) {
+                assertEquals(sheet.rate(), hit.rate());
+                assertTrue(hit.start().equals(sheet.at(sheet.start())) || hit.end().equals(sheet.at(sheet.end())));
+            }
+            List<GpuWaterfall.Landing> launches = new ArrayList<>();
+            GpuWaterfall.spray(surface, drop, sheet, (hit, direction, data) -> {
+                launches.add(hit);
+                assertEquals(hit.thickness(), data.g);
+                int i = 1;
+                while (hit.across() > sheet.across()[i]) { i++; }
+                float t = (hit.across() - sheet.across()[i - 1]) / (sheet.across()[i] - sheet.across()[i - 1]);
+                var columns = sheet.streams().getFirst().columns();
+                int last = columns[i].length - 1;
+                assertTrue(columns[i - 1][last].cpy().lerp(columns[i][last], t).epsilonEquals(hit.point(), .0001f));
+                assertEquals(BoardRelief.lerp(sheet.times()[i - 1][last], sheet.times()[i][last], t), hit.delay(), .0001f);
+            });
+            assertTrue(launches.size() > previous && launches.size() <= 156);
+            previous = launches.size();
+        }
+    }
+
     @Test
     void moltenFlowAcrossTheCrestIsClearOfTheWallInTheLowerPool() {
         var scene = GpuMagmaSmokeTest.scene(false);
@@ -74,7 +149,7 @@ class BoardWaterfallTest {
             thickness.add(vertex.color.g);
             return (short) (flight.size() - 1);
         });
-        GpuWaterfall.sheet(mesh, surface, drop, null, streams);
+        GpuWaterfall.sheet(surface, drop, 0).draw(mesh, surface, drop, null);
         int rows = paths.getFirst().length;
         assertEquals(paths.size() * rows, weight.size());
         for (int i = 0; i < paths.size(); i++) {
@@ -145,9 +220,9 @@ class BoardWaterfallTest {
                 normals.add(new Vector3(vertex.normal));
                 return (short) (normals.size() - 1);
             });
-            var streams = GpuWaterfall.streams(surface, drop);
-            assertEquals(1, streams.size());
-            GpuWaterfall.sheet(mesh, surface, drop, null, streams);
+            var sheet = GpuWaterfall.sheet(surface, drop, 1);
+            assertEquals(1, sheet.streams().size());
+            sheet.draw(mesh, surface, drop, null);
             assertEquals(grid.length * rows, normals.size());
             for (int column : new int[] { 0, columns }) {
                 assertEquals(grid[column][0], grid[column][1], "Exercise the collapsed free-bank lip");
@@ -756,17 +831,12 @@ class BoardWaterfallTest {
             levels.put(new Coords(x, 4), 0);
         }
         BoardScene scene = BoardScenes.riverScene(levels, false);
-        Map<Coords, BoardSurface> surfaces = new HashMap<>();
-        java.util.function.Function<Coords, BoardSurface> lookup = coords -> {
-            BoardScene.Tile tile = scene.tile(coords);
-            return tile == null || !tile.liquid().present() ? null
-                  : surfaces.computeIfAbsent(coords, key -> new BoardSurface(scene, tile));
-        };
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of());
         Map<Coords, List<GpuWaterShader.Impact>> impacts = new HashMap<>();
         for (int x = 1; x <= 7; x++) {
             for (int y = 3; y <= 4; y++) {
                 Coords coords = new Coords(x, y);
-                impacts.put(coords, GpuWaterShader.impacts(scene, scene.tile(coords), lookup));
+                impacts.put(coords, GpuWaterShader.impacts(scene, scene.tile(coords), pools));
             }
         }
         assertFalse(impacts.get(new Coords(4, 3)).isEmpty(), "A pool below falls churns");

@@ -41,7 +41,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int SPRAY_OFFSET = LIGHT_OFFSET + LIGHT_FLOATS + 8 + 16;
     private static final int SPRAY_FLOATS = 20;
     private static final int SURFACE_OFFSET = SPRAY_OFFSET + SPRAY_FLOATS;
-    private static final int OCCLUSION_OFFSET = SURFACE_OFFSET + 4;
+    private static final int OCCLUSION_OFFSET = SURFACE_OFFSET + 8;
     private static final int COVER_OFFSET = OCCLUSION_OFFSET + 8;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
@@ -480,9 +480,10 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(vegetationPhase).put(0).put(light, 0, LIGHT_FLOATS);
     }
 
-    /** Reuse the frame's board buffer. The path is read only by the spray vertex shader. */
-    public void sprayPath(float[] offsets) {
+    /** The path carries mist. The sheet, landing foam and spray share a gravity-adjusted clock. */
+    public void waterfall(float[] offsets, float fallTime) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
+        current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
@@ -680,7 +681,8 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
         putLight(target, light, 0);
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
-        target.put(1).put(1).put(relief.length / 4).put(1).put(UNOBSTRUCTED);
+        target.put(1).put(1).put(relief.length / 4).put(1).put(0);
+        target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

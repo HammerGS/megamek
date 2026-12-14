@@ -15,7 +15,9 @@ uniform float u_waterEffects;
 uniform float u_wavePixels;
 uniform int u_splashCount;
 uniform vec4 u_splashLines[12];  // where falls land nearby: from XY, to XY, the pool to the right; hex widths
-uniform float u_splashRadii[12]; // radius of each landing's boil, hex widths
+uniform vec4 u_splashFlow[12];   // radius in hex widths, supply and the two crest coordinates
+uniform vec2 u_splashDelay[12];  // travel time at the ends of each landing
+uniform float u_fallTime;
 uniform float u_metre;           // world units per metre
 uniform float u_gravity;         // scenario acceleration, metres per second squared
 uniform float u_levelHeight;     // world units per level

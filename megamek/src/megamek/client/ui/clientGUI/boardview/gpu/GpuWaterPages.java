@@ -23,6 +23,8 @@ final class GpuWaterPages implements Disposable {
     static final int CHUNKS_PER_PAGE = GpuMeshPage.CHUNKS_PER_PAGE;
     private final Map<Integer, Page> pages = new HashMap<>();
     private final Array<Renderable> separate = new Array<>();
+    private final Array<Renderable> falls = new Array<>();
+    private final Array<Renderable> spray = new Array<>();
     private final Array<Renderable> previousSeparate = new Array<>();
     private long rebuilds;
     private long atlasUploads;
@@ -87,6 +89,8 @@ final class GpuWaterPages implements Disposable {
 
     void begin() {
         separate.clear();
+        falls.clear();
+        spray.clear();
         for (Page page : pages.values()) { page.sources.clear(); page.visibility.clear(); }
     }
 
@@ -98,7 +102,11 @@ final class GpuWaterPages implements Disposable {
                 Page page = pages.computeIfAbsent(pageId, ignored -> new Page());
                 page.sources.add(part);
                 page.visibility.add(shown);
-            } else if (shown) { separate.add(part); }
+            } else if (shown) {
+                if (water != null && water.mode == GpuWaterShader.Mode.SPRAY) { spray.add(part); }
+                else if (water != null && water.mode == GpuWaterShader.Mode.FALL) { falls.add(part); }
+                else { separate.add(part); }
+            }
         }
     }
 
@@ -147,6 +155,16 @@ final class GpuWaterPages implements Disposable {
             }
         }
         for (Renderable part : separate) { submit(batch, environment, part, depth ? depth(part) : part.material); }
+        // Centre sorting puts the receiving pool over its own falling sheet, cutting a straight line
+        // through the foot. Spray centres also describe only their origins. Composite in contact order.
+        if (!depth && !falls.isEmpty()) {
+            batch.flush();
+            for (Renderable part : falls) { submit(batch, environment, part, part.material); }
+        }
+        if (!depth && !spray.isEmpty()) {
+            batch.flush();
+            for (Renderable part : spray) { submit(batch, environment, part, part.material); }
+        }
     }
 
     /**
@@ -241,7 +259,7 @@ final class GpuWaterPages implements Disposable {
 
     @Override
     public void dispose() {
-        pages.values().forEach(Page::dispose); pages.clear(); separate.clear();
+        pages.values().forEach(Page::dispose); pages.clear(); separate.clear(); falls.clear(); spray.clear();
         forgetDerived(); previousSeparate.clear();
     }
 }

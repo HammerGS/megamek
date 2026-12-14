@@ -108,13 +108,12 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             lastDigest = fingerprint(field);
             atlasHash.update(lastDigest);
         }
-        boolean hasFalls = !molten && prepared.surfaces().values().stream().anyMatch(s -> !s.waterfalls.isEmpty());
         for (var owner : owners) {
             var tile = scene.tile(owner);
             if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten() != molten) { continue; }
             var surface = prepared.surfaces().get(owner);
             if (surface == null || (surface.water.isEmpty() && surface.waterFaces.isEmpty())) { continue; }
-            impacts = hasFalls ? GpuWaterShader.impacts(scene, tile, prepared.surfaces()::get) : List.of();
+            impacts = molten ? List.of() : GpuWaterShader.impacts(scene, tile, field.pools());
             emit(tile, surface, prepared.topography().get(owner));
         }
         field = null;
@@ -198,10 +197,12 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     /** One instance per launch. The vertex stage expands its four corners from the same seeds as the water sheet. */
     @Override
-    public void launch(Vector3 origin, Vector3 direction, Color data) {
+    public void launch(GpuWaterfall.Landing hit, Vector3 direction, Color data) {
+        Vector3 origin = hit.point();
         launches.add(origin.x, origin.y, origin.z, palette);
         launches.add(direction.x, direction.y, direction.z);
         launches.add(data.r, data.g, data.b, data.a);
+        launches.add(hit.across(), hit.delay());
         // The arc lasts 2*v*z/g. Speed scales with sqrt(g), so the range is constant across gravity
         // settings. Include jitter and sprite size, or a full mist lifetime in the strongest wind.
         float speed = data.b * GpuWaterfall.SPRAY_SPEED;
@@ -231,8 +232,9 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             }
             // Use the authored sheet's full vertex layout, leaving its alpha channel for the pool palette.
             for (var side : picking.waterfalls()) {
-                GpuWaterfall.sheet(falls, surface, side, null, GpuWaterfall.streams(surface, side));
-                if (!molten) { GpuWaterfall.spray(surface, side, this); }
+                var sheet = field.pools().sheet(surface, side);
+                sheet.draw(falls, surface, side, null);
+                if (!molten) { GpuWaterfall.spray(surface, side, sheet, this); }
             }
         }
         int[] order = new int[3 * (faces.size() + cuts.size()) + (falling ? falls.getNumIndices() : 0)];
@@ -300,7 +302,14 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             for (var hit : impacts) {
                 var a = hit.from();
                 var b = hit.to();
-                gap = Math.min(gap, Intersector.distanceSegmentPoint(a.x, a.y, b.x, b.y, p.x, p.y) / hit.radius());
+                float d = Intersector.distanceSegmentPoint(a.x, a.y, b.x, b.y, p.x, p.y) / hit.radius();
+                if (d >= gap) { continue; }
+                gap = d;
+                float x = b.x - a.x, y = b.y - a.y;
+                float t = Math.clamp(((p.x - a.x) * x + (p.y - a.y) * y) / Math.max(.001f, x * x + y * y), 0, 1);
+                vertices[i + 6] = BoardRelief.lerp(hit.start().across(), hit.end().across(), t);
+                vertices[i + 7] = BoardRelief.lerp(hit.start().delay(), hit.end().delay(), t);
+                vertices[i + 9] = hit.rate();
             }
             vertices[i + 8] = gap;
             vertices[i + 10] = field.pools().agitation(p);

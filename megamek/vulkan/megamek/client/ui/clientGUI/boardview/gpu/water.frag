@@ -103,10 +103,8 @@ void main() {
     float variance = specularVariance(N);
     vec2 planeSlope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
     vec2 dx = dFdx(p), dy = dFdy(p);
-    float height = tint.z * (120.0 * WATER_LEVEL / WATER_WIDTH);
     float drop = fall ? clamp(tint.x, 0.0, 1.0) : 0.0;
-    vec2 sheet = vec2(texCoord.x, drop * height);
-    vec2 sheetDx = dFdx(sheet), sheetDy = dFdy(sheet);
+    vec2 sheetDx = dFdx(texCoord), sheetDy = dFdy(texCoord);
 
     // Evaluate the current's derivatives before choosing the sheet or pool. The masks keep
     // sheets and board sections out of the turbulence and bank lookups.
@@ -184,35 +182,12 @@ void main() {
         float crest = 0.0;
         float rainCrest = 0.0;
         if (fall) {
-            // Crest speed 1.5 m/s. Flight time stretches the ribbons towards the foot of the fall.
-            float fallen = sheet.y;
-            float speed = sqrt(2.25 + 2.0 * WATER_GRAVITY * fallen);
-            sheet.y = 2.0 * sheet.y / (speed + 1.5) - u_levelClock;
-            sheetDx.y /= speed;
-            sheetDy.y /= speed;
-            // Sample broad streams in world space. The sheet's repeating UVs carry only the fine strands,
-            // which filter away as the camera pulls back. Both move with the water's time of flight.
-            // Project along both horizontal axes so scrolling the clock never pulls a stream sideways.
-            vec3 uv = vec3(p * 1.48, sheet.y * .16);
-            vec3 ux = vec3(dx * 1.48, sheetDx.y * .16), uy = vec3(dy * 1.48, sheetDy.y * .16);
-            float weight = N.y * N.y / max(.01, dot(N.xy, N.xy));
-            vec3 streams = mix(textureGrad(u_detail, vec3(uv.yz, 0.0), ux.yz, uy.yz).rgb,
-                  textureGrad(u_detail, vec3(uv.xz, 0.0), ux.xz, uy.xz).rgb, weight);
-            vec2 strands = vec2(1.0, .14);
-            float narrow = textureGrad(u_detail, vec3(sheet * strands + streams.xy * .16, 0.0),
-                  sheetDx * strands, sheetDy * strands).b;
-            vec2 tumble = vec2(.47, 1.65);
-            float billow = textureGrad(u_detail, vec3(sheet * tumble + streams.xy * .24, 0.0),
-                  sheetDx * tumble, sheetDy * tumble).b;
-            float bubbles = mix(mix(streams.b, narrow, .35), billow, smoothstep(.42, .98, drop));
-            float air = max(.9 * pow(drop, 1.3), 1.0 - exp(-fallen * .14));
-            float threshold = mix(.74, .17, air);
-            // Keep the landing covered. The refraction buffer still contains the bed here.
-            edge = smoothstep(.05, .9, tint.y + (billow - .5) * .5);
-            foam = max(smoothstep(.8, 1.0, drop) * .82, smoothstep(threshold, threshold + .39, bubbles));
-            froth = mix(.51, 1.6, bubbles);
-            rough = mix(.16, .45, air);
-            depth = mix(depth, .18 + .15 * streams.b, smoothstep(.0, .08, drop));
+            FallingWater stream = fallingWater(u_detail, 0.0, texCoord, sheetDx, sheetDy, tint.rgb);
+            edge = stream.cover;
+            foam = stream.white;
+            froth = stream.light;
+            rough = mix(.16, .45, stream.air);
+            depth = mix(depth, .12 + .27 * stream.volume, smoothstep(.0, .08, drop));
         } else {
             edge = smoothstep(0.0, .02, shore);
             vec4 fetch = waterFetch(world.xy);
@@ -276,6 +251,9 @@ void main() {
             float churn = mix(.55, 1.0, detail);
             float wash = foamCoverage(depth, shore);
             float boil = 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
+            if (boil > 0.0) {
+                boil *= waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
+            }
             float landing = smoothstep(.27, .98, boil + small.b * .65) * boil;
             float whitecap = 0.0;
             if (caps > 0.0) {

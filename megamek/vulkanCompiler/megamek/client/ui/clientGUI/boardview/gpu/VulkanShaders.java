@@ -130,6 +130,7 @@ public final class VulkanShaders {
         }
         if (file.equals("spray.vert")) {
             String motion = read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(GpuWaterfall.SPRAY_SPEED))
+                  .replace("// WATER_DISCHARGE", read("water-discharge.glsl"))
                   .replace("@STANDARD_GRAVITY@", Float.toString(BoardAtmosphere.STANDARD_GRAVITY));
             return prefix + read("board-parameters.glsl") + "\n" + source.replace("// SPRAY_MOTION", motion);
         }
@@ -183,7 +184,7 @@ public final class VulkanShaders {
                       .replace("flat in vec4 v_impostorTree;", "layout(location=8) flat in vec4 v_impostorTree;");
             } else if (file.equals("water.frag")) {
                 lighting += "\n" + read("rain-surface.glsl");
-                lighting += "\n#define WATER_GRAVITY " + BoardAtmosphere.STANDARD_GRAVITY + "\n";
+                lighting += "\n" + read("water-discharge.glsl") + "\n" + read("water-sheet.glsl") + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n";
                 lighting += """

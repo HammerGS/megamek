@@ -151,6 +151,7 @@ final class GpuShaderSource {
             case "WATER_COLUMN" -> "water-column.glsl";
             case "WATER_BED" -> "water-bed.glsl";
             case "WATER_CURRENT" -> "water-current.glsl";
+            case "WATER_DISCHARGE" -> "water-discharge.glsl";
             case "water-uniforms" -> "water-uniforms.glsl";
             case "water-wave-functions" -> "water-wave.glsl";
             default -> null;
@@ -281,6 +282,7 @@ final class GpuShaderSource {
             functions += read("water-interactions.glsl");
             functions += read("water-river.glsl");
             functions += read("water-pool.glsl");
+            if (source.contains("// water-sheet-functions")) { functions += read("water-sheet.glsl"); }
         }
         return source.replace("void main() {", "// terrain-lighting-functions\n" + functions + "\nvoid main() {");
     }

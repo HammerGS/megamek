@@ -270,10 +270,33 @@ The moving phases pick up fresh texture at zero weight as the cycle repeats.
 A level reach marked as rapids can
 still churn without a net downstream direction when there is no inferred outlet.
 
-`GpuWaterfall` shapes a sheet between the upper crest and its landing. Receiving
-pools use nearby landing segments to place foam and agitation, including a fall
-that lands beside a hex corner. Water surface, fall, spray and cut faces use
-separate shader modes because they have different opacity and lighting needs.
+`GpuWaterShader.Pools` estimates a waterfall's supply once per terrain build.
+The current at the lip, the connected currents feeding it and their upstream
+depths determine the effective width and speed. At a fork each outlet takes
+a share based on its width and the flow crossing it. The receiving pool's
+depth has no effect on the supply. This is a visual approximation of steady
+flow. It never drains a hex or changes movement rules.
+
+`GpuWaterfall` integrates travel time along each curved column of the sheet.
+The speed at the crest depends on supply and accelerates under gravity over
+the full drop. Joined crests share a speed and texture phase at the corner.
+OpenGL and Vulkan use the same `water-sheet.glsl` and `water-discharge.glsl`.
+The coordinate along the crest and the time a packet left it determine which
+strands are thick, thin or separated. The clock accumulates at the square root
+of the scenario gravity so changes in gravity preserve animation phase.
+
+The bottom row supplies each spray launch with a position, crest coordinate,
+travel time and thickness. The vertex shader samples the arriving water at
+launch. An open gap stops new spray while the droplets already in flight
+finish their arcs. Mist drifts with the recent wind. The upper limits per
+mouth are still 80 puffs, 64 beads and 12 mist sprites. No readback or
+per-frame mesh update is needed.
+
+The receiving pool uses two segments of that landing line for foam and
+agitation. Foam persists between surges and travels outward. OpenGL draws
+the pool, sheet and spray in that order to keep the contact visible.
+Vulkan projects the closest impact onto the existing wave vertices and draws
+the spray after water depth has been written.
 
 Water that runs into the board edge, rivers included, is cut off there with the
 board and shows a cut surface. The cut shares

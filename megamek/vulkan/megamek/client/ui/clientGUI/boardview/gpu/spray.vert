@@ -2,6 +2,7 @@
 layout(location=0) in vec4 launch;
 layout(location=1) in vec3 a_normal;
 layout(location=2) in vec4 a_color;
+layout(location=3) in vec2 landing;
 layout(location=0) out vec3 world;
 layout(location=1) out vec2 v_diffuseUV;
 layout(location=2) flat out vec4 v_color;
@@ -10,10 +11,9 @@ layout(location=4) flat out float against;
 layout(location=6) out vec3 lightPosition;
 
 #define waterSprayFlag
-#define u_rainTime u_levelClock
+#define u_fallTime u_levelClock
 #define u_metre u_boardScale.z
 #define u_gravity u_eye.x
-#define a_texCoord0 v_diffuseUV
 vec3 u_cameraDirection;
 vec3 u_cameraUp;
 
