@@ -159,7 +159,21 @@ void main() {
         // A board-edge section shows the column below its surface, without surface glints.
         vec3 kept = waterTransmission(palette, tint.y);
         float alpha = 1.0 - (1.0 - WATER_MAX_OPACITY) * max(max(kept.r, kept.g), kept.b);
-        color = mix(incident(gl_FragCoord.xy), waterScatter(palette) * light * kept, alpha);
+        vec3 scatter = waterScatter(palette) * light * kept;
+        // The opaque snapshot stores untinted rock. A ray through the cut can hit a bed much
+        // deeper than the entry point, or leave the board entirely and return no bed light.
+        float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
+        vec3 bed = vec3(0.0);
+        if (z > 0.0) {
+            // Solve (clip.z - t * step.z) / (clip.w - t * step.w) = z along the eye ray.
+            // gl_FragCoord.w is 1 / clip.w in both perspective and orthographic views.
+            vec4 ray = u_view * vec4(V, 0.0);
+            float travel = (gl_FragCoord.z - z) / (gl_FragCoord.w * (ray.z - z * ray.w));
+            float submerged = max(0.0, tint.y + V.z * travel / WATER_LEVEL);
+            waterCoast = 0.0;
+            bed = incident(gl_FragCoord.xy) * waterBedTint(palette, submerged);
+        }
+        color = mix(bed, scatter, alpha);
     } else {
         if (dot(N, face) < 0.0) N = -N;
         float edge = 1.0;
