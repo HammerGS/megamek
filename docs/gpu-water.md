@@ -236,15 +236,29 @@ at a fork, slow as a channel widens and accelerate as it narrows. Simple
 channels keep their routed velocities. Closed pools need no pressure solve.
 
 Terrain chunks sample the resulting vectors into their existing fields.
-Water retains its rapids and waterfall approach speeds. [Lava](gpu-magma.md)
-has a lower speed, more drag at the banks and a different surface treatment.
+At each water sample, every connected downhill opening pulls toward its
+own edge with a weight that falls smoothly with distance to the opening.
+The vectors can cancel at a divide. A single hex can feed falls on opposite
+sides, with a slow middle and accelerating flow toward each lip. The upper
+pool supplies the field out to the bowed crest. A single waterfall keeps its
+approach speed, while multiple falls share the available motion.
+
+The terrain builder measures the local downhill direction from the drawn
+surface heights. It preserves lateral momentum and adds the missing downhill
+component on the shoulders of a chute. Banks and free falls break the height
+stencil. The bank distance gradient then turns the current along solid walls.
+Both backends advect ripples and foam with the same filtered velocity, including
+in thin water. All these corrections fit in the existing two current channels.
+[Lava](gpu-magma.md) has a lower speed, more drag at the banks and a different surface treatment.
 The approximation moves visible material over a fixed liquid surface. It
 does not evolve liquid volume, flood neighbouring hexes or affect game rules.
 
 For drops of one or two levels, `BoardSurface` projects each sample along the
 line between the two pool centres. The bed and surface follow the same eased
 profile through the mouth. Its exact shared heights take precedence at bends and
-forks. A natural bank at either pool's height or between them also meets halfway
+forks. Each spoke stays between the centre and rim heights so that a neighbouring
+chute cannot raise a ridge across a level spillway. A natural bank at either
+pool's height or between them also meets halfway
 down. `BoardRelief` uses the same longitudinal profile for the hillside and eases
 it back to the dry plateau over twelve metres. The shoulder widens with the drop.
 Each grade fades out along the shared edge to preserve the inland corner where
@@ -273,7 +287,9 @@ still churn without a net downstream direction when there is no inferred outlet.
 `GpuWaterShader.Pools` estimates a waterfall's supply once per terrain build.
 The current at the lip, the connected currents feeding it and their upstream
 depths determine the effective width and speed. At a fork each outlet takes
-a share based on its width and the flow crossing it. The receiving pool's
+a share based on its width and the incoming flow directed toward it. Equal
+openings with no incoming current receive equal shares. The square root of
+the share scales both the opening and the launch speed. The receiving pool's
 depth has no effect on the supply. This is a visual approximation of steady
 flow. It never drains a hex or changes movement rules.
 

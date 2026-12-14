@@ -128,7 +128,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
           + (texture(u_surfaceNoise, vec3(crossing * advectedB * 3.8 + driftB, WATER_DETAIL)) - 0.5) * weightB) * preserve;
     small.rg = small.rg * crossing;
     float pixel = fwidth(shore);
-    RiverDetail river = riverDetail(position, current, flow, flowing, running, descent, shore, pixel, agitation,
+    RiverDetail river = riverDetail(position, current, flow, running, descent, shore, pixel, agitation,
           broad, small, rest * u_waterFieldMap.xy + u_waterFieldMap.zw, u_waterFieldMap.xy / u_rainScale);
     float drift = river.drift, milk = river.milk, rapids = river.rapids;
 

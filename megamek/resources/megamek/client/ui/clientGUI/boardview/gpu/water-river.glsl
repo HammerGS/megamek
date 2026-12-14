@@ -24,18 +24,16 @@ struct RiverDetail {
     float rapids;
 };
 
-RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float flowing, float running, float descent,
+RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float running, float descent,
       float shore, float pixel, float agitation, vec4 broad, vec4 small, vec2 fieldUV, vec2 fieldPerHex) {
     mat2 crossing = CROSSING;
     float weightA = flow.weight.x, weightB = flow.weight.y;
-    // Rapids churn in larger patches than ordinary current ripples, carried by the current alone. Still, agitated
-    // water (a lake's pouring lip) keeps a slow churn in the same restarting phases, whose patterns never overlap.
-    // Keep one clock and blend by agitation: multiplying time by local agitation would shear the texture at joins.
+    // Carry foam and fine ripples with the same current. Even a small fixed drift can reverse
+    // the flow in the shallows or move the dividing line between two competing outlets.
     // Refresh a whole phase together. Scaling the new source offset by the local current stretches
     // a tile through the narrow strip where bottom drag slows the water, leaving parallel lines.
-    vec2 stir = current + vec2(0.06, -0.06) * (1.0 - flowing);
-    vec2 stirA = liquidFlowUv(position, stir, flow, 0, vec2(.271, .173), 1.0);
-    vec2 stirB = liquidFlowUv(position, stir, flow, 1, vec2(.271, .173), 1.0) + .37;
+    vec2 stirA = liquidFlowUv(position, current, flow, 0, vec2(.271, .173), 1.0);
+    vec2 stirB = liquidFlowUv(position, current, flow, 1, vec2(.271, .173), 1.0) + .37;
     vec2 rapidA = crossing * stirA * 1.8, rapidB = crossing * stirB * 1.8;
     // Capture the complete advected footprint before the spatial skip, including current and phase variation.
     vec2 rapidDxA = dFdx(rapidA), rapidDyA = dFdy(rapidA);

@@ -160,8 +160,7 @@ final class BoardFlow {
                 // A closed river head runs slowly. An opening at the board edge runs into the hex beyond.
                 if (entry.getValue().size() <= 1 && !edge(scene, at)) { flow.scl(.4f); }
             }
-            float speed = tile.liquid().molten() ? LAVA_SPEED : .10f + .04f * tile.liquid().rapids();
-            speed *= waterfallSpeed(scene, tile, downstream, lakes);
+            float speed = baseSpeed(tile) * waterfallSpeed(scene, tile, downstream, lakes);
             // UV V points toward world -Y. Offsetting against the velocity moves the painted features downstream.
             result.put(at, new Current(-flow.x * speed, flow.y * speed * BoardGeometry.width() / BoardGeometry.height()));
         }
@@ -421,7 +420,11 @@ final class BoardFlow {
               || coords.getY() == scene.height() - 1;
     }
 
-    private static Vector2 direction(Coords from, Coords to) {
+    static float baseSpeed(BoardScene.Tile tile) {
+        return tile.liquid().molten() ? LAVA_SPEED : .10f + .04f * tile.liquid().rapids();
+    }
+
+    static Vector2 direction(Coords from, Coords to) {
         return new Vector2(BoardGeometry.centerX(to) - BoardGeometry.centerX(from),
               BoardGeometry.centerY(to) - BoardGeometry.centerY(from)).nor();
     }

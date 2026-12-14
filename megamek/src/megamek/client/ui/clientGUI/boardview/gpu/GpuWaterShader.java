@@ -667,6 +667,7 @@ final class GpuWaterShader extends Attribute {
             // Texels carry a one-texel ring beyond the texture, so the depth blur agrees across chunk borders too.
             int span = width + 2;
             Pool[] owners = new Pool[span * (height + 2)];
+            float[] levels = new float[owners.length];
             byte[] pixels = new byte[width * height * 4];
             ByteBuffer buffer = ByteBuffer.wrap(pixels);
             float[] sample = new float[4];
@@ -674,7 +675,9 @@ final class GpuWaterShader extends Attribute {
                 for (int column = -1; column <= width; column++) {
                     Pool owner = pools.sample((firstX + column + 0.5f) * spacing, (firstY + row + 0.5f) * spacing,
                           sample);
-                    owners[(row + 1) * span + column + 1] = owner;
+                    int i = (row + 1) * span + column + 1;
+                    owners[i] = owner;
+                    if (owner != null) { levels[i] = pools.point.z; } // Drawn surface height sampled with the current.
                     if (row < 0 || row == height || column < 0 || column == width) { continue; }
                     int index = (row * width + column) * 4;
                     buffer.put(index, unit(0.5f + 0.5f * sample[0] / SHORE_RANGE));
@@ -682,7 +685,7 @@ final class GpuWaterShader extends Attribute {
                     buffer.put(index + 3, unit(0.5f + 0.5f * sample[2] / range));
                 }
             }
-            float[] depth = depths(pools, owners, span, firstX - 1, firstY - 1, spacing);
+            float[] depth = depths(pools, owners, levels, span, firstX - 1, firstY - 1, spacing);
             // A 1-2-1 tent softens underwater steps into the few metres a real column blurs them over.
             for (int row = 0; row < height; row++) {
                 for (int column = 0; column < width; column++) {
@@ -703,33 +706,63 @@ final class GpuWaterShader extends Attribute {
                     buffer.put((row * width + column) * 4 + 1, unit(blurred / 16 / DEPTH_RANGE));
                 }
             }
-            guideAlongBanks(pixels, width, height, spacing, molten);
+            guideCurrent(pixels, width, height, spacing, molten, owners, levels);
             if (molten) { diffuseLavaCurrent(pixels, width, height); }
             return new Prepared(width, height, spacing, firstX, firstY, pixels, pools);
         }
 
-        /** Turn the flow along the bank using the signed distance gradient. Water slips past the
-         * wall more freely than a sliding crust. Baking this once keeps both advection phases together. */
-        private static void guideAlongBanks(byte[] pixels, int width, int height, float spacing, boolean molten) {
-            int stride = width * 4;
+        /** Turn the flow downhill and along solid banks before either animation phase samples it.
+         * Water slips along a wall more freely than a sliding crust. */
+        private static void guideCurrent(byte[] pixels, int width, int height, float spacing, boolean molten,
+              Pool[] owners, float[] levels) {
+            int stride = width * 4, span = width + 2;
             float gradient = 255 * spacing / (SHORE_RANGE * BoardGeometry.width());
             float reach = molten ? .24f : .16f;
             float friction = molten ? .55f : .12f;
+            Vector2 velocity = new Vector2();
             for (int y = 1; y < height - 1; y++) {
                 for (int x = 1; x < width - 1; x++) {
                     int p = y * stride + 4 * x;
                     float shore = (Byte.toUnsignedInt(pixels[p]) / 255f * 2 - 1) * SHORE_RANGE;
-                    if (shore >= reach) { continue; }
-                    float wall = 1 - BoardRelief.smooth(shore / reach);
-                    float nx = Byte.toUnsignedInt(pixels[p + 4]) - Byte.toUnsignedInt(pixels[p - 4]);
-                    float ny = Byte.toUnsignedInt(pixels[p + stride]) - Byte.toUnsignedInt(pixels[p - stride]);
-                    float vx = Byte.toUnsignedInt(pixels[p + 2]) - 128, vy = Byte.toUnsignedInt(pixels[p + 3]) - 128;
-                    float cross = wall * (vx * nx + vy * ny) / Math.max(gradient * gradient, nx * nx + ny * ny);
-                    float drag = 1 - friction * wall;
-                    pixels[p + 2] = (byte) (128 + Math.round((vx - cross * nx) * drag));
-                    pixels[p + 3] = (byte) (128 + Math.round((vy - cross * ny) * drag));
+                    int i = (y + 1) * span + x + 1;
+                    boolean wet = !molten && owners[i] != null;
+                    if (!wet && shore >= reach) { continue; }
+                    velocity.set(Byte.toUnsignedInt(pixels[p + 2]) - 128, Byte.toUnsignedInt(pixels[p + 3]) - 128);
+                    if (wet) { descend(velocity, owners, levels, i, span, spacing); }
+                    if (shore < reach) {
+                        float wall = 1 - BoardRelief.smooth(shore / reach);
+                        float nx = Byte.toUnsignedInt(pixels[p + 4]) - Byte.toUnsignedInt(pixels[p - 4]);
+                        float ny = Byte.toUnsignedInt(pixels[p + stride]) - Byte.toUnsignedInt(pixels[p - stride]);
+                        float cross = wall * velocity.dot(nx, ny) / Math.max(gradient * gradient, nx * nx + ny * ny);
+                        velocity.sub(cross * nx, cross * ny).scl(1 - friction * wall);
+                    }
+                    pixels[p + 2] = (byte) (128 + Math.round(velocity.x));
+                    pixels[p + 3] = (byte) (128 + Math.round(velocity.y));
                 }
             }
+        }
+
+        /** The course between hex centres misses the steep shoulders of a chute. Keep the flow along
+         * the contours, but require a downhill component on the actual mesh, even in a shallow margin. */
+        private static void descend(Vector2 velocity, Pool[] owners, float[] levels, int i, int span, float spacing) {
+            float dx = rise(owners, levels, i, i - 1) - rise(owners, levels, i, i + 1);
+            float dy = rise(owners, levels, i, i - span) - rise(owners, levels, i, i + span);
+            float length = (float) Math.sqrt(dx * dx + dy * dy);
+            if (length < .02f * spacing) { return; }
+            float grade = length / (2 * spacing);
+            // At a steep pitch carry at least half the speed downhill, with a floor of .08 hex widths/s.
+            float minimum = Math.max(.08f * 127, .5f * velocity.len()) * BoardRelief.smooth(grade / .5f);
+            float needed = minimum - velocity.dot(dx, dy) / length;
+            if (needed <= 0) { return; }
+            float push = needed * BoardRelief.smooth(grade / .1f) / length;
+            velocity.add(dx * push, dy * push).limit(127);
+        }
+
+        /** Dry banks and waterfalls separate different surfaces in the same field. */
+        private static float rise(Pool[] owners, float[] levels, int i, int j) {
+            if (levels[i] == levels[j] || owners[j] == null || owners[i] != owners[j]
+                  && !BoardSurface.waterSlope(owners[i].surface.tile, owners[j].surface.tile)) { return 0; }
+            return levels[j] - levels[i];
         }
 
         /** Spread shear over several metres so neighbouring crust travels together around a bend.
@@ -767,7 +800,7 @@ final class GpuWaterShader extends Attribute {
          * Water depth in levels at every texel, over the bed of the pool that owns it. Each pool's bed triangles are
          * visited once and only over the texels they span, instead of searching every triangle for every texel.
          */
-        private static float[] depths(Pools pools, Pool[] owners, int span, int firstX, int firstY, float spacing) {
+        private static float[] depths(Pools pools, Pool[] owners, float[] levels, int span, int firstX, int firstY, float spacing) {
             int rows = owners.length / span;
             float[] bed = new float[owners.length];
             Arrays.fill(bed, Float.NEGATIVE_INFINITY);
@@ -791,16 +824,15 @@ final class GpuWaterShader extends Attribute {
                     }
                 }
             }
-            float[] depth = new float[owners.length];
-            for (int i = 0; i < depth.length; i++) {
+            // Reuse the raster after resolving the highest bed under each sample.
+            for (int i = 0; i < bed.length; i++) {
                 Pool owner = owners[i];
-                if (owner == null) { continue; }
+                if (owner == null) { bed[i] = 0; continue; }
                 BoardScene.Tile tile = owner.surface.tile;
                 float floor = Float.isFinite(bed[i]) ? bed[i] : BoardGeometry.groundZ(tile);
-                float x = (firstX + i % span + .5f) * spacing, y = (firstY + i / span + .5f) * spacing;
-                depth[i] = (owner.surface.waterHeight(x, y) - floor) / BoardGeometry.level();
+                bed[i] = (levels[i] - floor) / BoardGeometry.level();
             }
-            return depth;
+            return bed;
         }
 
         Pools pools() { return pools; }
@@ -853,7 +885,7 @@ final class GpuWaterShader extends Attribute {
             var owner = get(at);
             float width = drop.a().dst(drop.b());
             float pouring = BoardSurface.pouring(tile.waterDepth(), width);
-            float incoming = 0, wet = 0;
+            float incoming = 0, wet = 0, feedX = 0, feedY = 0;
             for (int d = 0; d < 6; d++) {
                 var other = scene.tile(at.translated(d));
                 if (other == null || other.elevation() < tile.elevation() || other.frozen() || !tile.joins(other, d)) {
@@ -867,19 +899,24 @@ final class GpuWaterShader extends Attribute {
                 if (along <= 0) { continue; }
                 float speed = along / (float) Math.hypot(dx, dy);
                 incoming += speed;
+                feedX -= flow.u();
+                feedY += flow.v() * BoardGeometry.height() / BoardGeometry.width();
                 wet += speed * BoardSurface.pouring(other.waterDepth(), width);
             }
             if (incoming > 0) { pouring = Math.min(pouring, wet / incoming); }
             float pull = 0, total = 0;
             for (var outlet : surface.waterfalls) {
                 var normal = surface.crest(outlet).outward();
-                float share = .06f + Math.max(0, normal.x * owner.currentX + normal.y * owner.currentY);
+                float share = .06f + Math.max(0, normal.x * feedX + normal.y * feedY);
                 if (outlet.equals(drop)) { pull = share; }
                 total += share * outlet.a().dst(outlet.b());
             }
             float speed = (float) Math.hypot(owner.currentX, owner.currentY);
             float volume = .18f + speed + .62f * incoming;
-            return Math.clamp(pouring * volume * pull / Math.max(total, .001f), .08f, 1);
+            // The sheet uses this rate for both the opening and the launch speed. Share the
+            // discharge once across those two factors, or a many-sided spill dries up twice.
+            float share = width * pull / total;
+            return Math.clamp(pouring / width * volume * (float) Math.sqrt(share), .08f, 1);
         }
 
         Pool get(Coords coords) {
@@ -914,7 +951,9 @@ final class GpuWaterShader extends Attribute {
             float nearest = range * range;
             for (int i = 0; i < count; i++) {
                 Pool pool = candidates[i];
-                if (inside == null && pool.contains(x, y)) { inside = pool; }
+                // Where a bowed crest reaches over its receiving pool the upper water owns the lip.
+                if ((inside == null || !molten && pool.surface.tile.elevation() > inside.surface.tile.elevation())
+                      && pool.contains(x, y)) { inside = pool; }
                 nearest = pool.shoreDistance2(x, y, nearest);
             }
             // Beyond the board's edge the water runs on as if into the missing hex (BoardSurface.cut): a point there
@@ -933,6 +972,7 @@ final class GpuWaterShader extends Attribute {
             float distance = (float) Math.sqrt(nearest) / BoardGeometry.width();
             result[0] = inside == null ? -distance : distance;
             blend(x, y, result);
+            if (inside != null && !molten) { draw(x, y, inside, result); }
             if (inside != null || molten) {
                 acceleration.setZero();
                 if (inside != null) {
@@ -950,6 +990,28 @@ final class GpuWaterShader extends Attribute {
                 result[2] = acceleration.y;
             }
             return inside;
+        }
+
+        /** Sum before normalising so opposite outlets form a slow divide instead of flipping a heading. */
+        private void draw(float x, float y, Pool inside, float[] result) {
+            float pullX = 0, pullY = 0, total = 0;
+            for (int i = 0; i < count; i++) {
+                var pool = candidates[i];
+                if (pool.outlets.isEmpty()) { continue; }
+                boolean level = pool == inside || (pool.surface.tile.elevation() == inside.surface.tile.elevation()
+                      && pool.surface.tile.joins(inside.surface.tile));
+                for (var outlet : pool.outlets) {
+                    if (!level && !outlet.to.equals(inside.surface.tile.coords())) { continue; }
+                    float w = outlet.influence(x, y);
+                    pullX += w * outlet.nx * outlet.speed;
+                    pullY += w * outlet.ny * outlet.speed;
+                    total += w;
+                }
+            }
+            if (total <= 0) { return; }
+            float fade = BoardRelief.smooth(total / .42f);
+            result[1] = BoardRelief.lerp(result[1], pullX / total, fade);
+            result[2] = BoardRelief.lerp(result[2], pullY / total, fade);
         }
 
         float agitation(Vector3 point) {
@@ -1011,6 +1073,22 @@ final class GpuWaterShader extends Attribute {
         }
     }
 
+    /**
+     * One open downhill edge. Distance to the finite mouth gives a smooth pull on its approach.
+     * Follow a grade into its lower half, but release a waterfall just beyond the bowed lip.
+     */
+    private record Outlet(Coords to, float x, float y, float nx, float ny, float halfWidth, float speed, boolean fall) {
+        float influence(float px, float py) {
+            float dx = px - x, dy = py - y;
+            float ahead = dx * nx + dy * ny;
+            float pastEnd = Math.max(0, Math.abs(dx * ny - dy * nx) - halfWidth);
+            if (ahead > 0) { ahead = fall ? 4 * Math.max(0, ahead - BoardGeometry.width() * .085f) : 1.6f * ahead; }
+            float reach = BoardGeometry.width() * .72f;
+            float w = Math.max(0, 1 - (ahead * ahead + pastEnd * pastEnd) / (reach * reach));
+            return w * w * w * w;
+        }
+    }
+
     /** One hex of open water: its full outline, the bank segments of that outline, current and agitation. */
     private static final class Pool {
         final BoardSurface surface;
@@ -1018,13 +1096,31 @@ final class GpuWaterShader extends Attribute {
         final float[] banks;
         final float minX, minY, maxX, maxY, centerX, centerY;
         final float currentX, currentY, agitation;
+        final List<Outlet> outlets = new ArrayList<>();
 
         Pool(BoardScene scene, BoardSurface surface, BoardFlow.Current current) {
             this.surface = surface;
+            var tile = surface.tile;
+            boolean water = !tile.liquid().molten() && !tile.frozen();
             List<Vector3> points = new ArrayList<>();
             List<Float> segments = new ArrayList<>();
             for (int edge = 0; edge < 6; edge++) {
-                List<Vector3> boundary = surface.waterBoundary(edge);
+                List<Vector3> boundary = surface.waterBoundary(edge, water);
+                if (water && surface.mouth(edge)) {
+                    var other = scene.neighbor(tile, BoardGeometry.edgeDirection(edge));
+                    if (other != null && !other.frozen() && other.elevation() < tile.elevation()) {
+                        var a = boundary.getFirst();
+                        var b = boundary.getLast();
+                        var normal = BoardFlow.direction(tile.coords(), other.coords());
+                        float span = (float) Math.hypot(b.x - a.x, b.y - a.y);
+                        boolean fall = !BoardSurface.waterSlope(tile, other);
+                        float speed = BoardFlow.baseSpeed(tile);
+                        // A single lip keeps its full approach speed. Share the kinetic energy at a fork.
+                        if (fall) { speed = Math.max(speed, speed(current) / (float) Math.sqrt(surface.waterfalls.size())); }
+                        outlets.add(new Outlet(other.coords(), (a.x + b.x) * .5f, (a.y + b.y) * .5f,
+                              normal.x, normal.y, .5f * span, speed, fall));
+                    }
+                }
                 for (int i = 0; i < boundary.size() - 1; i++) {
                     Vector3 a = boundary.get(i), b = boundary.get(i + 1);
                     points.add(a);
@@ -1047,8 +1143,8 @@ final class GpuWaterShader extends Attribute {
             for (BoardSurface.Face face : surface.faces) {
                 if (face.finish() == BoardSurface.Finish.ICE || face.finish() == BoardSurface.Finish.DRESSING) { continue; }
                 // The foot of the cliff crosses the lower pool on the open mouth. Its XY projection
-                // would cool and brake the upper river right across the crest in the shared lava field.
-                if (surface.tile.liquid().molten() && face.finish() == BoardSurface.Finish.WALL
+                // would brake the river at the lip and cool the crust in a lava field.
+                if (face.finish() == BoardSurface.Finish.WALL
                       && surface.mouth(face.landEdge())) { continue; }
                 waterline(segments, surface, face);
             }

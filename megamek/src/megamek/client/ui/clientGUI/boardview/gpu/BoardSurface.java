@@ -1183,10 +1183,16 @@ final class BoardSurface {
     }
 
     List<Vector3> waterBoundary(int edge) {
+        return waterBoundary(edge, false);
+    }
+
+    /** The surface field travels over the actual bowed lip. Bank and bed construction use the shared seam. */
+    List<Vector3> waterBoundary(int edge, boolean includeCrest) {
         List<Vector3> contact = waterContacts.get(edge);
         if (contact != null) { return contact; }
+        var line = includeCrest && crests[edge] != null ? crestLine : waterline;
         List<Vector3> points = new ArrayList<>(SHORE_SEGMENTS + 1);
-        for (int i = 0; i <= SHORE_SEGMENTS; i++) { points.add(waterline[(edge * SHORE_SEGMENTS + i) % waterline.length]); }
+        for (int i = 0; i <= SHORE_SEGMENTS; i++) { points.add(line[(edge * SHORE_SEGMENTS + i) % line.length]); }
         return points;
     }
 

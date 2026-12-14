@@ -177,7 +177,7 @@ void main() {
     }
     small.rg = small.rg * CROSSING;
     vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
-    RiverDetail river = riverDetail(p + bend, current, flow, flowing, running, descent, shore, fwidth(shore),
+    RiverDetail river = riverDetail(p + bend, current, flow, running, descent, shore, fwidth(shore),
           agitation, broad, small, uv, fieldPerHex);
 
     if (cut && !gl_FrontFacing) discard;

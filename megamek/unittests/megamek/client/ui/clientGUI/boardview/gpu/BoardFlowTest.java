@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.Test;
@@ -242,6 +243,70 @@ class BoardFlowTest {
         int x = col - field.firstX(), y = row - field.firstY();
         assertTrue(x >= 0 && x < field.width() && y >= 0 && y < field.height(), "Trace left the current field");
         return 4 * (y * field.width() + x);
+    }
+
+    @Test
+    void lagomortisDrawsWaterTowardsEveryNearbyDropEvenWithinOneHex() throws Exception {
+        var scene = BoardScenes.capturedScene("buildingsnobasement/lagomortis.board");
+        var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
+        // 4037 spills on five sides. 4336 also feeds the steep chute to 4235 between two falls.
+        // 4243 and 4344 put grades and free falls in competition around a single source.
+        for (var at : List.of(new Coords(39, 36), new Coords(42, 35), new Coords(41, 42), new Coords(42, 43))) {
+            var source = new BoardSurface(scene, scene.tile(at));
+            var field = GpuWaterShader.Field.prepare(scene, currents, Map.of(at, source));
+            var center = BoardGeometry.center(at, 0);
+            int outlets = 0;
+            for (int edge = 0; edge < 6; edge++) {
+                var to = at.translated(BoardGeometry.edgeDirection(edge));
+                if (!source.mouth(edge) || scene.tile(to).elevation() >= source.tile.elevation()) { continue; }
+                outlets++;
+                var rim = source.waterBoundary(edge);
+                var downhill = BoardGeometry.center(to, 0).sub(center).nor();
+                BoardSurface.Crest lip = null;
+                for (var side : source.waterfalls) {
+                    if (side.edge() == edge) { lip = source.crest(side); }
+                }
+                for (float s : new float[] { .12f, .25f, .5f, .75f, .88f }) {
+                    var target = lip == null ? new Vector3(rim.getFirst()).lerp(rim.getLast(), s) : lip.point(s);
+                    var normal = lip == null ? downhill : lip.normal(s);
+                    for (float t : new float[] { .5f, .6875f, .875f, 1 }) {
+                        var p = new Vector3(center).lerp(target, t);
+                        var flow = sampledCurrent(field, p);
+                        assertTrue(flow.dot(normal.x, normal.y) > 0,
+                              "Reversed current from " + at + " to " + to + " at " + p + " along " + flow);
+                    }
+                }
+            }
+            assertTrue(outlets >= 5);
+            if (at.equals(new Coords(42, 35))) {
+                // Both shoulders bend away from the centreline. Project onto the actual local
+                // descent, since an apparently downstream arrow can still climb one of these faces.
+                var step = BoardGeometry.center(new Coords(41, 34), 0).sub(center).scl(.25f);
+                for (int sign : new int[] { -1, 1 }) {
+                    var p = new Vector3(center).add(step).add(sign * step.y, -sign * step.x, 0);
+                    float d = field.spacing();
+                    float dx = source.waterHeight(p.x - d, p.y) - source.waterHeight(p.x + d, p.y);
+                    float dy = source.waterHeight(p.x, p.y - d) - source.waterHeight(p.x, p.y + d);
+                    assertTrue(sampledCurrent(field, p).dot(dx, dy) > 0, "Uphill on the shoulder at " + p);
+                }
+            }
+        }
+    }
+
+    /** Bilinear filtering of the two signed bytes, including slope steering and bank drag. */
+    private static Vector2 sampledCurrent(GpuWaterShader.Field.Prepared field, Vector3 p) {
+        float x = p.x / field.spacing() - .5f, y = p.y / field.spacing() - .5f;
+        int col = (int) Math.floor(x), row = (int) Math.floor(y);
+        Vector2 velocity = new Vector2();
+        for (int r = row; r <= row + 1; r++) {
+            for (int c = col; c <= col + 1; c++) {
+                int i = fieldIndex(field, c, r);
+                float weight = (1 - Math.abs(c - x)) * (1 - Math.abs(r - y));
+                velocity.x += weight * (Byte.toUnsignedInt(field.pixels()[i + 2]) - 128);
+                velocity.y += weight * (Byte.toUnsignedInt(field.pixels()[i + 3]) - 128);
+            }
+        }
+        return velocity;
     }
 
     @Test
