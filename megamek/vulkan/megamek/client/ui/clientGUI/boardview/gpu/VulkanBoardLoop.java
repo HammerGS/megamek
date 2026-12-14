@@ -19,6 +19,8 @@ import java.util.function.UnaryOperator;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.util.LauncherReadySignal;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
@@ -54,10 +56,14 @@ final class VulkanBoardLoop {
         timeline = new VulkanPlayback(camera);
     }
 
-    int play(GpuBoardWindow game, String device, boolean offsets, UnitDisplayMode mode) throws IOException {
+    int play(GpuBoardWindow game, VulkanDevice gpu, VulkanPipelineCache cache, boolean offsets, UnitDisplayMode mode)
+          throws IOException {
         host = game;
         try {
-            return run(device, offsets, host.startStandalone(window.handle()), mode);
+            var opening = host.startStandalone(window.handle());
+            VulkanBoardSession.run(gpu, cache, window, VulkanTarget.Mode.DISPLAY, camera, prepare(opening, mode),
+                  true, offsets, mode, this::frames);
+            return installations;
         } finally {
             if (print != null) { print.cancel(); }
             host.endStandalone();
@@ -72,8 +78,17 @@ final class VulkanBoardLoop {
 
     int run(String filter, boolean offsets, Future<? extends BoardSource> opening, UnitDisplayMode gameplay)
           throws IOException {
+        VulkanBoardSession.run(filter, window, VulkanTarget.Mode.DISPLAY, camera, prepare(opening, gameplay),
+              true, offsets, gameplay, this::frames);
+        if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
+        System.out.printf("Presented %d preview frames across %d board installation%s%n", shown, installations,
+              installations == 1 ? "" : "s");
+        return installations;
+    }
+
+    private VulkanBoardSession.Prepare prepare(Future<? extends BoardSource> opening, UnitDisplayMode gameplay) {
         openingGame = gameplay != null;
-        VulkanBoardSession.run(filter, window, VulkanTarget.Mode.DISPLAY, camera, view -> {
+        return view -> {
             if (source == null) {
                 source = await(view, opening, null);
                 openingGame = false;
@@ -89,12 +104,7 @@ final class VulkanBoardLoop {
             }
             view.resolution(source.uiPreferences().display().resolution());
             return prepare(view);
-        }, true, offsets, gameplay, this::frames);
-        if (host != null) { return installations; }
-        if (shown < limit) { throw new IOException("Preview closed after " + shown + " frames"); }
-        System.out.printf("Presented %d preview frames across %d board installation%s%n", shown, installations,
-              installations == 1 ? "" : "s");
-        return installations;
+        };
     }
 
     // A game window belongs to the client. It can request a save, then resume play if the player cancels.

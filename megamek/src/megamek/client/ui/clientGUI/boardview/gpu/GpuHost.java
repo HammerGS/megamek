@@ -6,7 +6,6 @@ import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
@@ -116,7 +115,13 @@ public final class GpuHost {
     private static volatile boolean keepOpen;
     private static volatile Runnable idle;
     private static volatile Application application;
-    static Consumer<Root> desktopRenderer;
+    /** Owns native resources across desktop and board scenes for the lifetime of this GPU thread. */
+    interface DesktopRenderer extends AutoCloseable {
+        void render(Root root);
+        @Override void close();
+    }
+
+    static DesktopRenderer desktopRenderer;
     static Desktop desktop;
 
     interface Desktop {
@@ -463,7 +468,7 @@ public final class GpuHost {
 
     private static void run() {
         Throwable failure = null;
-        try {
+        try (var renderer = desktopRenderer) {
             while (true) {
                 Scene next = wanted();
                 if (next == null && !keepOpen) { return; }
@@ -472,10 +477,11 @@ public final class GpuHost {
                 Root root = new Root(standalone == null ? null : next);
                 if (desktopRenderer != null && (next == null || !next.board())) {
                     try {
-                        desktopRenderer.accept(root);
+                        desktopRenderer.render(root);
                     } catch (RuntimeException | LinkageError desktopFailure) {
                         if (root.started) { throw desktopFailure; }
                         LOGGER.warn(desktopFailure, "Could not initialize Vulkan desktop, using OpenGL");
+                        desktopRenderer.close();
                         desktopRenderer = null;
                         continue;
                     } finally {
@@ -483,6 +489,7 @@ public final class GpuHost {
                         application = null;
                     }
                 } else {
+                    if (desktopRenderer != null) { desktopRenderer.close(); }
                     runWindow(root);
                 }
                 if (!root.handoff) { return; }

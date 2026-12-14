@@ -75,7 +75,7 @@ final class VulkanClientCheck {
         GpuBoardWindow.gameRenderer = game -> {
             if (fallback) {
                 try {
-                    VulkanClient.play(game);
+                    try (var client = new VulkanClient()) { client.play(game); }
                     complete.completeExceptionally(new AssertionError("Unexpected Vulkan device match"));
                     return;
                 } catch (IllegalStateException failure) {
@@ -132,7 +132,10 @@ final class VulkanClientCheck {
             loop.onPresented(this::presented);
             if (show) { GpuHost.beginStandaloneWindow(window.handle(), GpuHost.loadBounds()); }
             try {
-                return loop.play(game, device, offsets, UnitDisplayMode.MODELS);
+                try (var gpu = window.openDevice(device);
+                      var cache = new org.megamek.render.vulkan.VulkanPipelineCache(gpu, java.nio.file.Path.of("cache"))) {
+                    return loop.play(game, gpu, cache, offsets, UnitDisplayMode.MODELS);
+                }
             } finally {
                 if (show) { GpuHost.endStandaloneWindow(); }
             }

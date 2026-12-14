@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Path;
 import java.util.concurrent.locks.LockSupport;
 
 import com.badlogic.gdx.Gdx;
@@ -71,10 +70,8 @@ final class VulkanDesktop implements GpuHost.Desktop {
         return preview;
     }
 
-    static void run(GpuHost.Root root, VulkanWindow window) {
-        try (var gpu = window.openDevice(System.getProperty("megamek.vulkan.device", ""));
-              var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
-              var target = new VulkanTarget(gpu, window.width(), window.height(), VulkanTarget.Mode.COLOR);
+    static void run(GpuHost.Root root, VulkanWindow window, VulkanDevice gpu, VulkanPipelineCache cache) {
+        try (var target = new VulkanTarget(gpu, window.width(), window.height(), VulkanTarget.Mode.COLOR);
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
             var desktop = new VulkanDesktop(sprites, chain, cache, target);
@@ -92,7 +89,6 @@ final class VulkanDesktop implements GpuHost.Desktop {
                     root.dispose();
                 }
             }
-            cache.save();
         } catch (IOException failure) {
             throw new UncheckedIOException("Could not load desktop shaders", failure);
         }
