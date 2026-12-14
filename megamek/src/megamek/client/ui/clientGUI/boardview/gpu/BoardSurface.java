@@ -3648,6 +3648,7 @@ final class BoardSurface {
         }
         reservedRoad = List.copyOf(road);
         reservedFaces.addAll(road);
+        if (!wet && natural()) { faces.replaceAll(this::alignRoadCut); }
         List<Face> kept = cut.clip(faces, relief, wall, cutFaces(pouredWalls), roadAround(), bank, wet || natural(), false);
         pouredTop = pouredWalls.size();
         faces.clear();
@@ -3657,6 +3658,26 @@ final class BoardSurface {
         for (Face face : road) {
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) { relief.roadShade(p, normals.get(p)); }
         }
+    }
+
+    /**
+     * The road cutter sweeps parallel to a triangle's first side. On a level top keep a whole hex edge on that
+     * side, so interior road cuts cannot add stations to the shared outline. The neighbouring chunk may draw it
+     * as one segment, and even collinear extra vertices can leave single-pixel holes after rasterization.
+     */
+    private Face alignRoadCut(Face face) {
+        if (face.finish() != Finish.TOP || face.a().z != face.b().z || face.b().z != face.c().z) { return face; }
+        for (int i = 0; i < 6; i++) {
+            if (face.c().equals(corners[i])) {
+                if (face.b().equals(corners[(i + 5) % 6])) {
+                    return new Face(face.b(), face.c(), face.a(), face.finish(), face.landEdge(), face.scatter());
+                }
+                if (face.a().equals(corners[(i + 1) % 6])) {
+                    return new Face(face.c(), face.a(), face.b(), face.finish(), face.landEdge(), face.scatter());
+                }
+            }
+        }
+        return face;
     }
 
     /**

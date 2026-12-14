@@ -34,6 +34,26 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardRoadSlopeTest {
     @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = { "FULL", "MEDIUM" })
+    void aRoadBendLeavesTheUncrossedMinesChunkSeamWhole(TerrainLod lod) throws Exception {
+        var scene = BoardScenes.minesScene();
+        var bend = new Coords(7, 14);
+        var neighbour = bend.translated(2);
+        Vector3 a = BoardGeometry.corner(bend, 0, 5), b = BoardGeometry.corner(bend, 0, 0);
+        // The road exits on the two sides of this edge. Its internal stations must not split the edge
+        // opposite the neighbouring chunk's single triangle, even when the two detail levels differ.
+        for (var at : List.of(bend, neighbour)) {
+            var surface = new BoardSurface(scene, scene.tile(at), lod);
+            Vector3 from = at.equals(bend) ? a : b, to = at.equals(bend) ? b : a;
+            long edges = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP)
+                  .filter(f -> (f.a().equals(from) && f.b().equals(to))
+                        || (f.b().equals(from) && f.c().equals(to)) || (f.c().equals(from) && f.a().equals(to)))
+                  .count();
+            assertEquals(1, edges, "Unbroken shared edge at " + at.getBoardNum());
+        }
+    }
+
+    @ParameterizedTest
     @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR cuts no road mouths
     void grasslandRoadMouthSeamsDoNotGrowSoilFins(TerrainLod lod) throws Exception {
         var scene = BoardScenes.installedScene("AGoAC Maps/16x17 Grassland 2.board");
