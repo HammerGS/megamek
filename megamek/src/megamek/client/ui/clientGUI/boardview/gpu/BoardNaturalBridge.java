@@ -666,14 +666,8 @@ final class BoardNaturalBridge {
         return BoardBridge.abutment(tile, scene.tile(tile.coords().translated(direction)), direction);
     }
 
-    /** The bank in {@code direction} marks its side towards the span as a cliff top: a wall there, not a ramp. */
-    /**
-     * Whether the standing natural span in {@code tile} lands toward d on higher ground by a ramp: an exit the bridge
-     * data makes a bank, not marked a cliff top, the anchor's floor above the deck. Its top meets that anchor's rim
-     * (#underAnchor) and the anchor's crest stands straight there (FieldBoard#landing), so the span stays a piece of
-     * its own joined along that hex edge.
-     */
-    static boolean rampLanding(BoardScene scene, BoardScene.Tile tile, int d) {
+    /** Whether a natural span meets a higher anchor by a ramp instead of a cliff. */
+    private static boolean rampLanding(BoardScene scene, BoardScene.Tile tile, int d) {
         var bridge = BoardBridge.standing(tile);
         if (bridge == null || !natural(tile) || (bridge.bridgeExits() & (1 << d)) == 0) { return false; }
         var next = scene.tile(tile.coords().translated(d));
@@ -681,6 +675,7 @@ final class BoardNaturalBridge {
               && next.floor() > tile.elevation() + bridge.elevation();
     }
 
+    /** Whether the bank in this direction marks its side towards the span as a cliff top. */
     private static boolean cliff(BoardScene.Tile bank, int direction) {
         return (bank.cliffTopExits() & (1 << ((direction + 3) % 6))) != 0;
     }

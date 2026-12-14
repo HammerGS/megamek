@@ -314,15 +314,13 @@ class GpuCliffMaterialsSmokeTest {
         var assets = new GpuAssets();
         var quad = new Mesh(true, 4, 0, new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"));
         quad.setVertices(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 });
-        // The reads every ground program holds, then the compact ground's wall reads (groundWallRead and its spread).
+        // Use the production projection helpers and the actual cliff and fungal samples.
         String materials = GpuShaderSource.read("terrain-materials.glsl");
         int start = materials.indexOf("vec4 materialTexel(");
         String sampling = materials.substring(start, materials.indexOf("// Direct sunlight on flattened relief", start));
         String ground = GpuShaderSource.read("ground-material.glsl");
-        start = ground.indexOf("float groundSpread(");
-        sampling += ground.substring(start, ground.indexOf('\n', start) + 1);
-        start = ground.indexOf("// A side projection's reads on a wall");
-        sampling += ground.substring(start, ground.indexOf("// One role's colour/height", start));
+        start = ground.indexOf("vec4 fungusTexel(");
+        sampling += ground.substring(start, ground.indexOf("#ifdef volcanicFlag", start));
         // The projection the reads take (enlargedShare reads it): its type, before them.
         start = materials.indexOf("struct MaterialProjection {");
         sampling = materials.substring(start, materials.indexOf("};", start) + 2) + "\n" + sampling;
@@ -336,22 +334,16 @@ class GpuCliffMaterialsSmokeTest {
               """, """
               out vec4 fragColor;
               uniform sampler2DArray u_terrainLayers;
-              uniform sampler2DArray u_terrainData;
-              #define GROUND_COLOUR u_terrainLayers
-              #define GROUND_DATA u_terrainData
-              #define groundWallReadsRule
-              #define groundWallCellsRule
               uniform float u_layer;
               uniform int u_mode;
               """ + sampling + """
               void main() {
                   vec2 uv = gl_FragCoord.xy / 64.0;
                   mat2 gradient = mat2(dFdx(uv), dFdy(uv));
-                  // Mode 0: one repeat as it is (the source's period); 1: a wall's reads; 2: a wall's in cells
-                  // (fungus).
-                  vec4 color = textureGrad(GROUND_COLOUR, vec3(uv, u_layer), gradient[0], gradient[1]), data;
-                  float spread;
-                  if (u_mode > 0) groundWallRead(uv, gradient, u_layer, .37, u_mode == 2, false, color, data, spread);
+                  vec4 color;
+                  if (u_mode == 2) color = fungusTexel(u_terrainLayers, u_layer, uv, gradient);
+                  else if (u_mode == 1) color = cliffTexel(u_terrainLayers, u_layer, uv, gradient, .37);
+                  else color = materialTexel(u_terrainLayers, u_layer, uv, gradient);
                   fragColor = vec4(color.rgb, 1.0);
               }
               """);

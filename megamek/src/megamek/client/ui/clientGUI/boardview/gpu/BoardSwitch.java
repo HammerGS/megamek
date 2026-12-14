@@ -48,28 +48,11 @@ enum BoardSwitch {
                 + "blades is checked."),
     CROP_SHARE("Field plants", 0, 1, .05f, .75f, 1, 1, Applies.LIVE, null,
           "Set the fraction of crops to draw in fields."),
-    // Only second-layer and wear choices require Vulkan to rebuild the ground.
-    GROUND_SECOND_LAYER("Second ground layer", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
+    GROUND_SECOND_LAYER("Second ground layer", 0, 1, 1, 0, 0, 1, Applies.VULKAN_GROUND, null,
           "Blend a second material into the ground where grass meets bare soil or gravel mixes with a "
                 + "riverbank."),
-    GROUND_SOIL_MANTLE("Soil mantle", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
-          "Bare soil on banks and under rims where the cover ends, and the cap plates of dry crests, instead of bare "
-                + "rock. Switching it rebuilds the board's shaders."),
-    GROUND_WEAR_THROUGH("Worn grass", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
-          "Reveal patches of bare soil where the grass has worn away."),
-    GROUND_TURF_LIP("Turf lip", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
-          "A two-level bank keeps a ragged lip of turf at its rim, broken turf on its shoulder and the root mat below "
-                + "them. Switching it rebuilds the board's shaders."),
-    GROUND_WALL_WEATHERING("Wall weathering", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
-          "Cliffs weather by their height: a bleached rim, streaks running down from it and grime toward the foot. "
-                + "Switching it rebuilds the board's shaders."),
-    GROUND_POCKETS("Cover pockets", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
-          "Small pockets break the edge of grass and other cover into a fine fringe on banks and slopes, where without "
-                + "them it ends in larger patches. Switching it rebuilds the board's shaders."),
-    GROUND_WALL_READS("Varied cliff faces", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
-          "Tall cliffs and banks take their rock from a source that moves with height, so a face does not repeat its "
-                + "pattern at every map period; fungal walls blend four offset patches. Off, a face shows the map "
-                + "as it is, which is faster. Switching it rebuilds the board's shaders.");
+    GROUND_WEAR_THROUGH("Worn grass", 0, 1, 1, 1, 1, 1, Applies.VULKAN_GROUND, null,
+          "Reveal patches of bare soil in worn grass. Requires Second ground layer.");
 
     /** How a change reaches the GPU. */
     enum Applies {
@@ -79,6 +62,8 @@ enum BoardSwitch {
         DEFINE_WHEN_OFF,
         /** No define, but it changes which programs draws take (depth twins, a pass's inputs): part of the key too. */
         PROGRAMS,
+        /** A Vulkan-only setting that changes the ground layers in the scene. */
+        VULKAN_GROUND,
         /** Rebuilds the terrain behind the loading stage. */
         BUILD,
         /** A uniform or a CPU value: the next frame. */
@@ -108,7 +93,7 @@ enum BoardSwitch {
 
     /** Only offer controls the active renderer uses. */
     boolean available(boolean vulkan) {
-        if (!vulkan) { return GroundFamilies.ON || !GroundFamilies.Rule.has(this); }
+        if (!vulkan) { return applies != Applies.VULKAN_GROUND; }
         return switch (this) {
             case HIGH_SHADOWS, SPECULAR_ANTI_ALIASING, AMBIENT_OCCLUSION, CONTACT_SHADOWS, DETAILED_SKY,
                  DETAIL_SCALE, TERRAIN_ANISOTROPY, MEADOW_SHARE, CROP_SHARE, GROUND_SECOND_LAYER,
@@ -126,7 +111,6 @@ enum BoardSwitch {
         return switch (this) {
             case DETAILED_SKY -> "Reflect the sky according to the angle of dry surfaces. Wet surfaces and metals "
                   + "always use directional reflections.";
-            case GROUND_WEAR_THROUGH -> "Reveal patches of bare soil in worn grass. Requires Second ground layer.";
             default -> help;
         };
     }
@@ -134,12 +118,6 @@ enum BoardSwitch {
     /** On or off, rather than a value. */
     boolean toggle() { return min == 0 && max == 1 && step == 1; }
 
-    /**
-     * Whether a change selects other programs: the switch is part of a program key (BoardSwitches#programKey). A
-     * compact-ground rule's switch only while the compact ground is on: without it no program reads the rule.
-     */
-    boolean keyed() {
-        return define != null
-              || applies == Applies.PROGRAMS && (GroundFamilies.ON || !GroundFamilies.Rule.has(this));
-    }
+    /** Whether this switch selects an OpenGL program in {@link BoardSwitches#programKey}. */
+    boolean keyed() { return define != null || applies == Applies.PROGRAMS; }
 }

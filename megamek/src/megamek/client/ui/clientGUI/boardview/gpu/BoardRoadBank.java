@@ -171,14 +171,6 @@ final class BoardRoadBank {
     /** Whether any carriageway's ground or bank reaches this hex's surroundings. */
     boolean active() { return !grades.isEmpty(); }
 
-    /** Whether a carriageway reserves the ground at a point. */
-    boolean reserved(float x, float y) {
-        for (var grade : grades) {
-            if (grade.contains(x, y)) { return true; }
-        }
-        return false;
-    }
-
     /**
      * The surface of the carriageway at a point: the highest reserving it, else the nearest's own grade continued; NaN
      * without any.
@@ -199,7 +191,7 @@ final class BoardRoadBank {
         return Float.isNaN(inside) ? outside : inside;
     }
 
-    /** Local to one mesh operation. The same bank may also be sampled concurrently by FieldRoads. */
+    /** Local to one mesh operation. */
     private final class HeightScratch {
         private final boolean[] inside = new boolean[grades.size()];
         private final float[] beds = new float[banks.size()];

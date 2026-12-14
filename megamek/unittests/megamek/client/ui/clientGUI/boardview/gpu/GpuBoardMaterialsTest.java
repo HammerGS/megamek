@@ -46,14 +46,9 @@ class GpuBoardMaterialsTest {
     @AfterEach
     void restoreAssets() { Configuration.setDataDir(previousData); }
 
-    /**
-     * The compact ground (ground-material.glsl) takes a role's finish as its map's mean roughness and nothing else.
-     * That is the whole finish only while no ground material declares metal, an emission or scattering, as none of the
-     * shipped ones does. Such a map is welcome: this names the material that needs the compact ground's finish rule
-     * kind built for it.
-     */
+    /** Check the authored maps used by each family, including the material exposed below level zero. */
     @Test
-    void groundMaterialsCarryNoMetalEmissionOrScattering() throws Exception {
+    void groundMaterialsSupplyTheirSurfaceAndReliefMaps() throws Exception {
         File shipped = new File(previousData, "models/board/textures");
         var roles = new HashSet<String>();
         for (String field : List.of("SCULPT_MATERIALS", "FLOORS")) {
@@ -67,10 +62,10 @@ class GpuBoardMaterialsTest {
         assertTrue(roles.size() > 20, "The ground's roles were found: " + roles);
         for (String role : roles) {
             var material = GodotMaterial.read(new File(shipped, "terrain/surfaces/" + role + ".tres"), shipped);
-            assertTrue(material.metallic() == 0 && material.metallicMap() == null && !material.emissionEnabled()
-                        && material.emission() == null && !material.subsurfaceEnabled(),
-                  "This ground material declares metal, an emission or scattering; ground-material.glsl takes a"
-                        + " role's mean roughness alone until its finish rule kind is built: build it for " + role);
+            assertNotNull(material.albedo(), role);
+            assertNotNull(material.normal(), role);
+            assertNotNull(material.roughnessMap(), role);
+            assertNotNull(material.heightmap(), role);
         }
     }
 

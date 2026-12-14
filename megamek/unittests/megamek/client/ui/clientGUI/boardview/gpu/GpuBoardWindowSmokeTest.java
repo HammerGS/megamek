@@ -215,9 +215,9 @@ class GpuBoardWindowSmokeTest {
                 var workers = new AtomicReference<ExecutorService>();
                 await(() -> onGl(() -> {
                     var view = (GpuBattleView) GpuHost.sceneListener();
-                    var terrainField = GpuBattleView.class.getDeclaredField("terrain");
-                    terrainField.setAccessible(true);
-                    var terrain = (GpuTerrain) terrainField.get(view);
+                    var terrainMember = GpuBattleView.class.getDeclaredField("terrain");
+                    terrainMember.setAccessible(true);
+                    var terrain = (GpuTerrain) terrainMember.get(view);
                     if (terrain == null || terrain.buildDetails().stream()
                           .noneMatch(status -> status.section() > 0)) { return false; }
                     assertFalse(terrain.ready(source.takeFrame().scene()), "Close must happen during map loading");
@@ -807,9 +807,9 @@ class GpuBoardWindowSmokeTest {
     private static boolean previewReady(BoardSource source) throws Exception {
         return onGl(() -> {
             var view = (GpuBattleView) GpuHost.sceneListener();
-            var terrainField = GpuBattleView.class.getDeclaredField("terrain");
-            terrainField.setAccessible(true);
-            var terrain = (GpuTerrain) terrainField.get(view);
+            var terrainMember = GpuBattleView.class.getDeclaredField("terrain");
+            terrainMember.setAccessible(true);
+            var terrain = (GpuTerrain) terrainMember.get(view);
             var generationField = GpuBattleView.class.getDeclaredField("boardGeneration");
             generationField.setAccessible(true);
             return terrain != null && generationField.getLong(view) == source.takeFrame().boardGeneration()

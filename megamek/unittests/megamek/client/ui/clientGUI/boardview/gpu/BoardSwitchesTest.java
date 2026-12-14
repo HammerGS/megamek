@@ -32,15 +32,15 @@ class BoardSwitchesTest {
     }
 
     @Test
-    void vulkanOffersOnlyItsSupportedQualityControls() {
+    void eachRendererOffersOnlyItsSupportedQualityControls() {
         for (BoardSwitch s : BoardSwitch.values()) {
             boolean unsupported = switch (s) {
-                case TESSELLATION, TERRAIN_PARALLAX, DETAILED_GROUND, LAYERED_COVER, RELIEF_PREPASS, GROUND_SOIL_MANTLE,
-                     GROUND_TURF_LIP, GROUND_WALL_WEATHERING, GROUND_POCKETS, GROUND_WALL_READS -> true;
+                case TESSELLATION, TERRAIN_PARALLAX, DETAILED_GROUND, LAYERED_COVER, RELIEF_PREPASS -> true;
                 default -> false;
             };
             assertEquals(!unsupported, s.available(true), s.name());
-            assertEquals(GroundFamilies.ON || !GroundFamilies.Rule.has(s), s.available(false), s.name());
+            assertEquals(s != BoardSwitch.GROUND_SECOND_LAYER && s != BoardSwitch.GROUND_WEAR_THROUGH,
+                  s.available(false), s.name());
         }
     }
 
@@ -86,6 +86,9 @@ class BoardSwitchesTest {
         for (BoardSwitch s : BoardSwitch.values()) {
             if (s.keyed()) {
                 assertTrue(medium.with(s, true).programKey() != medium.with(s, false).programKey(), s + " changes the key");
+            } else {
+                assertEquals(medium.with(s, true).programKey(), medium.with(s, false).programKey(),
+                      s + " leaves OpenGL programs unchanged");
             }
         }
     }

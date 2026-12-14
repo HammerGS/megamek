@@ -27,7 +27,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Attribute;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
@@ -1393,11 +1392,6 @@ final class GpuRoads {
             vertex = Arrays.copyOf(vertex, vertex.length + 5);
             vertex[vertex.length - 1] = 1;
         }
-        if (surface.fieldDrape != null) {
-            // A slab's side on a height-field hex keeps its place: its points stand at no ground sample (FieldDrape).
-            vertex = Arrays.copyOf(vertex, vertex.length + FieldDrape.FLOATS);
-            surface.fieldDrape.parent(Float.NaN, Float.NaN, Float.NaN, vertex, vertex.length - FieldDrape.FLOATS);
-        }
         return mesh.vertex(vertex);
     }
 
@@ -1439,11 +1433,6 @@ final class GpuRoads {
                 vertex[shape + 3] = lift;
                 vertex[shape + 4] = surface.fixedTessellation(ground.position) ? 1 : 0;
             }
-        }
-        if (surface.fieldDrape != null) {
-            // On a height-field hex the coat moves with the ground it lies on (FieldDrape).
-            vertex = Arrays.copyOf(vertex, vertex.length + FieldDrape.FLOATS);
-            surface.fieldDrape.parent(p.x, p.y, z - lift, vertex, vertex.length - FieldDrape.FLOATS);
         }
         return mesh.vertex(vertex);
     }

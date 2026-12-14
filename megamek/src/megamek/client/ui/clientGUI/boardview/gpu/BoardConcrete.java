@@ -204,7 +204,7 @@ final class BoardConcrete {
      * chain through that part's corners, from the side's line and back to it.
      * Each extension is that polygon (z 0), its first and last corners on the side's line (which it may follow past the
      * side's own corners); none where no structure stands past a side.
-     * Today's surfaces and the height field's plates draw these alone; the hexes' fitted outlines stay as they are.
+     * Ground draws each extension separately and keeps the fitted outlines intact.
      */
     List<List<Vector3>> extensions(BoardScene scene, BoardScene.Tile tile) {
         return extensions.computeIfAbsent(tile.coords(), at -> quay(scene, tile, fit, null));

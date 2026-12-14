@@ -220,9 +220,6 @@ vec3 groundTone(vec3 albedo, vec3 world, float broad, float fine, float region, 
 #endif
 
 // sculpt-material-functions
-// The ground's material comes from one of two files, never both (GpuShaderSource#terrainLighting): ground-material.glsl,
-// or old-ground-material.glsl for an A/B against the path it replaced. Each implements the four entries main calls:
-// groundPathFields, groundPathMaterial and groundPathCovers.
 void main() {
     vec2 surfaceUV = v_diffuseUV;
     vec3 face = normalize(v_normal);
@@ -266,12 +263,6 @@ void main() {
 #ifdef lightingFlag
     vec3 geometric = visibleFace(worldDx, worldDy, -viewDirection());
     terrainView = -viewDirection();
-#ifdef GROUND_FACE_SLOPE
-    // A step face too: the field draws a steep step as stretched triangles between level samples, whose shading
-    // normal can say level where the face stands near vertical.
-    if (ground || cliff) groundFaceSlope = geometric.z;
-    if (cliff && !panel && abs(kind * 255.0 - 138.0) < .5) groundBareLedge = 1.0;
-#endif
 #endif
     readSurfaceScar();
     pixelMetres = max(max(length(worldDx), length(worldDy)), 1e-4);
@@ -292,19 +283,13 @@ void main() {
     mat2 wallYGradient = mat2(vec2(-worldDx.x * sign(projection.y), -worldDx.z),
           vec2(-worldDy.x * sign(projection.y), -worldDy.z));
     // Smooth value fields from the shared 64-texel noise: broad has ~11 m cells, fine ~2.5 m, and region ~40 m.
-    vec3 fields = groundPathFields(world);
+    vec3 fields = groundFields(world);
     float broad = fields.x, fine = fields.y, region = fields.z;
     // Keep the walking surface fully muddy. Deposits continue over its caprock edge and drain down the shell,
     // with the existing world fields varying their reach. The shell carries drop from its local TOP edge, so
     // descending decks keep the same fade. The material's own height breaks the margin without extra reads.
     float deckMud = ground && !shore && kind > .05 ? 1.0
           : mudShell ? 1.0 - smoothstep(.35, mix(1.3, 2.9, .35 * broad + .65 * fine), v_color.r * 8.0) : 0.0;
-#if defined(GROUND_FACE_SLOPE) && defined(fieldMorphFlag) && defined(lightingFlag)
-    // A field step face has no frame of its own (a cut wall's is its panel's): it takes its side planes from its own
-    // facing (terrain-materials.glsl), so the material's grain runs straight down it. The two fixed planes sheared it
-    // across a lattice face, which strikes 30 or 60 degrees off them.
-    terrainFaceFrames = (ground || (cliff && !panel)) && geometric.z < .6;
-#endif
     MaterialProjection rockProjection = materialProjection(world, face);
 #if defined(biomeMaskFlag) && !defined(volcanicFlag)
     if ((ground || cliff || bedrock) && !family(4.0) && !(shore && above <= -1.1)) {
@@ -379,7 +364,7 @@ void main() {
     if (cliff) level = v_cloudPosition.z / u_levelHeight;
     vec4 detail = vec4(0.0, 0.0, 1.0, 1.0);
     if (natural) {
-        // A blended surface, its walls too, takes groundPathCovers below.
+        // Blended ground and walls use groundCovers below.
 #ifndef terrainBlendFlag
         {
             float foot = shore || cliff || bedrock ? surfaceUV.x : surfaceUV.y;
@@ -390,8 +375,8 @@ void main() {
             TerrainMaterial material = crustOrBankMaterial(world, face);
 #else
             // One material for tops and walls: tops read the top projection, walls, banks and bedrock the sides.
-            TerrainMaterial material = groundPathMaterial(rockProjection, world, face, foot, rim, rock, bed, sediment,
-                  fields, rocky);
+            TerrainMaterial material = cliffMaterial(rockProjection, world, face, foot, rim, rock, bed, broad, fine,
+                  region, sediment, vec4(sculptFamily), 0, u_sculptTiles, u_sculptLayers, rocky, false);
 #endif
             albedo = material.color;
             normal = material.normal;
@@ -572,14 +557,9 @@ void main() {
         // A bank blend must use sediment below the waterline, never repaint the bed with neighbouring turf.
         // A paved base slot is the slab drawn above. A natural wall, steep bank or bedrock (rocky) takes the wall
         // projections and its foot's share of the cover; volcanic programs (rocky is never set) the projections alone.
-#ifdef volcanicFlag
-        bool sides = natural && (cliff || bedrock || (ground && face.z < .6));
-#else
-        bool sides = rocky;
-#endif
-        groundPathCovers(rockProjection, world, face, foot, rim, rock, ground ? .5 : hardness, sediment, fields,
-              sides, rocky, albedo, normal, cavity, relief, materialHeight, grass, sand, bounce, response, rainCover,
-              finish, volcanic, materialCoverage);
+        groundCovers(rockProjection, world, face, foot, rim, rock, ground ? .5 : hardness, sediment, fields,
+              rocky, albedo, normal, cavity, relief, materialHeight, grass, sand, bounce, response, rainCover, finish,
+              volcanic, materialCoverage);
     }
 #endif
     float beachSand = 0.0;
@@ -897,16 +877,6 @@ void main() {
     surface.emission = finish.emission;
     surface.regolith = lunar * (1.0 - volcanic);
     vec3 result = shadeSurface(surface, caustic, submerged);
-#ifdef fieldMorphFlag
-    // Moon dust has no sky: a step face in shade is lit by the sunlit ground alone, which an imported environment
-    // image's lower half leaves out, so a flat field face reads as one black plate. It takes the lit ground's light at
-    // its foot, fading up the face over about half a level: the gradient today's rounded bank shows.
-    if (rocky && lunar > 0.0) {
-        float aboveFoot = max(shore || cliff || bedrock ? surfaceUV.x : surfaceUV.y, 0.0);
-        float nearFoot = exp(-aboveFoot / (1.0 * u_levelHeight / u_metre));
-        result += albedo * environmentGround(bounce) * (1.0 * lunar * nearFoot * occlusion);
-    }
-#endif
 #else
     vec3 result = albedo + finish.emission;
 #endif

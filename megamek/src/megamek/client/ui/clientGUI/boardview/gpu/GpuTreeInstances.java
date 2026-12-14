@@ -678,9 +678,6 @@ final class GpuTreeInstances {
                 DepthShader.Config chosen = instanced ? trees : plain;
                 // A tree impostor's quad turns toward the light and shows its frames (impostor-sample.glsl).
                 boolean impostor = instanced && GpuTerrain.impostor(renderable.material);
-                // Field meshes never share a program with the rest: GpuShaderProvider reuses one for any draw it
-                // accepts, and the shadow pass's field programs are GpuTerrain#fieldDepth's, which morph.
-                boolean field = TerrainField.isField(renderable.material);
                 String vertex = instanced ? trees.vertexShader : plainVertex;
                 DepthShader result = new DepthShader(renderable, chosen, GpuGlsl.compile("GPU shadow depth",
                       DepthShader.createPrefix(renderable, chosen) + (impostor ? "#define impostorFlag\n" : ""),
@@ -689,7 +686,7 @@ final class GpuTreeInstances {
                     public boolean canRender(Renderable other) {
                         return instanced(other) == instanced
                               && (instanced && GpuTerrain.impostor(other.material)) == impostor
-                              && TerrainField.isField(other.material) == field && super.canRender(other);
+                              && super.canRender(other);
                     }
                 };
                 GpuShadowLight.register(result);

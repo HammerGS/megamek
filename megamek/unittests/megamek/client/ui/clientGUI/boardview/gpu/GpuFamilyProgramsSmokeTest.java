@@ -132,8 +132,7 @@ class GpuFamilyProgramsSmokeTest {
         // Grass, dirt and cooled lava meet: plain, ordinary-blend and mixed volcanic family programs, under the cap.
         board.setHex(new Coords(4, 4), new Hex(0, "", "dirt"));
         board.setHex(new Coords(5, 4), new Hex(0, "magma:1", ""));
-        // Dirt away from the lava too: with the compact ground a chunk's hexes share one palette, and the one above is
-        // volcanic. This one gives the load its ordinary blend in either path, as the painted hex below needs.
+        // Load the ordinary blend used by the painted hex away from the volcanic transition.
         board.setHex(new Coords(12, 12), new Hex(0, "", "dirt"));
         Coords painted = new Coords(10, 10);
         StringBuilder report = new StringBuilder();

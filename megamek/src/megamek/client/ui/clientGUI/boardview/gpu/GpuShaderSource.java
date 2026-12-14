@@ -256,8 +256,7 @@ final class GpuShaderSource {
             functions += read("material-weights.glsl");
             functions += read("terrain-weathering.glsl");
             functions += read("terrain-materials.glsl");
-            // The ground's path: one file or the other, never both.
-            functions += read(GroundFamilies.ON ? "ground-material.glsl" : "old-ground-material.glsl");
+            functions += read("ground-material.glsl");
             functions += read("scar-material.glsl");
             functions += read("terrain-damage.glsl");
             functions += read("terrain-tundra-sward.glsl");

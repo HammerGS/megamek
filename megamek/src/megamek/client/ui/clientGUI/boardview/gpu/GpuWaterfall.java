@@ -263,7 +263,7 @@ final class GpuWaterfall {
         if (length <= .001f * metre) { return; }
         // The releasing pool supplies the spray. A shallow stream over a wide ledge only carries a
         // rivulet's volume, regardless of how deep the receiving pool is. Keep the same crest joins.
-        float pouring = FieldShore.pouring(surface.tile.waterDepth(), length);
+        float pouring = BoardSurface.pouring(surface.tile.waterDepth(), length);
         float width = pouring / metre;
         float energy = (float) Math.sqrt(pouring / Math.max(length, metre));
         int puffs = Math.clamp(Math.round(width / .3f), 4, 80);

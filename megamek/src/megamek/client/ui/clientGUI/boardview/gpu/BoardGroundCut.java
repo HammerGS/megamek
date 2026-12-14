@@ -166,30 +166,6 @@ final class BoardGroundCut {
         return List.copyOf(stands);
     }
 
-    /**
-     * The ground {@code tile}'s scenery digs away, as {@link #dig} cuts it: each cut triangle's x and y, counter-clockwise
-     * seen from above, six floats a triangle; null where it digs none. The height field clips its ground by it
-     * ({@link FieldStamps}); a cut's footprint does not depend on the height it stands at.
-     */
-    static float[] footprint(BoardScene scene, BoardScene.Tile tile) {
-        if (tile.frozen() || BoardBridge.standing(tile) != null) { return null; }
-        List<Vector3[]> triangles = new ArrayList<>();
-        for (var feature : tile.features()) {
-            if (!feature.authoredPlacement() || feature.decoration() != null) { continue; }
-            var model = model(feature.asset());
-            if (!model.cut().isEmpty()) { triangles.addAll(cut(model, feature, placement(scene, tile, feature, 0))); }
-        }
-        if (triangles.isEmpty()) { return null; }
-        float[] result = new float[triangles.size() * 6];
-        for (int i = 0; i < triangles.size(); i++) {
-            for (int k = 0; k < 3; k++) {
-                result[i * 6 + k * 2] = triangles.get(i)[k].x;
-                result[i * 6 + k * 2 + 1] = triangles.get(i)[k].y;
-            }
-        }
-        return result;
-    }
-
     /** Where the terrain stands {@code feature}'s model (GpuTerrain#placeAuthored): on its hex's ground at the centre. */
     private static Matrix4 placement(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, float base) {
         return BoardFeatures.authoredTransform(BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale(),

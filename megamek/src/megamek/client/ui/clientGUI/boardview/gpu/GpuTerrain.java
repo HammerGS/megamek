@@ -164,9 +164,7 @@ final class GpuTerrain implements Disposable {
     private final Map<Shader, Shader> shaderGroups = new IdentityHashMap<>();
     private final GpuTerrainBatch terrainBatch = new GpuTerrainBatch(material -> material.has(Ground.TYPE)
           && !material.has(GpuLiquidShader.Frame.TYPE) && !material.has(GpuWaterShader.TYPE), this::shaderGroup,
-          material -> this.fieldMorphs.bind(material), material -> GpuFamilyPrograms.order(material, Sculpt.TYPE));
-    /** The compact ground material's table (-Dmegamek.gpu.compactGround), uploaded with the first program that reads it. */
-    private final GroundFamilies groundFamilies = new GroundFamilies();
+          material -> GpuFamilyPrograms.order(material, Sculpt.TYPE));
     /**
      * The buffers of the road coats and the authored paint (GpuDrawBuckets' records): one pool for the far level,
      * which a chunk keeps for good once built, and one for the levels that come and go. A slab is freed when its
@@ -185,8 +183,7 @@ final class GpuTerrain implements Disposable {
     private final GpuBucketBridge overlayBuckets = new GpuBucketBridge();
     /**
      * The opaque ground in board-wide draws: the parts of one material are one bucket. An orthographic view draws the
-     * buckets; a perspective view's programs take values per part (#detail), and a height-field chunk binds its own
-     * record (TerrainField), so there every part is submitted alone.
+     * buckets. A perspective view's programs take values per part (#detail), so every part is submitted alone.
      */
     private final GpuBucketBridge groundBuckets = new GpuBucketBridge();
     /** The chunks near to far along the view (#groundOrder), and what the order was taken for. */
@@ -321,8 +318,7 @@ final class GpuTerrain implements Disposable {
             // groups (GpuTreeInstances#dissolving): a discard costs the others their early depth test.
             boolean dissolveGroup = GpuTreeInstances.dissolves(renderable.material) && chosen != instancedFoliageShader;
             boolean dissolving = dissolveGroup || chosen == instancedFoliageShader;
-            // The rows the compact ground reads in this program: a family program's sculpted family and its palette's
-            // (the compact blend evaluates each, design.md 8.17), a generic one's any.
+            // A generic sculpt program must account for the finishes of every family.
             float[] groundFamilies = GpuFamilyPrograms.constants(renderable.material, Sculpt.TYPE);
             int groundRows = groundFamilies == null ? -1 : 0;
             if (groundFamilies != null) { for (float family : groundFamilies) { groundRows |= 1 << (int) family; } }
@@ -343,10 +339,6 @@ final class GpuTerrain implements Disposable {
                   + "#define VOLCANIC_BANK_FAMILY " + BoardSurfaceBlend.BANK + ".0\n"
                   + "#define FOOT_METRES " + BoardSurfaceBlend.FOOT_METRES + "\n"
                   + "#define CLOSE_PIXEL " + GpuAssets.CLOSE_PIXEL + "\n"
-                  // The compact ground's table rows (ground-material.glsl), one a surface family, and its rules.
-                  + (chosen == sculptShader && GroundFamilies.ON ? "#define GROUND_FAMILIES " + GroundFamilies.COUNT + "\n"
-                        + GroundFamilies.defines(groundKinds(groundRows, renderable), environmentLighting::has) : "")
-                  + TerrainField.prefix(renderable.material)
                   + (SUBLEVEL_FLOORS ? "#define sublevelFloorFlag\n#define FLOOR_FAMILIES " + FLOORS.length + "\n" : "")
                   + GpuIceShader.prefix(renderable.material)
                   // Procedural water reads no authored colour: it spares that texture unit.
@@ -424,8 +416,8 @@ final class GpuTerrain implements Disposable {
                   : familyGroup(renderable, shaders);
             DefaultShader result = new DefaultShader(renderable, chosen,
                   GpuGlsl.compile(shaderName, prefix + GpuFamilyPrograms.defines(renderable.material, Sculpt.TYPE),
-                        fieldVertex(renderable.material, tessellated ? GpuTessellation.vertex(chosen.vertexShader)
-                              : chosen.vertexShader), fragment)) {
+                        tessellated ? GpuTessellation.vertex(chosen.vertexShader)
+                              : chosen.vertexShader, fragment)) {
                 private final float[] families = GpuFamilyPrograms.constants(renderable.material, Sculpt.TYPE);
                 private final int baseAliases = families == null ? 0 : GpuFamilyPrograms.baseAliases(renderable.material);
                 private final boolean levelTops = families != null && GpuFamilyPrograms.isFlat(renderable.material);
@@ -516,10 +508,6 @@ final class GpuTerrain implements Disposable {
                 private final GpuAssets.MaterialArrays fullSizeMaps = program.hasUniform("u_fullSizeColor")
                       || program.hasUniform("u_fullSizeData") ? assets.fullSizeMaps() : null;
                 private int fullSizeColorUnit = -1, fullSizeDataUnit = -1;
-                // The compact ground's table block at its binding (GroundFamilies), once a link or binary load.
-                private final boolean groundTable = GroundFamilies.bindBlock(program.getHandle());
-                // A height-field program's morph block at its binding (TerrainField), once a link or binary load.
-                private final boolean fieldMorph = TerrainField.bindBlock(program.getHandle());
                 private final int treePitMaterialUniform = register("u_treePitMaterial");
                 private final int scorchedMaterialUniform = register("u_scorchedMaterial");
                 private final Vector3 detailPosition = new Vector3();
@@ -598,7 +586,6 @@ final class GpuTerrain implements Disposable {
                     // stay constant for this render call; uniforms remain resident when another program binds.
                     if (globalsPass == shadingPass) { return; }
                     globalsPass = shadingPass;
-                    if (groundTable) { bindGroundFamilies(); }
                     set(normalMapsUniform, normalMaps ? 1f : 0f);
                     set(iceNormalsUniform, normalMaps ? 1f : 0f);
                     set(magmaTimeUniform, magmaClock);
@@ -776,7 +763,6 @@ final class GpuTerrain implements Disposable {
 
                 @Override
                 public void render(Renderable part, Attributes attributes) {
-                    if (fieldMorph) { fieldMorphs.bind(part.material); }
                     // Chunk/material textures can evict these shared textures from the binder's LRU slots.
                     // Touch them for each draw so their sampler uniforms never point at another chunk's field.
                     // BaseShader.set skips uniforms absent from this shader; resident textures are reused.
@@ -1110,9 +1096,9 @@ final class GpuTerrain implements Disposable {
     }
 
     private final ModelBatch depthBatch = new ModelBatch(GpuShaderManager.provider("Shadows", () ->
-          fieldDepth(GpuTreeInstances.depthProvider(new DepthShader.Config(null, GpuShaderSource.replaceOnce(
+          GpuTreeInstances.depthProvider(new DepthShader.Config(null, GpuShaderSource.replaceOnce(
                 GpuShaderSource.read("shadow-depth.frag"), "// SHADOW_MAP_PASS", "#define SHADOW_PASS\n//",
-                "shadow depth")), this::registerTables))),
+                "shadow depth")), this::registerTables)),
           terrainBatch);
     private final Map<ModelInstance, Integer> flagRevisions = new java.util.IdentityHashMap<>();
     /** Bumped when installed chunks change, the ground under the flags' grids (GpuFlag.ground). */
@@ -1125,14 +1111,6 @@ final class GpuTerrain implements Disposable {
         @Override
         public void terrain(Camera light, List<ModelInstance> units) {
             renderDepth(light, units, depthBatch, true, false);
-            if (TerrainField.ON) {
-                // The field's chunks drawn: the shape each now casts (fieldWeights compares the view's with it).
-                for (Chunk chunk : chunks) {
-                    if (chunk != null && chunk.lod != null && light.frustum.boundsInFrustum(chunk.bounds)) {
-                        chunk.shadowShape = chunk.lod.ordinal() + 1 - chunk.fieldWeight;
-                    }
-                }
-            }
         }
 
         @Override
@@ -1362,8 +1340,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls, Set<Coords> reused,
           Map<Coords, List<BoardDecals.Stamp>> paint, boolean paintOnly,
           Map<GpuAuthoredBuilding.Layout, GpuAuthoredBuilding.Prepared> authored,
-          Map<Coords, BoardSurface> plantSupports, boolean objectsOnly,
-          Map<Coords, ChunkMesh.Hex> field, Map<Coords, ChunkMesh.Hex> far) {
+          Map<Coords, BoardSurface> plantSupports, boolean objectsOnly) {
         Prepared(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.Prepared water, GpuWaterShader.Field.Prepared lava,
               Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
               Map<Coords, SculptPlan> sculpts, Map<Coords, BoardFlow.Current> currents, Map<Coords, List<RoadPatch>> roads,
@@ -1372,7 +1349,7 @@ final class GpuTerrain implements Disposable {
               Map<Coords, List<BoardDecals.Stamp>> paint, boolean paintOnly,
               Map<GpuAuthoredBuilding.Layout, GpuAuthoredBuilding.Prepared> authored, Map<Coords, BoardSurface> plantSupports) {
             this(surfaces, water, lava, topography, plants, sculpts, currents, roads, bridges, bridgeShapes, walls, reused, paint,
-                  paintOnly, authored, plantSupports, false, Map.of(), Map.of());
+                  paintOnly, authored, plantSupports, false);
         }
 
         /** The masks of these roads' patches, each once: a chunk's road mask atlas ({@link Chunk#roadMasks}). */
@@ -1390,7 +1367,7 @@ final class GpuTerrain implements Disposable {
     private record UpdatePlan(float floor, BoardConcrete coast, Map<Coords, BoardFlow.Current> currents,
           boolean all, Set<Coords> changed, Set<Coords> changedTiles, Set<Coords> paintOnly, Map<GroundSlot, BoardScene.Pixels> colors,
           Map<Coords, BoardScene.Pixels> scenery,
-          Map<Coords, List<BoardDecals.Stamp>> paint, Set<Coords> groundChanges, FieldBoard field) { }
+          Map<Coords, List<BoardDecals.Stamp>> paint, Set<Coords> groundChanges) { }
     private Map<Coords, List<BoardDecals.Stamp>> installedPaint = Map.of();
     private static final class Rebuild {
         final Request request;
@@ -1439,8 +1416,7 @@ final class GpuTerrain implements Disposable {
     private final BoundingBox coverGuard = new BoundingBox();
     private List<BoardScene.Tile> coverCandidates = List.of(), coverTiles;
     /** The lists last asked about fields, crystals and biomes, and the answers: a list changes only with the board. */
-    private List<BoardScene.Tile> fieldsTiles, crystalTiles, biomeTiles, cellWallTiles;
-    private boolean cellWallsPresent;
+    private List<BoardScene.Tile> fieldsTiles, crystalTiles, biomeTiles;
     private boolean fields, biomesActive, crystals;
     private final GpuBiomeSurface biomes;
     private final GpuGroundDamage groundDamage = new GpuGroundDamage();
@@ -1479,10 +1455,6 @@ final class GpuTerrain implements Disposable {
     private List<BoardScene.Tile> tiles;
     private Map<Coords, BoardFlow.Current> currents = Map.of();
     private BoardConcrete coast;
-    /** The height-field chunks' morph weights, one buffer a frame (TerrainField). */
-    private final TerrainField.Morphs fieldMorphs = new TerrainField.Morphs();
-    /** The installed plan's height-field inputs (TerrainField); null with the switch off. */
-    private FieldBoard fieldBoard;
     private BoardScene.Light light;
     private BoardAtmosphere.Lighting atmosphere;
     private double elapsedSeconds;
@@ -2442,8 +2414,7 @@ final class GpuTerrain implements Disposable {
      * A chunk's geometry layers, in upload order. Each names the chunk's list its models join ({@link Chunk#models}),
      * and each hex's {@link TileRange}s say which layer they lie in.
      */
-    /** FAR_GROUND: the field's HEXFAN ground beside a COARSE chunk's own, drawn instead of it at the far level. */
-    enum Layer { SOLID, SCATTER, OVERLAY, LIQUID, CLASSIC_SPRITES, PAINT, VEGETATION, FAR_GROUND }
+    enum Layer { SOLID, SCATTER, OVERLAY, LIQUID, CLASSIC_SPRITES, PAINT, VEGETATION }
 
     record TileRange(Layer layer, Mesh mesh, Material material, int offset, int count, boolean route, boolean lift) { }
     private record PaintedDecal(BoardDecals.Stamp stamp, List<BoardSurface.Face> faces, float lift) { }
@@ -2470,14 +2441,6 @@ final class GpuTerrain implements Disposable {
     static final class GroundResources implements Disposable {
         final List<ModelInstance> opaque = new ArrayList<>();
         Array<Renderable> terrainRenderables;
-        /**
-         * The far level's ground (Layer#FAR_GROUND), and the draws with COARSE's field ground and with the far one
-         * instead (terrain, depth); null without a far ground. #terrainRenderables and #depthTerrain hold the set the
-         * frame draws (GpuTerrain#fieldWeights).
-         */
-        final List<ModelInstance> far = new ArrayList<>();
-        Array<Renderable> nearTerrain, farTerrain;
-        GpuTerrainDepth nearDepth, farDepth;
         GpuTerrainDepth depthTerrain;
         final List<ModelInstance> overlays = new ArrayList<>();
         /** The draw buckets' rows of overlays (GpuBucketBridge), and without the roads' lines; null until drawn. */
@@ -2497,7 +2460,7 @@ final class GpuTerrain implements Disposable {
 
         @Override
         public void dispose() {
-            for (var layer : List.of(opaque, overlays, water, tilesetScenery, far)) {
+            for (var layer : List.of(opaque, overlays, water, tilesetScenery)) {
                 layer.forEach(instance -> instance.model.dispose());
             }
             if (waterField != null) { waterField.dispose(); }
@@ -2508,13 +2471,6 @@ final class GpuTerrain implements Disposable {
 
     static final class Chunk implements Disposable {
         GroundResources ground = new GroundResources();
-        /**
-         * The field's morph weight this frame (fieldWeights) and the shape the shadow map last drew the chunk at: its
-         * detail + 1 - weight, NaN before the map drew it.
-         */
-        float fieldWeight = 1, shadowShape = Float.NaN;
-        /** Whether this frame draws its far ground (GroundResources#far) instead of COARSE's field ground. */
-        boolean far;
         /** The models of one geometry layer: the one statement of which list each layer's meshes join. */
         List<ModelInstance> models(Layer layer) {
             return switch (layer) {
@@ -2525,7 +2481,6 @@ final class GpuTerrain implements Disposable {
                 case CLASSIC_SPRITES -> ground.tilesetScenery;
                 case PAINT -> authoredPaint;
                 case VEGETATION -> vegetation;
-                case FAR_GROUND -> ground.far;
             };
         }
 
@@ -3246,7 +3201,6 @@ final class GpuTerrain implements Disposable {
             requested = new Request(meshGeneration, scene, settings, columns, tessellation);
             // Before anything prepares for it: whether its programs compile the biome stage.
             GpuBiomeSurface.mark(environment, biomeStage(scene));
-            GpuEnvironmentLighting.required(environment).cellWalls = cellWallStage(scene);
             GpuEnvironmentLighting.required(environment).canopy = canopyStage(scene);
             retiredChunks.addAll(detailCache.values());
             detailCache.clear();
@@ -3256,7 +3210,6 @@ final class GpuTerrain implements Disposable {
                 tiles = scene.tiles();
                 coverScene = scene;
                 GpuBiomeSurface.mark(environment, biomeStage(scene));
-                GpuEnvironmentLighting.required(environment).cellWalls = cellWallStage(scene);
                 GpuEnvironmentLighting.required(environment).canopy = canopyStage(scene);
                 installedSettings = settings;
                 if (!Objects.equals(light, scene.light())) { updateLight(scene.light()); }
@@ -3267,36 +3220,6 @@ final class GpuTerrain implements Disposable {
     /** Whether this board's programs compile the biome stage: the warm-up's choice, else the editor's or the board's. */
     private boolean biomeStage(BoardScene scene) {
         return biomeStage != null ? biomeStage : editable || biomesActive(scene);
-    }
-
-    /**
-     * Whether this board's generic ground programs compile the walls read in cells (GpuEnvironmentLighting.cellWalls):
-     * a family that reads so is on the board (no game turns a hex into one), or the editor may paint one. Asked every
-     * frame of a list that changes only with the scene.
-     */
-    private boolean cellWallStage(BoardScene scene) {
-        if (editable) { return true; }
-        if (cellWallTiles != scene.tiles()) {
-            cellWallTiles = scene.tiles();
-            cellWallsPresent = false;
-            for (BoardScene.Tile tile : cellWallTiles) {
-                if (GroundFamilies.cellWalls(tile.surface())) {
-                    cellWallsPresent = true;
-                    break;
-                }
-            }
-        }
-        return cellWallsPresent;
-    }
-
-    /**
-     * A sculpt program's rule kinds: its families' rows' ({@code rows} -1: a generic program, every family), a generic
-     * program's without the walls read in cells where its board has none.
-     */
-    private int groundKinds(int rows, Renderable renderable) {
-        int kinds = GroundFamilies.kinds(rows, FLOORS, finishFamilies());
-        var lighting = GpuEnvironmentLighting.of(renderable.environment);
-        return rows == -1 && lighting != null && !lighting.cellWalls ? GroundFamilies.withoutWallCells(kinds) : kinds;
     }
 
     /** GpuBiomeSurface.active for these tiles, asked every frame of a list that changes only with the scene. */
@@ -3492,18 +3415,6 @@ final class GpuTerrain implements Disposable {
     }
 
     /**
-     * The compact ground's table at its binding, uploaded once a finish table (an asset load): the families' layers and
-     * repeats from the sculpt materials, the river bank's and level bedrock's as the evaluator reads them (u_bankMaterials,
-     * u_flatRock).
-     */
-    private void bindGroundFamilies() {
-        var finishes = assets.finishArrays(FINISHES, SCULPT_LAYERS.size());
-        groundFamilies.bind(finishes, groundFamilies.uploaded(finishes) ? null : GroundFamilies.table(SCULPT_LAYERS,
-              SCULPT_MATERIALS, FLOORS, assets::sculptTile, finishes.surface(), "temperate-bank", "dirt-debris",
-              "temperate-cliff", "rock-ground"));
-    }
-
-    /**
      * Whether combat scars show. On before the board builds (games), it also prepares the plain programs of the objects
      * drawn instanced, with which their scar patches draw (GpuSurfaceScars); a patch on the terrain draws with its
      * receiver's sculpt program. Off where combat cannot happen (the editor, previews).
@@ -3529,7 +3440,7 @@ final class GpuTerrain implements Disposable {
         crystalStage = crystals;
     }
 
-    private static boolean sameBoard(BoardScene a, BoardScene b) {
+    static boolean sameBoard(BoardScene a, BoardScene b) {
         return a.boardId() == b.boardId() && a.width() == b.width() && a.height() == b.height();
     }
 
@@ -3574,7 +3485,7 @@ final class GpuTerrain implements Disposable {
                 var was = beforeGround.tile(tile.coords());
                 if (was == tile) { continue; }
                 // A finish alone (black ice) changes its hex's ground material and no form.
-                int reach = BoardGround.sameForm(was, tile) ? 0 : editReach(beforeGround, groundScene, tile.coords());
+                int reach = BoardGround.sameForm(was, tile) ? 0 : TerrainEdits.editReach(beforeGround, groundScene, tile.coords());
                 for (Coords at : tile.coords().allAtDistanceOrLess(reach)) {
                     if (scene.tile(at) != null) { groundChanges.add(at); }
                 }
@@ -3598,8 +3509,7 @@ final class GpuTerrain implements Disposable {
             if (!rebuildAll) {
                 // The visual floor closes the outside of the board; interior hexes never reach it.
                 Coords at = tile.coords();
-                if (nextFloor != previousFloor && (at.getX() == 0 || at.getY() == 0
-                      || at.getX() == scene.width() - 1 || at.getY() == scene.height() - 1)) {
+                if (nextFloor != previousFloor && TerrainEdits.boundary(scene, at)) {
                     changedTiles.add(at); groundChanges.add(at);
                 }
                 if (changedLimbScale && hasLimb(tile)) {
@@ -3641,12 +3551,7 @@ final class GpuTerrain implements Disposable {
                 } else {
                     // A water shore reaches the banks and corners it shapes from further out (BoardSurface.Key);
                     // joined landforms also depend on the neighbours' road approaches, two hexes out.
-                    boolean shore = !same && (before.elevation() != tile.elevation() || before.waterDepth() != tile.waterDepth()
-                          || !before.liquid().equals(tile.liquid()) || before.wayExits() != tile.wayExits()
-                          || before.road() != tile.road() || before.roadCuts() != tile.roadCuts() || BoardRoad.singleLane(before) != BoardRoad.singleLane(tile)
-                          || before.cliffTopExits() != tile.cliffTopExits() || before.ultraSublevel() != tile.ultraSublevel()
-                          || before.surface() != tile.surface()
-                          || before.backdrop() != tile.backdrop())
+                    boolean shore = !same && TerrainEdits.reshapes(before, tile)
                           || refit && !nextCoast.sameCorners(previousCoast, tile.coords());
                     if (refit && !nextCoast.sameCorners(previousCoast, tile.coords())) { groundChanges.add(at); }
                     if (shore || !same && (before.frozen() != tile.frozen() || before.biome() != tile.biome()
@@ -3660,24 +3565,7 @@ final class GpuTerrain implements Disposable {
                           || !Objects.equals(megamek.common.board.HexAppearance.exitFrom(before.appearance(), "road"),
                                 megamek.common.board.HexAppearance.exitFrom(tile.appearance(), "road"))
                           || !solidFeatures(before).equals(solidFeatures(tile)))) {
-                        int reach = shore ? editReach(beforeScene, scene, at) : 2;
-                        // A change by a plant reaches the plants' layouts that far (BoardIndustrial#REACH).
-                        if (nearPlant(beforeScene, at) || nearPlant(scene, at)) { reach = Math.max(reach, BoardIndustrial.REACH); }
-                        if (TerrainField.ON && shore) { reach = Math.max(reach, FieldRoads.reach(beforeScene, scene, at)); }
-                        // An edit within a mouth's scree rebuilds that scree's hexes (BoardTunnel#screeHexes).
-                        if (TerrainField.ON && shore) {
-                            for (Coords c : BoardTunnel.screeHexes(beforeGround, groundScene, at)) {
-                                if (scene.tile(c) != null) { changedTiles.add(c); groundChanges.add(c); }
-                            }
-                        }
-                        for (int x = at.getX() - reach; x <= at.getX() + reach; x++) {
-                            for (int y = at.getY() - reach - 1; y <= at.getY() + reach + 1; y++) {
-                                if (at.distance(x, y) <= reach && scene.tile(new Coords(x, y)) != null) {
-                                    changedTiles.add(new Coords(x, y));
-                                    if (shore) { groundChanges.add(new Coords(x, y)); }
-                                }
-                            }
-                        }
+                        TerrainEdits.dependents(beforeScene, scene, at, shore, changedTiles, groundChanges);
                     }
                 }
             }
@@ -3761,12 +3649,8 @@ final class GpuTerrain implements Disposable {
         // A full build retains only the rim compositions it used; an edit keeps those of the hexes it left alone.
         if (all) { rims.retainUsed(); }
         progress.begin("atlases", 2);
-        // The height field's inputs for this scene revision (TerrainField), held by the plan, replaced with the next.
-        FieldBoard nextField = TerrainField.ON && !request.columns()
-              ? FieldBoard.of(scene, request.settings().relief().stepOutline(), rebuildAll ? null : fieldBoard,
-                    rebuildAll ? null : changedTiles, nextCoast) : null;
         return new UpdatePlan(nextFloor, nextCoast, nextCurrents, rebuildAll, changedChunks, changedTiles, paintOnly,
-              terrainPixels, sceneryPixels, paint, groundChanges, nextField);
+              terrainPixels, sceneryPixels, paint, groundChanges);
 
     }
 
@@ -3820,58 +3704,6 @@ final class GpuTerrain implements Disposable {
     /** The installed board's placed objects inside a wall of a Fitted pavement hex ({@link BoardConcrete#cuts}). */
     List<BoardConcrete.Cut> concreteCuts() { return coast == null ? List.of() : coast.cuts(); }
 
-    /** Whether a plant stands at {@code at} or next to it in {@code scene}: a change there reaches BoardIndustrial#REACH. */
-    private static boolean nearPlant(BoardScene scene, Coords at) {
-        if (scene == null) { return false; }
-        for (int direction = -1; direction < 6; direction++) {
-            var tile = scene.tile(direction < 0 ? at : at.translated(direction));
-            if (tile != null && tile.features().stream().anyMatch(BoardIndustrial::supports)) { return true; }
-        }
-        return false;
-    }
-
-    private static int editReach(BoardScene before, BoardScene after, Coords at) {
-        // Smooth steps move their corners on a field like the shore's, read from the levels round them.
-        if (BoardRelief.tuning().stepOutline() == BoardRelief.StepOutline.SMOOTH
-              && before.tile(at).groundLevel() != after.tile(at).groundLevel()) { return BoardSurface.SHORE_RINGS; }
-        if (!shoreNearby(before, after, at)) { return 2; }
-        BoardScene.Tile was = before.tile(at), is = after.tile(at);
-        if ((was.liquid().present() || is.liquid().present()) && !deepened(was, is)) { return BoardSurface.SHORE_RINGS; }
-        // A height edit can change a neighbouring road approach, which in turn pins its shore field.
-        List<Coords> local = new ArrayList<>();
-        local.add(at);
-        for (int direction = 0; direction < 6; direction++) { local.add(at.translated(direction)); }
-        for (Coords coords : local) {
-            if (after.tile(coords) != null && BoardRelief.shoreClass(before, before.tile(coords))
-                  != BoardRelief.shoreClass(after, after.tile(coords))) { return BoardSurface.SHORE_RINGS; }
-        }
-        // Local levels/materials affect corners, the adjacent land's corner allowance, and its borrowed walls.
-        return 3;
-    }
-
-    /**
-     * A pool that only grew deeper or shallower and stays at least a level deep. Beyond a level the shore field and the
-     * river's channels read no depth ({@link BoardRiver} clamps it), so its bed, the beds it meets and the steps down
-     * into it change, as with a level edit beside water.
-     */
-    private static boolean deepened(BoardScene.Tile was, BoardScene.Tile is) {
-        return was.waterDepth() != is.waterDepth() && Math.min(was.waterDepth(), is.waterDepth()) >= 1
-              && BoardSurface.shape(was, 0).equals(BoardSurface.shape(is, 0));
-    }
-
-    /** Dry relief has only local neighbours; the larger dependency radius belongs to shore deformation. */
-    private static boolean shoreNearby(BoardScene before, BoardScene after, Coords at) {
-        int radius = BoardSurface.SHORE_RINGS;
-        for (int x = Math.max(0, at.getX() - radius); x <= Math.min(after.width() - 1, at.getX() + radius); x++) {
-            for (int y = Math.max(0, at.getY() - radius - 1); y <= Math.min(after.height() - 1, at.getY() + radius + 1); y++) {
-                if (at.distance(x, y) > radius) { continue; }
-                Coords coords = new Coords(x, y);
-                if (before.tile(coords).liquid().present() || after.tile(coords).liquid().present()) { return true; }
-            }
-        }
-        return false;
-    }
-
     private static void dirtyChunk(Set<Coords> chunks, Coords coords) {
         chunks.add(new Coords(coords.getX() / CHUNK_SIZE, coords.getY() / CHUNK_SIZE));
     }
@@ -3889,9 +3721,7 @@ final class GpuTerrain implements Disposable {
                       center.z + BoardRelief.headroom(tile));
             }
         }
-        TerrainLod lod = TerrainLod.select(hexPixels(camera, bounds), null, detailScale);
-        // With the field the far level is COARSE's far ground (fieldWeights).
-        return TerrainField.ON && lod == TerrainLod.DISTANT ? TerrainLod.COARSE : lod;
+        return TerrainLod.select(hexPixels(camera, bounds), null, detailScale);
     }
 
     private static float hexPixels(Camera camera, BoundingBox bounds) {
@@ -3938,14 +3768,8 @@ final class GpuTerrain implements Disposable {
             scanDue = false;
             return false;
         }
-        boolean installed = false;
         do {
-            // Each finished chunk installs while the budget lasts: many small coarse ones go in one frame.
-            if (advanceBuild(camera, deadline)) {
-                if (!TerrainField.ON) { return true; }
-                installed = true;
-                continue;
-            }
+            if (advanceBuild(camera, deadline)) { return true; }
             // While one chunk's meshes prepare on a worker, another chunk that is ready takes its render-thread turn in
             // this frame (advanceBuild swaps it in), so a rebuild's chunks build side by side, not one a frame.
             if (detailJob != null && !detailJob.ready() && pending.stream().noneMatch(DetailJob::ready)
@@ -3953,7 +3777,7 @@ final class GpuTerrain implements Disposable {
                         || !revealTerrain && rebuild.plan != null && rebuild.remaining.isEmpty())
                   || !busy() || awaitingLinks()) { break; }
         } while (System.nanoTime() < deadline);
-        return installed;
+        return false;
     }
 
     private boolean advanceBuild(Camera camera, long deadline) {
@@ -4111,22 +3935,19 @@ final class GpuTerrain implements Disposable {
             List<DetailJob> inFlight = new ArrayList<>(pending);
             if (detailJob != null) { inFlight.add(detailJob); }
             java.util.BitSet inView = inView(camera);
-            TerrainLod[] targets = targets(camera, inView);
             for (DetailJob job : inFlight) {
-                if (!job.rebuilding() && (TerrainField.ON ? targets[job.index()]
-                      : TerrainLod.select(hexPixels(camera, job.source().bounds), job.source().lod,
-                      switches.get(BoardSwitch.DETAIL_SCALE))) != job.lod()) {
+                if (!job.rebuilding() && TerrainLod.select(hexPixels(camera, job.source().bounds), job.source().lod,
+                      switches.get(BoardSwitch.DETAIL_SCALE)) != job.lod()) {
                     job.stale().set(true);
                 }
                 if (!job.stale().get()) { started.set(job.index()); }
             }
             for (int i = 0; i < chunks.size(); i++) {
                 Chunk chunk = chunks.get(i);
-                // The field's restriction may move a chunk out of view too (its neighbour's border is in view).
-                if (started.get(i) || !TerrainField.ON && !inView.get(i)) { continue; }
-                TerrainLod lod = targets[i];
-                if (lod == chunk.lod) { continue; }
+                if (started.get(i) || !inView.get(i)) { continue; }
                 float pixels = chunkPixels(camera, i);
+                TerrainLod lod = TerrainLod.select(pixels, chunk.lod, switches.get(BoardSwitch.DETAIL_SCALE));
+                if (lod == chunk.lod) { continue; }
                 chunk.bounds.getCenter(centre);
                 float dx = centre.x - camera.position.x, dy = centre.y - camera.position.y;
                 wanted.add(new Wanted(i, lod, lod.ordinal() < chunk.lod.ordinal() ? pixels : -pixels, dx * dx + dy * dy));
@@ -4135,31 +3956,6 @@ final class GpuTerrain implements Disposable {
         // An orthographic view gives every chunk one size: those nearest the view start first.
         wanted.sort(Comparator.comparingDouble((Wanted want) -> -want.score()).thenComparingDouble(Wanted::distance));
         return wanted;
-    }
-
-    /**
-     * Each chunk's level to take now: the camera's (TerrainLod#select; a chunk out of view keeps its own); on the height
-     * field, neighbours within one level of each other (TerrainLod#restrict) and each within one level of its
-     * neighbours' installed levels (TerrainLod#reachable), so no two installed neighbours are ever two levels apart.
-     */
-    private TerrainLod[] targets(Camera camera, java.util.BitSet inView) {
-        TerrainLod[] installed = new TerrainLod[chunks.size()], targets = new TerrainLod[chunks.size()];
-        for (int i = 0; i < chunks.size(); i++) {
-            Chunk chunk = chunks.get(i);
-            installed[i] = chunk.lod;
-            targets[i] = !inView.get(i) ? chunk.lod
-                  : TerrainLod.select(chunkPixels(camera, i), chunk.lod, switches.get(BoardSwitch.DETAIL_SCALE));
-        }
-        if (TerrainField.ON) {
-            int rows = (coverScene.height() + CHUNK_SIZE - 1) / CHUNK_SIZE;
-            TerrainLod.restrict(targets, rows);
-            for (int i = 0; i < targets.length; i++) {
-                targets[i] = TerrainLod.reachable(targets[i], installed, i, rows);
-                // The far level is drawn from a COARSE chunk's far ground (fieldWeights), never built on its own.
-                if (targets[i] == TerrainLod.DISTANT) { targets[i] = TerrainLod.COARSE; }
-            }
-        }
-        return targets;
     }
 
     /**
@@ -4257,7 +4053,7 @@ final class GpuTerrain implements Disposable {
             for (int i = 0; i < wanted.size() && started + i < REFINE_JOBS; i++) {
                 Wanted want = wanted.get(i);
                 startChunk(want.index(), chunks.get(want.index()), want.lod(), coverScene, installedSettings, floor,
-                      currents, false, fieldBoard);
+                      currents, false);
             }
         }
     }
@@ -4309,20 +4105,17 @@ final class GpuTerrain implements Disposable {
                 rebuild.started.add(candidate);
                 int x = candidate / rows * CHUNK_SIZE, y = candidate % rows * CHUNK_SIZE;
                 Chunk installed = rebuild.plan.all() ? null : chunks.get(candidate);
-                // With the field a local edit keeps its chunk's detail, which the field's camera targets chose (refine):
-                // only at that detail can the chunk keep the hexes the edit leaves alone (startChunk's reuse).
                 TerrainLod lod = rebuild.request.columns() ? TerrainLod.FULL
-                      : TerrainField.ON && installed != null && installed.lod != null ? installed.lod
                       : initialDetail(snapshot, x, y, camera,
                             rebuild.request.settings().switches().get(BoardSwitch.DETAIL_SCALE));
                 startChunk(candidate, installed, lod, snapshot, rebuild.request.settings(), rebuild.plan.floor(),
-                      rebuild.plan.currents(), true, rebuild.plan.field());
+                      rebuild.plan.currents(), true);
             }
         }
     }
 
     private void startChunk(int index, Chunk source, TerrainLod lod, BoardScene scene, TerrainSettings settings,
-          float bottom, Map<Coords, BoardFlow.Current> flow, boolean rebuilding, FieldBoard field) {
+          float bottom, Map<Coords, BoardFlow.Current> flow, boolean rebuilding) {
         int rows = (scene.height() + CHUNK_SIZE - 1) / CHUNK_SIZE;
         int x = index / rows * CHUNK_SIZE, y = index % rows * CHUNK_SIZE;
         long generation = meshGeneration;
@@ -4373,15 +4166,15 @@ final class GpuTerrain implements Disposable {
         Set<Coords> objectChanges = onlyObjects ? Set.copyOf(rebuild.plan.changedTiles()) : Set.of();
         DetailJob job = new DetailJob(generation, index, source, buildLod, scene, settings, bottom, rebuilding, columns,
               CompletableFuture.supplyAsync(() -> settings.call(
-                    () -> encodeMasks(withKits(scene, x, y, onlyObjects ? prepareObjects(scene, source, x, y, bottom, buildLod, paint,
-                          objectChanges, () -> checkBuild(generation, stale), settings, plants, field)
+                    () -> encodeMasks(withKits(scene, x, y, onlyObjects ? prepareObjects(scene, source, buildLod, paint,
+                          objectChanges, () -> checkBuild(generation, stale), settings, plants)
                           : columns ? prepareColumns(scene, x, y, bottom, buildLod, flow, settings, reuse, paintSurfaces, paint,
                           () -> checkBuild(generation, stale), progress, roadMaskData)
                           : onlyPaint ? preparePaint(scene, x, y, bottom, buildLod, paintSurfaces, paint, repainted,
                           () -> checkBuild(generation, stale), plants)
                           : prepare(scene, x, y, bottom, buildLod, flow, settings, reuse, waterShapes,
                           () -> checkBuild(generation, stale), progress, roadMaskData, paint, paintSurfaces, plants,
-                          keptPlants, field, buildLod)))), detailWorker),
+                          keptPlants, buildLod)))), detailWorker),
               null, null, progress, stale);
         // The job in a render-thread stage keeps it; this one waits its turn (advanceBuild).
         if (detailJob == null) { detailJob = job; } else { pending.add(job); }
@@ -4417,9 +4210,9 @@ final class GpuTerrain implements Disposable {
     }
 
     /** Only replacement object supports; the installed ground meshes, paint, water and atlas stay owned by the old chunk until commit. */
-    private static Prepared prepareObjects(BoardScene scene, Chunk source, int x, int y, float floor, TerrainLod lod,
+    private static Prepared prepareObjects(BoardScene scene, Chunk source, TerrainLod lod,
           Map<Coords, List<BoardDecals.Stamp>> paint, Set<Coords> changed, Runnable check, TerrainSettings settings,
-          BoardPlanting planting, FieldBoard field) {
+          BoardPlanting planting) {
         Map<Coords, BoardSurface> surfaces = new HashMap<>();
         Map<Coords, BoardTacticalGeometry.Surface> support = new HashMap<>();
         Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
@@ -4440,8 +4233,7 @@ final class GpuTerrain implements Disposable {
               .filter(tile -> tile.features().stream().anyMatch(GpuTerrain::naturalPlant)).toList();
         return new Prepared(surfaces, null, null, support, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), bridges,
               Map.of(), reused, paint, false, GpuAuthoredBuilding.prepare(scene, rebuilt),
-              plantSupports(scene, planted, lod, surfaces, reused, settings, check, planting, field, floor), true,
-              Map.of(), Map.of());
+              plantSupports(scene, planted, lod, surfaces, reused, settings, check, planting), true);
     }
 
     /**
@@ -4630,7 +4422,6 @@ final class GpuTerrain implements Disposable {
         }
         floor = plan.floor();
         coast = plan.coast();
-        fieldBoard = plan.field();
         currents = plan.currents();
         terrainPixels = plan.colors();
         sceneryPixels = plan.scenery();
@@ -4726,8 +4517,7 @@ final class GpuTerrain implements Disposable {
     private void prepareTerrainMaterial(Material material, VertexAttributes attributes, VertexAttributes instances) {
         // Built for tessellation, a sculpted material's curving copy draws once a chunk refines to full detail: its
         // programs link now, behind the loading stage, so a zoom never links one (GpuTessellation.curvedCopy).
-        // The height field draws no curved copies (tessellation is owed for it: TerrainField).
-        if (tessellation && curvable(material) && !TerrainField.isField(material)) {
+        if (tessellation && curvable(material)) {
             prepareTerrainMaterial(GpuTessellation.curvedCopy(material),
                   material.has(GpuRoads.Mask.TYPE) ? GpuRoads.TESSELLATED_VERTICES
                         : GpuTessellation.contacts(attributes), instances);
@@ -5006,7 +4796,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
         return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
-              masks, paint, Map.of(), null, Map.of(), null, lod);
+              masks, paint, Map.of(), null, Map.of(), lod);
     }
 
     /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
@@ -5014,7 +4804,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting) {
         return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
-              masks, paint, Map.of(), planting, Map.of(), null, TerrainLod.FULL);
+              masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL);
     }
 
     private static Prepared prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
@@ -5022,12 +4812,8 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
           GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
           Map<Coords, BoardTacticalGeometry.Surface> paintSurfaces, BoardPlanting planting,
-          Map<Coords, BoardPlants> keptPlants, FieldBoard fieldBoard, TerrainLod reedLod) {
+          Map<Coords, BoardPlants> keptPlants, TerrainLod reedLod) {
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
-        // The height field's hexes (TerrainField): evaluated here, on this worker, from the scene revision's inputs.
-        ChunkField field = fieldBoard == null ? null
-              : new ChunkField(fieldBoard, GroundFamilies.ON ? scene : null, lod, floor);
-        Map<Coords, ChunkMesh.Hex> fieldMeshes = new java.util.concurrent.ConcurrentHashMap<>();
         check.run();
         // Sculpting is pure CPU work per hex: prepare the chunk's surfaces and cliffs in parallel, then build meshes.
         List<BoardScene.Tile> chunkTiles = new ArrayList<>();
@@ -5049,34 +4835,9 @@ final class GpuTerrain implements Disposable {
         }
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
             check.run();
-            ChunkField.Block block = field == null ? null : field.block(tile.coords());
-            surfaces.put(tile.coords(), block == null ? new BoardSurface(scene, tile, lod) : fieldSurface(scene, tile, lod, block, fieldBoard));
+            surfaces.put(tile.coords(), new BoardSurface(scene, tile, lod));
             progress.advance();
         })));
-        Map<Coords, int[]> palettes = field == null || !GroundFamilies.ON ? Map.of()
-              : fieldPalettes(field, chunkTiles);
-        // The far level's ground beside COARSE's (HEXFAN, TerrainLod#DISTANT): a frame draws it instead of COARSE's
-        // field ground where the camera asks for the far level (fieldWeights), so that change needs no build.
-        ChunkField farField = field != null && lod == TerrainLod.COARSE
-              ? new ChunkField(fieldBoard, GroundFamilies.ON ? scene : null, TerrainLod.DISTANT, floor) : null;
-        Map<Coords, int[]> farPalettes = farField == null || !GroundFamilies.ON ? Map.of() : fieldPalettes(farField, chunkTiles);
-        Map<Coords, ChunkMesh.Hex> farMeshes = new java.util.concurrent.ConcurrentHashMap<>();
-        // A hex the field takes beside a chunk hex it does not take lends that hex's walls (BoardSurface#sides) its
-        // field surface, not today's whole one.
-        if (field != null) {
-            for (BoardScene.Tile tile : chunkTiles) {
-                if (field.block(tile.coords()) != null) { continue; }
-                for (int d = 0; d < 6; d++) {
-                    Coords next = tile.coords().translated(d);
-                    ChunkField.Block block = surfaces.containsKey(next) ? null : field.block(next);
-                    if (block != null) {
-                        BoardScene.Tile neighbour = scene.tile(next);
-                        surfaces.put(next, settings.call(
-                              () -> fieldSurface(scene, neighbour, lod, block, fieldBoard)));
-                    }
-                }
-            }
-        }
         // Every neighbour's top is complete before cliff construction borrows it. Each task still owns its walls.
         progress.begin("cliffs", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
@@ -5097,17 +4858,7 @@ final class GpuTerrain implements Disposable {
             check.run();
             BoardSurface surface = surfaces.get(tile.coords());
             topography.put(surface.tile.coords(), BoardTacticalGeometry.Surface.of(surface, scene, floor));
-            ChunkField.Block block = field == null ? null : field.block(tile.coords());
-            if (block != null) {
-                // Molten rock wets no ground: its own hex's and its banks' stay dry rock (today's draw in the bank's
-                // material, without the water's tint).
-                BoardScene.Tile water = tile.liquid().molten() ? null
-                      : tile.liquid().present() ? tile : FieldWater.beside(scene, fieldBoard, tile.coords());
-                BoardScene.Tile[] untaken = FieldWater.untakenWater(scene, fieldBoard, tile.coords());
-                fieldMeshes.put(tile.coords(), ChunkMesh.of(block, water, fieldBoard.shore, palettes.get(tile.coords()), untaken));
-                ChunkField.Block far = farField == null ? null : farField.block(tile.coords());
-                if (far != null) { farMeshes.put(tile.coords(), ChunkMesh.of(far, water, fieldBoard.shore, farPalettes.get(tile.coords()), untaken)); }
-            } else if (surface.relief.sculpted()) {
+            if (surface.relief.sculpted()) {
                 sculpts.put(surface.tile.coords(), prepareSculpt(scene, surface.tile, surface, floor, lod, surfaces));
             } else {
                 // Side sampling can scan thousands of top faces. Keep it on the terrain worker, like sculpted cliffs.
@@ -5121,7 +4872,7 @@ final class GpuTerrain implements Disposable {
         progress.begin("vegetation", planting == null ? plantingTiles.size() : 1);
         if (planting != null) {
             // A game's original roots: the ones this chunk drew already, the rest planted as at the game's start.
-            plants.putAll(planting.roots(plantingTiles, reedLod, surfaces, keptPlants, settings, check, fieldBoard, scene));
+            plants.putAll(planting.roots(plantingTiles, reedLod, surfaces, keptPlants, settings, check));
             progress.advance();
         } else {
             plantingTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
@@ -5133,62 +4884,16 @@ final class GpuTerrain implements Disposable {
                 progress.advance();
             })));
         }
-        // A bridge's footing borrows its hex and that hex's ring (BoardBridgeFooting#ground), outside the chunk too: there
-        // they are the field's surfaces where the field takes them, so landings and piers stand on the field's ground.
-        if (field != null) {
-            Set<Coords> borrowed = new HashSet<>();
-            for (BoardScene.Tile tile : chunkTiles) {
-                for (Coords at : tile.coords().allAtDistanceOrLess(1)) {
-                    BoardScene.Tile next = scene.tile(at);
-                    if (next != null && BoardBridge.feature(next) != null) { borrowed.addAll(at.allAtDistanceOrLess(1)); }
-                }
-            }
-            borrowed.removeIf(at -> scene.tile(at) == null || surfaces.containsKey(at));
-            borrowed.parallelStream().forEach(at -> settings.run(() -> {
-                ChunkField.Block block = field.block(at);
-                if (block != null) { surfaces.putIfAbsent(at, fieldSurface(scene, scene.tile(at), lod, block, fieldBoard)); }
-            }));
-        }
         Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check, progress, masks, false);
         progress.begin("water", 2);
-        var water = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, false, fieldBoard));
+        var water = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, false));
         progress.advance();
-        var lava = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, true, null));
+        var lava = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, true));
         progress.advance();
         progress.begin("masks", 3);
         return new Prepared(surfaces, water, lava, topography, plants, sculpts, currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), walls, reused, paint, false, infrastructure.authored(),
-              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting, fieldBoard, floor),
-              false, fieldMeshes,
-              farMeshes);
-    }
-
-    /**
-     * The palette of each field hex's draw that has a cover border (FieldCover#draws): the chunk's hexes that are built
-     * now, in their fixed order. A reused hex keeps its mesh and with it the palette of its earlier draw. A hex without
-     * a border draws in its surface's material, as without the cover weights.
-     */
-    /** A field hex's surface as a chunk builds it: its block's ground and, for a water hex, its water (FieldWater#fill). */
-    static BoardSurface fieldSurface(BoardScene scene, BoardScene.Tile tile, TerrainLod lod, ChunkField.Block block,
-          FieldBoard fieldBoard) {
-        BoardSurface surface = new BoardSurface(scene, tile, lod, block);
-        surface.contained(fieldBoard.wallFaces(tile.coords()));
-        if (tile.liquid().present()) { FieldWater.fill(scene, surface, fieldBoard, block); }
-        return surface;
-    }
-
-    private static Map<Coords, int[]> fieldPalettes(ChunkField field, List<BoardScene.Tile> tiles) {
-        List<ChunkField.Block> blocks = new ArrayList<>();
-        for (BoardScene.Tile tile : tiles) {
-            ChunkField.Block block = field.block(tile.coords());
-            if (block != null && block.cover() != null) { blocks.add(block); }
-        }
-        int[][] entries = new int[blocks.size()][];
-        for (int h = 0; h < entries.length; h++) { entries[h] = blocks.get(h).cover().covers(); }
-        FieldCover.Draws draws = FieldCover.draws(entries);
-        Map<Coords, int[]> palettes = new HashMap<>();
-        for (int h = 0; h < entries.length; h++) { palettes.put(blocks.get(h).coords(), draws.palettes()[draws.draw()[h]]); }
-        return palettes;
+              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting));
     }
 
     /**
@@ -5198,7 +4903,7 @@ final class GpuTerrain implements Disposable {
      */
     private static Map<Coords, BoardSurface> plantSupports(BoardScene scene, List<BoardScene.Tile> chunkTiles, TerrainLod lod,
           Map<Coords, BoardSurface> surfaces, Set<Coords> reused, TerrainSettings settings, Runnable check,
-          BoardPlanting planting, FieldBoard field, float floor) {
+          BoardPlanting planting) {
         Map<Coords, BoardScene.Tile> needed = new HashMap<>();
         for (var tile : chunkTiles) {
             if (planting != null && planting.cleared(tile.coords()) && tile.features().isEmpty()) { continue; }
@@ -5231,17 +4936,10 @@ final class GpuTerrain implements Disposable {
             // A game's plants stand on the original ground: this chunk's own surface while no ground has changed.
             boolean original = planting == null || scene.ground().tiles() == planting.scene.tiles();
             result.put(tile.coords(), own != null && original ? own
-                  : planting != null ? planting.support(tile.coords(), field, scene)
-                  : fullSupport(scene, tile, field, floor));
+                  : planting != null ? planting.support(tile.coords())
+                  : new BoardSurface(scene, tile));
         }));
         return result;
-    }
-
-    /** Full-detail support without a planting: the field's surface where {@code field} takes the hex, else today's. */
-    private static BoardSurface fullSupport(BoardScene scene, BoardScene.Tile tile, FieldBoard field, float floor) {
-        ChunkField.Block block = field == null || !field.taken(tile.coords()) ? null
-              : new ChunkField(field, GroundFamilies.ON ? scene : null, TerrainLod.FULL, floor).alone(tile.coords());
-        return block == null ? new BoardSurface(scene, tile) : fieldSurface(scene, tile, TerrainLod.FULL, block, field);
     }
 
     static boolean naturalPlant(BoardScene.Feature feature) {
@@ -5529,8 +5227,6 @@ final class GpuTerrain implements Disposable {
         boolean sculpted = surface.relief.sculpted();
         Material magma = tile.liquid().volcanic() ? GpuMagmaShader.material(assets,
               tile.liquid().molten() ? GpuMagmaShader.BANK : GpuMagmaShader.CRUST, chunk.ground.lavaField) : null;
-        // With the switch off nothing of the field runs here, not even this lookup.
-        ChunkMesh.Hex fieldMesh = TerrainField.ON ? prepared.field().get(tile.coords()) : null;
         if (build.beachShore == null) {
             build.beachShore = beachShore(scene, prepared.currents(), build.x, build.y, CHUNK_SIZE);
         }
@@ -5550,11 +5246,7 @@ final class GpuTerrain implements Disposable {
             beach = beachShore(scene, prepared.currents(), tile.coords().getX(), tile.coords().getY(), 1);
             if (beach.length == 0) { beach = null; }
         }
-        if (fieldMesh != null) {
-            fieldGround(solid, chunk, scene, tile, fieldMesh, surface, surfaces);
-            ChunkMesh.Hex farMesh = prepared.far().get(tile.coords());
-            if (farMesh != null) { fieldGroundMesh(build.layers.get(Layer.FAR_GROUND), scene, tile, farMesh, surface); }
-        } else if (sculpted) {
+        if (sculpted) {
             sculpt(solid, overlay, chunk, scene, tile, surface, surfaces, prepared.sculpts().get(tile.coords()), magma,
                   beach);
         }
@@ -5643,8 +5335,7 @@ final class GpuTerrain implements Disposable {
                   mesh -> sculptedFaces(mesh, surface, poured, Float.NaN, scene, surfaces));
             for (var face : poured) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
         }
-        // A height-field hex has no sculpt plan and draws no curved copies (TerrainField): its coats lie flat.
-        boolean curving = sculpted && fieldMesh == null && chunk.tessellated && chunk.lod == TerrainLod.FULL
+        boolean curving = sculpted && chunk.tessellated && chunk.lod == TerrainLod.FULL
               && GpuTessellation.available();
         roads(overlay, prepared.roads().getOrDefault(tile.coords(), List.of()), surface, chunk.ground.roadMasks, scene, tile,
               curving ? coatSupports(prepared.sculpts().get(tile.coords()), surface, scene, surfaces) : null);
@@ -6825,8 +6516,8 @@ final class GpuTerrain implements Disposable {
         /** Classic's cheap columns, a biodome's garden and a root past what the workers prepared are built on first use. */
         BoardSurface plantSupport(BoardScene.Tile tile) {
             return plantSupports.computeIfAbsent(tile.coords(), at -> planting != null
-                  ? planting.support(at, chunk.columns ? null : fieldBoard, scene) : chunk.columns
-                  ? BoardSurface.columns(scene, tile, TerrainLod.FULL) : fullSupport(scene, tile, fieldBoard, floor));
+                  ? planting.support(at) : chunk.columns
+                  ? BoardSurface.columns(scene, tile, TerrainLod.FULL) : new BoardSurface(scene, tile));
         }
 
         void prepare(Runnable check) {
@@ -6843,7 +6534,7 @@ final class GpuTerrain implements Disposable {
                 Layer layer = Layer.values()[uploadLayer];
                 while (uploadBuffer < batch.buffers.size()) {
                     batch.upload(batch.buffers.get(uploadBuffer++), chunk.models(layer),
-                          layer == Layer.FAR_GROUND ? null : chunk.tileMeshes, layer, geometryPool(layer, chunk.lod));
+                          chunk.tileMeshes, layer, geometryPool(layer, chunk.lod));
                     progress.advance();
                     if (System.nanoTime() >= deadline) { return false; }
                 }
@@ -6878,16 +6569,6 @@ final class GpuTerrain implements Disposable {
             }
             chunk.ground.terrainRenderables = GpuTerrainDepth.snapshot(chunk.ground.opaque);
             chunk.ground.terrainParts = null;
-            chunk.ground.nearTerrain = chunk.ground.terrainRenderables;
-            chunk.ground.farTerrain = null;
-            if (!chunk.ground.far.isEmpty()) {
-                // The far set: everything but COARSE's field ground, then the far ground.
-                chunk.ground.farTerrain = new Array<>();
-                for (Renderable part : chunk.ground.nearTerrain) {
-                    if (!TerrainField.isField(part.material)) { chunk.ground.farTerrain.add(part); }
-                }
-                chunk.ground.farTerrain.addAll(GpuTerrainDepth.snapshot(chunk.ground.far));
-            }
             chunk.scatterRenderables = GpuTerrainDepth.snapshot(chunk.scatter);
             chunk.scatterRenderables.addAll(GpuTerrainDepth.snapshot(chunk.vegetation));
             chunk.ground.waterRenderables = GpuTerrainDepth.snapshot(chunk.ground.water);
@@ -6904,8 +6585,7 @@ final class GpuTerrain implements Disposable {
             // Ground, water and magma draw these materials as they are. An editor also retains the other actual parts,
             // including grass: palette cards may draw any of them after the loading stage.
             for (Array<Renderable> layer : List.of(chunk.ground.terrainRenderables,
-                  chunk.scatterRenderables, chunk.ground.waterRenderables, beyondRenderables,
-                  chunk.ground.farTerrain == null ? new Array<Renderable>() : chunk.ground.farTerrain)) {
+                  chunk.scatterRenderables, chunk.ground.waterRenderables, beyondRenderables)) {
                 for (Renderable part : layer) {
                     if (editable || part.material.has(Sculpt.TYPE) || part.material.has(Pit.TYPE)
                           || part.material.has(GpuBackdrop.TYPE)
@@ -6929,11 +6609,7 @@ final class GpuTerrain implements Disposable {
                 }
             }
             // The ground switches to family programs as they become ready; scatter and water keep generic ones.
-            Array<Renderable> opaqueParts = new Array<>(chunk.ground.terrainRenderables);
-            if (chunk.ground.farTerrain != null) {
-                for (Renderable part : chunk.ground.farTerrain) { if (TerrainField.isField(part.material)) { opaqueParts.add(part); } }
-            }
-            for (Renderable part : opaqueParts) {
+            for (Renderable part : chunk.ground.terrainRenderables) {
                 familyPrograms.request(part.material, part.meshPart.size, part.meshPart.mesh.getVertexAttributes());
                 // Built for tessellation, the curving copy draws once its chunk refines to full detail: its family
                 // program builds in the loading stage's session too, from a copy kept for it, as its other programs
@@ -6947,17 +6623,7 @@ final class GpuTerrain implements Disposable {
                                 : GpuTessellation.contacts(part.meshPart.mesh.getVertexAttributes()));
                 }
             }
-            chunk.ground.depthTerrain = chunk.ground.nearDepth = new GpuTerrainDepth(chunk.ground.opaque);
-            chunk.ground.farDepth = null;
-            if (chunk.ground.farTerrain != null) {
-                Array<Renderable> farOpaque = new Array<>();
-                for (Renderable part : GpuTerrainDepth.snapshot(chunk.ground.opaque)) {
-                    if (!TerrainField.isField(part.material)) { farOpaque.add(part); }
-                }
-                farOpaque.addAll(GpuTerrainDepth.snapshot(chunk.ground.far));
-                chunk.ground.farDepth = new GpuTerrainDepth(farOpaque);
-            }
-            chunk.far = false;
+            chunk.ground.depthTerrain = new GpuTerrainDepth(chunk.ground.opaque);
             if (chunk.ground.waterField != null) { chunk.ground.waterField.finish(); }
             if (chunk.ground.waterField != null) {
                 float waveMargin = BoardRelief.metres(4);
@@ -7622,153 +7288,6 @@ final class GpuTerrain implements Disposable {
         };
     }
 
-    /**
-     * The shadow map's programs: a height-field mesh's carries the morph (TerrainField#vertex, its block bound before
-     * each draw), as the colour programs and their depth twins do, so it casts the shape it shows; every other mesh's
-     * comes from {@code others}. With the field off: {@code others} itself.
-     */
-    private com.badlogic.gdx.graphics.g3d.utils.ShaderProvider fieldDepth(
-          com.badlogic.gdx.graphics.g3d.utils.DepthShaderProvider others) {
-        if (!TerrainField.ON) { return others; }
-        DepthShader.Config config = others.config;
-        return new com.badlogic.gdx.graphics.g3d.utils.BaseShaderProvider() {
-            @Override
-            public com.badlogic.gdx.graphics.g3d.Shader getShader(Renderable renderable) {
-                return TerrainField.isField(renderable.material) ? super.getShader(renderable) : others.getShader(renderable);
-            }
-
-            @Override
-            protected com.badlogic.gdx.graphics.g3d.Shader createShader(Renderable renderable) {
-                String vertex = config.vertexShader != null ? config.vertexShader : GpuShaderSource.read("depth.vert");
-                String fragment = config.fragmentShader != null ? config.fragmentShader : GpuShaderSource.read("depth.frag");
-                DepthShader result = new DepthShader(renderable, config, GpuGlsl.compile("GPU shadow depth (height field)",
-                      DepthShader.createPrefix(renderable, config) + TerrainField.PREFIX + "#define fieldDepthOnly\n",
-                      TerrainField.vertex(vertex), fragment)) {
-                    private final boolean morph = TerrainField.bindBlock(program.getHandle());
-
-                    // GpuShaderProvider reuses a program for any draw it accepts: this one only the field's.
-                    @Override
-                    public boolean canRender(Renderable part) {
-                        return TerrainField.isField(part.material) && super.canRender(part);
-                    }
-
-                    @Override
-                    public void render(Renderable part, com.badlogic.gdx.graphics.g3d.Attributes attributes) {
-                        if (morph) { fieldMorphs.bind(part.material); }
-                        super.render(part, attributes);
-                    }
-                };
-                GpuShadowLight.register(result);
-                registerTables(result);
-                return result;
-            }
-
-            @Override
-            public void dispose() {
-                super.dispose();
-                others.dispose();
-            }
-        };
-    }
-
-    /** A field program's vertex stage carries the morph (TerrainField#vertex); every other program's is unchanged. */
-    private static String fieldVertex(Material material, String vertex) {
-        return TerrainField.isField(material) ? TerrainField.vertex(vertex) : vertex;
-    }
-
-    /**
-     * How far a field chunk's shape (its detail + 1 - its morph weight) may move from the one the shadow map drew before
-     * the map draws the chunk again: 0.05 of a detail step leaves no stale line along bank rims (work/terrain-cliffs
-     * shadow.md; 0.14 shows one).
-     */
-    private static final float SHADOW_SHAPE = .05f;
-
-    /**
-     * Each chunk's morph weight this frame, by its detail and its hexes' size on screen as TerrainLod#select reads it
-     * (over the detail scale): 0 where select refines to the detail (1.1 thresholds: a full-detail chunk taken at 70 px
-     * a hex draws as medium detail does, and keeps doing so until it coarsens at .9), 1 from 1.6 thresholds or from
-     * where the detail is first drawn (.9 of the finer one's threshold), whichever is lower, so no install changes the
-     * shape. DISTANT chunks have no coarser parent. With a perspective camera this is the chunk's nearest point's
-     * (per-vertex weights are owed). A chunk whose shape moved past SHADOW_SHAPE since the shadow map drew it is drawn
-     * again there.
-     */
-    private void fieldWeights(Camera camera) {
-        int rows = coverScene == null ? 0 : (coverScene.height() + CHUNK_SIZE - 1) / CHUNK_SIZE;
-        for (int i = 0; rows > 0 && i < chunks.size(); i++) {
-            Chunk chunk = chunks.get(i);
-            if (chunk == null || chunk.lod == null) { continue; }
-            int level = chunk.lod.ordinal();
-            float weight = 1;
-            if (level < 3) {
-                float threshold = TerrainLod.tuning().threshold(level);
-                float pixels = TerrainLod.detailPixels(hexPixels(camera, chunk.bounds), switches.get(BoardSwitch.DETAIL_SCALE));
-                float start = level == 0 ? 1.6f * threshold
-                      : Math.min(1.6f * threshold, .9f * TerrainLod.tuning().threshold(level - 1));
-                weight = Math.clamp((pixels - 1.1f * threshold) / (start - 1.1f * threshold), 0, 1);
-            }
-            chunk.fieldWeight = weight;
-            // COARSE with a far ground draws it where the camera asks for the far level (select's hysteresis about the
-            // set it draws). At that size COARSE's own weight is 0: its overlays and water edges lie on HEXFAN's shape.
-            boolean far = level == 2 && chunk.ground.farTerrain != null && TerrainLod.select(hexPixels(camera, chunk.bounds),
-                  chunk.far ? TerrainLod.DISTANT : TerrainLod.COARSE, switches.get(BoardSwitch.DETAIL_SCALE)) == TerrainLod.DISTANT;
-            if (far != chunk.far) {
-                chunk.far = far;
-                chunk.ground.terrainRenderables = far ? chunk.ground.farTerrain : chunk.ground.nearTerrain;
-                chunk.ground.terrainParts = null;
-                chunk.ground.depthTerrain = far ? chunk.ground.farDepth : chunk.ground.nearDepth;
-            }
-            // The map casts the ground the view draws (GpuTerrainShadows#invalidate(BoundingBox)).
-            if (Math.abs(level + 1 - weight - chunk.shadowShape) > SHADOW_SHAPE) { refreshShadows(chunk.bounds); }
-            fieldMorphs.weight(TerrainField.key(i / rows * CHUNK_SIZE, i % rows * CHUNK_SIZE), level, weight);
-        }
-        fieldMorphs.upload();
-    }
-
-    /** A height-field hex's ground (TerrainField): its ChunkMesh groups into the solid layer as finished arrays. */
-    private void fieldGround(GpuTerrainLayer solid, Chunk chunk, BoardScene scene, BoardScene.Tile tile, ChunkMesh.Hex mesh,
-          BoardSurface surface, Map<Coords, BoardSurface> surfaces) {
-        // A water hex's ground is its bed's family (FieldShore), as today's bed is; molten rock's is its bank's. A hex
-        // with cover weights draws in its draw's blend material: an entry a slot of today's blend palette. Another
-        // draws its cover's (crust and bank included, which today's sculpted tops draw too, where the surface would say
-        // rock).
-        fieldGroundMesh(solid, scene, tile, mesh, surface);
-        float[] b = mesh.bounds();
-        chunk.bounds.ext(b[0], b[1], b[2]).ext(b[3], b[4], b[5]);
-        // Its rocks, boulders and field stones, which today's passes placed on its faces, drawn as today's.
-        List<BoardSurface.Face> features = new ArrayList<>(surface.faces.stream().filter(face -> !face.scatter()
-              && (face.finish() == BoardSurface.Finish.OUTCROP || face.finish() == BoardSurface.Finish.DRESSING)).toList());
-        // A plate's quay extensions, as today's builder makes them (BoardSurface#quay): the lattice stops at its outline.
-        if (FieldPlates.takes(scene, tile)) { features.addAll(surface.quay()); }
-        for (var group : byFamily(surface, features).entrySet()) {
-            solid.addTriangles(sculptMaterial(group.getKey()),
-                  triangles -> sculptedFaces(triangles, surface, group.getValue(), Float.NaN, scene, surfaces));
-        }
-        for (var face : features) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
-    }
-
-    /** A field hex's ground arrays in their materials (fieldGround), into {@code layer}: COARSE's or the far one. */
-    private void fieldGroundMesh(GpuTerrainLayer layer, BoardScene scene, BoardScene.Tile tile, ChunkMesh.Hex mesh,
-          BoardSurface surface) {
-        Material material = TerrainField.material(mesh.palette() != null ? blendMaterial(fieldPalette(mesh.palette()))
-                    : tile.liquid().present() && !tile.liquid().molten()
-                          ? sculptMaterial(FieldShore.ground(scene, tile, surface.relief.family()))
-                    : sculptMaterial(BoardSurfaceBlend.family(tile)),
-              TerrainField.key(tile.coords().getX(), tile.coords().getY()));
-        // Land ice is a coat over its ground, and dry land beside it draws their shared border, as today's sculpted
-        // ground does (GpuIceShader#ground).
-        if (!tile.liquid().present()) { material = GpuIceShader.ground(material, scene, tile); }
-        Material level = dividesTops(material) ? GpuFamilyPrograms.flat(material) : material;
-        layer.addArrays(material, mesh.direct(), mesh.directIndices(), mesh.floats());
-        layer.addArrays(level, mesh.levelTops(), mesh.levelTopIndices(), mesh.floats());
-    }
-
-    /** Today's blend palette of a field draw's entries (FieldCover): entry i in slot i, a foot share as its cover. */
-    private static GpuSurfaceBlend.Palette fieldPalette(int[] entries) {
-        int[] families = new int[4];
-        for (int i = 0; i < 4; i++) { families[i] = entries[i < entries.length ? i : 0] % FieldCover.FOOT; }
-        return new GpuSurfaceBlend.Palette(families[0], families[1], families[2], families[3]);
-    }
-
     private void sculpt(GpuTerrainLayer solid, GpuTerrainLayer overlay, Chunk chunk, BoardScene scene,
           BoardScene.Tile tile, BoardSurface surface, Map<Coords, BoardSurface> surfaces, SculptPlan plan,
           Material magma, float[] beach) {
@@ -8099,10 +7618,6 @@ final class GpuTerrain implements Disposable {
             float coverage = road != null ? assets.roadCoverage("roads/" + road) : assets.sculptCoverage(patch.texture());
             boolean curves = supports != null && !preparedPatch.flat() && !tile.liquid().volcanic();
             if (curves) { material = GpuTessellation.curvedCopy(material); }
-            // On a height-field hex a coat moves with its ground (FieldDrape).
-            if (surface.fieldDrape != null) {
-                material = TerrainField.draped(material, TerrainField.key(tile.coords().getX(), tile.coords().getY()));
-            }
             Material coatMaterial = material;
             overlay.addTriangles(coatMaterial, meshes -> GpuRoads.write(meshes, preparedPatch.triangles(), patch, mask, surface,
                   preparedPatch.source().coords(), preparedPatch.flat(), vertexCoat, coverage, curves, curves ? supports : null));
@@ -8466,11 +7981,6 @@ final class GpuTerrain implements Disposable {
             data.a = .5f + projection / (2 * (float) Math.PI);
         }
         return data;
-    }
-
-    /** {@link #shadeColor} packed into one vertex float (ChunkMesh). */
-    static float packedShade(BoardRelief.Kind kind, float occlusion, float level, float tint, float projection) {
-        return shadeColor(kind, occlusion, level, tint, projection).toFloatBits();
     }
 
     /** Depth-zero ownership in the sign of an otherwise nonnegative shore distance; no extra vertex channel. */
@@ -10855,28 +10365,6 @@ final class GpuTerrain implements Disposable {
         return owners;
     }
 
-    /** The finish arrays {@link #finishMask} was taken from: an asset reload makes new ones. */
-    private Object finishingFor;
-    /** {@link #finishFamilies}, for {@link #finishingFor}. */
-    private int finishMask;
-
-    /**
-     * The families whose own materials declare a finish (bits by ordinal): their programs hold the FINISH kind. The
-     * render thread's: the prefixes ask it; the worker threads' builds never do.
-     */
-    private int finishFamilies() {
-        var finish = assets.finishArrays(FINISHES, SCULPT_LAYERS.size());
-        if (finish != finishingFor) {
-            int families = 0;
-            for (int material = 0; material < SCULPT_LAYERS.size(); material++) {
-                if (finished(finish, material)) { families |= ownedBy(SCULPT_LAYERS.get(material)); }
-            }
-            finishMask = families;
-            finishingFor = finish;
-        }
-        return finishMask;
-    }
-
     /** The pool a layer's meshes live in at a level (the draw buckets' layers); null: buffers of their own. */
     private GpuGeometryPool geometryPool(Layer layer, TerrainLod lod) {
         boolean far = lod == TerrainLod.FAR;
@@ -10960,7 +10448,6 @@ final class GpuTerrain implements Disposable {
 
     private void render(Camera camera, Runnable prepassStage, Runnable colourStage, boolean view) {
         if (view) { flagView = camera; }
-        if (TerrainField.ON) { fieldWeights(camera); }
         // A changed lighting configuration returns every surface to its generic program before anything draws.
         if (familyPrograms.configure(environment)) {
             terrainBatch.clear();
@@ -11057,7 +10544,7 @@ final class GpuTerrain implements Disposable {
         // One share of the frame for every page merge: props and scars (GpuMeshPage.BUILD_NANOS).
         propBatch.render(batch, environment);
         showGround(camera, inView);
-        groundBuckets.render(batch, environment, orthographic && !TerrainField.ON);
+        groundBuckets.render(batch, environment, orthographic);
         // The depth pre-pass: hidden colour fragments then fail the depth test before they shade. Not on the Classic columns.
         // The gather, the draw order and both flushes stay as they were.
         if (prepassStage != null) { prepassStage.run(); }
@@ -12604,7 +12091,6 @@ final class GpuTerrain implements Disposable {
 
     @Override
     public void dispose() {
-        fieldMorphs.dispose();
         if (lifts != null) { lifts.dispose(); lifts = null; }
         falls.disposeSpans();
         destruction.clear();
@@ -12651,7 +12137,6 @@ final class GpuTerrain implements Disposable {
         propBatch.dispose();
         fungus.dispose();
         geysers.dispose();
-        groundFamilies.dispose();
         groundBuckets.dispose();
         overlayBuckets.dispose();
         farGeometry.dispose();
