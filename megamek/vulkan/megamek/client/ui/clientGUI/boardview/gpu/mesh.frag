@@ -371,15 +371,39 @@ float coverageAt(vec2 uv, int layer, int level) {
     ivec2 size = textureSize(u_albedo, level).xy;
     vec2 p = fract(uv) * vec2(size) - 0.5;
     vec2 f = fract(p);
-    ivec2 a = (ivec2(floor(p)) + size) % size;
-    ivec2 b = (a + 1) % size;
+    // Only one texel can straddle either edge after fract. Avoid per-lane integer division.
+    ivec2 a = ivec2(floor(p));
+    ivec2 b = a + 1;
+    a += size * ivec2(lessThan(a, ivec2(0)));
+    b -= size * ivec2(equal(b, size));
     float tl = texelFetch(u_albedo, ivec3(a, layer), level).a;
     float tr = texelFetch(u_albedo, ivec3(b.x, a.y, layer), level).a;
     float bl = texelFetch(u_albedo, ivec3(a.x, b.y, layer), level).a;
     float br = texelFetch(u_albedo, ivec3(b, layer), level).a;
     return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);
 }
+
+void rejectCutout(vec4 base, float lod) {
+    float alpha = base.a;
+    if (abs(alpha - surface.z) < 0.01) {
+        int last = int(log2(float(textureSize(u_albedo, 0).x)));
+        int level = min(int(lod), last);
+        alpha = coverageAt(texCoord, int(surface.w), level);
+        if (level < last && fract(lod) != 0.0) {
+            alpha = mix(alpha, coverageAt(texCoord, int(surface.w), level + 1), fract(lod));
+        }
+        alpha *= tint.a;
+    }
+    if (alpha < surface.z) { discard; }
+}
 #endif
+#if defined(VK_BOARD) && defined(THIN_LIGHTING)
+// The contiguous stand draws contain only model UVs, never ground, sky, flags or damaged structures.
+layout(constant_id=0) const bool foliageOnly = false;
+#else
+const bool foliageOnly = false;
+#endif
+
 void main() {
 #ifdef IMPOSTOR_PASS
     // The selected frame can differ between neighbouring pixels. Its gradients come from the continuous quad.
@@ -417,7 +441,7 @@ void main() {
     const bool mixed = false, coat = true;
     float roadOpacity, roadWater, roadResponse;
 #else
-    bool mixed = surface.w < 0.0;
+    bool mixed = !foliageOnly && surface.w < 0.0;
 #ifdef SHADOW_PASS
     bool coat = surface.z < 0.0;
 #else
@@ -425,6 +449,7 @@ void main() {
 #endif
 #endif
     vec4 base;
+    bool earlyCutout = false;
 #ifdef SHADOW_PASS
     if (mixed || surface.z == 0.0) { return; }
     if (!coat) { base = textureLod(u_albedo, uv, lod) * tint; }
@@ -462,11 +487,11 @@ void main() {
     }
     vec3 anchored = uv;
 #else
-    bool projected = mixed || surface.x < 0.0;
+    bool projected = !foliageOnly && (mixed || surface.x < 0.0);
 #endif
 #ifdef VK_BOARD
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
-    if (!coat && surface.y == -10.0) {
+    if (!foliageOnly && !coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
         vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
         outColor = vec4(toDisplay(exposed(sky)), 1.0);
@@ -488,6 +513,15 @@ void main() {
     } else
 #endif
     {
+#if defined(VK_BOARD) && defined(THIN_LIGHTING)
+        // All continuous gradients are available. Keep helper lanes alive for the final normal
+        // derivatives when specular filtering is enabled. Cutouts never use relief UVs.
+        earlyCutout = foliageOnly && surface.z > 0.0 && u_specularAA < .5;
+        if (earlyCutout) {
+            base = textureLod(u_albedo, uv, lod) * tint;
+            rejectCutout(base, lod);
+        }
+#endif
         vec2 xy;
         vec3 tangent, bitangent;
         bool mapped = u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent);
@@ -500,7 +534,7 @@ void main() {
             uv.xy += modelParallax(uv, relief, V, tangent, bitangent, N, du, dv);
         }
 #endif
-        base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
+        if (!earlyCutout) { base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint); }
 #ifdef ROAD_PASS
         int factors = int(surface.x);
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
@@ -704,7 +738,7 @@ void main() {
     }
 #ifndef ROAD_PASS
     // The static road range receives ground marks above, never sparse structure damage.
-    if (u_groundDamageSize.y > 0.0 && surfaceOwner != 0) {
+    if (!foliageOnly && u_groundDamageSize.y > 0.0 && surfaceOwner != 0) {
         vec4 scar = surfaceDamage(gl_FrontFacing ? face : -face, wx, wy);
         vec3 substrate = base.rgb;
         scarMaterial(scar, face, substrate, u_normalMaps, base.rgb, N, orm.r, orm.g);
@@ -809,14 +843,7 @@ void main() {
         if (textureLod(u_mask, vec3(tint.xy, floor(-1.0 - surface.z)), 0.0).r < .5) { discard; }
 #endif
     } else if (!mixed && surface.z > 0.0) {
-        float alpha = base.a;
-        if (abs(alpha - surface.z) < 0.01) {
-            int last = int(log2(float(textureSize(u_albedo, 0).x)));
-            int level = min(int(lod), last);
-            alpha = tint.a * mix(coverageAt(texCoord, int(surface.w), level),
-                                 coverageAt(texCoord, int(surface.w), min(level + 1, last)), fract(lod));
-        }
-        if (alpha < surface.z) { discard; }
+        if (!earlyCutout) { rejectCutout(base, lod); }
     }
 #if !defined(SHADOW_PASS) && !defined(ROAD_PASS)
     levelDissolve();

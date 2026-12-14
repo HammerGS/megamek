@@ -124,6 +124,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
             boolean effects = combat.install(gpu, cache.handle(), target, weather.volumes, revision, dynamic);
             var vertex = shader("mesh.vert");
+            var fragment = shader("mesh.frag");
             var lava = revision.magma();
             boolean crust = lava != null && lava.crust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
@@ -146,7 +147,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var magma = waves == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
                         volcanic, vertex, shader("magma.frag"), false, waves.layout());
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                        vertex, shader("mesh.frag"), false);
+                        vertex, fragment, false);
+                  var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
+                        : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials, vertex, fragment, 1);
                   var roads = revision.firstRoad() < revision.afterRoad() ? VulkanMeshPass.coverage(gpu,
                         cache.handle(), target.renderPass(), materials, vertex, shader("road.frag")) : null;
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -173,7 +176,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision.planting(), revision.reeds(),
                         revision.trees().firstDraw() - revision.afterRoad(), crust, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
-                        shadow, depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth,
+                        foliage, shadow, depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth,
                         ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets)) {
                 units.outlines = outlines;
                 units.wake = wake;

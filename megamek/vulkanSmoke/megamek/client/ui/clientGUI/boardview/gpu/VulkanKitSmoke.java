@@ -50,8 +50,10 @@ public final class VulkanKitSmoke {
                     textures.layers(), textures.metalLayers(), shadow, new VulkanMaterials.Sky(openSky, new float[8]));
               var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 2,
                     shader("compact"), shader("cull"));
-              var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
+              var structures = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                     shader("mesh.vert"), shader("mesh.frag"), false);
+              var foliage = VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
+                    shader("mesh.vert"), shader("mesh.frag"), 1);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
                     shader("shadow.vert"), shader("shadow.frag"), true);
               var gl = compare ? new GlKitReference(VulkanShaders.mesh("mesh.vert", false, false),
@@ -71,6 +73,7 @@ public final class VulkanKitSmoke {
             var transition = present ? null : new KitTransition(WIDTH, HEIGHT);
             KitView previous = null;
             for (int i = 0; i < frames.length; i++) {
+                var mesh = i >= 6 ? foliage : structures;
                 String label = NAMES[i / 3] + "-lod" + i % 3;
                 var view = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
                 boolean sweep = !present && i % 3 != 0;

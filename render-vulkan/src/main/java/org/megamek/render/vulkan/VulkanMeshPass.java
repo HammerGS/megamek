@@ -37,6 +37,12 @@ public final class VulkanMeshPass implements AutoCloseable {
         this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, Input.MESH);
     }
 
+    /** Deformable meshes can specialize a shared fragment stage at pipeline creation. */
+    public static VulkanMeshPass specialized(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment, int... constants) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.MESH, constants);
+    }
+
     /** Rigid meshes skip the deformation column. Optional 32-bit fragment constants are in constant ID order. */
     public static VulkanMeshPass rigid(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, int... constants) {
