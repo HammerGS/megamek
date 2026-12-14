@@ -16,6 +16,7 @@ import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -46,7 +47,12 @@ final class VulkanEditorCheck {
         var setup = new FutureTask<>(() -> {
             var editor = new BoardEditorSession();
             // Three chunks per axis leave distant partial chunks beyond the corner edit's neighbours.
-            editor.open(Board.createEmptyBoard(17, 17), null);
+            var board = Board.createEmptyBoard(17, 17);
+            // Exercise the water atlas and remote vegetation as well as the edited ground.
+            board.setHex(new Coords(14, 3), new Hex(0, "water:1", ""));
+            board.setHex(new Coords(14, 14), new Hex(0, "water:1", ""));
+            board.setHex(new Coords(13, 11), new Hex(0, "woods:1", ""));
+            editor.open(board, null);
             editor.command(new Command(Action.TOOL, BoardEditorSession.Tool.SCULPT.name()), null);
             return new GpuMapSource(editor.game(), null, editor);
         });
@@ -105,6 +111,11 @@ final class VulkanEditorCheck {
               || !actual.albedo().equals(expected.albedo()) || !actual.finish().equals(expected.finish())
               || !Objects.equals(actual.metal(), expected.metal())) {
             throw new AssertionError("Cached material slots differ from fresh build at step " + step);
+        }
+        if (cached.water() == null || fresh.water() == null || cached.water().field() == null
+              || !cached.water().field().equals(fresh.water().field())
+              || !cached.water().exposure().pixels().equals(fresh.water().exposure().pixels())) {
+            throw new AssertionError("Cached water differs from fresh build at step " + step);
         }
         if (cached.picking().floor() != fresh.picking().floor()
               || !cached.picking().surfaces().equals(fresh.picking().surfaces())) {

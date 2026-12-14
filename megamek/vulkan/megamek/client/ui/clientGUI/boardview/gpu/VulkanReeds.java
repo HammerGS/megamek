@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK10.*;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -21,6 +22,19 @@ final class VulkanReeds implements AutoCloseable {
     private static final int INSTANCE_WORDS = GpuBiomeVegetation.STRIDE + 1;
     private record Chunk(BoundingBox bounds, int first, int[] count) { }
 
+    /** The finished root words and immutable culling data for a single chunk, independent of the draw offset. */
+    static final class Section {
+        private final Chunk chunk;
+        private final int[] roots;
+
+        private Section(Chunk chunk, int[] roots) {
+            this.chunk = chunk;
+            this.roots = roots;
+        }
+
+        long bytes() { return 256L + Integer.BYTES * ((long) roots.length + chunk.count.length); }
+    }
+
     static final class Plan {
         private final List<Chunk> chunks = new ArrayList<>();
         private final IntArray roots = new IntArray();
@@ -28,6 +42,20 @@ final class VulkanReeds implements AutoCloseable {
         int layer;
 
         boolean empty() { return chunks.isEmpty(); }
+
+        Section capture(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+            int start = roots.size;
+            collect(scene, prepared, owners);
+            if (start == roots.size) { return null; }
+            return new Section(chunks.getLast(), Arrays.copyOfRange(roots.items, start, roots.size));
+        }
+
+        void append(Section section) {
+            if (section == null) { return; }
+            if (finish == null) { finish = GpuBiomeVegetation.reedFinish(); }
+            chunks.add(new Chunk(section.chunk.bounds, roots.size / INSTANCE_WORDS, section.chunk.count));
+            roots.addAll(section.roots);
+        }
 
         /** Pack the sparsest roots first. Each finer draw extends the same prefix with one more seed interval. */
         void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {

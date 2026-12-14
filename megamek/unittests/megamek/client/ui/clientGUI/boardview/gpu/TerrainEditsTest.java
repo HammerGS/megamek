@@ -127,6 +127,11 @@ class TerrainEditsTest {
             assertEquals(3, TerrainEdits.editReach(wet, deeper, CENTER));
             assertEquals(3, TerrainEdits.editReach(wet, nearby, CENTER.translated(0)));
             assertNull(TerrainEdits.changedChunks(wet, nearby, -1, -1));
+            // Flow can change upstream when a dry outlet changes two rings away.
+            var outlet = CENTER.translated(0).translated(0);
+            assertNull(TerrainEdits.changedChunks(wet, replace(wet, raised(outlet)), -1, -1));
+            var distant = replace(wet, raised(new Coords(19, 19)));
+            assertEquals(Set.of(new Coords(2, 2)), TerrainEdits.changedChunks(wet, distant, -1, -1));
             assertNull(TerrainEdits.changedChunks(wet, dry, -1, -1));
             var road = replace(dry, BoardScenes.tile(CENTER, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS));
             assertNull(TerrainEdits.changedChunks(road, replace(road, raised(CENTER.translated(0))), -1, -1));

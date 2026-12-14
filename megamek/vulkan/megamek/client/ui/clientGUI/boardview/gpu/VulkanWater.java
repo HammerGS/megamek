@@ -24,11 +24,30 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     static final int REFRACTION_PIXELS = 16;
 
     interface Sink {
-        /** One hex's water, with local triangle indices. The sink owns both arrays. */
-        void water(Coords owner, float[] vertices, int[] indices);
+        /** Borrow one hex's immutable arrays. Apply the current atlas to the destination only. Lava has no atlas here. */
+        void water(Coords owner, float[] vertices, int[] indices, GpuWaterShader.Field.Prepared atlas);
     }
 
     private record Patch(Coords owner, float[] vertices, int[] indices) { }
+
+    /** Local mesh indices and field pixels survive atlas moves without retaining the pool samplers or their scene. */
+    static final class Section {
+        private final GpuWaterShader.Field.Prepared field;
+        private final List<Patch> patches;
+        private final long bytes;
+
+        private Section(GpuWaterShader.Field.Prepared field, List<Patch> patches) {
+            this.field = field;
+            this.patches = List.copyOf(patches);
+            long size = 128L + field.pixels().length;
+            for (var patch : patches) {
+                size += 96L + (long) Float.BYTES * patch.vertices.length + (long) Integer.BYTES * patch.indices.length;
+            }
+            bytes = size;
+        }
+
+        long bytes() { return bytes; }
+    }
 
     // xyz, normal, sheet UV, drop, fray or cut depth, agitation or sheet height, palette, mode and field map.
     private static final int STRIDE = 16;
@@ -67,6 +86,23 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         field = null;
     }
 
+    /** Only still or flowing surface sheets are cacheable. Chunks with waterfalls or lava use collect directly. */
+    Section capture(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+        int first = patches.size(), fieldCount = fields.size(), spray = launches.size;
+        collect(scene, prepared, owners);
+        if (fields.size() == fieldCount) { return null; }
+        if (molten || launches.size != spray) { throw new IllegalStateException("Cannot cache lava or waterfall spray"); }
+        // A field without visible triangles still contributes to the neighbouring chunks' atlas margins.
+        return new Section(fields.getLast(), patches.subList(first, patches.size()));
+    }
+
+    void append(Section section) {
+        if (section == null) { return; }
+        GpuWaterShader.prepareDetail();
+        fields.add(section.field);
+        patches.addAll(section.patches);
+    }
+
     int vertexFloats() { return patches.stream().mapToInt(p -> p.vertices.length).reduce(0, Math::addExact); }
     int indexCount() { return patches.stream().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
 
@@ -87,15 +123,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private GpuWaterShader.Field.Prepared pack(Sink sink) {
         var atlas = fields.size() == 1 ? fields.getFirst() : GpuWaterShader.Field.atlas(fields);
         for (var patch : patches) {
-            var data = patch.vertices();
-            if (!molten) {
-                for (int i = 0; i < data.length; i += STRIDE) {
-                    data[i + 13] = 1 / atlas.spacing();
-                    data[i + 14] = atlas.firstX();
-                    data[i + 15] = atlas.firstY();
-                }
-            }
-            sink.water(patch.owner(), data, patch.indices());
+            sink.water(patch.owner(), patch.vertices(), patch.indices(), molten ? null : atlas);
         }
         return atlas;
     }
