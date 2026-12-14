@@ -146,10 +146,14 @@ final class BoardFlagCloth {
         Vector3 across = new Vector3(-drape.y, drape.x, 0);
         Vector3 ripple = new Vector3(-breeze.y, breeze.x, 0);
         // Cloth has bending stiffness: a vertical seam must not collapse the whole sheet onto a single line.
-        Vector3 force = drape.scl(Math.max(4 * strength * strength, .55f * verticalSeam)).add(0, 0, -1);
+        float tension = 4 * strength * strength;
+        float slack = Math.max(0, verticalSeam - tension / .55f);
+        Vector3 force = new Vector3(drape).scl(Math.max(tension, .55f * verticalSeam)).add(0, 0, -1);
         Vector3 point = new Vector3(), previous = new Vector3(), direction = new Vector3(), probe = new Vector3();
         Vector3 candidate = new Vector3();
         if (!obstacles.isEmpty()) { obstacles = obstacles.stream().map(box -> attachmentBounds(box, transform)).toList(); }
+        var pole = verticalSeam > .99f && !obstacles.isEmpty()
+              ? poleTurn(transform, drape, obstacles, segment) : null;
         float top = top(ground);
         boolean contact = false;
         for (int row = 0, at = 0; row <= ROWS; row++) {
@@ -162,6 +166,13 @@ final class BoardFlagCloth {
                     float folds = .27f * verticalSeam * (float) Math.sin(v * Math.PI * 2 + u * 7);
                     // A short bend at the seam preserves its orientation; the free cloth follows gravity and wind.
                     direction.set(force).mulAdd(rest, .35f * (float) Math.exp(-12 * u)).mulAdd(across, folds);
+                    if (slack > 0) {
+                        // The seam holds the first folds out. The loose end curls back under its own weight.
+                        // The upper rows carry the weight below. Shorten the horizontal reach monotonically
+                        // down the seam so the pleats cannot turn the sheet inside out in still air.
+                        direction.mulAdd(drape, slack * (.23f - .54f * u + .23f * (.5f - v)));
+                        direction.mulAdd(across, slack * .18f * (float) Math.sin(8 * v + 3.6f * u));
+                    }
                     if (strength > 0) {
                         // Travelling folds grow towards the free edge. Scale against tension so the sheet
                         // still catches the light in a strong wind. Use integer harmonics across the phase wrap.
@@ -171,6 +182,7 @@ final class BoardFlagCloth {
                         direction.mulAdd(ripple, pressure * (wave + .44f * curl));
                         direction.z += pressure * (.31f * wave - .18f * curl);
                     }
+                    if (pole != null && column <= pole.columns) { pole.guide(direction, column); }
                     direction.nor();
                     point.mulAdd(direction, segment);
                     candidate.set(point);
@@ -213,6 +225,38 @@ final class BoardFlagCloth {
             }
         }
         backFace(vertices);
+    }
+
+    /** A wind blowing back into a narrow mast must send the whole leading edge around the same side. */
+    private record PoleTurn(float x, float y, float weight, float columns) {
+        void guide(Vector3 direction, int column) {
+            float bend = weight * Math.min(1, columns - column);
+            float horizontal = (float) Math.hypot(direction.x, direction.y);
+            direction.x += (x * horizontal - direction.x) * bend;
+            direction.y += (y * horizontal - direction.y) * bend;
+        }
+    }
+
+    private static PoleTurn poleTurn(Matrix4 transform, Vector3 drape, List<BoundingBox> obstacles, float segment) {
+        var root = new Vector3().mul(transform);
+        var top = new Vector3(0, 0, HEIGHT).mul(transform);
+        float height = Math.abs(top.z - root.z);
+        for (var box : obstacles) {
+            if (!box.isValid() || box.getDepth() < height * .9f) { continue; }
+            float span = Math.max(box.getWidth(), box.getHeight());
+            if (span > segment * COLUMNS * .2f || box.max.z < Math.max(top.z, root.z) - segment
+                  || box.min.z > Math.min(top.z, root.z) + segment) { continue; }
+            float dx = box.getCenterX() - root.x, dy = box.getCenterY() - root.y;
+            float gap = (float) Math.hypot(dx, dy);
+            if (gap < .0001f || gap > span * .5f + segment) { continue; }
+            dx /= gap;
+            dy /= gap;
+            float headwind = dx * drape.x + dy * drape.y;
+            if (headwind < .65f) { continue; }
+            float weight = Math.min(1, (headwind - .65f) / .27f);
+            return new PoleTurn(-dy, dx, weight * weight * (3 - 2 * weight), 2 + .8f * span / segment);
+        }
+        return null;
     }
 
     private static void difference(float[] vertices, int a, int b, Vector3 out) {

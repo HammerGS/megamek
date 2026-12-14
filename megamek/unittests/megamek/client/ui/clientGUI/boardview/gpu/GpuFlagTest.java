@@ -143,7 +143,9 @@ class GpuFlagTest {
                 for (int i = 0; i < indices.length / 2; i += 3) {
                     Vector3 a = vertex(vertices, indices[i], transform), b = vertex(vertices, indices[i + 1], transform);
                     Vector3 c = vertex(vertices, indices[i + 2], transform);
-                    area += b.sub(a).crs(c.sub(a)).len() / 2;
+                    var normal = b.sub(a).crs(c.sub(a));
+                    assertTrue(normal.y * mirror > 0, "A still pleat must not fold back through the cloth");
+                    area += normal.len() / 2;
                 }
                 assertTrue(bounds.getWidth() > GpuFlag.WIDTH * .35f, "A calm flag must retain usable downwind width");
                 assertTrue(bounds.getHeight() > GpuFlag.WIDTH * .025f, "Static folds must give the surface depth");
@@ -211,6 +213,20 @@ class GpuFlagTest {
         var ice = new BoardSurface.Face(new Vector3(0, 0, 0), new Vector3(10, 0, 0), new Vector3(0, 10, 0), BoardSurface.Finish.ICE);
         assertEquals(-4, BoardSurface.sampleHeight(List.of(bed, ice), 1, 1, -4));
         assertEquals(0, BoardSurface.sampleHeight(List.of(bed, ice), 1, 1, -4, true));
+    }
+
+    @Test void headwindWrapsTheWholeLeadingEdgeAroundTheSameSideOfAPole() {
+        var pole = new BoundingBox(new Vector3(-1, -.5f, 0), new Vector3(0, .5f, 24));
+        var transform = new Matrix4().translate(.02f, 0, 8);
+        for (int i = 0; i < 18; i++) {
+            var mesh = cloth(transform, i * .35f, new Vector3(-1, .12f, 1), false, List.of(pole));
+            for (int row = 0; row <= GpuFlag.ROWS; row++) {
+                var turn = point(mesh, row, 2, transform);
+                assertTrue(turn.y < pole.min.y, "The sheet must go around one side of the pole");
+                var fly = point(mesh, row, GpuFlag.COLUMNS, transform);
+                assertTrue(fly.x < -GpuFlag.WIDTH * .7f, "Cloth should clear the pole and stream downwind");
+            }
+        }
     }
 
     @Test void aNearbySteelStickMustNotBecomeAnInfiniteWall() {
