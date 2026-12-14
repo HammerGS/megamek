@@ -21,6 +21,12 @@ import org.megamek.render.vulkan.VulkanMeshPass;
 
 /** Each populated chunk selects detail independently. Each species still uses one draw per level across the board. */
 final class VulkanTrees {
+    private static final float MAX_LEAN = .03f; // treeLean in terrain-vegetation-wind.glsl
+    private static final int MESH_LEVELS = TreeLod.IMPOSTOR;
+    // On Iris Xe, denser cutouts more than tripled windy forest preparation at 1080p.
+    // Always allow the coarsest authored mesh, even for a very dense crown.
+    private static final int MAX_SHADOW_INDICES = 3 * 2_000;
+
     private static final class Chunk {
         final VulkanLod.Group group;
         final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
@@ -135,14 +141,20 @@ final class VulkanTrees {
     /** Per-species light bounds. Account for the maximum shear even at the extreme of a gust. */
     private static final class Crowns {
         final FloatArray boxes = new FloatArray();
+        final BoundingBox local = new BoundingBox().inf();
         float reach;
     }
 
-    void crown(String name, BoundingBox local, Matrix4 transform) {
-        var box = crown.set(local).mul(transform);
+    void crown(String name, VulkanModel[] levels, Matrix4 transform) {
+        // The same conservative footprint clears all three shadow meshes across resolution changes.
+        var group = crowns.computeIfAbsent(name, key -> {
+            var bounds = new Crowns();
+            for (int i = 0; i < MESH_LEVELS; i++) { bounds.local.ext(levels[i].box()); }
+            return bounds;
+        });
+        var box = crown.set(group.local).mul(transform);
         float root = transform.val[Matrix4.M23];
-        var group = crowns.computeIfAbsent(name, key -> new Crowns());
-        float reach = .03f * Math.max(0, box.max.z - root);
+        float reach = MAX_LEAN * Math.max(0, box.max.z - root);
         group.reach = Math.max(group.reach, reach);
         group.boxes.add(box.min.x - reach, box.min.y - reach, box.min.z);
         group.boxes.add(box.max.x + reach, box.max.y + reach, box.max.z);
@@ -170,8 +182,9 @@ final class VulkanTrees {
         records.ensureCapacity(slot.capacity * INSTANCE_FLOATS);
     }
 
-    /** One fixed far mesh per species for shadow casting, independent of the camera's zoom or dissolve. */
+    /** One placement run per species. All shadow meshes reuse it, independent of the camera's dissolve. */
     int casterCount() { return species.size(); }
+    int casterDraws() { return casterCount() * MESH_LEVELS; }
     int firstCaster() { return firstCaster; }
     boolean sways() { return !crowns.isEmpty(); }
 
@@ -180,12 +193,12 @@ final class VulkanTrees {
         end = firstCaster + casterCount();
         if (firstCaster == end) { return camera; }
         // Wireframe preparation has already rebased the camera indices. Share those ranges verbatim.
-        int[] commands = Arrays.copyOf(camera, end * InstancePass.COMMAND_WORDS);
+        int[] commands = Arrays.copyOf(camera, (firstCaster + casterDraws()) * InstancePass.COMMAND_WORDS);
         // Sort by maximum sway once. Each shadow map can keep a different prefix of sub-texel
         // motion in its static cache, leaving one indirect range to refresh per gust.
         var ordered = new ArrayList<Integer>();
         for (int i = 0; i < slots.size(); i++) {
-            if (slots.get(i).level == TreeLod.IMPOSTOR - 1) { ordered.add(i); }
+            if (slots.get(i).level == 0) { ordered.add(i); }
         }
         var rigid = new Crowns();
         ordered.sort(Comparator.comparingDouble(i -> crowns.getOrDefault(slots.get(i).species, rigid).reach));
@@ -194,14 +207,23 @@ final class VulkanTrees {
             var slot = slots.get(i);
             casters.add(crowns.getOrDefault(slot.species, rigid));
             int mesh = firstDraw + i;
-            int from = mesh * InstancePass.COMMAND_WORDS;
             int first = instances.size / INSTANCE_FLOATS;
             for (var stand : slot.stands) { instances.addAll(stand.trees.get(slot.species)); }
             int mask = jobs[mesh * InstancePass.JOB_WORDS + 3];
             InstancePass.writeJob(jobs, draw, first, first, slot.capacity, mask);
-            InstancePass.writePart(parts, draw, draw, 1, mesh, first);
-            InstancePass.writeCommand(commands, draw, camera[from], slot.capacity, camera[from + 2],
-                  camera[from + 3], first);
+            // Camera mesh slots are consecutive by species. Group light commands by detail instead.
+            for (int level = 0; level < MESH_LEVELS; level++) {
+                int choice = mesh + level;
+                while (choice < mesh + MESH_LEVELS - 1
+                      && camera[choice * InstancePass.COMMAND_WORDS] > MAX_SHADOW_INDICES) {
+                    choice++;
+                }
+                int from = choice * InstancePass.COMMAND_WORDS;
+                int command = draw + level * casterCount();
+                InstancePass.writePart(parts, command, draw, 1, choice, first);
+                InstancePass.writeCommand(commands, command, camera[from], slot.capacity, camera[from + 2],
+                      camera[from + 3], first);
+            }
             draw++;
         }
         if (draw != end) { throw new IllegalStateException("Missing vegetation shadow level"); }
@@ -227,6 +249,8 @@ final class VulkanTrees {
         private final Rectangle projected = new Rectangle();
         private final BoundingBox box = new BoundingBox();
         boolean active, changed;
+        // Sorted by increasing height. Each interval chooses exactly one mesh for its instances.
+        private final int[] starts = new int[MESH_LEVELS + 1];
         private int mask, firstMoving;
         private float texels;
 
@@ -245,6 +269,19 @@ final class VulkanTrees {
             this.mask = mask;
             texels = size / light.lightSpan();
             firstMoving = split(strength);
+            // One filtered shadow sample spans two texels. Choose detail only at a light refit,
+            // independent of the camera's dissolve. Rigid plants have zero reach and stay coarse.
+            float samples = .5f * texels / MAX_LEAN;
+            int draw = firstCaster;
+            starts[MESH_LEVELS] = draw;
+            for (int level = MESH_LEVELS - 1; level >= 0; level--) {
+                while (draw < end) {
+                    float diameter = casters.get(draw - firstCaster).reach * samples;
+                    if (TreeLod.level(diameter, 0) < level) { break; }
+                    draw++;
+                }
+                starts[level] = draw;
+            }
             // Project individual crowns only on a refit. A world-space union can span the whole near map
             // even when only a handful of trees project into its corner.
             area.setBounds(0, 0, 0, 0);
@@ -261,20 +298,32 @@ final class VulkanTrees {
                 }
             }
             active = !area.isEmpty();
-            batch.cullRange(cmd, light.lightPlanes, firstCaster, firstMoving - firstCaster, mask, 0, 0, null);
+            cull(cmd, light, firstCaster, firstMoving, null);
         }
 
-        void drawStatic(VkCommandBuffer cmd) {
-            if (firstMoving > firstCaster) { batch.draw(cmd, depth, firstCaster, firstMoving - firstCaster); }
+        private void cull(VkCommandBuffer cmd, VulkanCamera light, int first, int limit, float[] wind) {
+            for (int level = 0; level < MESH_LEVELS; level++) {
+                int from = Math.max(first, starts[level + 1]), to = Math.min(limit, starts[level]);
+                if (to > from) {
+                    batch.cullRange(cmd, light.lightPlanes, from + level * casterCount(), to - from, mask, 0, 0, wind);
+                }
+            }
         }
 
-        void cull(VkCommandBuffer cmd, VulkanCamera light) {
-            batch.cullRange(cmd, light.lightPlanes, firstMoving, end - firstMoving, mask, 0, 0, sample);
+        private void draw(VkCommandBuffer cmd, int first, int limit) {
+            for (int level = 0; level < MESH_LEVELS; level++) {
+                int from = Math.max(first, starts[level + 1]), to = Math.min(limit, starts[level]);
+                if (to > from) { batch.draw(cmd, depth, from + level * casterCount(), to - from); }
+            }
         }
+
+        void drawStatic(VkCommandBuffer cmd) { draw(cmd, firstCaster, firstMoving); }
+
+        void cull(VkCommandBuffer cmd, VulkanCamera light) { cull(cmd, light, firstMoving, end, sample); }
 
         void draw(VkCommandBuffer cmd, VulkanCamera light, int size) {
             depth.bind(cmd, size, size, light.camera);
-            batch.draw(cmd, depth, firstMoving, end - firstMoving);
+            draw(cmd, firstMoving, end);
         }
     }
 

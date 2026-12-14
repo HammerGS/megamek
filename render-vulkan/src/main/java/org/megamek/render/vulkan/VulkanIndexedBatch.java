@@ -36,7 +36,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final Layout layout;
     private final int count, boundVectors, indexCount;
     private final int[] firstInstances, offsets;
-    private final boolean writable;
+    private final int writableRuns;
     private ByteBuffer scratch;
     private FloatBuffer updates;
 
@@ -59,12 +59,23 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return new Layout(indexOffset, source, runs, groups, spheres, commandOffset, edges, visibleOffset, size);
     }
 
-    /** Only disjoint, draw-ordered runs can be updated in place. Other layouts remain drawable. */
+    /**
+     * Only disjoint, draw-ordered runs can be updated in place. Alternative meshes can follow the primary
+     * draws, sharing one job and its output. Cull only one alternative for a given job before consuming it.
+     */
     private static boolean ordered(int[] jobs, int[] parts, int count, int capacity) {
-        if (jobs.length != count * InstancePass.JOB_WORDS || parts.length != count * InstancePass.PART_WORDS) {
+        int runs = jobs.length / InstancePass.JOB_WORDS;
+        if (runs > count || jobs.length != runs * InstancePass.JOB_WORDS
+              || parts.length != count * InstancePass.PART_WORDS) {
             return false;
         }
-        for (int i = count - 1; i >= 0; i--) {
+        for (int i = runs; i < count; i++) {
+            int part = i * InstancePass.PART_WORDS;
+            int run = parts[part];
+            if (run < 0 || run >= runs || parts[part + 1] != 1
+                  || parts[part + 3] != jobs[run * InstancePass.JOB_WORDS]) { return false; }
+        }
+        for (int i = runs - 1; i >= 0; i--) {
             int part = i * InstancePass.PART_WORDS, job = i * InstancePass.JOB_WORDS;
             int first = parts[part + 3];
             if (parts[part] != i || parts[part + 1] != 1 || first < 0 || jobs[job] != first
@@ -148,7 +159,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               false);
         try {
             int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
-            writable = ordered(jobs, parts, count, firstInstances[count]);
+            writableRuns = ordered(jobs, parts, count, firstInstances[count]) ? jobs.length / InstancePass.JOB_WORDS : 0;
             for (int i = count - 1; i >= 0; i--) {
                 int first = parts[i * InstancePass.PART_WORDS + 3];
                 firstInstances[i] = first;
@@ -172,7 +183,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             }
             upload(uploads, 0, vertices);
             upload(uploads, layout.indices, indices);
-            if (writable) {
+            if (writableRuns > 0) {
                 initialWords(jobs, (start, words) -> uploads.copyTo(arena, layout.source + start * Float.BYTES, words,
                       (dst, first, n) -> dst.asFloatBuffer().put(instances, start + first, n)));
             } else {
@@ -258,11 +269,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     /** Replace one disjoint run once per update pass. Capacity counts instances, floats counts used array elements. */
     public void updateRun(VkCommandBuffer cmd, int draw, int firstInstance, int capacity, float[] records, int floats) {
-        Objects.checkIndex(draw, count);
-        Objects.checkFromIndexSize(firstInstance, capacity, firstInstances[draw + 1]);
+        Objects.checkIndex(draw, writableRuns);
+        int limit = draw + 1 == writableRuns ? firstInstances[count] : firstInstances[draw + 1];
+        Objects.checkFromIndexSize(firstInstance, capacity, limit);
         Objects.checkFromIndexSize(0, floats, records.length);
         int instances = floats / InstancePass.INSTANCE_FLOATS;
-        if (!writable || firstInstance != firstInstances[draw]
+        if (firstInstance != firstInstances[draw]
               || floats % InstancePass.INSTANCE_FLOATS != 0 || instances > capacity) {
             throw new IllegalArgumentException("Invalid instance update for draw " + draw);
         }

@@ -833,7 +833,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Culling reads the optional group index before replacing the record with the crown's XY shear.
         if (BoardWind.sways(species)) {
             placement.items[12] = 1;
-            trees.crown(species, levels[TreeLod.IMPOSTOR - 1].box(), transform);
+            trees.crown(species, levels, transform);
         }
         if (TreeLod.pixels(species) == TreeLod.SCATTER) {
             chunk.shrubDiameter = Math.max(chunk.shrubDiameter, diameter);
@@ -1111,7 +1111,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendGroups(panes, textures);
         int jobsCount = draws.size() + trees.casterCount();
         int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];
-        int[] parts = new int[jobsCount * InstancePass.PART_WORDS];
+        int[] parts = new int[(draws.size() + trees.casterDraws()) * InstancePass.PART_WORDS];
         int[] commands = new int[draws.size() * InstancePass.COMMAND_WORDS];
         for (int i = 0; i < draws.size(); i++) {
             var draw = draws.get(i);
