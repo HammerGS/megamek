@@ -643,7 +643,7 @@ void main() {
     }
     if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0)) {
         vec3 p = world / u_metre;
-        vec3 fields = compactFields(p, true);
+        vec3 fields = groundPatches(p);
         bankFields = fields.xy;
         if (turf.a > 0.0) {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;

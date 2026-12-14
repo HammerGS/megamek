@@ -32,9 +32,6 @@ enum BoardSwitch {
     DETAILED_GROUND("Detailed ground", 0, 1, 1, 0, 0, 1, Applies.DEFINE_WHEN_OFF, "lighterGroundFlag",
           "Combine texture scales on natural ground and add fine detail to wetland pools. Allows "
                 + "terrain parallax on natural ground."),
-    DETAILED_FINISHES("Detailed material finishes", 0, 1, 1, 0, 0, 1, Applies.DEFINE_WHEN_OFF, "meanFinishFlag",
-          "Vary roughness across natural ground, cliffs and meadow grass to give their highlights more "
-                + "detail."),
     LAYERED_COVER("Layered ground cover", 0, 1, 1, 0, 0, 1, Applies.DEFINE_WHEN_OFF, "oneCoverFlag",
           "Keep the full texture and relief of overlapping ground materials where they blend together."),
     RELIEF_PREPASS("Terrain depth", 0, 1, 1, 1, 1, 0, Applies.PROGRAMS, null,
@@ -55,8 +52,6 @@ enum BoardSwitch {
     GROUND_SECOND_LAYER("Second ground layer", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
           "Blend a second material into the ground where grass meets bare soil or gravel mixes with a "
                 + "riverbank."),
-    GROUND_TONE_PATCHES("Natural color variation", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
-          "Add lighter and darker patches to the ground and vary the color of meadow grass."),
     GROUND_SOIL_MANTLE("Soil mantle", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
           "Bare soil on banks and under rims where the cover ends, and the cap plates of dry crests, instead of bare "
                 + "rock. Switching it rebuilds the board's shaders."),
@@ -71,8 +66,6 @@ enum BoardSwitch {
     GROUND_POCKETS("Cover pockets", 0, 1, 1, 1, 1, 1, Applies.PROGRAMS, null,
           "Small pockets break the edge of grass and other cover into a fine fringe on banks and slopes, where without "
                 + "them it ends in larger patches. Switching it rebuilds the board's shaders."),
-    GROUND_TWO_SCALE_PATCHES("Fine ground patches", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
-          "Break up broad areas of turf and soil with smaller, irregular patches."),
     GROUND_WALL_READS("Varied cliff faces", 0, 1, 1, 0, 0, 1, Applies.PROGRAMS, null,
           "Tall cliffs and banks take their rock from a source that moves with height, so a face does not repeat its "
                 + "pattern at every map period; fungal walls blend four offset patches. Off, a face shows the map "

@@ -162,7 +162,6 @@ final class GroundFamilies {
      */
     enum Rule {
         SECOND("groundSecondRule", BoardSwitch.GROUND_SECOND_LAYER, (rules, floor) -> true),
-        TONE("groundToneRule", BoardSwitch.GROUND_TONE_PATCHES, (rules, floor) -> true),
         MANTLE("groundMantleRule", BoardSwitch.GROUND_SOIL_MANTLE,
               (rules, floor) -> rules.at(2, 0) > 0 || rules.at(2, 2) > 0 || rules.at(2, 3) > 0),
         WEAR("groundWearRule", BoardSwitch.GROUND_WEAR_THROUGH, (rules, floor) -> rules.at(3, 3) > 0),
@@ -176,7 +175,6 @@ final class GroundFamilies {
         DUST("groundDustRule", null, (rules, floor) -> rules.at(3, 2) > 0),
         ABRASION("groundAbrasionRule", null, (rules, floor) -> rules.at(5, 3) > 0),
         POCKETS("groundPocketsRule", BoardSwitch.GROUND_POCKETS, (rules, floor) -> true),
-        TWO_SCALES("groundTwoScaleRule", BoardSwitch.GROUND_TWO_SCALE_PATCHES, (rules, floor) -> true),
         WALL_READS("groundWallReadsRule", BoardSwitch.GROUND_WALL_READS, (rules, floor) -> true),
         /** Walls read in four offset cells (Rules#cellWalls), with Varied cliff faces: its own kind, so the branch
          *  stays out of the programs of families, and of boards ({@link #withoutWallCells}), that have no such wall. */

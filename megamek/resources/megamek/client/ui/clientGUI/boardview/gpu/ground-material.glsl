@@ -597,9 +597,7 @@ GroundSurface groundSurface(GroundPixel px, int family, vec3 fields) {
             colour *= mix(vec3(1.0), authoredPigmentGain(weathering), roleShare.w * f.shore.z * px.role);
         }
 #endif
-#ifdef groundToneRule
         if (roleShare.x > 0.0) colour = mix(colour, groundTone(f, colour, px.world, fields, rim, foot), roleShare.x);
-#endif
 #ifdef groundTurfRule
         colour *= mix(vec3(1.0), f.rootMat.rgb, sod * (1.0 - roleShare.x));
 #endif
@@ -757,13 +755,7 @@ TerrainMaterial compactBlend(GroundPixel px, vec4 raw, vec3 fields, TerrainMater
 
 // ---- The compact ground's three entries (terrain-sculpt.frag's main calls them).
 
-vec3 groundPathFields(vec3 world) {
-#ifdef groundTwoScaleRule
-    return compactFields(world, true);
-#else
-    return compactFields(world, false);
-#endif
-}
+vec3 groundPathFields(vec3 world) { return groundPatches(world); }
 
 #ifdef terrainBlendFlag
 // A cover hex's ground with its live layers' shares (design.md 8.17). walls: a blended wall, steep bank or bedrock,

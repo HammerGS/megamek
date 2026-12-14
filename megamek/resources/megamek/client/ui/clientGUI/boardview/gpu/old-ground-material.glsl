@@ -956,11 +956,7 @@ vec4 rockTexel(float layer, float tile, MaterialProjection p, bool sides, float 
     tile = sampledTile(tile);
     int material = int(layer + .5);
     vec4 authored = u_finishSurface[material], glow = u_finishEmission[material];
-#ifdef meanFinishFlag
-    bool grain = false; // Its mean finish (authored.rgb).
-#else
     bool grain = !terrainCovered && authored.a >= 0.0;
-#endif
     bool emits = !terrainCovered && glow.a >= 0.0;
     vec3 mapped = authored.rgb, emitted = vec3(0.0);
     vec4 pigment;
@@ -1310,10 +1306,6 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
         if (dust > 0.0) share = isFirst.x > .5 ? share * (1.0 - dust) : share + dust * (1.0 - share);
     }
     vec4 nb = na;
-#ifdef meanFinishFlag
-    // The first role's normal, and the second's mean finish.
-    if (share > 0.0) surfaceB = meanFinish(int(layerB + .5));
-#else
     if (share > 0.0) {
         surfaceB = secondFinish(layerB, tileB, p, sides);
         nb = rockNormal(layerB, tileB, p, face, sides, 0.0, false);
@@ -1324,7 +1316,6 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
         }
 #endif
     }
-#endif
     vec4 roleShare = isFirst * (1.0 - share) + isSecond * share;
 #ifdef oneCoverFlag
     cliffFirstRole = isFirst;

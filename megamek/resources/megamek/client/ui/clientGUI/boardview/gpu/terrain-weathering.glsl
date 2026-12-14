@@ -1,16 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #define GROUND_NOISE(uv) textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0)
 
-// Broad patches (~9 m), fine details (~2.5 m) and regions (~40 m). Sample the broad channels together at
-// lower quality. The sculpt programs specialize this choice, Vulkan keeps it uniform across the board.
-vec3 compactFields(vec3 world, bool twoScales) {
-    float broad;
-    if (twoScales) {
-        broad = GROUND_NOISE(world.xy / 700.0).g * .6 + GROUND_NOISE(world.xy / 430.0 + .19).b * .4;
-    } else {
-        vec4 texel = GROUND_NOISE(world.xy / 600.0 + .19);
-        broad = texel.g * .6 + texel.b * .4;
-    }
+// Use two overlapping scales for the broad color patches, plus fine detail and regional variation.
+vec3 groundPatches(vec3 world) {
+    float broad = GROUND_NOISE(world.xy / 700.0).g * .6 + GROUND_NOISE(world.xy / 430.0 + .19).b * .4;
     return vec3(broad, GROUND_NOISE(world.xy / 160.0 + .41).b, GROUND_NOISE(world.xy / 2600.0 + .73).r);
 }
 

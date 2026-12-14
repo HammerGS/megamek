@@ -57,6 +57,9 @@ class GpuQualitySmokeTest {
 
     private static void checkDisplay(GpuBoardTuning tuning, boolean vulkan) {
         Table rows = tuning.displayRows();
+        assertNull(rows.findActor("tuning-detailed-finishes"));
+        assertNull(rows.findActor("tuning-ground-tone-patches"));
+        assertNull(rows.findActor("tuning-ground-two-scale-patches"));
         SelectBox<BoardSwitches.Preset> quality = rows.findActor("tuning-quality");
         BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
         for (BoardSwitch s : BoardSwitch.values()) {
