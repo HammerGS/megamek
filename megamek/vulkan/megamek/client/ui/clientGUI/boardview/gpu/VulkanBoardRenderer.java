@@ -770,7 +770,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
         if (timings != null) { timings.mark(cmd); }
-        target.begin(cmd);
+        // A blended road may cover a prop. Its backdrop needs the complete underlying terrain.
+        target.begin(cmd, calls > 0 && firstRoad == afterRoad);
         int first = 0;
         if (cover != null && cover.hasSoil()) {
             // Only the terrain prefix needs soil, biome and volcanic detail.

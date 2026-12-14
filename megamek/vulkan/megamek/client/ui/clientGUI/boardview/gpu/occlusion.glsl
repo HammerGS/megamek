@@ -29,10 +29,16 @@ float linearDepth(float z) {
                        : fma(projection.y, z, projection.x - projection.z);
 }
 
+// Reverse occluderDepth in mesh.frag before any horizon or contact calculations.
+float cameraDepth(ivec2 at) {
+    float z = texelFetch(sceneDepth, at, 0).r;
+    return z > 0.0 ? intBitsToFloat(floatBitsToInt(z) + 4) : 0.0;
+}
+
 // Out-of-frame samples have the same zero depth as clear sky.
 float depthAt(ivec2 at) {
     if (any(greaterThanEqual(uvec2(at), uvec2(extent)))) { return 0.0; }
-    return texelFetch(sceneDepth, at, 0).r;
+    return cameraDepth(at);
 }
 
 // Work relative to the receiver. Perspective rays diverge with distance, orthographic rays stay parallel.
@@ -108,7 +114,7 @@ float contactVisibility(vec3 normal, float pixelSize, float jitter) {
         if (w <= -projection.y * projection.w) { break; } // crossed the perspective near plane
         vec2 at = origin + (offset.xy + ray * offset.z) * scale / w;
         if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(extent)))) { break; }
-        float z = texelFetch(sceneDepth, ivec2(at), 0).r;
+        float z = cameraDepth(ivec2(at));
         float behind = distanceToEye - linearDepth(z);
         if (z > 0.0 && behind > pixelSize && behind < footprint.x) {
             // At grazing incidence the terrain's own facets would shadow one another.
@@ -124,7 +130,7 @@ void main() {
     extent = textureSize(sceneDepth, 0);
     centre = min(2 * dst, extent - 1);
     perspective = projection.w > 0.0;
-    float depth = texelFetch(sceneDepth, centre, 0).r;
+    float depth = cameraDepth(centre);
     receiver = linearDepth(depth);
     float stored = clamp(receiver, -60000.0, 60000.0);
     float pixelSize = max(footprint.z + footprint.w * receiver, 1e-7);

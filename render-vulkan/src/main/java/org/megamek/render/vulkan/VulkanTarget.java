@@ -34,7 +34,7 @@ public final class VulkanTarget implements AutoCloseable {
     private final int[] formats;
     private final int depthIndex;
     private final VulkanImage[] images;
-    private long pass, framebuffer, uiPass, uiFramebuffer, linePass, lineFramebuffer;
+    private long pass, primedPass, framebuffer, uiPass, uiFramebuffer, linePass, lineFramebuffer;
     private Samples vertexSamples;
     private Snapshot snapshot;
 
@@ -83,8 +83,8 @@ public final class VulkanTarget implements AutoCloseable {
                 views.put(i, images[i].view());
             }
             if (pass == 0) {
-                pass = createRenderPass(formats, false);
-                if (!sampled) { uiPass = createRenderPass(UI_FORMATS, true); }
+                pass = createRenderPass(formats, Load.CLEAR);
+                if (!sampled) { uiPass = createRenderPass(UI_FORMATS, Load.ALL); }
             }
             var result = stack.mallocLong(1);
             var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(pass)
@@ -167,7 +167,7 @@ public final class VulkanTarget implements AutoCloseable {
     long linePass() {
         requireDisplay();
         if (depthIndex < 0) { throw new IllegalStateException("World lines require a depth attachment"); }
-        if (linePass == 0) { linePass = createRenderPass(LINE_FORMATS, true); }
+        if (linePass == 0) { linePass = createRenderPass(LINE_FORMATS, Load.ALL); }
         return linePass;
     }
 
@@ -186,7 +186,9 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     // The board and refraction passes share a framebuffer. UI binds the sRGB view of the same color image.
-    private long createRenderPass(int[] formats, boolean load) {
+    private enum Load { CLEAR, DEPTH, ALL }
+
+    private long createRenderPass(int[] formats, Load load) {
         boolean hasDepth = formats.length > 1;
         boolean mesh = hasDepth && formats == this.formats;
         boolean lines = formats == LINE_FORMATS;
@@ -196,11 +198,15 @@ public final class VulkanTarget implements AutoCloseable {
             var attachments = VkAttachmentDescription.calloc(formats.length, stack);
             for (int i = 0; i < formats.length; i++) {
                 attachments.get(i).format(formats[i]).samples(VK_SAMPLE_COUNT_1_BIT)
-                      .loadOp(load ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR)
+                      .loadOp(load == Load.ALL ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR)
                       .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                       .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-                      .initialLayout(load ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
+                      .initialLayout(load == Load.ALL ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
                       .finalLayout(endLayout);
+            }
+            if (load == Load.DEPTH) {
+                attachments.get(depthSlot).loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+                      .initialLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             }
             // Keep the same mesh shaders and blend states. Display discards output 1 without an ID attachment.
             var colors = VkAttachmentReference.calloc(mesh ? 2 : 1, stack);
@@ -249,7 +255,16 @@ public final class VulkanTarget implements AutoCloseable {
         }
     }
 
-    public void begin(VkCommandBuffer cmd) { begin(cmd, .035f, .055f, .075f); }
+    public void begin(VkCommandBuffer cmd) { begin(cmd, false); }
+
+    /** Keep only the depth just written for ambient visibility. Clear both scene colour and picking IDs. */
+    public void begin(VkCommandBuffer cmd, boolean keepDepth) {
+        if (keepDepth && primedPass == 0) {
+            if (!hasDepth()) { throw new IllegalStateException("No camera depth to retain"); }
+            primedPass = createRenderPass(formats, Load.DEPTH);
+        }
+        begin(cmd, keepDepth ? primedPass : pass, framebuffer, true, 0, 0, width, height, .035f, .055f, .075f);
+    }
 
     public void begin(VkCommandBuffer cmd, float red, float green, float blue) {
         begin(cmd, pass, framebuffer, true, 0, 0, width, height, red, green, blue);
@@ -409,7 +424,7 @@ public final class VulkanTarget implements AutoCloseable {
         }
 
         void prepareRefraction() {
-            if (overlay == 0) { overlay = createRenderPass(formats, true); }
+            if (overlay == 0) { overlay = createRenderPass(formats, Load.ALL); }
             if (copies[1] == null) { copies[1] = copyImage(depthIndex); }
             samples = new Samples(copies, VK_SHADER_STAGE_FRAGMENT_BIT);
         }
@@ -479,6 +494,7 @@ public final class VulkanTarget implements AutoCloseable {
         vkDestroyRenderPass(device, linePass, null);
         linePass = 0;
         vkDestroyRenderPass(device, uiPass, null);
+        vkDestroyRenderPass(device, primedPass, null);
         vkDestroyRenderPass(device, pass, null);
         uiPass = pass = 0;
     }

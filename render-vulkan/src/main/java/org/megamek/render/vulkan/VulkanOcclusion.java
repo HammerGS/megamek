@@ -11,7 +11,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 /**
- * Camera-space horizon and contact visibility. Borrow the scene depth until its normal clear, then sample the
+ * Camera-space horizon and contact visibility. Return the depth to the scene pass, then sample the
  * half-resolution result during opaque shading. One graphics queue orders the two scratch images across frames.
  */
 public final class VulkanOcclusion implements AutoCloseable {
@@ -131,16 +131,19 @@ public final class VulkanOcclusion implements AutoCloseable {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, horizon);
             dispatch(cmd, stack, targets.find, stack.floats(parameters));
 
-            // Only the horizon reads depth. Order the normal scene clear after that read, allowing its early
-            // depth tests to overlap the blurs. Both blur intermediates stay in GENERAL until the final write.
+            // Only the horizon reads depth. Return it to the scene while the two blur dispatches run.
+            var depth = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(targets.depth.handle())
+                  .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                  .oldLayout(DEPTH_READ).newLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                  .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+                  .dstAccessMask(DEPTH_ACCESS);
+            depth.subresourceRange().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).levelCount(1).layerCount(1);
             var memory = VkMemoryBarrier.calloc(1, stack).sType$Default()
-                  .srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT)
-                  .dstAccessMask(VK_ACCESS_SHADER_READ_BIT | DEPTH_ACCESS);
-            vkCmdPipelineBarrier(cmd, COMPUTE, COMPUTE | DEPTH_STAGES, 0, memory, null, null);
+                  .srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+            vkCmdPipelineBarrier(cmd, COMPUTE | DEPTH_STAGES, COMPUTE | DEPTH_STAGES, 0, memory, null, depth);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, blur);
             var axis = stack.floats(parameters[14], parameters[15], 1, 0);
             dispatch(cmd, stack, targets.horizontal, axis);
-            memory.srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             vkCmdPipelineBarrier(cmd, COMPUTE, COMPUTE, 0, memory, null, null);
             dispatch(cmd, stack, targets.vertical, axis.put(2, 0).put(3, 1));
 

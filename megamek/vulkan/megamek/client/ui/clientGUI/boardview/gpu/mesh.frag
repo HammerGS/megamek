@@ -4,13 +4,22 @@
 #define OPAQUE_GROUND
 layout(early_fragment_tests) in;
 #endif
+#if defined(IMPOSTOR_PASS) || defined(CAMERA_DEPTH)
+layout(depth_less) out float gl_FragDepth;
+#endif
+#ifdef CAMERA_DEPTH
+// Leave a narrow guard band in reversed D32. The first visible fragment must win strict GREATER,
+// including equal-depth ties for picking. The horizon shader decodes the original depth.
+float occluderDepth(float z) {
+    return intBitsToFloat(max(4, floatBitsToInt(z)) - 4);
+}
+#endif
 #ifdef SOIL_PASS
 layout(constant_id=0) const bool hasBiomes = true;
 #endif
 #ifdef IMPOSTOR_PASS
 layout(location=3) flat in vec4 tint;
 layout(location=1) flat in vec3 direction;
-layout(depth_less) out float gl_FragDepth;
 vec3 lightPosition;
 #else
 layout(location=2) in vec2 texCoord;
@@ -551,6 +560,9 @@ void main() {
     vec4 point = vec4(world + impostorOffset(frameView, shape.a), 1.0);
     vec4 clip = u_view * point;
     gl_FragDepth = min(gl_FragCoord.z, clip.z / clip.w);
+#ifdef CAMERA_DEPTH
+    gl_FragDepth = occluderDepth(gl_FragDepth);
+#endif
     lightPosition = vec3(dot(u_light[0], point), dot(u_light[1], point), dot(u_light[2], point));
     vec3 V = towardEye(point.xyz);
     vec3 meanNormal = (shape.xyz * 255.0 - 128.0) / 127.0;
@@ -587,6 +599,7 @@ void main() {
 #ifdef CAMERA_DEPTH
     levelDissolve();
     if (!mixed && surface.y == -10.0) { discard; }
+    gl_FragDepth = occluderDepth(gl_FragCoord.z);
 #endif
     if (mixed || surface.z == 0.0) { return; }
     if (!coat) { base = textureLod(u_albedo, uv, lod) * tint; }
