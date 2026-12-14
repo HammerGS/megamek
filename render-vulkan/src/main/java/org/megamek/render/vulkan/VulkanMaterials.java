@@ -270,7 +270,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
     public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop,
-          VulkanCloudField clouds, float[] projection, float[] cover) {
+          VulkanCloudField clouds, float[] projection, float[] cover, float vegetationPhase) {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
@@ -287,19 +287,19 @@ public final class VulkanMaterials implements AutoCloseable {
             current.writeTerrain();
         }
         var target = current.board.mapped().asFloatBuffer();
-        putLight(target.position(LIGHT_OFFSET - 6), light);
+        putLight(target.position(LIGHT_OFFSET - 6), light, vegetationPhase);
         target.put(crop).put(clouds == null ? CLEAR_SKY : projection);
         // The three light rows and three live vegetation vectors precede the static layer table.
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
 
-    private static void putLight(FloatBuffer target, float[] light) {
+    private static void putLight(FloatBuffer target, float[] light, float vegetationPhase) {
         if (light.length == LIGHT_FLOATS) { target.put(0).put(1); }
         else { target.put(light, LIGHT_FLOATS, 2); }
         if (light.length == LIGHT_FLOATS + 4) { target.put(light, LIGHT_FLOATS + 2, 2); }
         else { target.put(0).put(0); }
         // The illumination vectors start on a std140 vec4 boundary.
-        target.put(0).put(0).put(light, 0, LIGHT_FLOATS);
+        target.put(vegetationPhase).put(0).put(light, 0, LIGHT_FLOATS);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
@@ -453,7 +453,7 @@ public final class VulkanMaterials implements AutoCloseable {
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(exposureMap);
         target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
-        putLight(target, light);
+        putLight(target, light, 0);
         target.put(EMPTY_CROP).put(CLEAR_SKY);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }

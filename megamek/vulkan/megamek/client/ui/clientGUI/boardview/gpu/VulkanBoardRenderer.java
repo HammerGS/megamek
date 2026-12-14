@@ -505,7 +505,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
-        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, coverParameters);
+        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, coverParameters, phase);
         if (!snapshot.isEmpty()) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
@@ -516,7 +516,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
-            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, null);
+            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, null, 0);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }

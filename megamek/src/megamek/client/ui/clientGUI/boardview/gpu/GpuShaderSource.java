@@ -258,6 +258,8 @@ final class GpuShaderSource {
             functions += read("terrain-damage.glsl");
             functions += read("terrain-tundra-sward.glsl");
             functions += read("terrain-tundra.glsl");
+            functions += "#define MEADOW_SURFACE\n#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n";
+            functions += read("terrain-vegetation-wind.glsl");
             functions += read("terrain-biome.glsl");
         }
         if (source.contains("// magma-solid-functions") || source.contains("// magma-flow-functions")) {

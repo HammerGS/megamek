@@ -110,7 +110,7 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
             if (rippleDetail > 0.0) {
                 vec2 drift = wetlandDrift(u_waterDrift, u_rainTime);
                 vec2 detail = textureGrad(u_surfaceNoise, vec3(world.xy * .20 - drift, WATER_DETAIL), rippleDx, rippleDy).rg - .5;
-                ripple = wetlandRipple(world.xy, wet.bare, u_waterWind.z, u_rainTime, detail)
+                ripple = wetlandRipple(world.xy, wet.bare, max(CALM_BREEZE, u_wind.z), u_rainTime, detail)
                       + rainRipples(world.xy * .03) * .035;
                 ripple *= rippleDetail;
             }

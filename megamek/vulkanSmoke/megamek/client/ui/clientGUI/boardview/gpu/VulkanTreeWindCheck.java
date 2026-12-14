@@ -30,18 +30,24 @@ record VulkanTreeWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
             board.atmosphere(BoardAtmosphere.DEFAULTS);
             frame(0); // Finish the camera cut before the first comparison.
             reference.put(0, frame(1), 0, reference.capacity());
-            if (!reference.slice(BYTES, 2 * BYTES).equals(frame(5).slice(BYTES, 2 * BYTES))) {
+            var calm = frame(5);
+            if (meadow(reference, calm) != 0) { throw new AssertionError("Calm turf changed colour"); }
+            if (!reference.slice(BYTES, 2 * BYTES).equals(calm.slice(BYTES, 2 * BYTES))) {
                 throw new AssertionError("Calm wind changed depth or ownership");
             }
             board.atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0,
                   new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .8f, 90)));
             reference.put(0, frame(5), 0, reference.capacity());
             if (!reference.equals(frame(5))) { throw new AssertionError("Tree motion continued while paused"); }
-            int moved = compare(reference, frame(10));
+            var later = frame(10);
+            int changed = meadow(reference, later);
+            if (changed < 64) { throw new AssertionError("Static turf without blades, changed pixels " + changed); }
+            int moved = compare(reference, later);
             board.eid(true);
             reference.put(0, frame(10), 0, reference.capacity());
             if (!reference.equals(frame(15))) { throw new AssertionError("Wind moved EID wireframe"); }
-            System.out.printf("Verified tree gusts at 1810, %d moving crown pixels, steady ground, picks and EID%n", moved);
+            System.out.printf("Verified gusts at 1810 and 1811, %d crown and %d turf pixels, fixed depth on grass and EID%n",
+                  moved, changed);
         } finally {
             board.eid(false);
             board.setGrass(true, 1);
@@ -56,23 +62,32 @@ record VulkanTreeWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
               .slice(0, 3 * BYTES).order(ByteOrder.nativeOrder());
     }
 
-    private int compare(ByteBuffer first, ByteBuffer later) {
-        var board = view.board();
-        var scene = board.scene();
-        var projection = new Matrix4().set(board.projection());
-        var threshold = BoardGeometry.center(WOODS, 0).add(0, 0, BoardRelief.metres(2)).prj(projection);
+    /** Blades are disabled. Only the normal of the sunlit meadow should respond to gusts. */
+    private int meadow(ByteBuffer first, ByteBuffer later) {
+        var projection = new Matrix4().set(view.board().projection());
         var control = BoardGeometry.center(OPEN, 0).prj(projection);
-        int tree = VulkanScene.id(scene, WOODS), ground = VulkanScene.id(scene, OPEN);
+        int ground = VulkanScene.id(view.board().scene(), OPEN);
         int row = (int) ((1 - control.y) * .5f * HEIGHT);
-        for (int y = row - 4; y <= row + 4; y++) {
-            for (int x = WIDTH / 2 - 4; x <= WIDTH / 2 + 4; x++) {
+        int changed = 0;
+        for (int y = row - 16; y <= row + 16; y++) {
+            for (int x = WIDTH / 2 - 16; x <= WIDTH / 2 + 16; x++) {
                 int i = (y * WIDTH + x) * Integer.BYTES;
+                if (first.getInt(i) != later.getInt(i)) { changed++; }
                 if (first.getInt(BYTES + i) != ground || later.getInt(BYTES + i) != ground
                       || first.getInt(2 * BYTES + i) != later.getInt(2 * BYTES + i)) {
                     throw new AssertionError("Wind moved open ground at " + x + "," + y);
                 }
             }
         }
+        return changed;
+    }
+
+    private int compare(ByteBuffer first, ByteBuffer later) {
+        var board = view.board();
+        var scene = board.scene();
+        var projection = new Matrix4().set(board.projection());
+        var threshold = BoardGeometry.center(WOODS, 0).add(0, 0, BoardRelief.metres(2)).prj(projection);
+        int tree = VulkanScene.id(scene, WOODS);
         int moved = 0;
         for (int i = 0; i < BYTES; i += Integer.BYTES) {
             if (first.getInt(BYTES + i) != tree) { continue; }

@@ -8908,7 +8908,7 @@ final class GpuTerrain implements Disposable {
         if (waterAnimated) {
             if (wavesDue()) { ocean.update(clock, wind, gravity); }
             waders.update(coverScene, currents, units, units.stream().map(this::unitBounds).toList(), delta);
-            waterWake.update(coverScene, currents, waders, wind.z, wind.x, wind.y, clock, delta);
+            waterWake.update(coverScene, currents, waders, breeze.z, breeze.x, breeze.y, clock, delta);
         } else if (!water && ocean.texture() != null) { ocean.reset(); }
         flagRevisions.clear();
         // At a steady frame rate each flag moves on every other frame, half of them each frame.
@@ -9571,7 +9571,7 @@ final class GpuTerrain implements Disposable {
             waterCut.count = 0;
             return;
         }
-        waterCut.render(waders, wind.z, wind.x, wind.y, clock, draw);
+        waterCut.render(waders, breeze.z, breeze.x, breeze.y, clock, draw);
     }
 
     /**

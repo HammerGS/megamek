@@ -46,6 +46,9 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
               fields.x, fields.y, fields.z, rim, foot);
         color = mix(tone, color, share);
     }
+    if (bankProfile.y == 0.0) {
+        N = meadowNormal(N, worldMetres.xy, pixelMetres, turf.a * (1.0 - share));
+    }
     base.rgb += color - turf.rgb;
 }
 

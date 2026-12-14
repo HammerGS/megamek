@@ -90,6 +90,7 @@ public final class VulkanShaders {
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
                   "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE, read("terrain-wetland.glsl"),
+                  "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"),
                   """
                   #define DESERT_FAMILY u_aridGravel.y
                   #define LUNAR_FAMILY u_groundFamilies.x

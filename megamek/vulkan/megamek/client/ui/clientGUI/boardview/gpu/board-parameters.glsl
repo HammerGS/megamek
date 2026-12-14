@@ -14,6 +14,9 @@ layout(std140, binding=5) uniform Board {
     vec2 u_waterGust; // Scaled cosine and sine of the short-wave turn.
     vec2 u_prevailingDirection;
     vec2 u_waterDrift; // Integrated visual wind, continuous through changes of strength and bearing.
+#ifdef SOIL_PASS
+    float u_vegetationPhase; // The first word of padding before the std140 illumination vectors.
+#endif
     vec4 u_illumination[2];
     vec3 u_wind;
     float u_wetness;
