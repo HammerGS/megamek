@@ -422,15 +422,12 @@ public final class BoardSurfaceBlend {
         private Contacts derive(BoardScene.Tile at) {
             boolean water = water(at);
             List<BoardScene.Tile> touching = new ArrayList<>(7), pools = new ArrayList<>(7), lava = new ArrayList<>(0);
-            float[] banks = new float[FAMILIES];
+            boolean highBank = false;
             for (int direction = -1; direction < 6; direction++) {
                 BoardScene.Tile tile = direction < 0 ? at : scene.neighbor(at, direction);
                 if (contact(at, tile)) {
                     touching.add(tile);
-                    if (water) {
-                        Cover cover = cover(tile, at.elevation() * BoardGeometry.level());
-                        for (int family = 0; family < FAMILIES; family++) { banks[family] += cover.weight(family); }
-                    }
+                    if (water && tile.elevation() >= at.elevation()) { highBank = true; }
                 }
                 // A graded stream shares a continuous bed just as level pools do. Keep cliffs and falls separate.
                 if (water && water(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
@@ -439,8 +436,17 @@ public final class BoardSurfaceBlend {
                 if (tile != null && tile.liquid().volcanic()) { lava.add(tile); }
             }
             int bedFamily = 0;
-            for (int family = 1; family < FAMILIES; family++) {
-                if (banks[family] > banks[bedFamily]) { bedFamily = family; }
+            if (water && !touching.isEmpty()) {
+                // A raised channel continues the upstream banks. Use the lower shore only where it stands alone.
+                float[] banks = new float[FAMILIES];
+                for (var tile : touching) {
+                    if (highBank && tile.elevation() < at.elevation()) { continue; }
+                    Cover cover = cover(tile, at.elevation() * BoardGeometry.level());
+                    for (int family = 0; family < FAMILIES; family++) { banks[family] += cover.weight(family); }
+                }
+                for (int family = 1; family < FAMILIES; family++) {
+                    if (banks[family] > banks[bedFamily]) { bedFamily = family; }
+                }
             }
             return new Contacts(blendable(at), water, contact(owner, at), touching.toArray(BoardScene.Tile[]::new),
                   bedFamily, pools.toArray(BoardScene.Tile[]::new), lava.toArray(BoardScene.Tile[]::new));
@@ -554,6 +560,16 @@ public final class BoardSurfaceBlend {
                 interpolation += weight * cover.interpolation();
                 total += weight;
             }
+            if (receivers == 0) {
+                // Height attenuation can remove the only dry contact on a stepped shore. Keep its geology
+                // through the raised rim, just as at the centre of the bed, instead of exposing the pool's theme.
+                if (total <= .0001f) { return Sampled.of(water ? solid(bedFamily) : fallback); }
+                if (bed > 0) {
+                    for (int family = 0; family < weights.length; family++) { weights[family] *= 1 - bed; }
+                    weights[bedFamily] += bed * total;
+                }
+                return Sampled.of(cover(weights, total, interpolation / total * (1 - bed)));
+            }
             // A column's material reaches the foot and nearby talus. The receiving ground creeps a bounded distance up
             // that column in tongues (footReach), then disappears; it cannot paint the whole cliff or the upper plateau.
             float tongue = footTongue(mx, my);
@@ -574,17 +590,9 @@ public final class BoardSurfaceBlend {
                 uncutInterpolation += lowerWeight[i] * lower[i].interpolation();
             }
             if (uncutTotal <= .0001f) { return Sampled.of(fallback); }
-            Cover cut = fallback;
-            if (total > .0001f) {
-                if (bed > 0) {
-                    for (int family = 0; family < weights.length; family++) { weights[family] *= 1 - bed; }
-                    weights[bedFamily] += bed * total;
-                }
-                cut = cover(weights, total, interpolation / total * (1 - bed));
-            }
-            return receivers == 0 ? Sampled.of(cut)
-                  : new Sampled(cut, cover(uncut, uncutTotal, uncutInterpolation / uncutTotal), cover(foot, uncutTotal, 0),
-                        cover(keptFoot, uncutTotal, 0));
+            Cover cut = total > .0001f ? cover(weights, total, interpolation / total) : fallback;
+            return new Sampled(cut, cover(uncut, uncutTotal, uncutInterpolation / uncutTotal),
+                  cover(foot, uncutTotal, 0), cover(keptFoot, uncutTotal, 0));
         }
 
         /** The tile and the neighbours whose ground stands at or above the queried height, in query order. */

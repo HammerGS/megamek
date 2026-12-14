@@ -101,6 +101,30 @@ class GpuSurfaceBlendTest {
         assertTrue(checked > 0, "Exercise the prepared submerged bank vertices");
     }
 
+    @Test
+    void raisedChannelKeepsTheExposedBanksGeology() {
+        // A river bend with a single dry neighbour one level below the head of water.
+        var center = BoardScenes.CENTER;
+        var bank = center.translated(0);
+        var scene = BoardScenes.scene(c -> c.equals(bank)
+              ? BoardScenes.tile(c, BoardScene.Surface.VOLCANO, 2, -1, 0)
+              : BoardScenes.tile(c, BoardScene.Surface.ROCK, 3, 2, 0));
+        var water = scene.tile(center);
+        var surface = new BoardSurface(scene, water);
+        var plan = GpuTerrain.prepareSculpt(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
+              new java.util.HashMap<>());
+        int checked = 0;
+        for (var triangle : BoardScenes.blendedTriangles(plan)) {
+            for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
+                var p = point.vertex().position;
+                if (p.z < BoardGeometry.groundZ(scene.tile(bank))) { continue; }
+                assertEquals(1, point.cover().volcano(), .00001f, "Exposed bank at " + p);
+                checked++;
+            }
+        }
+        assertTrue(checked > 0, "Exercise the raised bank above the lower land");
+    }
+
     @ParameterizedTest
     @CsvSource({ "0, false", "0, true", "1, false", "1, true" })
     void authoredWaterMixturesKeepTheAdjacentLandsCoverOnTheirBanks(int depth, boolean adjacentWater) {

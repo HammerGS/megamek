@@ -772,8 +772,10 @@ void main() {
     // A washed bed follows the local water surface through a descent. Keep the material and its
     // normal fixed in world space as the current refracts them. Dry terrain skips both texture reads.
     float waterLine = u_boardScale.x / (BOARD_HEX.x * u_metre);
+    // Volcanic banks expose their own dark debris. Only wash the other families with river gravel.
+    float basalt = dot(coverShares, vec4(equal(families, ivec4(int(VOLCANO_FAMILY)))));
     if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5
-          && bankProfile.x < max(.34, waterLine) && slopeNormal.z > .32) {
+          && bankProfile.x < max(.34, waterLine) && slopeNormal.z > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
         if (u_aridGravel.x >= 0.0) {
@@ -800,7 +802,7 @@ void main() {
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
             sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
-        float wash = sediment * smoothstep(.32, .68, slopeNormal.z);
+        float wash = sediment * smoothstep(.32, .68, slopeNormal.z) * (1.0 - basalt);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         base = mix(base, stones, weight);
         orm = mix(orm, finish, weight);

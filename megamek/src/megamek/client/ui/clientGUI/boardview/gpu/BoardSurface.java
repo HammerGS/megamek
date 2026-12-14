@@ -2351,8 +2351,9 @@ final class BoardSurface {
             while (outer < perimeter.size() || inner < floor.length) {
                 int at = perimeter.get(outer % perimeter.size());
                 int next = outer + 1 < perimeter.size() ? perimeter.get(outer + 1) : boundary.length;
-                // A flowing shoulder joins the nearer inner point; a one-sided fan can form a steep angular lip.
-                float through = (inner + (inward < 1 ? .5f : 1)) * stride;
+                // Join each half of a curved bank to its nearer inner corner. A one-sided fan would
+                // pull the shallow tip diagonally across the channel, even under a level water surface.
+                float through = (inner + .5f) * stride;
                 if (outer < perimeter.size() && (inner == floor.length || next <= through)) {
                     sparse.add(new Face(boundary[at], boundary[next % boundary.length], floor[inner % innerSamples],
                           Finish.BED, at / SHORE_SEGMENTS));

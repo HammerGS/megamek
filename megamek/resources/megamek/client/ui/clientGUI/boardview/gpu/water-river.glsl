@@ -82,9 +82,14 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float flow
             // a little way upstream) it gathers in the eddy: the outside of a bend, a point, a rock in the stream.
             // The open channel carries none, and pays for none: only the water within reach of a bank comes here.
             vec2 heading = current / max(length(current), 1e-5);
-            float upstream = riverShore(fieldUV - heading * fieldPerHex * .3);
-            float fed = (1.0 - smoothstep(.06, .22, shore))
-                  * max(smoothstep(.05, .16, upstream - shore), 1.0 - smoothstep(-.1, -.03, upstream));
+            vec2 along = heading * fieldPerHex;
+            float upstream = riverShore(fieldUV - along * .3);
+            // The long probe can skip a narrow point entirely. Measure how far the bank protrudes
+            // into the current between here and upstream. A straight bank has zero deviation.
+            float nearShore = riverShore(fieldUV - along * .12);
+            float bend = smoothstep(.008, .043, mix(shore, upstream, .4) - nearShore);
+            float feed = max(smoothstep(.05, .16, upstream - shore), 1.0 - smoothstep(-.1, -.03, upstream));
+            float fed = (1.0 - smoothstep(.06, .22, shore)) * max(feed, .65 * bend);
             float driftEdge = mix(1.02, .52, fed) + .12 * (.5 - broad.b);
             // Each phase's foam fades in and out whole, so the cover holds steady through the cycle. A dense core
             // is rare; around it the foam is the lace the current draws out (the detail map's network), thicker

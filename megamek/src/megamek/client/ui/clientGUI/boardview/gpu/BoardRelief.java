@@ -4300,7 +4300,10 @@ final class BoardRelief {
             if (!edge.profiled || !rim && edge.lower != self || edge.upper.family() == CONCRETE) { continue; }
             // A continuous stream has no cliff here to shed or support a standing block.
             boolean stream = edge.a.stream != null || edge.b.stream != null;
-            if (stream && edge.upper.liquid() && edge.lower.liquid()) { continue; }
+            if (edge.upper.liquid() && edge.lower.liquid()
+                  && (stream || BoardSurface.waterSlope(tile, scene.neighbor(tile, BoardGeometry.edgeDirection(e))))) {
+                continue;
+            }
             float bank = ROCKS[edge.upper.family()].bank();
             float top = edge.top(), bottom = edge.bottom(), drop = top - bottom, big = prominence(edge.drop);
             Random random = new Random(edge.a.key * 1_000_003L + edge.b.key * 31 + (rim ? 7 : 13));
