@@ -491,7 +491,7 @@ void main() {
         vec2 xy;
         vec3 tangent, bitangent;
         bool mapped = u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent);
-#if defined(THIN_LIGHTING) && defined(VK_BOARD)
+#if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Move the material together. The coat mask, silhouette coverage and world-space damage stay fixed.
         if (mapped && u_parallax > .5 && uv.z < u_reliefLayers) {
             int at = 4 * int(uv.z);
@@ -702,6 +702,8 @@ void main() {
                   * heat * heat * 1.1 * vec3(1.0, .12, .01);
         }
     }
+#ifndef ROAD_PASS
+    // The static road range receives ground marks above, never sparse structure damage.
     if (u_groundDamageSize.y > 0.0 && surfaceOwner != 0) {
         vec4 scar = surfaceDamage(gl_FrontFacing ? face : -face, wx, wy);
         vec3 substrate = base.rgb;
@@ -709,6 +711,7 @@ void main() {
         orm.b *= 1.0 - scar.r;
         emission *= 1.0 - scar.r;
     }
+#endif
     float absorption = 0.0;
 #ifdef SOIL_PASS
     if (bankProfile.y < 0.0) {
@@ -815,7 +818,7 @@ void main() {
         }
         if (alpha < surface.z) { discard; }
     }
-#ifndef SHADOW_PASS
+#if !defined(SHADOW_PASS) && !defined(ROAD_PASS)
     levelDissolve();
 #endif
 #endif

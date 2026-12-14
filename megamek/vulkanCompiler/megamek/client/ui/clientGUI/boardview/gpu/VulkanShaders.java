@@ -67,7 +67,7 @@ public final class VulkanShaders {
             file = "mesh.frag";
             prefix += "#define ROAD_PASS\n";
         }
-        if (!shadow && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
+        if (!shadow && !road && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
         if (file.equals("soil.vert")) {
             return prefix + "#define SOIL_PASS\n" + read("board-parameters.glsl") + "\n"
                   + read("mesh.vert").replace("INSTANCE_PLACE", placement());

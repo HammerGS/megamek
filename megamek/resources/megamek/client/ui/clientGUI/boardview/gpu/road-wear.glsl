@@ -122,18 +122,19 @@ float asphaltWear(vec2 m, float pixel, vec2 heading, float lane, float hub, vec2
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             vec2 cell = g + vec2(x, y);
-            vec4 h = wearHash(cell), k = wearHash(cell + 71.3);
+            vec4 h = wearHash(cell);
+            float kind = h.z;
+            // Empty cells and unresolved cracks need neither the second hash nor the local frame.
+            if (kind < .7 && (pixel > .35 || kind >= .35 + .3 * oxidised)) continue;
+            vec4 k = wearHash(cell + 71.3);
             vec2 r = m - (cell + .2 + .6 * h.xy) * 8.0;
             float u = dot(r, heading), v = dot(r, across);
-            float kind = h.z;
-            if (kind < .35 + .3 * oxidised) {
-                if (abs(v) > 7.0 || pixel > .35) continue;
+            if (kind < .7) {
+                if (abs(v) > 7.0) continue;
                 float d = u + (wearNoise(m, 1.9, h.w, pixel).r - .5) * .4;
                 float line = wearLine(d, k.x < .45 ? .045 : .008 + .012 * decay, pixel)
-                      * smoothstep(7.0, 5.5, abs(v) + k.y * 3.0) * marks * (1.0 - seamed(r, heading, border, .2));
+                      * smoothstep(-7.0, -5.5, -(abs(v) + k.y * 3.0)) * marks * (1.0 - seamed(r, heading, border, .2));
                 if (k.x < .45) sealant = max(sealant, line); else crack = max(crack, line);
-            } else if (kind < .7) {
-                continue;
             } else if (kind < .78) {
                 // A repair (a rectangle of newer asphalt) or a trench across the road, refilled with asphalt or
                 // concrete; their saw cuts are sealed.
@@ -146,12 +147,14 @@ float asphaltWear(vec2 m, float pixel, vec2 heading, float lane, float hub, vec2
                 if (kind > .75 && k.w < .5) cut = max(cut, area); else fresh = max(fresh, area);
                 seam = max(seam, wearLine(inside, .025, pixel) * keep);
             } else if (kind < .78 + .1 * decay) {
+                // The largest irregular pit reaches .92 m. Its centre is at least 1.6 m from the cell edge.
+                if (x != 0 || y != 0) continue;
                 float radius = .25 + .55 * k.y;
                 float d = length(r) + (wearNoise(m, .6, h.w, pixel).r - .5) * .3 * radius;
-                float inside = smoothstep(radius, radius - .06, d);
+                float inside = smoothstep(-radius, .06 - radius, -d);
                 pit = max(pit, inside);
                 // The pit's wall faces inwards.
-                slope -= r / max(length(r), 1e-4) * (inside - smoothstep(radius - .06, radius - .2, d)) * .9;
+                slope -= r / max(length(r), 1e-4) * (inside - smoothstep(.06 - radius, .2 - radius, -d)) * .9;
             } else if (kind < .92 && kind > .87) {
                 // One vehicle's braking: its two tyres' streaks, broken and fading at both ends.
                 float reach = 2.0 + 4.0 * k.y;
@@ -160,7 +163,7 @@ float asphaltWear(vec2 m, float pixel, vec2 heading, float lane, float hub, vec2
             } else if (kind > .95) {
                 float radius = .5 + 1.1 * k.y;
                 float d = length(r) + (wearNoise(m, .9, h.w, pixel).g - .5) * .5 * radius;
-                stain = max(stain, smoothstep(radius, radius * .6, d) * mix(.5, 1.0, k.z));
+                stain = max(stain, smoothstep(-radius, -radius * .6, -d) * mix(.5, 1.0, k.z));
             }
         }
     }

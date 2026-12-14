@@ -4,8 +4,10 @@ layout(constant_id=0) const bool blendRoad = false;
 // The shared noise tile is also sampled by vegetation. Fade unresolved cells to their mean without
 // requiring a second copy of the tile or implicit derivatives in material-dependent branches.
 vec4 wearNoise(vec2 m, float size, float offset, float pixel) {
+    float footprint = pixel * 64.0 / size;
+    if (footprint >= 2.0) { return vec4(.5); }
     vec4 noise = textureLod(u_surfaceNoise, rainNoiseAt(m / size + offset), 0.0);
-    return mix(noise, vec4(.5), smoothstep(.65, 2.0, pixel * 64.0 / size));
+    return mix(noise, vec4(.5), smoothstep(.65, 2.0, footprint));
 }
 
 // ROAD_WEAR
