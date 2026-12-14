@@ -16,6 +16,48 @@ class BoardWindTest {
     }
 
     @Test
+    void particlesRetainTheirPathThroughATurnAndEventuallySettle() {
+        var air = new Vector3();
+        var east = new Vector3(1, 0, .8f);
+        var west = new Vector3(-1, 0, .8f);
+        var path = new BoardWind.Motion();
+        path.update(east, 3, air);
+        var birth = path.travel.cpy();
+        var trail = path.trail();
+        path.update(east, 6, air);
+        var drift = trail.travel(3, new Vector2());
+        assertEquals(path.travel.cpy().sub(birth), drift);
+        assertTrue(drift.x > 1);
+        path.update(west, 6, air);
+        assertEquals(drift, trail.travel(3, new Vector2()));
+        path.update(west, 6.01f, air);
+        assertTrue(drift.dst(trail.travel(3.01f, new Vector2())) < .012f);
+        assertEquals(Vector2.Zero, trail.travel(0, new Vector2()));
+        path.update(west, 11, air);
+        assertTrue(trail.travel(4.2f, new Vector2()).x < -1);
+        path.update(Vector3.Zero, 11, air);
+        path.update(Vector3.Zero, 25, air);
+        assertEquals(Vector2.Zero, trail.travel(14, new Vector2()));
+    }
+
+    @Test
+    void particlePathIgnoresFrameRateAndRewindsForCaptures() {
+        var wind = new Vector3(.6f, .8f, 1);
+        var air = new Vector3();
+        var motion = new BoardWind.Motion();
+        motion.update(wind, 0, air);
+        var trail = motion.trail();
+        for (int i = 1; i <= 480; i++) { motion.update(wind, i / 60f, air); }
+        var drift = trail.travel(3.75f, new Vector2());
+        motion.update(wind, 123, air);
+        motion.update(wind, 8, air);
+        assertEquals(drift, trail.travel(3.75f, new Vector2()));
+        var single = new BoardWind.Motion();
+        single.update(wind, 8, air);
+        assertEquals(drift, single.trail().travel(3.75f, new Vector2()));
+    }
+
+    @Test
     void flagsFollowTheSameTravellingFrontAsVegetation() {
         var east = new Vector3(1, 0, .6f);
         float phase = BoardWind.flagPhase(new Matrix4(), east, .4f);
