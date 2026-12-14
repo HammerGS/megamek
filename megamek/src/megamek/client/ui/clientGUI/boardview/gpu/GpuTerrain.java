@@ -6230,18 +6230,15 @@ final class GpuTerrain implements Disposable {
                 var object = feature.decoration();
                 float anchorX = BoardGeometry.centerX(tile.coords()) + (float) object.x() * BoardGeometry.width();
                 float anchorY = BoardGeometry.centerY(tile.coords()) + (float) object.y() * BoardGeometry.height();
-                // A held drag keeps its original owner until release, but already stands on its destination surface.
-                var footprint = BoardGeometry.tile(scene, anchorX, anchorY);
-                // Terrain-owned deck controls and rail stops stay on their owner's generated overhang.
-                boolean ownerDeck = BoardFeatures.terrainOwned(object) && object.placement().receiver() != null
-                      && object.placement().receiver().terrain().equals("bridge");
-                Coords receiving = ownerDeck || footprint == null ? tile.coords() : footprint.coords();
+                Coords receiving = BoardDecorationSupport.receiving(scene, tile, object, anchorX, anchorY).coords();
                 GroundView receivingGround = receiving.equals(tile.coords()) ? ground : ground(build, receiving);
                 TileMesh receivingMesh = receiving.equals(tile.coords()) ? null : editorTile(receiving);
                 var receivingBridge = receivingGround.deck();
                 if (receivingBridge == null && receivingMesh != null) { receivingBridge = receivingMesh.bridgeShape; }
-                float receiver = decorationHeight(scene, feature, receivingGround.height(anchorX, anchorY), receivingGround.faces(),
-                      receivingBridge, receivingMesh == null ? supports : receivingMesh.props, anchorX, anchorY, scene.tile(receiving))
+                float receiver = BoardDecorationSupport.height(scene, feature, receivingGround.height(anchorX, anchorY),
+                      receivingGround.faces(), receivingBridge,
+                      modelSupport(receivingMesh == null ? supports : receivingMesh.props), anchorX, anchorY,
+                      scene.tile(receiving))
                       + feature.elevation() * BoardGeometry.level();
                 if (!Float.isFinite(receiver)) { continue; }
                 placeDecoration(instance, tile.coords(), feature, receiver);
@@ -6358,60 +6355,17 @@ final class GpuTerrain implements Disposable {
         }
     }
 
-    /**
-     * The placement's support rule ({@link megamek.common.board.BoardDecoration.Placement#level}) settled on the drawn
-     * meshes: the chosen support beneath the anchor; where that support has no surface there, its height at the
-     * {@code owner} hex centre, as the legacy composition's shared plane did; a missing bridge support at its deck
-     * plane ({@link BoardBridge#deckZ}); and only then the sampled ground. A rail rider
-     * stands on the rail top the owner's track draws there ({@link BoardRail#railTop}); on a guideway, whose shape is
-     * its beam, the bridge support is the beam's carrier plane.
-     */
-    private float decorationHeight(BoardScene scene, BoardScene.Feature feature, float groundHeight,
-          List<BoardSurface.Face> ground, BoardBridge.Shape bridge, List<Prop> supports, float x, float y,
-          BoardScene.Tile owner) {
-        float level = BoardGeometry.level(), scale = BoardGeometry.hexScale();
-        float railTop = owner == null ? 0 : BoardRail.railTop(scene, owner, feature,
-              (x - BoardGeometry.centerX(owner.coords())) / scale, (y - BoardGeometry.centerY(owner.coords())) / scale) * scale;
-        return railTop + (float) (feature.decoration().placement().level(groundHeight / level, receiver -> {
-            // A guideway's shape is its beam (BoardRail#guideway), which a maglev car wraps: what it carries stands on
-            // the beam's carrier plane, where its route is drawn, as on a deck's top.
-            if (receiver.equals("bridge") && BoardBridge.guideway(owner)) {
-                return BoardRail.level(owner, BoardBridge.guidewayRoute(owner));
-            }
-            float height = supportHeight(receiver, ground, bridge, supports, x, y);
-            if (!Float.isFinite(height)) {
-                height = supportHeight(receiver, ground, bridge, supports,
-                      BoardGeometry.centerX(owner.coords()), BoardGeometry.centerY(owner.coords()));
-            }
-            if (!Float.isFinite(height) && receiver.equals("bridge") && BoardBridge.standing(owner) != null) {
-                height = BoardBridge.deckZ(owner);
-            }
-            return (Float.isFinite(height) ? height : groundHeight) / level;
-        }) * level);
-    }
-
-    /**
-     * The highest surface of a bridge deck, ice sheet, roof, industrial top or fuel tank at (x, y), or negative infinity
-     * where it has none.
-     */
-    private float supportHeight(String receiver, List<BoardSurface.Face> ground, BoardBridge.Shape bridge,
-          List<Prop> supports, float x, float y) {
-        float height = Float.NEGATIVE_INFINITY;
-        if (receiver.equals("bridge")) {
-            height = BoardBridge.top(bridge, x, y);
-        } else if (receiver.equals("ice")) {
-            for (var face : ground) {
-                if (face.finish() == BoardSurface.Finish.ICE) { height = Math.max(height, face.height(x, y)); }
-            }
-        } else {
+    private BoardDecorationSupport.ModelHeight modelSupport(List<Prop> supports) {
+        return (receiver, x, y) -> {
+            float height = Float.NEGATIVE_INFINITY;
             var point = new Vector3();
             for (Prop support : supports) {
                 if (!receiver.equals(support.receiver)) { continue; }
                 var ray = new Ray(new Vector3(x, y, support.bounds.max.z + 1), new Vector3(0, 0, -1));
                 if (hitSupport(support, ray, point)) { height = Math.max(height, point.z); }
             }
-        }
-        return height;
+            return height;
+        };
     }
 
     private static void placeDecoration(ModelInstance instance, Coords coords, BoardScene.Feature feature, float z) {
@@ -9226,8 +9180,8 @@ final class GpuTerrain implements Disposable {
 
     /**
      * The height an editor placement of {@code feature} in {@code coords} stands at on the installed terrain, before its
-     * elevation: its support beneath its anchor ({@link #decorationHeight}) as the drawn chunks have it; not finite where
-     * nothing supports it. The drag preview ({@link #previewEditorObjects}) and the paint preview's ghosts
+     * elevation. The drawn chunks supply the surfaces for {@link BoardDecorationSupport#height}. The value is nonfinite
+     * where nothing supports it. The drag preview ({@link #previewEditorObjects}) and the paint preview's ghosts
      * ({@link #editorGhost}) place by it. The caller holds the installed settings.
      */
     private float editorHeight(Coords coords, BoardScene.Feature feature) {
@@ -9240,8 +9194,8 @@ final class GpuTerrain implements Disposable {
         var support = tacticalSurface(coverScene, receiving, supportCoords, floor);
         float groundZ = BoardSurface.sampleHeight(support.faces(), x, y, BoardGeometry.groundZ(coverScene.tile(supportCoords)));
         TileMesh mesh = receiving.tileMeshes.get(supportCoords);
-        return decorationHeight(coverScene, feature, groundZ, support.faces(), mesh.bridgeShape, mesh.props, x, y,
-              coverScene.tile(supportCoords));
+        return BoardDecorationSupport.height(coverScene, feature, groundZ, support.faces(), mesh.bridgeShape,
+              modelSupport(mesh.props), x, y, coverScene.tile(supportCoords));
     }
 
     /**
