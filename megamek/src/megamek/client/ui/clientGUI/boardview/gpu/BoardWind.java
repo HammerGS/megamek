@@ -8,6 +8,11 @@ import com.badlogic.gdx.math.Vector3;
 final class BoardWind {
     private BoardWind() { }
 
+    /** Only live, flexible crowns use ambient sway. Rocks, bare trunks and rigid plants keep their pose. */
+    static boolean sways(String asset) {
+        return asset.startsWith("vegetation/") && !BoardFeatures.rigid(asset) && !BoardTreeCoverage.bare(asset);
+    }
+
     // Whole cycles per hour let repeatable captures revisit a gust without resetting particle travel.
     // A stronger wind has less room to accelerate. At full strength only the lulls remain.
     private record Wave(double rate, double gust, double lull, double turn) { }

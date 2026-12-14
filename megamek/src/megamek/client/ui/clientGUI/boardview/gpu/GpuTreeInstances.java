@@ -135,6 +135,8 @@ final class GpuTreeInstances {
             @Override
             public float[] record(Renderable sample) {
                 float[] record = new float[GpuIndirectInstances.RECORD_FLOATS];
+                // One species flag per draw, shared by its trunk, leaves and impostor across both GL paths.
+                if (mode == GpuInstancedMesh.STANDING && Boolean.TRUE.equals(sample.userData)) { record[0] = 1; }
                 record[3] = mode;
                 return record;
             }
@@ -190,9 +192,11 @@ final class GpuTreeInstances {
             List<Renderable> result = new ArrayList<>();
             // A level without a model (a scatter plant's last, TreeLod#SCATTER) draws nothing.
             Model model = models.apply(name, lod);
+            boolean sways = BoardWind.sways(name);
             forEachPart(model == null ? new com.badlogic.gdx.utils.Array<>() : model.nodes, part -> {
                 if (fades && !GpuCutoutFade.fades(part.material)) { return; }
                 Renderable renderable = new Renderable();
+                renderable.userData = sways;
                 renderable.meshPart.set(part.meshPart);
                 renderable.material = fades ? GpuCutoutFade.fadeMaterial(part.material) : part.material;
                 result.add(renderable);
@@ -597,13 +601,19 @@ final class GpuTreeInstances {
     }
 
     /** The instanced vertex stages' inputs and functions: an instance's placement, then the rest (tree-instances.glsl). */
-    private static String instanceSource() {
-        return GpuShaderSource.read("instance-place.glsl") + "\n" + GpuShaderSource.read("tree-instances.glsl");
+    private static String instanceSource(boolean foliage) {
+        // The camera's foliage and its depth twin sway together. Cached shadows and both EID passes keep
+        // their rest pose in ambient wind. The vegetation include already supplies the shared blast response.
+        String motion = foliage ? "terrain-vegetation-wind.glsl" : "terrain-shocks.glsl";
+        return GpuShaderSource.read("instance-place.glsl") + "\n" + (foliage ? "#define treeWindFlag\n" : "")
+              + GpuShaderSource.read("tree-instances.glsl", Map.of("TREE_MOTION", motion));
     }
 
-    /** The scene vertex shader, placing each vertex by its tree's instance data instead of the world transform. */
-    static String vertex(String source) {
-        source = insert(source, MAIN, GpuDestruction.defines() + instanceSource() + "\n" + MAIN);
+    static String vertex(String source) { return vertex(source, false); }
+
+    /** The scene vertex shader, placing each vertex by its instance data instead of the world transform. */
+    static String vertex(String source, boolean foliage) {
+        source = insert(source, MAIN, GpuDestruction.defines() + instanceSource(foliage) + "\n" + MAIN);
         source = insert(source, "vec4 pos = u_worldTrans * vec4(a_position, 1.0);",
               "fallBegin();\n#ifdef impostorFlag\nvec4 pos = vec4(impostorPosition(a_position), 1.0);\n#else\n"
                     + "vec4 pos = vec4(instancePosition(a_position), 1.0);\n#endif\n"
@@ -673,7 +683,7 @@ final class GpuTreeInstances {
 
     private static String depthVertex(String source) {
         source = insert(source, MAIN, "uniform mat4 u_projViewTrans;\n" + GpuDestruction.defines()
-              + instanceSource() + "\n" + MAIN);
+              + instanceSource(false) + "\n" + MAIN);
         return insert(source, "vec4 pos = u_projViewWorldTrans * vec4(a_position, 1.0);",
               "\nfallBegin();\n#ifdef impostorFlag\nvec4 pos = u_projViewTrans * vec4(impostorPosition(a_position), 1.0);\n#else\n"
                     + "vec4 pos = u_projViewTrans * vec4(instancePosition(a_position), 1.0);\n#endif\n");

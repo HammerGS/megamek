@@ -125,7 +125,13 @@ public final class VulkanInstancePass implements AutoCloseable {
     /** Select the union of two levels, stamping only runs exclusive to one side of an active transition. */
     public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int currentMask, int previousMask, float began) {
-        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1);
+        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, null);
+    }
+
+    /** An optional wind field supplies phase and four coefficients. Null keeps the source poses. */
+    public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int currentMask, int previousMask, float began, float[] wind) {
+        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1, wind);
     }
 
     /**
@@ -134,20 +140,26 @@ public final class VulkanInstancePass implements AutoCloseable {
      */
     public void cullGroups(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int firstLevel) {
+        cullGroups(cmd, set, planes, minRadius, firstPart, count, firstLevel, null);
+    }
+
+    public void cullGroups(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int firstLevel, float[] wind) {
         if (firstLevel < 0) { throw new IllegalArgumentException("Missing level table"); }
-        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel);
+        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel, wind);
     }
 
     private void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
-          int currentMask, int previousMask, float began, int firstLevel) {
+          int currentMask, int previousMask, float began, int firstLevel, float[] wind) {
         if (count == 0) { return; }
         try (var stack = MemoryStack.stackPush()) {
             var parameters = stack.malloc(InstancePass.CULL_BYTES);
             parameters.asFloatBuffer().put(planes, 0, InstancePass.PLANE_FLOATS);
             parameters.position(InstancePass.PLANE_FLOATS * Float.BYTES)
                   .putFloat(minRadius).putInt(firstPart).putInt(count)
-                  .putInt(currentMask).putInt(previousMask).putFloat(began).putInt(firstLevel).flip();
-            dispatch(cmd, set, cull, parameters, count);
+                  .putInt(currentMask).putInt(previousMask).putFloat(began).putInt(firstLevel);
+            for (int i = 0; i < InstancePass.WIND_FLOATS; i++) { parameters.putFloat(wind == null ? 0 : wind[i]); }
+            dispatch(cmd, set, cull, parameters.flip(), count);
         }
     }
 

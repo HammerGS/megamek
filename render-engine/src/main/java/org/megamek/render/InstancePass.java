@@ -14,7 +14,9 @@ public final class InstancePass {
     public static final int COMMAND_WORDS = 5;
     public static final int SOURCE = 0, TARGET = 1, JOBS = 2, COMMANDS = 3, PARTS = 5, BOUNDS = 6;
     public static final int PLANE_FLOATS = 16;
-    public static final int CULL_BYTES = PLANE_FLOATS * Float.BYTES + 2 * Float.BYTES + 5 * Integer.BYTES;
+    /** Phase followed by the four components of the optional wind field. */
+    public static final int WIND_FLOATS = 5;
+    public static final int CULL_BYTES = (PLANE_FLOATS + 2 + WIND_FLOATS) * Float.BYTES + 5 * Integer.BYTES;
     private static final int MAX_GROUPS = 65535;
     private static final float SWAY_ROOM = 1.5f;
 
@@ -68,12 +70,18 @@ public final class InstancePass {
         return source(target, COMPACT, "int u_jobs;");
     }
 
-    /** Pass the same point transform as the consuming vertex shader, including any authoring overrides. */
+    /**
+     * Pass the same point transform as the consuming vertex shader, including any authoring overrides.
+     * A Vulkan placement source may define INSTANCE_SWAY and supply vec4 windRecord(vec4 place, vec4 record)
+     * to pose visible instances once per placement. A positive motion tag above 0.5 reserves sway room.
+     */
     public static String cull(Target target, String placement) {
         String parameters = "vec4 u_planes[4];\nfloat u_minRadius;\nint u_firstPart, u_parts;";
         String code = CULL;
         if (target == Target.VULKAN) {
-            parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;\nint u_levelBase;";
+            // The phase at byte 92 brings the final vec4 to its std430 alignment at byte 96.
+            parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;\nint u_levelBase;"
+                  + "\nfloat u_phase;\nvec4 u_windField;";
             code = "#define INSTANCE_LEVEL_MASKS\n" + code;
         }
         return source(target, code, parameters).replace("INSTANCE_PLACE", placement);
@@ -182,7 +190,14 @@ public final class InstancePass {
                           if (stamp != 0.0) { turn.w = stamp; }
           #endif
                           target[to + 1] = turn;
-                          for (int k = 2; k < VEC4S; k++) { target[to + k] = source[at + k]; }
+                          target[to + 2] = source[at + 2];
+                          vec4 record = source[at + 3];
+          #ifdef INSTANCE_SWAY
+                          if (record.x > 0.5 && any(notEqual(u_windField.xy, vec2(0.0)))) {
+                              record = windRecord(source[at], record);
+                          }
+          #endif
+                          target[to + 3] = record;
                       }
                       barrier();
                       if (local + 1u == activeCount) { total += kept[local]; }

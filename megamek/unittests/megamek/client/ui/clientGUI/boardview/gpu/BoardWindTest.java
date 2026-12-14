@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.math.Vector2;
@@ -11,6 +12,15 @@ import org.junit.jupiter.api.Test;
 class BoardWindTest {
     private static BoardAtmosphere.Effects wind(float strength, float degrees) {
         return new BoardAtmosphere.Effects(1, 0, 0, 0, 0, strength, degrees);
+    }
+
+    @Test
+    void crownMotionExcludesRigidAndDeadPlants() {
+        assertTrue(BoardWind.sways("vegetation/tree"));
+        assertTrue(BoardWind.sways("vegetation/pine-tall"));
+        assertFalse(BoardWind.sways("vegetation/tree-dead-split"));
+        assertFalse(BoardWind.sways("vegetation/cactus-old"));
+        assertFalse(BoardWind.sways("scatter/rock"));
     }
 
     @Test

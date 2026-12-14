@@ -244,7 +244,16 @@ public final class VulkanShaders {
             compiler.compile("ocean-finish", shaderc_compute_shader, ocean + "#define FOAM_ONSET " + GpuOcean.FOAM_ONSET
                   + "\n" + read("ocean-resolve.glsl").replace("// OCEAN_CREST", read("ocean-crest.glsl")));
             compiler.compile("compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
-            compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, placement()));
+            // Apply the gust during compaction, once per visible tree instance across all of its vertices.
+            String foliage = String.join("\n", placement(), "#define INSTANCE_SWAY", read("terrain-vegetation-wind.glsl"),
+                  """
+                  vec4 windRecord(vec4 place, vec4 record) {
+                      vec2 lean = treeLean(place.xy, u_windField.zw, u_phase, u_windField.xy);
+                      record.xw = vec2(1.0 + lean.x, lean.y);
+                      return record;
+                  }
+                  """);
+            compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, foliage));
             for (boolean shadow : new boolean[] { false, true }) {
                 String name = shadow ? "shadow" : "mesh";
                 compiler.compile(name + ".vert", shaderc_vertex_shader, mesh("mesh.vert", true, shadow));

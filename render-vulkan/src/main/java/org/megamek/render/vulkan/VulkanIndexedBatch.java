@@ -287,7 +287,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     /** Use a zero previous mask when settled. During a dissolve, began uses the same clock as the mesh pass. */
     public void cull(VkCommandBuffer cmd, float[] planes, float radius, int currentMask, int previousMask, float began) {
-        visibility.cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began);
+        cull(cmd, planes, radius, currentMask, previousMask, began, null);
+    }
+
+    /** Supply phase and four wind coefficients for visible instances with a sway tag. Null keeps the rest pose. */
+    public void cull(VkCommandBuffer cmd, float[] planes, float radius, int currentMask, int previousMask, float began,
+          float[] wind) {
+        visibility.cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began, wind);
     }
 
     public void cullWireframe(VkCommandBuffer cmd, float[] planes, int mask) {
@@ -297,10 +303,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     /** Select levels independently within a draw using the table uploaded by updateBounds. */
     public void cullGroups(VkCommandBuffer cmd, float[] planes, int firstLevel, boolean wireframe) {
+        cullGroups(cmd, planes, firstLevel, wireframe, null);
+    }
+
+    public void cullGroups(VkCommandBuffer cmd, float[] planes, int firstLevel, boolean wireframe, float[] wind) {
         Objects.checkIndex(firstLevel, boundVectors);
         if (wireframe && wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
         visibility.cullGroups(cmd, wireframe ? wireDescriptor : descriptor, planes, 0, 0,
-              wireframe ? wire.draws() : count, firstLevel);
+              wireframe ? wire.draws() : count, firstLevel, wind);
     }
 
     /** Each page reads the existing vertex data with the original index stream as a uint attribute. */

@@ -25,7 +25,6 @@ uniform float u_coverHexWidth;
 // The Grass height option: a multiple of every blade's height but a field's plants'.
 uniform float u_grassHeight;
 uniform float u_levelHeight;
-uniform float u_metre;
 // 1 for a field's plant, .25 for grass lit by its ground (a meadow's, tundra's sward and tussocks);
 // and how far up its sward a point stands.
 out vec2 v_coverData;

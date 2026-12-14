@@ -111,6 +111,11 @@ class GpuVegetationWindSmokeTest {
                             tip.sub(root);
                             assertTrue(tip.z > 0, "The centreline must stay above its support");
                             if (lod != 0) { continue; }
+                            if (reeds) {
+                                var middle = sample(shader, strength, gustPhase, new Vector3(0, 0, .55f));
+                                assertTrue(middle.z > root.z && tip.z > middle.z - root.z,
+                                      "Strong gusts must not fold sedge tips back under the leaves");
+                            }
                             if (strength == 0) {
                                 if (calm == null) { calm = tip; }
                                 assertEquals(calm, tip, "Calm plants must stay still as time advances");

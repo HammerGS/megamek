@@ -86,14 +86,15 @@ public final class VulkanBoardPreview {
                 return;
             }
             var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
-            VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera), visible || eid,
-                  Boolean.getBoolean("explicitOffsets"), null, view -> {
+            String name = input.getFileName().toString();
+            boolean wind = !present && Boolean.getBoolean("checkWeather") && name.endsWith("Kozice Valley (CDS).board");
+            VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera),
+                  visible || eid || wind, Boolean.getBoolean("explicitOffsets"), null, view -> {
                       if (present) {
                           view.board().eid(eid);
                           present(view, camera, fixture, visible);
                       } else {
-                          String name = input.getFileName().toString();
-                          verify(view, camera, fixture, name, eid, source);
+                          verify(view, camera, fixture, name, eid, source, wind);
                       }
                       return false;
                   });
@@ -136,7 +137,7 @@ public final class VulkanBoardPreview {
     }
 
     private static void verify(VulkanBoardSession view, BoardCamera camera, VulkanUnitFixture fixture,
-          String name, boolean eid, GpuMapSource source) throws IOException {
+          String name, boolean eid, GpuMapSource source, boolean wind) throws IOException {
         var scene = fixture.before();
         var gpu = view.gpu();
         var target = view.target();
@@ -239,6 +240,7 @@ public final class VulkanBoardPreview {
                     }
                 }
                 VulkanDepthCuesCheck.verify(view, camera, readback, eid);
+                if (wind) { new VulkanTreeWindCheck(view, readback).verify(camera); }
             }
         }
     }

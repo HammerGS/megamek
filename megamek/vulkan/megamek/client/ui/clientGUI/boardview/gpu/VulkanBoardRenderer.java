@@ -74,6 +74,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final int meshDraws, firstMagma, opaqueDraws, waterDraws, totalDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
+    private final float[] canopy = new float[InstancePass.WIND_FLOATS];
     private double seconds, gust, magmaTime;
     private float gustRate, magmaRate;
     private long pointerView;
@@ -426,24 +427,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             if (nearShadow == null) { nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null); }
             cast(cmd, nearLight, nearShadow);
         }
-        if (!eid && cover != null) {
-            // Explicit samples may use a different time from the presentation clock.
-            float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
-            cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
-                  opaqueDraws - firstMagma + waterDraws, phase);
-        }
-        detail(cmd, seconds);
-        if (grouped) {
-            batch.cullGroups(cmd, camera.planes, totalDraws, eid);
-        } else if (eid) {
-            batch.cullWireframe(cmd, camera.planes, lod.current());
-        } else {
-            batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began());
-        }
-        units.update(cmd, board, camera, eid, seconds, refit, nearLight,
-              !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit);
-        if (combat != null) { combat.collect(board, units, damage, seconds); }
-        damage.bind(cmd, materials, combat);
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
         if (!tacticalShadow) {
             BoardWind.sample(atmosphere.effects(), seconds, breeze);
@@ -451,6 +434,33 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             light[9] = breeze.y;
             light[10] = breeze.z;
         }
+        // Explicit samples may use a different time from the presentation clock.
+        float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
+        float[] wind = null;
+        if (!eid && !tacticalShadow && breeze.z > 0) {
+            wind = canopy;
+            wind[0] = phase;
+            wind[1] = breeze.x * breeze.z;
+            wind[2] = breeze.y * breeze.z;
+            wind[3] = light[12] / BoardRelief.metres(1);
+            wind[4] = light[13] / BoardRelief.metres(1);
+        }
+        if (!eid && cover != null) {
+            cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
+                  opaqueDraws - firstMagma + waterDraws, phase);
+        }
+        detail(cmd, seconds);
+        if (grouped) {
+            batch.cullGroups(cmd, camera.planes, totalDraws, eid, wind);
+        } else if (eid) {
+            batch.cullWireframe(cmd, camera.planes, lod.current());
+        } else {
+            batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began(), wind);
+        }
+        units.update(cmd, board, camera, eid, seconds, refit, nearLight,
+              !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit);
+        if (combat != null) { combat.collect(board, units, damage, seconds); }
+        damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);
         if (!eid && waterDraws > 0) {
             camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);

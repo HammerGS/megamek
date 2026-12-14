@@ -255,7 +255,7 @@ final class GpuTerrain implements Disposable {
         private final DefaultShader.Config foliageShader = new DefaultShader.Config(coverageVertex(config.vertexShader),
               litFragment("terrain-foliage.frag"));
         private final DefaultShader.Config instancedFoliageShader = new DefaultShader.Config(
-              GpuTreeInstances.vertex(foliageShader.vertexShader), foliageShader.fragmentShader);
+              GpuTreeInstances.vertex(foliageShader.vertexShader, true), foliageShader.fragmentShader);
         private final DefaultShader.Config vegetationShader = new DefaultShader.Config(GpuGroundCover.vertex(config.vertexShader),
               GpuCloudShadow.fragment(GpuShaderSource.terrainLighting(GpuShaderSource.read("terrain-vegetation.frag"))));
         private final DefaultShader.Config biomeVegetationShader = new DefaultShader.Config(
@@ -4197,7 +4197,12 @@ final class GpuTerrain implements Disposable {
             viewSized.clear(i);
             kept[at] = box.min.x; kept[at + 1] = box.min.y; kept[at + 2] = box.min.z;
             kept[at + 3] = box.max.x; kept[at + 4] = box.max.y; kept[at + 5] = box.max.z;
-            viewIn.set(i, camera.frustum.boundsInFrustum(box));
+            // treeLean can move the crown by 3% of its height. Pad only the camera test, keeping the
+            // physical bounds and shadow cache fixed while wind changes.
+            float sway = chunks.get(i).treeDiameter * .04f;
+            viewIn.set(i, sway == 0 ? camera.frustum.boundsInFrustum(box)
+                  : camera.frustum.boundsInFrustum(box.getCenterX(), box.getCenterY(), box.getCenterZ(),
+                        box.getWidth() * .5f + sway, box.getHeight() * .5f + sway, box.getDepth() * .5f));
         }
     }
 

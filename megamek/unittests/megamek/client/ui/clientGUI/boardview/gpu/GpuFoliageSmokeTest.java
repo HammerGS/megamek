@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -18,6 +19,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
+import com.badlogic.gdx.utils.BufferUtils;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -97,6 +99,7 @@ class GpuFoliageSmokeTest {
                         outputFrame.display();
                         GpuBoardTestUi.capture(new File(System.getProperty("megamek.gpu.screenshots"),
                               "trees-" + (snow ? "snow" : "summer") + ".png"));
+                        if (!snow) { checkWind(terrain, camera, outputFrame); }
                         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                     }
                     outputFrame.pixels().end();
@@ -138,6 +141,37 @@ class GpuFoliageSmokeTest {
             }
         }, GpuBoardWindow.configuration(false));
         assertNull(failure.get(), () -> String.valueOf(failure.get()));
+    }
+
+    /** With the ground cover hidden, only the trees in this dry fixture can move. */
+    private static void checkWind(GpuTerrain terrain, BoardCamera camera, GpuSceneTestOutput frame) {
+        terrain.setGrass(false);
+        try {
+            FloatBuffer calm = depth(terrain, camera, frame, 0);
+            assertEquals(calm, depth(terrain, camera, frame, 1), "Calm trees stay still");
+            terrain.setWind(new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .8f, 90));
+            FloatBuffer start = depth(terrain, camera, frame, 0);
+            FloatBuffer later = depth(terrain, camera, frame, 2);
+            assertEquals(later, depth(terrain, camera, frame, 0), "Paused crowns stay still");
+            int changed = 0;
+            for (int i = 0; i < later.capacity(); i++) {
+                if (Math.abs(start.get(i) - later.get(i)) > 1e-6f) { changed++; }
+            }
+            assertTrue(changed > 100, "Tree crowns should follow gusts, changed pixels " + changed);
+        } finally {
+            terrain.setWind(BoardAtmosphere.DEFAULTS.effects());
+            terrain.setGrass(true);
+        }
+    }
+
+    private static FloatBuffer depth(GpuTerrain terrain, BoardCamera camera, GpuSceneTestOutput frame, float delta) {
+        terrain.animate(delta, List.of());
+        frame.begin(0, 0, 0, 1);
+        terrain.render(camera.camera);
+        int width = frame.scene().getWidth(), height = frame.scene().getHeight();
+        FloatBuffer result = BufferUtils.newFloatBuffer(width * height);
+        Gdx.gl.glReadPixels(0, 0, width, height, GL20.GL_DEPTH_COMPONENT, GL20.GL_FLOAT, result);
+        return result;
     }
 
     /** The one texture GpuAssets holds for an image file of this name. */

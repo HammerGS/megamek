@@ -1,20 +1,31 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef VK_BOARD
+#if !defined(VK_BOARD) && !defined(INSTANCE_SWAY)
 // SHOCKS
 uniform vec3 u_wind;
 uniform vec2 u_prevailingDirection;
 uniform float u_worldMetre;
+uniform float u_metre;
 uniform float u_vegetationPhase;
 #endif
 
 // All vegetation shares the same travelling gust. The renderer integrates speed so changing strength cannot jump phase.
-float vegetationGust(vec2 root) {
+float windWave(vec2 metres, vec2 prevailing, float phase) {
     // Propagate along the prevailing bearing. Rotating the wavefront on each gust would whip
     // distant plants back and forth about the board origin. The bend follows the local wind.
-    vec2 metres = root / u_worldMetre;
-    float wave = dot(metres, u_prevailingDirection) * .13 - u_vegetationPhase;
+    float wave = dot(metres, prevailing) * .13 - phase;
     // A shorter oblique front breaks up long, parallel bands. The second harmonic meets the
     // main wave at the same speed downwind and stays continuous across the phase wrap.
-    float crosswind = dot(metres, vec2(-u_prevailingDirection.y, u_prevailingDirection.x));
+    float crosswind = dot(metres, vec2(-prevailing.y, prevailing.x));
     return .72 * sin(wave) + .28 * sin(2.0 * wave + .68 * crosswind);
 }
+
+// The broad front moves the whole crown. Stiffer stems travel at most three percent of their height.
+vec2 treeLean(vec2 metres, vec2 prevailing, float phase, vec2 wind) {
+    return wind * (.018 + .012 * windWave(metres, prevailing, phase));
+}
+
+#ifndef INSTANCE_SWAY
+float vegetationGust(vec2 root) {
+    return windWave(root / u_metre, u_prevailingDirection, u_vegetationPhase);
+}
+#endif

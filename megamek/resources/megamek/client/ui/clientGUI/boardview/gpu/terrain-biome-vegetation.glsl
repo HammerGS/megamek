@@ -4,7 +4,6 @@ layout(location = 14) in vec4 a_coverRoot;
 uniform float u_biomeLod;
 uniform float u_coverPixels;
 uniform float u_levelHeight;
-uniform float u_metre;
 out vec2 v_coverData;
 out vec2 v_coverRoot;
 out vec2 v_coverFade;
@@ -52,13 +51,14 @@ bool biomePlant(vec3 point, vec3 sourceNormal, vec4 pigment, out vec3 position, 
     if (flex > 1e-4) { wind = arch / length(arch); }
     float angleAtHeight = flex * point.z / top;
     float sine = sin(angleAtHeight), cosine = cos(angleAtHeight);
-    vec2 bend = wind * sine * point.z;
-    float lifted = cosine * point.z;
-    // Bend the centreline without stretching its tip away from the root; retain the clump's cross-section.
+    // Integrate the tangent along an arc of fixed length. Even a strong gust leaves the tip above
+    // the middle of the plant. The half-angle identity avoids cancellation as the wind dies away.
+    float lifted = point.z * (angleAtHeight < .001 ? 1.0 : sine / angleAtHeight);
+    vec2 bend = wind * (lifted * sine / (1.0 + cosine));
     position = root + vec3(turn * point.xy + bend, lifted) * height;
     vec2 leaf = turn * sourceNormal.xy;
-    vec2 tangentXY = wind * (sine + angleAtHeight * cosine);
-    float tangentZ = cosine - angleAtHeight * sine;
+    vec2 tangentXY = wind * sine;
+    float tangentZ = cosine;
     normal = vec3(leaf * tangentZ, sourceNormal.z - dot(tangentXY, leaf));
     if (u_biomeLod > 1.5) {
         // At a few pixels a clump needs one quad. Face the camera so rotating or looking straight down cannot turn it

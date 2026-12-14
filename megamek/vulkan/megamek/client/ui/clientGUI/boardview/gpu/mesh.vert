@@ -50,7 +50,12 @@ void main() {
 #ifdef SHADOW_PASS
     precise vec4 clip = vec4(light, 1.0);
 #else
-    world = placed;
+#if defined(VK_BOARD) && !defined(SOIL_PASS)
+    // The root and the cached shadow stay at rest. The crown bends with the same front as the ground cover.
+    vec2 lean = recordData.x > .5 ? vec2(recordData.x - 1.0, recordData.w) : vec2(0.0);
+    p.xy += lean * max(placed.z - place.z, 0.0);
+#endif
+    world = p.xyz;
     // Scatter carries a signed brightness variation derived once from the plant's turn.
     tint.rgb *= 1.0 + recordData.z;
     // As in GpuTreeInstances, project after placement. Road coats use tint.zw as signed mask UVs.
@@ -66,6 +71,10 @@ void main() {
         tint.a = 1.0;
     }
     direction = placeTurn(turn, normal / placeScale(place, turn));
+#if defined(VK_BOARD) && !defined(SOIL_PASS)
+    // Inverse transpose of the height-dependent shear.
+    direction.z -= dot(direction.xy, lean);
+#endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD
     // Do not project structure damage onto foliage, road coats or scatter with the same picking ID.

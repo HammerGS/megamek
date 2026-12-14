@@ -26,6 +26,14 @@ void main() {
     vec2 topCorner = (vec2(uv.x, 1.0 - uv.y) * vec2(IMPOSTOR_AZIMUTHS, IMPOSTOR_ROWS) * 2.0 - 1.0) * abs(position.x);
     vec3 front;
     world = impostorPosition(position, topCorner, v_impostorPoint, v_impostorFrame, front);
+#ifdef VK_BOARD
+    // Translate the entire distant crown and its depth bound together, keeping the baked frame intact.
+    if (recordData.x > .5) {
+        vec2 offset = vec2(recordData.x - 1.0, recordData.w) * (position.z * turn.z);
+        world.xy += offset;
+        front.xy += offset;
+    }
+#endif
     v_impostorTree = vec4(turn.xy, place.w, turn.z);
     v_levelDissolve = turn.w;
     direction = placeTurn(turn, normal / placeScale(place, turn));

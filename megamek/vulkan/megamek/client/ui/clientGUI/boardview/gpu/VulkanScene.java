@@ -763,8 +763,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             double turns = Math.atan2(placement.items[5], placement.items[4]) / (2 * Math.PI);
             placement.items[14] = GpuTerrain.SCATTER_TINT * (float) (2 * (turns - Math.floor(turns)) - 1);
             placement.items[15] = groups.size();
-        } else if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) {
-            roof(at, placed);
+        } else {
+            // Culling writes the visible crown's lean into the two spare components of the picking record.
+            if (BoardWind.sways(species)) { placement.items[12] = 1; }
+            if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
         }
         trees.add(chunk, species, diameter, placement.items);
     }
