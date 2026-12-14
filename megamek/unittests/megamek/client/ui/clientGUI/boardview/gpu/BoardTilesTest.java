@@ -28,6 +28,34 @@ import org.junit.jupiter.api.Test;
  */
 class BoardTilesTest {
     @Test
+    void aTerrainStrokeAndItsPreviewKeepTheCapturedBuildingMembership() {
+        var board = Board.createEmptyBoard(10, 10);
+        var at = new Coords(5, 5);
+        var member = new Coords(1, 1);
+        var reference = new megamek.common.board.BuildingVolumes.Reference("remote", new Coords(8, 8));
+        board.getHex(member).setBuildingReference(reference);
+        try (var capture = new BoardTiles(new BoardScene.PixelPool())) {
+            capture.tiles(board, (coords, art) -> { });
+            var saved = capture.previewReferences(board, Map.of());
+            assertEquals(Set.of("remote"), saved);
+            var raised = new Hex(1);
+            assertSame(saved, capture.previewReferences(board, Map.of(at, raised)));
+            board.setHex(at, raised);
+            capture.changed(at);
+            capture.tiles(board, (coords, art) -> { });
+            assertSame(saved, capture.previewReferences(board, Map.of()));
+            var cleared = new Hex(0);
+            var removed = capture.previewReferences(board, Map.of(member, cleared));
+            assertTrue(removed.isEmpty());
+            assertSame(saved, capture.previewReferences(board, Map.of()));
+            board.setHex(member, cleared);
+            capture.changed(member);
+            capture.tiles(board, (coords, art) -> { });
+            assertTrue(capture.previewReferences(board, Map.of()).isEmpty());
+        }
+    }
+
+    @Test
     void addingAndRemovingASingleLaneRecapturesItsSecondRing() {
         Board board = Board.createEmptyBoard(7, 7);
         Coords at = new Coords(3, 3);

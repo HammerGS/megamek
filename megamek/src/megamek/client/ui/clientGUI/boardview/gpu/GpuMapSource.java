@@ -695,7 +695,7 @@ final class GpuMapSource implements BoardSource {
         if (next != shownPreview) {
             shownPreview = next;
             java.util.function.Function<Coords, Hex> pending = at -> next.after().getOrDefault(at, board.getHex(at));
-            var references = megamek.common.board.BuildingVolumes.referenceIds(board, pending);
+            var references = terrain.previewReferences(board, next.after());
             var previewImages = new BoardScene.PixelPool();
             previewData = GpuEditorPreview.data(next, state.tool() == BoardEditorSession.Tool.ERASE,
                   state.activeBrush(), state.drawsRoutes(), (coords, hex) -> terrain.preview(board, coords, hex, pending, references, previewImages));
