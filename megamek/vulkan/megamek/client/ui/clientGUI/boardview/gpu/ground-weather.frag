@@ -21,7 +21,7 @@ layout(location=0) out vec4 outColor;
 #define u_sand vec4(layer[5].x, layer[1].y, layer[5].zw)
 #define u_space layer[5].y
 #define u_sandWind layer[6]
-#define u_noiseScale (.5 * u_sandWind.w)
+#define u_noiseScale (.5 / u_groundBoard.z)
 #define u_sandLight layer[7].xyz
 #define u_sandMaxOpacity layer[7].w
 vec3 u_boundsMin, u_boundsMax;

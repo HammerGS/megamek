@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCloudField;
@@ -70,14 +69,12 @@ final class VulkanWeather {
         layer[13] = lighting.fog().g * exposure;
         layer[14] = lighting.fog().b * exposure;
         layer[15] = BoardAtmosphere.MAX_FOG_OPACITY;
-        // The integrated offsets at 16..19 change each frame, independent of the view.
+        // The integrated offsets at 16..19 and 26..27 change each frame, independent of the view.
         layer[20] = effects.sand();
         layer[21] = space ? 1 : 0;
         layer[22] = bounds.sand;
         layer[23] = 1 / level;
-        layer[24] = MathUtils.sinDeg(effects.windDirection());
-        layer[25] = MathUtils.cosDeg(effects.windDirection());
-        layer[27] = 1 / width;
+        effects.windVector(drift.prevailing);
         var ground = lighting.groundLight();
         var dust = BoardAtmosphere.SAND_DUST;
         layer[28] = ground.r * dust.r * exposure;
@@ -127,7 +124,10 @@ final class VulkanWeather {
             layer[17] = drift.fog.y;
             layer[18] = drift.sand.x;
             layer[19] = drift.sand.y;
-            layer[26] = drift.grains;
+            layer[24] = drift.prevailing.x;
+            layer[25] = drift.prevailing.y;
+            layer[26] = (float) drift.grains;
+            layer[27] = (float) drift.crossGrains;
             VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height());
         }
         if (measure || scatter || vignette) {

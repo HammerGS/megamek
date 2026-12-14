@@ -236,8 +236,10 @@ final class GpuAtmosphere implements Disposable {
     static final class GroundMotion {
         final Vector2 fog = new Vector2();
         final Vector2 sand = new Vector2();
+        final Vector3 prevailing = new Vector3(0, 1, 0);
         private final Vector3 wind = new Vector3();
-        float grains;
+        // Preserve small frame increments even just below the noise period.
+        double grains, crossGrains;
         private double fogSeconds;
 
         void advance(BoardAtmosphere.Effects effects, float delta) {
@@ -250,8 +252,9 @@ final class GpuAtmosphere implements Disposable {
 
         void advance(BoardAtmosphere.Effects effects, float delta, float calmDrift, float seconds) {
             float elapsed = Float.isFinite(delta) ? MathUtils.clamp(delta, 0, 0.1f) : 0;
+            effects.windVector(prevailing);
             if (elapsed == 0) { return; }
-            BoardWind.sample(effects, seconds, wind);
+            BoardWind.sample(prevailing, seconds, wind);
             // Slowly bending calm flow, blended into the chosen wind vector by light-gale strength.
             // Integrate at the frame midpoint, in the existing noise coordinates: no new shader work.
             float angle = 35 + 30 * (float) Math.sin((fogSeconds + elapsed * 0.5) * Math.PI * 2 / 48);
@@ -262,16 +265,20 @@ final class GpuAtmosphere implements Disposable {
             move(fog, fogX, fogY, elapsed * 0.5f);
             float travel = elapsed * (0.65f + 1.5f * wind.z);
             move(sand, wind.x, wind.y, travel * 0.5f);
-            // Fine grains speed up along the prevailing axes. Turning those axes would spin the map-wide noise.
-            grains = wrap(grains + travel * 24);
+            // Move grains with the same gust as the dust bank. Project displacement onto the fixed noise axes
+            // (24 and 72 cells per hex in weather-sand.glsl) so a gust cannot rotate the whole field.
+            float along = wind.x * prevailing.x + wind.y * prevailing.y;
+            float across = wind.y * prevailing.x - wind.x * prevailing.y;
+            grains = wrap(grains + travel * along * 24);
+            crossGrains = wrap(crossGrains + travel * across * 72);
         }
 
         private static void move(Vector2 offset, float x, float y, float distance) {
-            offset.set(wrap(offset.x + x * distance), wrap(offset.y + y * distance));
+            offset.set((float) wrap(offset.x + x * distance), (float) wrap(offset.y + y * distance));
         }
 
-        private static float wrap(float value) {
-            return value - (float) Math.floor(value / 256) * 256;
+        private static double wrap(double value) {
+            return value - Math.floor(value / 256) * 256;
         }
     }
 
@@ -1191,8 +1198,8 @@ final class GpuAtmosphere implements Disposable {
             return;
         }
         bindGroundLayer(compositeShader, camera, board, bounds.sand + height * 3, 4);
-        compositeShader.setUniformf("u_sandWind", MathUtils.sinDeg(settings.effects().windDirection()),
-              MathUtils.cosDeg(settings.effects().windDirection()), groundMotion.grains, 1 / BoardGeometry.width());
+        compositeShader.setUniformf("u_sandWind", groundMotion.prevailing.x, groundMotion.prevailing.y,
+              (float) groundMotion.grains, (float) groundMotion.crossGrains);
         compositeShader.setUniformf("u_sandOffset", groundMotion.sand);
         // Dust scatters the light that reaches the ground, so it does not glow on moonless maps.
         Color ground = lighting.groundLight();
