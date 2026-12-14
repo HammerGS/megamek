@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.TimeUtils;
+import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
@@ -582,6 +583,9 @@ final class VulkanInput implements AutoCloseable {
                 battle.hud.boardClick(picked.coords(), picked.entityId(), click.button(), click.modifiers(), x, y,
                       picked.pointedZ(), twice);
             }
+        } else if (source.isEditor() && click.button() == GLFW_MOUSE_BUTTON_LEFT && !click.measuring()
+              && !GpuBoardSource.isMeasurement(GpuBoardClicks.clickModifiers(frame, click.modifiers()))) {
+            editGround(source, frame, board, VulkanCamera.ray(camera, x, y, host.width(), host.height()), click.modifiers());
         } else if (battle != null && battle.ui instanceof GpuMapHud map) {
             var picked = board.selection(x, y, host.width(), host.height());
             if (click.button() == GLFW_MOUSE_BUTTON_RIGHT) {
@@ -596,6 +600,25 @@ final class VulkanInput implements AutoCloseable {
             var ray = VulkanCamera.ray(camera, x, y, host.width(), host.height());
             measure(source, frame, board, unit, click.modifiers(), ray);
         }
+    }
+
+    /** One released ground click is a complete document stroke. Keep object placement for its own support picker. */
+    static void editGround(BoardSource source, BoardSource.Frame frame, VulkanBoardRenderer board, Ray ray, int modifiers) {
+        var state = source.editorState();
+        if (state == null || source.editorFilePrompt() != null) { return; }
+        boolean way = state.activeBrush().way() && (state.tool() == Tool.PAINT || state.tool() == Tool.ERASE);
+        if (!way && state.tool() == Tool.PAINT && state.activeBrush().object() != null) { return; }
+        var pointed = board.picking().pointed(ray);
+        var hit = way ? pointed.floor() : pointed.surface();
+        if (hit == null || !way && !"ground".equals(hit.receiver())) { return; }
+        var at = hit.coords();
+        var point = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
+        double x = (point.x - BoardGeometry.centerX(at)) / BoardGeometry.width();
+        double y = (point.y - BoardGeometry.centerY(at)) / BoardGeometry.height();
+        source.editorHover(at, x, y, hit.receiver());
+        source.editorPointer(at, x, y, false, null, (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0,
+              hit.receiver(), (modifiers & InputEvent.CTRL_DOWN_MASK) != 0, frame.boardGeneration());
+        source.endEditorStroke();
     }
 
     /** The standalone viewer has no HUD to route ruler gestures. */

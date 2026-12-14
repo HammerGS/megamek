@@ -75,6 +75,7 @@ public final class VulkanBoardPreview {
             }
             if (updates) {
                 VulkanPlantingCheck.verify();
+                VulkanEditorCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
                 return;
             }
