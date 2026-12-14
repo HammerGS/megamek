@@ -284,7 +284,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         for (int i = 0; i < (command ? DUST : EMBERS); i++) {
             particles.add(newParticle(true));
         }
-        if (command && GpuHost.desktop == null) {
+        if (command) {
             effects = new StartCommandEffects(mint);
             if (!effects.ready()) {
                 effects.dispose();
@@ -292,7 +292,7 @@ final class GpuStartScreen extends ApplicationAdapter {
             } else {
                 chartStars();
             }
-        } else if (!command) {
+        } else {
             battle = new StartBattleEffects();
             if (!battle.ready()) {
                 battle.dispose();

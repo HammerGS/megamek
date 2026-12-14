@@ -292,6 +292,15 @@ public final class VulkanShaders {
                 compiler.compile(name + ".vert", shaderc_vertex_shader, falling.replace("// WEATHER_CONDITION", condition));
                 compiler.compile(name + ".frag", shaderc_fragment_shader, particle.replace("// WEATHER_CONDITION", condition));
             }
+            compiler.compile("chart.vert", shaderc_vertex_shader, read("chart.vert")
+                  .replace("// STAR_POSITION", StartCommandEffects.STARS_VERTEX_BODY));
+            compiler.compile("chart.frag", shaderc_fragment_shader, read("chart.frag")
+                  .replace("// LIGHT_MODEL", read("color-space.glsl"))
+                  .replace("// STAR_LIGHT", StartCommandEffects.STARS_FRAGMENT_BODY));
+            compiler.compile("command-menu.frag", shaderc_fragment_shader, read("command-menu.frag")
+                  .replace("// LIGHT_MODEL", read("color-space.glsl"))
+                  .replace("// COMMAND_EFFECTS", StartCommandEffects.NOISE + StartCommandEffects.RAYS
+                        + StartCommandEffects.MONITORS + StartCommandEffects.HOLOGRAM));
             compiler.compile("battle-menu.frag", shaderc_fragment_shader, read("battle-menu.frag")
                   .replace("// LIGHT_MODEL", read("color-space.glsl"))
                   .replace("// BEAM_COUNT", "#define BEAMS " + StartBattleEffects.MAX_BEAMS)

@@ -53,6 +53,7 @@ public final class VulkanSprites implements AutoCloseable {
     private final long[] samplers = new long[8 * 16];
     private long setLayout, layout, pipeline;
     private Background background;
+    private Mesh mesh;
     private VulkanBuffer indices;
     private float[] vertices = new float[QUAD * 256];
     private int count, used, dirtyStart = Integer.MAX_VALUE, dirtyEnd;
@@ -143,8 +144,10 @@ public final class VulkanSprites implements AutoCloseable {
         private final int bytes;
         private long layout, pipeline;
         private ByteBuffer parameters;
+        private int position;
 
-        public Background(long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment, int pages, int bytes) {
+        public Background(long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment, int pages,
+              int bytes, boolean composite) {
             ids = new int[pages];
             inputs = new Texture[pages];
             this.bytes = bytes;
@@ -158,7 +161,8 @@ public final class VulkanSprites implements AutoCloseable {
                 layout = result.get(0);
                 pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vertex, fragment,
                       VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default(), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-                      null, VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15));
+                      null, composite ? VulkanGraphicsPipeline.premultiplied(stack)
+                            : VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15));
             } catch (RuntimeException | Error failure) {
                 close();
                 throw failure;
@@ -172,6 +176,7 @@ public final class VulkanSprites implements AutoCloseable {
             }
             this.parameters = parameters;
             System.arraycopy(pages, 0, ids, 0, pages.length);
+            position = count;
             background = this;
         }
 
@@ -191,10 +196,76 @@ public final class VulkanSprites implements AutoCloseable {
         }
     }
 
+    /** Immutable triangles behind the sprite list. Attribute sizes are in floats. */
+    public final class Mesh implements AutoCloseable {
+        private static final int STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        private final int vertices, bytes;
+        private final VulkanBuffer buffer;
+        private long layout, pipeline;
+        private ByteBuffer parameters;
+
+        public Mesh(long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment, float[] data,
+              int bytes, int... sizes) {
+            int stride = Arrays.stream(sizes).sum();
+            vertices = data.length / stride;
+            this.bytes = bytes;
+            buffer = new VulkanBuffer(gpu, Math.multiplyExact(data.length, Float.BYTES), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+            try (var stack = MemoryStack.stackPush()) {
+                buffer.mapped().asFloatBuffer().put(data);
+                var result = stack.mallocLong(1);
+                var range = VkPushConstantRange.calloc(1, stack).stageFlags(STAGES).size(bytes);
+                check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                      .pPushConstantRanges(range), null, result), "Create sprite mesh layout");
+                layout = result.get(0);
+                var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(stride * Float.BYTES);
+                var attributes = VkVertexInputAttributeDescription.calloc(sizes.length, stack);
+                int offset = 0;
+                for (int i = 0; i < sizes.length; i++) {
+                    int format = switch (sizes[i]) {
+                        case 1 -> VK_FORMAT_R32_SFLOAT;
+                        case 2 -> VK_FORMAT_R32G32_SFLOAT;
+                        case 3 -> VK_FORMAT_R32G32B32_SFLOAT;
+                        case 4 -> VK_FORMAT_R32G32B32A32_SFLOAT;
+                        default -> throw new IllegalArgumentException("Invalid attribute size");
+                    };
+                    attributes.get(i).location(i).format(format).offset(offset);
+                    offset += sizes[i] * Float.BYTES;
+                }
+                var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+                      .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
+                pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vertex, fragment, input,
+                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, null, VulkanGraphicsPipeline.premultiplied(stack));
+            } catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        public void queue(ByteBuffer values) {
+            if (values.remaining() != bytes) { throw new IllegalArgumentException("Incorrect sprite mesh parameters"); }
+            parameters = values;
+            mesh = this;
+        }
+
+        private void draw(VkCommandBuffer cmd, MemoryStack stack) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer.handle()), stack.longs(0));
+            vkCmdPushConstants(cmd, layout, STAGES, 0, parameters);
+            vkCmdDraw(cmd, vertices, 1, 0, 0);
+        }
+
+        @Override public void close() {
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+            buffer.close();
+        }
+    }
+
     /** Start a new list while retaining textures and space for the previous high-water mark. */
     public void clear() {
         for (int i = 0; i < count; i++) { runs.get(i).page = null; }
         if (background != null) { Arrays.fill(background.inputs, null); background = null; }
+        mesh = null;
         used = count = 0;
     }
 
@@ -213,7 +284,8 @@ public final class VulkanSprites implements AutoCloseable {
             dirtyStart = Math.min(dirtyStart, used);
             dirtyEnd = Math.max(dirtyEnd, end);
         }
-        var run = count == 0 ? null : runs.get(count - 1);
+        // Do not merge the quads on either side of a fullscreen composite.
+        var run = count == 0 || (background != null && background.position == count) ? null : runs.get(count - 1);
         if (run == null || run.id != id || run.x != x || run.y != y || run.w != width || run.h != height) {
             if (runs.size() == count) { runs.add(new Run()); }
             run = runs.get(count++);
@@ -255,54 +327,65 @@ public final class VulkanSprites implements AutoCloseable {
         }
         var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
         slot.retire();
-        if (count == 0 && background == null) { return; }
+        if (count == 0 && background == null && mesh == null) { return; }
         if (indices == null) { createIndices(); }
         slot.prepare(cmd);
         try (var stack = MemoryStack.stackPush()) {
             int w = target.width(), h = target.height();
             target.beginUi(cmd);
             VulkanGraphicsPipeline.viewport(cmd, w, h, stack);
-            if (background != null) { background.draw(cmd, stack); }
-            if (count == 0) { target.end(cmd); return; }
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.floats(2f / w, -2f / h));
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle()), stack.longs(0));
-            vkCmdBindIndexBuffer(cmd, indices.handle(), 0, VK_INDEX_TYPE_UINT16);
-            var clip = VkRect2D.calloc(1, stack);
-            var sets = stack.mallocLong(1);
-            var coverage = stack.mallocInt(1);
-            Format format = null;
-            long bound = 0;
-            int lastLeft = 0, lastBottom = 0, lastRight = w, lastTop = h;
-            for (int i = 0; i < count; i++) {
-                var run = runs.get(i);
-                int left = Math.max(0, run.x), bottom = Math.max(0, run.y);
-                int right = (int) Math.min(w, (long) run.x + run.w);
-                int top = (int) Math.min(h, (long) run.y + run.h);
-                if (left >= right || bottom >= top) { continue; }
-                if (left != lastLeft || bottom != lastBottom || right != lastRight || top != lastTop) {
-                    clip.offset().set(left, h - top);
-                    clip.extent().set(right - left, top - bottom);
-                    vkCmdSetScissor(cmd, 0, clip);
-                    lastLeft = left;
-                    lastBottom = bottom;
-                    lastRight = right;
-                    lastTop = top;
+            if (mesh != null) { mesh.draw(cmd, stack); }
+            if (background != null) {
+                if (background.position > 0) {
+                    drawRuns(cmd, stack, slot, w, h, 0, background.position);
+                    VulkanGraphicsPipeline.viewport(cmd, w, h, stack);
                 }
-                if (bound != run.page.set) {
-                    if (format != run.page.format) {
-                        format = run.page.format;
-                        coverage.put(0, format.mode);
-                        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);
-                    }
-                    bound = run.page.set;
-                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets.put(0, bound), null);
-                }
-                for (int j = 0; j < run.quads; j += INDEX_QUADS) {
-                    vkCmdDrawIndexed(cmd, 6 * Math.min(INDEX_QUADS, run.quads - j), 1, 0, run.first + 4 * j, 0);
-                }
+                background.draw(cmd, stack);
             }
+            int first = background == null ? 0 : background.position;
+            if (first < count) { drawRuns(cmd, stack, slot, w, h, first, count); }
             target.end(cmd);
+        }
+    }
+
+    private void drawRuns(VkCommandBuffer cmd, MemoryStack stack, Slot slot, int w, int h, int first, int end) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.floats(2f / w, -2f / h));
+        vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle()), stack.longs(0));
+        vkCmdBindIndexBuffer(cmd, indices.handle(), 0, VK_INDEX_TYPE_UINT16);
+        var clip = VkRect2D.calloc(1, stack);
+        var sets = stack.mallocLong(1);
+        var coverage = stack.mallocInt(1);
+        Format format = null;
+        long bound = 0;
+        int lastLeft = 0, lastBottom = 0, lastRight = w, lastTop = h;
+        for (int i = first; i < end; i++) {
+            var run = runs.get(i);
+            int left = Math.max(0, run.x), bottom = Math.max(0, run.y);
+            int right = (int) Math.min(w, (long) run.x + run.w);
+            int top = (int) Math.min(h, (long) run.y + run.h);
+            if (left >= right || bottom >= top) { continue; }
+            if (left != lastLeft || bottom != lastBottom || right != lastRight || top != lastTop) {
+                clip.offset().set(left, h - top);
+                clip.extent().set(right - left, top - bottom);
+                vkCmdSetScissor(cmd, 0, clip);
+                lastLeft = left;
+                lastBottom = bottom;
+                lastRight = right;
+                lastTop = top;
+            }
+            if (bound != run.page.set) {
+                if (format != run.page.format) {
+                    format = run.page.format;
+                    coverage.put(0, format.mode);
+                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);
+                }
+                bound = run.page.set;
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets.put(0, bound), null);
+            }
+            for (int j = 0; j < run.quads; j += INDEX_QUADS) {
+                vkCmdDrawIndexed(cmd, 6 * Math.min(INDEX_QUADS, run.quads - j), 1, 0, run.first + 4 * j, 0);
+            }
         }
     }
 

@@ -17,9 +17,16 @@ import org.lwjgl.glfw.Callbacks;
 import org.megamek.render.vulkan.*;
 
 /** The start screen, lobby and gallery share one window, colour attachment and sprite atlas. */
-final class VulkanDesktop implements GpuHost.Desktop {
+final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     private final VulkanHudBatch batch;
-    private final VulkanSprites.Background battle;
+    private final VulkanSprites sprites;
+    private final VulkanTarget target;
+    private VulkanSprites.Background battle, command;
+    private VulkanSprites.Mesh chart;
+    private float[] chartData;
+    private final ByteBuffer camera = ByteBuffer.allocateDirect(96).order(ByteOrder.nativeOrder());
+    private final ByteBuffer overlay = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder());
+    private final int[] source = new int[1];
     private final ByteBuffer parameters = ByteBuffer.allocateDirect(16 * (1 + StartBattleEffects.MAX_BEAMS))
           .order(ByteOrder.nativeOrder());
     private final int[] pages = new int[3];
@@ -33,17 +40,75 @@ final class VulkanDesktop implements GpuHost.Desktop {
     private File shot;
 
     private VulkanDesktop(VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache,
-          VulkanTarget target) throws IOException {
+          VulkanTarget target) {
         this.chain = chain;
         this.cache = cache;
-        battle = sprites.new Background(cache.handle(), target, VulkanSpirv.shader("fov.vert"),
-              VulkanSpirv.shader("battle-menu.frag"), pages.length, parameters.capacity());
+        this.sprites = sprites;
+        this.target = target;
         batch = new VulkanHudBatch(sprites);
         textures = new VulkanHudTextures(sprites, batch);
     }
 
+    private VulkanSprites.Background effect(String shader, int pages, int bytes, boolean composite) {
+        try {
+            return sprites.new Background(cache.handle(), target, VulkanSpirv.shader("fov.vert"),
+                  VulkanSpirv.shader(shader), pages, bytes, composite);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Could not load " + shader, failure);
+        }
+    }
+
+    @Override
+    public void stars(float[] data, float[] view, float[] projection, float near, float far, float build, float fade) {
+        if (data != chartData) {
+            if (chart != null) {
+                chain.await();
+                chart.close();
+                chart = null;
+            }
+            try {
+                chart = sprites.new Mesh(cache.handle(), target, VulkanSpirv.shader("chart.vert"),
+                      VulkanSpirv.shader("chart.frag"), data, camera.capacity(), 3, 2, 1, 1, 3, 1);
+                chartData = data;
+            } catch (IOException failure) {
+                throw new UncheckedIOException("Could not load star map", failure);
+            }
+        }
+        // The symmetric perspective projection only needs its two scales and two depth coefficients.
+        camera.asFloatBuffer().put(view).put(projection[0]).put(projection[5]).put(projection[10]).put(projection[14])
+              .put(near).put(far).put(build).put(fade);
+        chart.queue(camera);
+    }
+
+    @Override
+    public void hologram(int art, int width, int height, float time, float reveal, float[] tint) {
+        overlay.clear().putFloat(width).putFloat(height).putFloat(time).putFloat(reveal);
+        overlay.putFloat(tint[0]).putFloat(tint[1]).putFloat(tint[2]).putFloat(0);
+        command(art);
+    }
+
+    @Override
+    public void ambience(int mask, int width, int height, float time, float strength, float lightU, float lightV, float cell) {
+        overlay.clear().putFloat(width).putFloat(height).putFloat(time).putFloat(strength);
+        overlay.putFloat(lightU).putFloat(lightV).putFloat(0).putFloat(cell);
+        command(mask);
+    }
+
+    private void command(int texture) {
+        if (command == null) { command = effect("command-menu.frag", 1, overlay.capacity(), true); }
+        source[0] = texture;
+        command.queue(overlay.flip(), source);
+    }
+
+    @Override public void close() {
+        if (chart != null) { chart.close(); }
+        if (command != null) { command.close(); }
+        if (battle != null) { battle.close(); }
+    }
+
     @Override
     public void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours) {
+        if (battle == null) { battle = effect("battle-menu.frag", pages.length, parameters.capacity(), false); }
         pages[0] = art;
         pages[1] = mask;
         pages[2] = blasts;
@@ -75,7 +140,7 @@ final class VulkanDesktop implements GpuHost.Desktop {
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
             var desktop = new VulkanDesktop(sprites, chain, cache, target);
-            try (var battle = desktop.battle; var services = new VulkanHudServices(window, target, desktop.textures.api())) {
+            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures.api())) {
                 GpuHost.desktop = desktop;
                 desktop.input(window.handle(), services);
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);

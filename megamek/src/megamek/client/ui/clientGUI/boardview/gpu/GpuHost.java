@@ -128,6 +128,9 @@ public final class GpuHost {
         Batch batch();
         void clear(float r, float g, float b);
         void capture(java.io.File destination);
+        void stars(float[] data, float[] view, float[] projection, float near, float far, float build, float fade);
+        void hologram(int art, int width, int height, float time, float reveal, float[] tint);
+        void ambience(int mask, int width, int height, float time, float strength, float lightU, float lightV, float cell);
         void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours);
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
