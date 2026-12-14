@@ -112,10 +112,12 @@ final class VulkanAuthoredCheck {
     private static void arena(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer pixels) {
         int w = view.target().width(), h = view.target().height();
         if (w < 640 || h < 480) { return; }
-        // These small patches stay on the left roof and the playing field at the reference zoom.
+        // Follow the arc of the sunlit roof. A vertical strip crosses its inner edge into the stands.
         int changes = 0;
-        for (int y = h / 2 - 82; y < h / 2 - 46; y++) {
-            for (int x = w / 2 - 247; x < w / 2 - 228; x++) {
+        for (int row = 0; row < 36; row++) {
+            int y = h / 2 - 82 + row;
+            int left = w / 2 - 247 - row / 2;
+            for (int x = left; x < left + 19; x++) {
                 int p = (y * w + x) * 4;
                 changes += Math.abs(Byte.toUnsignedInt(pixels.get(p)) - Byte.toUnsignedInt(pixels.get(p + 4)));
             }
