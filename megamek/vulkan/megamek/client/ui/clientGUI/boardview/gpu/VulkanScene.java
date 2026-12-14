@@ -245,6 +245,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private int reused;
         private int vertexFloats, indexCount;
         private final VulkanGeometry geometry = new VulkanGeometry();
+        private VulkanWater.Layout water;
 
         Snapshot(VulkanScene builder, Load load, float floor) {
             this.scene = builder.scene;
@@ -403,8 +404,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             builder.indices.ensureCapacity(cache.last.indexCount);
         }
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
-        var water = new VulkanWater(false);
-        var magma = new VulkanWater(true);
+        var water = new VulkanWater(false, cache != null);
+        var magma = new VulkanWater(true, false);
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
         // Coords hashes cluster on tall maps. Keep the private chained map when publishing
@@ -508,9 +509,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
               List.copyOf(builder.buildings),
               floor, settings);
+        if (cache != null && cache.last != null) { water.layout = cache.last.water; }
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
         load.check();
         if (cache != null) {
+            snapshot.water = water.layout;
             snapshot.vertexFloats = revision.batch().vertices().length;
             snapshot.indexCount = revision.batch().indices().length;
             cache.last = snapshot;
@@ -887,7 +890,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void water(Coords at, float[] data, int[] order, GpuWaterShader.Field.Prepared atlas) {
+    public void water(Coords at, float[] data, int[] order, VulkanWater.Layout atlas) {
         beginHex(at);
         int base = vertices.size / 16;
         for (int i = 0; i < data.length; i += 16) { box.ext(data[i], data[i + 1], data[i + 2]); }

@@ -2,10 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -25,7 +28,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     interface Sink {
         /** Borrow one hex's immutable arrays. Apply the current atlas to the destination only. Lava has no atlas here. */
-        void water(Coords owner, float[] vertices, int[] indices, GpuWaterShader.Field.Prepared atlas);
+        void water(Coords owner, float[] vertices, int[] indices, Layout atlas);
     }
 
     private record Patch(Coords owner, float[] vertices, int[] indices) { }
@@ -35,11 +38,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         private final GpuWaterShader.Field.Prepared field;
         private final List<Patch> patches;
         private final long bytes;
+        private final byte[] digest;
 
-        private Section(GpuWaterShader.Field.Prepared field, List<Patch> patches) {
+        private Section(GpuWaterShader.Field.Prepared field, List<Patch> patches, byte[] digest) {
             this.field = field;
+            this.digest = digest;
             this.patches = List.copyOf(patches);
-            long size = 128L + field.pixels().length;
+            long size = 176L + field.pixels().length;
             for (var patch : patches) {
                 size += 96L + (long) Float.BYTES * patch.vertices.length + (long) Integer.BYTES * patch.indices.length;
             }
@@ -65,7 +70,32 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private List<GpuWaterShader.Impact> impacts;
     private GpuWaterShader.Field.Prepared field;
 
-    VulkanWater(boolean molten) { this.molten = molten; }
+    /** The editor retains just the placement and digest. No previous atlas pixels or pool samplers. */
+    record Layout(int width, int height, float spacing, int firstX, int firstY, byte[] digest) { }
+    Layout layout;
+    private final MessageDigest atlasHash;
+    private byte[] lastDigest;
+
+    VulkanWater(boolean molten, boolean editing) {
+        this.molten = molten;
+        atlasHash = editing ? sha256() : null;
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException(missing);
+        }
+    }
+
+    // Source order breaks ties in overlapping margins. Include placement as well as the RGBA samples.
+    private static byte[] fingerprint(GpuWaterShader.Field.Prepared image) {
+        var hash = sha256();
+        hash.update(ByteBuffer.allocate(20).putInt(image.width()).putInt(image.height()).putFloat(image.spacing())
+              .putInt(image.firstX()).putInt(image.firstY()).flip());
+        return hash.digest(image.pixels());
+    }
 
     void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
         field = molten ? prepared.lava() : prepared.water();
@@ -74,6 +104,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         // Keep the pixels only. Pools retain the chunk's surface builders.
         fields.add(new GpuWaterShader.Field.Prepared(field.width(), field.height(), field.spacing(),
               field.firstX(), field.firstY(), field.pixels(), null));
+        if (atlasHash != null) {
+            lastDigest = fingerprint(field);
+            atlasHash.update(lastDigest);
+        }
         boolean hasFalls = !molten && prepared.surfaces().values().stream().anyMatch(s -> !s.waterfalls.isEmpty());
         for (var owner : owners) {
             var tile = scene.tile(owner);
@@ -93,12 +127,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         if (fields.size() == fieldCount) { return null; }
         if (molten || launches.size != spray) { throw new IllegalStateException("Cannot cache lava or waterfall spray"); }
         // A field without visible triangles still contributes to the neighbouring chunks' atlas margins.
-        return new Section(fields.getLast(), patches.subList(first, patches.size()));
+        return new Section(fields.getLast(), patches.subList(first, patches.size()), lastDigest);
     }
 
     void append(Section section) {
         if (section == null) { return; }
         GpuWaterShader.prepareDetail();
+        atlasHash.update(section.digest);
         fields.add(section.field);
         patches.addAll(section.patches);
     }
@@ -107,37 +142,56 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     int indexCount() { return patches.stream().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
 
     VulkanMaterials.Water pack(Sink sink, boolean wetland, BoardScene scene) {
-        if (patches.isEmpty()) { return wetland ? water(0, 0, null, null) : null; }
-        var atlas = pack(sink);
+        if (patches.isEmpty()) {
+            layout = null;
+            return wetland ? water(0, 0, null, null, null) : null;
+        }
+        var digest = atlasHash == null ? null : atlasHash.digest();
+        Supplier<ByteBuffer> samples;
+        if (layout != null && MessageDigest.isEqual(layout.digest, digest)) {
+            // A newer loader revision might supersede one that never reached the GPU. Retain the inputs
+            // only until install, so a miss against the actual resident image can still reconstruct it.
+            var sources = List.copyOf(fields);
+            samples = () -> ByteBuffer.wrap(join(sources).pixels());
+        } else {
+            var atlas = join(fields);
+            samples = () -> ByteBuffer.wrap(atlas.pixels());
+            layout = new Layout(atlas.width(), atlas.height(), atlas.spacing(), atlas.firstX(), atlas.firstY(), digest);
+        }
+        emit(sink, layout);
         var wind = GpuWaterExposure.prepare(scene);
         var pixels = ByteBuffer.allocate(wind.fetch().length + wind.offshore().length);
         pixels.put(wind.fetch()).put(wind.offshore()).flip();
         var exposure = new VulkanMaterials.Exposure(wind.width(), wind.height(), pixels, wind.mapping());
-        return water(atlas.width(), atlas.height(), ByteBuffer.wrap(atlas.pixels()), exposure);
+        return water(layout.width(), layout.height(), samples, exposure, digest);
     }
 
     VulkanMagma magma(Sink sink, GpuAssets assets, boolean crust) {
-        return VulkanMagma.prepare(assets, patches.isEmpty() ? null : pack(sink), crust);
+        var atlas = patches.isEmpty() ? null : join(fields);
+        if (atlas != null) { emit(sink, null); }
+        return VulkanMagma.prepare(assets, atlas, crust);
     }
 
-    private GpuWaterShader.Field.Prepared pack(Sink sink) {
-        var atlas = fields.size() == 1 ? fields.getFirst() : GpuWaterShader.Field.atlas(fields);
+    private static GpuWaterShader.Field.Prepared join(List<GpuWaterShader.Field.Prepared> sources) {
+        return sources.size() == 1 ? sources.getFirst() : GpuWaterShader.Field.atlas(sources);
+    }
+
+    private void emit(Sink sink, Layout atlas) {
         for (var patch : patches) {
-            sink.water(patch.owner(), patch.vertices(), patch.indices(), molten ? null : atlas);
+            sink.water(patch.owner(), patch.vertices(), patch.indices(), atlas);
         }
-        return atlas;
     }
 
     /** Surface pools share the ripple mip chain even on boards without any open water. */
-    private static VulkanMaterials.Water water(int width, int height, ByteBuffer field,
-          VulkanMaterials.Exposure exposure) {
+    private static VulkanMaterials.Water water(int width, int height, Supplier<ByteBuffer> field,
+          VulkanMaterials.Exposure exposure, byte[] digest) {
         int size = GpuWaterShader.DETAIL_SIZE;
         var levels = GpuTextureCompression.boxLevels(GpuWaterShader.prepareDetail().join(), size, size, false);
         int bytes = 0;
         for (var level : levels) { bytes += level.length; }
         var detail = ByteBuffer.allocate(bytes);
         for (var level : levels) { detail.put(level); }
-        return new VulkanMaterials.Water(width, height, field, size, detail.flip(), exposure);
+        return new VulkanMaterials.Water(width, height, field, size, detail.flip(), exposure, digest);
     }
 
     record Spray(float[] launches, BoundingBox bounds) { }

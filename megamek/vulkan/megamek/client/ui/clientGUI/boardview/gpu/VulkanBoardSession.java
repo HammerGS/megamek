@@ -116,7 +116,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 textures.close();
                 geometry.close();
             }
-            boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
+            boolean refractive = revision != null && revision.water() != null && revision.water().hasField();
             var sceneTarget = filters.fsr().scene(target);
             if (!refractive) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
@@ -138,7 +138,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var sky = horizons.install(gpu, cache.handle(), revision);
             if (revision.editing()) {
                 var pixels = revision.textures();
-                textures.prepare(gpu, pixels.albedo(), pixels.finish(), pixels.metal(), pixels.atlas());
+                textures.prepare(gpu, pixels.albedo(), pixels.finish(), pixels.metal(), pixels.atlas(), revision.water());
             }
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),

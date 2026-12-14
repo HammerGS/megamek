@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -69,7 +70,15 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
-    public record Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail, Exposure exposure) { }
+    public record Water(int width, int height, Supplier<ByteBuffer> fieldPixels, int size, ByteBuffer detail,
+          Exposure exposure, byte[] fieldDigest) {
+        public Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail, Exposure exposure) {
+            this(width, height, field == null ? null : () -> field, size, detail, exposure, null);
+        }
+
+        public boolean hasField() { return fieldPixels != null; }
+        public ByteBuffer field() { return hasField() ? fieldPixels.get() : null; }
+    }
 
     /** Open water upwind and distance offshore packed vertically into a world-aligned RGBA8 texture. */
     public record Exposure(int width, int height, ByteBuffer pixels, float[] mapping) { }
@@ -116,17 +125,18 @@ public final class VulkanMaterials implements AutoCloseable {
      * The cache owns committed images until replacement or close. A failed install owns its new images.
      */
     public static final class TextureCache implements AutoCloseable {
-        private static final int[] SLOTS = { 0, 1, 2, ATLAS, SHAPE };
+        private static final int[] SLOTS = { 0, 1, 2, FIELD, DETAIL, ATLAS, SHAPE, EXPOSURE };
         private record Entry(Plane plane, byte[] digest, VulkanImage image) { }
 
-        private final Entry[] entries = new Entry[SHAPE + 1];
+        private final Entry[] entries = new Entry[EXPOSURE + 1];
         private VulkanDevice device;
         private VulkanMaterials borrower;
         private byte[][] next;
         private boolean uploaded;
 
         /** Fingerprint all mip levels in layer order without retaining the source buffers. */
-        public void prepare(VulkanDevice gpu, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal, Atlas atlas) {
+        public void prepare(VulkanDevice gpu, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal, Atlas atlas,
+              Water water) {
             if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
             if (device != gpu) { close(); }
             device = gpu;
@@ -140,6 +150,13 @@ public final class VulkanMaterials implements AutoCloseable {
                 pixels[SHAPE] = atlas.shape;
             }
             var hashes = new byte[entries.length][];
+            if (water != null) {
+                // A digest of the ordered source tiles lets us skip assembling a large sparse atlas on hits.
+                if (water.fieldDigest != null) { hashes[FIELD] = water.fieldDigest; }
+                else { pixels[FIELD] = water.field(); }
+                pixels[DETAIL] = water.detail;
+                if (water.exposure != null) { pixels[EXPOSURE] = water.exposure.pixels; }
+            }
             Arrays.stream(SLOTS).parallel().forEach(i -> {
                 if (pixels[i] == null) { return; }
                 try {
@@ -263,7 +280,7 @@ public final class VulkanMaterials implements AutoCloseable {
                   gpu.bc4() ? VK_FORMAT_BC4_UNORM_BLOCK : VK_FORMAT_R8_UNORM);
         }
         if (water != null) {
-            if (water.field != null) {
+            if (water.hasField()) {
                 planes[FIELD] = new Plane(water.width, water.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
             }
             if (water.detail != null) {
@@ -683,7 +700,7 @@ public final class VulkanMaterials implements AutoCloseable {
               || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
               || (water == null || water.exposure == null) != (planes[EXPOSURE] == null)
               || (water == null || water.detail == null) != (planes[DETAIL] == null)
-              || (water == null || water.field == null) != (planes[FIELD] == null)
+              || (water == null || !water.hasField()) != (planes[FIELD] == null)
               || (masks == null) != (planes[MASK] == null)
               || (atlas == null) != (planes[ATLAS] == null)
               || (artwork == null) != (planes[ARTWORK] == null)) {
@@ -694,7 +711,7 @@ public final class VulkanMaterials implements AutoCloseable {
             case 1 -> finish;
             case 2 -> metal;
             case MASK -> masks;
-            case FIELD -> water.field;
+            case FIELD -> water.field();
             case DETAIL -> water.detail;
             case ATLAS -> atlas.color;
             case SHAPE -> atlas.shape;

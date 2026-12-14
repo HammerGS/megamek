@@ -85,7 +85,7 @@ final class VulkanEditorCheck {
         }
         timeline.take(source, 0);
         var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
-        if (step == 9) { return load.build(); }
+        if (step == 9 || step == 12) { return load.build(); }
         var revision = load.build(cache);
         if ((step == 1 || step == 7) && cache.reused() <= 0) {
             throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
@@ -93,7 +93,7 @@ final class VulkanEditorCheck {
         if (step == 6 && (load.lod != TerrainLod.FAR || cache.reused() != 0)) {
             throw new AssertionError("Zooming out should rebuild all terrain at FAR");
         }
-        if (step == 1 || step == 5 || step == 6 || step == 7) {
+        if (step == 1 || step == 5 || step == 6 || step == 7 || step == 11) {
             compare(revision, new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere()).build());
         }
         return revision;
@@ -116,7 +116,7 @@ final class VulkanEditorCheck {
               || !Objects.equals(actual.metal(), expected.metal())) {
             throw new AssertionError("Cached material slots differ from fresh build at step " + step);
         }
-        if (cached.water() == null || fresh.water() == null || cached.water().field() == null
+        if (cached.water() == null || fresh.water() == null || !cached.water().hasField()
               || !cached.water().field().equals(fresh.water().field())
               || !cached.water().exposure().pixels().equals(fresh.water().exposure().pixels())) {
             throw new AssertionError("Cached water differs from fresh build at step " + step);
@@ -189,6 +189,9 @@ final class VulkanEditorCheck {
                 throw new AssertionError("Editor depth did not follow the document at step " + step);
             }
         }
+        if (step >= 11 && scene.tile(14, 3).waterDepth() != 2) {
+            throw new AssertionError("Pool depth change did not reach the installed scene");
+        }
         if (step >= 7) { compareFrames(view, board); }
         var frame = timeline.frame();
         switch (step++) {
@@ -205,7 +208,14 @@ final class VulkanEditorCheck {
                 camera.center(BoardGeometry.center(CENTER, 0));
                 VulkanInput.editGround(source, frame, board, centerRay(), 0);
             }
-            case 7, 8 -> { } // Repeat once from resident data, then compare with a fresh dense installation.
+            // Repeat, install dense (retiring all cached images), then restore with the same CPU cache.
+            case 7, 8, 9, 11 -> { }
+            case 10 -> {
+                shaded = null;
+                edges = null;
+                source.editorCommand(new Command(Action.SELECT_AT, "14,3", ""), frame.boardGeneration());
+                source.editorCommand(new Command(Action.TERRAIN, "water", "2"), frame.boardGeneration());
+            }
             default -> { return false; }
         }
         return true;
