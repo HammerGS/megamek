@@ -7,6 +7,7 @@ import java.awt.event.KeyEvent;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -130,8 +131,9 @@ final class GpuMapSource implements BoardSource {
     private List<BoardScene.Tile> tiles = List.of();
     /** EDT-owned derived editor annotations; never supplied to map previews or gameplay. */
     private final Map<Coords, BoardTactical> terrainMarkers = new HashMap<>();
-    private final Map<Coords, List<BoardEditorTerrain.Badge>> badges = new HashMap<>();
+    /** Copy on the first badge change. A published frame can still be rendering while the EDT captures the next. */
     private Map<Coords, List<BoardEditorTerrain.Badge>> badgeSnapshot = Map.of();
+    private Map<Coords, List<BoardEditorTerrain.Badge>> pendingBadges;
     private BoardTactical editorTerrain = BoardTactical.EMPTY;
     private long boardGeneration;
     /**
@@ -219,8 +221,6 @@ final class GpuMapSource implements BoardSource {
             closeMeasuring();
             contextCoords = null;
             images.clear();
-            terrainMarkers.clear();
-            badges.clear();
             dirtyAll();
             atmosphere.reset();
         }
@@ -228,8 +228,12 @@ final class GpuMapSource implements BoardSource {
             if (editor == null) { return; }
             Hex hex = board.getHex(coords);
             var flags = BoardEditorTerrain.badges(hex);
-            if (flags.isEmpty()) { badges.remove(coords); }
-            else { badges.put(coords, flags); }
+            var currentBadges = pendingBadges == null ? badgeSnapshot : pendingBadges;
+            if (!flags.equals(currentBadges.getOrDefault(coords, List.of()))) {
+                if (pendingBadges == null) { pendingBadges = new HashMap<>(badgeSnapshot); }
+                if (flags.isEmpty()) { pendingBadges.remove(coords); }
+                else { pendingBadges.put(coords, flags); }
+            }
             var markers = BoardEditorTerrain.capture(hex, coords);
             if (markers == BoardTactical.EMPTY) { terrainMarkers.remove(coords); }
             else { terrainMarkers.put(coords, markers); }
@@ -237,7 +241,11 @@ final class GpuMapSource implements BoardSource {
         boolean changed = next != tiles;
         if (changed) {
             tiles = next;
-            badgeSnapshot = Map.copyOf(badges);
+            if (pendingBadges != null) {
+                // Keep HashMap's buckets. Adjacent Coords hashes form long probe chains with Map.copyOf.
+                badgeSnapshot = pendingBadges.isEmpty() ? Map.of() : Collections.unmodifiableMap(pendingBadges);
+                pendingBadges = null;
+            }
             editorTerrain = editor == null ? BoardTactical.EMPTY : new BoardTactical(
                   terrainMarkers.values().stream().flatMap(value -> value.fills().stream()).toList(),
                   terrainMarkers.values().stream().flatMap(value -> value.labels().stream()).toList());
@@ -552,7 +560,12 @@ final class GpuMapSource implements BoardSource {
     }
 
     @Override public List<String> editorThemes() { return editorThemes; }
-    private void dirtyAll() { terrainMarkers.clear(); badges.clear(); terrain.changed(null); }
+    private void dirtyAll() {
+        terrainMarkers.clear();
+        badgeSnapshot = Map.of();
+        pendingBadges = null;
+        terrain.changed(null);
+    }
     private static void onSwing(Runnable action) {
         if (SwingUtilities.isEventDispatchThread()) { action.run(); } else { SwingUtilities.invokeLater(action); }
     }

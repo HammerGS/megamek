@@ -9,6 +9,8 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -48,54 +50,64 @@ final class BoardDecals {
     /** A decal has one owner and one transform, even when several chunks receive its paint. */
     record Stamp(Coords owner, BoardDecoration object) { }
 
+    private static final Comparator<Stamp> ORDER = Comparator.comparingInt((Stamp stamp) -> stamp.object().drawOrder())
+          .thenComparing(stamp -> stamp.object().id());
+
+    private static void addStamp(Map<Coords, List<Stamp>> targets, BoardScene scene, Stamp stamp) {
+        for (Coords at : footprint(stamp.owner(), stamp.object(), scene.width(), scene.height())) {
+            targets.computeIfAbsent(at, key -> new ArrayList<>()).add(stamp);
+        }
+    }
+
     /** Built once per scene update on the terrain worker, then borrowed by every chunk and camera. */
     static Map<Coords, List<Stamp>> index(BoardScene scene) {
         Map<Coords, List<Stamp>> result = new HashMap<>();
         for (var tile : scene.tiles()) {
+            if (tile.features().isEmpty()) { continue; }
             // A composition may repeat one decoration on several features; index the logical object only once.
             Set<String> seen = new HashSet<>();
             for (var feature : tile.features()) {
                 BoardDecoration object = feature.decoration();
                 if (object == null || !object.kind().equals("decal") || !seen.add(object.id())) { continue; }
-                Stamp stamp = new Stamp(tile.coords(), object);
-                for (Coords target : footprint(tile.coords(), object, scene.width(), scene.height())) {
-                    result.computeIfAbsent(target, key -> new ArrayList<>()).add(stamp);
-                }
+                addStamp(result, scene, new Stamp(tile.coords(), object));
             }
         }
-        var order = java.util.Comparator.comparingInt((Stamp stamp) -> stamp.object().drawOrder())
-              .thenComparing(stamp -> stamp.object().id());
-        result.replaceAll((at, values) -> values.stream().sorted(order).toList());
-        return Map.copyOf(result);
+        if (result.isEmpty()) { return Map.of(); }
+        result.replaceAll((at, values) -> values.stream().sorted(ORDER).toList());
+        // Keep HashMap's buckets for the clustered coordinate hashes. No mutable reference escapes.
+        return Collections.unmodifiableMap(result);
     }
 
     /** Untouched owners keep their footprint lists; a terrain edit need not reproject every decal on the map. */
     static Map<Coords, List<Stamp>> update(BoardScene before, BoardScene after, Map<Coords, List<Stamp>> previous) {
-        Set<Coords> owners = new HashSet<>(), affected = new HashSet<>();
+        if (before.tiles() == after.tiles()) { return previous; }
+        Set<Coords> owners = new HashSet<>();
+        Map<Coords, List<Stamp>> affected = new HashMap<>();
         for (int i = 0; i < after.tiles().size(); i++) {
-            var old = before.tiles().get(i); var next = after.tiles().get(i);
-            if (old == next || paint(old).equals(paint(next))) { continue; }
+            var old = before.tiles().get(i);
+            var next = after.tiles().get(i);
+            if (old == next || old.features() == next.features()) { continue; }
+            var removed = paint(old);
+            var added = paint(next);
+            if (removed.equals(added)) { continue; }
             owners.add(next.coords());
-            for (var object : paint(old)) { affected.addAll(footprint(old.coords(), object, after.width(), after.height())); }
-            for (var object : paint(next)) { affected.addAll(footprint(next.coords(), object, after.width(), after.height())); }
-        }
-        if (owners.isEmpty()) { return previous; }
-        Map<Coords, List<Stamp>> result = new HashMap<>(previous);
-        for (Coords at : affected) {
-            result.put(at, new ArrayList<>(previous.getOrDefault(at, List.of()).stream().filter(s -> !owners.contains(s.owner())).toList()));
-        }
-        for (Coords owner : owners) {
-            for (var object : paint(after.tile(owner))) {
-                Stamp stamp = new Stamp(owner, object);
-                for (Coords at : footprint(owner, object, after.width(), after.height())) { result.get(at).add(stamp); }
+            for (var object : removed) {
+                for (Coords at : footprint(old.coords(), object, before.width(), before.height())) {
+                    affected.computeIfAbsent(at, key -> new ArrayList<>());
+                }
             }
+            for (var object : added) { addStamp(affected, after, new Stamp(next.coords(), object)); }
         }
-        var order = java.util.Comparator.comparingInt((Stamp stamp) -> stamp.object().drawOrder()).thenComparing(stamp -> stamp.object().id());
-        for (Coords at : affected) {
-            if (result.get(at).isEmpty()) { result.remove(at); }
-            else { result.put(at, result.get(at).stream().sorted(order).toList()); }
-        }
-        return Map.copyOf(result);
+        if (affected.isEmpty()) { return previous; }
+        Map<Coords, List<Stamp>> result = new HashMap<>(previous);
+        affected.forEach((at, stamps) -> {
+            for (Stamp prior : previous.getOrDefault(at, List.of())) {
+                if (!owners.contains(prior.owner())) { stamps.add(prior); }
+            }
+            if (stamps.isEmpty()) { result.remove(at); }
+            else { result.put(at, stamps.stream().sorted(ORDER).toList()); }
+        });
+        return result.isEmpty() ? Map.of() : Collections.unmodifiableMap(result);
     }
 
     private static List<BoardDecoration> paint(BoardScene.Tile tile) {
@@ -154,7 +166,7 @@ final class BoardDecals {
         Vector3 a = corners.get(0), b = corners.get(1), c = corners.get(2);
         float cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if (Math.abs(cross) < .0001f) { return List.of(); }
-        if (cross < 0) { java.util.Collections.reverse(corners); }
+        if (cross < 0) { Collections.reverse(corners); }
         return corners;
     }
 
