@@ -1886,7 +1886,11 @@ final class BoardSurface {
 
     /** The shared mouth/crest profile is exact at the rim; its correction eases away inside the channel. */
     private float waterGrade(float x, float y, Vector3 rim, float inward) {
-        return waterGrade(x, y) + (rim.z - waterGrade(rim.x, rim.y)) * ease(inward);
+        float base = BoardGeometry.waterZ(tile);
+        float level = waterGrade(x, y) + (rim.z - waterGrade(rim.x, rim.y)) * ease(inward);
+        // A neighbouring chute can pull the uncorrected profile well below a level lip.
+        // Its correction must never build a ridge above the feeding pool or a trough below the mouth.
+        return Math.clamp(level, Math.min(base, rim.z), Math.max(base, rim.z));
     }
 
     /** Rings between a descending transparent stream's rim and its level centre. */

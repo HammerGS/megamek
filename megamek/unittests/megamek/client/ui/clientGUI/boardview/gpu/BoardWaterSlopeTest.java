@@ -555,6 +555,21 @@ class BoardWaterSlopeTest {
     }
 
     @Test
+    void aSlopingChannelBesideTwoFallsNeverRisesAboveItsSource() {
+        Coords high = new Coords(3, 3);
+        Coords low = high.translated(0), left = high.translated(5), right = high.translated(1);
+        var scene = scene(Map.of(high, 3, low, 1, left, 0, right, -1),
+              Map.of(high, 1, low, 2, left, 3, right, 4));
+        var source = new BoardSurface(scene, scene.tile(high));
+        assertEquals(2, source.waterfalls.size());
+        for (var face : source.waterFaces) {
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                assertTrue(p.z <= BoardGeometry.waterZ(source.tile) + .001f, "Uphill ridge at " + p);
+            }
+        }
+    }
+
+    @Test
     void indexedWaterHeightsMatchTheDrawnSlopeIncludingEdgesAndCopiedGeometry() {
         Coords high = new Coords(3, 3), low = high.translated(0);
         BoardScene scene = scene(Map.of(high, 1, low, 0), Map.of(high, 2, low, 2));
