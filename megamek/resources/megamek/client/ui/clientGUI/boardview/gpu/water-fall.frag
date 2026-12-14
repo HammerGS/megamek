@@ -36,13 +36,12 @@ void main() {
     vec3 view = -viewDirection();
     waterCoast = 0.0; // falling water is running water
     vec3 scatter = waterScatter(mixture), froth = waterFroth(mixture, tint);
-    float drop = v_color.r;    // 0 where the sheet leaves the pool, 1 where it lands
     FallingWater stream = fallingWater(u_surfaceNoise, WATER_DETAIL, uv, dFdx(uv), dFdy(uv), v_color.rgb);
     float aerate = stream.air;
     float white = stream.white * mix(.35, 1.0, effects);
     float sheetRoughness = mix(.16, .45, aerate);
     // Preserve the geometric lip and volume-scattering normal; only the shared optical reflection frame is repaired.
-    vec3 reflectionNormal = shadingNormal(surfaceNormal, geometric, view);
+    vec3 reflectionNormal = shadingNormal(fallNormal(surfaceNormal, stream.ripple), geometric, view);
     sheetRoughness = antialiasedRoughness(sheetRoughness, surfaceVariance);
     // The crest's pool completes the illumination with the local lights, and mirrors them for the sheet too.
     vec3 sheetGlint;
@@ -64,6 +63,7 @@ void main() {
     // lifts the shaded side. The glassy crest mirrors the sun in a bright line.
     fallLight = max(illumination.whiteLight, illumination.ambient + illumination.sunlight * (0.3 * max(sun.z, 0.0)
           + 0.7 * max(facingSun, 0.0) + 0.3 * max(-facingSun, 0.0)));
+    fallLight = fallIrradiance(fallLight, illumination.ambient, sunOnGround());
     glass += illumination.sunlight * float(dot(geometric, sun) > 0.0)
           * waterDirectReflection(reflectionNormal, sun, view, sheetRoughness) * glassy;
 #endif
@@ -71,9 +71,8 @@ void main() {
     // Between the streaks the water itself turns milky and opaque as bubbles fill it.
     glass = mix(glass, froth * fallLight * 0.8, aerate * 0.5);
     vec3 sheet = mix(glass, froth * fallLight * stream.light, white);
-    float cover = mix(.54, .96, white) * stream.cover;
-    cover *= 1.0 - smoothstep(.95, 1.0, drop) * .72;
+    float cover = mix(.22 + .28 * stream.volume, .96, white);
     // Still level where it leaves the pool it keeps the pool's look; once it curves over, the fall's own.
-    float lipping = procedural && drop < 0.5 ? smoothstep(0.88, 0.995, surfaceNormal.z) : 0.0;
-    waterOutput(mix(vec4(sheet * cover, cover), pool, lipping));
+    float lipping = procedural ? 1.0 - stream.spill : 0.0;
+    waterOutput(mix(vec4(sheet * cover, cover), pool, lipping) * stream.cover);
 }

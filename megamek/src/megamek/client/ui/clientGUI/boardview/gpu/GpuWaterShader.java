@@ -802,12 +802,7 @@ final class GpuWaterShader extends Attribute {
             return depth;
         }
 
-        /** Shared rapids and approach currents, plus whitewater confined to the actual descending surface. */
-        float agitation(Vector3 point) {
-            return pools.agitation(point);
-        }
-
-        GpuWaterfall.Sheet sheet(BoardSurface surface, BoardSurface.Side drop) { return pools.sheet(surface, drop); }
+        Pools pools() { return pools; }
 
         /** Mesh construction has consumed these samples; rendering needs only the texture and its transform. */
         void finish() { pools = null; }

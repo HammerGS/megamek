@@ -371,6 +371,12 @@ final class BoardSurface {
         private float chord() {
             return (float) Math.hypot(b.x - a.x, b.y - a.y);
         }
+
+        /** Fraction occupied by each free bank, leaving half a metre of wet rock beside the current. */
+        float spillMargin(int depth) {
+            float span = chord();
+            return Math.max(0, (span - pouring(depth, span) - BoardRelief.metres(1)) / (2 * span));
+        }
     }
 
     final BoardScene.Tile tile;
@@ -2133,6 +2139,18 @@ final class BoardSurface {
                 // Taper the channel before joining its ends. An open junction keeps its shared depth
                 // instead of rising to a thin film in one segment and pushing sandbars above the water.
                 rim[i] = mouthDepth(waterline[i], a, ends[edge], b, ends[next], middle);
+                if (spills[edge] && !tile.frozen() && !tile.liquid().molten()) {
+                    // The crest is also the top of the cliff. Raise the bed itself on either
+                    // side of the channel, keeping shared corners and the low central sill.
+                    float s = i % SHORE_SEGMENTS / (float) SHORE_SEGMENTS;
+                    float bank = Math.min(joinA[edge] == null ? s : 1, joinB[edge] == null ? 1 - s : 1);
+                    float margin = crests[edge].spillMargin(tile.waterDepth());
+                    if (bank < margin) {
+                        float rock = .85f + .65f * meander(outer[i].x, outer[i].y, 3.1f);
+                        rim[i] = BoardRelief.lerp(rim[i], -rock * BoardGeometry.hexScale(),
+                              BoardRelief.smooth((margin - bank) * SHORE_SEGMENTS));
+                    }
+                }
             } else {
                 // A bank keeps no depth, but on the open stretch of a separated side the bed rises from its free end's.
                 rim[i] = Math.max(ends[edge], ends[(edge + 1) % 6]) * relief.stripDepth(waterline[i].x, waterline[i].y);
@@ -2451,12 +2469,13 @@ final class BoardSurface {
     }
 
     /**
-     * A deep, level pool's bed is wholly submerged inside the same contour as its water. Exposed shallow bars,
-     * descending streams, pulled-back waterfall lips and refined cliff contacts still need coverage clipping.
+     * A deep, level pool covers its whole bed. At a full-width fall the sheet's horizontal approach
+     * fills the gap between the pool mesh and the crest. Clipping that bed to the pool mesh alone
+     * leaves a dry stripe under the water. Narrow mouths can have exposed shoulders.
      */
     boolean bedUnderLevelWater() {
         return tile.waterDepth() > 0 && !tile.frozen() && !tile.liquid().molten() && !gradedWater
-              && waterfalls.isEmpty() && waterContacts.isEmpty();
+              && waterContacts.isEmpty() && (waterfalls.isEmpty() || !farHex && tile.waterDepth() >= 2);
     }
 
     /** The caller owns the supplied bed list; canonical faces remain available for normal and depth sampling. */
@@ -2592,6 +2611,18 @@ final class BoardSurface {
     /** The crest a fall of this pool pours over. */
     Crest crest(Side fall) {
         return crests[fall.edge()];
+    }
+
+    /** The actual top of the cliff under a column, including the straight spans between rock samples. */
+    Vector3 sill(Side fall, float s) {
+        float column = s * SHORE_SEGMENTS;
+        int i = Math.min((int) column, SHORE_SEGMENTS - 1);
+        int at = fall.edge() * SHORE_SEGMENTS + i;
+        return new Vector3(bedOutline[at]).lerp(bedOutline[(at + 1) % bedOutline.length], column - i);
+    }
+
+    boolean fallRock(Face face) {
+        return face.finish() == Finish.OUTCROP && face.landEdge() >= 0 && crests[face.landEdge()] != null;
     }
 
     /** A waterfall can land beside a sloping stream; sample that same receiving surface for its sheet and spray. */

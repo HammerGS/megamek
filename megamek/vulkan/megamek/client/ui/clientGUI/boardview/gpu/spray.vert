@@ -13,6 +13,7 @@ layout(location=6) out vec3 lightPosition;
 #define waterSprayFlag
 #define u_fallTime u_levelClock
 #define u_metre u_boardScale.z
+#define u_levelHeight u_boardScale.y
 #define u_gravity u_eye.x
 vec3 u_cameraDirection;
 vec3 u_cameraUp;

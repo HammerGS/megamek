@@ -6,17 +6,21 @@
 flat in float v_levelDissolve;
 uniform float u_levelClock;
 
-// Discards this level's pixel where the other level keeps it.
-void levelDissolve() {
-    if (v_levelDissolve == 0.0) { return; }
-    float progress = clamp((u_levelClock - abs(v_levelDissolve)) * (1.0 / LEVEL_DISSOLVE), 0.0, 1.0);
+float dissolveThreshold() {
     // Interleaved gradient noise: an even spread of thresholds at every scale.
     // Contraction can move a threshold across the same progress value on different shader backends.
 #if __VERSION__ >= 400
     precise
 #endif
     float gradient = gl_FragCoord.x * .06711056 + gl_FragCoord.y * .00583715;
-    float pattern = fract(52.9829189 * fract(gradient));
+    return fract(52.9829189 * fract(gradient));
+}
+
+// Discards this level's pixel where the other level keeps it.
+void levelDissolve() {
+    if (v_levelDissolve == 0.0) { return; }
+    float progress = clamp((u_levelClock - abs(v_levelDissolve)) * (1.0 / LEVEL_DISSOLVE), 0.0, 1.0);
+    float pattern = dissolveThreshold();
     if (v_levelDissolve > 0.0 ? pattern >= progress : pattern < progress) { discard; }
 }
 #endif

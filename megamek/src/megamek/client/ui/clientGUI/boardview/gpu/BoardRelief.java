@@ -5390,7 +5390,7 @@ final class BoardRelief {
         return point;
     }
 
-    /** Clip the shared cliff to the mouth's rim and bed; recess only rock that would enter the falling sheet. */
+    /** Fit the shared cliff between the sloping riverbed and the falling sheet. */
     private Vector3 waterWallPoint(int e, Edge edge, float parameter, float t, float z, BoardSurface.Side side) {
         float a = along(e, side.a()), b = along(e, side.b());
         float u = Math.clamp((t - a) / Math.max(.00001f, b - a), 0, 1);
@@ -5416,11 +5416,19 @@ final class BoardRelief {
             float first = along(e, waterline[e * per]), last = along(e, waterline[((e + 1) % 6) * per]);
             if (t >= first && t <= last) {
                 float clearance = metres(.35f) * smooth((z - low) / m) * smooth((rim.z - z) / m);
-                float intrusion = (point.x - rim.x) * edge.nx + (point.y - rim.y) * edge.ny + clearance;
-                // Each adjoining wall has its own normal. Recess their interiors, but retain the shared
-                // corner column or the two clearances pull it apart behind the joined falling sheets.
-                intrusion *= smooth(Math.min(t, 1 - t) / .3f);
-                if (intrusion > 0) { point.add(-edge.nx * intrusion, -edge.ny * intrusion, 0); }
+                float reach = (point.x - rim.x) * edge.nx + (point.y - rim.y) * edge.ny;
+                float corner = Math.min(t, 1 - t);
+                float shift = 0;
+                if (self.depth() > 0 && !self.molten() && !tile.frozen()) {
+                    // A deep bed falls away sharply behind the lip. Recessing the wall past it
+                    // exposes the bed's underside through gaps in the streams. Keep the shared foot.
+                    float limit = .32f * (rim.z - z) / self.depth();
+                    clearance = Math.min(clearance, limit);
+                    shift = Math.min(0, reach + limit) * smooth((z - low) / contact) * smooth(corner / .09f);
+                }
+                // Adjoining walls have different normals. Keep their shared corner column fixed.
+                shift += Math.max(0, reach + clearance) * smooth(corner / .3f);
+                point.add(-edge.nx * shift, -edge.ny * shift, 0);
             }
         }
         point.z = z;

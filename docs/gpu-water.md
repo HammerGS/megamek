@@ -277,13 +277,32 @@ a share based on its width and the flow crossing it. The receiving pool's
 depth has no effect on the supply. This is a visual approximation of steady
 flow. It never drains a hex or changes movement rules.
 
-`GpuWaterfall` integrates travel time along each curved column of the sheet.
-The speed at the crest depends on supply and accelerates under gravity over
-the full drop. Joined crests share a speed and texture phase at the corner.
+At a shallow outlet, the riverbed rises above the water on the free sides
+of the crest. The bed and the sheet share the same opening. Water gathers
+into that opening before it leaves the ledge, and permanently dry strips
+end at the crest. Exposed rocks below the lip take their water tint only
+from pools below them.
+
+The first strip of the waterfall mesh lies flat between the river and the
+crest. It keeps the river's depth, agitation, foam and reflections. The bed
+under a full-width approach stays submerged. As water turns over the lip,
+moving streaks of entrained air break up the transition to the falling sheet.
+
+`GpuWaterfall` measures the vertical drop from the crest to each row of
+the sheet. One level is six metres whatever the displayed level height.
+Water leaves horizontally, so a faster current carries it farther out over
+the lip without shortening the fall. At standard gravity the flight time
+is `sqrt(2 * dropMetres / 9.81)`, about 2.21 seconds for four levels.
+Foam and spray use the arrival time at the local height of the receiving pool.
+Each column samples that height at its final horizontal position, including
+the outward bend of the stream. This keeps the impact on sloping water.
+Joined crests share a speed and texture phase at the corner.
 OpenGL and Vulkan use the same `water-sheet.glsl` and `water-discharge.glsl`.
 The coordinate along the crest and the time a packet left it determine which
-strands are thick, thin or separated. The clock accumulates at the square root
-of the scenario gravity so changes in gravity preserve animation phase.
+strands are thick, thin or separated. The river current, falling sheet,
+foam and spray share a clock that advances at the square root of the scenario
+gravity in g. Changes in gravity preserve animation phase. Wind and rain
+keep their own timing.
 
 The bottom row supplies each spray launch with a position, crest coordinate,
 travel time and thickness. The vertex shader samples the arriving water at
@@ -293,10 +312,23 @@ mouth are still 80 puffs, 64 beads and 12 mist sprites. No readback or
 per-frame mesh update is needed.
 
 The receiving pool uses two segments of that landing line for foam and
-agitation. Foam persists between surges and travels outward. OpenGL draws
-the pool, sheet and spray in that order to keep the contact visible.
-Vulkan projects the closest impact onto the existing wave vertices and draws
-the spray after water depth has been written.
+agitation. Foam persists between surges and travels outward. The sheet fades
+into the boil as it enters the pool. Both renderers draw the pools first,
+then the falling sheets and finally the spray.
+
+Vulkan uses the opaque scene for refraction. At the bank the visible bed
+can be farther away than the vertical depth suggests. The eye ray supplies
+the extra optical depth there. On a steep grade a ray can pass through the
+surface and miss the bed altogether. Scattered light fills that part of the
+column so the sky cannot appear as a blue strip across the stream.
+
+A gap in a falling sheet can reveal a lower pool belonging to another
+terrain chunk. Vulkan blends the streams over the completed water surface
+within the same pass. This preserves the lower pool without another scene
+copy. Devices without independent color and ID blending use a screen-space
+coverage pattern. The closest impact is projected onto the wave vertices.
+Spray uses the existing depth attachment to fade into the receiving water
+and rock at the point of contact.
 
 Water that runs into the board edge, rivers included, is cut off there with the
 board and shows a cut surface. The cut shares

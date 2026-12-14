@@ -338,7 +338,10 @@ final class GpuWaterCover {
         // Exterior walls stand outside the basin. A recess beneath the upper pool's footprint is still solid
         // rock, not an infinitely deep water column. Only lower pools can submerge this side of the cliff;
         // the basin's own submerged walls are handled above.
-        int ceiling = cliff(a) && cliff(b) && cliff(c) ? surface.tile.elevation() : Integer.MAX_VALUE;
+        // Shoulder rocks extend down to the bed. Their exposed roots belong to the same cliff,
+        // even where they tuck back under the upper pool in plan view.
+        boolean exterior = surface.fallRock(face) || cliff(a) && cliff(b) && cliff(c);
+        int ceiling = exterior ? surface.tile.elevation() : Integer.MAX_VALUE;
         coveredPolygons(face, waters, ceiling,
               p -> GpuTerrain.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
     }

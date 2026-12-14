@@ -12,12 +12,46 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class GpuWaterBedMeshTest {
+    @Test
+    void riverbedStaysWetUnderTheHorizontalApproachOfJoinedFalls() throws Exception {
+        var scene = BoardScenes.installedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var tile = scene.tile(new Coords(6, 4));
+        var surface = new BoardSurface(scene, tile);
+        assertTrue(surface.waterfalls.size() > 1);
+        var plan = GpuTerrain.prepareSculpt(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
+              new HashMap<>());
+        var triangles = BoardScenes.blendedTriangles(plan);
+        var bed = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+        for (var drop : surface.waterfalls) {
+            var grid = GpuWaterfall.grid(surface, drop);
+            var middle = grid[grid.length / 2];
+            var point = new Vector3(middle[0]).lerp(middle[1], .5f);
+            float z = BoardSurface.sampleHeight(bed, point.x, point.y, Float.NaN);
+            assertTrue(z < point.z, "Sample the submerged bed between the pool mesh and the crest");
+            boolean found = false;
+            for (var triangle : triangles) {
+                var a = triangle.a().vertex();
+                var b = triangle.b().vertex();
+                var c = triangle.c().vertex();
+                var face = new BoardSurface.Face(a.position, b.position, c.position, BoardSurface.Finish.BED);
+                float drawn = face.height(point.x, point.y);
+                if (!Float.isFinite(drawn) || Math.abs(drawn - z) > .001f) { continue; }
+                found = true;
+                for (var vertex : List.of(a, b, c)) {
+                    assertTrue(vertex.color.a < .25f && vertex.color.b < .125f, "Dry stripe at " + point);
+                }
+            }
+            assertTrue(found, "The crest must still have a bed");
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({
           "Map Pack Savannahs/16x17 River Delta-Drainage Basin 1 (Savannah).board, 8, 12",

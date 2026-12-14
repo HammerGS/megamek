@@ -8,6 +8,7 @@ layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
+layout(constant_id=0) const bool blendStreams = false;
 
 layout(set=0,binding=6) uniform sampler2DArray u_field;
 layout(set=0,binding=7) uniform sampler2DArray u_detail;
@@ -90,9 +91,15 @@ vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
     return textureGrad(u_ocean, vec3(position * scale, band), dx * scale, dy * scale);
 }
 
+// Vertical depth to the opaque surface behind this pixel along the eye ray.
+float submergedDepth(vec3 V, float z) {
+    float travel = (gl_FragCoord.z - z) / dot(V, waterDepthGradient(z));
+    return V.z * travel / WATER_LEVEL;
+}
+
 void main() {
-    bool fall = surface.x == 1.0;
-    bool cut = surface.x == 2.0;
+    bool fall = surface.x > 0.0;
+    bool cut = surface.x < 0.0;
     vec3 V = towardEye(world);
     vec3 L = normalize(-u_light[2].xyz);
     vec3 N = normalize(direction);
@@ -103,24 +110,53 @@ void main() {
     float variance = specularVariance(N);
     vec2 planeSlope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
     vec2 dx = dFdx(p), dy = dFdy(p);
-    float drop = fall ? clamp(tint.x, 0.0, 1.0) : 0.0;
     vec2 sheetDx = dFdx(texCoord), sheetDy = dFdy(texCoord);
 
-    // Evaluate the current's derivatives before choosing the sheet or pool. The masks keep
-    // sheets and board sections out of the turbulence and bank lookups.
-    bool pool = !fall && !cut;
+    // The first strip of the fall is still horizontal river. Keep its waves, refraction
+    // and foam, and only pay for both paths while water is turning over the rock.
+    FallingWater stream;
+    float spill = 0.0;
+    if (fall) {
+        stream = fallingWater(u_detail, 0.0, texCoord, sheetDx, sheetDy, tint.rgb);
+        spill = stream.spill;
+    }
     vec2 uv = (world.xy * surface.y - surface.zw) / vec2(textureSize(u_field, 0).xy);
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
     float shore = (field.r * 2.0 - 1.0) * .4;
     float depth = field.g * 4.0;
+    // At a bank the vertical column can be ankle-deep while the eye sees gravel across
+    // the river. Keep that bed submerged. Leave the physical depth for current and waves.
+    float optical = depth;
+    float wetBank = 0.0;
+    float lip = fall ? 1.0 - smoothstep(0.0, .25, texCoord.y) : 1.0;
+    float beyond = 0.0;
+    if (!cut && lip > 0.0) {
+        float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
+        float sight = z > 0.0 ? submergedDepth(V, z) : depth + 2.0;
+        // A grazing ray through a sloping pool can leave it above the bed and hit
+        // distant terrain or sky. Keep nearby submerged detail, then scatter the rest.
+        beyond = smoothstep(max(.03, depth * .6), depth + .3, sight) * smoothstep(.08, .48, length(N.xy));
+        beyond = max(beyond, smoothstep(.5, 1.65, sight - depth));
+        wetBank = lip * smoothstep(.04, .46, sight) * (1.0 - smoothstep(0.0, .08, shore));
+        optical = mix(depth, max(depth, min(sight, 1.25)), wetBank);
+        if (fall) {
+            // The opaque snapshot has no river in it. Fill gaps above the sill with the
+            // upstream surface until the cliff itself is visible between the streams.
+            float behind = wetBank * (1.0 - stream.cover);
+            spill *= 1.0 - behind;
+            stream.cover += behind;
+        }
+    }
+    bool pool = !cut && spill < 1.0;
     vec2 current = waterSurfaceCurrent(field);
     float flowing = waterFlowShare(current);
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
-    float tilt = length(N.xy);
+    // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
+    float tilt = fall ? 0.0 : length(N.xy);
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
     if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
-    float agitation = pool ? max(tint.z, .48 * wake.g) : 0.0;
+    float agitation = pool ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
     float detail = rainRippleDetail(dx, dy);
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
     // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
@@ -128,7 +164,7 @@ void main() {
     vec3 turbulence = textureLod(u_surfaceNoise, rainNoiseAt(p * .035), 0.0).rgb;
     vec2 bend = (turbulence.gb - .5) * .12;
     vec2 bendDx = dFdx(bend), bendDy = dFdy(bend);
-    LiquidFlow flow = liquidFlow(u_levelClock, 2.4, broad.g);
+    LiquidFlow flow = liquidFlow(u_fallTime, 2.4, broad.g);
     vec2 wx = CROSSING * dx, wy = CROSSING * dy;
     vec2 drift = u_waterWind.z > 0.0 ? vec2(sin(u_levelClock * .47), cos(u_levelClock * .31)) * .025 : vec2(0.0);
     vec2 a = liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0);
@@ -145,13 +181,14 @@ void main() {
           agitation, broad, small, uv, fieldPerHex);
 
     if (cut && !gl_FrontFacing) discard;
-    waterCoast = fall ? 0.0 : 1.0 - flowing;
-    waterOpen = fall ? 0.0 : waterOffshore(world.xy);
-    vec4 palette = waterPalette(tint.w);
+    waterCoast = (1.0 - spill) * (1.0 - flowing);
+    waterOpen = spill < 1.0 ? waterOffshore(world.xy) : 0.0;
+    vec4 palette = waterPalette(fall ? surface.x - 1.0 : tint.w);
     vec3 sunlight = sunlightAt(world);
     vec3 sun = directLight(sunlight, dot(face, L));
     vec3 sky = u_illumination[1].rgb;
     vec3 light = sky + sun * max(L.z, 0.0);
+    float coverage = 1.0;
     vec3 color;
     if (cut) {
         // A board-edge section shows the column below its surface, without surface glints.
@@ -163,11 +200,7 @@ void main() {
         float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
         vec3 bed = vec3(0.0);
         if (z > 0.0) {
-            // Solve (clip.z - t * step.z) / (clip.w - t * step.w) = z along the eye ray.
-            // gl_FragCoord.w is 1 / clip.w in both perspective and orthographic views.
-            vec4 ray = u_view * vec4(V, 0.0);
-            float travel = (gl_FragCoord.z - z) / (gl_FragCoord.w * (ray.z - z * ray.w));
-            float submerged = max(0.0, tint.y + V.z * travel / WATER_LEVEL);
+            float submerged = max(0.0, tint.y + submergedDepth(V, z));
             waterCoast = 0.0;
             bed = incident(gl_FragCoord.xy) * waterBedTint(palette, submerged);
         }
@@ -175,21 +208,17 @@ void main() {
     } else {
         if (dot(N, face) < 0.0) N = -N;
         float edge = 1.0;
-        float foam;
-        float rough;
+        float foam = 0.0;
+        float rough = .16;
         float froth = 1.0;
         float aerated = 0.0;
         float crest = 0.0;
         float rainCrest = 0.0;
-        if (fall) {
-            FallingWater stream = fallingWater(u_detail, 0.0, texCoord, sheetDx, sheetDy, tint.rgb);
-            edge = stream.cover;
-            foam = stream.white;
-            froth = stream.light;
-            rough = mix(.16, .45, stream.air);
-            depth = mix(depth, .12 + .27 * stream.volume, smoothstep(.0, .08, drop));
-        } else {
-            edge = smoothstep(0.0, .02, shore);
+        vec3 baseNormal = N;
+        vec3 sheetLight = light;
+        if (pool) {
+            if (fall) N = vec3(0.0, 0.0, 1.0);
+            edge = max(wetBank, smoothstep(0.0, .02, shore));
             vec4 fetch = waterFetch(world.xy);
             vec3 energy = waterWaveEnergy(world.xy, field, fetch);
             float openWater = smoothstep(0.0, 4.0, dot(fetch, vec4(1.0)));
@@ -249,8 +278,8 @@ void main() {
             light *= clamp(1.0 - dot(large, normalize(L.xy + vec2(0.0, .001))) * 1.1, .6, 1.4);
 
             float churn = mix(.55, 1.0, detail);
-            float wash = foamCoverage(depth, shore);
-            float boil = 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
+            float wash = foamCoverage(optical, shore);
+            float boil = fall ? 0.0 : 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
             if (boil > 0.0) {
                 boil *= waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
             }
@@ -280,6 +309,14 @@ void main() {
             rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
         }
+        if (fall) {
+            N = normalize(mix(N, fallNormal(baseNormal, stream.ripple), spill));
+            edge = stream.cover * mix(edge, 1.0, spill);
+            foam = mix(foam, stream.white, spill);
+            froth = mix(froth, stream.light, spill);
+            rough = mix(rough, mix(.16, .45, stream.air), spill);
+            light = mix(light, sheetLight, spill);
+        }
         N = shadingNormal(N, face, V);
         rough = max(rough, boardRoughness(.16, variance));
         const vec3 f0 = vec3(.02037);
@@ -302,18 +339,17 @@ void main() {
             float knee = .225 * max(L.z, 0.0);
             if (glint > knee) glint = knee + knee * (glint - knee) / glint;
         }
-        vec2 pixel = fall ? gl_FragCoord.xy : refractedPixel(refract(-V, N, .7502), depth * edge, planeSlope);
-        vec3 bed = incident(pixel);
-        vec3 white = toLinear(vec3(.94, .97, 1.0)) * light;
-        vec3 column;
-        if (fall) {
-            vec3 scatter = mix(waterShallows(palette), waterScatter(palette), smoothstep(.1, 1.6, depth));
-            column = mix(scatter * light, bed, waterTransmission(palette, depth));
-        } else {
+        vec3 white = toLinear(vec3(.94, .97, 1.0))
+              * mix(light, fallIrradiance(light, sky, sunlight * max(L.z, 0.0)), spill);
+        vec3 bed = vec3(0.0);
+        vec3 column = vec3(0.0);
+        if (pool) {
+            vec2 pixel = refractedPixel(refract(-V, N, .7502), depth * edge * (1.0 - spill), planeSlope);
+            bed = mix(incident(pixel), .28 * waterShallows(palette) * light, beyond * (1.0 - wetBank));
             vec3 body;
             float opacity;
-            vec3 kept = waterTransmission(palette, depth);
-            waterBody(palette, depth, kept, waterScatter(palette), light, broad.r, crest, river.milk,
+            vec3 kept = waterTransmission(palette, optical);
+            waterBody(palette, optical, kept, waterScatter(palette), light, broad.r, crest, river.milk,
                   small.b, running, body, opacity);
             float behind = max(dot(normalize(-V.xy + 1e-5), normalize(L.xy + 1e-5)), 0.0);
             body += waterShallows(palette) * (sun * (.15 + .85 * behind * behind) * .6 + light * .25)
@@ -325,13 +361,30 @@ void main() {
             // The refraction snapshot also contains rocks and objects with no bank profile.
             // Apply the column tint once, across the entire visible bed.
             waterCoast = 0.0;
-            vec3 transmission = waterBedTint(palette, depth);
+            vec3 transmission = waterBedTint(palette, optical);
             column = body + bed * transmission * (1.0 - opacity);
         }
+        float through = 0.0;
+        if (fall) {
+            // A gap in the sheet sees the finished lower pool, which isn't in the
+            // opaque refraction snapshot. Only send the stream's own light to the blend.
+            vec3 kept = waterTransmission(palette, .04 + .28 * stream.volume);
+            vec3 scatter = mix(waterScatter(palette), waterShallows(palette), .4);
+            float clarity = dot(kept, vec3(.2126, .7152, .0722));
+            through = spill * clarity * (1.0 - foam) * (1.0 - fresnel);
+            column = mix(column, scatter * light * (1.0 - clarity), spill);
+        }
         vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0);
-        color = mix(bed, mix(water, white * froth, foam), edge);
+        vec3 lit = mix(water, white * froth, foam);
+        if (fall) {
+            coverage = edge * (1.0 - through);
+            if (!blendStreams && coverage <= dissolveThreshold()) discard;
+            color = lit / (1.0 - through);
+        } else {
+            color = mix(bed, lit, edge);
+        }
     }
     levelDissolve();
-    outColor = vec4(toDisplay(exposed(color)), 1.0);
+    outColor = vec4(toDisplay(exposed(color)), blendStreams ? coverage : 1.0);
     outID = objectID;
 }

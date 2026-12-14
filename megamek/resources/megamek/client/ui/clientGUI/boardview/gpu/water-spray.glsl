@@ -4,6 +4,7 @@
 #define waterSprayFlag
 uniform float u_fallTime;
 uniform float u_metre;
+uniform float u_levelHeight;
 uniform float u_gravity;
 uniform vec4 u_sprayPath[5];
 uniform vec3 u_cameraDirection;
@@ -26,9 +27,11 @@ void waterSpray(inout vec4 pos) {
     vec2 landing = abs(a_texCoord0) - 1.0;
     v_diffuseUV = step(vec2(0.0), a_texCoord0);
     #endif
-    float gravity = @STANDARD_GRAVITY@ * u_metre;
+    // Solve in metres and gravity-scaled seconds. The board can stretch its vertical axis.
+    vec3 units = vec3(u_metre, u_metre, u_levelHeight / @METRES_PER_LEVEL@);
+    float gravity = @STANDARD_GRAVITY@;
     float mist = step(0.75, a_color.a), droplet = step(0.25, a_color.a) - mist;
-    float speed = a_color.b * @SPRAY_SPEED@ * u_metre;
+    float speed = a_color.b * @SPRAY_SPEED@;
     vec3 aim = normalize(a_normal);
     // Keep the schedule independent of the hit. Sample the packet once at launch, so a later
     // surge cannot redirect airborne droplets. Only real elapsed seconds drive the wind trail.
@@ -44,13 +47,13 @@ void waterSpray(inout vec4 pos) {
     speed *= .38 + .62 * volume;
     float life = mix(2.0 * speed * flight.z / gravity, period, mist);
     vec3 p = pos.xyz + vec3(jitter * .46 * u_metre, 0.0);
-    p += flight * (speed * t) * (1.0 - mist);
-    p.z -= 0.5 * gravity * t * t * (1.0 - mist);
+    p += units * flight * (speed * t) * (1.0 - mist);
+    p.z -= 0.5 * units.z * gravity * t * t * (1.0 - mist);
     if (mist > 0.5) {
         float tick = min(t * 2.0 * sqrt(@STANDARD_GRAVITY@ / max(.01, u_gravity)), 9.0);
         int first = min(int(tick), 8);
         vec2 carried = mix(sprayOffset(first), sprayOffset(first + 1), tick - float(first));
-        p += vec3((flight.xy * (0.8 * t) + 2.0 * carried) * u_metre, speed * t);
+        p += units * vec3(flight.xy * (0.8 * t) + 2.0 * carried, speed * t);
     }
     float age = t / life;
     float alive = step(t, life) * smoothstep(.03, .55, volume);
@@ -59,7 +62,7 @@ void waterSpray(inout vec4 pos) {
     float size = mix(mix(puff, mix(.036, .087, seed), droplet),
           mix(2.4, 4.5, seed) * (.6 + 1.1 * age), mist) * u_metre * alive * (.52 + .48 * volume);
     // The quad faces the camera; a droplet's is drawn out along its flight on screen, a short streak.
-    vec3 velocity = flight * speed - vec3(0.0, 0.0, gravity * t);
+    vec3 velocity = units * (flight * speed - vec3(0.0, 0.0, gravity * t));
     vec3 onScreen = velocity - u_cameraDirection * dot(velocity, u_cameraDirection);
     vec3 across = normalize(cross(u_cameraDirection, u_cameraUp));
     vec3 along = normalize(cross(across, u_cameraDirection));

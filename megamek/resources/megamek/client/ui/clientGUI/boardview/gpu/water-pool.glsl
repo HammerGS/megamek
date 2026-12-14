@@ -34,7 +34,9 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // The pool's own surface. A fall starts with exactly this look where it leaves its pool, from the same field,
     // ripples, foam and agitation at the same place, so the two join without a seam; only its curving lip then
     // turns into falling water.
-    vec3 surfaceNormal = normalize(v_normal);
+    // The sheet's interpolated normal starts leaning on the flat approach. Only the sheet
+    // uses that bend. Giving it to the river too turns the entire ledge into a steep rapid.
+    vec3 surfaceNormal = falling ? vec3(0.0, 0.0, 1.0) : normalize(v_normal);
     vec4 field = texture(u_waterField, rest * u_waterFieldMap.xy + u_waterFieldMap.zw);
     float shore = (field.r * 2.0 - 1.0) * SHORE_RANGE;
     float depth = field.g * WATER_DEPTH_RANGE;
@@ -109,7 +111,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float running = flowing * smoothstep(0.0, 0.04, depth) * (1.0 - wetShore);
     float tilt = length(surfaceNormal.xy);
     float descent = running * smoothstep(.025, .28, tilt);
-    LiquidFlow flow = liquidFlow(u_rainTime, FLOW_CYCLE, broad.g);
+    LiquidFlow flow = liquidFlow(u_fallTime, FLOW_CYCLE, broad.g);
     float phase = flow.phase.x;
     float weightA = flow.weight.x, weightB = flow.weight.y;
     // Uncorrelated patterns blend with preserved variance, so flowing water never calms mid-cycle.
@@ -250,7 +252,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float whitecap = smoothstep(1.0 - .65 * whitecaps, 1.0 - .65 * whitecaps + laceEdge, mix(grainy, lace, .6))
           * smoothstep(0.0, .35, whitecaps) * mix(.55, 1.0, u_rainDetail);
     float foam = clamp(max(whitecap, max(max(rapids, drift), impact)) * churn, 0.0, 1.0);
-    float foamWater = falling ? 1.0 : foamCoverage(depth, shore);
+    float foamWater = foamCoverage(depth, shore);
     foam *= foamWater * (1.0 - wetShore * .94);
     foam = max(foam, min(1.0, breaker * churn * smoothstep(0.0, .012 + pixel, shore)));
 
@@ -264,7 +266,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec2 texels = fwidth(u_waterOceanScale.x > 0.0 ? rest * fineUV : position * 2.0) * OCEAN_SIZE;
     float calm = clamp(0.16 + 0.04 * u_waterWind.z, 0.16, 0.45);
     float footprint = clamp(calm + 0.06 * log2(1.0 + max(texels.x, texels.y)), 0.16, 0.45);
-    float roughness = falling ? footprint : waterSlopeRoughness(tilt, max(footprint, .22 * running));
+    float roughness = waterSlopeRoughness(tilt, max(footprint, .22 * running));
     roughness = max(roughness, antialiasedRoughness(calm, surfaceVariance));
     // Fires, lava, fungi and weapon fire light the water and glint on the same facets.
     vec3 localGlint = waterLocalLighting(illumination, normal, view, roughness, falling, sheet, sheetRoughness,

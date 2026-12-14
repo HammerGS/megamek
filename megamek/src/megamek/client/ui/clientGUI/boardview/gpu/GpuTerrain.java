@@ -5468,10 +5468,10 @@ final class GpuTerrain implements Disposable {
                           sheet.spray());
                 }
                 for (BoardSurface.Side drop : surface.waterfalls) {
-                    var cascade = field.sheet(surface, drop);
-                    destination.add(fall, mesh -> cascade.draw(mesh, surface, drop, field));
+                    var cascade = field.pools().sheet(surface, drop);
+                    destination.add(fall, mesh -> cascade.draw(mesh, surface, drop, field.pools()));
                     if (back != null) {
-                        destination.add(back, mesh -> cascade.draw(mesh, surface, drop, field));
+                        destination.add(back, mesh -> cascade.draw(mesh, surface, drop, field.pools()));
                     }
                     if (spray != null) {
                         destination.add(spray, mesh -> GpuWaterfall.spray(mesh, surface, drop, cascade));
@@ -8074,7 +8074,7 @@ final class GpuTerrain implements Disposable {
 
     private static MeshPartBuilder.VertexInfo waterVertex(GpuWaterShader.Field field, BoardSurface surface, Vector3 p,
           Vector3 normal, TextureRegion art) {
-        float red = surface.tile.liquid().molten() ? surface.lavaWallDistance(p) : field.agitation(p);
+        float red = surface.tile.liquid().molten() ? surface.lavaWallDistance(p) : field.pools().agitation(p);
         Color data = new Color(red, 0, 0, 1);
         return art == null ? vertex(p, normal, p.x / BoardGeometry.width(), -p.y / BoardGeometry.width(), data)
               : topVertex(p, surface.tile.coords(), art, data).setNor(normal);
@@ -8112,12 +8112,12 @@ final class GpuTerrain implements Disposable {
         return material;
     }
 
-    /** Shows the liquid's current frame, moved on by its current or, falling, down its fall; magma on its own clock. */
+    /** Authored liquid frames and their texture offsets follow the same gravity clock as procedural flow. */
     private void animateLiquid(LiquidSurface liquid) {
         GpuAssets.Animation<Texture> frames = assets.liquidAnimation(liquid.source());
         TextureAttribute texture = liquid.material().get(TextureAttribute.class, TextureAttribute.Diffuse);
         TextureAttribute emission = liquid.material().get(TextureAttribute.class, TextureAttribute.Emissive);
-        float liquidTime = emission == null ? clock : magmaClock;
+        float liquidTime = magmaClock;
         int index = frames.index(liquidTime);
         Texture frame = frames.frames().get(index);
         float offsetU = (liquidTime * liquid.current().u()) % 1;

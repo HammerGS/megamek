@@ -58,7 +58,17 @@ class BoardWaterfallTest {
         var rapid = sheets(feeder(2, 2, 2, 4, false)).getFirst();
         assertTrue(trickle.rate() < full.rate() && full.rate() < rapid.rate());
         assertTrue(trickle.start() > full.start() && full.start() > rapid.start());
-        assertTrue(trickle.at(.5f).delay() > full.at(.5f).delay() && full.at(.5f).delay() > rapid.at(.5f).delay());
+        var slow = trickle.streams().getFirst().columns();
+        var fast = rapid.streams().getFirst().columns();
+        int mid = slow.length / 2;
+        assertEquals(slow[mid][1], fast[mid][1]);
+        assertTrue(slow[mid][1].dst(slow[mid][2]) < fast[mid][1].dst(fast[mid][2]),
+              "A faster river carries farther out over the same crest");
+        assertEquals(trickle.at(.5f).point(), rapid.at(.5f).point());
+        assertTrue(trickle.times()[mid][0] < full.times()[mid][0] && full.times()[mid][0] < rapid.times()[mid][0],
+              "Faster water spends less time approaching the crest");
+        assertEquals(trickle.at(.5f).delay(), rapid.at(.5f).delay(), .0001f,
+              "Horizontal current cannot shorten a vertical fall");
         assertEquals(full.rate(), sheets(feeder(2, 0, 5, 4, false)).getFirst().rate(), .0001f);
         assertTrue(sheets(feeder(2, 0, 2, 7, false)).getFirst().at(.5f).delay() > full.at(.5f).delay() + .5f);
         var fork = sheets(feeder(2, 0, 2, 4, true));
@@ -67,6 +77,117 @@ class BoardWaterfallTest {
             assertTrue(arm.rate() > 0 && arm.rate() < full.rate(), "A fork shares its supply");
         }
         assertTrue(sheets(feeder(2, 0, 2, 2, false)).isEmpty(), "A grade cannot launch cliff spray");
+    }
+
+    @Test
+    void waterDropsSixMetresPerLevelRegardlessOfDisplayScale() {
+        var original = BoardGeometry.tuning();
+        try {
+            for (int height : new int[] { 12, 18, 24 }) {
+                BoardGeometry.tune(new BoardGeometry.Tuning(1, 1, 1, height, .8f));
+                for (int levels : new int[] { 3, 4, 7 }) {
+                    var sheet = sheets(feeder(2, 0, 2, levels, false)).getFirst();
+                    double seconds = Math.sqrt(2 * 6.0 * levels / BoardAtmosphere.STANDARD_GRAVITY);
+                    assertEquals(seconds, sheet.at(.5f).delay(), .0001);
+                    var columns = sheet.streams().getFirst().columns();
+                    int mid = columns.length / 2;
+                    for (int row = 1; row < columns[mid].length; row++) {
+                        double time = sheet.times()[mid][row];
+                        double fallen = (columns[mid][1].z - columns[mid][row].z) * 6.0 / height;
+                        assertEquals(fallen, .5 * BoardAtmosphere.STANDARD_GRAVITY * time * time, .0001);
+                    }
+                }
+            }
+        } finally {
+            BoardGeometry.tune(original);
+        }
+    }
+
+    @Test
+    void shallowStreamPassesBetweenExposedShouldersAtTheCrest() {
+        for (int direction = 0; direction < 6; direction++) {
+            var scene = scene(direction, 0);
+            var upper = new BoardSurface(scene, scene.tile(new Coords(3, 3)));
+            var drop = upper.waterfalls.getFirst();
+            var crest = upper.crest(drop);
+            var bed = upper.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            var sheet = GpuWaterfall.sheet(upper, drop, 1);
+            for (float s : new float[] { 1f / 6, 5f / 6 }) {
+                var p = crest.point(s);
+                assertTrue(BoardSurface.sampleHeight(bed, p.x, p.y, Float.NaN) > p.z,
+                      "Beside the stream, the ledge has to rise above the waterline");
+                assertEquals(0, sheet.at(s).thickness(), .001f, "Even rapids cannot pour through rock");
+            }
+            var middle = crest.point(.5f);
+            assertTrue(BoardSurface.sampleHeight(bed, middle.x, middle.y, Float.NaN) < middle.z);
+            assertTrue(sheet.at(.5f).thickness() > 0);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, mode = EnumSource.Mode.EXCLUDE, names = "FAR")
+    void cliffHidesTheBedBetweenStreamsAtJoinedFalls(TerrainLod lod) throws Exception {
+        var scene = BoardScenes.installedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var upper = new BoardSurface(scene, scene.tile(new Coords(6, 4)), lod);
+        var walls = upper.walls(scene, BoardGeometry.floor(scene));
+        var bed = upper.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
+        float metre = BoardRelief.metres(1);
+        int contacts = 0;
+        for (var drop : upper.waterfalls) {
+            var sheet = pools.sheet(upper, drop);
+            var columns = sheet.streams().getFirst().columns();
+            for (int i = 1; i < columns.length - 1; i++) {
+                if (sheet.landings()[i].thickness() > 0) { continue; }
+                float s = i / (columns.length - 1f);
+                assertTrue(columns[i][1].z <= upper.sill(drop, s).z + .001f, "Dry shoulder suspended above rock");
+                contacts++;
+            }
+            // Look into each curved cliff just below the lip. A recessed wall can close the
+            // cliff yet still show the underside of the sloping bed in front of that wall.
+            for (int column = 1; column < 20; column++) {
+                float s = column / 20f;
+                var outward = upper.crest(drop).normal(s);
+                var start = upper.sill(drop, s).mulAdd(outward, 3 * metre);
+                for (int row = 1; row <= 8; row++) {
+                    start.z -= .5f * metre;
+                    var ray = new Ray(start, new Vector3(outward).scl(-1));
+                    assertTrue(firstHit(ray, walls) < firstHit(ray, bed), "Exposed riverbed at " + start);
+                }
+            }
+        }
+        assertTrue(contacts > 0, "Exercise an interrupted stream beside a bank");
+    }
+
+    private static float firstHit(Ray ray, List<BoardSurface.Face> faces) {
+        float nearest = Float.POSITIVE_INFINITY;
+        var hit = new Vector3();
+        for (var face : faces) {
+            if (Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), hit)) {
+                nearest = Math.min(nearest, ray.origin.dst2(hit));
+            }
+        }
+        return nearest;
+    }
+
+    @Test
+    void streamsLandOnTheGradedPoolAtTheirFinalHorizontalPosition() throws Exception {
+        var scene = BoardScenes.installedScene("buildingsnobasement/lagomortis.board");
+        var upper = new BoardSurface(scene, scene.tile(new Coords(42, 35)));
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
+        int sloped = 0;
+        for (var drop : upper.waterfalls) {
+            var below = upper.tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
+            var receiving = new BoardSurface(scene, scene.tile(below));
+            for (var landing : pools.sheet(upper, drop).landings()) {
+                if (landing.thickness() == 0) { continue; }
+                var p = landing.point();
+                float z = BoardSurface.sampleHeight(receiving.waterFaces, p.x, p.y, Float.NaN);
+                assertEquals(z, p.z, .001f, "Stream and spray must meet the visible surface at " + p);
+                if (Math.abs(z - drop.lowA()) > .1f) { sloped++; }
+            }
+        }
+        assertTrue(sloped > 5, "Exercise the steep transitions between pools around Lagomortis 4336");
     }
 
     @Test
@@ -449,7 +570,7 @@ class BoardWaterfallTest {
             var solid = new ArrayList<>(upper.groundFaces().stream()
                   .filter(f -> f.finish() != BoardSurface.Finish.OUTCROP && f.finish() != BoardSurface.Finish.DRESSING).toList());
             solid.addAll(upper.walls(scene, BoardGeometry.floor(scene)));
-            Vector3[][] sheet = GpuWaterfall.grid(upper, upper.waterfalls.getFirst());
+            var sheet = GpuWaterfall.sheet(upper, upper.waterfalls.getFirst(), 1).streams().getFirst().columns();
             // Exercise the actual triangles as the sheet turns over the ledge, inside its frayed free sides.
             // Vertex-only checks miss the rock cutting through between consecutive water rows.
             for (int column = 3; column + 3 < sheet.length; column++) {

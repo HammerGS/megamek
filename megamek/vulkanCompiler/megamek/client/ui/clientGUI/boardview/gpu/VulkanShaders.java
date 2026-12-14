@@ -131,6 +131,7 @@ public final class VulkanShaders {
         if (file.equals("spray.vert")) {
             String motion = read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(GpuWaterfall.SPRAY_SPEED))
                   .replace("// WATER_DISCHARGE", read("water-discharge.glsl"))
+                  .replace("@METRES_PER_LEVEL@", Float.toString(GpuWaterfall.METRES_PER_LEVEL))
                   .replace("@STANDARD_GRAVITY@", Float.toString(BoardAtmosphere.STANDARD_GRAVITY));
             return prefix + read("board-parameters.glsl") + "\n" + source.replace("// SPRAY_MOTION", motion);
         }

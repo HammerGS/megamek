@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -54,12 +55,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         long bytes() { return bytes; }
     }
 
-    // xyz, normal, sheet UV, drop, fray or cut depth, agitation or sheet height, palette, mode and field map.
+    // The sheet uses all four interpolated colour channels. Its constant palette travels with the flat mode.
     private static final int STRIDE = 16;
-    private static final int SURFACE = 0, FALL = 1, CUT = 2;
+    private static final int CUT = -1, SURFACE = 0, FALL = 1;
     private final boolean molten;
     private final List<GpuWaterShader.Field.Prepared> fields = new ArrayList<>();
     private final List<Patch> patches = new ArrayList<>();
+    private final List<Patch> curtains = new ArrayList<>();
     private final Map<Vector3, Integer> indices = new HashMap<>();
     private MeshBuilder falls;
     private final FloatArray launches = new FloatArray();
@@ -121,10 +123,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     /** Only still or flowing surface sheets are cacheable. Chunks with waterfalls or lava use collect directly. */
     Section capture(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
-        int first = patches.size(), fieldCount = fields.size(), spray = launches.size;
+        int first = patches.size(), fieldCount = fields.size(), falling = curtains.size();
         collect(scene, prepared, owners);
         if (fields.size() == fieldCount) { return null; }
-        if (molten || launches.size != spray) { throw new IllegalStateException("Cannot cache lava or waterfall spray"); }
+        if (molten || curtains.size() != falling) { throw new IllegalStateException("Cannot cache lava or waterfalls"); }
         // A field without visible triangles still contributes to the neighbouring chunks' atlas margins.
         return new Section(fields.getLast(), patches.subList(first, patches.size()), lastDigest);
     }
@@ -137,11 +139,15 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         patches.addAll(section.patches);
     }
 
-    int vertexFloats() { return patches.stream().mapToInt(p -> p.vertices.length).reduce(0, Math::addExact); }
-    int indexCount() { return patches.stream().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
+    // A stream seen edge-on can have a different hex's pool behind it. Resolve all pools
+    // before blending the falling water, independent of chunk order and cached sections.
+    private Stream<Patch> ordered() { return Stream.concat(patches.stream(), curtains.stream()); }
+
+    int vertexFloats() { return ordered().mapToInt(p -> p.vertices.length).reduce(0, Math::addExact); }
+    int indexCount() { return ordered().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
 
     VulkanMaterials.Water pack(Sink sink, boolean wetland, BoardScene scene) {
-        if (patches.isEmpty()) {
+        if (patches.isEmpty() && curtains.isEmpty()) {
             layout = null;
             return wetland ? water(0, 0, null, null, null) : null;
         }
@@ -176,9 +182,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     private void emit(Sink sink, Layout atlas) {
-        for (var patch : patches) {
-            sink.water(patch.owner(), patch.vertices(), patch.indices(), atlas);
-        }
+        ordered().forEach(patch -> sink.water(patch.owner(), patch.vertices(), patch.indices(), atlas));
     }
 
     /** Surface pools share the ripple mip chain even on boards without any open water. */
@@ -207,7 +211,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         // settings. Include jitter and sprite size, or a full mist lifetime in the strongest wind.
         float speed = data.b * GpuWaterfall.SPRAY_SPEED;
         float travel = 2 * speed * speed * direction.z / BoardAtmosphere.STANDARD_GRAVITY;
-        float reach = BoardRelief.metres(data.a > .75f ? 24 : travel + 6);
+        float reach = Math.max(BoardRelief.metres(1), GpuWaterfall.verticalMetre()) * (data.a > .75f ? 24 : travel + 6);
         sprayBounds.ext(origin.x - reach, origin.y - reach, origin.z - reach)
               .ext(origin.x + reach, origin.y + reach, origin.z + reach);
     }
@@ -222,53 +226,52 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         var normals = BoardSurface.vertexNormals(faces);
         var cuts = surface.cutFaces;
         palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
-        boolean falling = !tile.frozen() && !picking.waterfalls().isEmpty();
-        if (falling) {
+        if (!faces.isEmpty() || !cuts.isEmpty()) {
+            int[] order = new int[3 * (faces.size() + cuts.size())];
+            vertices = new float[STRIDE * (normals.size() + 3 * cuts.size())];
+            next = 0;
+            top = BoardGeometry.waterZ(tile);
+            indices.clear();
+            int at = 0;
+            for (var face : faces) {
+                order[at++] = index(face.a(), normals, surface);
+                order[at++] = index(face.b(), normals, surface);
+                order[at++] = index(face.c(), normals, surface);
+            }
+            for (var face : cuts) {
+                var normal = molten ? face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a())).nor() : Vector3.Z;
+                order[at++] = vertex(face.a(), normal, CUT);
+                order[at++] = vertex(face.b(), normal, CUT);
+                order[at++] = vertex(face.c(), normal, CUT);
+            }
+            patches.add(new Patch(tile.coords(), vertices, order));
+        }
+        if (!tile.frozen() && !picking.waterfalls().isEmpty()) {
             if (falls == null) {
                 falls = new MeshBuilder();
                 falls.begin(new VertexAttributes(VertexAttribute.Position(), VertexAttribute.Normal(),
                       VertexAttribute.TexCoords(0), VertexAttribute.ColorUnpacked(),
                       new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_material")), GL20.GL_TRIANGLES);
             }
-            // Use the authored sheet's full vertex layout, leaving its alpha channel for the pool palette.
             for (var side : picking.waterfalls()) {
                 var sheet = field.pools().sheet(surface, side);
-                sheet.draw(falls, surface, side, null);
+                sheet.draw(falls, surface, side, field.pools());
                 if (!molten) { GpuWaterfall.spray(surface, side, sheet, this); }
             }
-        }
-        int[] order = new int[3 * (faces.size() + cuts.size()) + (falling ? falls.getNumIndices() : 0)];
-        if (order.length == 0) { return; }
-        vertices = new float[STRIDE * (normals.size() + 3 * cuts.size() + (falling ? falls.getNumVertices() : 0))];
-        next = 0;
-        top = BoardGeometry.waterZ(tile);
-        indices.clear();
-        int at = 0;
-        for (var face : faces) {
-            order[at++] = index(face.a(), normals, surface);
-            order[at++] = index(face.b(), normals, surface);
-            order[at++] = index(face.c(), normals, surface);
-        }
-        for (var face : cuts) {
-            var normal = molten ? face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a())).nor() : Vector3.Z;
-            order[at++] = vertex(face.a(), normal, CUT);
-            order[at++] = vertex(face.b(), normal, CUT);
-            order[at++] = vertex(face.c(), normal, CUT);
-        }
-        if (falling) {
             short[] local = new short[falls.getNumIndices()];
             falls.getIndices(local, 0);
-            for (short index : local) { order[at++] = next + Short.toUnsignedInt(index); }
-            falls.getVertices(vertices, next * STRIDE);
-            for (int i = next * STRIDE; i < vertices.length; i += STRIDE) {
-                vertices[i + 11] = palette;
-                vertices[i + 12] = FALL;
+            int[] order = new int[local.length];
+            for (int i = 0; i < local.length; i++) { order[i] = Short.toUnsignedInt(local[i]); }
+            float[] sheet = new float[STRIDE * falls.getNumVertices()];
+            falls.getVertices(sheet, 0);
+            for (int i = 0; i < sheet.length; i += STRIDE) {
+                sheet[i + 12] = FALL + palette;
                 // The shared shadow pass treats material.z as an alpha cutoff.
-                if (molten) { vertices[i + 14] = 0; }
+                if (molten) { sheet[i + 14] = 0; }
             }
+            (molten ? patches : curtains).add(new Patch(tile.coords(), sheet, order));
             falls.clear();
         }
-        patches.add(new Patch(tile.coords(), vertices, order));
     }
 
     private int index(Vector3 p, Map<Vector3, Vector3> normals, BoardSurface surface) {

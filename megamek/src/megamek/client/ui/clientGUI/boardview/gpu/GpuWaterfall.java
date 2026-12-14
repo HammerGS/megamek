@@ -29,6 +29,8 @@ final class GpuWaterfall {
     private static final float BULGE = .7f;
     /** Speed in metres per second at the lip of the lava sheet at standard gravity. */
     private static final float LAVA_INLET = 2.4f;
+    /** Water falls six metres per board level, independent of the map's vertical exaggeration. */
+    static final float METRES_PER_LEVEL = 6;
     // Both the torn edges and the splash below them sample the discharge at the time of release.
     private static final float STAGGER_X = .024f, STAGGER_Y = .033f;
     private static final float SURGE = .54f, FOLD = .22f, RIPPLE = .095f, WARP = .68f;
@@ -90,12 +92,15 @@ final class GpuWaterfall {
             Vector3 base = crest.point(s), direction = crest.normal(s);
             if (surface.tile.frozen()) { base.z = top; }
             float localLip = surface.lipWidth(drop.edge(), s, lip);
-            float landing = offset(localLip, height, fillet, thrown, rows - 1);
+            // Sample the final, deflected footprint. On a graded pool even the small
+            // bulge can put the visible tip and all of its spray above the water.
+            float bulge = stream * BULGE * BoardGeometry.hexScale();
+            float landing = offset(localLip, height, fillet, thrown, rows - 1) + bulge;
             float landingX = base.x + direction.x * landing, landingY = base.y + direction.y * landing;
             float landingZ = surface.receivingHeight(drop, landingX, landingY);
             for (int r = 0; r < rows; r++) {
                 float offset = offset(localLip, height, fillet, thrown, r)
-                      + stream * BULGE * BoardGeometry.hexScale() * (float) Math.pow(fall[r], .65f);
+                      + bulge * (float) Math.pow(fall[r], .65f);
                 float descent = (top - z[r]) / height;
                 result[i][r] = new Vector3(base.x, base.y, base.z + (landingZ - base.z) * descent).mulAdd(direction, offset);
             }
@@ -121,7 +126,7 @@ final class GpuWaterfall {
             Landing[] result = new Landing[columns.length];
             float[] times = new float[columns[0].length];
             for (int i = 0; i < columns.length; i++) {
-                flightTimes(columns[i], LAVA_INLET, times);
+                lavaFlightTimes(columns[i], times);
                 Vector3 foot = columns[i][times.length - 1];
                 float stagger = (foot.x * STAGGER_X + foot.y * STAGGER_Y) / BoardRelief.metres(1);
                 result[i] = new Landing(foot, across[first + i], times[times.length - 1] + stagger, thickness(i));
@@ -229,19 +234,21 @@ final class GpuWaterfall {
         return new Stream(first, stream, first > 0 || !joinA, last < base.length - 1 || !joinB);
     }
 
-    /** Integrate ds/v along the rounded path. Adjacent mouths share time zero at the crest. */
-    private static void flightTimes(Vector3[] path, float inlet, float[] times) {
-        float metre = BoardRelief.metres(1), speed = inlet;
-        times[0] = -path[0].dst(path[1]) / (metre * inlet);
+    /** Viscous lava follows the rounded rock. Integrate ds/v along its path. */
+    private static void lavaFlightTimes(Vector3[] path, float[] times) {
+        float metre = BoardRelief.metres(1), speed = LAVA_INLET;
+        times[0] = -path[0].dst(path[1]) / (metre * LAVA_INLET);
         times[1] = 0;
         for (int r = 2; r < path.length; r++) {
             float distance = path[r].dst(path[r - 1]) / metre;
             float fallen = Math.max(0, path[1].z - path[r].z) / metre;
-            float next = (float) Math.sqrt(inlet * inlet + 2 * BoardAtmosphere.STANDARD_GRAVITY * fallen);
+            float next = (float) Math.sqrt(LAVA_INLET * LAVA_INLET + 2 * BoardAtmosphere.STANDARD_GRAVITY * fallen);
             times[r] = times[r - 1] + 2 * distance / (speed + next);
             speed = next;
         }
     }
+
+    static float verticalMetre() { return BoardGeometry.level() / METRES_PER_LEVEL; }
 
     /** Horizontal distance down the same thrown path, with a lip that can taper into a free bank. */
     private static float offset(float lip, float height, float fillet, float thrown, int row) {
@@ -256,9 +263,9 @@ final class GpuWaterfall {
     }
 
     /** One terrain build shares the same footprint and flight times between both faces, spray and pool foam. */
-    record Sheet(List<Stream> streams, float[] across, float rate, float[][] times, Landing[] landings) {
-        float start() { return streams.getFirst().freeA ? margin(rate) : 0; }
-        float end() { return streams.getFirst().freeB ? 1 - margin(rate) : 1; }
+    record Sheet(List<Stream> streams, float[] across, float rate, float margin, float[][] times, Landing[] landings) {
+        float start() { return streams.getFirst().freeA ? margin : 0; }
+        float end() { return streams.getFirst().freeB ? 1 - margin : 1; }
 
         Landing at(float s) {
             float column = s * (landings.length - 1);
@@ -266,26 +273,31 @@ final class GpuWaterfall {
             return landings[i].lerp(landings[i + 1], column - i);
         }
 
-        void draw(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Field field) {
+        void draw(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Pools pools) {
             for (Stream stream : streams) {
-                strip(mesh, surface, drop, field, stream, this);
+                strip(mesh, surface, drop, pools, stream, this);
             }
         }
     }
 
-    private static float margin(float rate) { return .04f + .42f * (1 - rate) * (1 - rate); }
-
     static Sheet sheet(BoardSurface surface, BoardSurface.Side drop, float rate) {
         var streams = streams(surface, drop);
         float[] across = across(surface, drop);
-        if (surface.tile.liquid().molten()) { return new Sheet(streams, across, 0, null, null); }
+        if (surface.tile.liquid().molten()) { return new Sheet(streams, across, 0, 0, null, null); }
+        var crest = surface.crest(drop);
+        float shoulder = crest.spillMargin(surface.tile.waterDepth());
+        float margin = Math.max(shoulder, .04f + .42f * (1 - rate) * (1 - rate));
         Stream stream = streams.getFirst();
         Vector3[][] columns = stream.columns;
         float[][] times = new float[columns.length][columns[0].length];
         Landing[] landings = new Landing[columns.length];
         // Low points on the rocky sill carry more of the flow. Sample in metres so long crests
         // don't repeat a comb of identical streams. Both neighbours see the same sill at a join.
-        float scale = 1 / BoardRelief.metres(5);
+        float metre = BoardRelief.metres(1);
+        float scale = 1 / (5 * metre);
+        float height = BoardGeometry.waterZ(surface.tile) - drop.lowA();
+        float reach = thrown(height);
+        float gravity = verticalMetre() * BoardAtmosphere.STANDARD_GRAVITY;
         for (int i = 0; i < columns.length; i++) {
             float s = i / (columns.length - 1f);
             float bank = Math.min(stream.freeA ? s : 1, stream.freeB ? 1 - s : 1);
@@ -294,12 +306,42 @@ final class GpuWaterfall {
             float channel = BoardRelief.gradient(lip.x * scale, lip.y * scale);
             float local = BoardRelief.lerp(.55f, rate, BoardRelief.smooth(join / .18f));
             float core = Math.clamp(.50f + .48f * local + .38f * channel, .27f, 1);
-            float thickness = core * BoardRelief.smooth((bank - margin(local) + .10f) / .24f);
-            flightTimes(columns[i], (1.2f + 5.8f * local) * (1 + .25f * channel), times[i]);
+            // Surges can spread across the wet margin, but never over the raised rock.
+            float opening = Math.min((bank - margin + .10f) / .24f, (bank - shoulder) * BoardSurface.SHORE_SEGMENTS);
+            float thickness = core * BoardRelief.smooth(opening);
+            float inlet = (1.2f + 5.8f * local) * (1 + .25f * channel);
+            // Water leaves horizontally. Only the vertical drop sets its time in the air.
+            // Use the actual water elevations, including a graded receiving surface.
             int foot = columns[i].length - 1;
+            // Where the stream runs out, the last bit of river must meet the rock. Ending at
+            // pool height instead leaves a gap through which the opposite bank is visible.
+            if (!surface.farHex() && thickness < .20f) {
+                Vector3 rock = surface.sill(drop, s);
+                if (rock.z < lip.z) {
+                    float top = lip.z, bottom = columns[i][foot].z;
+                    lip.lerp(rock, 1 - BoardRelief.smooth(thickness / .20f));
+                    for (int r = 2; r < foot; r++) {
+                        float part = (columns[i][r].z - bottom) / (top - bottom);
+                        columns[i][r].z = BoardRelief.lerp(bottom, lip.z, part);
+                    }
+                }
+            }
+            times[i][0] = -columns[i][0].dst(lip) / (metre * inlet);
+            for (int r = 2; r <= foot; r++) {
+                times[i][r] = (float) Math.sqrt(2 * Math.max(0, lip.z - columns[i][r].z) / gravity);
+            }
+            // Keep the current's forward momentum over the lip, then let drag turn it down
+            // into the pool. u(1-u)^2 preserves both position and tangent at the landing.
+            // Its minimum derivative is -1/3, so limiting the correction keeps the path forward.
+            float extra = Math.clamp(inlet * times[i][foot] * metre - reach, 0, 2.2f * reach);
+            Vector3 outward = crest.normal(s);
+            for (int r = 2; r <= ROWS; r++) {
+                float u = (r - 1f) / ROWS;
+                columns[i][r].mulAdd(outward, extra * u * (1 - u) * (1 - u));
+            }
             landings[i] = new Landing(columns[i][foot], across[i], times[i][foot], thickness);
         }
-        return new Sheet(streams, across, rate, times, landings);
+        return new Sheet(streams, across, rate, margin, times, landings);
     }
 
     static float[] across(BoardSurface surface, BoardSurface.Side drop) {
@@ -317,7 +359,7 @@ final class GpuWaterfall {
     // Red is distance down the fall, green local thickness, blue supply and alpha the pool's agitation.
     // U follows the crest and V measures flight in seconds at 1 g, without clipping tall falls to pool depth.
     private static void strip(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop,
-          GpuWaterShader.Field field, Stream stream, Sheet sheet) {
+          GpuWaterShader.Pools pools, Stream stream, Sheet sheet) {
         float[] across = sheet.across;
         var crest = surface.crest(drop);
         Vector3[][] grid = stream.columns();
@@ -331,7 +373,7 @@ final class GpuWaterfall {
         short[][] index = new short[columns + 1][rows];
         Vector3 alongMouth = new Vector3(), alongPath = new Vector3(), normal = new Vector3();
         for (int i = 0; i <= columns; i++) {
-            if (lava) { flightTimes(grid[i], LAVA_INLET, times); }
+            if (lava) { lavaFlightTimes(grid[i], times); }
             else { times = sheet.times[i]; }
             Vector3 foot = grid[i][rows - 1];
             for (int r = 0; r < rows; r++) {
@@ -353,7 +395,9 @@ final class GpuWaterfall {
                 }
                 // Down the path crossed with along the crest faces away from the wall and up over the crest.
                 normal.set(alongPath).crs(alongMouth).nor();
-                data.a = field == null ? 0 : field.agitation(p);
+                // The approach shares its agitation with the river. Beyond the lip keep that
+                // sample until the sheet takes over, without querying the pool below the fall.
+                if (r <= 1 && !lava && pools != null) { data.a = pools.agitation(p); }
                 if (lava) {
                     data.r = Math.min(1, Math.min(p.dst(grid[i][0]), p.dst(foot)) / BoardRelief.metres(1.6f));
                     // Thickness rises from either seam to the stream's core. Keep the full width
@@ -368,7 +412,11 @@ final class GpuWaterfall {
             }
         }
         for (int i = 0; i < columns; i++) {
-            for (int r = 0; r + 1 < rows; r++) {
+            // Keep the approach tied to the pool. Beyond the crest omit permanently dry
+            // strips altogether, so they cannot write depth in front of the cliff.
+            boolean dry = !lava && sheet.landings[i].thickness == 0 && sheet.landings[i + 1].thickness == 0;
+            int last = dry ? 1 : rows - 1;
+            for (int r = 0; r < last; r++) {
                 mesh.rect(index[i][r], index[i][r + 1], index[i + 1][r + 1], index[i + 1][r]);
             }
         }
@@ -447,7 +495,7 @@ final class GpuWaterfall {
     static void spray(BoardSurface surface, BoardSurface.Side drop, Sheet sheet, SpraySink sink) {
         BoardSurface.Crest crest = surface.crest(drop);
         float metre = BoardRelief.metres(1), height = BoardGeometry.waterZ(surface.tile) - drop.lowA();
-        float fall = Math.max(height, metre) / metre;
+        float fall = Math.max(1, height / verticalMetre());
         float length = 0;
         for (int i = 1; i < sheet.landings.length; i++) {
             length += sheet.landings[i - 1].point.dst(sheet.landings[i].point);
@@ -495,7 +543,7 @@ final class GpuWaterfall {
     /** Highest the spray over a landing reaches above it, its puffs included, for a fall of this height. */
     static float sprayHeight(float height) {
         float metre = BoardRelief.metres(1);
-        return Math.min(height * .55f, 14 * metre) + 5 * metre;
+        return Math.min(height * .55f, 14 * verticalMetre()) + 5 * metre;
     }
 
     /** Farthest the spray flies out from where a fall lands, for the chunk's bounds. */
@@ -513,6 +561,7 @@ final class GpuWaterfall {
      */
     static String vertex(String source) {
         String spray = GpuShaderSource.read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(SPRAY_SPEED))
+              .replace("@METRES_PER_LEVEL@", Float.toString(METRES_PER_LEVEL))
               .replace("@STANDARD_GRAVITY@", Float.toString(BoardAtmosphere.STANDARD_GRAVITY));
         String main = "void main() {", anchor = "gl_Position = u_projViewTrans * pos;";
         return insertOnce(insertOnce(source, main, spray + "\n" + main), anchor, "waterSpray(pos);\n" + anchor);

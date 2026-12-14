@@ -174,10 +174,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var impostors = revision.firstMagma() == revision.meshDraws() ? null
                         : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                               shader("impostor.vert"), shader("impostor.frag"), false);
-                  var water = refractive ? new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                        materials, vertex, shader("water.frag"), false, sceneTarget.snapshotLayout()) : null;
+                  var water = refractive ? VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
+                        materials, vertex, shader("water.frag"), sceneTarget.snapshotLayout()) : null;
                   var spray = revision.spray() == null ? null : new VulkanSprayPass(gpu, cache.handle(), target,
-                        materials, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
+                        materials, weather.volumes, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
                   var glass = revision.translucentDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
                         target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),

@@ -3,6 +3,16 @@
 // the wind would sweep across the whole board whenever the wind changed.
 const mat2 CROSSING = mat2(0.52, 0.85, -0.85, 0.52);
 
+#ifdef VK_BOARD
+// Project a world-space separation into the reversed depth difference from this
+// fragment to depth z. Includes the change in clip.w under perspective.
+vec3 waterDepthGradient(float z) {
+    vec3 depth = vec3(u_view[0].z, u_view[1].z, u_view[2].z);
+    vec3 w = vec3(u_view[0].w, u_view[1].w, u_view[2].w);
+    return gl_FragCoord.w * (depth - z * w);
+}
+#endif
+
 // Light crosses the column down to the bed and back up to the board camera: optical path per level of depth.
 const float WATER_PATH = 1.7;
 // The surface never hides more than this share of what lies below it, so units stay readable in deep water. Beds

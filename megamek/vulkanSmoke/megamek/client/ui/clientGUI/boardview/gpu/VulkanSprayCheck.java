@@ -17,22 +17,33 @@ import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** A depth-zero stream drops three levels into a pool. Smaller drops are graded streams, with no spray pass. */
+/** A shallow stream over rock and a raised pool surrounded by lower water. */
 record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int WIDTH = 960, HEIGHT = 640;
     private static final int BYTES = WIDTH * HEIGHT * Integer.BYTES;
 
     static void verify(String device) throws IOException {
+        verify(device, false);
+        verify(device, true);
+    }
+
+    private static void verify(String device, boolean lake) throws IOException {
+        int width = lake ? 11 : 5, height = lake ? 9 : 6;
         var tiles = new ArrayList<BoardScene.Tile>();
-        for (int x = 0; x < 5; x++) {
-            for (int y = 0; y < 6; y++) {
-                var ground = BoardScene.Tile.Ground.plain(y < 3 ? 3 : 0, x != 2 ? -1 : y < 3 ? 0 : 1,
-                      BoardScene.Surface.SAND);
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                int level = y < 3 ? 3 : 0, depth = x != 2 ? -1 : y < 3 ? 0 : 1;
+                if (lake) {
+                    // Lagomortis 4336 in miniature. Five falls and one sloping outlet.
+                    level = x == 4 && y == 4 ? -2 : x == 3 && y == 3 ? -4 : -6;
+                    depth = -1 - level;
+                }
+                var ground = BoardScene.Tile.Ground.plain(level, depth, BoardScene.Surface.SAND);
                 tiles.add(new BoardScene.Tile(new Coords(x, y), ground, List.of(), BoardScene.Cover.NONE, false,
                       false, List.of(), null, null, BoardFireSmoke.NONE, false, null));
             }
         }
-        var scene = new BoardScene(0, 5, 6, tiles, List.of(), List.of(), -1, "", List.of());
+        var scene = new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of());
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         camera.setPerspective(false);
@@ -45,10 +56,40 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                       var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
                       Files.createDirectories(path);
-                      new VulkanSprayCheck(view, readback).verify(camera, path.resolve("waterfall-spray.png"));
+                      var check = new VulkanSprayCheck(view, readback);
+                      if (lake) { check.layers(camera, path.resolve("waterfall-layers.png")); }
+                      else { check.verify(camera, path.resolve("waterfall-spray.png")); }
                   }
                   return false;
               });
+    }
+
+    /** The outermost streams on the right have deep water, not the cliff, behind them. */
+    private void layers(BoardCamera camera, Path capture) throws IOException {
+        camera.setIsometric(false);
+        camera.orbit(-80, 44);
+        camera.camera.zoom = 132 * BoardGeometry.hexScale() / WIDTH;
+        camera.center(BoardGeometry.center(new Coords(4, 4), 0).add(-5 * BoardGeometry.hexScale(), 0,
+              -3.2f * BoardGeometry.level() - BoardGeometry.hexScale()));
+        var board = view.board();
+        board.atmosphere(wind(0, 0));
+        VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, .17f);
+        VulkanBoardPreview.save(pixels, capture, WIDTH, HEIGHT);
+        int sand = 0, lake = 0, foam = 0;
+        for (int y = 255; y < 480; y++) {
+            for (int x = 766; x < 823; x++) {
+                int i = (y * WIDTH + x) * Integer.BYTES;
+                int r = pixels.get(i) & 255, g = pixels.get(i + 1) & 255, b = pixels.get(i + 2) & 255;
+                if (r > g + 15 && g > b + 8) { sand++; }
+                if (b > r + 12) { lake++; }
+                if (Math.min(r, Math.min(g, b)) > 126) { foam++; }
+            }
+        }
+        if (sand > 500 || lake < 1300 || foam < 400) {
+            throw new AssertionError("Waterfall over lower pool, sand/lake/foam " + sand + "/" + lake + "/" + foam);
+        }
+        System.out.printf("Verified lower water between streams, %d lake, %d foam, %d sand pixels%n", lake, foam, sand);
     }
 
     private void verify(BoardCamera camera, Path capture) throws IOException {
