@@ -86,10 +86,20 @@ class GpuQualitySmokeTest {
             assertEquals(BoardSwitches.Preset.HIGH, quality.getSelected(), s.name());
         }
 
+        CheckBox shake = rows.findActor("tuning-impact-shake");
+        assertNotNull(shake);
+        boolean original = shake.isChecked();
+        try {
+            shake.setChecked(!original);
+            assertEquals(!original, tuning.impactShake());
+        } finally {
+            shake.setChecked(original);
+        }
+        assertEquals(original, tuning.impactShake());
+
         SelectBox<String> depth = rows.findActor("tuning-relief-prepass");
         if (vulkan) {
             assertNull(depth);
-            assertNull(rows.findActor("tuning-impact-shake"));
             CheckBox second = rows.findActor("tuning-ground-second-layer");
             CheckBox wear = rows.findActor("tuning-ground-wear-through");
             second.setChecked(false);
@@ -97,7 +107,6 @@ class GpuQualitySmokeTest {
             second.setChecked(true);
             assertFalse(wear.isDisabled());
         } else {
-            assertNotNull(rows.findActor("tuning-impact-shake"));
             assertTrue(depth.isDisabled());
             quality.setSelected(BoardSwitches.Preset.MEDIUM);
             assertFalse(depth.isDisabled());

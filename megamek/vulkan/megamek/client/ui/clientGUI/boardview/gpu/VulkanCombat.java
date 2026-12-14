@@ -32,6 +32,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private float[] volumes;
     int drawnVolumes;
     boolean showVolumes = true;
+    boolean impactShake;
     private boolean active;
     private final FloatArray plain = new FloatArray(), large = new FloatArray();
     private VulkanEffects.Model missile, arrow;
@@ -115,6 +116,14 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
                 effects.clearArtilleryBlasts();
             }
         }
+    }
+
+    boolean shake(BoardProjectionCamera camera, VulkanUnits units) {
+        if (!impactShake) { return false; }
+        var attacks = units.attacks();
+        if (effects == null && attacks.isEmpty()) { return false; }
+        start();
+        return effects.shake(camera, attacks);
     }
 
     int shocks(float[] parameters) {

@@ -505,6 +505,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Sample liquid motion independently of foliage, wet soil and the rest of the scene. */
     int render(VkCommandBuffer cmd, VulkanTarget output, float seconds, float liquidSeconds, VulkanTimings timings) {
+        boolean shifted = combat != null && combat.shake(board.camera, units);
+        try {
+            return renderScene(cmd, output, seconds, liquidSeconds, timings);
+        } finally {
+            // World annotations keep the recorded projection. Input and the HUD use the stable camera.
+            if (shifted) { board.camera.update(); }
+        }
+    }
+
+    private int renderScene(VkCommandBuffer cmd, VulkanTarget output, float seconds, float liquidSeconds,
+          VulkanTimings timings) {
         // The wireframe shader measures line widths in physical pixels. Keep its cached shaded scene for the return.
         var target = eid ? output : filters.fsr().scene(output);
         // Preparatory draws must never capture a descriptor set this frame is about to rewrite.

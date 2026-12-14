@@ -146,8 +146,12 @@ final class VulkanPlayback {
         var combat = board.combat();
         if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
         List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();
-        if (combat != null && (pendingContacts || resetEffects || effectSeconds > 0)) {
-            combat.advance((float) effectSeconds, resetEffects, detonations, skipped, ground);
+        if (combat != null) {
+            combat.impactShake = tuning != null && tuning.impactShake() && playback.clockRunning()
+                  && !skipped && history.speed() != UnitMotion.Speed.INSTANT;
+            if (pendingContacts || resetEffects || effectSeconds > 0) {
+                combat.advance((float) effectSeconds, resetEffects, detonations, skipped, ground);
+            }
         }
         pendingContacts = false;
         resetEffects = combat == null;

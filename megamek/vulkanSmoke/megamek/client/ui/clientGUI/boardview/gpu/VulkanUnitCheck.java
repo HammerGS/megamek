@@ -190,7 +190,8 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         int count = type.getRackSize();
         var profile = new ResolvedAttack.Shot("", Set.of(), false, false, 1, count, false, count);
         var salvo = new ResolvedAttack(new UUID(7, 821), result.kind(), result.attacker(), result.target(),
-              result.targetType(), rack.index(), rack.internalName(), Mek.LOC_LEFT_TORSO, true, null, profile);
+              result.targetType(), rack.index(), rack.internalName(), Mek.LOC_LEFT_TORSO, true, null, profile,
+              List.of(new ResolvedAttack.Impact("CT", false, 2 * count)));
         var launch = new BoardScene.Combat(salvo, actor, target, target.location());
         timeline.accept(idle.withTimeline(List.of(launch)), 0, false);
         attackFrame(timeline, idle, units, path.resolve(name + "-units-missiles.png"));
@@ -529,6 +530,19 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Missing impact volumes or changed picking IDs or depth");
         }
         save(image, output);
+        var stable = camera.camera.combined.cpy();
+        board.combat().impactShake = true;
+        try {
+            var shaken = render(board, target, commands, readback, 0);
+            if (image.slice(bytes, 2 * bytes).equals(shaken.slice(bytes, 2 * bytes))) {
+                throw new AssertionError("Impact did not shift world geometry");
+            }
+            if (!java.util.Arrays.equals(stable.val, camera.camera.combined.val)) {
+                throw new AssertionError("Impact shifted the input camera");
+            }
+        } finally {
+            board.combat().impactShake = false;
+        }
         timeline.history.togglePaused();
         try {
             timeline.accept(idle, 10, false);

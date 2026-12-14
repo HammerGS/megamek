@@ -167,8 +167,13 @@ final class GpuAttackEffects implements Disposable {
 
     /** Area rounds contribute once from the actual blast, including a server-placed scatter landing. */
     boolean shake(BoardProjectionCamera view) {
+        return shake(view, volley);
+    }
+
+    /** Vulkan needs this frame's contacts before culling, before the model poses are ready for update(). */
+    boolean shake(BoardProjectionCamera view, List<UnitAttack> shots) {
         var shake = artilleryBlasts.shake(view);
-        for (var shot : volley) {
+        for (var shot : shots) {
             // The death clock starts when the killing hit lands. Its contactSeconds is the end of the fall.
             float elapsed = shot.death() ? shot.seconds : shot.seconds - shot.contactSeconds;
             float age = elapsed * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;

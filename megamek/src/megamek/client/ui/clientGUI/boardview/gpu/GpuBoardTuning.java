@@ -349,21 +349,17 @@ final class GpuBoardTuning {
                 SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardVignette(enabled));
             }
         });
-        if (vulkan) {
-            impactShake = null;
-        } else {
-            impactShake = checkbox(skin, "Impact shake", "tuning-impact-shake");
-            impactShake.setChecked(saved.getBoardImpactShake());
-            impactShake.addListener(new TextTooltip("Briefly shake the board on impacts of "
-                  + (int) ImpactShake.MIN_DAMAGE + " damage or more. Heavier hits give a stronger kick.", skin, "menu"));
-            impactShake.addListener(new ChangeListener() {
-                @Override
-                public void changed(ChangeEvent event, Actor actor) {
-                    boolean enabled = impactShake.isChecked();
-                    SwingUtilities.invokeLater(() -> saved.setBoardImpactShake(enabled));
-                }
-            });
-        }
+        impactShake = checkbox(skin, "Impact shake", "tuning-impact-shake");
+        impactShake.setChecked(saved.getBoardImpactShake());
+        impactShake.addListener(new TextTooltip("Briefly shake the board on impacts of "
+              + (int) ImpactShake.MIN_DAMAGE + " damage or more. Heavier hits give a stronger kick.", skin, "menu"));
+        impactShake.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                boolean enabled = impactShake.isChecked();
+                SwingUtilities.invokeLater(() -> saved.setBoardImpactShake(enabled));
+            }
+        });
         grass = checkbox(skin, "Grass blades", "tuning-grass");
         // The saved choice (on until one is saved); like anti-aliasing, Defaults leaves it alone.
         grass.setChecked(GUIPreferences.getInstance().getBoardGrass());
@@ -1258,7 +1254,7 @@ final class GpuBoardTuning {
     }
 
     boolean impactShake() {
-        return impactShake != null && impactShake.isChecked();
+        return impactShake.isChecked();
     }
 
     /** The window's physical size, after a resize: the render resolution shows the scene size it gives. */
