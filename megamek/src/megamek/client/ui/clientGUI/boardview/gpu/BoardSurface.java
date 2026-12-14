@@ -1156,7 +1156,11 @@ final class BoardSurface {
             // undercuts then contain water too, instead of exposing an air gap behind the surface's outline.
             for (int edge = 0; edge < 6; edge++) {
                 if (!relief.wetCliff(edge)) { continue; }
-                Vector3 into = BoardGeometry.center(neighbor(scene, edge).coords(), 0)
+                // A fitted quay has no undercut. An overlap would put the dry side of its
+                // waterline inside the pool and reverse the bank gradient on a descent.
+                BoardScene.Tile next = neighbor(scene, edge);
+                if (!next.liquid().present() && next.surface() == BoardScene.Surface.CONCRETE) { continue; }
+                Vector3 into = BoardGeometry.center(next.coords(), 0)
                       .sub(BoardGeometry.center(tile.coords(), 0)).nor().scl(BoardRelief.metres(2));
                 List<Vector3> boundary = waterBoundary(edge);
                 for (int i = 0; i + 1 < boundary.size(); i++) {

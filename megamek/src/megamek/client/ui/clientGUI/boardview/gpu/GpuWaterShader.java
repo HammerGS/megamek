@@ -658,7 +658,8 @@ final class GpuWaterShader extends Attribute {
             float spacing = BoardGeometry.height() / 16;
             // The last of the two moving samples in magmaParcel can reach 3/4 of six seconds
             // at 3.6 m/s (ten texels). Keep another two for bilinear taps and bank gradients.
-            int padding = molten ? 12 + LAVA_RADIUS : 1;
+            // River foam looks .3 hex widths upstream (six texels); keep its bilinear taps on this page.
+            int padding = molten ? 12 + LAVA_RADIUS : 7;
             int firstX = (int) Math.floor(minX / spacing) - padding, firstY = (int) Math.floor(minY / spacing) - padding;
             int width = (int) Math.ceil(maxX / spacing) - firstX + padding + 1;
             int height = (int) Math.ceil(maxY / spacing) - firstY + padding + 1;
@@ -702,29 +703,29 @@ final class GpuWaterShader extends Attribute {
                     buffer.put((row * width + column) * 4 + 1, unit(blurred / 16 / DEPTH_RANGE));
                 }
             }
-            if (molten) {
-                guideLavaAlongBanks(pixels, width, height, spacing);
-                diffuseLavaCurrent(pixels, width, height);
-            }
+            guideAlongBanks(pixels, width, height, spacing, molten);
+            if (molten) { diffuseLavaCurrent(pixels, width, height); }
             return new Prepared(width, height, spacing, firstX, firstY, pixels, pools);
         }
 
-        /** The signed distance gradient points across the bank. Dampen that component first, then
-         * slow the sliding crust near the wall. Bake both into the current so tracing costs no extra reads. */
-        private static void guideLavaAlongBanks(byte[] pixels, int width, int height, float spacing) {
+        /** Turn the flow along the bank using the signed distance gradient. Water slips past the
+         * wall more freely than a sliding crust. Baking this once keeps both advection phases together. */
+        private static void guideAlongBanks(byte[] pixels, int width, int height, float spacing, boolean molten) {
             int stride = width * 4;
             float gradient = 255 * spacing / (SHORE_RANGE * BoardGeometry.width());
+            float reach = molten ? .24f : .16f;
+            float friction = molten ? .55f : .12f;
             for (int y = 1; y < height - 1; y++) {
                 for (int x = 1; x < width - 1; x++) {
                     int p = y * stride + 4 * x;
                     float shore = (Byte.toUnsignedInt(pixels[p]) / 255f * 2 - 1) * SHORE_RANGE;
-                    if (shore >= .24f) { continue; }
-                    float wall = 1 - BoardRelief.smooth(shore / .24f);
+                    if (shore >= reach) { continue; }
+                    float wall = 1 - BoardRelief.smooth(shore / reach);
                     float nx = Byte.toUnsignedInt(pixels[p + 4]) - Byte.toUnsignedInt(pixels[p - 4]);
                     float ny = Byte.toUnsignedInt(pixels[p + stride]) - Byte.toUnsignedInt(pixels[p - stride]);
                     float vx = Byte.toUnsignedInt(pixels[p + 2]) - 128, vy = Byte.toUnsignedInt(pixels[p + 3]) - 128;
                     float cross = wall * (vx * nx + vy * ny) / Math.max(gradient * gradient, nx * nx + ny * ny);
-                    float drag = 1 - .55f * wall;
+                    float drag = 1 - friction * wall;
                     pixels[p + 2] = (byte) (128 + Math.round((vx - cross * nx) * drag));
                     pixels[p + 3] = (byte) (128 + Math.round((vy - cross * ny) * drag));
                 }

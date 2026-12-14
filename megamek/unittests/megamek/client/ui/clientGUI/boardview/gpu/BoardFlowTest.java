@@ -245,6 +245,37 @@ class BoardFlowTest {
     }
 
     @Test
+    void waterSlidesAlongTheDamEvenWhereTheChannelDescends() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Cakefish/General/50x50  A Dam'd Shame.board");
+        Coords high = new Coords(26, 20), low = new Coords(25, 19);
+        var upper = new BoardSurface(scene, scene.tile(high));
+        var lower = new BoardSurface(scene, scene.tile(low));
+        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene)),
+              Map.of(high, upper, low, lower));
+        // Follow the fitted wall across the one-level drop from 2721 to 2620, including
+        // texels just inside the concrete. They contribute to filtering at the waterline.
+        var a = upper.waterBoundary(4).getLast();
+        var b = lower.waterBoundary(3).getFirst();
+        var along = new Vector2(b.x - a.x, b.y - a.y);
+        float length = along.len();
+        along.nor();
+        for (float step = 0; step < length; step += field.spacing() * .5f) {
+            int x = (int) Math.floor((a.x + step * along.x) / field.spacing());
+            int y = (int) Math.floor((a.y + step * along.y) / field.spacing());
+            int at = fieldIndex(field, x, y);
+            float distance = along.y * ((x + .5f) * field.spacing() - a.x)
+                  - along.x * ((y + .5f) * field.spacing() - a.y);
+            int shore = Byte.toUnsignedInt(field.pixels()[at]);
+            assertEquals(distance / BoardGeometry.width(), (shore / 255f - .5f) * .8f, .002,
+                  "The wall separates wet and dry even beside the slope");
+            var current = new Vector2(Byte.toUnsignedInt(field.pixels()[at + 2]) - 128,
+                  Byte.toUnsignedInt(field.pixels()[at + 3]) - 128);
+            assertTrue(along.dot(current) > 8, "The current must keep moving downstream");
+            assertEquals(0, along.crs(current), 1.1, "Wall-normal flow stays within one quantisation step");
+        }
+    }
+
+    @Test
     void fastBendAboveDomeVentFallsKeepsNeighbouringLavaMovingTogether() {
         var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         var bend = new Coords(9, 1);
