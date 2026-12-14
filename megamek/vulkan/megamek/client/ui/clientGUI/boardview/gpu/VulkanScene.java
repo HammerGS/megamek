@@ -419,13 +419,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         Revision build() { return build(null); }
         Revision build(EditCache cache) {
-            return settings.call(() -> prepare(this, playing ? null : cache));
+            return settings.call(() -> prepare(this, playing ? null : cache, false));
+        }
+        Revision sample(boolean theme) {
+            return settings.call(() -> prepare(this, null, theme));
         }
         void cancel() { cancelled = true; }
         void check() { if (cancelled) { throw new CancellationException(); } }
     }
 
-    private static Revision prepare(Load load, EditCache cache) {
+    private static Revision prepare(Load load, EditCache cache, boolean theme) {
         load.check();
         var scene = load.scene;
         var settings = load.settings;
@@ -453,6 +456,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             load.check();
             // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
             var owners = new ArrayList<>(prepared.topography().keySet());
+            if (theme) { owners.retainAll(GpuEditorTerrainPreviews.THEME_HEXES); }
             owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
             picking.putAll(prepared.topography());
             builder.bridges.putAll(prepared.bridgeShapes());

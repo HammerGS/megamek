@@ -202,6 +202,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final UiKit.SearchField librarySearch, themeFind;
     private TextField searchField;
     private final AssetManager thumbnails = new AssetManager();
+    GpuEditorPreviews renderer;
     private final GpuEditorModelPreviews models = new GpuEditorModelPreviews();
     /** The junction card's and gallery's layouts; the library clears its own queue whenever it changes. */
     private final GpuEditorModelPreviews junctions = new GpuEditorModelPreviews();
@@ -764,10 +765,11 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 BoardSwitches switches = terrain.get().switches();
                 models.update(switches);
                 junctions.update(switches);
-            } else {
-                junctions.updateDiagrams();
+            } else if (renderer != null) {
+                models.update(renderer);
+                junctions.update(renderer);
             }
-            samples.update(terrain.get());
+            samples.update(terrain.get(), renderer);
             // A card drawn now leaves its picture for the next time it shows.
             drawing.entrySet().removeIf(card -> {
                 Image image = card.getKey();
@@ -1194,10 +1196,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** A model card's preview; false for no model card (null). */
     private boolean model(GpuEditorThumbnail card, Image image) {
         if (card == null) { return false; }
-        draw(card.id(), image, () -> {
-            if (terrain.get() == null) { image.setUserObject(UiKit.text("BoardEditor.noPreview")); }
-            else { models.add(card.asset(), image); }
-        });
+        draw(card.id(), image, () -> models.add(card.asset(), image));
         return true;
     }
 
@@ -3300,5 +3299,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         numbers.forEach(UiNumber::close); settingsNumbers.forEach(UiNumber::close); choices.cancel();
         brushNumbers.forEach(UiNumber::close);
         thumbnails.dispose(); models.dispose(); junctions.dispose(); samples.dispose(); section.dispose();
+        if (renderer != null) { renderer.dispose(); }
     }
 }

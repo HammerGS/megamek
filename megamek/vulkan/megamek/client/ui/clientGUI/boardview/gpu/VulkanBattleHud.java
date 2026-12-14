@@ -57,6 +57,9 @@ final class VulkanBattleHud implements AutoCloseable {
             tuning.useScenario(source.scenarioAtmosphere(), true);
             hud = game == null ? null : new GpuHud(game, skin, batch, camera, tuning, history);
             ui = hud != null ? hud : new GpuMapHud(source, skin, batch, camera, tuning, history, () -> null);
+            if (source.isEditor() && ui instanceof GpuMapHud map) {
+                map.previews(new VulkanEditorPreviews(gpu.name()));
+            }
         } catch (RuntimeException | Error failure) {
             if (fieldOfView != null) { fieldOfView.close(); }
             throw failure;

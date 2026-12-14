@@ -5151,7 +5151,11 @@ final class BoardRelief {
     /** A poured face and the board's cut: its own normal and the fixed texture frame of its hex edge (#wallVertex). */
     private BoardSurface.Face framed(BoardSurface.Face face) {
         int e = face.landEdge();
-        if (self.family() != CONCRETE && neighbor(self, e) != null) { return face; }
+        // Like BoardSurface.sides, treat a backdrop as an exposed board edge.
+        if (self.family() != CONCRETE) {
+            var next = scene.neighbor(tile, BoardGeometry.edgeDirection(e));
+            if (next != null && !next.backdrop().present()) { return face; }
+        }
         Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
         Vector3 a = coast.corner(self.coords(), e), b = coast.corner(self.coords(), e + 1);
         float projection = (float) Math.atan2(a.x - b.x, b.y - a.y);

@@ -27,9 +27,10 @@ import megamek.logging.MMLogger;
 /** Small, private sample boards, rendered progressively with the same geometry, artwork and lighting as the board. */
 final class GpuEditorTerrainPreviews implements Disposable {
     private static final MMLogger LOGGER = MMLogger.create(GpuEditorTerrainPreviews.class);
-    private static final int WIDTH = 256, HEIGHT = 160, CACHE_SIZE = 48;
+    static final int WIDTH = 256, HEIGHT = 160;
+    private static final int CACHE_SIZE = 48;
     /** The cliff behind two adjacent level-zero hexes; each of these three hexes touches both of the others. */
-    private static final List<Coords> THEME_HEXES = List.of(new Coords(0, 0), new Coords(0, 1), new Coords(1, 0));
+    static final List<Coords> THEME_HEXES = List.of(new Coords(0, 0), new Coords(0, 1), new Coords(1, 0));
     private record Sample(String theme, String component, String variant, BoardEditorSession.Brush stamp) { }
     private record Cached(FrameBuffer buffer, TextureRegionDrawable drawable, List<Image> targets) {
         void assign(Image target) {
@@ -49,6 +50,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
     });
     /** Only the preview worker touches these disposable sample boards and their capture. */
     private Future<BoardScene> pending;
+    private Future<byte[]> pixels;
     private Sample current;
     private BoardScene scene;
     private GpuTerrain terrain;
@@ -97,25 +99,33 @@ final class GpuEditorTerrainPreviews implements Disposable {
      * decoded models and textures, so a first sample never decodes them again on the render thread; without a board
      * renderer they wait, and a new one (an asset reload) replaces the sample renderer.
      */
-    void update(GpuTerrain board) {
-        if (board == null) {
-            updateSamples(null);
-            return;
-        }
-        // The samples draw into their own framebuffers only (GpuGlsl.offscreen).
-        GpuGlsl.offscreen(() -> updateSamples(board));
+    void update(GpuTerrain board) { update(board, null); }
+
+    void update(GpuTerrain board, GpuEditorPreviews renderer) {
+        if (renderer != null) { updateSamples(null, renderer); }
+        else if (board != null) { GpuGlsl.offscreen(() -> updateSamples(board, null)); }
     }
 
-    private void updateSamples(GpuTerrain board) {
+    private void updateSamples(GpuTerrain board, GpuEditorPreviews renderer) {
         use(board);
         cache.values().forEach(value -> value.targets().removeIf(image -> image.getStage() == null));
         queue.values().forEach(targets -> targets.removeIf(image -> image.getStage() == null));
         queue.entrySet().removeIf(entry -> entry.getValue().isEmpty() && !entry.getKey().equals(current));
         try {
+            if (pixels != null && (pixels.isDone() || queue.get(current).isEmpty())) {
+                var targets = queue.get(current);
+                if (targets.isEmpty()) { pixels.cancel(false); }
+                else {
+                    var texture = GpuEditorPreviews.texture(pixels.get(), WIDTH, HEIGHT);
+                    keep(new Cached(null, new TextureRegionDrawable(texture), targets));
+                }
+                queue.remove(current);
+                current = null;
+                pixels = null;
+            }
             if (pending != null && pending.isDone()) {
                 scene = pending.get(); pending = null;
-                if (board == null) { showTile(); }
-                else { show(); }
+                show();
             } else if (scene != null && terrain == null) { show(); }
             if (scene != null) {
                 terrain.refine(camera.camera);
@@ -142,7 +152,8 @@ final class GpuEditorTerrainPreviews implements Disposable {
                       .orElseGet(() -> queue.keySet().stream().filter(sample -> sample.component().isEmpty()).findFirst()
                             .orElseGet(() -> queue.keySet().iterator().next()));
                 Sample sample = current;
-                pending = worker.submit(() -> capture(sample));
+                if (renderer == null) { pending = worker.submit(() -> capture(sample)); }
+                else { pixels = renderer.terrain(() -> capture(sample), sample.component().isEmpty()); }
             }
         } catch (Exception failure) {
             LOGGER.warn(failure, "Editor sample preview failed: {}", current);
@@ -151,7 +162,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
                 String unavailable = megamek.client.ui.gdx.UiKit.text("BoardEditor.previewUnavailable");
                 targets.forEach(target -> target.setUserObject(unavailable));
             }
-            current = null; scene = null; pending = null;
+            current = null; scene = null; pending = null; pixels = null;
         }
     }
 
@@ -165,13 +176,17 @@ final class GpuEditorTerrainPreviews implements Disposable {
     /** Starts building {@link #scene}, the current sample, in the sample renderer. */
     private void show() {
         createRenderer();
+        frame(camera, scene, current.component().isEmpty());
+        configure(scene);
+        terrain.update(scene, camera.camera);
+    }
+
+    static void frame(BoardCamera camera, BoardScene scene, boolean theme) {
         camera.setIsometric(true);
-        if (current.component().isEmpty()) {
+        if (theme) {
             camera.orbit(-15, 0);
             camera.fit(scene, THEME_HEXES.stream().map(scene::tile).toList());
         } else { camera.fit(scene); }
-        configure(scene);
-        terrain.update(scene, camera.camera);
     }
 
     private void createRenderer() {
@@ -231,15 +246,18 @@ final class GpuEditorTerrainPreviews implements Disposable {
                     hex.setAppearance(stamp.appearance()); hex.setDecorations(stamp.objects());
                     continue;
                 }
+                var coords = new Coords(x, y);
+                // A hidden ground tile would stop the two exposed walls above the board floor.
+                if (theme && !THEME_HEXES.contains(coords)) {
+                    var sky = new Hex();
+                    sky.addTerrain(new Terrain(Terrains.SKY, 1));
+                    board.setHex(coords, sky);
+                    continue;
+                }
                 String componentId = theme ? x == 0 ? y == 0 ? "cliff" : "vegetation" : "ground" : sample.component();
                 Hex hex = hex(blueprint, componentId, sample.variant(), sample.theme());
-                if (theme) {
-                    // The rectangular sample's unused corner is below the three rendered hexes. Cliff edges close
-                    // their exposed skirts; only the three touching hexes are framed and rendered, using native meshes.
-                    if (x == 1 && y == 1) { hex.setLevel(-1); }
-                    else { hex.addTerrain(new Terrain(Terrains.CLIFF_TOP, 1, true, 63)); }
-                }
-                board.setHex(new Coords(x, y), hex);
+                if (theme) { hex.addTerrain(new Terrain(Terrains.CLIFF_TOP, 1, true, 63)); }
+                board.setHex(coords, hex);
             }
         }
         return scene(board);
@@ -273,32 +291,6 @@ final class GpuEditorTerrainPreviews implements Disposable {
         return hex;
     }
 
-    /** A custom stamp with no shipped thumbnail still has captured hex artwork on a native sprite stage. */
-    private void showTile() {
-        var targets = queue.get(current);
-        if (targets != null && !targets.isEmpty()) {
-            var tile = scene.tiles().getFirst();
-            if (tile.tileset() == null) {
-                targets.forEach(image -> image.setUserObject(megamek.client.ui.gdx.UiKit.text("BoardEditor.noPreview")));
-            } else {
-                var pixels = GpuTextures.pixmap(tile.tileset(), 0);
-                try {
-                    if (tile.tilesetScenery() != null) {
-                        pixels.setBlending(com.badlogic.gdx.graphics.Pixmap.Blending.SourceOver);
-                        var layer = GpuTextures.pixmap(tile.tilesetScenery(), 0);
-                        try { pixels.drawPixmap(layer, 0, 0); } finally { layer.dispose(); }
-                    }
-                    var texture = new Texture(pixels);
-                    texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-                    keep(new Cached(null, new TextureRegionDrawable(texture), targets));
-                } finally { pixels.dispose(); }
-            }
-        }
-        queue.remove(current);
-        scene = null;
-        current = null;
-    }
-
     private void keep(Cached entry) {
         entry.targets().forEach(entry::assign);
         cache.put(current, entry);
@@ -317,6 +309,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
     @Override public void dispose() {
         queue.clear();
         if (pending != null) { pending.cancel(true); }
+        if (pixels != null) { pixels.cancel(false); }
         worker.shutdown();
         cache.values().forEach(Cached::dispose); cache.clear();
         disposeRenderer();
