@@ -161,6 +161,7 @@ final class GpuShaderSource {
                   + read("particles-fire.glsl", choices, path) + "\n" + read("particles-jet.glsl", choices, path);
             case "terrain-projection-functions" -> read("terrain-projection.glsl", choices, path);
             case "BOARD_HEX" -> BOARD_HEX;
+            case "LAVA_DISCHARGE" -> GpuWaterfall.LAVA_DISCHARGE;
             case "SHOCK_SECONDS" -> "const float SHOCK_SECONDS = " + GpuArtilleryBlast.SHOCK_SECONDS + ";";
             case "FULL_SIZE_LAYERS" -> GpuAssets.carpetLayers();
             case "FULL_SIZE_ICE_LAYERS" -> GpuAssets.iceLayers(false);

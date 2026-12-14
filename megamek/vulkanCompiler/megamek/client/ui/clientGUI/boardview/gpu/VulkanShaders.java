@@ -167,7 +167,8 @@ public final class VulkanShaders {
             }
             if (file.equals("glass.frag")) { return prefix + source.replace("MODEL_LIGHTING", lighting); }
             if (file.equals("magma.frag")) {
-                String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-flow.glsl"));
+                String flow = read("magma-flow.glsl").replace("// LAVA_DISCHARGE", GpuWaterfall.LAVA_DISCHARGE);
+                String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", flow);
                 return prefix + source.replace("MODEL_LIGHTING",
                       String.join("\n", "#define WAVE_METRES " + GpuOcean.LAVA_PATCH, lighting, molten));
             }

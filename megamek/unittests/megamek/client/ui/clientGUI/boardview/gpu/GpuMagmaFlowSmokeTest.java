@@ -71,6 +71,9 @@ class GpuMagmaFlowSmokeTest {
                   Volcanic material = magmaFlowSurface(world, u_face, u_face, u_current, sheet, shore, bank, coverage);
                   // Independent channels catch a moving heat layer detached from the visible cooling skin.
                   fragColor = vec4(material.albedo.r, material.heat.x, coverage, 1.0);
+                  if (u_channels > 0.0) {
+                      fragColor.r = .4 + .4 * magmaRim(sheet.x, sheet.y - u_magmaTime, sheet.w, 0.0);
+                  }
               }
               """);
         try {
@@ -354,6 +357,11 @@ class GpuMagmaFlowSmokeTest {
             for (int x = -SIZE / 8; x < SIZE / 8; x++) {
                 int at = center + x * 4;
                 if ((frame[at] & 255) < 128) { gap++; }
+                // Splash launches use the same bulk flow, before the fragment texture frays its edge.
+                float across = (2f * x + 1) / SIZE;
+                float time = 1.2f - 1f / SIZE - step * .25f;
+                float rim = GpuWaterfall.lavaRim(across, time, 4 * Math.abs(across));
+                assertEquals(.4f + .4f * rim, (frame[at - 2] & 255) / 255f, .005f);
                 // At 6 m/s the same opening moves down 1/16 of the 12 m view in 1/8 second.
                 assertEquals(frame[at] & 255, later[at - SIZE / 16 * SIZE * 4] & 255, 2);
             }

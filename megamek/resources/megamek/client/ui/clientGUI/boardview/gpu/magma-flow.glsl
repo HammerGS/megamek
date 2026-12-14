@@ -173,6 +173,16 @@ Volcanic magmaRiver(MagmaProjection projection, vec3 face, vec3 eye, vec2 curren
     return melt;
 }
 
+// LAVA_DISCHARGE
+// Match GpuWaterfall.lavaRim at the foot. The main surge spans a whole mouth.
+// Shorter folds arrive out of phase so the smaller strands can peel away again.
+float magmaRim(float across, float time, float thickness, float tear) {
+    float u = across * 6.283185;
+    float surge = LAVA_WAVES.x * sin(u + LAVA_RATES.x * time + LAVA_WAVES.w * sin(u + LAVA_RATES.w * time))
+                + LAVA_WAVES.y * cos(2.0 * u + LAVA_RATES.y * time) + LAVA_WAVES.z * sin(3.0 * u + LAVA_RATES.z * time);
+    return thickness - clamp(LAVA_SPLIT + surge + tear, -.32, .86);
+}
+
 // Travel time increases from crest to landing. Its spatial derivative shrinks as the fall
 // accelerates, so a single clock stretches each ribbon naturally without accumulating shear.
 // Adjacent mouths agree on the fractional part of U. Use only integer multiples across them.
@@ -197,14 +207,9 @@ Volcanic magmaFall(vec4 sheet, vec2 dx, vec2 dy, vec3 face, float lip, out float
     float edge = 0.0;
     coverage = 1.0;
     if (sheet.w < 1.0) {
-        float u = sheet.x * 6.283185;
-        // The main surge spans a whole mouth. Shorter folds arrive out of phase so a
-        // broad stream can fill a split before the smaller strands peel away again.
-        float surge = .54 * sin(u + 2.13 * time + .68 * sin(u + .77 * time))
-                    + .22 * cos(2.0 * u - 2.73 * time) + .095 * sin(3.0 * u + 4.47 * time);
         float fold = textureLod(u_fullSizeData, vec3(uv.x, time * .81, MAGMA_SURFACE), 5.0).r;
         float tear = .24 * (smoothstep(.18, .49, fold) - .5) + .31 * (rope - melt.surface.r);
-        float rim = sheet.w - clamp(.255 + surge + tear, -.32, .86);
+        float rim = magmaRim(sheet.x, time, sheet.w, tear);
         float feather = clamp(length(vec2(dx.x, dy.x)) * 6.0, .018, .12);
         coverage = smoothstep(-feather, feather, rim);
         edge = 1.0 - smoothstep(.0, .13, rim);
@@ -224,7 +229,7 @@ Volcanic magmaFlowSurface(vec3 position, vec3 face, vec3 eye, vec2 current, vec4
     coverage = 1.0;
     float lip = 1.0 - smoothstep(0.0, .62, sheet.y);
     // Stagger the material entering a long crest in world space, continuous around shared corners.
-    sheet.y += dot(position.xy, vec2(.024, .033)) - u_magmaTime;
+    sheet.y += dot(position.xy, LAVA_STAGGER) - u_magmaTime;
     vec2 dx = dFdx(sheet.xy), dy = dFdy(sheet.xy);
     float weight = smoothstep(0.0, mix(.98, .85, lip), sheet.z);
     // The two ends lie on the pools. Keep their currents horizontal as the normal turns

@@ -36,6 +36,15 @@ final class GpuWaterfall {
     private static final float U_LENGTH = 8;
     /** Speed in metres per second at the lip of the lava sheet at standard gravity. */
     private static final float LAVA_INLET = 2.4f;
+    // Both the torn edges and the splash below them sample the discharge at the time of release.
+    private static final float STAGGER_X = .024f, STAGGER_Y = .033f;
+    private static final float SURGE = .54f, FOLD = .22f, RIPPLE = .095f, WARP = .68f;
+    private static final float SURGE_RATE = 2.13f, FOLD_RATE = -2.73f, RIPPLE_RATE = 4.47f, WARP_RATE = .77f;
+    private static final float SPLIT = .255f;
+    static final String LAVA_DISCHARGE = "const vec2 LAVA_STAGGER = vec2(" + STAGGER_X + ", " + STAGGER_Y + ");\n"
+          + "const vec4 LAVA_WAVES = vec4(" + SURGE + ", " + FOLD + ", " + RIPPLE + ", " + WARP + ");\n"
+          + "const vec4 LAVA_RATES = vec4(" + SURGE_RATE + ", " + FOLD_RATE + ", " + RIPPLE_RATE + ", " + WARP_RATE + ");\n"
+          + "const float LAVA_SPLIT = " + SPLIT + ";";
 
     private GpuWaterfall() { }
 
@@ -116,11 +125,53 @@ final class GpuWaterfall {
     }
 
     /** A channel across the uninterrupted lip. Neighbours share their outer column even below the lip. */
-    record Stream(int first, Vector3[][] columns) { }
+    record Stream(int first, Vector3[][] columns, boolean freeA, boolean freeB) {
+        float thickness(int column) {
+            int last = columns.length - 1;
+            float depth = Math.min(freeA ? column : last, freeB ? last - column : last);
+            return Math.min(1, depth / (last / 2));
+        }
+
+        /** Only the foot of each column survives the terrain build. The sheet uses these same UVs. */
+        Landing[] landings(float[] across) {
+            Landing[] result = new Landing[columns.length];
+            float[] times = new float[columns[0].length];
+            for (int i = 0; i < columns.length; i++) {
+                lavaTimes(columns[i], times);
+                Vector3 foot = columns[i][times.length - 1];
+                float stagger = (foot.x * STAGGER_X + foot.y * STAGGER_Y) / BoardRelief.metres(1);
+                result[i] = new Landing(foot, across[first + i], times[times.length - 1] + stagger, thickness(i));
+            }
+            return result;
+        }
+    }
+
+    record Landing(Vector3 point, float across, float delay, float thickness) {
+        /** Interpolate the same attributes as the last row of triangles, before the pool hides the split. */
+        static float sample(Landing[] edge, float fraction, float seconds, Vector3 origin) {
+            float column = fraction * (edge.length - 1);
+            int index = Math.min((int) column, edge.length - 2);
+            float t = column - index;
+            Landing a = edge[index], b = edge[index + 1];
+            origin.set(a.point).lerp(b.point, t);
+            return lavaRim(BoardRelief.lerp(a.across, b.across, t), BoardRelief.lerp(a.delay, b.delay, t) - seconds,
+                  BoardRelief.lerp(a.thickness, b.thickness, t));
+        }
+    }
+
+    /** Signed thickness inside the moving rim in magmaFall. The fine texture tears only affect its skin. */
+    static float lavaRim(float across, float time, float thickness) {
+        float u = across * MathUtils.PI2;
+        float surge = SURGE * MathUtils.sin(u + SURGE_RATE * time + WARP * MathUtils.sin(u + WARP_RATE * time))
+              + FOLD * MathUtils.cos(2 * u + FOLD_RATE * time) + RIPPLE * MathUtils.sin(3 * u + RIPPLE_RATE * time);
+        return thickness - Math.clamp(SPLIT + surge, -.32f, .86f);
+    }
 
     static List<Stream> streams(BoardSurface surface, BoardSurface.Side drop) {
         Vector3[][] base = grid(surface, drop);
-        if (!surface.tile.liquid().molten() || surface.tile.frozen()) { return List.of(new Stream(0, base)); }
+        if (!surface.tile.liquid().molten() || surface.tile.frozen()) {
+            return List.of(new Stream(0, base, !surface.fallJoins(drop, true), !surface.fallJoins(drop, false)));
+        }
         // Pick stable channels on the board, independent of detail level, camera and hex scale.
         var at = surface.tile.coords();
         Random random = new Random(at.getX() * 73856093L ^ at.getY() * 19349663L ^ drop.edge() * 83492791L);
@@ -186,7 +237,21 @@ final class GpuWaterfall {
                 column[r].z += dz * (column[1].z - column[r].z) / height;
             }
         }
-        return new Stream(first, stream);
+        return new Stream(first, stream, first > 0 || !joinA, last < base.length - 1 || !joinB);
+    }
+
+    /** Integrate ds/v along the rounded path. Adjacent mouths share time zero at the crest. */
+    private static void lavaTimes(Vector3[] path, float[] times) {
+        float metre = BoardRelief.metres(1), speed = LAVA_INLET;
+        times[0] = -path[0].dst(path[1]) / (metre * LAVA_INLET);
+        times[1] = 0;
+        for (int r = 2; r < path.length; r++) {
+            float distance = path[r].dst(path[r - 1]) / metre;
+            float fallen = Math.max(0, path[1].z - path[r].z) / metre;
+            float next = (float) Math.sqrt(LAVA_INLET * LAVA_INLET + 2 * BoardAtmosphere.STANDARD_GRAVITY * fallen);
+            times[r] = times[r - 1] + 2 * distance / (speed + next);
+            speed = next;
+        }
     }
 
     /** Horizontal distance down the same thrown path, with a lip that can taper into a free bank. */
@@ -210,13 +275,15 @@ final class GpuWaterfall {
      */
     static void sheet(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Field field,
           List<Stream> streams) {
-        BoardSurface.Crest crest = surface.crest(drop);
-        boolean freeA = !surface.fallJoins(drop, true), freeB = !surface.fallJoins(drop, false);
-        boolean lava = surface.tile.liquid().molten();
-        float[] across = across(crest, freeA, freeB, lava ? BoardRelief.metres(11) : U_LENGTH * BoardGeometry.hexScale());
+        float[] across = across(surface, drop);
         for (Stream stream : streams) {
             strip(mesh, surface, drop, field, stream, across);
         }
+    }
+
+    static float[] across(BoardSurface surface, BoardSurface.Side drop) {
+        float unit = surface.tile.liquid().molten() ? BoardRelief.metres(11) : U_LENGTH * BoardGeometry.hexScale();
+        return across(surface.crest(drop), !surface.fallJoins(drop, true), !surface.fallJoins(drop, false), unit);
     }
 
     private static void strip(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop,
@@ -226,15 +293,15 @@ final class GpuWaterfall {
         int columns = grid.length - 1, rows = grid[0].length;
         float top = BoardGeometry.waterZ(surface.tile), height = Math.max(.001f, top - drop.lowA());
         float repeat = 48 * BoardGeometry.hexScale();
-        boolean freeA = stream.first() > 0 || !surface.fallJoins(drop, true);
-        boolean freeB = stream.first() + columns < across.length - 1 || !surface.fallJoins(drop, false);
+        boolean freeA = stream.freeA(), freeB = stream.freeB();
         boolean lava = surface.tile.liquid().molten();
+        float[] times = lava ? new float[rows] : null;
         Color data = new Color(0, 0, Math.min(1, height / (GpuWaterShader.DEPTH_RANGE * BoardGeometry.level())), 0);
         short[][] index = new short[columns + 1][rows];
         Vector3 alongMouth = new Vector3(), alongPath = new Vector3(), normal = new Vector3();
         for (int i = 0; i <= columns; i++) {
-            float flight = 0, speed = LAVA_INLET;
-            Vector3 lip = grid[i][1], foot = grid[i][rows - 1];
+            if (lava) { lavaTimes(grid[i], times); }
+            Vector3 foot = grid[i][rows - 1];
             for (int r = 0; r < rows; r++) {
                 Vector3 p = grid[i][r];
                 // At a corner shared with the next fall both sheets turn their normal on the crest's own tangent there,
@@ -260,23 +327,11 @@ final class GpuWaterfall {
                 data.a = field == null ? 0 : field.agitation(p);
                 float v = p.z / repeat;
                 if (lava) {
-                    // Integrate ds/v along the rounded sheet, including its nearly horizontal ends.
-                    // Start every column at the crest so adjacent mouths agree even when the lip narrows.
-                    if (r > 1) {
-                        float distance = p.dst(grid[i][r - 1]) / BoardRelief.metres(1);
-                        float fallen = Math.max(0, lip.z - p.z) / BoardRelief.metres(1);
-                        float next = (float) Math.sqrt(LAVA_INLET * LAVA_INLET
-                              + 2 * BoardAtmosphere.STANDARD_GRAVITY * fallen);
-                        flight += 2 * distance / (speed + next);
-                        speed = next;
-                    }
-                    v = r == 0 ? -p.dst(lip) / BoardRelief.metres(LAVA_INLET) : flight;
+                    v = times[r];
                     data.r = Math.min(1, Math.min(p.dst(grid[i][0]), p.dst(foot)) / BoardRelief.metres(1.6f));
                     // Thickness rises from either seam to the stream's core. Keep the full width
                     // at the inlet and at a shared corner, and ease into the split during free fall.
-                    float depth = Math.min(freeA ? i : columns, freeB ? columns - i : columns);
-                    float core = Math.min(1, depth / (columns / 2));
-                    data.g = 1 - (1 - core) * BoardRelief.smooth((r - 1) / 4.5f);
+                    data.g = 1 - (1 - stream.thickness(i)) * BoardRelief.smooth((r - 1) / 4.5f);
                 }
                 index[i][r] = mesh.vertex(new MeshPartBuilder.VertexInfo().setPos(p).setNor(normal)
                       .setUV(across[stream.first() + i], v).setCol(data));

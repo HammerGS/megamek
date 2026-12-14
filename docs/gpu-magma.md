@@ -130,11 +130,19 @@ the full channel geometry for depth and picking. Vulkan devices without
 independent attachment blending show cooling rock in the gaps. The
 animation needs no per-frame mesh updates.
 
-`GpuGeysers` follows each stream from its lip to its landing. Loose fragments
-fall in arcs beside the stream. Short fans of spray continue between larger
-bursts at the foot. Vents and shallow grades retain their intermittent bursts.
-These effects share the existing culled spray batch and its 96-quad limit per
-source. They leave geyser state and game rules unchanged.
+`GpuGeysers` retains the landing position, travel time, crest coordinate and
+thickness of each column. At each possible launch it samples the arriving
+flow between the two nearest columns. An open gap emits nothing. A surge
+feeds a wider fan with faster, heavier tongues and high beads. Each launch
+keeps its initial velocity as the stream shifts, so airborne clots finish
+their arcs when a channel dries up.
+
+The CPU and both shaders share the surge parameters and gravity clock.
+Only the shader adds the fine texture tears. The spray needs no GPU readback.
+Loose fragments still fall beside the stream, and vents and shallow grades
+retain their intermittent bursts. These effects share the existing culled
+spray batch and its 96-quad limit per source. They leave geyser state and
+game rules unchanged.
 
 ### Light and glow
 
