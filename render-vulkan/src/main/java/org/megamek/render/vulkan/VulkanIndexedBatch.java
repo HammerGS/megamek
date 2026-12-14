@@ -143,9 +143,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         this.wire = wire;
         pages = wire == null ? null : new long[wire.pages()];
         count = commands.length / InstancePass.COMMAND_WORDS;
-        if (count == 0 || count * InstancePass.COMMAND_WORDS != commands.length || count * InstancePass.PART_WORDS != parts.length
+        if (count * InstancePass.COMMAND_WORDS != commands.length || count * InstancePass.PART_WORDS != parts.length
               || vertices.length % VERTEX_FLOATS != 0 || instances.length % InstancePass.INSTANCE_FLOATS != 0
-              || bounds.length == 0 || bounds.length % 4 != 0) {
+              || (count != 0 && bounds.length == 0) || bounds.length % 4 != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
         indexCount = indices.length;
@@ -154,6 +154,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         firstInstances[count] = instances.length / InstancePass.INSTANCE_FLOATS;
         offsets = explicitOffsets || !gpu.indirectFirstInstance() ? firstInstances : null;
         layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire);
+        // Empty static scenes can still draw independent dynamic batches and a background.
+        if (count == 0) {
+            if (layout.size != 0) { throw new IllegalArgumentException("Unused geometry in empty batch"); }
+            writableRuns = 0;
+            arena = null;
+            return;
+        }
         arena = new VulkanBuffer(gpu, layout.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
               | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
               false);
@@ -260,6 +267,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     /** Order writes after initial uploads, culling and any direct draws of the unculled source stream. */
     public void beginUpdates(VkCommandBuffer cmd) {
+        if (count == 0) { return; }
         reserveUpdates(Math.max(layout.runs - layout.source, layout.commands - layout.spheres));
         updateBarrier(cmd, layout.source, layout.commands - layout.source,
               VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
@@ -305,6 +313,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
 
     /** Publish the input stream to the next cull and to draws using the source instance directly. */
     public void endUpdates(VkCommandBuffer cmd) {
+        if (count == 0) { return; }
         updateBarrier(cmd, layout.source, layout.commands - layout.source,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
@@ -352,6 +361,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     }
 
     public void cullWireframe(VkCommandBuffer cmd, float[] planes, int mask) {
+        if (wire != null && wire.draws() == 0) { return; }
         if (wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
         visibility.cull(cmd, wireDescriptor, planes, 0, 0, wire.draws(), mask, 0, 0);
     }
@@ -378,7 +388,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     /** Each page reads the existing vertex data with the original index stream as a uint attribute. */
     public int wireframe(VkCommandBuffer cmd, VulkanMeshPass mesh, int width, int height, float[] camera,
           int first, int end) {
-        if (!mesh.wireframe() || wireDescriptor == 0) { throw new IllegalArgumentException("Expected wireframe pass"); }
+        if (!mesh.wireframe() || wire == null) { throw new IllegalArgumentException("Expected wireframe pass"); }
         Objects.checkFromToIndex(first, end, wire.draws());
         int calls = 0;
         for (int i = 0; i < pages.length; i++) {
@@ -429,6 +439,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length) {
         if (mesh.wireframe()) { throw new IllegalArgumentException("Expected indexed pass"); }
         Objects.checkFromIndexSize(first, length, count);
+        if (length == 0) { return 0; }
         return mesh.draw(cmd, arena.handle(), 0, layout.indices, layout.visible, layout.commands, first, first + length, offsets);
     }
 
@@ -453,6 +464,6 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             scratch = null;
             updates = null;
         }
-        arena.close();
+        if (arena != null) { arena.close(); }
     }
 }
