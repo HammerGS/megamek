@@ -12,7 +12,6 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
-import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
@@ -71,11 +70,14 @@ final class VulkanReeds implements AutoCloseable {
     private final int[] first = new int[LEVELS + 1];
     private final float[] push = new float[32];
     private final VulkanMeshPass pass;
+    private final VulkanDrawList draws;
+    private final int[] ends = new int[LEVELS + 1];
     private VulkanBuffer buffer;
     private final int instanceBytes, indexBytes;
 
-    VulkanReeds(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials, Plan plan)
+    VulkanReeds(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials, Plan plan, boolean offsets)
           throws IOException {
+        draws = new VulkanDrawList(gpu, offsets);
         chunks = plan.chunks.toArray(Chunk[]::new);
         push[21] = plan.layer;
         push[22] = plan.finish.surface()[0];
@@ -135,30 +137,31 @@ final class VulkanReeds implements AutoCloseable {
         System.arraycopy(camera.camera, 0, push, 0, 19);
         push[19] = BoardGeometry.width() * Math.abs(board.camera.projection.val[Matrix4.M11]) * target.height() * .5f;
         push[27] = phase;
-        int draws = select(board);
-        if (draws == 0) { return 0; }
-        try (var stack = MemoryStack.stackPush()) {
-            long handle = buffer.handle();
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(handle, handle), stack.longs(0, instanceBytes));
-            vkCmdBindIndexBuffer(cmd, handle, indexBytes, VK_INDEX_TYPE_UINT16);
-            for (int lod = 0; lod < LEVELS; lod++) {
-                var list = visible[lod];
-                if (list.isEmpty()) { continue; }
-                push[20] = lod;
-                pass.bind(cmd, target.width(), target.height(), push);
-                int indices = first[lod + 1] - first[lod];
-                for (int i = 0; i < list.size; i++) {
-                    var chunk = chunks[list.items[i]];
-                    vkCmdDrawIndexed(cmd, indices, chunk.count()[lod], first[lod], 0, chunk.first());
-                }
+        if (select(board) == 0) { return 0; }
+        draws.clear();
+        for (int lod = 0; lod < LEVELS; lod++) {
+            var list = visible[lod];
+            for (int i = 0; i < list.size; i++) {
+                var chunk = chunks[list.items[i]];
+                draws.add(ends[lod], first[lod], first[lod + 1] - first[lod], chunk.first(), chunk.count()[lod]);
             }
+            ends[lod + 1] = draws.size();
         }
-        return draws;
+        draws.bind(cmd, buffer.handle(), indexBytes, instanceBytes, null, 0);
+        int calls = 0;
+        for (int lod = 0; lod < LEVELS; lod++) {
+            if (ends[lod] == ends[lod + 1]) { continue; }
+            push[20] = lod;
+            pass.bind(cmd, target.width(), target.height(), push);
+            calls += draws.draw(cmd, ends[lod], ends[lod + 1]);
+        }
+        return calls;
     }
 
     @Override
     public void close() {
         if (buffer != null) { buffer.close(); }
+        draws.close();
         pass.close();
     }
 }

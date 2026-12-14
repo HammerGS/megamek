@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 const int bladeKind = COVER_KIND;
 layout(location=0) in vec4 bladePoint;
+layout(location=1) in ivec2 coverTile;
 layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=2) out vec2 v_coverData;

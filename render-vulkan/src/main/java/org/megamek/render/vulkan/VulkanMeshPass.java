@@ -80,7 +80,7 @@ public final class VulkanMeshPass implements AutoCloseable {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.PLANT);
     }
 
-    /** A four-float template placed procedurally by instance index. Set 1 supplies the sampled target. */
+    /** A four-float template with a signed integer pair per instance. Set 1 supplies the sampled target. */
     public static VulkanMeshPass templates(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, long sampledLayout) {
         if (sampledLayout == 0) { throw new IllegalArgumentException("Missing sampled target layout"); }
@@ -133,8 +133,9 @@ public final class VulkanMeshPass implements AutoCloseable {
             } else if (template) {
                 bindings.get(0).stride(4 * Float.BYTES);
                 attributes.get(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-                bindings.limit(1);
-                attributes.limit(1);
+                bindings.get(1).stride(2 * Integer.BYTES);
+                attributes.get(1).binding(1).offset(0).format(VK_FORMAT_R32G32_SINT);
+                attributes.limit(2);
             } else if (input == Input.PLANT) {
                 bindings.get(0).stride(8 * Float.BYTES);
                 bindings.get(1).stride(4 * Float.BYTES + Integer.BYTES);
@@ -231,33 +232,6 @@ public final class VulkanMeshPass implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             push(cmd, parameters, stack);
             vkCmdDrawIndexed(cmd, count, 1, first, vertex, 0);
-        }
-    }
-
-    /**
-     * After bind(), draw runs of the same template. Positions start at byte zero, unsigned short indices at
-     * the supplied byte offset. Each run replaces three consecutive floats in the camera push block.
-     */
-    public void drawRuns(VkCommandBuffer cmd, long buffer, long indices, int first, int count, int[] instances,
-          int runs, float[] params, int pushOffset) {
-        if (!template) { throw new IllegalStateException("Expected template pass"); }
-        if (buffer == 0 || indices < 0 || (indices & 1) != 0 || first < 0 || count < 0 || first > Integer.MAX_VALUE - count
-              || runs < 0 || runs > instances.length || runs > params.length / 3
-              || pushOffset < 0 || (pushOffset & 3) != 0 || pushOffset > CAMERA_BYTES - 3 * Float.BYTES) {
-            throw new IllegalArgumentException("Invalid template run range");
-        }
-        if (runs == 0 || count == 0) { return; }
-        try (var stack = MemoryStack.stackPush()) {
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0L));
-            vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT16);
-            var values = stack.mallocFloat(3);
-            for (int i = 0; i < runs; i++) {
-                if (instances[i] < 0) { throw new IllegalArgumentException("Negative instance count"); }
-                if (instances[i] == 0) { continue; }
-                values.put(0, params, 3 * i, 3);
-                vkCmdPushConstants(cmd, layout, PUSH_STAGES, pushOffset, values);
-                vkCmdDrawIndexed(cmd, count, instances[i], first, 0, 0);
-            }
         }
     }
 

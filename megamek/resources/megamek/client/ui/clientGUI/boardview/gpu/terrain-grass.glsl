@@ -1,6 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// Injected into the lit vertex shader. Nothing is stored for a blade: each places itself on the ground map from its
-// instance's index (groundCover and the functions before it). Blade shape and wind live here too.
+// Each blade places itself on the ground map from its tile and candidate rank. Blade shape and wind live here too.
 // Older running clients can reload this shader before their Java-side constants are rebuilt.
 #ifndef GRASS_MAX_HEIGHT
 #define GRASS_MAX_HEIGHT .07
@@ -90,17 +89,18 @@ float coverNoise(vec2 p) {
           mix(grassRandom(at + 0x85EBCA6Bu), grassRandom(at + 0x9E3779B9u + 0x85EBCA6Bu), f.x), f.y);
 }
 
-// A blade places itself. Tiles are squares fixed in the world; an instance's index says which tile of the run being
-// drawn and which of the tile's candidates it is, so neither a zoom nor a pan moves a blade and nothing is stored.
+// The square tiles and candidate ranks stay fixed in the world through a pan or a zoom.
 // It grows where the ground map's share for its kind allows, on the map's height. False where none grows.
 bool groundCover(int part, out CoverRoot root) {
 #ifdef VK_BOARD
-    int instance = gl_InstanceIndex;
+    // Vulkan draws a tile per instance. The repeated ribbon carries the rank above its four part bits.
+    ivec2 cell = coverTile;
+    int index = int(bladePoint.z) >> 4;
 #else
     int instance = gl_InstanceID;
-#endif
     int drawn = int(u_coverRun.z), tile = instance / drawn, index = instance - tile * drawn;
     ivec2 cell = ivec2(int(u_coverRun.x) + tile, int(u_coverRun.y));
+#endif
     float side = GRASS_TILE_METRES * u_metre;
     uint start = uint(cell.x) * 0x9E3779B9u ^ uint(cell.y) * 0x85EBCA6Bu;
     root.slope = vec2(0.0); root.lean = 0.0; root.heading = vec2(1.0, 0.0); root.sward = false;
@@ -215,11 +215,12 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     // A template's vertices carry their part in z (GpuGroundCover): 0 grass, a meadow's blade or earth tundra's sward;
     // 1 a wheat stalk of a field's stand, upright and stiff, its ear between WHEAT_EAR and the awns closing it; 2 a
     // maize plant's stalk and tassel and 3 to 8 its leaves; 10 a tundra tussock's blade.
-    int part = int(samplePoint.z + .5);
 #ifdef VK_BOARD
     // The pipeline knows which placement rules this draw needs. Keep part for individual maize leaves.
+    int part = int(samplePoint.z) & 15;
     int kind = bladeKind;
 #else
+    int part = int(samplePoint.z + .5);
     int kind = part;
 #endif
     CoverRoot place;

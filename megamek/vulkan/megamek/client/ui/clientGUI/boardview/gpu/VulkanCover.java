@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.utils.IntArray;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
@@ -19,7 +20,9 @@ final class VulkanCover implements AutoCloseable {
     private final GpuGroundMap.Window window = new GpuGroundMap.Window();
     private final float[] push = new float[32];
     private final float[] planes = { 1, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0 };
-    private final int[] first;
+    private final int[] first, ends;
+    private final IntArray tiles = new IntArray();
+    private final VulkanDrawList draws;
     private final VulkanTarget map;
     private final VulkanMeshPass[] passes;
     private final int structureDraws;
@@ -32,11 +35,13 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          GroundCoverPlan plan, VulkanReeds.Plan roots, int structureDraws, boolean crust) throws IOException {
+          GroundCoverPlan plan, VulkanReeds.Plan roots, int structureDraws, boolean crust, boolean offsets) throws IOException {
         this.plan = plan;
         this.structureDraws = structureDraws;
         passes = new VulkanMeshPass[plan.layers.length];
-        first = new int[2 * plan.layers.length + 1];
+        first = new int[2 * plan.layers.length];
+        ends = new int[plan.layers.length + 1];
+        draws = new VulkanDrawList(gpu, offsets);
         push[28] = 1;
         // Create compatible pipelines at installation. Defer the full images until a view actually shows cover.
         map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields()
@@ -49,7 +54,7 @@ final class VulkanCover implements AutoCloseable {
             } else if (crust) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
             }
-            if (!roots.empty()) { reeds = new VulkanReeds(gpu, cache, renderPass, materials, roots); }
+            if (!roots.empty()) { reeds = new VulkanReeds(gpu, cache, renderPass, materials, roots, offsets); }
             if (map == null) { return; }
             var mapVertex = shader("map.vert");
             var mapFragment = shader("map.frag");
@@ -71,27 +76,70 @@ final class VulkanCover implements AutoCloseable {
         }
     }
 
-    /** Two levels per kind, with the position streams followed by a single index stream. */
+    /** One tile per instance. Draw only the prefix of the ribbon array that survives at this density. */
     private void pack(VulkanDevice gpu) {
-        var ribbons = new GroundCoverPlan.Ribbon[first.length - 1];
-        int count = 0;
+        int vertices = 0, indices = 0;
         for (var layer : plan.layers) {
-            for (var ribbon : layer.kind.templates) {
-                ribbons[count] = ribbon;
-                indexBytes += ribbon.points().length / 7 * 4 * Float.BYTES;
-                first[count + 1] = first[count] + ribbon.indices().length;
-                count++;
+            var kind = layer.kind;
+            if (!plan.has(kind)) { continue; }
+            int candidates = candidates(kind);
+            for (int lod = 0; lod < kind.templates.length; lod++) {
+                var ribbon = kind.templates[lod];
+                first[kind.ordinal() * 2 + lod] = indices;
+                vertices += candidates * (ribbon.points().length / 7);
+                indices += candidates * ribbon.indices().length;
             }
         }
-        templates = new VulkanBuffer(gpu, indexBytes + first[count] * Short.BYTES,
+        if (vertices > 65536) { throw new IllegalStateException("Cover exceeds 16-bit indices"); }
+        indexBytes = vertices * 4 * Float.BYTES;
+        templates = new VulkanBuffer(gpu, indexBytes + indices * Short.BYTES,
               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
         var data = templates.mapped();
-        var positions = data.asFloatBuffer();
-        var indices = data.slice(indexBytes, data.capacity() - indexBytes).order(data.order()).asShortBuffer();
-        for (var ribbon : ribbons) {
-            int base = positions.position() / 4;
-            for (int i = 0; i < ribbon.points().length; i += 7) { positions.put(ribbon.points(), i, 4); }
-            for (short index : ribbon.indices()) { indices.put((short) (index + base)); }
+        var points = data.asFloatBuffer();
+        var elements = data.slice(indexBytes, data.capacity() - indexBytes).order(data.order()).asShortBuffer();
+        for (var layer : plan.layers) {
+            if (!plan.has(layer.kind)) { continue; }
+            for (var ribbon : layer.kind.templates) {
+                float[] src = ribbon.points();
+                int count = candidates(layer.kind);
+                for (int rank = 0; rank < count; rank++) {
+                    int base = points.position() / 4;
+                    for (int i = 0; i < src.length; i += 7) {
+                        // All part numbers fit in four bits. Both fields are exact in a float (terrain-grass.glsl).
+                        points.put(src[i]).put(src[i + 1]).put((rank << 4) + src[i + 2]).put(src[i + 3]);
+                    }
+                    for (short index : ribbon.indices()) { elements.put((short) (index + base)); }
+                }
+            }
+        }
+    }
+
+    private static int candidates(GroundCoverPlan.Kind kind) {
+        return switch (kind) {
+            case GRASS, WHEAT -> GroundCoverPlan.TILE_BLADES;
+            case TUSSOCK -> GroundCoverPlan.TUFTS * GroundCoverPlan.TUFT_BLADES;
+            case MAIZE -> 2 * GroundCoverPlan.CROP_CELLS * GroundCoverPlan.CROP_CELLS;
+        };
+    }
+
+    /** Preserve row order and holes in the growth map. Equal densities on different rows can now share one draw. */
+    private void gather() {
+        tiles.clear();
+        draws.clear();
+        int lod = plan.fine ? 1 : 0;
+        for (var layer : plan.layers) {
+            int kind = layer.kind.ordinal();
+            int start = draws.size();
+            int index = first[2 * kind + lod], stride = layer.kind.templates[lod].indices().length;
+            float[] runs = layer.runs.items;
+            for (int i = 0; i < layer.instances.size; i++) {
+                int x = (int) runs[3 * i], y = (int) runs[3 * i + 1], drawn = (int) runs[3 * i + 2];
+                if (drawn > candidates(layer.kind)) { throw new IllegalStateException("Invalid tile density"); }
+                int count = layer.instances.items[i] / drawn;
+                draws.add(start, index, stride * drawn, tiles.size / 2, count);
+                for (int j = 0; j < count; j++) { tiles.add(x + j, y); }
+            }
+            ends[kind + 1] = draws.size();
         }
     }
 
@@ -105,8 +153,10 @@ final class VulkanCover implements AutoCloseable {
         push[27] = phase;
         visible = false;
         if (map == null || board.tactical()) { return; }
-        plan.prepare(scene, board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
+        boolean changed = plan.prepare(scene, board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
         if (!plan.mapped) { return; }
+        // A reinstalled revision can already have a matching plan but no draw list on this device.
+        if (changed || draws.size() == 0) { gather(); }
         visible = true;
         if (!window.fit(plan.minX, plan.minY, plan.maxX, plan.maxY, plan.resurveyed)) { return; }
         if (redraws++ == 0) { map.resize(SIZE, SIZE); }
@@ -150,14 +200,11 @@ final class VulkanCover implements AutoCloseable {
         if (!visible) { return calls; }
         System.arraycopy(camera.camera, 0, push, 0, 19);
         push[19] = BoardGeometry.width() * Math.abs(board.camera.projection.val[Matrix4.M11]) * target.height() * .5f;
-        for (var layer : plan.layers) {
-            if (layer.instances.isEmpty()) { continue; }
-            var blades = passes[layer.kind.ordinal()];
-            blades.bind(cmd, target.width(), target.height(), push, map.sampledSet());
-            int i = layer.kind.ordinal() * 2 + (plan.fine ? 1 : 0);
-            blades.drawRuns(cmd, templates.handle(), indexBytes, first[i], first[i + 1] - first[i],
-                  layer.instances.items, layer.instances.size, layer.runs.items, 24 * Float.BYTES);
-            calls += layer.instances.size;
+        draws.bind(cmd, templates.handle(), indexBytes, 0, tiles.items, tiles.size);
+        for (int i = 0; i < passes.length; i++) {
+            if (ends[i] == ends[i + 1]) { continue; }
+            passes[i].bind(cmd, target.width(), target.height(), push, map.sampledSet());
+            calls += draws.draw(cmd, ends[i], ends[i + 1]);
         }
         return calls;
     }
@@ -165,6 +212,7 @@ final class VulkanCover implements AutoCloseable {
     @Override
     public void close() {
         if (reeds != null) { reeds.close(); }
+        draws.close();
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
         if (soil != null) { soil.close(); }
