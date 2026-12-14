@@ -69,7 +69,9 @@ final class VulkanTextures {
     }
 
     private static boolean usesChannel(VulkanModel.Material material) {
-        return !impostor(material.id()) && (material.canopy() || material.metallic() != 0);
+        // Snow has an opaque, matte finish. Only exposed leaf cards read transmission in mesh.frag.
+        if (material.canopy()) { return material.alphaCutoff() > 0 && "canopy-cutout".equals(material.id()); }
+        return !impostor(material.id()) && material.metallic() != 0;
     }
 
     VulkanMaterials.Atlas atlas() {

@@ -674,7 +674,8 @@ void main() {
         bool mapped = u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent);
 #if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Move the material together. The coat mask, silhouette coverage and world-space damage stay fixed.
-        if (mapped && u_parallax > .5 && uv.z < u_reliefLayers) {
+        // Cutouts reserve alpha for coverage. Opaque models and road coats can carry relief.
+        if (mapped && u_parallax > .5 && surface.z <= 0.0 && uv.z < u_reliefLayers) {
             int at = 4 * int(uv.z);
             vec4 relief = intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1],
                   u_surfaceData[at + 2], u_surfaceData[at + 3]));

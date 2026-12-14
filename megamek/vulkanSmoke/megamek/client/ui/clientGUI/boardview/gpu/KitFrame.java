@@ -134,8 +134,17 @@ final class KitFrame {
             GeneratedMesh.visit(source, node, new Matrix4(), (id, vertices, indices, frame, normals, mirror) ->
                   expected[0] += GpuTerrain.canopyCard(id) ? indices.length / 2 : indices.length);
         }
-        if (VulkanModel.from(source).indices().length != expected[0]) {
+        var model = VulkanModel.from(source);
+        if (model.indices().length != expected[0]) {
             throw new AssertionError("Unexpected two-sided triangle count for " + species);
+        }
+        if (species.equals("pine-tall-snow")) {
+            var snow = model.ranges().stream().map(VulkanModel.Range::material)
+                  .filter(m -> m.id().equals("canopy-snow-cutout")).findFirst().orElseThrow();
+            var textures = new VulkanTextures(List.of(snow), new TerrainLoadProgress(), () -> false);
+            if (textures.metalLayers() != 0 || textures.coordinate(snow) != textures.layer(snow)) {
+                throw new AssertionError("Snow canopy retained an unused transmission map");
+            }
         }
         // Mirroring can split a pair across a 16-bit part boundary. Both builders must keep that pair.
         var parent = new ModelNode();
