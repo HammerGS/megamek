@@ -5,6 +5,7 @@ import java.awt.Rectangle;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
+import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -49,6 +50,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
+    private final VulkanFlags flags;
     private final VulkanLod.Group[] groups;
     private final float[] masks;
     private boolean perspective, grouped;
@@ -162,6 +164,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.shadow = shadow;
         this.depth = depth;
         this.units = units;
+        flags = revision.flags();
+        if (flags != null) { flags.install(revision.batch().wire(), batch, depth); }
         this.cover = cover;
         firstRoad = revision.firstRoad();
         afterRoad = revision.afterRoad();
@@ -380,7 +384,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeDraw(cmd);
         map.begin(cmd);
         depth.bind(cmd, map.size(), map.size(), light.camera);
-        batch.draw(cmd, depth, 0, meshDraws);
+        if (flags == null) {
+            batch.draw(cmd, depth, 0, meshDraws);
+        } else {
+            // Cloth joins the moving casters, leaving the cached terrain depth unchanged.
+            batch.draw(cmd, depth, 0, flags.firstDraw);
+            int after = flags.firstDraw + flags.flags.size();
+            if (after < meshDraws) { batch.draw(cmd, depth, after, meshDraws - after); }
+        }
         if (magma != null) { batch.draw(cmd, depth, firstMagma, opaqueDraws - firstMagma); }
         map.end(cmd);
         VulkanInstancePass.beforeRewrite(cmd);
@@ -431,7 +442,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
               switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
         if (nearRefit) {
-            if (nearShadow == null) { nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null); }
+            if (nearShadow == null) { nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null || flags != null); }
             cast(cmd, nearLight, nearShadow);
         }
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
@@ -469,8 +480,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         } else {
             batch.cull(cmd, camera.planes, 0, lod.current(scatter), lod.previous(scatter), lod.began(), wind);
         }
+        if (flags != null && !eid && !board.tactical()) {
+            flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum());
+            flags.visibility(board.camera.frustum, worldSun, picking.floor());
+        }
         units.update(cmd, board, camera, eid, seconds, refit, nearLight,
-              !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit);
+              !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit, flags);
+        if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {
+            pointer = null;
+        }
         if (combat != null) { combat.collect(board, units, damage, seconds); }
         damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);

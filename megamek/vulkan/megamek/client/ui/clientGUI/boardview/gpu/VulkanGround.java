@@ -71,7 +71,9 @@ final class VulkanGround {
                 for (var face : surface.pouredWalls) { concrete(sink, owner, face); }
             }
             var shape = prepared.bridgeShapes().get(owner);
-            if (shape != null) { bridge(sink, owner, shape, prepared.bridges().get(owner)); }
+            if (shape != null) {
+                bridge(sink, owner, shape, prepared.bridges().get(owner), BoardBridge.guideway(tile));
+            }
             float diameter = surface.relief.stoneDiameter();
             if (diameter > 0 && planting.field(tile)) {
                 sink.endHex(0);
@@ -188,11 +190,14 @@ final class VulkanGround {
         for (var face : supports) { concrete(sink, owner, face); }
     }
 
-    private static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck) {
+    private static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck,
+          boolean guideway) {
         int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
               .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()) : null;
         for (var f : shape.facets()) {
+            // The route mesh includes its own elevated guideway. Only the supports are concrete.
+            if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
             var layer = material(family, deck.natural() && f.part() != BoardBridge.Part.TOP);
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),
                   normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),

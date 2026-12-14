@@ -73,6 +73,18 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
         }
     }
 
+    /** Cast only against the requested receiver, including its authored roof helper. */
+    float support(float x, float y) {
+        if (x < bounds.min.x || x > bounds.max.x || y < bounds.min.y || y > bounds.max.y) {
+            return Float.NEGATIVE_INFINITY;
+        }
+        var inverse = new Matrix4(transform).inv();
+        var local = new Ray(new Vector3(x, y, bounds.max.z + 1), new Vector3(0, 0, -1)).mul(inverse);
+        var hit = new Vector3();
+        float t = distance(local, Query.FLOOR, hit);
+        return Float.isFinite(t) ? local.getEndPoint(hit, t).mul(transform).z : Float.NEGATIVE_INFINITY;
+    }
+
     private float distance(Ray local, Query query, Vector3 hit) {
         float t = Float.POSITIVE_INFINITY;
         if (query != Query.FLOOR || roof == null) {

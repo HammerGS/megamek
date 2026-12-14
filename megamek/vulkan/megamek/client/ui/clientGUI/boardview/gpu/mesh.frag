@@ -738,7 +738,17 @@ void main() {
         orm.r *= texCoord.y;
     }
 #endif
-    vec3 linear = boardSurface(base.rgb, N, face, V, rough, clamp(orm.b, 0.0, 1.0), orm.r, film) + emission;
+    float metal = clamp(orm.b, 0.0, 1.0);
+#ifdef CLOTH_LIGHTING
+    if (!projected && !coat && surface.y < 0.0) {
+        // Doubled fabric at the hem transmits less sunlight. Filter the narrow band at distance.
+        vec2 edge = min(texCoord, 1.0 - texCoord) * vec2(1.6, 1.0);
+        vec2 pixel = max((abs(du) + abs(dv)) * vec2(1.6, 1.0), vec2(.0001));
+        vec2 hem = clamp((.016 - edge) / pixel + .5, 0.0, 1.0) * min(.032 / pixel, 1.0);
+        metal = surface.y * (1.0 - .72 * max(hem.x, hem.y));
+    }
+#endif
+    vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;

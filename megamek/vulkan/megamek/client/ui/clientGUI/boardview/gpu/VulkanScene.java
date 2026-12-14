@@ -21,6 +21,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.megamek.render.InstancePass;
@@ -117,7 +118,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int firstMagma,
           int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox,
-          VulkanWater.Spray spray, VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
+          VulkanWater.Spray spray, VulkanFlags flags, VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
           BoardAtmosphere.Settings atmosphere,
           VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky) { }
 
@@ -136,6 +137,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
+    private VulkanFlags flags;
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
     private final List<VulkanBuildingPick> buildings = new ArrayList<>();
     private final Map<VulkanModel, VulkanBuildingPick.Faces> pickMeshes = new IdentityHashMap<>();
@@ -282,6 +284,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (previous != null) { emit.accept(previous.join()); }
             sky = heights.join();
         }
+        props.decorations(scene, picking, builder.bridges, builder.buildings);
+        builder.prepareFlags(load.atmosphere);
         var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
               floor, settings);
         return builder.finish(hits, roads, water, magma, load, sky);
@@ -692,6 +696,64 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
+    public void beginObjects() {
+        chunk = new VulkanLod.Group();
+        receiver = "ground";
+    }
+
+    @Override
+    public void endObjects() {
+        if (chunk.box.isValid()) { groups.add(chunk); }
+        receiver = null;
+        structure.inf();
+    }
+
+    @Override
+    public void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain) {
+        if (flags == null) { flags = new VulkanFlags(); }
+        flags.add(at, object, pose, point -> {
+            var tile = BoardGeometry.tile(scene, point.x, point.y);
+            var surface = tile == null ? null : terrain.get(tile.coords());
+            return surface == null ? Float.NEGATIVE_INFINITY
+                  : BoardSurface.sampleHeight(surface.faces(), point.x, point.y, BoardGeometry.groundZ(tile), true);
+        });
+    }
+
+    private void prepareFlags(BoardAtmosphere.Settings settings) {
+        if (flags == null) { return; }
+        var wind = settings.effects().windVector(new Vector3());
+        int rigid = buildings.size();
+        for (var flag : flags.flags) {
+            for (int i = 0; i < rigid; i++) {
+                var solid = buildings.get(i).bounds();
+                if (solid.intersects(flag.reach)) { flag.fixed.add(solid); }
+            }
+            trees.obstacles(flag.reach, treeModels, flag.fixed);
+            float phase = BoardWind.flagPhase(flag.transform, wind, 0);
+            flag.solve(phase, wind, settings.pressure().isVacuum(), List.of());
+            // The broad phase uses the full reach. The narrow phase borrows this pose's exact positions.
+            buildings.add(new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces));
+        }
+    }
+
+    private void appendFlags(VulkanTextures textures) {
+        flags.firstDraw = draws.size();
+        flags.firstIndex = indices.size;
+        flags.firstInstance = instances.size / InstancePass.INSTANCE_FLOATS;
+        for (var flag : flags.flags) {
+            flag.prepare(vertices.size / 16, textures.layer(flag.material));
+            flag.reach.getCenter(center);
+            bounds.add(center.x, center.y, center.z, center.dst(flag.reach.max));
+            draws.add(new Draw(indices.size, VulkanFlags.ORDER.length, flag.firstVertex,
+                  instances.size / InstancePass.INSTANCE_FLOATS, 1, 0));
+            place(instances, flag.owner, identity);
+            vertices.addAll(flag.packed);
+            indices.addAll(VulkanFlags.ORDER);
+        }
+        extent.ext(flags.bounds);
+    }
+
+    @Override
     public void beginStructure(BoardScene.Feature feature) { receiver = BoardFeatures.receiver(feature); }
 
     @Override
@@ -892,6 +954,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int indexCount = Math.addExact(indices.size, Math.addExact(roads.indexCount(), water.indexCount()));
         vertexFloats = Math.addExact(vertexFloats, magma.vertexFloats());
         indexCount = Math.addExact(indexCount, magma.indexCount());
+        if (flags != null) {
+            materials.addAll(flags.paints.values());
+            vertexFloats = Math.addExact(vertexFloats, flags.flags.size() * VulkanFlags.POINTS * 16);
+            indexCount = Math.addExact(indexCount, flags.flags.size() * VulkanFlags.ORDER.length);
+        }
         for (var pass : List.of(placements, panes)) {
             for (var group : pass) {
                 var model = group.model();
@@ -978,7 +1045,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         var sedge = reeds.empty() ? null : boardMaterial(GpuBiomeVegetation.SEDGE);
         if (sedge != null) { materials.add(sedge); }
-        var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled);
+        var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled,
+              flags == null ? Map.of() : flags.paints);
         if (sedge != null) { reeds.layer = textures.layer(sedge); }
         load.check();
         load.progress.task.begin("meshes", 1);
@@ -1004,6 +1072,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (vertices.items[i] >= 0) { vertices.items[i] = layers[(int) vertices.items[i]]; }
         }
         appendGroups(placements, textures);
+        if (flags != null) { appendFlags(textures); }
         trees.prepare(instances, draws.size());
         appendTrees(textures, false);
         int meshDraws = draws.size();
@@ -1049,7 +1118,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox,
-              water.spray(), trees, groups.toArray(VulkanLod.Group[]::new),
+              water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
               Map.copyOf(roofs), atmosphere, groundCover, planting, reeds, sky);
     }
 }

@@ -8,6 +8,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
@@ -100,6 +102,32 @@ final class VulkanTrees {
     void add(VulkanLod.Group group, String name, float diameter, float[] placement) {
         if (chunks.isEmpty() || chunks.getLast().group != group) { chunks.add(new Chunk(group)); }
         chunks.getLast().stand.add(name, diameter, placement, 0);
+    }
+
+    /** Read only the overlapping stands at installation. Keep no per-tree collision data outside a flag's reach. */
+    void obstacles(BoundingBox reach, Map<String, VulkanModel[]> models, List<BoundingBox> output) {
+        var pose = new Matrix4();
+        var box = new BoundingBox();
+        for (var chunk : chunks) {
+            if (!chunk.group.box.intersects(reach)) { continue; }
+            for (var entry : chunk.stand.trees.entrySet()) {
+                var local = models.get(entry.getKey())[0].box();
+                var run = entry.getValue();
+                float[] data = run.items;
+                for (int i = 0; i < run.size; i += INSTANCE_FLOATS) {
+                    // GpuTreeInstances.append stores the rotated X basis and signed horizontal scale.
+                    float x = data[i + 4], y = data[i + 5], scale = data[i + 3];
+                    pose.setToTranslation(data[i], data[i + 1], data[i + 2]);
+                    pose.val[Matrix4.M00] = x * Math.abs(scale);
+                    pose.val[Matrix4.M10] = y * Math.abs(scale);
+                    pose.val[Matrix4.M01] = -y * scale;
+                    pose.val[Matrix4.M11] = x * scale;
+                    pose.val[Matrix4.M22] = data[i + 6];
+                    box.set(local).mul(pose);
+                    if (box.intersects(reach)) { output.add(new BoundingBox(box)); }
+                }
+            }
+        }
     }
 
     void prepare(FloatArray instances, int draw) {

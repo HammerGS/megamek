@@ -104,7 +104,8 @@ final class VulkanTextures {
     private record Maps(String color, String normal, String finish, String occlusion, boolean paint) {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
-            this(GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
+            this(m.id().startsWith("flag:") ? m.id()
+                        : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
                   impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
                   key(m.finish()), key(m.occlusion()), m.paintMask());
         }
@@ -113,6 +114,13 @@ final class VulkanTextures {
     }
 
     VulkanTextures(Collection<VulkanModel.Material> materials, TerrainLoadProgress progress, BooleanSupplier cancelled) {
+        this(materials, progress, cancelled, Map.of());
+    }
+
+    VulkanTextures(Collection<VulkanModel.Material> materials, TerrainLoadProgress progress, BooleanSupplier cancelled,
+          Map<VulkanFlags.Artwork, VulkanModel.Material> paints) {
+        var artwork = new HashMap<VulkanModel.Material, VulkanFlags.Artwork>();
+        paints.forEach((key, value) -> artwork.put(value, key));
         var unique = new ArrayList<VulkanModel.Material>();
         var atlases = new ArrayList<VulkanModel.Material>();
         var metallic = new BitSet();
@@ -157,7 +165,7 @@ final class VulkanTextures {
                     directions = tangent ? kept[2].data() : null;
                 } else {
                     if (scratch == null && target == standard) { scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4); }
-                    directions = prepare(key, target, slot, m, scratch);
+                    directions = prepare(key, target, slot, m, scratch, artwork.get(m));
                 }
                 // Repack only after writing the original KTX, and before the worker reuses its read buffer.
                 if (target == standard) {
@@ -190,18 +198,29 @@ final class VulkanTextures {
             // Embedded images retain their path and index even when a GLB is edited.
             if (image != null && image.encoded() != null) { parts.add(GpuTextureCompression.digest(image.encoded())); }
         }
+        if (m.id().startsWith("flag:")) {
+            if (FlagCode.KEY == null) { return null; }
+            parts.add(FlagCode.KEY);
+        }
         return GpuTextureCompression.cookKey(COOKING_CODE, parts);
     }
 
+    private static final class FlagCode {
+        static final String KEY = GpuTextureCompression.cookingCode(BoardFlagCloth.class,
+              megamek.common.board.BoardFlag.class);
+    }
+
     /** Keep all maps in one source-checked KTX. Normal mip levels are already RGBA before packing XY for Vulkan. */
-    private ByteBuffer[] prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch) {
+    private ByteBuffer[] prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch,
+          VulkanFlags.Artwork artwork) {
         var files = new LinkedHashSet<GpuTextureCompression.Source>();
         var directions = GpuTextureCompression.recording(files, () -> {
             if (target == trees) {
                 atlas(slot, m);
                 return null;
             }
-            color(slot, m);
+            if (artwork == null) { color(slot, m); }
+            else { cutout(target, slot, BoardFlagCloth.paint(artwork.flag(), artwork.colours())); }
             return finish(slot, m, scratch);
         });
         if (key == null) { return directions; }
