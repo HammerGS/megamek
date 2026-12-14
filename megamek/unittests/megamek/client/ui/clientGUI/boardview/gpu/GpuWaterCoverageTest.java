@@ -45,7 +45,7 @@ class GpuWaterCoverageTest {
               new Vector3(-1, 18, 0), BoardSurface.Finish.TOP);
         var polygons = new ArrayList<List<com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo>>();
         var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
-        GpuWaterCover.coveredPolygons(face, cover, Integer.MAX_VALUE,
+        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
               p -> new com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo().setPos(p)
                     .setNor(Vector3.Z).setUV(2, 3).setCol(new Color(1, 0, 0, .35f)), polygons::add);
         float wet = 0, total = 0;

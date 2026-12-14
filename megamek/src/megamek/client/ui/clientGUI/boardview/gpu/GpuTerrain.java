@@ -7270,7 +7270,7 @@ final class GpuTerrain implements Disposable {
                       && corners.stream().allMatch(v -> v.color.b < .125f && v.color.a >= .25f)
                       && waters.oneLevel(face, corners, surface)) {
                     blend.accept(corners);
-                } else { GpuWaterCover.coveredPolygons(face, waters, Integer.MAX_VALUE, vertices, blend); }
+                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, vertices, blend); }
             }
             bed.clear();
         }

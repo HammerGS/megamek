@@ -342,7 +342,7 @@ final class GpuWaterCover {
         // even where they tuck back under the upper pool in plan view.
         boolean exterior = surface.fallRock(face) || cliff(a) && cliff(b) && cliff(c);
         int ceiling = exterior ? surface.tile.elevation() : Integer.MAX_VALUE;
-        coveredPolygons(face, waters, ceiling,
+        coveredPolygons(surface, face, waters, ceiling,
               p -> GpuTerrain.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
     }
 
@@ -362,7 +362,7 @@ final class GpuWaterCover {
 
     private static boolean cliff(BoardRelief.Shade shade) { return shade != null && shade.kind().cliff(); }
 
-    static void coveredPolygons(BoardSurface.Face face, GpuWaterCover waters, int ceiling,
+    static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters, int ceiling,
           Function<Vector3, MeshPartBuilder.VertexInfo> vertices, Consumer<List<MeshPartBuilder.VertexInfo>> polygonConsumer) {
         List<MeshPartBuilder.VertexInfo> corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()),
               vertices.apply(face.c()));
@@ -371,6 +371,7 @@ final class GpuWaterCover {
             polygonConsumer.accept(corners);
             return;
         }
+        boolean quay = face.finish() == BoardSurface.Finish.WALL && surface.family(face) == BoardScene.Surface.CONCRETE;
         List<List<MeshPartBuilder.VertexInfo>> dry = new ArrayList<>();
         dry.add(corners);
         // The wet pieces, with the water's height at each of their points (x, y, z, height); the face's corners as the
@@ -395,7 +396,14 @@ final class GpuWaterCover {
                 List<List<MeshPartBuilder.VertexInfo>> outside = reaches ? new ArrayList<>() : List.of();
                 for (int edge = 0; edge < water.outline().size() && wet.size() >= 3; edge++) {
                     Vector3 corner = water.outline().get(edge);
-                    wet = splitCovered(wet, corner, edges[edge * 2], edges[edge * 2 + 1], 0, outside);
+                    float nx = edges[edge * 2], ny = edges[edge * 2 + 1];
+                    // A wall on the water's edge can round to either side of its vertical plane. Test the
+                    // original wall, since a thin piece left by an earlier cut can lie close to any edge.
+                    if (face.finish() == BoardSurface.Finish.WALL
+                          && Math.abs(planeDistance(face.a(), corner, nx, ny, 0)) <= WaterTop.MARGIN
+                          && Math.abs(planeDistance(face.b(), corner, nx, ny, 0)) <= WaterTop.MARGIN
+                          && Math.abs(planeDistance(face.c(), corner, nx, ny, 0)) <= WaterTop.MARGIN) { continue; }
+                    wet = splitCovered(wet, corner, nx, ny, 0, outside);
                 }
                 if (wet.size() >= 3) { wet = splitCovered(wet, origin, water.nx(), water.ny(), water.nz(), outside); }
                 if (wet.size() >= 3) {
@@ -414,6 +422,10 @@ final class GpuWaterCover {
                         if (ground) {
                             // Water-tagged ground uses foot/rim order, like the shore material's wall projection.
                             shaded.uv.set(vertex.uv.y, GpuTerrain.shoreRim(vertex.uv.x, water.water().tile));
+                        } else if (quay) {
+                            // A descending pool can cover part of the dry wall above its submerged panels.
+                            // Use the same concrete shore material. The wall already stores foot before rim.
+                            shaded.uv.y = GpuTerrain.shoreRim(vertex.uv.y, water.water().tile);
                         } else {
                             shaded.color.b = (224 + 240 * data.b) / 255f;
                             // Wet rock uses alpha for the water palette. Preserve its pigment variation in the

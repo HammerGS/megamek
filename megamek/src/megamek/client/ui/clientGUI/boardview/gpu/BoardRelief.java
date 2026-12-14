@@ -258,15 +258,16 @@ final class BoardRelief {
      * ({@link BoardBridgeFooting#abutted}), the widest {@code abutment} half wide.
      */
     record Site(Coords coords, int level, boolean sculpted, int family, boolean ultraSublevel, boolean liquid, boolean molten,
-          int depth, boolean road, int ramps, int cliffTopExits, int deckRoads, int abutments, float abutment, int ix, int iy) {
+          int depth, boolean road, int ramps, boolean structure, int cliffTopExits, int deckRoads, int abutments,
+          float abutment, int ix, int iy) {
         float x() { return cornerX(ix); }
 
         float y() { return cornerY(iy); }
 
         boolean fixedOutline() { return ultraSublevel || liquid || family == CONCRETE; }
 
-        /** Concrete road cuts retain the corridor's existing outline and retaining panels. */
-        boolean fixedRoad() { return family == CONCRETE && (road || ramps != 0); }
+        /** A concrete foundation or road needs the full slab right up to the retaining wall. */
+        boolean fixedPaving() { return family == CONCRETE && (road || ramps != 0 || structure); }
     }
 
     private final BoardScene scene;
@@ -400,7 +401,8 @@ final class BoardRelief {
         }
         return new Site(tile.coords(), tile.groundLevel(), shaped, family.ordinal(),
               tile.ultraSublevel(), liquid, tile.liquid().molten(), depth(tile), road, liquid ? 0 : ramps,
-              tile.cliffTopExits(), deckRoads, abutments, abutment, centerIx(tile.coords()), centerIy(tile.coords()));
+              !liquid && tile.cover().structure() != 0, tile.cliffTopExits(), deckRoads, abutments, abutment,
+              centerIx(tile.coords()), centerIy(tile.coords()));
     }
 
     /**
@@ -1076,7 +1078,7 @@ final class BoardRelief {
             boolean natural = BoardGeometry.tuning().stepsBetweenTops();
             for (Site site : around) {
                 if (site != null) {
-                    natural &= site.sculpted() && !(site.fixedRoad() && !pavedFoot(site, around)) && !site.ultraSublevel();
+                    natural &= site.sculpted() && !(site.fixedPaving() && !pavedFoot(site, around)) && !site.ultraSublevel();
                 }
             }
             // At a dry board edge the slope and the cut face share one corner profile, kept on the board's outline
@@ -2944,11 +2946,11 @@ final class BoardRelief {
     }
 
     /**
-     * Room a step takes on each side of its edge, in world units: none unless hex transitions or padding are on, and
-     * only between sculpted grounds, water among them. Buildings and roads keep their outline
-     * on the hex edge, natural ground up to two levels above a concrete road, or carrying a road down onto it, sloping
-     * down to its edge (a roadless cliff, or water, stands at the paving's edge); water keeps its own where
-     * {@link #band} says. Pits have no ground to carry a talus apron. A bank a built deck lands on stands on its edge,
+     * Room a step takes on each side of its edge, in world units. Only sculpted grounds, water among them, use
+     * transitions or padding. Concrete foundations and roads keep their fitted outline. Higher natural ground
+     * slopes down to that edge if the drop is at most two levels or a road descends to the paving. A roadless
+     * cliff or water stands at the edge. Water keeps its own outline where {@link #band} says.
+     * Pits have no ground to carry a talus apron. A bank a built deck lands on stands on its edge,
      * flush with the deck's abutment set into it (#abutted, #held).
      * Dry cliffs need less transition width than gentle slopes, leaving more of their plateau and ridge connections.
      */
@@ -2956,7 +2958,7 @@ final class BoardRelief {
         float width = BoardGeometry.tuning().stepsBetweenTops() && upper != null && lower != null
               && upper.level() != lower.level() && upper.sculpted() && lower.sculpted()
               && !(upper.liquid() && lower.liquid())
-              && !upper.fixedRoad() && !(lower.fixedRoad() && (upper.family() == CONCRETE
+              && !upper.fixedPaving() && !(lower.fixedPaving() && (upper.family() == CONCRETE
               || !upper.road() && (upper.liquid() || wall(upper, lower))))
               && !upper.ultraSublevel() && !lower.ultraSublevel()
               && !(upper.family() == CONCRETE && wall(upper, lower))
@@ -2970,15 +2972,14 @@ final class BoardRelief {
     }
 
     /**
-     * Whether a paved road lies at a corner as the paving at the foot of its steps only: every hex there is dry paving at
-     * the road's level or roadless natural ground whose step down to it has room, all on its own side ({@link #band}).
-     * The corner then keeps its place at the paving's level and moves with those steps above it, as beside any paving.
+     * At the foot of a natural slope, the paved corner stays fixed at ground level and can move above it.
+     * Each step needs enough room on the natural side alone ({@link #band}).
      */
-    private static boolean pavedFoot(Site road, Site[] around) {
+    private static boolean pavedFoot(Site paving, Site[] around) {
         for (Site site : around) {
-            if (site == null || site.liquid() || site.level() < road.level()
-                  || (site.level() == road.level() ? site.family() != CONCRETE
-                  : site.family() == CONCRETE || site.road() || room(site, road) <= 0)) {
+            if (site == null || site.liquid() || site.level() < paving.level()
+                  || (site.level() == paving.level() ? site.family() != CONCRETE
+                  : site.family() == CONCRETE || site.road() || room(site, paving) <= 0)) {
                 return false;
             }
         }

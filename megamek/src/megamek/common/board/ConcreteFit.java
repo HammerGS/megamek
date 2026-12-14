@@ -178,10 +178,8 @@ public final class ConcreteFit {
 
     /** Reuse the same contour fitter for each plateau, with one owner for every height boundary. */
     private void fitLevels() {
-        Set<Coords> levelPins = new HashSet<>(pinned);
         Set<Integer> elevations = new TreeSet<>();
         for (Cell tile : cells) {
-            if (footprint(tile.coords()) != null) { levelPins.add(tile.coords()); }
             if (tile.concrete() && !tile.liquid()) { elevations.add(tile.level()); }
         }
         if (elevations.size() < 2) { return; }
@@ -191,7 +189,7 @@ public final class ConcreteFit {
         // level runs cannot compete for a lattice corner.
         Set<Coords> fitted = new HashSet<>();
         for (int elevation : elevations) {
-            adopt(new ConcreteFit(width, height, cells, scale, everywhere, levelPins, elevation, this), fitted);
+            adopt(new ConcreteFit(width, height, cells, scale, everywhere, pinned, elevation, this), fitted);
         }
         footprints(fitted);
     }
@@ -545,15 +543,16 @@ public final class ConcreteFit {
                     dryLevel = tile.level();
                 }
             }
-            if (hands != null) {
-                // A run's end stays where an earlier fit put it.
+            if (previous != null) {
+                // Keep the actual junction with an earlier outline. The other corners of a waterfront hex can
+                // still follow a straight retaining wall inland. clearFootprints checks the combined outline.
                 Shift moved = previous.shift(key(corner.original));
                 if (!moved.equals(Shift.ZERO)) {
                     corner.point = corner.original.add(new Point(moved.x(), moved.y()));
                     corner.pinned = true;
                 }
                 // A fixed hex keeps its corners, so an end beside one moves nowhere.
-                if ((corner.previous == null || corner.next == null)
+                if (hands != null && (corner.previous == null || corner.next == null)
                       && corner.tiles.stream().noneMatch(tile -> fixedBoundary(corner, tile))) {
                     corner.outline = outlineAt(corner);
                     Cell third = third(corner);
@@ -1041,8 +1040,18 @@ public final class ConcreteFit {
         for (int i = begin; i <= end; i++) {
             for (Cell tile : chain.get(i).tiles) {
                 float at = nx * HexTile.centerX(tile.coords(), hexWidth) + ny * HexTile.centerY(tile.coords(), hexHeight);
-                if (outside(tile)) { low = Math.max(low, at + margin(tile, 18)); }
-                else { high = Math.min(high, at - margin(tile, 16)); }
+                if (outside(tile)) {
+                    low = Math.max(low, at + margin(tile, 18));
+                } else {
+                    high = Math.min(high, at - margin(tile, 16));
+                    // Keep the whole quay or retaining wall clear of the foundations and walkways. Otherwise
+                    // each side under a connected building can grow an extension over the same stretch of wall.
+                    if (hands == null) {
+                        for (Point p : standing.getOrDefault(tile.coords(), List.of())) {
+                            high = Math.min(high, nx * p.x + ny * p.y);
+                        }
+                    }
+                }
             }
         }
         if (low <= high) { offset = Math.clamp(offset, low, high); }

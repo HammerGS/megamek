@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -148,6 +149,119 @@ class BoardConcreteMeshTest {
 
     private static BoardScene commCenter() throws Exception {
         return BoardScenes.capturedScene("GrassLands/16x17 Grasslands River CommCenter.board");
+    }
+
+    private static BoardScene dam() throws Exception {
+        return BoardScenes.capturedScene("unofficial/Cakefish/General/50x50  A Dam'd Shame.board");
+    }
+
+    @Test
+    void damSpillwayHasOneQuayAlongTheConnectedBuilding() throws Exception {
+        BoardScene scene = dam();
+        BoardConcrete outline = BoardConcrete.of(scene);
+        // Water drops a level along this building. Overlapping extensions used to draw the same face
+        // with different water levels, making the wall flicker at 2520 and 2620.
+        Vector3 a = outline.corner(new Coords(23, 19), 1), b = outline.corner(new Coords(26, 21), 0);
+        for (Coords at : List.of(new Coords(24, 20), new Coords(25, 20), new Coords(26, 21))) {
+            var tile = scene.tile(at);
+            assertTrue(outline.extensions(scene, tile).isEmpty(), "Only the fitted quay faces the water at " + at);
+            for (int k = 0; k <= 2; k++) {
+                assertEquals(0, BoardScenes.distance(outline.corner(at, k), a, b), .003f, "Straight quay at " + at);
+            }
+        }
+    }
+
+    @Test
+    void slopingWaterMeetsTheDamWallWithoutDryStrips() throws Exception {
+        BoardScene scene = dam();
+        Coords land = new Coords(25, 20), water = new Coords(25, 19);
+        for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; }
+            var quay = new BoardSurface(scene, scene.tile(land), lod);
+            var pool = new BoardSurface(scene, scene.tile(water), lod);
+            var surfaces = new HashMap<>(Map.of(land, quay, water, pool));
+            var cover = GpuWaterCover.coveringWaters(scene, quay, surfaces);
+            Set<Boolean> observed = new HashSet<>();
+            for (var face : quay.walls(scene, BoardGeometry.floor(scene), surfaces)) {
+                if (!land.translated(BoardGeometry.edgeDirection(face.landEdge())).equals(water)) { continue; }
+                GpuWaterCover.coveredPolygons(quay, face, cover, polygon -> GpuWaterCover.fan(polygon, triangle -> {
+                    var middle = new Vector3(triangle.getFirst().position).add(triangle.get(1).position)
+                          .add(triangle.get(2).position).scl(1f / 3);
+                    float depth = pool.waterHeight(middle.x, middle.y) - middle.z;
+                    if (Math.abs(depth) < .003f) { return; }
+                    var color = triangle.getFirst().color;
+                    boolean wet = color.b < .125f && color.a < .25f;
+                    assertEquals(depth > 0, wet, "Wall shading at " + middle + " in " + lod);
+                    observed.add(wet);
+                }));
+            }
+            assertEquals(Set.of(false, true), observed, "Both sides of the waterline at 2620 in " + lod);
+        }
+    }
+
+    @Test
+    void pavedSpillwayKeepsItsDepthFromWallToWall() throws Exception {
+        BoardScene scene = dam();
+        // The one-level drop from 2721 to 2620 crosses the full width of the paved channel.
+        Coords high = new Coords(26, 20), low = new Coords(25, 19);
+        int n = BoardSurface.SHORE_SEGMENTS;
+        for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; }
+            var upper = new BoardSurface(scene, scene.tile(high), lod);
+            var lower = new BoardSurface(scene, scene.tile(low), lod);
+            var upstream = upper.waterGeometry().bedOutline();
+            var downstream = lower.waterGeometry().bedOutline();
+            float depth = BoardGeometry.waterZ(upper.tile) - BoardGeometry.groundZ(upper.tile);
+            for (int i = 0; i <= n; i++) {
+                var p = upstream[2 * n + i];
+                assertTrue(p.epsilonEquals(downstream[(6 * n - i) % (6 * n)], .002f), "Shared bed at " + p);
+                assertEquals(depth, upper.outline.get(2 * n + i).z - p.z, .002f, "No ridge at " + p + " in " + lod);
+            }
+        }
+    }
+
+    @Test
+    void damRetainingWallMeetsBothSlabsFromShoreToShore() throws Exception {
+        BoardScene scene = dam();
+        BoardConcrete outline = BoardConcrete.of(scene);
+        for (Coords quay : List.of(new Coords(47, 22), new Coords(47, 26))) {
+            assertNull(outline.fit().footprint(quay), "Keep the full industrial footprint on the outer quay at " + quay);
+        }
+        // The level 6 buildings face the level 5 industrial apron at 4723–4728. The water meets both ends.
+        float x = outline.corner(new Coords(45, 24), 0).x;
+        float floor = BoardGeometry.floor(scene);
+        for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; } // The whole-board view has no fitted walls.
+            Map<BoardScenes.Segment, Integer> joined = new HashMap<>(), boundary = new HashMap<>();
+            float area = 0;
+            for (int y = 21; y <= 27; y++) {
+                Coords at = new Coords(45, y);
+                var upper = new BoardSurface(scene, scene.tile(at), lod);
+                if (y > 21 && y < 27) {
+                    assertFittedTop(upper, outline, at + "/" + lod);
+                }
+                BoardScenes.countEdges(joined, upper.faces);
+                if (y > 21) {
+                    var lower = new BoardSurface(scene, scene.tile(new Coords(46, y)), lod);
+                    BoardScenes.countEdges(joined, lower.faces);
+                }
+                var walls = upper.walls(scene, floor);
+                BoardScenes.countEdges(joined, walls);
+                for (var face : walls) {
+                    var across = scene.tile(at.translated(BoardGeometry.edgeDirection(face.landEdge())));
+                    if (across.liquid().present()) { continue; }
+                    for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
+                        assertEquals(x, p.x, .002f, "One vertical plane beside " + at + " at " + lod);
+                    }
+                    float outward = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).x;
+                    assertTrue(outward > 0, "The retaining wall faces the industrial apron");
+                    area += outward / 2;
+                    BoardScenes.countEdges(boundary, List.of(face));
+                }
+            }
+            assertEquals(6 * BoardGeometry.height() * BoardGeometry.level(), area, .1f, "One complete wall");
+            BoardScenes.assertJoined(boundary, joined, "A Dam'd Shame " + lod);
+        }
     }
 
     @Test

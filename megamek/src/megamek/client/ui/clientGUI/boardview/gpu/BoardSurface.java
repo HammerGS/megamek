@@ -1972,8 +1972,10 @@ final class BoardSurface {
 
     private static float streamWidth(BoardScene.Tile upper) {
         float whole = BoardGeometry.width() * .5f;
-        return upper.ground().fieldUnderWater() || upper.liquid().molten() ? whole
-              : flowing(upper.waterDepth(), whole);
+        // A paved channel carries its full width down a grade. Pinching it to a natural stream leaves
+        // shallow ridges across the bed between the deep centre and the two retaining walls.
+        return upper.surface() == BoardScene.Surface.CONCRETE || upper.ground().fieldUnderWater()
+              || upper.liquid().molten() ? whole : flowing(upper.waterDepth(), whole);
     }
 
     /** Keep the core's downhill speed, with a thin, quieter margin on each side of shallow streams. */

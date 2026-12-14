@@ -594,24 +594,34 @@ final class BoardConcrete {
         return BoardRoad.distance(ways, x, y) < BoardRoad.SHOULDER;
     }
 
+    /** A generated plant can fit its machinery to the foot of a retaining wall ({@link BoardIndustrial#top}). */
+    private static boolean belowPavement(BoardScene scene, BoardScene.Tile tile) {
+        if (tile.surface() != BoardScene.Surface.CONCRETE || tile.liquid().present()) { return false; }
+        for (int d = 0; d < 6; d++) {
+            var next = scene.neighbor(tile, d);
+            if (next != null && next.surface() == BoardScene.Surface.CONCRETE && !next.liquid().present()
+                  && next.elevation() > tile.elevation()) { return true; }
+        }
+        return false;
+    }
+
     /**
-     * What the fit reads of a tile: a hex whose Edges is Hex keeps its outline, and so does a road's end onto a bridge
-     * deck. A kit building pins nothing: where it stands past a fitted side, that side gets more quay (#extensions). A
-     * building, industry or tank whose outline its kit's data does not give (a modelled kit) keeps its hex as before.
+     * Hex edges, bridge landings and structures without a known outline keep their hex. A plant below a wall
+     * follows the fitted slab. Elsewhere it keeps its space, including the outer edge of an industrial quay.
      */
     private static ConcreteFit.Cell cell(BoardScene scene, BoardScene.Tile tile) {
         boolean fixed = edges(tile) == HexAppearance.Edges.HEX || bridgeEnd(scene, tile) || tile.features().stream()
               .anyMatch(feature -> fitFeature(feature) && feature.kind() != BoardScene.FeatureKind.PROP
-                    && feature.decoration() == null && kit(scene, tile, feature) == null);
+                    && feature.decoration() == null && !(BoardIndustrial.supports(feature) && belowPavement(scene, tile))
+                    && kit(scene, tile, feature) == null);
         return new ConcreteFit.Cell(tile.coords(), tile.elevation(), tile.surface() == BoardScene.Surface.CONCRETE,
               tile.liquid().present(), tile.liquid().molten(), tile.frozen(), tile.ultraSublevel(), fixed, tile.wayExits(),
               BoardSurface.ramps(scene, tile), tile.pavementSides());
     }
 
     /**
-     * The features the fit reads, the one predicate {@code GpuTerrain#concreteInputsChanged} compares too: structures
-     * (buildings, industrial, bridges, fuel tanks), which keep their hex's outline, and placed objects, which keep it
-     * only where the fit moves a wall or bank into them ({@link #reached}).
+     * The structures and placed objects the fit reads in {@link #cell}, {@link #standing} and {@link #reached}.
+     * {@code GpuTerrain#concreteInputsChanged} compares the same features.
      */
     static boolean fitFeature(BoardScene.Feature feature) {
         return feature.kind() == BoardScene.FeatureKind.BUILDING || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL
