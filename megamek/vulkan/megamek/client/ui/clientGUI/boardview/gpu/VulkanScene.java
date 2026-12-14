@@ -118,7 +118,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int firstMagma,
           int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox,
           VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
-          VulkanMaterials.Cover cover, GroundCoverPlan planting, BoardSkyVisibility.Field sky) { }
+          VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -159,6 +159,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final float metres = BoardRelief.metres(1);
 
     private final GroundCoverPlan planting = new GroundCoverPlan();
+    private final VulkanReeds.Plan reeds = new VulkanReeds.Plan();
 
     private VulkanScene(BoardScene scene) {
         this.scene = scene;
@@ -171,6 +172,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final VulkanLoadProgress progress;
         final BoardScene scene;
         final VulkanProps.Planting planting;
+        final BoardPlanting roots;
         final TerrainLod lod;
         private final boolean playing;
         private final BoardAtmosphere.Settings atmosphere;
@@ -193,7 +195,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             playing = state != null || !scene.units().isEmpty();
             this.scene = state == null || reviewing ? scene : state.update(scene, settings);
             progress = new VulkanLoadProgress(this.scene.width(), this.scene.height());
-            planting = new VulkanProps.Planting(this.scene, state == null ? null : state.planting());
+            roots = state == null ? null : state.planting();
+            planting = new VulkanProps.Planting(this.scene, roots);
             lod = detail(camera, switches.get(BoardSwitch.DETAIL_SCALE));
             this.atmosphere = atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere;
         }
@@ -235,6 +238,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var packing = load.progress.packing();
             packing.begin("meshes", 5);
             VulkanGround.emit(scene, prepared, owners, builder, load.planting);
+            builder.reeds.collect(scene, prepared, owners);
             packing.advance();
             props.collect(scene, prepared, owners, load.planting);
             packing.advance();
@@ -268,8 +272,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     load.check();
                     int column = x, row = y;
                     var section = load.progress.start();
-                    var next = workers.submit(() -> settings.call(() -> GpuTerrain.prepare(scene, column, row, floor,
-                          load.lod, currents, settings, paint, load::check, section, masks)));
+                    var next = workers.submit(() -> settings.call(() -> GpuTerrain.preparePersistent(scene, column, row,
+                          floor, load.lod, currents, settings, paint, load::check, section, masks, load.roots)));
                     if (previous != null) { emit.accept(previous.join()); }
                     previous = next;
                 }
@@ -830,7 +834,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         } finally {
             noise.dispose();
         }
-        if (!planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsProfile()) {
+        if (reeds.empty() && !planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsProfile()) {
             return new VulkanMaterials.Cover(size, copy, 0, 0, null, new float[0]);
         }
         // board-parameters.glsl: light projection (written per frame), density, height, crop thresholds and flags.
@@ -969,7 +973,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Keep the terrain and coat layers ahead of model materials in the texture array.
         materials.addAll(0, surfaces.values().stream().map(Surface::material).toList());
         load.check();
+        var sedge = reeds.empty() ? null : boardMaterial(GpuBiomeVegetation.SEDGE);
+        if (sedge != null) { materials.add(sedge); }
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled);
+        if (sedge != null) { reeds.layer = textures.layer(sedge); }
         load.check();
         load.progress.task.begin("meshes", 1);
         var groundCover = cover(textures, switches, soil, mantle, gravel, arid, cap);
@@ -1040,6 +1047,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox,
               trees, groups.toArray(VulkanLod.Group[]::new),
-              Map.copyOf(roofs), atmosphere, groundCover, planting, sky);
+              Map.copyOf(roofs), atmosphere, groundCover, planting, reeds, sky);
     }
 }

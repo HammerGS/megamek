@@ -301,6 +301,10 @@ public final class VulkanBoardPreview {
         var biome = BoardBiome.kind(tile);
         if (biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND) {
             wetland(view, readback, camera, at, file);
+            if (biome == BoardScene.Biome.MARSH) {
+                Path reeds = file.resolveSibling(file.getFileName().toString().replace(".png", "-sedge.png"));
+                new VulkanSedgeCheck(view, readback, camera, at).verify(reeds);
+            }
             return;
         }
         boolean tussocks = biome == BoardScene.Biome.TUNDRA;

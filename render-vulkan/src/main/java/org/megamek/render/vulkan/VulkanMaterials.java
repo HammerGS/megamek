@@ -20,7 +20,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 8;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
-    private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
+    private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17, CUTOUT_FILTER = 18;
     // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
     // between unit artwork and ground metadata. The artwork upload plane is independent of binding 10.
     private static final int CLOUD = 10;
@@ -180,7 +180,7 @@ public final class VulkanMaterials implements AutoCloseable {
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
             parameterBytes = (LIGHT_OFFSET + LIGHT_FLOATS + EMPTY_CROP.length + CLEAR_SKY.length + extra) * Float.BYTES;
-            var bindings = VkDescriptorSetLayoutBinding.calloc(NEAR_SHADOW + 1, stack);
+            var bindings = VkDescriptorSetLayoutBinding.calloc(CUTOUT_FILTER + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 if (cover != null && (i == PARAMS || i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
@@ -230,7 +230,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     private static int type(int i) {
         if (i < SHADOW) { return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; }
-        if (i == MESH_FILTER || i == GROUND_FILTER) { return VK_DESCRIPTOR_TYPE_SAMPLER; }
+        if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) { return VK_DESCRIPTOR_TYPE_SAMPLER; }
         return i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
               : i == OVERLAY_PARAMS ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
               : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -327,7 +327,7 @@ public final class VulkanMaterials implements AutoCloseable {
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
                 sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(count);
                 sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW * count);
-                sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(2 * count);
+                sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(3 * count);
                 check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count)
                       .pPoolSizes(sizes), null, result), "Create material pool");
                 pool = result.get(0);
@@ -367,15 +367,15 @@ public final class VulkanMaterials implements AutoCloseable {
 
         private void write(long destination, VulkanMaterials extra) {
             try (var stack = MemoryStack.stackPush()) {
-                var writes = VkWriteDescriptorSet.calloc(NEAR_SHADOW + 1, stack);
+                var writes = VkWriteDescriptorSet.calloc(CUTOUT_FILTER + 1, stack);
                 for (int i = 0; i < writes.capacity(); i++) {
                     var write = writes.get(i).sType$Default().dstSet(destination).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
                     if (i == PARAMS || i == OVERLAY_PARAMS) {
                         var buffer = i == PARAMS ? board : params;
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
-                    } else if (i == MESH_FILTER || i == GROUND_FILTER) {
-                        long filter = i == GROUND_FILTER ? groundSampler : sampler;
+                    } else if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) {
+                        long filter = i == GROUND_FILTER ? groundSampler : i == CUTOUT_FILTER ? overlaySampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
                     } else if (destination == water && (i == ATLAS || i == SHAPE)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)

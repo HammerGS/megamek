@@ -24,6 +24,7 @@ final class VulkanCover implements AutoCloseable {
     private final VulkanMeshPass[] passes;
     private final int structureDraws;
     private VulkanMeshPass ground, structures, soil;
+    private VulkanReeds reeds;
     private VulkanBuffer templates;
     private int indexBytes;
     private boolean visible;
@@ -31,7 +32,7 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          GroundCoverPlan plan, int structureDraws, boolean crust) throws IOException {
+          GroundCoverPlan plan, VulkanReeds.Plan roots, int structureDraws, boolean crust) throws IOException {
         this.plan = plan;
         this.structureDraws = structureDraws;
         passes = new VulkanMeshPass[plan.layers.length];
@@ -48,6 +49,7 @@ final class VulkanCover implements AutoCloseable {
             } else if (crust) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
             }
+            if (!roots.empty()) { reeds = new VulkanReeds(gpu, cache, renderPass, materials, roots); }
             if (map == null) { return; }
             var mapVertex = shader("map.vert");
             var mapFragment = shader("map.frag");
@@ -100,12 +102,12 @@ final class VulkanCover implements AutoCloseable {
 
     void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, BoardScene scene, BoardCamera board, BoardSwitches switches,
           int afterRoad, int opaque, int water, float phase) {
+        push[27] = phase;
         visible = false;
         if (map == null || board.tactical()) { return; }
         plan.prepare(scene, board.camera, grass && switches.get(BoardSwitch.MEADOW_SHARE) > 0, switches);
         if (!plan.mapped) { return; }
         visible = true;
-        push[27] = phase;
         if (!window.fit(plan.minX, plan.minY, plan.maxX, plan.maxY, plan.resurveyed)) { return; }
         if (redraws++ == 0) { map.resize(SIZE, SIZE); }
         push[20] = window.originX;
@@ -142,8 +144,10 @@ final class VulkanCover implements AutoCloseable {
     VulkanMeshPass soil() { return soil; }
     int redraws() { return redraws; }
 
-    void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
-        if (!visible) { return; }
+    int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
+        if (board.tactical()) { return 0; }
+        int calls = reeds == null ? 0 : reeds.draw(cmd, target, board, camera, push[27]);
+        if (!visible) { return calls; }
         System.arraycopy(camera.camera, 0, push, 0, 19);
         push[19] = BoardGeometry.width() * Math.abs(board.camera.projection.val[Matrix4.M11]) * target.height() * .5f;
         for (var layer : plan.layers) {
@@ -153,11 +157,14 @@ final class VulkanCover implements AutoCloseable {
             int i = layer.kind.ordinal() * 2 + (plan.fine ? 1 : 0);
             blades.drawRuns(cmd, templates.handle(), indexBytes, first[i], first[i + 1] - first[i],
                   layer.instances.items, layer.instances.size, layer.runs.items, 24 * Float.BYTES);
+            calls += layer.instances.size;
         }
+        return calls;
     }
 
     @Override
     public void close() {
+        if (reeds != null) { reeds.close(); }
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
         if (soil != null) { soil.close(); }

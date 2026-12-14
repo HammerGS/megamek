@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 layout(location = 14) in vec4 a_coverRoot;
+#ifndef VK_BOARD
 uniform float u_biomeLod;
 uniform float u_coverPixels;
 uniform float u_levelHeight;
@@ -7,6 +8,7 @@ uniform float u_metre;
 out vec2 v_coverData;
 out vec2 v_coverRoot;
 out vec2 v_coverFade;
+#endif
 
 // False when the plant cannot contribute to this template: the caller skips the rest of the vertex program.
 bool biomePlant(vec3 point, vec3 sourceNormal, vec4 pigment, out vec3 position, out vec3 normal, out vec4 color) {
@@ -14,7 +16,8 @@ bool biomePlant(vec3 point, vec3 sourceNormal, vec4 pigment, out vec3 position, 
     vec4 clip = u_projViewTrans * vec4(root, 1.0);
     float pixels = u_coverPixels / max(.001, abs(clip.w));
     // Projected hex widths at which this template's dissolve can keep any fragment.
-    vec2 band = u_biomeLod < .5 ? vec2(@START0@, 1e9) : u_biomeLod < 1.5 ? vec2(@START1@, @FULL0@) : vec2(@START2@, @FULL1@);
+    vec2 band = u_biomeLod < .5 ? vec2(REED_START0, 1e9)
+          : u_biomeLod < 1.5 ? vec2(REED_START1, REED_FULL0) : vec2(REED_START2, REED_FULL1);
     // Per-chunk and board-wide batches keep reeds outside this template's detail band or the view.
     if ((clip.w > 0.0 && pixels <= band.x) || pixels >= band.y) { return false; }
     // Beyond one clip plane by more than a clump's reach, nothing of it can enter the view: a clip coordinate changes
@@ -25,7 +28,8 @@ bool biomePlant(vec3 point, vec3 sourceNormal, vec4 pigment, out vec3 position, 
           length(vec3(u_projViewTrans[0].y, u_projViewTrans[1].y, u_projViewTrans[2].y))));
     vec4 outside = vec4(clip.xy, -clip.xy) - clip.w - margin.xyxy;
     if (max(max(outside.x, outside.y), max(outside.z, outside.w)) > 0.0) { return false; }
-    vec3 coverage = smoothstep(vec3(@START0@, @START1@, @START2@), vec3(@FULL0@, @FULL1@, @FULL2@), vec3(pixels));
+    vec3 coverage = smoothstep(vec3(REED_START0, REED_START1, REED_START2),
+          vec3(REED_FULL0, REED_FULL1, REED_FULL2), vec3(pixels));
     v_coverFade = u_biomeLod < .5 ? vec2(0.0, coverage.x) : u_biomeLod < 1.5 ? coverage.xy : coverage.yz;
     v_coverRoot = root.xy / u_worldMetre;
     float seed = a_coverRoot.w, angle = seed * 97.71;

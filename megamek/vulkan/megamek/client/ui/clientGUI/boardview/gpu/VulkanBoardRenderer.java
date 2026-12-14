@@ -565,7 +565,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             camera.camera[19] = clock;
             calls += batch.draw(cmd, magma, firstMagma, opaqueDraws - firstMagma);
         }
-        if (cover != null) { cover.draw(cmd, target, board, camera); }
+        if (cover != null) { calls += cover.draw(cmd, target, board, camera); }
         return calls;
     }
 

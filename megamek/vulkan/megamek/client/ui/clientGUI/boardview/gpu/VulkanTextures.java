@@ -104,7 +104,8 @@ final class VulkanTextures {
     private record Maps(String color, String normal, String finish, String occlusion, boolean paint) {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
-            this(key(m.albedo()), impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
+            this(GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
+                  impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
                   key(m.finish()), key(m.occlusion()), m.paintMask());
         }
 
@@ -241,23 +242,26 @@ final class VulkanTextures {
         }
     }
 
-    /** The atlases are authored together. Preserve coverage in the colour and all four linear shape channels. */
-    private void atlas(int slot, VulkanModel.Material m) {
-        var source = decode(m.albedo());
+    /** Filter covered samples in linear light before generating the trilinear mip chain. */
+    private static void cutout(Planes target, int slot, Pixmap source) {
         try {
-            if (source.getWidth() == trees.width && source.getHeight() == trees.height
+            if (source.getWidth() == target.width && source.getHeight() == target.height
                   && source.getFormat() == Pixmap.Format.RGBA8888) {
-                colorLevels(trees, slot, source, false);
+                colorLevels(target, slot, source, false);
             } else {
-                var scaled = new GpuLinearImage(trees.width, trees.height);
+                var scaled = new GpuLinearImage(target.width, target.height);
                 scaled.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(),
-                      0, 0, trees.width, trees.height);
+                      0, 0, target.width, target.height);
                 var image = scaled.ldr();
-                try { colorLevels(trees, slot, image, false); }
+                try { colorLevels(target, slot, image, false); }
                 finally { image.dispose(); }
             }
         } finally { source.dispose(); }
+    }
 
+    /** The atlases are authored together. Preserve coverage in the colour and all four linear shape channels. */
+    private void atlas(int slot, VulkanModel.Material m) {
+        cutout(trees, slot, decode(m.albedo()));
         var shape = decode(m.normal());
         try {
             box(trees, slot, trees.finish, GpuColorTexture.arrayPixels(shape, trees.width, trees.height, false));
@@ -265,6 +269,10 @@ final class VulkanTextures {
     }
 
     private void color(int slot, VulkanModel.Material m) {
+        if (GpuBiomeVegetation.SEDGE.equals(m.id())) {
+            cutout(standard, slot, GpuMaterialMaps.color(GpuBiomeVegetation.SEDGE));
+            return;
+        }
         var image = new Pixmap(SIZE, SIZE, Pixmap.Format.RGBA8888);
         try {
             var layout = pixels(image.getPixels(), m.albedo(), ModelTexture.USAGE_DIFFUSE);

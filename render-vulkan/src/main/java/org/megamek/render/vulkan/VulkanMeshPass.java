@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, TRANSLUCENT, OVERLAY }
+    private enum Input { MESH, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, TRANSLUCENT, OVERLAY }
     private final boolean wireframe, template, overlay, units;
     private long layout, pipeline;
 
@@ -72,6 +72,12 @@ public final class VulkanMeshPass implements AutoCloseable {
     public static VulkanMeshPass overlay(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment) {
         return new VulkanMeshPass(gpu, cache, target.uiPass(), textures, vertex, fragment, false, 0, Input.OVERLAY);
+    }
+
+    /** Position, normal and UV per vertex, with a root, seed and unsigned owner per instance. */
+    public static VulkanMeshPass plants(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.PLANT);
     }
 
     /** A four-float template placed procedurally by instance index. Set 1 supplies the sampled target. */
@@ -129,6 +135,12 @@ public final class VulkanMeshPass implements AutoCloseable {
                 attributes.get(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
                 bindings.limit(1);
                 attributes.limit(1);
+            } else if (input == Input.PLANT) {
+                bindings.get(0).stride(8 * Float.BYTES);
+                bindings.get(1).stride(4 * Float.BYTES + Integer.BYTES);
+                attributes.get(3).set(attributes.get(instance));
+                attributes.get(4).binding(1).location(12).offset(4 * Float.BYTES).format(VK_FORMAT_R32_UINT);
+                attributes.limit(5);
             } else if (solidDepth) {
                 // Just the position and the four transform records.
                 for (int i = 0; i < 4; i++) { attributes.get(i + 1).set(attributes.get(instance + i)); }

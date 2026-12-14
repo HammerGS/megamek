@@ -4357,7 +4357,7 @@ final class GpuTerrain implements Disposable {
                           () -> checkBuild(generation, stale), plants)
                           : prepare(scene, x, y, bottom, buildLod, flow, settings, reuse, waterShapes,
                           () -> checkBuild(generation, stale), progress, roadMaskData, paint, paintSurfaces, plants,
-                          keptPlants, field)))), detailWorker),
+                          keptPlants, field, buildLod)))), detailWorker),
               null, null, progress, stale);
         // The job in a render-thread stage keeps it; this one waits its turn (advanceBuild).
         if (detailJob == null) { detailJob = job; } else { pending.add(job); }
@@ -4982,7 +4982,15 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
         return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
-              masks, paint, Map.of(), null, Map.of(), null);
+              masks, paint, Map.of(), null, Map.of(), null, lod);
+    }
+
+    /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
+    static Prepared preparePersistent(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
+          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
+          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting) {
+        return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
+              masks, paint, Map.of(), planting, Map.of(), null, TerrainLod.FULL);
     }
 
     private static Prepared prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
@@ -4990,7 +4998,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
           GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
           Map<Coords, BoardTacticalGeometry.Surface> paintSurfaces, BoardPlanting planting,
-          Map<Coords, BoardPlants> keptPlants, FieldBoard fieldBoard) {
+          Map<Coords, BoardPlants> keptPlants, FieldBoard fieldBoard, TerrainLod reedLod) {
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
         // The height field's hexes (TerrainField): evaluated here, on this worker, from the scene revision's inputs.
         ChunkField field = fieldBoard == null ? null
@@ -5089,13 +5097,13 @@ final class GpuTerrain implements Disposable {
         progress.begin("vegetation", planting == null ? plantingTiles.size() : 1);
         if (planting != null) {
             // A game's original roots: the ones this chunk drew already, the rest planted as at the game's start.
-            plants.putAll(planting.roots(plantingTiles, lod, surfaces, keptPlants, settings, check, fieldBoard, scene));
+            plants.putAll(planting.roots(plantingTiles, reedLod, surfaces, keptPlants, settings, check, fieldBoard, scene));
             progress.advance();
         } else {
             plantingTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
                 check.run();
                 // Ground cover stands on this finished support and installs with it: it never trails or outlives its ground.
-                BoardPlants planted = BoardPlants.plant(scene, tile, topography.get(tile.coords()), lod,
+                BoardPlants planted = BoardPlants.plant(scene, tile, topography.get(tile.coords()), reedLod,
                       paint.getOrDefault(tile.coords(), List.of()));
                 if (planted != null) { plants.put(tile.coords(), planted); }
                 progress.advance();

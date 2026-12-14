@@ -41,7 +41,11 @@ public final class VulkanShaders {
 
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
         String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
-        if (file.startsWith("cover.") || file.startsWith("map.")) {
+        if (file.equals("reeds.frag")) {
+            prefix += "#define REED_PASS\n";
+            file = "cover.frag";
+        }
+        if (file.startsWith("cover.") || file.equals("reeds.vert") || file.startsWith("map.")) {
             prefix += """
                   #define COVER_PASS
                   layout(push_constant) uniform Camera {
@@ -96,6 +100,11 @@ public final class VulkanShaders {
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");
             return prefix + source.replace("// MAP_GROWTH", growth);
+        }
+        if (file.equals("reeds.vert")) {
+            String reeds = String.join("\n", damage(), read("terrain-vegetation-wind.glsl"),
+                  GpuBiomeVegetation.REED_DEFINES, read("terrain-biome-vegetation.glsl"));
+            return prefix + source.replace("// REED_PLANTS", reeds);
         }
         if (file.equals("cover.vert")) {
             String blades = String.join("\n", GroundCoverPlan.BLADE_DEFINES, damage(),
@@ -243,7 +252,7 @@ public final class VulkanShaders {
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
-                  "crust.frag", "soil-crust.frag", "glass.frag" }) {
+                  "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }
