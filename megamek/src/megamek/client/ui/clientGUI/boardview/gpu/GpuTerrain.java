@@ -5588,6 +5588,25 @@ final class GpuTerrain implements Disposable {
         }
     }
 
+    /** Fit measured models to their rules height. The remaining props are already in board units. */
+    static float sourceHeight(BoardScene.Feature feature, BoundingBox bounds) {
+        boolean fit = feature.kind() == BoardScene.FeatureKind.TREE || BoardFungus.asset(feature.asset())
+              || feature.kind() == BoardScene.FeatureKind.METAL || feature.kind() == BoardScene.FeatureKind.BUILDING
+              || feature.asset().startsWith("buildings/") || BoardFeatures.mobileGear(feature.asset());
+        return fit ? bounds.getDepth() : 1;
+    }
+
+    /** A quarter turn lays the limb's local +X end on the ground. Avoid BoundingBox.mul's shared scratch vector. */
+    static void placeLimb(Matrix4 transform, BoardScene.Feature feature, float x, float y, float base, BoundingBox bounds) {
+        float scale = feature.scale() * BoardGeometry.unitScale() * BoardGeometry.hexScale();
+        transform.setToTranslation(x, y, base).rotate(Vector3.Z, feature.rotation())
+              .rotate(Vector3.Y, 90).scale(scale, scale, scale);
+        var center = bounds.getCenter(new Vector3()).mul(transform);
+        transform.val[Matrix4.M03] += x - center.x;
+        transform.val[Matrix4.M13] += y - center.y;
+        transform.val[Matrix4.M23] += bounds.max.x * scale + .12f * BoardGeometry.hexScale();
+    }
+
     /** World placement on a sampled support. Kit storeys keep their authored height and trees fit their near mesh. */
     static void placeProp(Matrix4 transform, BoardScene.Feature feature, float px, float py, float base,
           float sourceHeight, float minZ, float coralScale, boolean assembled) {
@@ -5976,14 +5995,7 @@ final class GpuTerrain implements Disposable {
                 if (!Float.isFinite(receiver)) { continue; }
                 placeDecoration(instance, tile.coords(), feature, receiver);
             } else if (limb) {
-                // Lay the held limb on its side, then ground its actual bounds. No unit/entity is created.
-                float scale = feature.scale() * BoardGeometry.unitScale() * BoardGeometry.hexScale();
-                instance.transform.setToTranslation(px, py, base).rotate(Vector3.Z, feature.rotation())
-                      .rotate(Vector3.Y, 90).scale(scale, scale, scale);
-                BoundingBox placed = new BoundingBox(bounds).mul(instance.transform);
-                instance.transform.val[Matrix4.M03] += px - placed.getCenterX();
-                instance.transform.val[Matrix4.M13] += py - placed.getCenterY();
-                instance.transform.val[Matrix4.M23] += base - placed.min.z + .12f * BoardGeometry.hexScale();
+                placeLimb(instance.transform, feature, px, py, base, bounds);
             } else if (feature.authoredPlacement()) {
                 // As import's receiver: on a bridge hex everything but trees stands on the deck; under a fallen span, as
                 // its rubble, on the floor its pieces fell to. An earthwork stands on its hex's ground as it was before it
@@ -5995,13 +6007,7 @@ final class GpuTerrain implements Disposable {
                       feature.kind() != BoardScene.FeatureKind.TREE && onDeck ? BoardBridge.deckZ(tile) : Float.NEGATIVE_INFINITY);
                 placeAuthored(instance, px, py, base, BoardGroundCut.fitted(scene, tile, feature));
             } else {
-                // Trees and structures retain inspectable proportions; their actual Z extent fits the rules' height.
-                // Fuel tanks and industrial structures also use the building catalog, without interiors.
-                boolean fitHeight = feature.kind() == BoardScene.FeatureKind.TREE
-                      || fungus || metal || feature.kind() == BoardScene.FeatureKind.BUILDING || feature.asset().startsWith("buildings/")
-                      || BoardFeatures.mobileGear(feature.asset());
-                float sourceHeight = fitHeight ? bounds.getDepth() : 1;
-                placeProp(instance.transform, feature, px, py, base, sourceHeight, bounds.min.z, coralScale,
+                placeProp(instance.transform, feature, px, py, base, sourceHeight(feature, bounds), bounds.min.z, coralScale,
                       building != null || wallLayout != null || multiHexLayout != null);
             }
             if (savedPose != null) { instance.transform.set(savedPose.orElseThrow()); }

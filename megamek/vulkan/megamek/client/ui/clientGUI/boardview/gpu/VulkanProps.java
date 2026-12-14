@@ -38,6 +38,7 @@ final class VulkanProps {
     interface Sink {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
+        BoundingBox localBounds(RigidGlb.Data model);
         VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
         void glass(Coords owner, RigidGlb.Data model, Matrix4 transform);
         /** Borrow the exact near models for picking. Props have no roof, closed buildings have no floors. */
@@ -89,6 +90,7 @@ final class VulkanProps {
     private record Pending(Coords at, BoardScene.Feature feature) { }
     private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
+    private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
     private Map<String, Float> vents;
     private final List<GpuGeysers.Emitter> geysers = new ArrayList<>();
@@ -218,18 +220,7 @@ final class VulkanProps {
                         continue;
                     }
                 }
-                List<ModelData> levels = objects.computeIfAbsent(key, this::object);
-                if (levels.isEmpty()) { continue; }
-                int last = Math.min(2, levels.size() - 1);
-                for (int level = 0; level <= last; ) {
-                    int end = endLevel(levels, level, last);
-                    var mesh = (RigidGlb.Data) levels.get(level);
-                    if (!mesh.meshes.isEmpty() && mesh.nodes.size > 0) {
-                        sink.add(at, mesh, pose, false, levelMask(level, end, last));
-                        if (level == 0) { source(at, key.path(), mesh, pose); }
-                    }
-                    level = end + 1;
-                }
+                emit(at, key.path(), objects.computeIfAbsent(key, this::object), pose, false);
             }
             sink.endObjects();
         }
@@ -237,10 +228,54 @@ final class VulkanProps {
         objects.clear();
     }
 
+    /** Duplicate and empty LOD slots keep using the previous mesh through the next real transition. */
+    private void emit(Coords at, String path, List<ModelData> levels, Matrix4 pose, boolean baked) {
+        int last = Math.min(2, levels.size() - 1);
+        for (int level = 0; level <= last; ) {
+            int end = endLevel(levels, level, last);
+            var mesh = (RigidGlb.Data) levels.get(level);
+            if (!mesh.meshes.isEmpty() && mesh.nodes.size > 0) {
+                sink.add(at, mesh, pose, baked, levelMask(level, end, last));
+                if (level == 0) { source(at, path, mesh, pose); }
+            }
+            level = end + 1;
+        }
+    }
+
+    /** File-backed structures and props use the drawn near mesh for scale, without a second glTF decode. */
+    private void rigid(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface) {
+        var key = new Asset(feature.asset(), BoardGroundCut.colours(tile, feature), BoardFeatures.label(tile, feature),
+              feature.parts());
+        var levels = objects.computeIfAbsent(key, this::object);
+        if (levels.isEmpty() || levels.getFirst().nodes.isEmpty() || levels.getFirst().meshes.isEmpty()) { return; }
+        var bounds = sink.localBounds((RigidGlb.Data) levels.getFirst());
+        var at = tile.coords();
+        float x = BoardGeometry.centerX(at) + feature.x() * BoardGeometry.hexScale();
+        float y = BoardGeometry.centerY(at) + feature.y() * BoardGeometry.hexScale();
+        float base = surface.height(x, y);
+        if (feature.kind() == BoardScene.FeatureKind.LIMB) {
+            GpuTerrain.placeLimb(world, feature, x, y, base, bounds);
+        } else {
+            float height = GpuTerrain.sourceHeight(feature, bounds);
+            if (!(height > 0)) { return; }
+            GpuTerrain.placeProp(world, feature, x, y, base, height, bounds.min.z, 0, false);
+        }
+        sink.beginStructure(feature);
+        emit(at, key.path(), levels, world, false);
+        sink.endStructure(at);
+    }
+
+    private static List<ModelData> wall(BoardWall.Layout layout) {
+        var result = new ArrayList<ModelData>(BoardWall.LODS);
+        for (int lod = 0; lod < BoardWall.LODS; lod++) { result.add(BoardWall.model(layout, lod)); }
+        return result;
+    }
+
     private List<ModelData> object(Asset asset) {
         var source = RigidGlb.source(root, asset.path());
         if (!source.file().isFile()) { return List.of(); }
-        var levels = RigidGlb.loadLods(source, root.toPath());
+        var textureRoot = asset.path().startsWith("buildings/") ? root.getParentFile() : root;
+        var levels = RigidGlb.loadLods(source, textureRoot.toPath());
         ModelData previous = null;
         for (var model : levels) {
             if (model == previous) { continue; }
@@ -362,6 +397,12 @@ final class VulkanProps {
                     place(owner, feature, surface, 1, false);
                     industrial(owner, BoardIndustrial.layout(scene, tile));
                     sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && BoardWall.supports(feature.asset())) {
+                    var layout = BoardWall.layout(scene, tile, feature);
+                    sink.beginStructure(feature);
+                    place(owner, feature, surface, 1, true);
+                    emit(owner, feature.asset(), walls.computeIfAbsent(layout, VulkanProps::wall), world, true);
+                    sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
                       && BoardMultiHexBuilding.supports(feature.asset())) {
                     sink.beginStructure(feature);
@@ -375,6 +416,14 @@ final class VulkanProps {
                     place(owner, feature, surface, 1, true);
                     buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature);
                     sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
+                      || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
+                      || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL || BoardFeatures.mobileGear(feature.asset())) {
+                    rigid(tile, feature, surface);
+                } else if (!surface.columns() && (feature.kind() == BoardScene.FeatureKind.LIMB
+                      || feature.kind() == BoardScene.FeatureKind.METAL
+                      && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
+                    rigid(tile, feature, surface);
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE && BoardFungus.asset(feature.asset())) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { complete = false; continue; }

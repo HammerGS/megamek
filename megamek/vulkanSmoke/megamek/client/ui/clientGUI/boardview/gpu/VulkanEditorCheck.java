@@ -52,6 +52,7 @@ final class VulkanEditorCheck {
     static void verify(String device, boolean offsets) throws Exception {
         VulkanEditorObjectCheck.verify(device, offsets);
         VulkanDecalCheck.verify(device, offsets);
+        VulkanStructureCheck.verify(device, offsets);
         var setup = new FutureTask<>(() -> {
             var editor = new BoardEditorSession();
             // Three chunks per axis leave distant partial chunks beyond the corner edit's neighbours.

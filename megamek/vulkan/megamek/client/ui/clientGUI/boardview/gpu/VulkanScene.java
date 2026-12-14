@@ -1154,12 +1154,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             unique(at, mesh.data(source.id, source), identity, mask);
             return;
         }
-        var group = shared.computeIfAbsent(source, data -> {
-            var result = new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new LinkedHashMap<>());
-            placements.add(result);
-            return result;
-        });
+        var group = sharedModel(source, baked);
+        if (group.runs().isEmpty()) { placements.add(group); }
         prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.model(), mask);
+    }
+
+    private Group sharedModel(RigidGlb.Data source, boolean baked) {
+        return shared.computeIfAbsent(source, data ->
+              new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new LinkedHashMap<>()));
+    }
+
+    @Override
+    public BoundingBox localBounds(RigidGlb.Data source) {
+        return sharedModel(source, false).model().box();
     }
 
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
