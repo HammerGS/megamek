@@ -24,9 +24,11 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
         base.a = mix(base.a, ground.a, amount);
         vec2 xy;
         orm = mix(orm, groundFinish(uv, soilGrad, xy) * vec3(1.0, entry.zw), amount);
-        xy = xy * 2.0 - 1.0;
-        vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
-        N = normalize(mix(N, normalize(soilNormal), amount));
+        if (u_normalMaps > .5) {
+            xy = xy * 2.0 - 1.0;
+            vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
+            N = normalize(mix(N, normalize(soilNormal), amount));
+        }
     }
     return share;
 }
@@ -107,9 +109,12 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
     // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
     vec2 xy;
     vec3 finish = groundFinish(uv, grad, xy);
-    xy = xy * 2.0 - 1.0;
-    float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
-    vec3 soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
+    vec3 soilNormal = face;
+    if (u_normalMaps > .5) {
+        xy = xy * 2.0 - 1.0;
+        float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
+        soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
+    }
     if (fringe.x > 0.0) {
         FieldFloor field = fieldFloor(worldMetres.xy, dx.xy, dy.xy, pixelMetres, V.z,
               cover.x, fringe.x, broad, grain, base.a, height);
@@ -118,7 +123,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
             vec2 unused;
             finish = mix(finish, groundFinish(wide, wideGrad, unused), broad);
             orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
-            N = normalize(mix(N, soilNormal, field.amount));
+            if (u_normalMaps > .5) { N = normalize(mix(N, soilNormal, field.amount)); }
         }
         N = normalize(N + vec3(field.slope, 0.0));
         orm.r *= field.cavity;
@@ -128,7 +133,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
           broad, grain, base.a, height, base.rgb, orm.g, orm.r);
     orm.b *= 1.0 - wet.amount;
     if (wet.pool < 1.0) {
-        N = normalize(mix(N, soilNormal, wet.amount * (1.0 - sand)));
+        if (u_normalMaps > .5) { N = normalize(mix(N, soilNormal, wet.amount * (1.0 - sand))); }
         N = normalize(N - wet.slope);
     }
     if (wet.pool > 0.0) {

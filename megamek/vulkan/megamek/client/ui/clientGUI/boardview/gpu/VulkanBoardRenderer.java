@@ -48,6 +48,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanBackdrop background;
     private final VulkanBoardSession.Filters filters;
     private boolean antiAliasing;
+    private boolean normalMaps = true;
     private final VulkanWeather weather;
     private final boolean space;
     private BoardAtmosphere.Settings atmosphere;
@@ -266,6 +267,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     boolean antiAliasing() { return antiAliasing; }
+
+    void normalMaps(boolean enabled) { normalMaps = enabled; }
+
+    boolean normalMaps() { return normalMaps; }
 
     boolean scaling() { return !eid && filters.fsr().enabled(); }
 
@@ -559,7 +564,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
-        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, coverParameters, phase);
+        materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
+              coverParameters, phase, normalMaps);
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
@@ -573,7 +579,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
-            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, null, 0);
+            magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
+                  null, 0, normalMaps);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }

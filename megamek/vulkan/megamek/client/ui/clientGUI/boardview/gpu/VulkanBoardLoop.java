@@ -320,6 +320,7 @@ final class VulkanBoardLoop {
                 board.tuneWeather(tuning);
                 view.resolution(tuning.renderResolution());
                 board.antiAliasing(tuning.antiAliasing());
+                board.normalMaps(tuning.normalMaps());
                 board.depthCues(tuning.depthCues());
                 board.vignette(tuning.vignette());
                 board.eid(tuning.wireframe());
@@ -334,10 +335,12 @@ final class VulkanBoardLoop {
                 }
                 view.input().battle(battle);
             } else {
-                view.resolution(preferences.display().resolution());
-                board.antiAliasing(preferences.display().antiAliasing());
-                board.depthCues(preferences.display().depthCues());
-                board.vignette(preferences.display().vignette());
+                var display = preferences.display();
+                view.resolution(display.resolution());
+                board.antiAliasing(display.antiAliasing());
+                board.normalMaps(display.normalMaps());
+                board.depthCues(display.depthCues());
+                board.vignette(display.vignette());
             }
             if (!view.present(source, frame)) { continue; }
             if (battle != null) { battle.services.frameRate.presented(System.nanoTime()); }

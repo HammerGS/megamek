@@ -98,7 +98,8 @@ public final class VulkanBoardPreview {
             var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
             String name = input.getFileName().toString();
             boolean wind = !present && Boolean.getBoolean("checkWeather") && name.endsWith("Kozice Valley (CDS).board");
-            boolean edges = visible || eid || wind || Boolean.getBoolean("checkSmaa") || Boolean.getBoolean("checkScale");
+            boolean edges = visible || eid || wind || Boolean.getBoolean("checkSmaa")
+                  || Boolean.getBoolean("checkScale") || Boolean.getBoolean("checkNormals");
             VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera),
                   edges, Boolean.getBoolean("explicitOffsets"), null, view -> {
                       if (present) {
@@ -199,6 +200,9 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            if (Boolean.getBoolean("checkNormals")) {
+                VulkanNormalsCheck.verify(view, readback, camera, path, name);
+            }
             if (Boolean.getBoolean("checkScale")) {
                 VulkanScaleCheck.verify(view, readback, camera, path, name);
                 profileScale(view, "iso");

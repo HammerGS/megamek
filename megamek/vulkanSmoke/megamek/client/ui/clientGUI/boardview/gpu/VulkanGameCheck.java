@@ -53,8 +53,8 @@ final class VulkanGameCheck {
             if (check.step != Step.CLOSED || installed != 3 || !check.source.isClosed() || !window.pollEvents()) {
                 throw new AssertionError("Unexpected game exit at " + check.step + " with " + installed + " installations");
             }
-            System.out.println("Verified late board, declined close, saved and live resolution with SMAA, native HUD,"
-                  + " resize, model and settings retention on terrain revision, a preset change and Swing shutdown");
+            System.out.println("Verified late board, declined close, saved and live resolution, SMAA and normal maps,"
+                  + " native HUD, resize, model and settings retention across edits and presets, and Swing shutdown");
         } finally {
             VulkanUiCheck.onSwing(() -> {
                 if (check.source != null) { check.source.close(); }
@@ -71,6 +71,7 @@ final class VulkanGameCheck {
         preferences.setBoardQuality("MEDIUM");
         preferences.setBoardRenderResolution(.8f);
         preferences.setBoardAntiAliasing("Off");
+        preferences.setBoardNormalMaps(false);
         preferences.setBoardDepthCues(true);
         preferences.setBoardVignette(false);
         expected = BoardSwitches.saved(preferences);
@@ -117,6 +118,7 @@ final class VulkanGameCheck {
         var saved = source.uiPreferences().display();
         checkResolution(session, saved.resolution());
         boolean initial = step == Step.SAVED;
+        boolean normalMaps = !initial && step != Step.RESTORED;
         if (!expected.equals(tuning.switches()) || !expected.equals(session.board().switches())) {
             throw new AssertionError("At " + step + " expected " + expected + ", HUD " + tuning.switches()
                   + ", renderer " + session.board().switches());
@@ -128,6 +130,8 @@ final class VulkanGameCheck {
         if (!saved.switches().equals(BoardSwitches.overridden() ? BoardSwitches.BASE : expected)
               || tuning.antiAliasing() == initial || saved.antiAliasing() == initial
               || session.board().antiAliasing() == initial
+              || tuning.normalMaps() != normalMaps || saved.normalMaps() != normalMaps
+              || session.board().normalMaps() != normalMaps
               || tuning.depthCues() != initial || saved.depthCues() != initial
               || tuning.vignette() == initial || saved.vignette() == initial) {
             throw new AssertionError("Unexpected display settings at " + step + ": " + saved);
@@ -144,6 +148,7 @@ final class VulkanGameCheck {
         display.<CheckBox>findActor("tuning-high-shadows").toggle();
         display.<Slider>findActor("tuning-render-resolution").setValue(70);
         display.<SelectBox<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
+        display.<CheckBox>findActor("tuning-normal-maps").toggle();
         display.<CheckBox>findActor("tuning-depth-cues").toggle();
         display.<CheckBox>findActor("tuning-vignette").toggle();
         // Let the controls' queued preference writes reach the source before the next frame.
@@ -217,6 +222,8 @@ final class VulkanGameCheck {
                 } else if (step == Step.PRESET) {
                     var display = session.input().battle().tuning.displayRows();
                     display.<Slider>findActor("tuning-render-resolution").setValue(100);
+                    // Disable relief independently while SMAA and vignette remain enabled.
+                    display.<CheckBox>findActor("tuning-normal-maps").toggle();
                     VulkanUiCheck.onSwing(() -> { });
                     step = Step.RESTORED;
                 } else {

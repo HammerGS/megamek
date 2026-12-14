@@ -33,6 +33,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int OVERLAY_FLOATS = 24;
     private static final int SPRAY_OFFSET = LIGHT_OFFSET + LIGHT_FLOATS + 8 + 16;
     private static final int SPRAY_FLOATS = 20;
+    private static final int SURFACE_OFFSET = SPRAY_OFFSET + SPRAY_FLOATS;
+    private static final int COVER_OFFSET = SURFACE_OFFSET + 4;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
     private final Sky sky;
@@ -181,7 +183,7 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create layer sampler");
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
-            parameterBytes = (SPRAY_OFFSET + SPRAY_FLOATS + extra) * Float.BYTES;
+            parameterBytes = (COVER_OFFSET + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(CUTOUT_FILTER + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -272,7 +274,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
     public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop,
-          VulkanCloudField clouds, float[] projection, float[] cover, float vegetationPhase) {
+          VulkanCloudField clouds, float[] projection, float[] cover, float vegetationPhase, boolean normalMaps) {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
@@ -291,7 +293,7 @@ public final class VulkanMaterials implements AutoCloseable {
         var target = current.board.mapped().asFloatBuffer();
         putLight(target.position(LIGHT_OFFSET - 6), light, vegetationPhase);
         target.put(crop).put(clouds == null ? CLEAR_SKY : projection);
-        target.position(SPRAY_OFFSET + SPRAY_FLOATS);
+        target.put(SURFACE_OFFSET, normalMaps ? 1 : 0).position(COVER_OFFSET);
         // The three light rows and three live vegetation vectors precede the static layer table.
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
@@ -486,7 +488,8 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(exposureMap);
         target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
         putLight(target, light, 0);
-        target.put(EMPTY_CROP).put(CLEAR_SKY).position(SPRAY_OFFSET + SPRAY_FLOATS);
+        target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
+        target.put(1).put(0).put(0).put(0);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

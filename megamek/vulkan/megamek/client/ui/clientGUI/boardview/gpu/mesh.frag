@@ -288,7 +288,7 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, vec3 face, flo
     }
     base = mix(base, grain, weight);
     orm = mix(orm, finish, weight);
-    normal = normalize(mix(normal, groundNormal(face, xy, 2) * side, weight));
+    if (u_normalMaps > .5) { normal = normalize(mix(normal, groundNormal(face, xy, 2) * side, weight)); }
 }
 #endif
 
@@ -317,7 +317,7 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
         vec2 uvScale = vec2(scale, -scale);
         vec2 xy;
         orm = groundLayer(world.xy * uvScale, mat2(wx.xy * uvScale, wy.xy * uvScale), color, xy);
-        normal = normalize(groundNormal(n, xy, 2));
+        normal = u_normalMaps > .5 ? normalize(groundNormal(n, xy, 2)) : n;
         return vec4(0.0);
     }
     float top = smoothstep(.25, .87, n.z);
@@ -348,13 +348,15 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
         }
         color += amount * pigment;
         orm += amount * finish;
-        vec3 mapped = groundNormal(n, xy, axis);
+        if (u_normalMaps > .5) {
+            vec3 mapped = groundNormal(n, xy, axis);
 #ifdef CRUST_PASS
-        if (solid > 0.0) { mapped = mix(mapped, crust.normal, solid); }
+            if (solid > 0.0) { mapped = mix(mapped, crust.normal, solid); }
 #endif
-        normal += amount * mapped;
+            normal += amount * mapped;
+        }
     }
-    normal = normalize(normal);
+    normal = u_normalMaps > .5 ? normalize(normal) : n;
     return turf;
 }
 #endif
@@ -464,7 +466,7 @@ void main() {
         base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint);
         orm = materialAt(uv, lod, mat2(0.0), false, xy) * vec3(1.0, surface.xy);
         vec3 tangent, bitangent;
-        if (modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
+        if (u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent)) {
             xy = xy * 2.0 - 1.0;
             vec3 mapped = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
             N = normalize(mat3(tangent, bitangent, N) * mapped);
@@ -563,7 +565,7 @@ void main() {
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         base = mix(base, stones, weight);
         orm = mix(orm, finish, weight);
-        N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight));
+        if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
         gravelCover = weight;
     }
 #endif
@@ -595,7 +597,7 @@ void main() {
                 substrate = textureGrad(u_groundAlbedo, at, gradient[0] * scale, gradient[1] * scale).rgb;
             }
 #endif
-            scarMaterial(scar, face, substrate, 1.0, base.rgb, N, orm.r, orm.g);
+            scarMaterial(scar, face, substrate, u_normalMaps, base.rgb, N, orm.r, orm.g);
             orm.b *= 1.0 - scar.r;
         }
         vec2 scorch = groundScorches(world.xy) * exposed;
@@ -623,8 +625,10 @@ void main() {
             orm.r = mix(orm.r, ao, amount);
             orm.g = sqrt(mix(orm.g * orm.g, deposit.roughness * deposit.roughness, amount));
             orm.b *= 1.0 - amount;
-            vec3 bump = groundNormal(face, mix(vec2(.5), detail, deposit.detail), 2);
-            N = normalize(mix(N, normalize(bump), amount * smoothstep(.12, .75, severity) * top));
+            if (u_normalMaps > .5) {
+                vec3 bump = groundNormal(face, mix(vec2(.5), detail, deposit.detail), 2);
+                N = normalize(mix(N, normalize(bump), amount * smoothstep(.12, .75, severity) * top));
+            }
             float heat = u_groundScorch.y;
             emission += amount * smoothstep(.78, .97, scorch.x) * top * (1.0 - smoothstep(.04, .12, height))
                   * heat * heat * 1.1 * vec3(1.0, .12, .01);
@@ -633,7 +637,7 @@ void main() {
     if (u_groundDamageSize.y > 0.0 && surfaceOwner != 0) {
         vec4 scar = surfaceDamage(gl_FrontFacing ? face : -face, wx, wy);
         vec3 substrate = base.rgb;
-        scarMaterial(scar, face, substrate, 1.0, base.rgb, N, orm.r, orm.g);
+        scarMaterial(scar, face, substrate, u_normalMaps, base.rgb, N, orm.r, orm.g);
         orm.b *= 1.0 - scar.r;
         emission *= 1.0 - scar.r;
     }

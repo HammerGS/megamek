@@ -17,7 +17,6 @@ layout(set=1,binding=0) uniform sampler2D u_magmaOcean;
 #define u_magmaCoverage u_magmaParams.x
 #define u_magmaEmissionScale u_magmaParams.y
 const vec4 u_magmaLayers = vec4(0.0, 0.0, 1.0, 2.0);
-const float u_normalMaps = 1.0;
 #define magmaEmissionMapFlag
 #define specularAntialiasingFlag
 #define MAGMA_PASS

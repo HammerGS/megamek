@@ -27,6 +27,7 @@ layout(std140, binding=5) uniform Board {
     vec4 u_shadowBlend; // Focus in scaled light space and inner/outer radii.
     mat4 u_cloudProjection; // Zero for a clear or tactical sky.
     vec4 u_sprayPath[5]; // Pairs of XY displacements at half-second intervals.
+    float u_normalMaps;
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;
@@ -64,4 +65,5 @@ vec4 terrainMaterial(vec4 m) {
 #endif
 #else
 uniform vec4 u_terrain[64], u_illumination[2];
+const float u_normalMaps = 1.0;
 #endif
