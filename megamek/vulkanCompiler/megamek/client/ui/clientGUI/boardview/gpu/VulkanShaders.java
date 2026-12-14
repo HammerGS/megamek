@@ -40,6 +40,10 @@ public final class VulkanShaders {
     }
 
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
+        return mesh(file, vulkan, shadow, false);
+    }
+
+    private static String mesh(String file, boolean vulkan, boolean shadow, boolean cameraDepth) throws IOException {
         String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
         if (file.equals("reeds.frag")) {
             prefix += "#define REED_PASS\n";
@@ -61,6 +65,7 @@ public final class VulkanShaders {
                   ? "layout(push_constant) uniform Camera { mat4 u_view; vec3 u_eye; float u_levelClock; vec4 u_light[3]; };\n"
                   : "uniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
         }
+        if (cameraDepth) { prefix += "#define CAMERA_DEPTH\n"; }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
         boolean road = file.equals("road.frag");
         if (road) {
@@ -205,6 +210,8 @@ public final class VulkanShaders {
                     }
                 }
             }
+        }
+        if (!shadow || cameraDepth) {
             String dissolve = read("level-dissolve.glsl")
                   .replace("flat in float v_levelDissolve;", "layout(location=7) flat in float v_levelDissolve;");
             if (vulkan) {
@@ -213,7 +220,7 @@ public final class VulkanShaders {
                 // Use Vulkan's top-left pattern origin in the diagnostic GL context only.
                 prefix += "layout(origin_upper_left) in vec4 gl_FragCoord;\n";
             }
-            lighting += "\n#define levelDissolveFlag\n#define LEVEL_DISSOLVE " + TreeLod.DISSOLVE + "\n" + dissolve;
+            prefix += "\n#define levelDissolveFlag\n#define LEVEL_DISSOLVE " + TreeLod.DISSOLVE + "\n" + dissolve + "\n";
         }
         return prefix + source.replace("MODEL_LIGHTING", lighting);
     }
@@ -248,6 +255,12 @@ public final class VulkanShaders {
             compiler.compile("space.vert", shaderc_vertex_shader, read("space.vert"));
             compiler.compile("space.frag", shaderc_fragment_shader, read("space.frag").replace("// SPACE_SKY",
                   String.join("\n", read("tone-curve.glsl"), read("backdrop-color.glsl"), read("space-sky.glsl"))));
+            compiler.compile("occlusion", shaderc_compute_shader, read("occlusion.glsl"));
+            compiler.compile("occlusion-blur", shaderc_compute_shader, read("occlusion-blur.glsl"));
+            for (String stage : new String[] { "mesh.vert", "mesh.frag", "impostor.vert", "impostor.frag" }) {
+                compiler.compile("depth-" + stage, stage.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader,
+                      mesh(stage, true, stage.startsWith("mesh."), true));
+            }
             compiler.compile("sky-volume", shaderc_compute_shader, read("sky-volume.glsl"));
             compiler.compile("cloud-field", shaderc_compute_shader,
                   read("cloud-field.glsl").replace("// CLOUD_INTEGRATION", read("cloud-integration.glsl")));

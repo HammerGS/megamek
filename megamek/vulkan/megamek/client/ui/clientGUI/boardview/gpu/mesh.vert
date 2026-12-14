@@ -14,7 +14,9 @@ layout(location=8) out vec3 bankProfile;
 #if !defined(SHADOW_PASS) || defined(VK_BOARD)
 layout(location=12) in vec4 recordData;
 #endif
-#ifndef SHADOW_PASS
+#ifdef CAMERA_DEPTH
+layout(location=7) flat out float v_levelDissolve;
+#elif !defined(SHADOW_PASS)
 layout(location=1) in vec3 normal;
 layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
@@ -62,7 +64,10 @@ void main() {
 #else
     surface = material;
 #endif
-#ifdef SHADOW_PASS
+#ifdef CAMERA_DEPTH
+    v_levelDissolve = turn.w;
+    precise vec4 clip = u_view * p;
+#elif defined(SHADOW_PASS)
     precise vec4 clip = vec4(light, 1.0);
 #else
     world = p.xyz;
@@ -96,7 +101,7 @@ void main() {
 #endif
 #ifdef VK_BOARD
     clip.y = -clip.y;
-#ifdef SHADOW_PASS
+#if defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
     clip.z = (clip.z + clip.w) * 0.5;
 #endif
 #endif

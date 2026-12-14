@@ -31,6 +31,8 @@ layout(std140, binding=5) uniform Board {
     float u_parallax;
     float u_reliefLayers;
     float u_filters; // Bit 0 filters specular highlights. Bit 1 softens shadows with caster distance.
+    vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.
+    vec4 u_aoFootprint; // ZW give the constant and distance-scaled world footprint per pixel.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

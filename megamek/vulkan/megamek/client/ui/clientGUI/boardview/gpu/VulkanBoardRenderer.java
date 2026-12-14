@@ -5,6 +5,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 
 import java.awt.Rectangle;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -23,6 +24,7 @@ import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
+import org.megamek.render.vulkan.VulkanOcclusion;
 import org.megamek.render.vulkan.VulkanShadow;
 import org.megamek.render.vulkan.VulkanSprayPass;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -47,6 +49,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean sunMoved;
     private final VulkanBackdrop background;
     private final VulkanBoardSession.Filters filters;
+    private VulkanOcclusion occlusion;
+    private VulkanMeshPass cameraDepth, impostorDepth;
+    private final float[] visibilityParameters = new float[16];
+    private final Vector3 sunInView = new Vector3();
     private boolean antiAliasing;
     private boolean normalMaps = true;
     private boolean parallax = true;
@@ -337,6 +343,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     @Override
     public void close() {
+        if (impostorDepth != null) { impostorDepth.close(); }
+        if (cameraDepth != null) { cameraDepth.close(); }
+        if (occlusion != null) { occlusion.close(); }
         if (nearShadow != null) { nearShadow.close(); }
         batch.close();
     }
@@ -690,14 +699,75 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return batch.draw(cmd, pass, first, end - first);
     }
 
+    void releaseOcclusionTargets() {
+        if (occlusion != null) { occlusion.releaseTargets(); }
+    }
+
+    private VulkanMeshPass depthPipeline(String name) throws IOException {
+        return VulkanMeshPass.prepass(gpu, filters.cache(), occlusion.depthPass(), materials,
+              shader("depth-" + name + ".vert"), shader("depth-" + name + ".frag"));
+    }
+
+    // Detect subpixel radii before allocating images or recording the pre-pass for a distant board.
+    private boolean screenOcclusion(int height) {
+        if (space || board.tactical() || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) { return false; }
+        var view = board.camera;
+        float[] params = visibilityParameters;
+        params[0] = view.far;
+        params[1] = view.near - view.far;
+        params[2] = view.perspective ? 0 : view.pivotDepth;
+        params[3] = view.perspective ? view.near / (view.far - view.near) : 0;
+        params[4] = Math.abs(view.projection.val[0]);
+        params[5] = Math.abs(view.projection.val[5]);
+        params[6] = BoardRelief.metres(GpuAmbientOcclusion.RADIUS_METRES);
+        params[7] = GpuAmbientOcclusion.MAX_RADIUS_PIXELS;
+        sunInView.set(worldSun).rot(view.view).nor();
+        params[8] = sunInView.x;
+        params[9] = -sunInView.y;
+        params[10] = sunInView.z;
+        boolean lit = worldLight[3] > 0 && worldLight[0] + worldLight[1] + worldLight[2] > 0;
+        params[11] = lit ? BoardRelief.metres(GpuAmbientOcclusion.CONTACT_METRES) : 0;
+        params[12] = BoardRelief.metres(GpuAmbientOcclusion.CONTACT_THICKNESS_METRES);
+        float pixel = 2 / (params[5] * height);
+        params[14] = view.perspective ? 0 : pixel;
+        params[15] = view.perspective ? pixel : 0;
+        return view.perspective || params[6] > 2 * pixel || params[11] >= pixel && params[12] > pixel;
+    }
+
+    private int ambient(VkCommandBuffer cmd, VulkanTarget target) {
+        if (!screenOcclusion(target.height())) {
+            materials.occlusion(null, null);
+            return 0;
+        }
+        boolean billboards = drawsImpostors();
+        try {
+            if (occlusion == null) {
+                occlusion = new VulkanOcclusion(gpu, filters.cache(), shader("occlusion"), shader("occlusion-blur"));
+            }
+            if (cameraDepth == null) { cameraDepth = depthPipeline("mesh"); }
+            if (billboards && impostorDepth == null) { impostorDepth = depthPipeline("impostor"); }
+        } catch (IOException problem) {
+            throw new UncheckedIOException(problem);
+        }
+        // Coats inherit the terrain surface. Leave transparent water and moving units out of the static depth.
+        occlusion.begin(cmd, target);
+        int calls = drawRange(cmd, target, cameraDepth, 0, firstRoad);
+        calls += drawRange(cmd, target, cameraDepth, afterRoad, meshDraws);
+        if (billboards) { calls += drawRange(cmd, target, impostorDepth, meshDraws, firstMagma); }
+        occlusion.finish(cmd, visibilityParameters);
+        materials.occlusion(occlusion, visibilityParameters);
+        return calls;
+    }
+
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds) {
+        int calls = ambient(cmd, target);
         target.begin(cmd);
-        int first = 0, calls = 0;
+        int first = 0;
         if (cover != null && cover.soil() != null) {
             // Only the terrain prefix needs soil, biome and volcanic detail.
             var soil = cover.soil();
             soil.bindGround(cmd, target.width(), target.height(), camera.camera);
-            calls = batch.draw(cmd, soil, 0, firstRoad);
+            calls += batch.draw(cmd, soil, 0, firstRoad);
             first = firstRoad;
         }
         if (roads != null) {

@@ -58,6 +58,34 @@ bool canopyCard() {
 }
 #endif
 MODEL_LIGHTING
+// The half-resolution grid is centred on even scene pixels. Reject samples across
+// depth edges before interpolating sky and contact visibility.
+#if defined(VK_BOARD) && !defined(CAMERA_DEPTH)
+layout(set=1,binding=0) uniform sampler2D localVisibility;
+
+vec2 screenVisibility(float depth) {
+    if (u_aoFootprint.z + u_aoFootprint.w <= 0.0) { return vec2(1.0); }
+    float range = u_aoDepth.w > 0.0 ? u_aoDepth.w * u_aoDepth.x / (depth + u_aoDepth.w)
+                                    : fma(u_aoDepth.y, depth, u_aoDepth.x - u_aoDepth.z);
+    float tolerance = 16.0 * (u_aoFootprint.z + u_aoFootprint.w * range);
+    vec2 at = gl_FragCoord.xy * .5 - .25;
+    ivec2 last = textureSize(localVisibility, 0) - 1;
+    vec2 f = fract(at);
+    vec2 light = vec2(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 corner = ivec2(i & 1, i >> 1);
+        vec3 sampleLight = texelFetch(localVisibility, min(ivec2(at) + corner, last), 0).rgb;
+        vec2 bilinear = mix(1.0 - f, f, vec2(corner));
+        float weight = (bilinear.x * bilinear.y + .001) * max(0.0, 1.0 - abs(sampleLight.g - range) / tolerance);
+        light += sampleLight.rb * weight;
+        total += weight;
+    }
+    return total > .0001 ? light / total : vec2(1.0);
+}
+#else
+vec2 screenVisibility(float depth) { return vec2(1.0); }
+#endif
 #ifndef IMPOSTOR_PASS
 #ifdef VK_BOARD
 layout(binding=2) uniform texture2DArray metalMap;
@@ -362,8 +390,10 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
 #endif
 
 #endif
+#ifndef CAMERA_DEPTH
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
+#endif
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 // Alpha lies in a UNORM channel. Avoid driver-dependent filtering precision right at the coverage threshold.
@@ -451,6 +481,10 @@ void main() {
     vec4 base;
     bool earlyCutout = false;
 #ifdef SHADOW_PASS
+#ifdef CAMERA_DEPTH
+    levelDissolve();
+    if (!mixed && surface.y == -10.0) { discard; }
+#endif
     if (mixed || surface.z == 0.0) { return; }
     if (!coat) { base = textureLod(u_albedo, uv, lod) * tint; }
 #else
@@ -507,9 +541,6 @@ void main() {
         shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
         turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
-#ifndef SOIL_PASS
-        orm.r *= texCoord.y;
-#endif
     } else
 #endif
     {
@@ -850,7 +881,7 @@ void main() {
 #endif
 #endif
 #endif
-#ifndef SHADOW_PASS
+#if !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
     float rough = boardRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
 #ifdef IMPOSTOR_PASS
     vec3 L = normalize(-u_light[2].xyz);
@@ -863,18 +894,23 @@ void main() {
     float wrapped = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
     vec3 through = min(vec3((1.0 - tint.g) * tint.a), (1.0 - diffuse) / max(diffuse, vec3(1e-4)));
     vec3 incidence = mix(NoL, wrapped, wrap) + max(0.0, -dot(N, L)) * through;
+    vec2 localLight = screenVisibility(gl_FragDepth);
+    contactVisibility = localLight.y;
     vec3 sunlight = sunlightAt(point.xyz);
     vec3 sun = ((1.0 - f0) * diffuse * incidence + specular) * coherence * directLight(sunlight, NoL);
     vec3 ground = groundBounce(sunlight, L);
     vec3 sky = shelteredSky(point.xyz, N, ground, environmentRadiance(N, 1.0, ground, u_illumination[1].rgb));
-    vec3 linear = sun + (diffuse + f0) * sky * orm.r;
+    vec3 linear = sun + (diffuse + f0) * sky * (orm.r * localLight.x);
 #else
+#ifdef VK_BOARD
+    // Fetch only for surviving fragments, after cutouts and LOD dithering. No implicit derivatives here.
+    vec2 localLight = screenVisibility(gl_FragCoord.z);
+    contactVisibility = localLight.y;
 #ifdef SOIL_PASS
-    if (projected) {
-        // Pores attenuate grazing sunlight. Larger landform occlusion applies only to indirect light.
-        terrainCavity = orm.r;
-        orm.r *= texCoord.y;
-    }
+    if (projected) { terrainCavity = orm.r; }
+#endif
+    // Large-scale occlusion attenuates indirect light, independently of the surface microstructure.
+    orm.r *= projected ? min(texCoord.y, localLight.x) : localLight.x;
 #endif
     float metal = clamp(orm.b, 0.0, 1.0);
 #ifdef THIN_LIGHTING

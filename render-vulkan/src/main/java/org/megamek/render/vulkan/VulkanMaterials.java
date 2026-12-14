@@ -37,7 +37,9 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int SPRAY_OFFSET = LIGHT_OFFSET + LIGHT_FLOATS + 8 + 16;
     private static final int SPRAY_FLOATS = 20;
     private static final int SURFACE_OFFSET = SPRAY_OFFSET + SPRAY_FLOATS;
-    private static final int COVER_OFFSET = SURFACE_OFFSET + 4;
+    private static final int OCCLUSION_OFFSET = SURFACE_OFFSET + 4;
+    private static final int COVER_OFFSET = OCCLUSION_OFFSET + 8;
+    private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
     private final Sky sky;
@@ -52,7 +54,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private int uploadBytes;
     private final HashMap<Float, Long> groundSamplers = new HashMap<>();
     private float filterLevel;
-    private long layout, sampler, groundSampler, shadowSampler, maskSampler, overlaySampler;
+    private long layout, occlusionLayout, sampler, groundSampler, shadowSampler, maskSampler, overlaySampler;
 
     /** Borrowed sky volume and its world origin, strength, inverse extents and cell width. */
     public record Sky(VulkanSkyVisibility volume, float[] mapping) {
@@ -211,6 +213,12 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create material layout");
             layout = result.get(0);
+            // Only opaque receivers add this image. The two water snapshot bindings already fill the portable limit.
+            var receiver = VkDescriptorSetLayoutBinding.calloc(1, stack).binding(0).descriptorCount(1)
+                  .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+            check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pBindings(receiver), null, result), "Create occlusion receiver layout");
+            occlusionLayout = result.get(0);
             current = base = new Bindings(null);
         } catch (RuntimeException | Error failure) {
             close();
@@ -243,6 +251,8 @@ public final class VulkanMaterials implements AutoCloseable {
 
     long layout() { return layout; }
     long set() { return current.set; }
+    long occlusionLayout() { return occlusionLayout; }
+    long occlusionSet() { return current.receiver; }
     long unitSet() { return acceptsArtwork ? current.units : current.set; }
     long waterSet() { return current.water; }
     public VulkanWaveField ocean() { return ocean; }
@@ -315,7 +325,17 @@ public final class VulkanMaterials implements AutoCloseable {
         target.position(SURFACE_OFFSET).put(normalMaps ? 1 : 0).put(parallax ? 1 : 0);
         target.position(SURFACE_OFFSET + 3).put((specularAA ? 1 : 0) | (softShadows ? 2 : 0));
         // The three light rows and three live vegetation vectors precede the static layer table.
+        target.position(COVER_OFFSET);
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
+    }
+
+    /** Set up the retired frame's screen-space visibility after lighting and before opaque draws. */
+    public void occlusion(VulkanOcclusion pass, float[] projection) {
+        var image = pass == null ? null : pass.result();
+        if (image != current.visibility) { current.receiver(image); }
+        var target = current.board.mapped().asFloatBuffer().position(OCCLUSION_OFFSET);
+        if (image == null) { target.put(UNOBSTRUCTED); }
+        else { target.put(projection, 0, 4).put(projection, 12, 4); }
     }
 
     private static void putLight(FloatBuffer target, float[] light, float vegetationPhase) {
@@ -364,7 +384,8 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanBuffer params = new VulkanBuffer(gpu, (OVERLAY_FLOATS + relief.length) * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private VulkanCloudField clouds;
-        private long pool, set, ground, units, water, filter;
+        private long pool, set, ground, units, water, filter, receiver;
+        private VulkanImage visibility;
         private VulkanBuffer contacts;
         private VulkanDynamicImage wake;
         private VulkanCrossSection cuts;
@@ -375,20 +396,23 @@ public final class VulkanMaterials implements AutoCloseable {
                 var result = stack.mallocLong(1);
                 int count = 1 + (detail == null ? 0 : 1) + (acceptsArtwork ? 1 : 0) + (ocean == null ? 0 : 1);
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
-                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count);
+                sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count + 1);
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
                 sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(count);
                 sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW * count);
                 sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(3 * count);
-                check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count)
+                check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count + 1)
                       .pPoolSizes(sizes), null, result), "Create material pool");
                 pool = result.get(0);
-                var sets = stack.mallocLong(count);
-                var layouts = stack.mallocLong(count);
+                var sets = stack.mallocLong(count + 1);
+                var layouts = stack.mallocLong(count + 1);
                 for (int i = 0; i < count; i++) { layouts.put(i, layout); }
+                layouts.put(count, occlusionLayout);
                 check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                       .descriptorPool(pool).pSetLayouts(layouts), sets), "Allocate materials");
                 set = sets.get(0);
+                receiver = sets.get(count);
+                receiver(null);
                 int next = 1;
                 if (detail != null) { ground = sets.get(next++); }
                 if (acceptsArtwork) { units = sets.get(next++); }
@@ -400,6 +424,20 @@ public final class VulkanMaterials implements AutoCloseable {
             } catch (RuntimeException | Error failure) {
                 close();
                 throw failure;
+            }
+        }
+
+        // An inactive pass binds the existing depth view. A zero pixel scale suppresses all fetches.
+        private void receiver(VulkanImage result) {
+            try (var stack = MemoryStack.stackPush()) {
+                var info = VkDescriptorImageInfo.calloc(1, stack).sampler(shadowSampler)
+                      .imageView(result == null ? shadow.view() : result.view())
+                      .imageLayout(result == null ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                            : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                var write = VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(receiver)
+                      .descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo(info);
+                vkUpdateDescriptorSets(device, write, null);
+                visibility = result;
             }
         }
 
@@ -509,7 +547,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
         putLight(target, light, 0);
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
-        target.put(1).put(1).put(relief.length / 4).put(1);
+        target.put(1).put(1).put(relief.length / 4).put(1).put(UNOBSTRUCTED);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
@@ -710,6 +748,7 @@ public final class VulkanMaterials implements AutoCloseable {
     public void close() {
         clearFrames();
         if (base != null) { base.close(); base = null; }
+        vkDestroyDescriptorSetLayout(device, occlusionLayout, null);
         vkDestroyDescriptorSetLayout(device, layout, null);
         vkDestroySampler(device, sampler, null);
         for (long filter : groundSamplers.values()) { vkDestroySampler(device, filter, null); }
@@ -717,7 +756,7 @@ public final class VulkanMaterials implements AutoCloseable {
         vkDestroySampler(device, shadowSampler, null);
         vkDestroySampler(device, maskSampler, null);
         vkDestroySampler(device, overlaySampler, null);
-        layout = sampler = groundSampler = shadowSampler = maskSampler = overlaySampler = 0;
+        layout = occlusionLayout = sampler = groundSampler = shadowSampler = maskSampler = overlaySampler = 0;
         for (var image : images) { if (image != null) { image.close(); } }
     }
 }

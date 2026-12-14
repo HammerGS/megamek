@@ -31,9 +31,12 @@ vec3 sunlightAt(vec3 position) {
 #endif
 }
 
+float contactVisibility = 1.0;
+
 vec3 directLight(vec3 sunlight, float incidence) {
     if (u_illumination[0].w <= 0.0) { return sunlight; }
-    return sunlight * mix(1.0, visibility(max(incidence, 0.0)), u_illumination[0].w);
+    float visible = min(contactVisibility, visibility(max(incidence, 0.0)));
+    return sunlight * mix(1.0, visible, u_illumination[0].w);
 }
 
 vec3 groundBounce(vec3 sunlight, vec3 light) {

@@ -22,8 +22,8 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, TRANSLUCENT, OVERLAY }
-    private final boolean wireframe, template, overlay, units;
+    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, TRANSLUCENT, OVERLAY }
+    private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
 
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
@@ -35,6 +35,12 @@ public final class VulkanMeshPass implements AutoCloseable {
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly, long snapshotLayout) {
         this(gpu, cache, renderPass, textures, vertex, fragment, depthOnly, snapshotLayout, Input.MESH);
+    }
+
+    /** Camera depth uses the same cutouts and instance deformation as the shadow pass, with reversed depth. */
+    public static VulkanMeshPass prepass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, true, 0, Input.PREPASS);
     }
 
     /** Deformable meshes can specialize a shared fragment stage at pipeline creation. */
@@ -112,6 +118,9 @@ public final class VulkanMeshPass implements AutoCloseable {
         wireframe = input == Input.WIREFRAME;
         template = input == Input.TEMPLATE;
         overlay = input == Input.OVERLAY;
+        receiver = !depthOnly && set1Layout == 0
+              && (input == Input.MESH || input == Input.COVERAGE || input == Input.RIGID);
+        if (receiver) { set1Layout = textures.occlusionLayout(); }
         materials = textures;
         device = gpu.handle();
         limit = gpu.indirectLimit();
@@ -129,7 +138,8 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
             bindings.get(1).binding(1).stride(INSTANCE_SIZE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             int instance = wireframe ? 1 : 5;
-            boolean extra = units || input == Input.MESH || input == Input.COVERAGE || input == Input.TRANSLUCENT;
+            boolean extra = units || input == Input.MESH || input == Input.PREPASS
+                  || input == Input.COVERAGE || input == Input.TRANSLUCENT;
             var attributes = VkVertexInputAttributeDescription.calloc(instance + (extra ? 4 : 3), stack);
             attributes.get(0).binding(0).location(0).offset(0)
                   .format(wireframe ? VK_FORMAT_R32_UINT : VK_FORMAT_R32G32B32_SFLOAT);
@@ -165,14 +175,15 @@ public final class VulkanMeshPass implements AutoCloseable {
                 for (int i = 0; i < 4; i++) { attributes.get(i + 1).set(attributes.get(instance + i)); }
                 attributes.limit(5);
             } else if (depthOnly) {
-                // Cutout shadows omit normals but still need the per-instance deformation record.
+                // Depth passes omit normals but still need the per-instance deformation record.
                 attributes.get(1).set(attributes.get(8));
                 attributes.limit(8);
             }
             var inputs = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(attributes);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
-                  .depthWriteEnable(true).depthCompareOp(depthOnly ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
+                  .depthWriteEnable(true).depthCompareOp(depthOnly && input != Input.PREPASS
+                        ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
             boolean translucent = input == Input.TRANSLUCENT;
             if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
@@ -221,6 +232,7 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     private void bindPipeline(VkCommandBuffer cmd, int width, int height, long set, long set1, MemoryStack stack) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        if (receiver) { set1 = materials.occlusionSet(); }
         var sets = set1 == 0 ? stack.longs(set) : stack.longs(set, set1);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
         VulkanGraphicsPipeline.viewport(cmd, width, height, stack);

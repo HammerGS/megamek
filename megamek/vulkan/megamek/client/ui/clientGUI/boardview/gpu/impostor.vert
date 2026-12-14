@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 layout(location=0) in vec3 position;
+#ifndef CAMERA_DEPTH
 layout(location=1) in vec3 normal;
+#endif
 layout(location=2) in vec2 uv;
 layout(location=3) in vec4 color;
 layout(location=4) in vec4 material;
@@ -40,7 +42,9 @@ void main() {
 #endif
     v_impostorTree = vec4(turn.xy, place.w, turn.z);
     v_levelDissolve = turn.w;
+#ifndef CAMERA_DEPTH
     direction = placeTurn(turn, normal / placeScale(place, turn));
+#endif
     tint = color;
     surface = material;
     objectID = uint(recordData.y);

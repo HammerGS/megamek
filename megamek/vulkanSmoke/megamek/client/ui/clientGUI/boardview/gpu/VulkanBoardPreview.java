@@ -208,6 +208,7 @@ public final class VulkanBoardPreview {
             }
             if (Boolean.getBoolean("checkNormals")) {
                 VulkanNormalsCheck.verify(view, readback, camera, path, name);
+                VulkanOcclusionCheck.verify(view, readback, camera, path, name);
             }
             if (Boolean.getBoolean("checkScale")) {
                 VulkanScaleCheck.verify(view, readback, camera, path, name);

@@ -14,7 +14,7 @@ import org.megamek.render.vulkan.*;
 record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarget target, VulkanBoardRenderer board,
       VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input, VulkanBoardUi ui, Filters filters)
       implements BiConsumer<VkCommandBuffer, VulkanTarget> {
-    record Filters(VulkanSmaa smaa, VulkanFsr fsr) { }
+    record Filters(VulkanSmaa smaa, VulkanFsr fsr, long cache) { }
 
     @FunctionalInterface
     interface Frames {
@@ -49,7 +49,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var input = window == null ? null : new VulkanInput(window, camera)) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
-                  new Filters(smaa, fsr), new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons);
+                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -247,6 +247,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         }
         if (chain != null) { chain.await(); }
         commands.await();
+        if (board != null) { board.releaseOcclusionTargets(); }
         filters.smaa().releaseTargets();
         if (sceneTarget() == target) { target.releaseSnapshot(); }
         fsr.resize(target, width, height);
