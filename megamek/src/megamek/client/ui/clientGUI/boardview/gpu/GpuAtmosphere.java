@@ -213,9 +213,10 @@ final class GpuAtmosphere implements Disposable {
           new java.util.ArrayDeque<>();
     private static final int GENERATED_SKIES = 3;
     private BoardAtmosphere.SkyPalette backdrop;
-    /** Render-owned derived backdrop, rescanned only when the immutable terrain snapshot changes. */
+    /** Only the tile check is stable across changes to the board's atmosphere. */
     private List<BoardScene.Tile> backdropTiles;
-    private boolean spaceBackdrop;
+    private boolean hasSpaceTiles;
+    private BoardAtmosphere.Settings skyConditions;
     /** Animation seconds, shared by both light modes; shader constants own drift and density. No weather-clock wrap. */
     private double spaceTime;
     private final Vector3 glareRight = new Vector3();
@@ -421,6 +422,13 @@ final class GpuAtmosphere implements Disposable {
     }
 
     void configure(BoardAtmosphere.Settings next) {
+        configure(next, false);
+    }
+
+    void configure(BoardAtmosphere.Settings conditions, boolean tactical) {
+        // Tactical View fixes the lighting and weather. Vacuum still shows stars.
+        skyConditions = conditions;
+        var next = tactical ? BoardAtmosphere.DEFAULTS : conditions;
         if (!next.equals(settings)) {
             invalidateContrast();
             if (settings == null || settings.effects().lightning() == 0) {
@@ -561,12 +569,16 @@ final class GpuAtmosphere implements Disposable {
 
     private Color backdropHorizon() { return options.lightingSky() ? lighting.environmentHorizon() : lighting.horizon(); }
 
-    boolean spaceBackdrop(BoardScene scene) {
+    boolean hasSpaceTiles(BoardScene scene) {
         if (backdropTiles != scene.tiles()) {
             backdropTiles = scene.tiles();
-            spaceBackdrop = backdropTiles.stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
+            hasSpaceTiles = BoardBackdrop.hasSpaceTiles(scene);
         }
-        return spaceBackdrop;
+        return hasSpaceTiles;
+    }
+
+    boolean spaceBackdrop(BoardScene scene) {
+        return BoardBackdrop.spaceSky(hasSpaceTiles(scene), skyConditions);
     }
 
     /** Subtract exactly the half-float clear that was stored, so adaptation cannot reveal rounding residue. */

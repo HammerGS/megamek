@@ -17,4 +17,12 @@ enum BoardBackdrop {
     }
 
     boolean present() { return this != NONE; }
+
+    static boolean hasSpaceTiles(BoardScene scene) {
+        return scene.tiles().stream().anyMatch(tile -> tile.backdrop() == SPACE);
+    }
+
+    static boolean spaceSky(boolean hasSpaceTiles, BoardAtmosphere.Settings conditions) {
+        return hasSpaceTiles || conditions.pressure().isVacuum();
+    }
 }

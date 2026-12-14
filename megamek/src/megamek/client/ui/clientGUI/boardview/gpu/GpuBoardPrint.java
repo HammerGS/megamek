@@ -184,7 +184,7 @@ final class GpuBoardPrint implements Disposable {
         atmosphere.configure(lighting);
         atmosphere.setOptions(lightingOptions);
         // Transparent SPACE hexes show the space sky they show on screen; elsewhere the empty background is the paper.
-        atmosphere.setTransparentBackground(!atmosphere.spaceBackdrop(scene));
+        atmosphere.setTransparentBackground(!atmosphere.hasSpaceTiles(scene));
         text = new GpuHexText();
         grid = new GpuHexGrid();
         batch = new SpriteBatch(1000, sprites);

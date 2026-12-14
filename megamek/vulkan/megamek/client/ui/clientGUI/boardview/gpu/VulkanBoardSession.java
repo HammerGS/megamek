@@ -34,7 +34,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height, mode);
-              var background = new VulkanBackdrop();
+              var background = new VulkanBackdrop(gpu, cache.handle(), target);
               var smaa = new VulkanSmaa(gpu, cache.handle());
               var fsr = new VulkanFsr(gpu, cache.handle());
               var volumes = new VulkanVolumes(gpu, cache.handle(), target,
@@ -126,7 +126,6 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 return frames.run(empty());
             }
             var scene = revision.picking().scene();
-            background.prepare(gpu, cache.handle(), target, scene);
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
             boolean effects = combat.install(gpu, cache.handle(), target, weather.volumes, revision, dynamic);

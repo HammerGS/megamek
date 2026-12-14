@@ -51,7 +51,7 @@ record VulkanSpaceCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffe
     }
 
     static void verify(String device, boolean offsets) throws IOException {
-        var scenes = new ArrayDeque<>(List.of(scene(false), scene(BoardBackdrop.SKY), scene(true)));
+        var scenes = new ArrayDeque<>(List.of(scene(BoardBackdrop.SKY), scene(false), scene(true)));
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         camera.setPerspective(false);
@@ -172,6 +172,11 @@ record VulkanSpaceCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffe
         }
         VulkanBackdropCheck.verify(pixels, WIDTH, HEIGHT, BoardAtmosphere.DEFAULTS);
         if (!pixels.equals(frame(4))) { throw new AssertionError("Sky drifted in calm air"); }
+
+        view.board().atmosphere(AtmospherePreset.LUNAR.settings(.5));
+        changed(capture(0, "lunar"), frame(30));
+        view.board().atmosphere(BoardAtmosphere.DEFAULTS);
+        if (!pixels.equals(frame(0))) { throw new AssertionError("Restoring air did not restore the sky"); }
 
         var wind = new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .8f, 270);
         view.board().atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, wind));

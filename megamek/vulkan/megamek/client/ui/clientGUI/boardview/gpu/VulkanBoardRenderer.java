@@ -58,8 +58,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean normalMaps = true;
     private boolean parallax = true;
     private final VulkanWeather weather;
-    private final boolean space;
+    private final boolean hasSpaceTiles;
     private BoardAtmosphere.Settings atmosphere;
+    /** Gradient colours, or null for the procedural space sky. */
     private float[] sky;
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
@@ -175,7 +176,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         materials = mesh.materials();
         this.damage = damage;
         this.combat = combat;
-        space = background.space();
         this.mesh = mesh;
         this.roads = roads;
         this.edges = edges;
@@ -205,6 +205,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         waterDraws = totalDraws - opaqueDraws - revision.glassDraws();
         this.batch = batch;
         picking = revision.picking();
+        hasSpaceTiles = BoardBackdrop.hasSpaceTiles(picking.scene());
         switches = picking.settings().switches();
         coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
@@ -233,10 +234,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         sunMoved |= !sun.equals(worldSun);
         worldSun = sun;
         worldLight = VulkanCamera.illumination(lighting, settings);
-        if (!space) { sky = palette(settings); }
+        sky = BoardBackdrop.spaceSky(hasSpaceTiles, settings) ? null : palette(settings);
+        background.prepare(sky == null);
         magmaRate = (float) Math.sqrt(settings.gravity());
         gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
-        weather.configure(picking.scene(), settings, lighting, space);
+        weather.configure(picking.scene(), settings, lighting, hasSpaceTiles);
         if (combat != null) { combat.atmosphere(settings, lighting, worldLight[7]); }
     }
 
@@ -623,7 +625,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
         }
-        background.draw(cmd, target, board, board.tactical() ? TACTICAL_SKY : sky,
+        background.draw(cmd, target, board, board.tactical() && sky != null ? TACTICAL_SKY : sky,
               board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun);
         calls++;
         target.end(cmd);
@@ -725,7 +727,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     // Detect subpixel radii before allocating images or recording the pre-pass for a distant board.
     private boolean screenOcclusion(int height) {
-        if (space || board.tactical() || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) { return false; }
+        if (hasSpaceTiles || board.tactical() || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) {
+            return false;
+        }
         var view = board.camera;
         float[] params = visibilityParameters;
         params[0] = view.far;

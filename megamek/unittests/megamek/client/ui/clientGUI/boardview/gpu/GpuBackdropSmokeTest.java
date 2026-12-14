@@ -315,7 +315,7 @@ class GpuBackdropSmokeTest {
 
     /** Same geometry, camera and compiled composite program; this measures completed full frames, not isolated GPU time. */
     private static void measureBackground(GpuBattleView view, GpuAtmosphere atmosphere) throws Exception {
-        var enabled = GpuAtmosphere.class.getDeclaredField("spaceBackdrop");
+        var enabled = GpuAtmosphere.class.getDeclaredField("hasSpaceTiles");
         enabled.setAccessible(true);
         try {
             double[] times = new double[2];
@@ -352,9 +352,20 @@ class GpuBackdropSmokeTest {
             fixture.source.refresh();
         });
         GpuBoardTestUi.present(view);
-        assertFalse(atmosphere.spaceBackdrop((BoardScene) field(view, "scene")),
-              "Removing the last SPACE marker restores the ordinary background");
+        var ground = (BoardScene) field(view, "scene");
+        assertFalse(atmosphere.spaceBackdrop(ground), "Removing the last SPACE marker restores the ordinary background");
         capture(view, name + "-removed");
+        GpuBoardTestUi.pressTuning(GpuBoardTestUi.tuning(view, "atmosphere-LUNAR"));
+        GpuBoardTestUi.present(view);
+        assertTrue(atmosphere.spaceBackdrop(ground), "Lunar day shows stars without SPACE hexes");
+        capture(view, name + "-lunar");
+        view.setTacticalView(true);
+        GpuBoardTestUi.present(view);
+        assertTrue(atmosphere.spaceBackdrop(ground), "Tactical lighting keeps the vacuum sky");
+        view.setTacticalView(false);
+        GpuBoardTestUi.pressTuning(GpuBoardTestUi.tuning(view, "atmosphere-CLEAR"));
+        GpuBoardTestUi.present(view);
+        assertFalse(atmosphere.spaceBackdrop(ground), "Restoring air on the same board restores its ordinary sky");
         SwingUtilities.invokeAndWait(() -> {
             previous.forEach(fixture.game.getBoard()::setHex);
             fixture.source.refresh();

@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -14,27 +15,35 @@ import org.megamek.render.vulkan.VulkanTarget;
 
 /** The session keeps only pipelines needed by the boards it has seen. Neither writes depth. */
 final class VulkanBackdrop implements AutoCloseable {
+    private final VulkanDevice gpu;
+    private final long cache, renderPass;
     private final float[] rays = new float[20];
     private final Vector3 source = new Vector3();
     private VulkanBackground gradient, stars;
-    private boolean space;
 
-    void prepare(VulkanDevice gpu, long cache, VulkanTarget target, BoardScene scene) throws IOException {
-        space = scene.tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
-        if (space && stars == null) {
-            stars = new VulkanBackground(gpu, cache, target.renderPass(), shader("space.vert"), shader("space.frag"),
-                  rays.length);
-        } else if (!space && gradient == null) {
-            gradient = new VulkanBackground(gpu, cache, target.renderPass(), shader("backdrop.vert"),
-                  shader("backdrop.frag"), 8);
+    VulkanBackdrop(VulkanDevice gpu, long cache, VulkanTarget target) {
+        this.gpu = gpu;
+        this.cache = cache;
+        renderPass = target.renderPass();
+    }
+
+    void prepare(boolean space) {
+        try {
+            if (space && stars == null) {
+                stars = new VulkanBackground(gpu, cache, renderPass, shader("space.vert"), shader("space.frag"),
+                      rays.length);
+            } else if (!space && gradient == null) {
+                gradient = new VulkanBackground(gpu, cache, renderPass, shader("backdrop.vert"),
+                      shader("backdrop.frag"), 8);
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
         }
     }
 
-    boolean space() { return space; }
-
     void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, float[] palette,
           Vector3 sun, float[] light, float seconds, boolean relative) {
-        if (!space) {
+        if (palette != null) {
             gradient.draw(cmd, target, 2 * (GpuAtmosphere.BACKDROP_ROWS + 1), palette);
             return;
         }

@@ -896,8 +896,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         boardGeneration = frame.boardGeneration();
         var atmosphereSettings = tuning.atmosphere();
-        // The Tactical View has clear air and its one fixed light: no clouds, fog, haze or weather.
-        atmosphere.configure(boardCamera.tactical() ? BoardAtmosphere.DEFAULTS : atmosphereSettings);
+        atmosphere.configure(atmosphereSettings, boardCamera.tactical());
         atmosphere.setOptions(tuning.atmosphereOptions());
         if (!tacticalAirPrepared) {
             atmosphere.prepareTactical();

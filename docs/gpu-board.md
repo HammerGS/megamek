@@ -267,9 +267,10 @@ while retaining exits and fluff. Native `.board2` imports retain stored values.
 
 SPACE has no opaque ground mesh. Its selectable plane, faint grid and light
 labels remain, while bridges and platforms retain their own geometry. The
-presence of empty SPACE automatically enables a procedural star background;
-removing the last such tile restores the ordinary sky. SKY retains its opaque
-cloud background. Real pavement and liquid override aerospace ground markers.
+board shows stars when it contains an empty SPACE hex or the atmosphere is
+vacuum, including the Lunar day preset. Restoring air brings back the ordinary
+sky if there are no SPACE hexes. SKY retains its opaque cloud background.
+Real pavement and liquid override aerospace ground markers.
 The space background uses the existing composite pass, with sparse stars and
 subdued dust and galaxies. Slow drift runs in every light mode. Fixed Sun uses
 the same camera-relative frame as terrain lighting; world lighting and Free
