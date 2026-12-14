@@ -41,19 +41,22 @@ final class VulkanPrecipitation implements AutoCloseable {
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,
           BoardAtmosphere.Effects effects, float seconds) {
-        if (!volume.update(camera.camera, scene, effects)) { return 0; }
+        if (!volume.update(camera.camera, scene, effects, seconds)) { return 0; }
         System.arraycopy(projection, 0, parameters, 0, 16);
         parameters[16] = volume.origin.x;
         parameters[17] = volume.origin.y;
         parameters[18] = volume.origin.z;
-        parameters[19] = seconds % 3600;
+        parameters[19] = seconds;
         parameters[20] = volume.extent.x;
         parameters[21] = volume.extent.y;
         parameters[22] = volume.extent.z;
         parameters[23] = BoardGeometry.level();
-        parameters[24] = volume.windX;
-        parameters[25] = volume.windY;
+        parameters[24] = volume.velocity.x;
+        parameters[25] = volume.velocity.y;
         parameters[26] = 2f / target.height();
+        // Pack travel into the spare floats on either side of the aligned light vector.
+        parameters[27] = volume.travel.x;
+        parameters[31] = volume.travel.y;
         return particles.draw(cmd, target, parameters, counts);
     }
 

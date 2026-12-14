@@ -47,8 +47,13 @@ final class GpuClouds implements Disposable {
 
     void update(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting, BoardScene board, float delta,
           float strength) {
+        update(settings, lighting, board, delta, strength, 0);
+    }
+
+    void update(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting, BoardScene board, float delta,
+          float strength, float seconds) {
         layer.configure(settings, lighting, board, strength);
-        layer.advance(settings.effects(), delta);
+        layer.advance(settings.effects(), delta, seconds);
         shadow.begin();
         GpuAtmosphere.screenState();
         shadowShader.bind();

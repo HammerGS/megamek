@@ -45,6 +45,7 @@ uniform float u_sculptFamily; // BoardScene.Surface: GRASS 0, DIRT 1, SAND 2, RO
 #endif
 uniform float u_levelHeight;
 uniform vec3 u_wind;        // direction in xy, strength in z
+uniform vec2 u_prevailingDirection;
 uniform float u_waterEffects;
 uniform float u_waterLine;  // world units the water surface lies below its hex's level
 in vec4 v_beachBank;
@@ -678,10 +679,10 @@ void main() {
 #endif
     if (ground && grass > 0.0 && !shore && u_wind.z > 0.0) {
         // Gusts roll across a meadow: the grass leans with them and catches the light differently.
-        vec2 gust = length(u_wind.xy) > .01 ? normalize(u_wind.xy) : vec2(1.0, 0.0);
-        float sway = sin(dot(world.xy, gust) * .45 - u_rainTime * 1.9 + fine * 6.0)
-              * sin(dot(world.xy, vec2(-gust.y, gust.x)) * .21 - u_rainTime * .7);
-        normal = normalize(normal + vec3(gust * sway * .12 * u_wind.z * grass, 0.0));
+        vec2 axis = u_prevailingDirection;
+        float sway = sin(dot(world.xy, axis) * .45 - u_rainTime * 1.9 + fine * 6.0)
+              * sin(dot(world.xy, vec2(-axis.y, axis.x)) * .21 - u_rainTime * .7);
+        normal = normalize(normal + vec3(u_wind.xy * sway * .12 * u_wind.z * grass, 0.0));
     }
     if (waterCovered) {
         // Damp sediment stops short of the patchy dry bank, following the same already-sampled fields.

@@ -195,7 +195,7 @@ class GpuExplosionSmokeTest {
 
     private static void verifyDeathPlayback(GpuSceneTestOutput buffer) {
         var effects = new GpuAttackEffects();
-        effects.setWind(wind(.4f, 60));
+        effects.setWind(wind(.4f, 60), 0);
         var unit = UnitPlaybackFixture.unit(1, 0);
         var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, unit, ResolvedAttack.Kind.DEATH, true));
         var center = UnitAttack.center(null, unit.location(), new Vector3());

@@ -453,6 +453,8 @@ final class GpuTerrain implements Disposable {
                 private final int waterEffectsUniform = register("u_waterEffects");
                 private final int gravityUniform = register("u_gravity");
                 private final int windUniform = register("u_wind");
+                private final int prevailingUniform = register("u_prevailingDirection");
+                private final int waterGustUniform = register("u_waterGust");
                 private final int waterWindUniform = register("u_waterWind");
                 private final int waterDriftUniform = register("u_waterDrift");
                 private final int waterStormUniform = register("u_waterStorm");
@@ -607,7 +609,9 @@ final class GpuTerrain implements Disposable {
                     set(perspectiveUniform, camera.projection.val[Matrix4.M33] == 0 ? 1f : 0f);
                     set(waterEffectsUniform, waterEffects && waterVisible() ? 1f : 0f);
                     set(gravityUniform, gravity);
-                    set(windUniform, wind);
+                    set(windUniform, breeze);
+                    set(prevailingUniform, wind.x, wind.y);
+                    set(waterGustUniform, ocean.gust());
                     // Water follows the ocean's eased wind, so its ripples, gusts and foam turn with the waves.
                     Vector3 waterWind = ocean.wind();
                     set(waterWindUniform, waterWind == null ? wind : waterWind);
@@ -1450,7 +1454,8 @@ final class GpuTerrain implements Disposable {
     private List<BoardScene.Tile> scatterSource, scatterTiles;
     private long scatterScorchRevision = -1;
     private int scatterBoardId;
-    private final Vector3 wind = new Vector3();
+    private final Vector3 wind = new Vector3(0, 1, 0);
+    private final Vector3 breeze = new Vector3(0, 1, 0);
     // Pure CPU geometry may follow model lifetime; native meshes always have explicit render-thread owners.
     private final Map<Model, List<Vector3>> featureTriangles = new java.util.WeakHashMap<>();
     /** {@link #featureTriangles} of the larger models bucketed for vertical rays ({@link TriangleGrid}). */
@@ -1466,6 +1471,7 @@ final class GpuTerrain implements Disposable {
     private FieldBoard fieldBoard;
     private BoardScene.Light light;
     private BoardAtmosphere.Lighting atmosphere;
+    private double elapsedSeconds;
     private float clock;
     /**
      * Trees and kit structures dissolve between detail levels (Stand#detail, Prop#dissolve): set by the live view, whose
@@ -8880,7 +8886,7 @@ final class GpuTerrain implements Disposable {
                 BoundingBox bounds = unitBounds(unit);
                 if (bounds.intersects(reach)) { obstacles.add(bounds); }
             }
-            flag.animate(cloth.transform, vegetationPhase, wind, vacuum, obstacles,
+            flag.animate(cloth.transform, vegetationPhase, breeze, vacuum, obstacles,
                   flag.ground(cloth.transform, flagScene, this::flagGroundHeight));
         }
         flagRevisions.put(cloth, flag.revision);
@@ -8905,7 +8911,9 @@ final class GpuTerrain implements Disposable {
         // frame of a fall has only to place its pieces.
         falls.prepareLists();
         hideBuildings(tactical ? occupiedBuildings(units) : Set.of());
-        clock += delta;
+        elapsedSeconds += delta;
+        clock = (float) elapsedSeconds;
+        BoardWind.sample(wind, clock, breeze);
         frames++;
         // The chunks that wait for their plants' list take this frame's share of uploads in turn (takePlants).
         for (Chunk chunk : chunks) {
@@ -11430,8 +11438,8 @@ final class GpuTerrain implements Disposable {
             fungus.add(chunk.spores, camera);
             geysers.add(chunk.geysers, camera);
         }
-        fungus.render(camera, clock, wind);
-        geysers.render(camera, clock, gravity, wind, atmosphere == null ? Color.WHITE : atmosphere.groundLight());
+        fungus.render(camera, clock, breeze);
+        geysers.render(camera, clock, gravity, breeze, atmosphere == null ? Color.WHITE : atmosphere.groundLight());
     }
 
     int geyserParticles() { return geysers.particles(); }
@@ -12171,8 +12179,11 @@ final class GpuTerrain implements Disposable {
               && BoardFlag.ASSET.equals(prop.decorationFeature.asset());
     }
 
+    float windSeconds() { return clock; }
+
     void setWind(BoardAtmosphere.Effects effects) {
         effects.windVector(wind);
+        BoardWind.sample(wind, clock, breeze);
     }
 
     private void chunkTiles(BoardScene scene, int index, List<BoardScene.Tile> destination) {

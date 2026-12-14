@@ -113,6 +113,7 @@ final class GpuOcean implements Disposable {
     private final Vector3 fromWind = new Vector3(), toWind = new Vector3(), target = new Vector3(), eased = new Vector3();
     /** Downwind travel of the eased wind, seconds times its direction, wrapped every {@link #LOOP_SECONDS}. */
     private final Vector2 drift = new Vector2();
+    private final Gust gust = new Gust();
     private float previousTime = Float.NaN;
     /** Acceleration used to seed and evolve this simulation, in metres per second squared. */
     private float gravity = BoardAtmosphere.STANDARD_GRAVITY;
@@ -158,6 +159,28 @@ final class GpuOcean implements Disposable {
 
     /** How far the eased wind has carried the surface: seconds along its direction, continuous as the wind turns. */
     Vector2 drift() { return drift; }
+
+    Vector2 gust() { return gust.slope; }
+
+    /** Short waves answer gusts immediately. Sample about the sea's eased bearing so retargeting cannot snap them. */
+    static final class Gust {
+        private final Vector3 air = new Vector3();
+        final Vector2 slope = new Vector2(1, 0);
+
+        void update(Vector3 sea, float seconds) {
+            if (sea.z <= CALM_BREEZE + MathUtils.FLOAT_ROUNDING_ERROR) {
+                slope.set(1, 0);
+                return;
+            }
+            BoardWind.sample(sea, seconds, air);
+            // Fade in above the residual calm ripples. The dot and cross with the direction change give
+            // cos(turn) - 1 and sin(turn), both exactly zero in steady air even with a rounded bearing.
+            float amount = Math.min(1, (sea.z - CALM_BREEZE) / CALM_BREEZE);
+            float dx = (air.x - sea.x) * amount, dy = (air.y - sea.y) * amount;
+            float gain = 1 + (air.z - sea.z) * amount;
+            slope.set(1 + sea.x * dx + sea.y * dy, sea.x * dy - sea.y * dx).scl(gain);
+        }
+    }
 
     /** The art-directed gain ({@link #storm}) the sea is drawn with at the eased wind; 1 until the first update. */
     float gain() { return seeded ? storm(eased.z) : 1; }
@@ -525,6 +548,7 @@ final class GpuOcean implements Disposable {
             if (!seeded || retarget) { steer(); }
             blend = Math.min(1, blend + delta / TRANSITION_SECONDS);
             easeWind(fromWind, toWind, ease(blend), eased);
+            gust.update(eased, time);
             drift.set((drift.x + eased.x * delta) % LOOP_SECONDS, (drift.y + eased.y * delta) % LOOP_SECONDS);
         }
         // The wave spectrum of every cascade at this instant, part-way between two winds while the sea changes.
@@ -669,6 +693,7 @@ final class GpuOcean implements Disposable {
         from = to = 0;
         blend = 1;
         drift.setZero();
+        gust.slope.set(1, 0);
         previousTime = Float.NaN;
     }
 }

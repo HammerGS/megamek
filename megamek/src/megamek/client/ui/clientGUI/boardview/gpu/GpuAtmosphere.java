@@ -219,7 +219,6 @@ final class GpuAtmosphere implements Disposable {
     /** Animation seconds, shared by both light modes; shader constants own drift and density. No weather-clock wrap. */
     private double spaceTime;
     private final Vector3 glareRight = new Vector3();
-    private float clock;
     private float stormClock;
     private Options options = Options.DEFAULTS;
     /** Derived on control changes; zero offsets leave the existing display conversion unchanged. */
@@ -237,6 +236,7 @@ final class GpuAtmosphere implements Disposable {
     static final class GroundMotion {
         final Vector2 fog = new Vector2();
         final Vector2 sand = new Vector2();
+        private final Vector3 wind = new Vector3();
         float grains;
         private double fogSeconds;
 
@@ -245,18 +245,24 @@ final class GpuAtmosphere implements Disposable {
         }
 
         void advance(BoardAtmosphere.Effects effects, float delta, float calmDrift) {
+            advance(effects, delta, calmDrift, 0);
+        }
+
+        void advance(BoardAtmosphere.Effects effects, float delta, float calmDrift, float seconds) {
             float elapsed = Float.isFinite(delta) ? MathUtils.clamp(delta, 0, 0.1f) : 0;
-            float x = MathUtils.sinDeg(effects.windDirection()), y = MathUtils.cosDeg(effects.windDirection());
+            if (elapsed == 0) { return; }
+            BoardWind.sample(effects, seconds, wind);
             // Slowly bending calm flow, blended into the chosen wind vector by light-gale strength.
             // Integrate at the frame midpoint, in the existing noise coordinates: no new shader work.
             float angle = 35 + 30 * (float) Math.sin((fogSeconds + elapsed * 0.5) * Math.PI * 2 / 48);
             fogSeconds = (fogSeconds + elapsed) % 48;
-            float windBlend = MathUtils.clamp(effects.wind() / 0.2f, 0, 1);
-            float fogX = MathUtils.lerp(MathUtils.sinDeg(angle) * calmDrift, x * effects.wind() * FOG_WIND_DRIFT, windBlend);
-            float fogY = MathUtils.lerp(MathUtils.cosDeg(angle) * calmDrift, y * effects.wind() * FOG_WIND_DRIFT, windBlend);
+            float windBlend = MathUtils.clamp(wind.z / 0.2f, 0, 1);
+            float fogX = MathUtils.lerp(MathUtils.sinDeg(angle) * calmDrift, wind.x * wind.z * FOG_WIND_DRIFT, windBlend);
+            float fogY = MathUtils.lerp(MathUtils.cosDeg(angle) * calmDrift, wind.y * wind.z * FOG_WIND_DRIFT, windBlend);
             move(fog, fogX, fogY, elapsed * 0.5f);
-            float travel = elapsed * (0.65f + 1.5f * effects.wind());
-            move(sand, x, y, travel * 0.5f);
+            float travel = elapsed * (0.65f + 1.5f * wind.z);
+            move(sand, wind.x, wind.y, travel * 0.5f);
+            // Fine grains speed up along the prevailing axes. Turning those axes would spin the map-wide noise.
             grains = wrap(grains + travel * 24);
         }
 
@@ -607,7 +613,7 @@ final class GpuAtmosphere implements Disposable {
     void prepareClouds(GpuTerrain terrain, BoardScene board, float delta) {
         configureClouds(terrain, board);
         if (clouds.shadow().reflection) {
-            clouds.update(settings, lighting, board, delta, options.cloudShadowStrength(settings.clouds()));
+            clouds.update(settings, lighting, board, delta, options.cloudShadowStrength(settings.clouds()), (float) spaceTime);
         }
     }
 
@@ -663,10 +669,10 @@ final class GpuAtmosphere implements Disposable {
             fog.getColorBufferTexture().setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         }
         frameDelta = delta;
-        clock = (clock + Math.min(delta, 0.1f)) % 3600;
+        // Clouds and the ground layer sample the same wind at the start of the frame.
+        groundMotion.advance(settings.effects(), delta, options.fogCalmDrift(), (float) spaceTime);
         spaceTime += Math.min(delta, .1f);
         stormClock = settings.effects().lightning() > 0 ? (stormClock + Math.min(delta, 0.1f)) % 7 : 0;
-        groundMotion.advance(settings.effects(), delta, options.fogCalmDrift());
         sceneColor.begin();
         Gdx.gl.glDepthMask(true);
         // A cutout accumulates associated foreground from transparent black; it has no sky matte to remove.
@@ -1214,7 +1220,8 @@ final class GpuAtmosphere implements Disposable {
                 }
                 weatherLayer.begin();
                 ScreenUtils.clear(0, 0, 0, 0, false);
-                particles.render(camera, board, settings.effects(), sceneParticleLight(), clock);
+                particles.render(camera, board, settings.effects(), sceneParticleLight(), (float) spaceTime,
+                      weatherLayer.getHeight());
                 weatherDrawn = true;
             } finally { sceneColor.begin(); }
         }

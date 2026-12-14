@@ -1,0 +1,105 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import org.junit.jupiter.api.Test;
+
+class BoardWindTest {
+    private static BoardAtmosphere.Effects wind(float strength, float degrees) {
+        return new BoardAtmosphere.Effects(1, 0, 0, 0, 0, strength, degrees);
+    }
+
+    @Test
+    void gustsVeerBothWaysAndStayWithinTheScenarioBearingAndStrengthRange() {
+        var air = new Vector3();
+        var path = new Vector2();
+        for (float strength : new float[] { 0, .01f, .5f, .99f, 1 }) {
+            var effects = wind(strength, 359);
+            var mean = effects.windVector(new Vector3());
+            float min = 1, max = 0, left = 0, right = 0;
+            for (int i = 0; i < 36000; i++) {
+                BoardWind.travel(effects, i * .1f, air, path);
+                if (strength == 0) {
+                    assertEquals(mean, air);
+                    assertTrue(path.isZero());
+                    continue;
+                }
+                assertTrue(air.z > 0 && air.z <= 1);
+                assertEquals(1, air.x * air.x + air.y * air.y, .000001);
+                assertTrue(air.x * mean.x + air.y * mean.y > Math.cos(Math.toRadians(20)));
+                float turn = air.x * mean.y - air.y * mean.x;
+                left = Math.min(left, turn);
+                right = Math.max(right, turn);
+                min = Math.min(min, air.z);
+                max = Math.max(max, air.z);
+            }
+            if (strength > 0) {
+                assertTrue(left < -.1f && right > .1f && max - min > strength * .1f);
+            }
+            assertTrue(mean.epsilonEquals(BoardWind.sample(effects, 3600, air), 1e-6f));
+            assertEquals(mean, BoardWind.sample(effects, 0, air));
+        }
+    }
+
+    @Test
+    void precipitationFollowsTheIntegralOfTheWindAtAnyFrameRate() {
+        var volume = new GpuWeatherParticles.Volume();
+        for (float direction : new float[] { 0, 90, 217, 359 }) {
+            var effects = wind(.64f, direction);
+            for (float t : new float[] { 3, 12, 20 }) {
+                var air = BoardWind.sample(effects, t, new Vector3());
+                var expected = new Vector2(air.x, air.y).scl(air.z * 5);
+                volume.wind(effects, t - .01f);
+                var start = volume.travel.cpy();
+                volume.wind(effects, t + .01f);
+                assertTrue(volume.travel.cpy().sub(start).scl(50).epsilonEquals(expected, .001f));
+                volume.wind(effects, t);
+                assertEquals(expected, volume.velocity);
+            }
+        }
+    }
+
+    @Test
+    void changingTheWindDoesNotTeleportExistingDropsOrMoveAPausedFrame() {
+        var volume = new GpuWeatherParticles.Volume();
+        volume.wind(wind(.8f, 45), 692);
+        var position = volume.travel.cpy();
+        var reversed = wind(.6f, 225);
+        volume.wind(reversed, 692);
+        assertTrue(position.epsilonEquals(volume.travel, .001f));
+        assertTrue(volume.velocity.x < 0 && volume.velocity.y < 0);
+        var replay = volume.travel.cpy();
+        volume.wind(reversed, 692);
+        assertEquals(replay, volume.travel);
+        volume.wind(reversed, 692.02f);
+        assertTrue(volume.travel.cpy().sub(replay).epsilonEquals(volume.velocity.cpy().scl(.02f), .001f));
+    }
+
+    @Test
+    void skyGroundAndShortWavesFollowTheSameTurnWithoutRotatingTheSwell() {
+        var effects = wind(.6f, 32);
+        var mean = effects.windVector(new Vector3());
+        var air = BoardWind.sample(effects, 2, new Vector3());
+        var clouds = new BoardClouds.Motion();
+        var ground = new GpuAtmosphere.GroundMotion();
+        clouds.advance(effects, .04f, 2);
+        ground.advance(effects, .04f, 0, 2);
+        var direction = new Vector2(air.x, air.y);
+        assertTrue(direction.epsilonEquals(ground.sand.cpy().nor(), 1e-5f));
+        assertTrue(direction.epsilonEquals(ground.fog.cpy().nor(), 1e-5f));
+        assertTrue(direction.epsilonEquals(new Vector2(clouds.offset.x, clouds.offset.y).nor(), 1e-5f));
+
+        var gust = new GpuOcean.Gust();
+        gust.update(mean, 0);
+        assertEquals(new Vector2(1, 0), gust.slope);
+        gust.update(mean, 2);
+        assertTrue(gust.slope.y < 0 && gust.slope.len() > 1);
+        assertEquals(effects.windVector(new Vector3()), mean);
+        gust.update(wind(0, 32).windVector(new Vector3()), 2);
+        assertEquals(new Vector2(1, 0), gust.slope);
+    }
+}

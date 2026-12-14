@@ -10,8 +10,11 @@ layout(push_constant) uniform Weather {
     float u_level;
     vec2 u_wind;
     float u_pixelHeight;
+    float u_travelX;
     vec3 u_particleLight;
+    float u_travelY;
 };
+#define u_travel vec2(u_travelX, u_travelY)
 layout(location=0) out vec2 v_uv;
 layout(location=1) out float v_fade;
 layout(location=2) flat out vec3 v_light;
@@ -22,6 +25,7 @@ uniform mat4 u_projView;
 uniform vec3 u_origin;
 uniform vec3 u_extent;
 uniform vec2 u_wind;
+uniform vec2 u_travel;
 uniform float u_pixelHeight;
 uniform float u_clock;
 uniform float u_level;
@@ -52,7 +56,7 @@ void main() {
 #endif
     // World-anchored motion within a wrapping, camera-bounded volume.
     vec3 center;
-    center.xy = u_origin.xy + mod(seed.xy * u_extent.xy - u_origin.xy + u_wind * u_level * u_clock, u_extent.xy);
+    center.xy = u_origin.xy + mod(seed.xy * u_extent.xy - u_origin.xy + u_travel * u_level, u_extent.xy);
     center.z = u_origin.z + height * u_extent.z;
     vec3 velocity = vec3(u_wind * u_level, -speed);
     float fade = smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(0.85, 1.0, height));

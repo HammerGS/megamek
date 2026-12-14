@@ -120,8 +120,16 @@ vec3 waveLighting(vec4 field, vec3 energy, float openWater, float flowing, float
     return lit;
 }
 
+#ifndef VK_BOARD
+uniform vec2 u_waterGust;
+#endif
+
 void waveSlopes(vec4 swell, vec4 chop, vec4 ripple, vec3 energy, vec3 lit, float flowing,
       out vec2 slope, out vec2 broadSlope, out float height, out float whitecaps) {
+    // Turn and steepen only the short slopes. Keep the swell, crest positions and current advection continuous.
+    mat2 gust = mat2(u_waterGust, vec2(-u_waterGust.y, u_waterGust.x));
+    chop.xy = gust * chop.xy;
+    ripple.xy = gust * ripple.xy;
     // A river's short chop is all the wave it has: its faces take the light as the sea's crests do.
     broadSlope = swell.xy * lit.x + chop.xy * (lit.y * .35) + ripple.xy * (lit.z * flowing * 1.5);
     slope = swell.xy * lit.x + chop.xy * lit.y + ripple.xy * (lit.z * .7);

@@ -452,7 +452,7 @@ final class GpuAttackEffects implements Disposable {
     void clearArtilleryBlasts() {
         artilleryBlasts.clear();
         weaponLights.clear();
-        explosions.begin();
+        explosions.clear();
     }
 
     /**
@@ -512,7 +512,7 @@ final class GpuAttackEffects implements Disposable {
     }
 
     void setLightDirection(Vector3 direction) { explosions.setLightDirection(direction); }
-    void setWind(BoardAtmosphere.Effects weather) { explosions.setWind(weather); }
+    void setWind(BoardAtmosphere.Effects weather, float windSeconds) { explosions.setWind(weather, windSeconds); }
 
     /** How fuel-air rounds burn in the board's atmosphere, which their blast follows as the rules do. */
     void setFuelAirStrength(AreaEffectHelper.FuelAirStrength strength) { artilleryBlasts.setFuelAirStrength(strength); }
@@ -575,13 +575,17 @@ final class GpuAttackEffects implements Disposable {
         if (volley.isEmpty() && artilleryBlasts.size() == 0 && minefields.isEmpty() && casualties.isEmpty()
               && collapses.isEmpty()) { return false; }
         this.camera = camera;
-        casualties.forEach(casualty -> casualty.explosions(explosions));
+        for (var casualty : casualties) {
+            explosions.source(casualty);
+            casualty.explosions(explosions);
+        }
         collapses.forEach(collapse -> collapse.accept(explosions));
         for (var shot : volley) {
             if (shot.event.attacker().sensorContact() || (shot.defensive() && shot.interception() != null)) { continue; }
             if (shot.seconds < (shot.death() ? 0 : UnitAttack.ANTICIPATION_SECONDS) && !shot.chargingPpc()
                   || shot.seconds >= shot.duration) { continue; }
             prepare(shot);
+            explosions.source(shot);
             boolean infantryMeeples = shot.death() && casualties.stream()
                   .anyMatch(casualty -> casualty.unit.id() == shot.event.entityId() && casualty.infantryMeeples());
             renderShot(infantryMeeples);
@@ -641,6 +645,7 @@ final class GpuAttackEffects implements Disposable {
                     var intercept = GpuMissileEffects.position(launch, missile, stop, new Vector3());
                     if (destroyed && age >= 0 && age < UnitAttack.RECOVERY_SECONDS) {
                         float fade = 1 - age / UnitAttack.RECOVERY_SECONDS;
+                        explosions.source(launch);
                         explosions.burst(intercept, 7, 1 - fade, launch.seed() + missile);
                         airbursts++;
                     }

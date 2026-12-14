@@ -9,6 +9,7 @@ import org.megamek.render.vulkan.VulkanWaveField;
 final class VulkanOcean {
     private final float[] parameters = new float[12];
     private final Vector3 from = new Vector3(), to = new Vector3(), target = new Vector3(), eased = new Vector3();
+    private final GpuOcean.Gust gust = new GpuOcean.Gust();
     private VulkanWaveField field;
     private float acceleration, previousTime, blend;
 
@@ -16,6 +17,8 @@ final class VulkanOcean {
     float windY() { return eased.y; }
     float strength() { return eased.z; }
     float storm() { return GpuOcean.storm(eased.z); }
+    float gustX() { return gust.slope.x; }
+    float gustY() { return gust.slope.y; }
 
     /** Wind direction is a unit vector. Only wave phases wrap, so a wind change can span a clock wrap. */
     void update(VkCommandBuffer cmd, VulkanWaveField waves, float seconds, float gravity,
@@ -24,6 +27,7 @@ final class VulkanOcean {
         if (gravity <= 0) {
             field = null;
             eased.set(windX, windY, 0);
+            gust.update(eased, seconds);
             waves.update(cmd, time, 0, 1, 0);
             return;
         }
@@ -55,6 +59,7 @@ final class VulkanOcean {
         } else {
             GpuOcean.easeWind(from, to, weight, eased);
         }
+        gust.update(eased, seconds);
         waves.update(cmd, time, gravity, weight, eased.z);
     }
 }

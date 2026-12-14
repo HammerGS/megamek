@@ -58,15 +58,18 @@ final class GpuTerrainEffects implements Disposable {
     static final class Motion {
         final Vector3 offset = new Vector3();
         final Vector3 wind = new Vector3();
+        private final Vector3 gust = new Vector3();
         private boolean initialized;
 
-        void advance(BoardAtmosphere.Effects weather, float seconds) {
+        void advance(BoardAtmosphere.Effects weather, float seconds) { advance(weather, seconds, 0); }
+
+        void advance(BoardAtmosphere.Effects weather, float seconds, float windSeconds) {
             float dt = Float.isFinite(seconds) ? MathUtils.clamp(seconds, 0, .1f) : 0;
-            float x = MathUtils.sinDeg(weather.windDirection()) * weather.wind();
-            float y = MathUtils.cosDeg(weather.windDirection()) * weather.wind();
+            if (initialized && dt == 0) { return; }
+            BoardWind.sample(weather, windSeconds, gust);
             float blend = initialized ? 1 - (float) Math.exp(-dt * 3) : 1;
-            wind.x = MathUtils.lerp(wind.x, x, blend);
-            wind.y = MathUtils.lerp(wind.y, y, blend);
+            wind.x = MathUtils.lerp(wind.x, gust.x * gust.z, blend);
+            wind.y = MathUtils.lerp(wind.y, gust.y * gust.z, blend);
             initialized = true;
             offset.set(wrap(offset.x + wind.x * dt * .7f), wrap(offset.y + wind.y * dt * .7f),
                   wrap(offset.z + dt * .55f));
@@ -78,10 +81,16 @@ final class GpuTerrainEffects implements Disposable {
     }
 
     void update(BoardScene scene, BoardSurface.Cache surfaces, BoardAtmosphere.Effects wind, float seconds) {
+        update(scene, surfaces, wind, seconds, 0);
+    }
+
+    /** Playback controls smoke motion. Its target wind follows the same clock as the ground. */
+    void update(BoardScene scene, BoardSurface.Cache surfaces, BoardAtmosphere.Effects wind, float seconds,
+          float windSeconds) {
         if (boardId != scene.boardId()) {
             sources.clear(); tiles = null; motion.clear(); boardId = scene.boardId();
         }
-        motion.advance(wind, seconds);
+        motion.advance(wind, seconds, windSeconds);
         if (tiles == scene.tiles() && revision == BoardGeometry.revision()) { return; }
         Map<Coords, Volume> previous = new HashMap<>(sources);
         sources.clear();

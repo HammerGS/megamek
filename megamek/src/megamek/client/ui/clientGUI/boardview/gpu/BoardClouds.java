@@ -89,12 +89,19 @@ final class BoardClouds {
         private static final float MIN_MOTION_STRENGTH = 0.3f;
         private static final float MAX_MOTION_STRENGTH = 1.0f;
         final Vector3 offset = new Vector3();
+        private final Vector3 wind = new Vector3();
 
         void advance(BoardAtmosphere.Effects effects, float delta) {
+            advance(effects, delta, 0);
+        }
+
+        void advance(BoardAtmosphere.Effects effects, float delta, float seconds) {
             float step = Float.isFinite(delta) ? MathUtils.clamp(delta, 0, 0.1f) : 0;
-            float distance = MathUtils.lerp(MIN_MOTION_STRENGTH, MAX_MOTION_STRENGTH, effects.wind()) * step * 0.18f;
-            offset.x = wrap(offset.x + MathUtils.sinDeg(effects.windDirection()) * distance);
-            offset.y = wrap(offset.y + MathUtils.cosDeg(effects.windDirection()) * distance);
+            if (step == 0) { return; }
+            BoardWind.sample(effects, seconds, wind);
+            float distance = MathUtils.lerp(MIN_MOTION_STRENGTH, MAX_MOTION_STRENGTH, wind.z) * step * 0.18f;
+            offset.x = wrap(offset.x + wind.x * distance);
+            offset.y = wrap(offset.y + wind.y * distance);
             offset.z = wrap(offset.z + step * 0.012f);
         }
 
@@ -104,8 +111,8 @@ final class BoardClouds {
         }
     }
 
-    void advance(BoardAtmosphere.Effects effects, float elapsed) {
-        motion.advance(effects, elapsed);
+    void advance(BoardAtmosphere.Effects effects, float elapsed, float seconds) {
+        motion.advance(effects, elapsed, seconds);
         parameters[12] = motion.offset.x;
         parameters[13] = motion.offset.y;
         parameters[14] = motion.offset.z;

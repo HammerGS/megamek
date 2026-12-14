@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Rectangle;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
@@ -145,6 +147,50 @@ class BoardFireSmokeTest {
         assertEquals(0, calm.offset.x);
         assertEquals(0, calm.offset.y);
         assertTrue(calm.offset.z > 0, "Buoyancy still animates in calm weather");
+    }
+
+    @Test
+    void persistentSmokeFollowsTheBoardGustButFreezesWithPlayback() {
+        var smoke = new GpuTerrainEffects.Motion();
+        var weather = wind(.6f, 90);
+        var gust = BoardWind.sample(weather, 2, new Vector3());
+        smoke.advance(weather, .1f, 2);
+        assertEquals(gust.x * gust.z, smoke.wind.x, .00001f);
+        assertEquals(gust.y * gust.z, smoke.wind.y, .00001f);
+        var velocity = smoke.wind.cpy();
+        var offset = smoke.offset.cpy();
+        smoke.advance(weather, 0, 7);
+        assertEquals(velocity, smoke.wind);
+        assertEquals(offset, smoke.offset);
+        smoke.advance(weather, .1f, 7);
+        assertFalse(velocity.epsilonEquals(smoke.wind, .00001f));
+    }
+
+    @Test
+    void overlappingPlumesKeepTheirEmissionWindThroughDepthSorting() {
+        GdxNativesLoader.load();
+        var effects = new GpuExplosionEffects();
+        var first = new Object();
+        effects.begin();
+        effects.setWind(wind(.6f, 90), 2);
+        effects.source(first);
+        var east = effects.downwind(new Vector3(), 1);
+        assertTrue(east.x > 0);
+
+        effects.begin();
+        effects.setWind(wind(.6f, 270), 7);
+        effects.source(new Object());
+        assertTrue(effects.downwind(new Vector3(), 1).x < 0);
+        effects.add(new Vector3(0, 0, -2), 1, .5f, 0, 1, 1);
+        effects.source(first);
+        assertEquals(east, effects.downwind(new Vector3(), 1));
+        effects.add(new Vector3(0, 0, -5), 1, .5f, 0, 1, 2);
+
+        // Vulkan packs each volume's wind in the sixth vec4, farthest volume first.
+        float[] packed = new float[2 * GpuExplosionEffects.STRIDE];
+        assertEquals(2, effects.pack(new OrthographicCamera(64, 64), packed));
+        assertTrue(packed[20] > 0);
+        assertTrue(packed[GpuExplosionEffects.STRIDE + 20] < 0);
     }
 
     @Test

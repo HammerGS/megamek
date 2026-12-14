@@ -37,6 +37,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float lightSpan;
     private Vector3 worldSun;
     private float[] worldLight;
+    private final Vector3 breeze = new Vector3();
     private boolean sunMoved;
     private final VulkanBackground background;
     private final VulkanWeather weather;
@@ -389,7 +390,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     void advance(double elapsed) {
-        weather.advance(atmosphere.effects(), (float) elapsed);
+        weather.advance(atmosphere.effects(), (float) elapsed, (float) seconds);
         seconds += elapsed;
         magmaTime += elapsed * magmaRate;
         gust = (gust + elapsed * gustRate) % MathUtils.PI2;
@@ -438,9 +439,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         units.update(cmd, board, camera, eid, seconds, refit, nearLight,
               !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit);
-        if (combat != null) { combat.collect(board, units, damage); }
+        if (combat != null) { combat.collect(board, units, damage, seconds); }
         damage.bind(cmd, materials, combat);
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
+        if (!tacticalShadow) {
+            BoardWind.sample(atmosphere.effects(), seconds, breeze);
+            light[8] = breeze.x;
+            light[9] = breeze.y;
+            light[10] = breeze.z;
+        }
         snapshot.setBounds(0, 0, 0, 0);
         if (!eid && waterDraws > 0) {
             camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
@@ -450,8 +457,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, coverParameters);
         if (!snapshot.isEmpty()) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
-                  light[8], light[9], light[10]);
-            materials.waterWind(ocean.windX(), ocean.windY(), ocean.strength(), ocean.storm());
+                  light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
+            materials.waterWind(ocean.windX(), ocean.windY(), ocean.strength(), ocean.storm(),
+                  ocean.gustX(), ocean.gustY());
         }
         if (magma != null && !eid) {
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,

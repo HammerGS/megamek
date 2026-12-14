@@ -215,6 +215,7 @@ class GpuVegetationWindSmokeTest {
     /** Where the vertex stage puts {@code point} in this wind; null where the plant does not grow. */
     private static Vector3 sample(int program, float strength, float phase, Vector3 point) {
         GL20.glUniform3f(GL20.glGetUniformLocation(program, "u_wind"), .8f, .6f, strength);
+        GL20.glUniform2f(GL20.glGetUniformLocation(program, "u_prevailingDirection"), .8f, .6f);
         GL20.glUniform1f(GL20.glGetUniformLocation(program, "u_vegetationPhase"), phase);
         GL20.glVertexAttrib4f(14, REED_ROOT.x, REED_ROOT.y, REED_ROOT.z, .33f);
         GL20.glVertexAttrib3f(0, point.x, point.y, point.z);

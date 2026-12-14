@@ -50,7 +50,6 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         light = GpuAtmosphere.sceneParticleLight(sun);
         effects.setSmokeLight(light);
         effects.setLightDirection(sun.direction());
-        effects.setWind(atmosphere.effects());
         effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
     }
 
@@ -84,7 +83,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     /** Resolve contacts against the current poses before drawing any ground, including completed-only frames. */
-    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground) {
+    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds) {
         plain.clear();
         large.clear();
         drawnVolumes = 0;
@@ -93,12 +92,14 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
             if (active) {
                 effects.update(List.of(), List.of(), null, Map.of());
+                effects.clearArtilleryBlasts();
                 active = false;
             }
             return;
         }
         start();
         active = true;
+        effects.setWind(atmosphere.effects(), windSeconds);
         effects.update(attacks, completed, null, units.combatInstances());
         effects.groundImpacts(completed, ground::impact);
         effects.collect(camera.camera, this);

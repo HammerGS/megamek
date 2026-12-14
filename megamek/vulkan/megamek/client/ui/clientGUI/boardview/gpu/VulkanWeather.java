@@ -100,10 +100,10 @@ final class VulkanWeather {
         calmDrift = tuning.fogCalmDrift();
     }
 
-    void advance(BoardAtmosphere.Effects effects, float elapsed) {
+    void advance(BoardAtmosphere.Effects effects, float elapsed, float seconds) {
         if (focused) { elapsedFocus += elapsed; }
-        if (cloudy) { clouds.advance(effects, elapsed); }
-        if (scattering) { drift.advance(effects, elapsed, calmDrift); }
+        if (cloudy) { clouds.advance(effects, elapsed, seconds); }
+        if (scattering) { drift.advance(effects, elapsed, calmDrift, seconds); }
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,

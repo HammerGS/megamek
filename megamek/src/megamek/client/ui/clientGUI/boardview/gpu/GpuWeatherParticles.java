@@ -13,7 +13,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
@@ -90,7 +90,11 @@ final class GpuWeatherParticles implements Disposable {
     }
 
     void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock) {
-        if (!effects.hasParticles() || !volume.update(camera, scene, effects)) {
+        render(camera, scene, effects, light, clock, (int) camera.viewportHeight);
+    }
+
+    void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock, int height) {
+        if (!effects.hasParticles() || !volume.update(camera, scene, effects, clock)) {
             return;
         }
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
@@ -117,8 +121,9 @@ final class GpuWeatherParticles implements Disposable {
                     shader.setUniformf("u_clock", clock);
                     shader.setUniformf("u_level", BoardGeometry.level());
                     shader.setUniformf("u_light", light.r, light.g, light.b);
-                    shader.setUniformf("u_wind", volume.windX, volume.windY);
-                    shader.setUniformf("u_pixelHeight", 2f / camera.viewportHeight);
+                    shader.setUniformf("u_wind", volume.velocity);
+                    shader.setUniformf("u_travel", volume.travel);
+                    shader.setUniformf("u_pixelHeight", 2f / height);
                     mesh.render(shader, GL20.GL_TRIANGLES, 0, count * 6);
                 }
             }
@@ -131,15 +136,32 @@ final class GpuWeatherParticles implements Disposable {
     /** Bound precipitation to the scene and to the view at both ends of the weather layer. */
     static final class Volume {
         final Vector3 origin = new Vector3(), extent = new Vector3();
-        float windX, windY;
+        final Vector2 velocity = new Vector2(), travel = new Vector2();
+        private final Vector3 breeze = new Vector3();
+        private final Vector2 originShift = new Vector2();
+        private BoardAtmosphere.Effects previous;
         private WeakReference<List<BoardScene.Tile>> tiles = new WeakReference<>(null);
         private final float[] pose = new float[16];
         private float level, bottom, top;
 
-        boolean update(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects) {
-            float wind = effects.wind() * 5;
-            windX = MathUtils.sinDeg(effects.windDirection()) * wind;
-            windY = MathUtils.cosDeg(effects.windDirection()) * wind;
+        // Particle coordinates use terrain levels. Keep travel continuous when a live control changes
+        // the prevailing wind, even if the view has been running for many minutes.
+        void wind(BoardAtmosphere.Effects effects, float seconds) {
+            boolean turn = previous != null && (previous.wind() != effects.wind()
+                  || previous.windDirection() != effects.windDirection());
+            if (turn) {
+                BoardWind.travel(previous, seconds, breeze, travel);
+                originShift.add(travel);
+            }
+            BoardWind.travel(effects, seconds, breeze, travel);
+            if (turn) { originShift.sub(travel); }
+            previous = effects;
+            velocity.set(breeze.x, breeze.y).scl(5 * breeze.z);
+            travel.add(originShift).scl(5);
+        }
+
+        boolean update(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, float seconds) {
+            wind(effects, seconds);
             // A long-lived renderer may see multiple boards without any intervening precipitation.
             boolean changed = tiles.get() != scene.tiles() || level != BoardGeometry.level();
             if (changed) {

@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.function.IntFunction;
@@ -16,7 +17,7 @@ import org.lwjgl.vulkan.*;
 public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
-    private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 4;
+    private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 8;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17;
@@ -285,14 +286,22 @@ public final class VulkanMaterials implements AutoCloseable {
             current.writeTerrain();
         }
         var target = current.board.mapped().asFloatBuffer();
-        target.position(LIGHT_OFFSET).put(light).put(crop).put(clouds == null ? CLEAR_SKY : projection);
+        putLight(target.position(LIGHT_OFFSET - 2), light);
+        target.put(crop).put(clouds == null ? CLEAR_SKY : projection);
         // The three light rows and three live vegetation vectors precede the static layer table.
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
 
-    /** Only the water pass follows the slowly changing sea rather than the instantaneous wind. */
-    public void waterWind(float x, float y, float strength, float storm) {
-        current.board.mapped().asFloatBuffer().position(WIND_OFFSET).put(x).put(y).put(strength).put(storm);
+    private static void putLight(FloatBuffer target, float[] light) {
+        if (light.length == LIGHT_FLOATS) { target.put(0).put(1); }
+        else { target.put(light, LIGHT_FLOATS, 2); }
+        target.put(light, 0, LIGHT_FLOATS);
+    }
+
+    /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
+    public void waterWind(float x, float y, float strength, float storm, float gustX, float gustY) {
+        current.board.mapped().asFloatBuffer().position(WIND_OFFSET)
+              .put(x).put(y).put(strength).put(storm).put(gustX).put(gustY);
     }
 
     private static final float[] CLEAR_SKY = new float[16];
@@ -430,14 +439,17 @@ public final class VulkanMaterials implements AutoCloseable {
 
     public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light, float metre,
           int overlaySlot, Cover cover) {
-        if (light.length != LIGHT_FLOATS) { throw new IllegalArgumentException("Expected light and weather vectors"); }
+        if (light.length != LIGHT_FLOATS && light.length != LIGHT_FLOATS + 2) {
+            throw new IllegalArgumentException("Expected light and weather vectors with an optional prevailing direction");
+        }
         if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
         clearFrames();
         var target = base.board.mapped().asFloatBuffer();
         target.put(entries);
         while (target.position() < TERRAIN_FLOATS) { target.put(0); }
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(exposureMap);
-        target.put(sky.mapping).put(0).put(0).put(0).put(1).put(light);
+        target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
+        putLight(target, light);
         target.put(EMPTY_CROP).put(CLEAR_SKY);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }

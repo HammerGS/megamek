@@ -11,6 +11,8 @@ layout(std140, binding=5) uniform Board {
     float u_skyVisibilityStrength;
     vec4 u_skyVisibilityScale;
     vec4 u_seaWind; // Eased bearing XY, strength and storm gain.
+    vec2 u_waterGust; // Scaled cosine and sine of the short-wave turn.
+    vec2 u_prevailingDirection;
     vec4 u_illumination[2];
     vec3 u_wind;
     float u_wetness;

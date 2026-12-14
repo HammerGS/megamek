@@ -991,7 +991,6 @@ class GpuBattleView extends ApplicationAdapter {
         fieldOfView.update(scene.fieldOfView());
         fieldOfView.configure(tuning.fovStyle(), tuning.fovDarkness(), tuning.sensorStyle(), tuning.sensorDarkness());
         fieldOfView.emphasize(ui instanceof GpuHud hud ? GpuFieldOfView.emphasis(hud) : 0);
-        attackEffects.setWind(atmosphereSettings.effects());
         // The board's pressure already reads as vacuum in space or at zero gravity.
         attackEffects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphereSettings.pressure(), false));
         // The Tactical View hides the scatter, by one draw rule and without a rebuild.
@@ -1228,7 +1227,9 @@ class GpuBattleView extends ApplicationAdapter {
         // The Tactical View's icons write no depth, so they follow the water; the effects draw over them.
         if (boardCamera.tactical()) { renderUnits(wireframeView); }
         Color smokeLight = atmosphere.sceneParticleLight();
-        terrainEffects.update(scene, groundSurfaces, atmosphereSettings.effects(), animationSeconds());
+        float windSeconds = terrain.windSeconds();
+        terrainEffects.update(scene, groundSurfaces, atmosphereSettings.effects(), animationSeconds(), windSeconds);
+        attackEffects.setWind(atmosphereSettings.effects(), windSeconds);
         effectDepth.begin();
         // Illumination rounds light the opaque scene before smoke and fire are drawn over it.
         starShells.update(scene, attackEffects.starShellOpenings(), Gdx.graphics.getDeltaTime());
