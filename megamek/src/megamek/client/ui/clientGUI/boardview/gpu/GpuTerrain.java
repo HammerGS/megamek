@@ -1860,7 +1860,8 @@ final class GpuTerrain implements Disposable {
 
         Prop(Coords coords, ModelInstance instance, List<Model> levels, BoundingBox bounds, String treeAsset,
               boolean hardSurface) {
-            this(coords, instance, levels, bounds, treeAsset, hardSurface, null, false, false, false);
+            this(coords, instance, levels, bounds, treeAsset, treeAsset == null ? 0 : bounds.getDimensions(new Vector3()).len(),
+                  hardSurface, null, false, false, false);
         }
 
         /**
@@ -1868,7 +1869,8 @@ final class GpuTerrain implements Disposable {
          * the prop is (translucent, fading, picked) is read from the near level, whichever draws.
          */
         Prop(Coords coords, ModelInstance instance, List<Model> levels, BoundingBox bounds, String treeAsset,
-              boolean hardSurface, GpuBuilding.Assembly building, boolean structure, boolean floors, boolean industrial) {
+              float treeDiameter, boolean hardSurface, GpuBuilding.Assembly building, boolean structure, boolean floors,
+              boolean industrial) {
             this.coords = coords;
             this.building = building;
             this.structure = structure;
@@ -1887,7 +1889,7 @@ final class GpuTerrain implements Disposable {
             fades = hasFade;
             this.hardSurface = hardSurface;
             pickingModel = building == null ? levels.getFirst() : null;
-            treeDiameter = treeAsset == null ? 0 : bounds.getDimensions(new Vector3()).len();
+            this.treeDiameter = treeDiameter;
         }
 
         /**
@@ -5671,7 +5673,7 @@ final class GpuTerrain implements Disposable {
                   new Vector3(part.meshPart.center).add(part.meshPart.halfExtents)));
         }
         bounds.mul(floors.transform);
-        Prop prop = new Prop(shell.coords, floors, List.of(floors.model), bounds, null, false, null, true, true, false);
+        Prop prop = new Prop(shell.coords, floors, List.of(floors.model), bounds, null, 0, false, null, true, true, false);
         prop.infrastructure = shell.infrastructure;
         props.add(prop);
     }
@@ -6018,8 +6020,13 @@ final class GpuTerrain implements Disposable {
             var object = feature.decoration();
             boolean standTree = object == null ? feature.kind() == BoardScene.FeatureKind.TREE || fungus
                   : foliageModel(model) && GpuTreeInstances.placeable(instance.transform);
+            float diameter = 0;
+            if (standTree) {
+                diameter = TreeLod.pixels(feature.asset()) == TreeLod.SCATTER ? bounds.getDimensions(new Vector3()).len()
+                      : TreeLod.diameter(assets.bounds(model, instance), instance.transform);
+            }
             var prop = new Prop(tile.coords(), instance, levels, bounds, standTree ? feature.asset() : null,
-                  feature.kind() == BoardScene.FeatureKind.LIMB || metal, building,
+                  diameter, feature.kind() == BoardScene.FeatureKind.LIMB || metal, building,
                   object != null && !foliageModel(model) || feature.kind() == BoardScene.FeatureKind.BUILDING
                         || feature.asset().startsWith("buildings/"),
                   false, feature.kind() == BoardScene.FeatureKind.INDUSTRIAL);

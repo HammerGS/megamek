@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.collision.BoundingBox;
+
 /**
  * Screen-pixel budgets for the shared orthographic board, independent of orbit and camera distance: the one rule every
  * board model takes its mesh level by ({@link #level(float[], float, int)}), with two sets of thresholds. Trees in a
@@ -64,6 +67,14 @@ final class TreeLod {
      */
     static boolean cut(float from, float to) {
         return from > 0 && to > 0 && Math.max(from / to, to / from) > PIXELS[1] / PIXELS[2];
+    }
+
+    /** Scale the local diagonal as the stand draws it. A world box widens when a tree turns in place. */
+    static float diameter(BoundingBox local, Matrix4 placement) {
+        float[] m = placement.val;
+        float xx = m[Matrix4.M00], xy = m[Matrix4.M10];
+        float width = local.getWidth(), height = local.getHeight(), depth = local.getDepth() * m[Matrix4.M22];
+        return (float) Math.sqrt((width * width + height * height) * (xx * xx + xy * xy) + depth * depth);
     }
 
     /** A conservative projected bounding diameter, measured in framebuffer pixels. */
