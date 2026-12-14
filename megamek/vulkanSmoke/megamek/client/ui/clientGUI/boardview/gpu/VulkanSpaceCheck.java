@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -170,6 +171,44 @@ record VulkanSpaceCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffe
             throw new AssertionError("Low-altitude board lost its clear exterior or opaque centre");
         }
         VulkanBackdropCheck.verify(pixels, WIDTH, HEIGHT, BoardAtmosphere.DEFAULTS);
+        if (!pixels.equals(frame(4))) { throw new AssertionError("Sky drifted in calm air"); }
+
+        var wind = new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .8f, 270);
+        view.board().atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, wind));
+        if (!pixels.equals(frame(0))) { throw new AssertionError("Sky jumped as wind started"); }
+        var later = capture(4, "clouds");
+        int moving = changed(pixels, later);
+        pick(CENTER);
+        checkDrift(pixels, later, wind, 4);
+        view.board().atmosphere(BoardAtmosphere.DEFAULTS);
+        if (!later.equals(frame(4)) || !later.equals(frame(8))) {
+            throw new AssertionError("Clouds jumped or kept moving after wind stopped");
+        }
+        System.out.printf("Verified %d moving low-altitude sky pixels, calm, stop, depth and picks%n", moving);
+    }
+
+    /** Follow the same patch of sky in world space. Its colour should survive crossing hex boundaries. */
+    private void checkDrift(ByteBuffer first, ByteBuffer later, BoardAtmosphere.Effects wind, float seconds) {
+        var path = new BoardWind.Motion();
+        path.update(wind.windVector(new Vector3()), seconds, new Vector3());
+        var offset = path.travel.scl(.18f * 1.6f * BoardGeometry.width());
+        var center = BoardGeometry.center(CENTER, 0);
+        var origin = BoardCamera.project(camera.camera, center);
+        var shifted = BoardCamera.project(camera.camera, center.add(offset.x, offset.y, 0));
+        int dx = Math.round(shifted.x - origin.x), dy = Math.round(origin.y - shifted.y);
+        int samples = 0, error = 0;
+        for (int y = Math.max(0, -dy); y < Math.min(HEIGHT, HEIGHT - dy); y++) {
+            for (int x = Math.max(0, -dx); x < Math.min(WIDTH, WIDTH - dx); x++) {
+                int i = (y * WIDTH + x) * Integer.BYTES;
+                int j = i + (dy * WIDTH + dx) * Integer.BYTES;
+                if (first.getInt(BYTES + i) == 0 || later.getInt(BYTES + j) == 0) { continue; }
+                error += Math.abs((first.get(i) & 255) - (later.get(j) & 255));
+                samples++;
+            }
+        }
+        if (samples < 1000 || error > samples) {
+            throw new AssertionError("Sky drift error " + error + " across " + samples + " samples");
+        }
     }
 
     private void island(BoardScene scene) throws IOException {

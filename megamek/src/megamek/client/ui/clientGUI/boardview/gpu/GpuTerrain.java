@@ -457,6 +457,7 @@ final class GpuTerrain implements Disposable {
                 private final int waterGustUniform = register("u_waterGust");
                 private final int waterWindUniform = register("u_waterWind");
                 private final int waterDriftUniform = register("u_waterDrift");
+                private final int backdropLightUniform = register("u_backdropLight");
                 private final int waterStormUniform = register("u_waterStorm");
                 private final int vegetationPhaseUniform = register("u_vegetationPhase");
                 private final int levelClockUniform = register("u_levelClock");
@@ -616,6 +617,13 @@ final class GpuTerrain implements Disposable {
                     Vector3 waterWind = ocean.wind();
                     set(waterWindUniform, waterWind == null ? wind : waterWind);
                     set(waterDriftUniform, windMotion.travel);
+                    if (has(backdropLightUniform)) {
+                        if (atmosphere == null) { set(backdropLightUniform, -.36f, .48f, .8f); }
+                        else {
+                            var incoming = atmosphere.direction();
+                            set(backdropLightUniform, -incoming.x, -incoming.y, -incoming.z);
+                        }
+                    }
                     set(waterStormUniform, ocean.gain());
                     set(vegetationPhaseUniform, vegetationPhase);
                     set(levelClockUniform, clock);

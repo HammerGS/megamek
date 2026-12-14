@@ -438,7 +438,9 @@ void main() {
 #ifdef VK_BOARD
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
     if (surface.y == -10.0) {
-        outColor = vec4(toDisplay(exposed(backdropClouds(texCoord))), 1.0);
+        float skyPixel = max(length(du), length(dv));
+        vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
+        outColor = vec4(toDisplay(exposed(sky)), 1.0);
         outID = objectID;
         return;
     }
