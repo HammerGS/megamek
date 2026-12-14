@@ -1010,7 +1010,6 @@ public final class VulkanBoardPreview {
         if (covered == 0) { throw new AssertionError("No rendered board image"); }
         save(pixels, path);
         var picks = verifyPicks(board, scene, camera, pixels);
-        if (board.backdrop() != null) { VulkanBackdropCheck.verify(pixels, WIDTH, HEIGHT, board.backdrop()); }
         int animated = 0;
         if (picks.water() > 0 || picks.lava() > 0) {
             var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
@@ -1026,6 +1025,18 @@ public final class VulkanBoardPreview {
                       + "), plane " + offset / (4 * count) + ", ID " + first.getInt(4 * (count + p))
                       + ", " + Integer.toHexString(first.getInt(offset)) + " to " + Integer.toHexString(replay.getInt(offset)));
             }
+        }
+        if (board.backdrop() != null) {
+            // Plumes can cross the silhouette without writing depth or IDs. Check the underlying sky separately.
+            if (board.combatDraws() > 0) {
+                var effects = board.combat(null);
+                try {
+                    pixels = render(board, target, commands, readback, 0);
+                } finally {
+                    board.combat(effects);
+                }
+            }
+            VulkanBackdropCheck.verify(pixels, WIDTH, HEIGHT, board.backdrop());
         }
         System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d lava picks, %d bridge picks, "
                     + "%d animated pixels, %d refraction pixels%n",
@@ -1151,7 +1162,8 @@ public final class VulkanBoardPreview {
             if (Math.abs(depth - z) > tolerance) { continue; }
             int expected = VulkanScene.id(scene, hit.coords());
             int actual = pixels.getInt(4 * (count + p));
-            if (actual != expected && !adjacentId(pixels, count + p, expected)) {
+            if (actual != expected && !adjacentId(pixels, count + p, expected)
+                  && !screeAtFoot(board.picking(), tile, hit, actual)) {
                 throw new AssertionError("Ground pick at (" + x + ", " + y + ") returned " + hit.coords()
                       + " (ID " + expected + "), rendered ID " + actual);
             }
@@ -1166,6 +1178,16 @@ public final class VulkanBoardPreview {
         if (pools >= 8 && water == 0) { throw new AssertionError("No water picks verified for " + pools + " pools"); }
         if (molten >= 8 && lava == 0) { throw new AssertionError("No molten surface picks verified"); }
         return new Picks(verified, water, lava, bridges);
+    }
+
+    /** BoardGeometry.foot selects the lower hex under scree, while the draw belongs to the higher cliff. */
+    private static boolean screeAtFoot(VulkanScene.Picking picking, BoardScene.Tile lower,
+          BoardGeometry.Hit hit, int id) {
+        if (hit.face() == null || id <= 0 || !lower.coords().equals(hit.coords())) { return false; }
+        var upper = picking.scene().tiles().get(id - 1);
+        if (upper.elevation() <= lower.elevation() || upper.coords().distance(lower.coords()) != 1) { return false; }
+        var surface = picking.surfaces().get(upper.coords());
+        return surface != null && surface.walls().stream().anyMatch(face -> face == hit.face());
     }
 
     private static boolean adjacentId(ByteBuffer pixels, int index, int expected) {

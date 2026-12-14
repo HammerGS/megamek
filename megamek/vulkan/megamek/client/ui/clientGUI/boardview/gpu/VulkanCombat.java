@@ -24,7 +24,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private VulkanEffects quads;
     private VulkanPlumes terrain;
     private VulkanSceneryEffects scenery;
-    private int sceneryCount;
+    private int sceneryCount, plumeCount;
     private GpuAttackEffects effects;
     private Color light;
     private BoardAtmosphere.Settings atmosphere;
@@ -129,6 +129,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         drawnVolumes = 0;
         // A still capture may render a newly installed field without ever advancing the board clock.
         advanceTerrain(0, windSeconds);
+        // EID and tactical views suppress animated scenery but still need unit effects and ground impacts.
+        plumeCount = terrain == null || wind == null ? 0 : terrain.pack(camera.camera);
         var attacks = units.attacks();
         var completed = units.takeCompletedAttacks();
         if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
@@ -150,16 +152,15 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
-        int plumes = terrain == null || camera.tactical() ? 0 : terrain.pack(camera.camera);
-        if (!active && plumes == 0 && sceneryCount == 0) { return 0; }
+        if (!active && plumeCount == 0 && sceneryCount == 0) { return 0; }
         if (active && showVolumes && effects.explosionCount() != 0) {
             if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
             drawnVolumes = effects.explosions().pack(camera.camera, volumes);
         }
-        if (plumes + drawnVolumes > 0) {
+        if (plumeCount + drawnVolumes > 0) {
             VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
         }
-        int count = plumes + drawnVolumes + sceneryCount;
+        int count = plumeCount + drawnVolumes + sceneryCount;
         if (active) {
             count += effects.exhaust().size() + effects.flames().size() + effects.projectiles().size() + effects.beams().size();
         }
@@ -167,7 +168,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         try (var pass = quads.begin(cmd, target, count, models(), projection)) {
             int calls = pass.draw(missile, plain.items, plain.size / 12);
             calls += pass.draw(arrow, large.items, large.size / 12);
-            if (plumes > 0) { calls += pass.drawTerrain(terrain.instances, plumes, pixelToWorld.val); }
+            if (plumeCount > 0) { calls += pass.drawTerrain(terrain.instances, plumeCount, pixelToWorld.val); }
             if (sceneryCount > 0) { calls += scenery.draw(pass); }
             return active ? calls + drawAttacks(pass) : calls;
         }
