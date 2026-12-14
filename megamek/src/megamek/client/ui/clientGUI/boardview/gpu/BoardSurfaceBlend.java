@@ -437,10 +437,11 @@ public final class BoardSurfaceBlend {
             }
             int bedFamily = 0;
             if (water && !touching.isEmpty()) {
-                // A raised channel continues the upstream banks. Use the lower shore only where it stands alone.
+                // Valley cover cannot climb over a bank at channel height. Exclude it from both the
+                // nearest-shore distance and the bed vote. Keep all local mixtures on a raised channel.
+                if (highBank) { touching.removeIf(tile -> tile.elevation() < at.elevation()); }
                 float[] banks = new float[FAMILIES];
                 for (var tile : touching) {
-                    if (highBank && tile.elevation() < at.elevation()) { continue; }
                     Cover cover = cover(tile, at.elevation() * BoardGeometry.level());
                     for (int family = 0; family < FAMILIES; family++) { banks[family] += cover.weight(family); }
                 }
@@ -530,10 +531,10 @@ public final class BoardSurfaceBlend {
                 float warp = (patch - .5f) * contactWidth * strength;
                 float weight = 1 - BoardRelief.smooth((distance + contactWidth - warp) / (2 * contactWidth));
                 if (water) {
-                    // Land continues down into the basin; only cover from below this height is attenuated.
-                    // The water surface is the reference, not its recessed bed or an absolute height difference.
-                    float dz = Math.max(0, Math.max(z, at.elevation() * level) - BoardGeometry.groundZ(tile))
-                          / level;
+                    // When all banks step down, extend their cover to the raised rim. Above the rim
+                    // retain the height cutoff, and let each bank continue down into the basin.
+                    float rim = Math.max(at.elevation() * level, BoardGeometry.groundZ(tile));
+                    float dz = Math.max(0, z - rim) / level;
                     weight *= 1 - BoardRelief.smooth((dz - .35f) / .65f);
                 }
                 if (weight < .0001f) { continue; }

@@ -101,6 +101,31 @@ class GpuSurfaceBlendTest {
         assertTrue(checked > 0, "Exercise the prepared submerged bank vertices");
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 2, 3 })
+    void steppedRimsPreserveLocalMixturesWithoutLiftingValleyCover(int oppositeLevel) {
+        var center = BoardScenes.CENTER;
+        var near = center.translated(0);
+        var opposite = center.translated(3);
+        var scene = BoardScenes.scene(c -> {
+            Hex hex = c.equals(near) ? new Hex(2, "ground_fluff:1:3", "tropical", c)
+                  : c.equals(opposite) ? new Hex(oppositeLevel, "", "volcano", c)
+                  : new Hex(3, "water:2", "rock", c);
+            var artwork = new BoardArtwork.HexImage(c, List.of(), Map.of(), null);
+            return BoardScene.captureTile(hex, artwork, null, new BoardScene.PixelPool(), neighbour -> null);
+        });
+        var water = scene.tile(center);
+        var blend = scene.tile(near).groundCover();
+        assertEquals(.5f, blend.desert());
+        assertEquals(.5f, blend.tropical());
+        for (var bank : List.of(near, opposite)) {
+            var point = BoardGeometry.center(center, 3).lerp(BoardGeometry.center(bank, 3), .45f);
+            var cover = BoardSurfaceBlend.sample(scene, water, point.x, point.y, point.z);
+            var expected = oppositeLevel == 2 && bank.equals(near) ? blend : scene.tile(opposite).groundCover();
+            assertEquals(expected, cover, "Stepped bank toward " + bank);
+        }
+    }
+
     @Test
     void raisedChannelKeepsTheExposedBanksGeology() {
         // A river bend with a single dry neighbour one level below the head of water.
