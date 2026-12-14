@@ -571,8 +571,9 @@ void main() {
     if (dot(N, V) < 0.0) { N = -N; }
     vec3 face = N;
     base.rgb *= mix(crownPigment(v_impostorTree.xy), vec3(1.0), tint.g);
-    // The card stores occlusion, solid fraction, leaf roughness and leaf transmission in that order.
-    vec3 orm = vec3(tint.r, mix(tint.b, 0.9, tint.g), 0.0);
+    // Unresolved sprays reach unit roughness in branchSurface. Using the baked leaf finish here
+    // restores sharp glints at the switch. Keep bark and snow at their solid finish (tint.g).
+    vec3 orm = vec3(tint.r, 1.0 - .1 * tint.g, 0.0);
     float variance = 1.0 - coherence;
 #else
     vec3 uv = vec3(texCoord, surface.w);
@@ -1033,15 +1034,19 @@ void main() {
     // As in terrain-foliage.frag, widen the lobe of a texel averaging many different leaf directions.
     float wrap = 0.76 * clamp(5.0 * (1.0 - coherence), 0.0, 1.0);
     float wrapped = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
-    vec3 through = min(vec3((1.0 - tint.g) * tint.a), (1.0 - diffuse) / max(diffuse, vec3(1e-4)));
-    vec3 incidence = mix(NoL, wrapped, wrap) + max(0.0, -dot(N, L)) * through;
+    float leaves = 1.0 - tint.g;
+    vec3 through = min(diffuse * (leaves * tint.a), max(1.0 - diffuse, vec3(0.0)));
+    vec3 matte = diffuse * mix(NoL, wrapped, wrap) + through * max(0.0, -dot(N, L));
     vec2 localLight = screenVisibility(gl_FragDepth);
     contactVisibility = localLight.y;
     vec3 sunlight = sunlightAt(point.xyz);
-    vec3 sun = ((1.0 - f0) * diffuse * incidence + specular) * coherence * directLight(sunlight, NoL);
+    vec3 sun = ((1.0 - f0) * matte + specular) * coherence * directLight(sunlight, NoL);
     vec3 ground = groundBounce(sunlight, L);
     vec3 sky = shelteredSky(point.xyz, N, ground, environmentRadiance(N, 1.0, ground, u_illumination[1].rgb));
-    vec3 linear = sun + (diffuse + f0) * sky * (orm.r * localLight.x);
+    // Match branch cards at full leaf coverage. Only the needles and leaves transmit ground bounce.
+    float skyAccess = 1.0 - leaves * .15 * (1.0 - N.z);
+    vec3 ambient = (sky * diffuse + ground * through) * (1.0 - f0);
+    vec3 linear = sun + (skyAccess * ambient + f0 * sky) * (orm.r * localLight.x);
 #else
 #ifdef VK_BOARD
     // Fetch only for surviving fragments, after cutouts and LOD dithering. No implicit derivatives here.
