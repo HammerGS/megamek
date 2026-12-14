@@ -75,14 +75,14 @@ final class KitFrame {
               null, BoardFireSmoke.NONE, false, null);
     }
 
-    private static List<ModelData> treeLevels() {
+    private static List<ModelData> treeLevels(String species) {
         prepare();
         var root = new File(Configuration.dataDir(), "models/board");
-        return RigidGlb.loadLods(RigidGlb.source(root, "vegetation/tree"), root.toPath());
+        return RigidGlb.loadLods(RigidGlb.source(root, "vegetation/" + species), root.toPath());
     }
 
     static List<VulkanModel> trees(int count) {
-        return treeLevels().subList(0, count).stream().map(model -> VulkanModel.from((RigidGlb.Data) model)).toList();
+        return treeLevels("tree").subList(0, count).stream().map(model -> VulkanModel.from((RigidGlb.Data) model)).toList();
     }
 
     /** Both kit renderers share the Vulkan upload. Check its leaf channels against the board material independently. */
@@ -119,7 +119,25 @@ final class KitFrame {
 
     /** The same source indices can belong to several placements, including a mirrored hierarchy. */
     static void verifyIndexedPlacement() {
-        var source = (RigidGlb.Data) treeLevels().getFirst();
+        for (var species : List.of("tree", "pine", "pine-tall-snow", "palm")) {
+            var source = (RigidGlb.Data) treeLevels(species).getFirst();
+            verifyIndexedPlacement(source, species);
+        }
+        System.out.println("Verified repeated and mirrored model placement");
+    }
+
+    private static void verifyIndexedPlacement(RigidGlb.Data source, String species) {
+        // These four LOD0 fixtures export every canopy face twice, once in each direction.
+        // Derive the expected count from the source, independently of the two paths sharing the welder.
+        int[] expected = { 0 };
+        for (var node : source.nodes) {
+            GeneratedMesh.visit(source, node, new Matrix4(), (id, vertices, indices, frame, normals, mirror) ->
+                  expected[0] += GpuTerrain.canopyCard(id) ? indices.length / 2 : indices.length);
+        }
+        if (VulkanModel.from(source).indices().length != expected[0]) {
+            throw new AssertionError("Unexpected two-sided triangle count for " + species);
+        }
+        // Mirroring can split a pair across a 16-bit part boundary. Both builders must keep that pair.
         var parent = new ModelNode();
         parent.children = source.nodes.toArray(ModelNode.class);
         parent.translation = new Vector3(10, 7, -2);
@@ -141,7 +159,5 @@ final class KitFrame {
                 throw new AssertionError("Changed material range " + i);
             }
         }
-        System.out.println("Verified repeated and mirrored model placement");
     }
-
 }
