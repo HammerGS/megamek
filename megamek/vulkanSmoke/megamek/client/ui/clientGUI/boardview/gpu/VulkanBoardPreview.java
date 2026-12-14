@@ -98,8 +98,9 @@ public final class VulkanBoardPreview {
             var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
             String name = input.getFileName().toString();
             boolean wind = !present && Boolean.getBoolean("checkWeather") && name.endsWith("Kozice Valley (CDS).board");
+            boolean edges = visible || eid || wind || Boolean.getBoolean("checkSmaa") || Boolean.getBoolean("checkScale");
             VulkanBoardSession.run(args[0], window, mode, camera, ignored -> prepare(fixture, camera),
-                  visible || eid || wind || Boolean.getBoolean("checkSmaa"), Boolean.getBoolean("explicitOffsets"), null, view -> {
+                  edges, Boolean.getBoolean("explicitOffsets"), null, view -> {
                       if (present) {
                           view.board().eid(eid);
                           present(view, camera, fixture, visible);
@@ -198,6 +199,10 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            if (Boolean.getBoolean("checkScale")) {
+                VulkanScaleCheck.verify(view, readback, camera, path, name);
+                profileScale(view, "iso");
+            }
             if (Boolean.getBoolean("checkSmaa")) {
                 VulkanSmaaCheck.verify(view, readback, camera, path, name);
                 if (Integer.getInteger("profileFrames", 0) > 0) {
@@ -215,6 +220,7 @@ public final class VulkanBoardPreview {
             camera.setTactical(true, scene);
             camera.fit(scene);
             profile(gpu, board, target, commands, "top", null);
+            if (Boolean.getBoolean("checkScale")) { profileScale(view, "top"); }
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-top.png"));
             if (Boolean.getBoolean("checkUi")) {
                 VulkanUiCheck.tactical(view, readback, camera, path.resolve(name + "-tactical.png"));
@@ -785,14 +791,29 @@ public final class VulkanBoardPreview {
         System.out.println("Presented " + shown + " board frames" + (motion == null ? "" : " with unit playback"));
     }
 
+    private static void profileScale(VulkanBoardSession view, String pose) throws IOException {
+        if (Integer.getInteger("profileFrames", 0) <= 0) { return; }
+        long nativeBytes = view.gpu().memoryUsage().imageBytes();
+        try {
+            for (int percent : new int[] { 70, 80 }) {
+                view.resolution(percent / 100f);
+                profile(view.gpu(), view.board(), view.target(), view.commands(), pose + "-fsr-" + percent, null);
+                System.out.printf("Scaled image allocation change %+d bytes including readback IDs%n",
+                      view.gpu().memoryUsage().imageBytes() - nativeBytes);
+            }
+        } finally {
+            view.resolution(1);
+        }
+    }
+
     /** Two command slots, like presentation. Sample on slot reuse, with no readback or present in the interval. */
     private static void profile(VulkanDevice gpu, VulkanBoardRenderer board, VulkanTarget target,
           VulkanCommands first, String view, BoardCamera motion) {
         int count = Integer.getInteger("profileFrames", 0);
         if (count <= 0) { return; }
         long[] cpu = new long[count], total = new long[count];
-        long[] smaa = board.antiAliasing() ? new long[count] : null;
-        int intervals = smaa == null ? 3 : 5;
+        long[] filters = board.antiAliasing() || board.scaling() ? new long[count] : null;
+        int intervals = filters == null ? 3 : 5;
         long[] cull = new long[count], opaque = new long[count], overlays = new long[count];
         int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
         boolean advanceWeather = switch (view) {
@@ -810,10 +831,10 @@ public final class VulkanBoardPreview {
                 commands.await();
                 if (timer.read() && frame >= 2) {
                     long a = timer.elapsedNanos(0), b = timer.elapsedNanos(1), c = timer.elapsedNanos(2);
-                    long filter = smaa == null ? 0 : timer.elapsedNanos(3);
-                    long labels = smaa == null ? 0 : timer.elapsedNanos(4);
+                    long filter = filters == null ? 0 : timer.elapsedNanos(3);
+                    long labels = filters == null ? 0 : timer.elapsedNanos(4);
                     if (a >= 0 && b >= 0 && c >= 0 && filter >= 0 && labels >= 0) {
-                        if (smaa != null) { smaa[samples] = filter; }
+                        if (filters != null) { filters[samples] = filter; }
                         cull[samples] = a;
                         opaque[samples] = b;
                         overlays[samples] = c + labels;
@@ -854,7 +875,11 @@ public final class VulkanBoardPreview {
         report("GPU cull", cull, samples);
         report("GPU opaque", opaque, samples);
         report("GPU water, overlays and weather", overlays, samples);
-        if (smaa != null) { report("GPU SMAA including scene copy", smaa, samples); }
+        if (filters != null) {
+            String label = board.scaling() ? (board.antiAliasing() ? "SMAA and FSR" : "FSR including depth and IDs")
+                  : "SMAA including scene copy";
+            report("GPU " + label, filters, samples);
+        }
         report("GPU frame", total, samples);
     }
 

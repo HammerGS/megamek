@@ -153,6 +153,10 @@ final class VulkanMovementCheck {
                 var numbers = session.units().damageNumbers();
                 var sight = frame.scene().fieldOfView();
                 if (numbers.isEmpty() || !sight.active()) { break; }
+                if (Boolean.getBoolean("checkScale") && (!session.board().scaling()
+                      || session.sceneTarget().height() != GpuAtmosphere.scaled(session.target().height(), .5f))) {
+                    throw new AssertionError("Expected the visibility mask and movement overlays at 50% resolution");
+                }
                 var record = state.presentedRecord(actor);
                 var origin = state.presented(actor).position();
                 for (var entry : numbers.entrySet()) {

@@ -12,6 +12,7 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -23,13 +24,17 @@ import org.megamek.render.vulkan.VulkanWindow;
 
 /** Advance the real Swing game only after the window has presented each publication. */
 final class VulkanGameCheck {
+    private enum Step { BOARDLESS, SAVED, LIVE, RESIZED, EDITED, PRESET, RESTORED, CLOSED }
+
     private final VulkanUnitFixture fixture;
     private final Coords vacated;
     private Board board;
     private BoardClientState view;
     private GpuBoardSource source;
     private BoardSwitches expected;
-    private int presented;
+    private Step step = Step.BOARDLESS;
+    private int originalWidth, originalHeight;
+    private long resizeDeadline;
     private long generation;
 
     private VulkanGameCheck(VulkanUnitFixture fixture) {
@@ -45,12 +50,11 @@ final class VulkanGameCheck {
         SwingUtilities.invokeLater(opening);
         try {
             int installed = loop.run(filter, offsets, opening, UnitDisplayMode.MODELS);
-            if (check.presented != 5 || installed != 3 || !check.source.isClosed() || !window.pollEvents()) {
-                throw new AssertionError("Unexpected game exit after " + check.presented + " frames and "
-                      + installed + " installations");
+            if (check.step != Step.CLOSED || installed != 3 || !check.source.isClosed() || !window.pollEvents()) {
+                throw new AssertionError("Unexpected game exit at " + check.step + " with " + installed + " installations");
             }
-            System.out.println("Verified late board, declined close, live display settings, model and settings retention"
-                  + " on terrain revision, a preset change and Swing shutdown");
+            System.out.println("Verified late board, declined close, saved and live resolution with SMAA, native HUD,"
+                  + " resize, model and settings retention on terrain revision, a preset change and Swing shutdown");
         } finally {
             VulkanUiCheck.onSwing(() -> {
                 if (check.source != null) { check.source.close(); }
@@ -65,6 +69,7 @@ final class VulkanGameCheck {
         }
         var preferences = GUIPreferences.getInstance();
         preferences.setBoardQuality("MEDIUM");
+        preferences.setBoardRenderResolution(.8f);
         preferences.setBoardAntiAliasing("Off");
         preferences.setBoardDepthCues(true);
         preferences.setBoardVignette(false);
@@ -79,24 +84,53 @@ final class VulkanGameCheck {
         return source;
     }
 
+    private void checkResolution(VulkanBoardSession session, float saved) {
+        var hud = session.input().battle();
+        var viewport = hud.stage().getViewport();
+        var target = session.target();
+        int w = session.window().width(), h = session.window().height();
+        if (target.width() != w || target.height() != h || viewport.getScreenWidth() != w
+              || viewport.getScreenHeight() != h) {
+            throw new AssertionError("Lost native HUD at " + step + " for " + w + "x" + h);
+        }
+        int percent = switch (step) {
+            case SAVED -> 80;
+            case RESTORED -> 100;
+            default -> 70;
+        };
+        float scale = percent / 100f;
+        int width = GpuAtmosphere.scaled(w, scale), height = GpuAtmosphere.scaled(h, scale);
+        var scene = session.sceneTarget();
+        var display = hud.tuning.displayRows();
+        float selected = display.<Slider>findActor("tuning-render-resolution").getValue();
+        String size = display.<Label>findActor("tuning-render-size").getText().toString();
+        String expectedSize = "Scene " + width + " x " + height + " px (window " + w + " x " + h + ")";
+        if (selected != percent || saved != scale || scene.width() != width || scene.height() != height
+              || (scene == target) != (percent == 100) || !size.equals(expectedSize)) {
+            throw new AssertionError("Resolution at " + step + " expected " + expectedSize + ", HUD " + size
+                  + ", selected " + selected + ", saved " + saved + ", scene " + scene.width() + "x" + scene.height());
+        }
+    }
+
     private void checkDisplay(VulkanBoardSession session) throws IOException {
         var tuning = session.input().battle().tuning;
         var saved = source.uiPreferences().display();
-        boolean initial = presented == 2;
+        checkResolution(session, saved.resolution());
+        boolean initial = step == Step.SAVED;
         if (!expected.equals(tuning.switches()) || !expected.equals(session.board().switches())) {
-            throw new AssertionError("Frame " + presented + " expected " + expected + ", HUD " + tuning.switches()
+            throw new AssertionError("At " + step + " expected " + expected + ", HUD " + tuning.switches()
                   + ", renderer " + session.board().switches());
         }
-        // The live edits on frame three must not force a terrain build. The next build must include them.
-        if (presented != 3 && !expected.equals(TerrainSettings.current().switches())) {
-            throw new AssertionError("Stale terrain switches on frame " + presented + ": " + TerrainSettings.current());
+        // Live edits and resize must not force a terrain build. The next build must include them.
+        if (step != Step.LIVE && step != Step.RESIZED && !expected.equals(TerrainSettings.current().switches())) {
+            throw new AssertionError("Stale terrain switches at " + step + ": " + TerrainSettings.current());
         }
         if (!saved.switches().equals(BoardSwitches.overridden() ? BoardSwitches.BASE : expected)
               || tuning.antiAliasing() == initial || saved.antiAliasing() == initial
               || session.board().antiAliasing() == initial
               || tuning.depthCues() != initial || saved.depthCues() != initial
               || tuning.vignette() == initial || saved.vignette() == initial) {
-            throw new AssertionError("Unexpected display settings on frame " + presented + ": " + saved);
+            throw new AssertionError("Unexpected display settings at " + step + ": " + saved);
         }
         if (!initial) { return; }
 
@@ -108,6 +142,7 @@ final class VulkanGameCheck {
         display.<Slider>findActor("tuning-terrain-anisotropy").setValue(filtering);
         display.<Slider>findActor("tuning-meadow-share").setValue(meadow);
         display.<CheckBox>findActor("tuning-high-shadows").toggle();
+        display.<Slider>findActor("tuning-render-resolution").setValue(70);
         display.<SelectBox<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
         display.<CheckBox>findActor("tuning-depth-cues").toggle();
         display.<CheckBox>findActor("tuning-vignette").toggle();
@@ -118,12 +153,13 @@ final class VulkanGameCheck {
     private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
         var window = session.window();
         try {
-            if (++presented == 1) {
+            if (step == Step.BOARDLESS) {
                 if (frame.scene() != null) { throw new AssertionError("Skipped the boardless game"); }
                 VulkanUiCheck.onSwing(() -> {
                     view.getGame().setBoard(board);
                     source.refresh();
                 });
+                step = Step.SAVED;
                 return;
             }
             var scene = frame.scene();
@@ -134,27 +170,42 @@ final class VulkanGameCheck {
                 throw new AssertionError("Expected two identified Atlas rigs, got " + session.units().modelsDrawn());
             }
             checkDisplay(session);
-            if (presented == 2) {
+            if (step == Step.SAVED) {
                 generation = frame.boardGeneration();
                 // No ClientGUI accepts this request. The game must keep running as after cancelling the exit dialog.
                 glfwSetWindowShouldClose(window.handle(), true);
+                step = Step.LIVE;
                 return;
             }
             if (glfwWindowShouldClose(window.handle()) || source.isClosed() || frame.boardGeneration() != generation) {
                 throw new AssertionError("Native close interrupted the game");
             }
-            if (presented == 3) {
+            if (step == Step.LIVE) {
+                originalWidth = window.width();
+                originalHeight = window.height();
+                resizeDeadline = System.nanoTime() + 5_000_000_000L;
+                window.resize(window.metrics().width() == 1023 ? 1151 : 1023, 767);
+                step = Step.RESIZED;
+                return;
+            }
+            if (step == Step.RESIZED) {
+                // A window manager may apply the requested logical size after the next presentation.
+                if (window.width() == originalWidth && window.height() == originalHeight) {
+                    if (System.nanoTime() >= resizeDeadline) { throw new AssertionError("Window never resized"); }
+                    return;
+                }
                 VulkanUiCheck.onSwing(() -> {
                     var hex = board.getHex(vacated).duplicate();
                     hex.setLevel(hex.getLevel() + 1);
                     board.setHex(vacated.getX(), vacated.getY(), hex);
                     source.refresh();
                 });
+                step = Step.EDITED;
             } else {
                 if (scene.tile(vacated).elevation() != fixture.after().tile(vacated).elevation() + 1) {
                     throw new AssertionError("Presented stale terrain after the edit");
                 }
-                if (presented == 4) {
+                if (step == Step.EDITED) {
                     // Cross a preset boundary that changes the texture array and must retire the old installation.
                     var preset = expected.on(BoardSwitch.GROUND_SECOND_LAYER)
                           ? BoardSwitches.Preset.MEDIUM : BoardSwitches.Preset.HIGH;
@@ -162,8 +213,15 @@ final class VulkanGameCheck {
                     var display = session.input().battle().tuning.displayRows();
                     display.<SelectBox<BoardSwitches.Preset>>findActor("tuning-quality").setSelected(preset);
                     VulkanUiCheck.onSwing(() -> { });
+                    step = Step.PRESET;
+                } else if (step == Step.PRESET) {
+                    var display = session.input().battle().tuning.displayRows();
+                    display.<Slider>findActor("tuning-render-resolution").setValue(100);
+                    VulkanUiCheck.onSwing(() -> { });
+                    step = Step.RESTORED;
                 } else {
                     VulkanUiCheck.onSwing(source::close);
+                    step = Step.CLOSED;
                 }
             }
         } catch (IOException failure) {

@@ -35,6 +35,7 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
+import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
@@ -280,6 +281,9 @@ final class VulkanClientCheck {
                     throw new AssertionError("The client did not receive its answer");
                 }
                 verifyActor(first);
+                if (Boolean.getBoolean("checkScale")) {
+                    battle.tuning.displayRows().<Slider>findActor("tuning-render-resolution").setValue(50);
+                }
                 VulkanUiCheck.onSwing(() -> movement.begin(gui, first));
                 step++;
             } else if (step == 9 && movement.presented(session, frame)) {

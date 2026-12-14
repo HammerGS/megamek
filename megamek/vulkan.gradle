@@ -221,7 +221,7 @@ tasks.register('vulkanPreview', JavaExec) {
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
         systemProperty 'present', present
-        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'eid']) {
+        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'checkScale', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
         args providers.gradleProperty('vulkanDevice').getOrElse('')
@@ -246,6 +246,9 @@ tasks.register('vulkanPreview', JavaExec) {
                 classpath += configurations.runtimeClasspath
                 systemProperty 'checkFallback', true
                 systemProperty 'megamek.vulkan.device', 'absent-device-for-fallback-check'
+            }
+            if (client && Boolean.parseBoolean(providers.gradleProperty('checkScale').getOrElse('false'))) {
+                systemProperty 'cfgfilename', layout.buildDirectory.file('vulkan/scaled-client.xml').get().asFile.absolutePath
             }
             systemProperty 'checkClient', client
             if (updates || game || client || providers.gradleProperty('checkUnits').getOrElse('false').toBoolean()) {
