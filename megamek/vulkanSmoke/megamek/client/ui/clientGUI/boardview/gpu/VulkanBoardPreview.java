@@ -826,13 +826,17 @@ public final class VulkanBoardPreview {
     }
 
     /** Two command slots, like presentation. Sample on slot reuse, with no readback or present in the interval. */
-    private static void profile(VulkanDevice gpu, VulkanBoardRenderer board, VulkanTarget target,
+    static void profile(VulkanDevice gpu, VulkanBoardRenderer board, VulkanTarget target,
           VulkanCommands first, String view, BoardCamera motion) {
         int count = Integer.getInteger("profileFrames", 0);
         if (count <= 0) { return; }
         long[] cpu = new long[count], total = new long[count];
         long[] filters = board.antiAliasing() || board.scaling() ? new long[count] : null;
-        int intervals = filters == null ? 3 : 5;
+        // Shaded views split the opaque interval at the three markers in VulkanBoardRenderer.shaded.
+        String[] passes = board.eid() ? new String[] { "wireframe" }
+              : new String[] { "ambient occlusion", "soil", "opaque meshes", "cover, tokens and background" };
+        long[][] stages = new long[passes.length][count];
+        int intervals = passes.length + (filters == null ? 2 : 4);
         long[] cull = new long[count], opaque = new long[count], overlays = new long[count];
         int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
         boolean advanceWeather = switch (view) {
@@ -849,15 +853,25 @@ public final class VulkanBoardPreview {
                 var timer = (frame & 1) == 0 ? even : odd;
                 commands.await();
                 if (timer.read() && frame >= 2) {
-                    long a = timer.elapsedNanos(0), b = timer.elapsedNanos(1), c = timer.elapsedNanos(2);
-                    long filter = filters == null ? 0 : timer.elapsedNanos(3);
-                    long labels = filters == null ? 0 : timer.elapsedNanos(4);
-                    if (a >= 0 && b >= 0 && c >= 0 && filter >= 0 && labels >= 0) {
+                    int next = 0;
+                    long setup = timer.elapsedNanos(next++);
+                    long shaded = 0;
+                    boolean valid = setup >= 0;
+                    for (long[] stage : stages) {
+                        long elapsed = timer.elapsedNanos(next++);
+                        valid &= elapsed >= 0;
+                        stage[samples] = elapsed;
+                        shaded += elapsed;
+                    }
+                    long water = timer.elapsedNanos(next++);
+                    long filter = filters == null ? 0 : timer.elapsedNanos(next++);
+                    long labels = filters == null ? 0 : timer.elapsedNanos(next);
+                    if (valid && water >= 0 && filter >= 0 && labels >= 0) {
                         if (filters != null) { filters[samples] = filter; }
-                        cull[samples] = a;
-                        opaque[samples] = b;
-                        overlays[samples] = c + labels;
-                        total[samples++] = a + b + c + labels + filter;
+                        cull[samples] = setup;
+                        opaque[samples] = shaded;
+                        overlays[samples] = water + labels;
+                        total[samples++] = setup + shaded + water + labels + filter;
                     }
                 }
                 if (frame >= count) { continue; }
@@ -893,6 +907,9 @@ public final class VulkanBoardPreview {
         if (samples == 0) { return; }
         report("GPU cull", cull, samples);
         report("GPU opaque", opaque, samples);
+        if (!board.eid()) {
+            for (int i = 0; i < passes.length; i++) { report("GPU " + passes[i], stages[i], samples); }
+        }
         report("GPU water, overlays and weather", overlays, samples);
         if (filters != null) {
             String label = board.scaling() ? (board.antiAliasing() ? "SMAA and FSR" : "FSR including depth and IDs")

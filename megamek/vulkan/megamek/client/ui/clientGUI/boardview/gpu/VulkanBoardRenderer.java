@@ -604,7 +604,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
-        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds);
+        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds, timings);
         if (tokens != null) {
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
@@ -760,8 +760,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return calls;
     }
 
-    private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds) {
+    private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
+        if (timings != null) { timings.mark(cmd); }
         target.begin(cmd);
         int first = 0;
         if (cover != null && cover.hasSoil()) {
@@ -769,6 +770,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += cover.drawSoil(cmd, target, camera, batch, firstRoad);
             first = firstRoad;
         }
+        if (timings != null) { timings.mark(cmd); }
         if (roads != null) {
             // Coats blend over the finished terrain in the same render pass, before props and vegetation.
             calls += drawRange(cmd, target, mesh, first, firstRoad);
@@ -785,6 +787,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             camera.camera[19] = clock;
             calls += batch.draw(cmd, magma, firstMagma, opaqueDraws - firstMagma);
         }
+        if (timings != null) { timings.mark(cmd); }
         if (cover != null) { calls += cover.draw(cmd, target, board, camera); }
         return calls;
     }

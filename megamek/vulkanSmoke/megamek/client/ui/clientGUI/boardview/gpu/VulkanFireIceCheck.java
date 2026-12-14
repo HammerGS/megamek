@@ -57,7 +57,9 @@ record VulkanFireIceCheck(VulkanBoardSession view, VulkanBuffer readback, BoardC
     private ByteBuffer capture(Coords at) throws IOException {
         focus(camera, view.board().scene(), at);
         var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
-        VulkanBoardPreview.save(pixels, path.resolve("fire-ice-" + at.getBoardNum() + ".png"));
+        String name = "fire-ice-" + at.getBoardNum();
+        VulkanBoardPreview.save(pixels, path.resolve(name + ".png"));
+        VulkanBoardPreview.profile(view.gpu(), view.board(), view.target(), view.commands(), name, null);
         return pixels;
     }
 
