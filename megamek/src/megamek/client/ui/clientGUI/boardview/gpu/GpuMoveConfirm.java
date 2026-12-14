@@ -166,7 +166,9 @@ final class GpuMoveConfirm implements GpuHud.Component {
         // Walk-on step 1: Enter settles the entry hex, facing, height, mode and setup; step 2's ✕ goes back to it.
         entering = settingUp && entry.placed();
         boolean entered = ownEntry && entry.stage() == GpuBoardSource.EntryStage.ENTERED;
-        boolean staying = move.route().isEmpty() && !move.traits().converting();
+        GpuTransport transport = move.traits().transport();
+        boolean staying = move.route().isEmpty() && !move.traits().converting()
+              && (transport == null || !transport.planned());
         mainId = staying ? holdId() : doneId();
         // A flight's Move waits while its velocity still owes hexes: the tip says how many.
         boolean waits = !entering && !usable(command(mainId));
@@ -199,7 +201,8 @@ final class GpuMoveConfirm implements GpuHud.Component {
             parts.add(text("GpuBoard.hud.move.confirmStats", signed(move.tmm()), signed(move.heat())));
         }
         chip.stats(String.join(" · ", parts));
-        BoardScene.Command pick = GpuMoveContext.pick(inputs.frame().scene().commands());
+        BoardScene.Command pick = GpuMoveContext.pick(inputs.frame().scene().commands(),
+              move.traits().transport() != null);
         // Situation commands (Unload, Unjam, ...) are steps of the move; a walk-on unit takes none before it entered
         boolean pressing = !settingUp && GpuMoveContext.pressing(pick);
         contextId = pressing ? pick.id() : "";

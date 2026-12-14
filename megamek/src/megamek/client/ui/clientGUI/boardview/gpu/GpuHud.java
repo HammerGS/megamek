@@ -1039,7 +1039,11 @@ final class GpuHud implements GpuBoardHud {
             return true;
         } else if (weapons.cancel()) {
             return true;
-        } else if (planning(inputs) && !inputs.frame().panels().move().route().isEmpty()) {
+        } else if (planning(inputs) && unloadPick(inputs) != null) {
+            // A unit's hex pick beside the carrier closes first; the unit stays aboard.
+            source.moves().cancelUnloadPick();
+        } else if (planning(inputs) && (!inputs.frame().panels().move().route().isEmpty()
+              || transportPlanned(inputs.frame().panels().move()))) {
             source.moves().clearRoute();
         } else if (planning(inputs) && inputs.frame().panels().move().walkedOn()) {
             // Like MegaMek's Esc: the route goes first, then the walk-on unit's placement.
@@ -1325,17 +1329,34 @@ final class GpuHud implements GpuBoardHud {
         return taken == Entity.NONE || inputs == null ? taken : cycled(coords, taken);
     }
 
+    /** The open hex pick of a unit to set down beside its carrier, or null. */
+    private static GpuTransport.Pick unloadPick(Inputs inputs) {
+        GpuTransport transport = inputs.frame().panels().move().traits().transport();
+        return (transport == null) ? null : transport.pick();
+    }
+
+    /** Whether the plan loads or unloads anyone where its route ends. */
+    private static boolean transportPlanned(GpuMovePlan.Snapshot move) {
+        GpuTransport transport = move.traits().transport();
+        return (transport != null) && transport.planned();
+    }
+
     /**
      * The unit a left click with this pick takes before a stack's turn ({@link #clickedUnit}). In the local planning
      * turn it is none, so the click plans the move there as in an empty hex, on a hex of the plan's envelope, the legal
      * end hexes the board highlights on the actor's board, other than the actor's own hex: a unit's model there as
-     * well as the ground; and on a transport the actor can
-     * board ({@link GpuMovePlan.Snapshot#mounts}). Otherwise it is the picked unit, which a click selects or inspects.
+     * well as the ground; on a transport the actor can board ({@link GpuMovePlan.Snapshot#mounts}); and on a hex
+     * around a carrier picked for a unit to set down in. Otherwise it is the picked unit, which a click selects or
+     * inspects.
      */
     int boardUnit(Coords coords, int unitId) {
         if (unitId == Entity.NONE || coords == null || inputs == null || inputs.frame().scene() == null
               || !planning(inputs) || state.turnLocked(inputs.frame().status())) {
             return unitId;
+        }
+        GpuTransport.Pick pick = unloadPick(inputs);
+        if ((pick != null) && (pick.open().contains(coords) || pick.blocked().containsKey(coords))) {
+            return Entity.NONE;
         }
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         GpuBattleStatus.Snapshot status = inputs.frame().status();

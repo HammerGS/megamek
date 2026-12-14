@@ -1786,7 +1786,8 @@ class GpuBattleView extends ApplicationAdapter {
 
     /**
      * The rolls the planned route needs, in amber, each plate just beside its hex's centre on the route's line: to the
-     * line's upper side (its right where the line runs up the screen), or right of the hex where no line passes.
+     * line's upper side (its right where the line runs up the screen), or right of the hex where no line passes. A
+     * carrier's transport plates (mint, or coral for a hex a unit can't be set down in) take the other side.
      */
     private List<GpuBoardTags.Tag> routeRolls(boolean drawn) {
         List<GpuMovePlan.Roll> rolls = overlay.routeRolls();
@@ -1803,8 +1804,13 @@ class GpuBattleView extends ApplicationAdapter {
         for (GpuMovePlan.Roll roll : rolls) {
             Vector2 at = onStage(camera, stage, roll.coords(), 0);
             if (at != null) {
-                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
-                      awayFromLine(line, roll.coords(), at), roll.checks().isEmpty() ? null : roll));
+                // Transport plates stand across the line from the rolls, so both read at the route's end.
+                boolean rollTone = roll.tone() == GpuMovePlan.Tone.ROLL;
+                Color tint = rollTone ? UiTheme.AMBER
+                      : (roll.tone() == GpuMovePlan.Tone.GO) ? UiTheme.MINT : UiTheme.CORAL;
+                Vector2 away = awayFromLine(line, roll.coords(), at);
+                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, tint,
+                      rollTone ? away : away.scl(-1), roll.checks().isEmpty() ? null : roll));
             }
         }
         return shown;

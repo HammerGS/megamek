@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.Vector;
@@ -73,6 +74,8 @@ final class GpuMovePlan implements AutoCloseable {
     private static final Set<MoveStepType> START_STEPS = EnumSet.of(MoveStepType.START_JUMP,
           MoveStepType.JUMP_MEK_MECHANICAL_BOOSTER, MoveStepType.DEPLOY, MoveStepType.CONVERT_MODE);
     private static final Set<MoveStepType> TURN_STEPS = EnumSet.of(MoveStepType.TURN_LEFT, MoveStepType.TURN_RIGHT);
+    /** A carrier's load and unload steps, which end a path: nothing but more of the same may follow them. */
+    private static final Set<MoveStepType> TRANSPORT_STEPS = EnumSet.of(MoveStepType.LOAD, MoveStepType.UNLOAD);
 
     /**
      * The gear the planner uses; AUTO lets the route choose walking, running or jumping. Outside the planner, TARGET is
@@ -89,13 +92,21 @@ final class GpuMovePlan implements AutoCloseable {
     /**
      * The rolls the planned path needs in one hex, as its board plate reads them: "PSR 7+", an aerospace unit's
      * "Control 9+, 10+" ({@link SharedUtility#getPathRolls}). Its {@code checks} break each roll down for the plate's
-     * hover card, in path order.
+     * hover card, in path order. A plate of another {@code tone} marks a carrier's load or unload instead.
      */
-    record Roll(Coords coords, int boardId, String text, String title, List<Check> checks) {
+    record Roll(Coords coords, int boardId, String text, String title, List<Check> checks, Tone tone) {
         Roll {
             checks = List.copyOf(checks);
         }
+
+        /** A roll's plate. */
+        Roll(Coords coords, int boardId, String text, String title, List<Check> checks) {
+            this(coords, boardId, text, title, checks, Tone.ROLL);
+        }
     }
+
+    /** A board plate's ink: a roll, something the plan does (GO) and a hex it can't use (BLOCKED). */
+    enum Tone { ROLL, GO, BLOCKED }
 
     /**
      * One roll's breakdown: why it is rolled, its modifiers as "description\tvalue" (the base skill first, unsigned)
@@ -124,11 +135,12 @@ final class GpuMovePlan implements AutoCloseable {
      * (a LAM, a QuadVee, a Mek with tracks) chooses between before it moves ({@link Form}), empty for every other unit.
      * {@code altitude}: its {@code elevation} is a flight's altitude. {@code stand}: a Mek down at the start of its
      * move and its stand in the plan ({@link GpuStandUp}), null for every other unit. {@code held}: why the gaits it
-     * has are out this turn ({@link Held}).
+     * has are out this turn ({@link Held}). {@code transport}: a ground carrier's passengers and those that can board
+     * ({@link GpuTransport}), null for a unit the plan doesn't load or unload for.
      */
     record Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
           @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
-          @Nullable GpuStandUp stand, Held held) {
+          @Nullable GpuStandUp stand, Held held, @Nullable GpuTransport transport) {
        /** A Mek with jump jets: the gaits Walk, Run and Jump. */
        static final Traits MEK = new Traits(false, true, false, 0, false);
 
@@ -136,7 +148,7 @@ final class GpuMovePlan implements AutoCloseable {
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
              @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null,
-                 Held.NONE);
+                 Held.NONE, null);
        }
 
        /** A ground unit's traits, without flight, that runs and doesn't dive. */
@@ -227,13 +239,19 @@ final class GpuMovePlan implements AutoCloseable {
         /** These traits with the unit's stand. */
         Traits withStand(@Nullable GpuStandUp stand) {
             return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
-                  altitude, stand, held);
+                  altitude, stand, held, transport);
         }
 
         /** These traits with what holds the unit's gaits. */
         Traits withHeld(Held held) {
             return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
-                  altitude, stand, held);
+                  altitude, stand, held, transport);
+        }
+
+        /** These traits with the carrier's passengers. */
+        Traits withTransport(@Nullable GpuTransport transport) {
+            return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
+                  altitude, stand, held, transport);
         }
     }
 
@@ -435,10 +453,11 @@ final class GpuMovePlan implements AutoCloseable {
 
     /**
      * One path step as the plan compares paths; its movement mode tells a walk-on unit's entry in another starting mode
-     * from the same entry.
+     * from the same entry, and its {@code target} and {@code targetPosition} one load or unload from another.
      */
     private record StepKey(MoveStepType type, Coords coords, int boardId, int facing, int elevation, int altitude,
-          EntityMovementMode mode, @Nullable Map<Integer, List<Integer>> launched) { }
+          EntityMovementMode mode, @Nullable Map<Integer, List<Integer>> launched, int target,
+          @Nullable Coords targetPosition) { }
 
     /** A path's gear and steps: what tells the plan's own changes from changes made elsewhere. */
     private record PathKey(int gear, List<StepKey> steps) { }
@@ -458,6 +477,12 @@ final class GpuMovePlan implements AutoCloseable {
 
     /** What a flight depends on: its path and the unit's velocity, thrust, fuel and structure. */
     private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si) { }
+
+    /**
+     * What a carrier's passengers depend on: its path, the reach its rings may lie in, the hex pick open, and where
+     * the game's units stand and ride ({@code units}, a fingerprint, as others move and board during the phase).
+     */
+    private record TransportKey(int entityId, PathKey plan, Map<Coords, Band> reach, int unloading, int units) { }
 
     /** One undo step: the plan before a command. EDT only; never published. */
     private record Entry(MovePath path, List<Integer> pins, Mode landMode, int gear, boolean external) { }
@@ -487,6 +512,10 @@ final class GpuMovePlan implements AutoCloseable {
     private Facts facts;
     private StandKey standKey;
     private GpuStandUp stand;
+    private TransportKey transportKey;
+    private GpuTransport transport;
+    // The unit aboard whose hex beside the carrier the next board click picks (TW p. 223), else NONE.
+    private int unloading = Entity.NONE;
     private FlightKey flightKey;
     private GpuFlight cachedFlight;
     // Fly on's path before and after: Undo takes the whole run back while the path is still that one. flownTurns: the
@@ -562,8 +591,16 @@ final class GpuMovePlan implements AutoCloseable {
         // During a hex pick MegaMek's board shows the pick's hexes instead of an envelope, so the plan shows none.
         Map<Coords, Band> reach = planner ? plannedEnvelope(md, key, entity, mode)
               : md.isSelectingHex() ? Map.of() : bands(md.getLastEnvelope(), entity, mode);
+        GpuTransport carried = planner ? transport(key, path, entity, reach) : null;
+        if ((carried == null) || (carried.pick() == null)) {
+            unloading = Entity.NONE;
+        } else {
+            // While a unit's hex is picked the board shows the hexes around the carrier, not where it may go.
+            reach = Map.of();
+        }
         Integer elevation = floorElevation(hover, source.currentView().getBoardId(), pointedZ);
-        List<Step> hovered = (planner && shown.route().isEmpty()) ? hover(md, key, hover, elevation, reach) : List.of();
+        List<Step> hovered = (planner && shown.route().isEmpty() && (unloading == Entity.NONE))
+              ? hover(md, key, hover, elevation, reach) : List.of();
         boolean explicit = planner && (mode != Mode.AUTO);
         boolean aloft = md.isSettingUpEntry() && entity.isAero();
         GpuFlight flight = aloft ? null : flight(entity, path, key);
@@ -589,13 +626,25 @@ final class GpuMovePlan implements AutoCloseable {
         if (flight == null && !aloft) {
             traits = traits.withStand(stand(md, key, entity));
         }
+        Set<Integer> mounts = Set.of();
+        if (carried != null) {
+            traits = traits.withTransport(carried);
+            rolls = Stream.concat(rolls.stream(), plates(carried, path).stream()).toList();
+        }
+        if (planner) {
+            mounts = mounts(md, entity);
+            if ((carried != null) && !carried.reachable().isEmpty() && (carried.pick() == null)) {
+                mounts = Stream.concat(mounts.stream(), carried.reachable().stream().map(GpuTransport.Rider::id))
+                      .collect(Collectors.toUnmodifiableSet());
+            }
+        }
         Snapshot next = new Snapshot(true, planner, planner && external, entityId, mode, explicit,
               label(mode, traits.vehicle()), shown.route(), hovered, planner ? pinned(path) : List.of(),
               shown.destination(), shown.facing(), shown.cost(), shown.budget(), shown.type(),
               typeLabel(shown.type(), mode, traits.vehicle()), planner && (mode == Mode.AUTO),
               shown.heat(), shown.tmm(), shown.legal(), shown.warnings(),
               planner ? canUndo(md, path) : (flight != null) && (path.length() > base(path)),
-              planner && pinnable(md, path), facingMatters(entity), reach, planner ? mounts(md, entity) : Set.of(),
+              planner && pinnable(md, path), facingMatters(entity), reach, mounts,
               held, !planner && (path.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
               || md.isSelectingHex()), placesWalkOn(path), traits, rolls);
         if (!next.equals(published)) {
@@ -634,7 +683,7 @@ final class GpuMovePlan implements AutoCloseable {
 
     /** G7: pins the destination ("+ Waypoint"). */
     void pinDestination() {
-        command(this::pin);
+        command(md -> keeping(md, () -> pin(md)));
     }
 
     /**
@@ -1276,6 +1325,282 @@ final class GpuMovePlan implements AutoCloseable {
         pins = pins.stream().filter(pin -> pin <= length).toList();
     }
 
+    // ------------------------------------------------------------------ transport (TW p. 223)
+
+    /**
+     * Unloads a unit aboard where the route ends, or takes its unload back. A unit that leaves into the carrier's hex
+     * does so at once; one set down beside the carrier opens its hex pick, whose next board click places it
+     * ({@link #plot}), and pressing it again closes the pick. A unit that can't leave now stays aboard with a toast.
+     */
+    void unload(int unitId) {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            Entity unit = source.currentView().game.getEntity(unitId);
+            if (unit == null) {
+                return;
+            }
+            if (unloading == unitId) {
+                unloading = Entity.NONE;
+                return;
+            }
+            MoveStep planned = GpuTransport.step(path, MoveStepType.UNLOAD, unitId);
+            if (planned != null) {
+                drop(md, planned);
+                return;
+            }
+            GpuTransport now = GpuTransport.of(path.getEntity(), path, Set.of(), Entity.NONE);
+            GpuTransport.Cargo cargo = (now == null) ? null
+                  : now.cargo().stream().filter(aboard -> aboard.id() == unitId).findFirst().orElse(null);
+            if (cargo == null) {
+                return;
+            }
+            if (!cargo.able()) {
+                toast(md, "GpuBoard.hud.transport.cannot", cargo.name(), cargo.why());
+            } else if (cargo.beside()) {
+                unloading = unitId;
+            } else {
+                carry(md, path.clone().addStep(MoveStepType.UNLOAD, unit), cargo.name());
+            }
+        });
+    }
+
+    /** Esc: closes the hex pick of a unit to unload, which stays aboard. */
+    void cancelUnloadPick() {
+        command(md -> unloading = Entity.NONE);
+    }
+
+    /**
+     * Loads a friendly unit that can board where the route ends ({@link GpuTransport#riders}), or takes its load
+     * back.
+     */
+    void load(int unitId) {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            MoveStep planned = GpuTransport.step(path, MoveStepType.LOAD, unitId);
+            if (planned != null) {
+                drop(md, planned);
+                return;
+            }
+            GpuTransport now = GpuTransport.of(path.getEntity(), path, Set.of(), Entity.NONE);
+            Entity rider = source.currentView().game.getEntity(unitId);
+            if ((now != null) && (rider != null) && now.riders().stream().anyMatch(other -> other.id() == unitId)) {
+                carry(md, path.clone().addStep(MoveStepType.LOAD, rider, rider.getPosition()), rider.getShortName());
+            }
+        });
+    }
+
+    /** The open hex pick's click: sets the unit down on {@code hex} when it may stand there, else says why not. */
+    private void unloadAt(MovementDisplay md, Coords hex, int boardId) {
+        MovePath path = md.getPlannedMovement();
+        Entity unit = source.currentView().game.getEntity(unloading);
+        GpuTransport now = (unit == null) ? null : GpuTransport.of(path.getEntity(), path, Set.of(), unloading);
+        GpuTransport.Pick pick = (now == null) ? null : now.pick();
+        if (pick == null) {
+            unloading = Entity.NONE;
+            return;
+        }
+        if ((boardId != pick.boardId()) || !pick.open().contains(hex)) {
+            String why = (boardId == pick.boardId()) ? pick.blocked().get(hex) : null;
+            if (why != null) {
+                toast(md, "GpuBoard.hud.transport.blockedHex", pick.name(), why);
+            } else {
+                toast(md, "GpuBoard.hud.transport.pickHint", pick.name());
+            }
+            return;
+        }
+        if (carry(md, path.clone().addStep(MoveStepType.UNLOAD, unit, hex), pick.name())) {
+            unloading = Entity.NONE;
+        }
+    }
+
+    /** Plots a path with a load or unload added, unless MegaMek finds it illegal; then the plan stays, with a toast. */
+    private boolean carry(MovementDisplay md, MovePath next, String name) {
+        if (next.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+            toast(md, "GpuBoard.hud.transport.refused", name);
+            return false;
+        }
+        Entry before = entry(md);
+        md.plotPath(next);
+        record(md, before);
+        return true;
+    }
+
+    /** Takes one load or unload out of the plan; the others after the route stay as they were. */
+    private void drop(MovementDisplay md, MoveStep dropped) {
+        MovePath path = md.getPlannedMovement();
+        List<MoveStep> carried = path.getStepVector().subList(path.length() - transported(path), path.length());
+        MovePath rest = path.clone();
+        for (int i = 0; i < carried.size(); i++) {
+            rest.removeLastStep();
+        }
+        Game game = source.currentView().game;
+        for (MoveStep step : carried) {
+            if (step != dropped) {
+                again(rest, step, game);
+            }
+        }
+        Entry before = entry(md);
+        md.plotPath(rest);
+        record(md, before);
+    }
+
+    /** Adds a load or unload step again as it was, to its target and hex. */
+    private static void again(MovePath path, MoveStep step, Game game) {
+        if (step.getTargetPosition() != null) {
+            path.addStep(step.getType(), step.getTarget(game), step.getTargetPosition());
+        } else {
+            path.addStep(step.getType(), step.getTarget(game));
+        }
+    }
+
+    /** The load and unload steps that end the path: none may be followed by anything else. */
+    private static int transported(MovePath path) {
+        int count = 0;
+        while ((count < path.length()) && TRANSPORT_STEPS.contains(path.getStep(path.length() - 1 - count).getType())) {
+            count++;
+        }
+        return count;
+    }
+
+    /**
+     * Runs a route or facing change under the path's loads and unloads: they come off first, the change runs, and
+     * those still legal where the route now ends go back on; a toast counts the others. One Undo puts the path back as
+     * it was. A change that changed nothing keeps the path whole.
+     */
+    private void keeping(MovementDisplay md, Runnable change) {
+        MovePath path = md.getPlannedMovement();
+        int count = transported(path);
+        if (count == 0) {
+            change.run();
+            return;
+        }
+        Entry original = entry(md);
+        List<MoveStep> carried = List.copyOf(path.getStepVector().subList(path.length() - count, path.length()));
+        int depth = history.size();
+        MovePath bare = path.clone();
+        for (int i = 0; i < count; i++) {
+            bare.removeLastStep();
+        }
+        List<StepKey> stripped = steps(bare);
+        md.plotPath(bare);
+        change.run();
+        while (history.size() > depth) {
+            history.pop();
+        }
+        MovePath after = md.getPlannedMovement();
+        if (steps(after).equals(stripped)) {
+            md.plotPath(original.path());
+            pins = original.pins();
+            return;
+        }
+        MovePath kept = after.clone();
+        int dropped = 0;
+        for (MoveStep step : carried) {
+            MovePath again = carriedAgain(kept, step);
+            if (again == null) {
+                dropped++;
+            } else {
+                kept = again;
+            }
+        }
+        md.plotPath(kept);
+        if (dropped > 0) {
+            toast(md, "GpuBoard.hud.transport.dropped", dropped);
+        }
+        record(md, original);
+    }
+
+    /** {@code path} with a load or unload step added again, or null when it is no longer legal at the path's end. */
+    private @Nullable MovePath carriedAgain(MovePath path, MoveStep step) {
+        Game game = source.currentView().game;
+        Entity carrier = path.getEntity();
+        if (!(step.getTarget(game) instanceof Entity unit)) {
+            return null;
+        }
+        if (GpuTransport.step(path, step.getType(), unit.getId()) != null) {
+            return path;
+        }
+        if (step.getType() == MoveStepType.UNLOAD) {
+            boolean beside = !GpuTransport.airborne(carrier, path) && GpuTransport.beside(carrier, unit);
+            Coords to = step.getTargetPosition();
+            if ((to != null) != beside
+                  || (to != null) && !GpuTransport.positions(carrier, path, unit).contains(to)) {
+                return null;
+            }
+        } else if (!Compute.getLoadableCoords(carrier, path.getFinalCoords(), path.getFinalBoardId())
+              .contains(unit.getPosition()) || !carrier.canLoad(unit, true, path.getFinalElevation())) {
+            return null;
+        }
+        MovePath next = path.clone();
+        again(next, step, game);
+        return (next.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) ? null : next;
+    }
+
+    /**
+     * The carrier's passengers ({@link GpuTransport}), computed again only when its path, reach or hex pick changed;
+     * null for a unit the plan doesn't load or unload for.
+     */
+    private @Nullable GpuTransport transport(PathKey key, MovePath path, Entity entity, Map<Coords, Band> reach) {
+        TransportKey wanted = new TransportKey(entity.getId(), key, reach, unloading, units(entity.getGame()));
+        if (!wanted.equals(transportKey)) {
+            Set<Coords> open = reach.entrySet().stream().filter(hex -> hex.getValue() != Band.ILLEGAL)
+                  .map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
+            transport = GpuTransport.of(entity, path, open, unloading);
+            transportKey = wanted;
+        }
+        return transport;
+    }
+
+    /** Where the game's units stand and whom they ride with, as one number: a change re-reads the passengers. */
+    private static int units(@Nullable Game game) {
+        int hash = 1;
+        if (game != null) {
+            for (Entity unit : game.getEntitiesVector()) {
+                hash = 31 * hash + Objects.hash(unit.getId(), unit.getPosition(), unit.getBoardId(),
+                      unit.getTransportId(), unit.isDone(), unit.getElevation());
+            }
+        }
+        return hash;
+    }
+
+    /**
+     * The board plates of a carrier's plan: where it sets each unit down and whom it loads, in mint; the units farther
+     * off it can drive to and load; and while a unit's hex is picked, why each hex around it is out, in coral.
+     */
+    private static List<Roll> plates(GpuTransport carried, MovePath path) {
+        Map<Coords, List<String>> unloads = new LinkedHashMap<>();
+        for (GpuTransport.Cargo cargo : carried.cargo()) {
+            if (cargo.planned()) {
+                unloads.computeIfAbsent((cargo.to() == null) ? path.getFinalCoords() : cargo.to(),
+                      hex -> new ArrayList<>()).add(cargo.name());
+            }
+        }
+        List<Roll> plates = new ArrayList<>();
+        int boardId = path.getFinalBoardId();
+        unloads.forEach((hex, names) -> plates.add(plate(hex, boardId,
+              Messages.getString("GpuBoard.hud.transport.plate.unloads", String.join(", ", names)), Tone.GO)));
+        for (GpuTransport.Rider rider : carried.riders()) {
+            if (rider.planned()) {
+                plates.add(plate(rider.at(), rider.boardId(),
+                      Messages.getString("GpuBoard.hud.transport.plate.loads", rider.name()), Tone.GO));
+            }
+        }
+        GpuTransport.Pick pick = carried.pick();
+        if (pick == null) {
+            for (GpuTransport.Rider rider : carried.reachable()) {
+                plates.add(plate(rider.at(), rider.boardId(),
+                      Messages.getString("GpuBoard.hud.transport.plate.canBoard"), Tone.GO));
+            }
+        } else {
+            pick.blocked().forEach((hex, why) -> plates.add(plate(hex, pick.boardId(), why, Tone.BLOCKED)));
+        }
+        return plates;
+    }
+
+    private static Roll plate(Coords hex, int boardId, String text, Tone tone) {
+        return new Roll(hex, boardId, text, text, List.of(), tone);
+    }
+
     /**
      * Converts the unit to a mode before it moves ({@link Form}): MegaMek's command for that mode, which clears the
      * route; the unit's starting mode takes the conversion back. In flight, the same through MegaMek's plot.
@@ -1483,11 +1808,26 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     /**
-     * G6, G7: cuts the path back to the last pin and plots to the hex as a click does. A click on the hex the route
-     * continues from is ignored unless another floor is selected. An explicit floor must be reached legally;
-     * otherwise the previous draft stays. Without a picked floor an illegal tail is cut off with a toast.
+     * G6, G7: cuts the path back to the last pin and plots to the hex as a click does, keeping the carrier's loads and
+     * unloads that still apply where the route then ends ({@link #keeping}). While a unit's hex beside the carrier is
+     * picked, the click picks it instead.
      */
     private void plot(MovementDisplay md, Coords hex, int boardId, boolean pin, @Nullable Integer elevation) {
+        if (unloading != Entity.NONE) {
+            unloadAt(md, hex, boardId);
+            return;
+        }
+        keeping(md, () -> plotRoute(md, hex, boardId, pin, elevation));
+    }
+
+    /**
+     * G6, G7: cuts the path back to the last pin and plots to the hex as a click does. A click on the hex the route
+     * continues from is ignored unless another floor is selected. An explicit floor must be reached legally;
+     * otherwise the previous draft stays. Without a picked floor an illegal tail is cut off with a toast. A click on
+     * a unit the carrier can drive to and load ({@link GpuTransport#reachable}) only drives there: its Load chip
+     * loads it, as for a unit already beside the carrier.
+     */
+    private void plotRoute(MovementDisplay md, Coords hex, int boardId, boolean pin, @Nullable Integer elevation) {
         if (pin && (md.getGear() == MovementDisplay.GEAR_JUMP)) {
             toast(md, "GpuBoard.hud.move.jumpSingleHex");
             return;
@@ -1590,6 +1930,11 @@ final class GpuMovePlan implements AutoCloseable {
      * with a toast.
      */
     private void face(MovementDisplay md, int wanted) {
+        keeping(md, () -> faceRoute(md, wanted));
+    }
+
+    /** {@link #face} without the carrier's loads and unloads, which {@link #keeping} takes off and puts back. */
+    private void faceRoute(MovementDisplay md, int wanted) {
         MovePath path = md.getPlannedMovement();
         if ((path.length() == base(path)) && placesWalkOn(path) && md.turnWalkOnEntry(wanted)) {
             // A walk-on unit still setting up its entry turns there freely, as a deployed unit does; once it entered,
@@ -1683,7 +2028,10 @@ final class GpuMovePlan implements AutoCloseable {
      */
     private void undoStep(MovementDisplay md) {
         MovePath path = md.getPlannedMovement();
-        if (history.isEmpty() && (path.length() == base(path)) && md.hasEntered()) {
+        if (unloading != Entity.NONE) {
+            // Undo during a unit's hex pick only closes the pick.
+            unloading = Entity.NONE;
+        } else if (history.isEmpty() && (path.length() == base(path)) && md.hasEntered()) {
             // A walk-on unit that entered without a move yet goes back to setting up its entry.
             md.reopenEntry();
         } else if (!history.isEmpty()) {
@@ -1702,6 +2050,7 @@ final class GpuMovePlan implements AutoCloseable {
         md.truncateTo(base(md.getPlannedMovement()));
         pins = List.of();
         external = false;
+        unloading = Entity.NONE;
         record(md, before);
     }
 
@@ -1835,6 +2184,9 @@ final class GpuMovePlan implements AutoCloseable {
         ramFrom = null;
         ramTargets = null;
         ramShown = Entity.NONE;
+        unloading = Entity.NONE;
+        transportKey = null;
+        transport = null;
     }
 
     /**
@@ -1844,6 +2196,7 @@ final class GpuMovePlan implements AutoCloseable {
     private void follow(MovementDisplay md, PathKey key) {
         if (!commanding && !key.equals(lastKey)) {
             history.clear();
+            unloading = Entity.NONE;
             adopt(md.getPlannedMovement());
             lastKey = key;
         }
@@ -2085,7 +2438,9 @@ final class GpuMovePlan implements AutoCloseable {
     private static List<StepKey> steps(MovePath path) {
         return path.getStepVector().stream()
               .map(step -> new StepKey(step.getType(), step.getPosition(), step.getBoardId(), step.getFacing(),
-                    step.getElevation(), step.getAltitude(), step.getMovementMode(), launched(step)))
+                    step.getElevation(), step.getAltitude(), step.getMovementMode(), launched(step),
+                    TRANSPORT_STEPS.contains(step.getType()) && (step.getTarget(path.getGame()) != null)
+                          ? step.getTarget(path.getGame()).getId() : Entity.NONE, step.getTargetPosition()))
               .toList();
     }
 
@@ -2130,10 +2485,13 @@ final class GpuMovePlan implements AutoCloseable {
         return facts;
     }
 
-    /** The path's steps after the mode's start steps, banded by movement type and boost use (last as an end step). */
+    /**
+     * The path's steps after the mode's start steps, banded by movement type and boost use (last as an end step). A
+     * carrier's load and unload steps are no route: the dock and the board show them on their own.
+     */
     private List<Step> route(MovePath path) {
         List<Step> route = new ArrayList<>();
-        int last = path.length() - 1;
+        int last = path.length() - transported(path) - 1;
         for (int index = base(path); index <= last; index++) {
             MoveStep step = path.getStep(index);
             if (step.getPosition() != null) {
@@ -2305,7 +2663,7 @@ final class GpuMovePlan implements AutoCloseable {
         return new Check(reason == null || reason.isBlank() ? "" : capitalised(reason.strip()), modifiers, needs);
     }
 
-    private static String capitalised(String text) {
+    static String capitalised(String text) {
         return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
