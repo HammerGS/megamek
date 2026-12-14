@@ -1507,21 +1507,6 @@ final class GpuBoardSource implements BoardSource {
               && !UnitMotion.changesPosture(from, to);
     }
 
-    /**
-     * A unit a carrier is loading in its move, still as it was last shown where it stood: the server loads it as it
-     * processes the carrier's path (TWGameManager#loadUnit), before the carrier's update that brings the path. It stays
-     * until the move is done, its own or the carrier's, so it boards once the walk to it has played; null otherwise.
-     */
-    private BoardScene.Unit boarding(Entity entity) {
-        Entity carrier = view.game.getEntity(entity.getTransportId());
-        if (carrier == null || carrier.isDone() || entity.isDone() || frame == null || frame.scene() == null
-              || !view.game.getPhase().isMovement()) {
-            return null;
-        }
-        return frame.scene().units().stream().filter(unit -> unit.id() == entity.getId() && unit.part() < 0
-              && unit.attachment() == null && !unit.sensorContact()).findFirst().orElse(null);
-    }
-
     /** Close carrier movement at its destination before releasing any of its exterior passengers. */
     private void queueAttachments(BoardScene previous, BoardScene next) {
         Map<Integer, BoardScene.Unit> oldUnits = new HashMap<>(), newUnits = new HashMap<>();
@@ -1812,10 +1797,6 @@ final class GpuBoardSource implements BoardSource {
         for (Entity entity : view.game.getEntitiesVector()) {
             var attachment = attachments.get(entity.getId());
             if (attachment == null && (!visible(entity) || entity.getTransportId() != Entity.NONE)) {
-                var boarding = boarding(entity);
-                if (boarding != null) {
-                    units.add(boarding);
-                }
                 continue;
             }
             if (attachment != null) {
