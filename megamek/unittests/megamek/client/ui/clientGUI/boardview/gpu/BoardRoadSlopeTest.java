@@ -53,6 +53,33 @@ class BoardRoadSlopeTest {
         }
     }
 
+    @Test
+    void cityRoadCutMatchesBothSidesOfTheInteriorGroundEdge() throws Exception {
+        var scene = BoardScenes.installedScene("Map Pack City/City Districts/48x34 City Districts.board");
+        var at = new Coords(20, 24);
+        int level = scene.tile(at).elevation();
+        var start = BoardGeometry.corner(at, level, 2);
+        var end = BoardGeometry.center(at, level);
+        Predicate<Vector3> onEdge = v -> v.z == start.z
+              && BoardRelief.distance(v.x, v.y, start.x, start.y, end.x, end.y) < .001f * BoardGeometry.hexScale();
+        for (var lod : TerrainLod.values()) {
+            var surface = new BoardSurface(scene, scene.tile(at), lod);
+            var edges = new HashMap<List<Vector3>, Integer>();
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                var points = List.of(face.a(), face.b(), face.c());
+                for (int i = 0; i < 3; i++) {
+                    var a = points.get(i);
+                    var b = points.get((i + 1) % 3);
+                    if (onEdge.test(a) && onEdge.test(b)) { edges.merge(List.of(a, b), 1, Integer::sum); }
+                }
+            }
+            assertTrue(edges.size() >= 2, lod + " must cover the upper-left spoke of 2125");
+            edges.forEach((edge, count) -> assertEquals(count, edges.get(edge.reversed()),
+                  () -> lod + " has an unmatched road cut at " + edge));
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR cuts no road mouths
     void grasslandRoadMouthSeamsDoNotGrowSoilFins(TerrainLod lod) throws Exception {

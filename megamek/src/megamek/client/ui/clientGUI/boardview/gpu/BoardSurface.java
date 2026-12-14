@@ -4485,11 +4485,22 @@ final class BoardSurface {
         }
     }
 
-    /** The points a face left whole may lack on its edge: the bank's grid cuts and the emitted road's own vertices. */
+    /** Grid cuts, road vertices and the points where a cut crosses an interior edge of a level top. */
     private Set<Vector3> joints() {
         Set<Vector3> points = Collections.newSetFromMap(new IdentityHashMap<>());
         if (bank != null) { points.addAll(bank.cut); }
         reservedRoad.forEach(f -> points.addAll(List.of(f.a(), f.b(), f.c())));
+        // Keeping the outer edge whole in alignRoadCut moves sweep cuts to the two inner edges.
+        // The adjacent triangle must share those stations even if the road never reaches it.
+        if (!reservedRoad.isEmpty() && natural() && !tile.liquid().present()) {
+            for (var face : faces) {
+                if (face.finish() != Finish.TOP || reservedFaces.contains(face)) { continue; }
+                for (int i = 0; i < 3; i++) {
+                    var point = corner(face, i);
+                    if (point.z == center.z) { points.add(point); }
+                }
+            }
+        }
         return points;
     }
 
