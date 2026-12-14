@@ -350,7 +350,7 @@ class GpuTreeLodSmokeTest {
                     camera.camera.zoom = zoomForSize(diameter, sizes[column]);
                     camera.update();
                     BufferedImage frame = foliageFrame(output, preview, instances, stand, levels[column], batch, environment, camera);
-                    if (authoredForest(name)) {
+                    if (authoredForest(name) || name.startsWith("vegetation/pine")) {
                         if (column == 2) { nearCoverage = coverage(frame); }
                         if (column == 3) {
                             checkCoverageContinuity(continuityErrors, name, "near/medium at 88px", nearCoverage, coverage(frame));

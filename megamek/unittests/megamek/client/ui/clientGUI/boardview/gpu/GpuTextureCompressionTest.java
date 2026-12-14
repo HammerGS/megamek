@@ -83,6 +83,46 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void coniferMipsRetainSmallSpraysWithoutClosingTheFinalLevel() {
+        // A clamped glTF sampler adds a suffix to the key. The file still identifies the authored cutout.
+        var pine = new RigidGlb.Image("pine#sampler", null, "vegetation/conifer-cutout_albedo.png", 0, 0, 0, 0);
+        var snow = new RigidGlb.Image("snow", null, "vegetation/conifer-snow-cutout_albedo.png", 0, 0, 0, 0);
+        var palm = new RigidGlb.Image("palm", null, "palm-frond-cutout_albedo.png", 0, 0, 0, 0);
+        assertTrue(GpuColorTexture.coniferCoverage("canopy-cutout", .5f, pine));
+        assertTrue(GpuColorTexture.coniferCoverage("canopy-snow-cutout", .5f, snow));
+        assertFalse(GpuColorTexture.coniferCoverage("canopy-cutout", .5f, palm));
+        assertFalse(GpuColorTexture.coniferCoverage("canopy-cutout", .3f, pine));
+        assertFalse(GpuColorTexture.coniferCoverage("impostor", .5f, pine));
+
+        // One third of a spray survives in each quadrant. The 2x2 mip must still show needles.
+        Texel needles = i -> i % 32 < 11
+              ? new int[] { 20, 60, 10, 255 } : new int[] { 80, 0, 0, 0 };
+        var chain = GpuColorTexture.coniferLevels(image(128, 128, needles));
+        var plain = GpuColorTexture.allLevels(image(128, 128, needles), false);
+        try {
+            assertEquals(plain.image().getPixels(), chain.image().getPixels());
+            for (int i = 0; i < chain.levels().length; i++) {
+                var before = plain.levels()[i];
+                var after = chain.levels()[i];
+                if (i < 4) { assertEquals(before, after); }
+                else {
+                    for (int j = 0; j < before.limit(); j++) {
+                        if (j % 4 != 3) { assertEquals(before.get(j), after.get(j)); }
+                    }
+                }
+            }
+            assertTrue((chain.levels()[5].get(3) & 255) >= 128);
+            assertTrue((chain.levels()[6].get(3) & 255) < 128);
+        } finally {
+            plain.image().dispose();
+            chain.image().dispose();
+        }
+        var encoded = GpuTextureCompression.prepare(image(128, 128, needles), GpuTextureCompression.Kind.CONIFER).levels();
+        assertTrue(bc4First(encoded.data()[6], 0) >= 128);
+        assertTrue(bc4First(encoded.data()[7], 0) < 128);
+    }
+
+    @Test
     void aCookedArrayIsReadWhileItsSourcesStand() throws IOException {
         Path source = Files.writeString(cache.resolve("source.txt"), "one");
         byte[] original = Files.readAllBytes(source);

@@ -111,8 +111,15 @@ final class VulkanTextures {
 
     static boolean impostor(String materialId) { return "impostor".equals(materialId); }
 
-    private static boolean canopyCoverage(VulkanModel.Material m) {
-        return !m.paintMask() && m.height() == null && GpuColorTexture.canopyCoverage(m.id(), m.alphaCutoff());
+    private static GpuTextureCompression.Kind colorKind(VulkanModel.Material m) {
+        if (m.paintMask()) { return GpuTextureCompression.Kind.PAINT; }
+        if (m.height() == null) {
+            if (GpuColorTexture.canopyCoverage(m.id(), m.alphaCutoff())) { return GpuTextureCompression.Kind.CANOPY; }
+            if (GpuColorTexture.coniferCoverage(m.id(), m.alphaCutoff(), m.albedo())) {
+                return GpuTextureCompression.Kind.CONIFER;
+            }
+        }
+        return GpuTextureCompression.Kind.COLOR;
     }
 
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
@@ -120,12 +127,19 @@ final class VulkanTextures {
           RigidGlb.Relief relief) {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
-            this(m.id().startsWith("flag:") ? m.id()
-                        : canopyCoverage(m) ? "canopy-gaps:" + key(m.albedo())
-                        : m.canopy() ? "canopy:" + key(m.albedo())
-                        : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
+            this(colorKey(m),
                   impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
                   key(m.finish()), key(m.occlusion()), m.paintMask(), m.relief());
+        }
+
+        private static String colorKey(VulkanModel.Material m) {
+            if (m.id().startsWith("flag:")) { return m.id(); }
+            String key = key(m.albedo());
+            return switch (colorKind(m)) {
+                case CANOPY -> "canopy-gaps:" + key;
+                case CONIFER -> "conifer:" + key;
+                default -> m.canopy() ? "canopy:" + key : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key : key;
+            };
         }
 
         private static String key(RigidGlb.Image image) { return image == null ? null : image.key(); }
@@ -308,13 +322,13 @@ final class VulkanTextures {
         try {
             if (source.getWidth() == target.width && source.getHeight() == target.height
                   && source.getFormat() == Pixmap.Format.RGBA8888) {
-                colorLevels(target, slot, source, false, false);
+                colorLevels(target, slot, source, GpuTextureCompression.Kind.COLOR);
             } else {
                 var scaled = new GpuLinearImage(target.width, target.height);
                 scaled.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(),
                       0, 0, target.width, target.height);
                 var image = scaled.ldr();
-                try { colorLevels(target, slot, image, false, false); }
+                try { colorLevels(target, slot, image, GpuTextureCompression.Kind.COLOR); }
                 finally { image.dispose(); }
             }
         } finally { source.dispose(); }
@@ -346,14 +360,14 @@ final class VulkanTextures {
             if (layout == GpuMaterialMaps.Layout.COLOR_HEIGHT || m.height() != null) {
                 box(standard, slot, standard.color, rgba);
             } else {
-                colorLevels(standard, slot, image, m.paintMask(), canopyCoverage(m));
+                colorLevels(standard, slot, image, colorKind(m));
             }
         } finally { image.dispose(); }
     }
 
-    private static void colorLevels(Planes target, int slot, Pixmap image, boolean paint, boolean canopy) {
+    private static void colorLevels(Planes target, int slot, Pixmap image, GpuTextureCompression.Kind kind) {
         target.layer(target.color, 0, slot).put(image.getPixels().duplicate());
-        var chain = (canopy ? GpuColorTexture.canopyLevels(image) : GpuColorTexture.allLevels(image, paint)).levels();
+        var chain = kind.colorLevels(image).levels();
         for (int i = 1; i < target.levels; i++) { target.layer(target.color, i, slot).put(chain[i - 1]); }
     }
 

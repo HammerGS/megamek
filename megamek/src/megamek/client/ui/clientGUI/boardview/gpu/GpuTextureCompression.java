@@ -82,7 +82,7 @@ final class GpuTextureCompression {
 
     /** How a model image's role is stored: its colour (sRGB) with alpha as coverage or paint, a normal, finish data, height. */
     enum Kind {
-        COLOR(BC1_SRGB, BC3_SRGB), CANOPY(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB),
+        COLOR(BC1_SRGB, BC3_SRGB), CANOPY(BC1_SRGB, BC3_SRGB), CONIFER(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB),
         NORMAL(BC5, 0), DATA(BC1, BC3), HEIGHT(BC4, BC4);
 
         final int opaqueFormat, alphaFormat;
@@ -90,6 +90,15 @@ final class GpuTextureCompression {
         Kind(int opaqueFormat, int alphaFormat) {
             this.opaqueFormat = opaqueFormat;
             this.alphaFormat = alphaFormat;
+        }
+
+        GpuColorTexture.Cutout colorLevels(Pixmap image) {
+            return switch (this) {
+                case CANOPY -> GpuColorTexture.canopyLevels(image);
+                case CONIFER -> GpuColorTexture.coniferLevels(image);
+                case COLOR, PAINT -> GpuColorTexture.allLevels(image, this == PAINT);
+                default -> throw new IllegalArgumentException("Expected a colour texture");
+            };
         }
     }
 
@@ -184,7 +193,7 @@ final class GpuTextureCompression {
         }
         long start = System.nanoTime();
         byte[][] levels = switch (kind) {
-            case COLOR, CANOPY, PAINT -> colorLevels(image, rgba, kind);
+            case COLOR, CANOPY, CONIFER, PAINT -> colorLevels(image, rgba, kind);
             case NORMAL -> unit(dataLevels(image, rgba));
             case DATA, HEIGHT -> dataLevels(image, rgba);
         };
@@ -522,7 +531,7 @@ final class GpuTextureCompression {
 
     /** Level 0 and the colour levels below it as today's texture makes them (GpuColorTexture#allLevels); takes the image. */
     private static byte[][] colorLevels(Pixmap image, byte[] rgba, Kind kind) {
-        var cutout = kind == Kind.CANOPY ? GpuColorTexture.canopyLevels(image) : GpuColorTexture.allLevels(image, kind == Kind.PAINT);
+        var cutout = kind.colorLevels(image);
         try {
             byte[][] levels = new byte[cutout.levels().length + 1][];
             levels[0] = rgba;

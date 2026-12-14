@@ -40,16 +40,19 @@ final class ModelTextures {
           Pattern.compile(".*[\\\\/]structures[\\\\/]buildings[\\\\/][^\\\\/]+-far_[a-z]+\\.png");
 
     // The same albedo may be used with different cutoffs. Keep the mip policy in the role through cache lookup.
-    private static final int CANOPY = -3, PAINT = -4;
+    private static final int CANOPY = -3, PAINT = -4, CONIFER = -5;
 
-    private static int usage(ModelData data, String material, int usage) {
+    private static int usage(ModelData data, String material, ModelTexture texture) {
+        int usage = texture.usage;
         if (usage != ModelTexture.USAGE_DIFFUSE || !(data instanceof RigidGlb.Data glb)) { return usage; }
         if (glb.paintMasks.contains(material)) { return PAINT; }
-        return GpuColorTexture.canopyCoverage(material, glb.alphaTests.getOrDefault(material, 0f)) ? CANOPY : usage;
+        float cutoff = glb.alphaTests.getOrDefault(material, 0f);
+        if (GpuColorTexture.coniferCoverage(material, cutoff, glb.images.get(texture.fileName))) { return CONIFER; }
+        return GpuColorTexture.canopyCoverage(material, cutoff) ? CANOPY : usage;
     }
 
     private static int textureUsage(int usage) {
-        return usage == CANOPY || usage == PAINT ? ModelTexture.USAGE_DIFFUSE : usage;
+        return usage == CANOPY || usage == CONIFER || usage == PAINT ? ModelTexture.USAGE_DIFFUSE : usage;
     }
 
     /** An image as one glTF role reads it, with its own mip levels and sampler. */
@@ -58,13 +61,19 @@ final class ModelTextures {
 
         GpuColorTexture.Cutout levels(Pixmap image) {
             if (usage == CANOPY) { return GpuColorTexture.canopyLevels(image); }
+            if (usage == CONIFER) { return GpuColorTexture.coniferLevels(image); }
             return usage == PAINT ? GpuColorTexture.paintLevels(image) : GpuColorTexture.cutoutLevels(image);
         }
 
         /** Its storage when compressed (GpuTextureCompression), else null; on the GL thread. */
         GpuTextureCompression.Kind compressed() {
             var kind = GpuTextureCompression.kind(textureUsage(usage), usage == PAINT);
-            return usage == CANOPY && kind != null ? GpuTextureCompression.Kind.CANOPY : kind;
+            if (kind == null) { return null; }
+            return switch (usage) {
+                case CANOPY -> GpuTextureCompression.Kind.CANOPY;
+                case CONIFER -> GpuTextureCompression.Kind.CONIFER;
+                default -> kind;
+            };
         }
 
         /** Its texture's cache key: a compressed texture is the model's own, never a board draw's texture. */
@@ -82,7 +91,7 @@ final class ModelTextures {
         for (var material : data.materials) {
             if (material.textures == null) { continue; }
             for (var texture : material.textures) {
-                int role = usage(data, material.id, texture.usage);
+                int role = usage(data, material.id, texture);
                 usages.putIfAbsent(texture.fileName, role);
                 reads.add(Map.entry(texture.fileName, role));
             }
@@ -225,7 +234,7 @@ final class ModelTextures {
                 };
                 var attribute = material.get(TextureAttribute.class, type);
                 if (attribute != null) {
-                    attribute.textureDescription.texture = load.apply(texture.fileName, usage(data, source.id, texture.usage));
+                    attribute.textureDescription.texture = load.apply(texture.fileName, usage(data, source.id, texture));
                 }
             }
         }
@@ -314,7 +323,12 @@ final class ModelTextures {
               : () -> GpuColorTexture.decode(image.encoded());
         String source = image.encoded() != null ? null
               : (map == null ? "file:" : map.layout() + ":") + new File(image.file()).getAbsolutePath();
-        String prefix = usage == CANOPY ? "canopy:" : usage == PAINT ? "paint:" : color ? "color:" : "data:";
+        String prefix = switch (usage) {
+            case CANOPY -> "canopy:";
+            case CONIFER -> "conifer:";
+            case PAINT -> "paint:";
+            default -> color ? "color:" : "data:";
+        };
         return new Role(prefix + key + (map == null ? "" : map.suffix()), color, pixels, image, usage, source);
     }
 

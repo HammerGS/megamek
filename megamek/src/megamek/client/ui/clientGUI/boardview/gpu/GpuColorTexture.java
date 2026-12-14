@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.io.File;
 import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -101,13 +102,39 @@ final class GpuColorTexture {
         int count = chain.levels().length;
         for (int mip = 1; mip <= count - 2; mip++) {
             float strength = Math.min(.65f, Math.min(.17f * mip, .27f * (count - 1 - mip)));
-            var pixels = chain.levels()[mip - 1];
-            for (int at = 3; at < pixels.limit(); at += 4) {
-                int alpha = pixels.get(at) & 255;
-                pixels.put(at, (byte) Math.round(alpha - strength * alpha * (1 - alpha / 255f)));
-            }
+            adjustCoverage(chain.levels()[mip - 1], -strength);
         }
         return chain;
+    }
+
+    static boolean coniferCoverage(String materialId, float cutoff, RigidGlb.Image image) {
+        // Palms and ferns also use a half-coverage test, with different silhouettes.
+        if (cutoff != .5f || image == null || image.file() == null
+              || !("canopy-cutout".equals(materialId) || "canopy-snow-cutout".equals(materialId))) { return false; }
+        String file = new File(image.file()).getName();
+        return file.equals("conifer-cutout_albedo.png") || file.equals("conifer-snow-cutout_albedo.png");
+    }
+
+    /**
+     * A distant conifer loses whole sprays as the half-coverage test averages needles with air. Lift only the
+     * 4x4, 2x2 and 1x1 levels after filtering. The last sample must stay below the cutoff for an edge-on card.
+     * The atlas takes over around 24 pixels across the tree, where these levels dominate the coarsest mesh.
+     */
+    static Cutout coniferLevels(Pixmap image) {
+        var chain = allLevels(image, false);
+        var levels = chain.levels();
+        int count = levels.length;
+        if (count >= 3) { adjustCoverage(levels[count - 3], .24f); }
+        if (count >= 2) { adjustCoverage(levels[count - 2], .72f); }
+        if (count >= 1) { adjustCoverage(levels[count - 1], .42f); }
+        return chain;
+    }
+
+    private static void adjustCoverage(ByteBuffer pixels, float strength) {
+        for (int at = 3; at < pixels.limit(); at += 4) {
+            int alpha = pixels.get(at) & 255;
+            pixels.put(at, (byte) Math.round(alpha + strength * alpha * (1 - alpha / 255f)));
+        }
     }
 
     private static Cutout levels(Pixmap image, boolean paint, boolean always) {

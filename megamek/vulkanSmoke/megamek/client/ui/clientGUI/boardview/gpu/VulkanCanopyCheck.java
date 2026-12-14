@@ -102,17 +102,40 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 throw new AssertionError("Pine crown coverage at LOD" + level + " relative to near " + coverage / near);
             }
         }
+        checkTransition(camera, diameter);
+    }
+
+    /** Straddle the outward 24 px switch including hysteresis. Average out individual edge pixels. */
+    private void checkTransition(BoardCamera camera, float diameter) {
+        float threshold = 24 * (1 - TreeLod.HYSTERESIS);
+        int mesh = 0, card = 0;
+        for (int bearing = 0; bearing < 360; bearing += 45) {
+            camera.orbit(bearing - camera.azimuth(), 0);
+            mesh += crown(camera, diameter, threshold + .1f, false);
+            card += crown(camera, diameter, threshold - .1f, true);
+        }
+        double ratio = (double) card / Math.max(1, mesh);
+        System.out.printf("Pine mesh to impostor, %d to %d pixels across eight bearings%n", mesh, card);
+        if (ratio < .8 || ratio > 1.2) { throw new AssertionError("Pine coverage jumped at the switch by " + ratio); }
+    }
+
+    private int crown(BoardCamera camera, float diameter, float pixels, boolean impostor) {
+        camera.camera.zoom = diameter / pixels;
+        camera.update();
+        var sample = frame(MORNING);
+        if (view.board().drawsImpostors() != impostor) { throw new AssertionError("Missed pine switch at " + pixels); }
+        return measure(impostor ? TreeLod.IMPOSTOR : TreeLod.IMPOSTOR - 1, sample, null);
     }
 
     private int measure(int level, ByteBuffer morning, ByteBuffer afternoon) {
-        if (!morning.slice(BYTES, 2 * BYTES).equals(afternoon.slice(BYTES, 2 * BYTES))) {
+        if (afternoon != null && !morning.slice(BYTES, 2 * BYTES).equals(afternoon.slice(BYTES, 2 * BYTES))) {
             throw new AssertionError("Relighting changed canopy depth or IDs at LOD" + level);
         }
         var inverse = new Matrix4();
         VulkanCamera.pixelToWorld(inverse, view.board().projection(), SIZE, SIZE);
         var point = new Vector3();
         int owner = VulkanScene.id(view.board().scene(), ROOT);
-        int[] values = new int[SIZE * SIZE];
+        int[] values = afternoon == null ? null : new int[SIZE * SIZE];
         int count = 0, brighter = 0, darker = 0;
         for (int p = 0; p < SIZE * SIZE; p++) {
             int i = p * Integer.BYTES;
@@ -122,12 +145,17 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
             point.set(p % SIZE + .5f, p / SIZE + .5f, depth).prj(inverse);
             if (point.z < .5f * BoardGeometry.level()) { continue; }
             if (morning.getInt(BYTES + i) != owner) { throw new AssertionError("Pine lost its owner at LOD" + level); }
+            if (afternoon == null) {
+                count++;
+                continue;
+            }
             int value = luma(morning, i);
             values[count++] = value;
             int delta = luma(afternoon, i) - value;
             if (delta > 1) { brighter++; }
             if (delta < -1) { darker++; }
         }
+        if (afternoon == null) { return count; }
         if (count < 24) { throw new AssertionError("Missing pine crown at LOD" + level); }
         Arrays.sort(values, 0, count);
         int low = values[count / 10], high = values[9 * count / 10];
