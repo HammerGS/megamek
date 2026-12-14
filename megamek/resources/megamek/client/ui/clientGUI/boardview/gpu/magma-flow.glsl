@@ -71,12 +71,10 @@ mat3 magmaDomain(inout vec3 position) {
     return shearY * shearX;
 }
 
-vec3 magmaDrift(vec3 face, vec2 current, float bank) {
-    // The board field already includes the downhill gain through a graded mouth. Keep that
-    // travel in map space. Projecting it a second time by each triangle's normal stretches
-    // the same raft in different directions as it passes over the rounded lip.
-    vec3 velocity = vec3(current * (30.0 * MAGMA_CURRENT_SPEED * bank), 0.0);
-    velocity *= min(1.0, 3.6 / max(length(velocity), .001));
+vec3 magmaDrift(vec3 face, vec2 current) {
+    // The field includes the speed limit, bank drag and downhill gain. Applying drag
+    // again across the narrow cooling band stretches moving crust into long streaks.
+    vec3 velocity = vec3(current * (30.0 * MAGMA_CURRENT_SPEED), 0.0);
     // Steep exposed cuts have no travel-time coordinates. Gravity supplies their tangent.
     vec3 down = vec3(0.0, 0.0, -1.0) + face * face.z;
     return mix(velocity, down * 4.8, smoothstep(.48, .65, length(down)));
@@ -102,14 +100,16 @@ Volcanic magmaConvection(MagmaProjection projection, vec3 face, vec3 eye, vec3 o
     return magmaSurface(projection, face, eye, origin, mobility, waves);
 }
 
-// One midpoint step follows a parcel around the bend. This reads the same static field as the surface
-// and works in either time direction.
+// Follow the bend in two half steps, in either time direction. Carry the first midpoint's
+// velocity forward to the next midpoint so a long trace cannot jump straight across a bend.
 Volcanic magmaParcel(MagmaProjection projection, vec3 velocity, vec3 face, vec3 eye,
-      float bank, float mobility, float circulation, float source, float age) {
+      float mobility, float circulation, float source, float age) {
     if (u_magmaFieldMap.x > 0.0) {
-        vec2 halfway = projection.position.xy - .5 * age * velocity.xy;
-        vec4 field = magmaField(halfway * u_metre);
-        velocity = magmaDrift(face, magmaCurrent(field), bank);
+        vec2 p = projection.position.xy - .25 * age * velocity.xy;
+        vec3 first = magmaDrift(face, magmaCurrent(magmaField(p * u_metre)));
+        p -= .5 * age * first.xy;
+        vec3 second = magmaDrift(face, magmaCurrent(magmaField(p * u_metre)));
+        velocity = .5 * (first + second);
     }
     projection.position -= velocity * age;
     // Each reference time starts with fresh material. The offset is constant over the whole river.
@@ -125,7 +125,7 @@ Volcanic magmaRiver(MagmaProjection projection, vec3 face, vec3 eye, vec2 curren
                      smoothstep(.06, .6, length(face.xy)));
     shore = mix(shore, max(shore, .16), feed);
     bank = smoothstep(-.01, .08, shore);
-    vec3 velocity = magmaDrift(face, current, bank);
+    vec3 velocity = magmaDrift(face, current);
     float circulation = smoothstep(0.0, .18, shore);
     float speed = length(velocity);
     if (speed < .0001) return magmaConvection(projection, face, eye, vec3(0.0), bank, circulation);
@@ -135,7 +135,7 @@ Volcanic magmaRiver(MagmaProjection projection, vec3 face, vec3 eye, vec2 curren
     float mobility = bank;
     if (u_magmaFieldMap.x > 0.0) {
         vec2 incoming = magmaCurrent(magmaField((position.xy - velocity.xy) * u_metre));
-        float change = speed - length(magmaDrift(face, incoming, bank));
+        float change = speed - length(magmaDrift(face, incoming));
         mobility += .24 * bank * clamp(6.0 * change / max(speed, .6), -1.0, 1.0);
     }
 
@@ -159,9 +159,9 @@ Volcanic magmaRiver(MagmaProjection projection, vec3 face, vec3 eye, vec2 curren
     float source = floor(phase);
     float fade = fract(phase);
     float age = (clock - source) * span;
-    Volcanic melt = magmaParcel(projection, velocity, face, eye, bank, mobility, circulation, source, age);
+    Volcanic melt = magmaParcel(projection, velocity, face, eye, mobility, circulation, source, age);
     if (fade > 1.0 - overlap) {
-        Volcanic fresh = magmaParcel(projection, velocity, face, eye, bank, mobility, circulation, source + 1.0, age - span);
+        Volcanic fresh = magmaParcel(projection, velocity, face, eye, mobility, circulation, source + 1.0, age - span);
         float relief = clamp(3.0 * (fresh.surface.r - melt.surface.r), -1.0, 1.0);
         float contact = 1.0 + (fade - 1.0) / overlap + .32 * relief;
         melt = magmaMix(melt, fresh, smoothstep(.32, .68, contact));

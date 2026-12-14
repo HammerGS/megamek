@@ -18,7 +18,7 @@ import megamek.common.board.HexAppearance;
 /** Visual currents inferred from connected surface elevations. Never supplies game movement or terrain rules. */
 final class BoardFlow {
     private static final int WATERFALL_APPROACH_HEXES = 3;
-    private static final float LAVA_SPEED = .025f;
+    static final float LAVA_SPEED = .025f;
 
     /** Texture displacement per second; zero leaves the authored surface animation in place. */
     record Current(float u, float v) {

@@ -227,7 +227,7 @@ class BoardFlowTest {
               Map.of(lower, new BoardSurface(scene, scene.tile(lower))), true);
         // Trace at the common edge, including the far taps needed by bilinear interpolation.
         float x = BoardGeometry.centerX(upper), y = (BoardGeometry.centerY(upper) + BoardGeometry.centerY(lower)) / 2;
-        float reach = BoardRelief.metres(10.51f);
+        float reach = BoardRelief.metres(16.2f);
         for (int row = (int) Math.floor((y - reach) / a.spacing() - .5f);
               row <= Math.ceil((y + reach) / a.spacing() - .5f); row++) {
             for (int col = (int) Math.floor(x / a.spacing()) - 4; col <= Math.floor(x / a.spacing()) + 4; col++) {
@@ -242,6 +242,36 @@ class BoardFlowTest {
         int x = col - field.firstX(), y = row - field.firstY();
         assertTrue(x >= 0 && x < field.width() && y >= 0 && y < field.height(), "Trace left the current field");
         return 4 * (y * field.width() + x);
+    }
+
+    @Test
+    void fastBendAboveDomeVentFallsKeepsNeighbouringLavaMovingTogether() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
+        var bend = new Coords(9, 1);
+        var field = GpuWaterShader.Field.prepare(scene, BoardFlow.calculate(scene),
+              Map.of(bend, new BoardSurface(scene, scene.tile(bend))), true);
+        var center = BoardGeometry.center(bend, scene.tile(bend).elevation());
+        int x = (int) Math.floor(center.x / field.spacing()), y = (int) Math.floor(center.y / field.spacing());
+        byte[] pixels = field.pixels();
+        // Decode the two signed current channels just as magmaCurrent and magmaDrift do.
+        float metresPerSecond = 30 * 3.2f / (127 * 16);
+        double fastest = 0;
+        for (int row = y - 6; row <= y + 6; row++) {
+            for (int col = x - 6; col <= x + 6; col++) {
+                int at = fieldIndex(field, col, row);
+                if (Byte.toUnsignedInt(pixels[at]) < 128) { continue; }
+                int u = Byte.toUnsignedInt(pixels[at + 2]), v = Byte.toUnsignedInt(pixels[at + 3]);
+                fastest = Math.max(fastest, Math.hypot(u - 128, v - 128) * metresPerSecond);
+                for (int next : new int[] { at + 4, at + field.width() * 4 }) {
+                    int dx = Byte.toUnsignedInt(pixels[next + 2]) - u;
+                    int dy = Byte.toUnsignedInt(pixels[next + 3]) - v;
+                    // Even in a three-second half step neighbours must not cross over each other.
+                    float slip = (float) Math.hypot(dx, dy) * metresPerSecond * 3;
+                    assertTrue(BoardRelief.metres(slip) < field.spacing(), "Folded crust at " + col + "," + row);
+                }
+            }
+        }
+        assertTrue(fastest > 3, "Smooth the shear while keeping the fast approach to the drop");
     }
 
     @Test

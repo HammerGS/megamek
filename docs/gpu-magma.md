@@ -46,11 +46,12 @@ OpenGL and Vulkan both call `magmaFlowSurface`. Water and lava share the
 [steady pressure calculation](gpu-water.md), bank geometry and slope field.
 The board builds separate textures to keep neighbouring liquids independent.
 Lava packs the two current components into the same signed bytes as water
-with a smaller range of ±1/16 hex per second. The bank distance gradient
-steers the flow along the walls and slows the outer crust. A single 3×3
-average of the guided velocities softens abrupt shear near tight bends.
-Both steps run when building the lava field. The lip of a drop stays hot
-where the level field ends.
+with a smaller range of ±1/16 hex per second. The speed limit applies to
+the whole vector before packing so fast currents keep their direction.
+The bank distance gradient steers the flow along the walls and slows the
+outer crust. A separable tent filter with a six-texel radius spreads shear
+across the bend. These steps run once when building the lava field. The
+shader uses the bank mask for cooling without applying a second brake.
 
 A closed pool uses a single continuous projection. The separate 128-square
 lava FFT in `GpuOcean` supplies slow horizontal displacement and slopes. It
@@ -66,10 +67,11 @@ The field already includes the speed gained on one- and two-level descents.
 Keeping this transport in map space avoids applying the slope twice. On exposed
 vertical cuts the downward tangent supplies 4.8 m/s from either side.
 
-`magmaParcel` traces a point along the current using a midpoint step. The
-first velocity estimates the midpoint, and the field at that point determines
-the displacement. Neighbouring pixels can therefore travel at continuously
-different speeds through a bend. Field padding lets the trace cross chunk edges.
+`magmaParcel` traces two half steps through the current. It samples the field
+a quarter of the way along the path and follows that velocity to the next
+sample at three quarters. The mean velocity carries the crust around the bend.
+The last sample can reach about 16.2 m beyond the starting point. Chunk
+padding covers this distance, the filter and the bank gradient.
 Each parcel samples the convection field and evaluates the texture warp at the
 traced position. This carries small eddies, cracks and their heat downstream together.
 The shader compares local speed with the speed one second upstream. A faster

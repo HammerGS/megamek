@@ -560,6 +560,8 @@ final class GpuWaterShader extends Attribute {
      * Built with the chunk's terrain and owned by it; nothing here changes per frame.
      */
     static final class Field implements Disposable {
+        private static final int LAVA_RADIUS = 6;
+
         final Texture texture;
         final float scaleX, scaleY, offsetX, offsetY;
         final Prepared image;
@@ -654,9 +656,9 @@ final class GpuWaterShader extends Attribute {
             }
             if (minX > maxX) { return null; }
             float spacing = BoardGeometry.height() / 16;
-            // Preserve the 10.51 m lava sampling margin across chunks. Beyond that reach the
-            // bilinear taps, viscous smoothing and bank gradients need another 2.5 texels.
-            int padding = molten ? 9 : 1;
+            // The last of the two moving samples in magmaParcel can reach 3/4 of six seconds
+            // at 3.6 m/s (ten texels). Keep another two for bilinear taps and bank gradients.
+            int padding = molten ? 12 + LAVA_RADIUS : 1;
             int firstX = (int) Math.floor(minX / spacing) - padding, firstY = (int) Math.floor(minY / spacing) - padding;
             int width = (int) Math.ceil(maxX / spacing) - firstX + padding + 1;
             int height = (int) Math.ceil(maxY / spacing) - firstY + padding + 1;
@@ -729,24 +731,35 @@ final class GpuWaterShader extends Attribute {
             }
         }
 
-        /** One viscous smoothing step keeps tight turns from stretching rock into streaks. The field
-         * extends past the visible banks, so the same nine samples are available across chunk borders. */
+        /** Spread shear over several metres so neighbouring crust travels together around a bend.
+         * Filter only the current. The two passes leave bank position and optical depth sharp. */
         private static void diffuseLavaCurrent(byte[] pixels, int width, int height) {
-            int stride = width * 4;
-            byte[] guided = pixels.clone();
-            for (int y = 2; y < height - 2; y++) {
-                for (int x = 2; x < width - 2; x++) {
-                    int p = y * stride + x * 4;
-                    for (int channel = p + 2; channel <= p + 3; channel++) {
-                        int sum = 0;
-                        for (int row = channel - stride; row <= channel + stride; row += stride) {
-                            sum += Byte.toUnsignedInt(guided[row - 4]) + Byte.toUnsignedInt(guided[row])
-                                  + Byte.toUnsignedInt(guided[row + 4]);
-                        }
-                        pixels[channel] = (byte) ((sum + 4) / 9);
-                    }
+            byte[] across = new byte[pixels.length];
+            int margin = LAVA_RADIUS + 1;
+            for (int y = 1; y < height - 1; y++) {
+                for (int x = margin; x < width - margin; x++) {
+                    int p = 4 * (y * width + x);
+                    across[p + 2] = lavaAverage(pixels, p + 2, 4);
+                    across[p + 3] = lavaAverage(pixels, p + 3, 4);
                 }
             }
+            for (int y = margin; y < height - margin; y++) {
+                for (int x = margin; x < width - margin; x++) {
+                    int p = 4 * (y * width + x);
+                    pixels[p + 2] = lavaAverage(across, p + 2, 4 * width);
+                    pixels[p + 3] = lavaAverage(across, p + 3, 4 * width);
+                }
+            }
+        }
+
+        private static byte lavaAverage(byte[] values, int center, int stride) {
+            int peak = LAVA_RADIUS + 1;
+            int sum = peak * Byte.toUnsignedInt(values[center]);
+            for (int i = 1; i <= LAVA_RADIUS; i++) {
+                sum += (peak - i) * (Byte.toUnsignedInt(values[center - i * stride])
+                      + Byte.toUnsignedInt(values[center + i * stride]));
+            }
+            return (byte) ((sum + peak * peak / 2) / (peak * peak));
         }
 
         /**
@@ -924,17 +937,19 @@ final class GpuWaterShader extends Attribute {
             float distance = (float) Math.sqrt(nearest) / BoardGeometry.width();
             result[0] = inside == null ? -distance : distance;
             blend(x, y, result);
-            if (inside != null) {
-                point.set(x, y, inside.surface.waterHeight(x, y));
+            if (inside != null || molten) {
                 acceleration.setZero();
-                for (int i = 0; i < count; i++) {
-                    candidates[i].surface.slopeEffects(point, acceleration);
+                if (inside != null) {
+                    point.set(x, y, inside.surface.waterHeight(x, y));
+                    for (int i = 0; i < count; i++) {
+                        candidates[i].surface.slopeEffects(point, acceleration);
+                    }
+                    if (molten) { acceleration.scl(.065f); }
+                    acceleration.limit(.5f);
                 }
-                // Several descents can meet at a junction. Keep their combined visual current inside the field's
-                // encoding range, while the ordinary flat-reach current and agitation remain independently blended.
-                if (molten) { acceleration.scl(.065f); }
-                acceleration.limit(.5f);
-                acceleration.add(result[1], result[2]).limit(CURRENT_RANGE);
+                // Limit the whole vector before quantisation and bank drag, including the taps
+                // beyond the shore. Clipping its components separately turns fast currents.
+                acceleration.add(result[1], result[2]).limit(molten ? 1.5f * BoardFlow.LAVA_SPEED : CURRENT_RANGE);
                 result[1] = acceleration.x;
                 result[2] = acceleration.y;
             }
