@@ -21,10 +21,10 @@ import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 
 /**
- * Every unit in the water cut at the water's surface: its true cross-section there (the two legs of a mech, a hull, a
- * token's base), drawn each frame from above into one small atlas, a tile a unit, with its mips. The water draws the
- * unit's waterline and the foam it piles and sheds round that shape (water-pool.glsl), where the wake map's alpha says
- * a unit's tile lies (GpuWaterWake); what it leaves behind drifts in the wake map as before.
+ * Each tile in the atlas holds one unit's cross-section at the water surface, such as a Mek's legs, a hull or a
+ * token base. Each frame draws the tiles from above and generates their mipmaps. The wake map's alpha channel
+ * identifies the tile (GpuWaterWake). The water shader uses that shape for the waterline and the foam that forms
+ * around it (water-pool.glsl). The trail drifts in the wake map.
  * <p>
  * A tile's camera looks straight down with its near plane on the water: a point of the plane lies inside the unit
  * where the faces below it count more exits than entries. The units' outline programs draw it in the stencil and
