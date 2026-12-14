@@ -45,7 +45,6 @@ final class GpuWeatherParticles implements Disposable {
     private static final Kind[] KINDS = Kind.values();
     private final ShaderProgram[] shaders = new ShaderProgram[KINDS.length];
     private final Mesh mesh;
-    private final Vector3 right = new Vector3();
     private final Volume volume = new Volume();
 
     /** Both renderers use the same stable prefix as each weather condition changes intensity. */
@@ -94,7 +93,6 @@ final class GpuWeatherParticles implements Disposable {
         if (!effects.hasParticles() || !volume.update(camera, scene, effects)) {
             return;
         }
-        right.set(camera.direction).crs(camera.up).nor();
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
         Gdx.gl.glDepthMask(false);
@@ -116,12 +114,11 @@ final class GpuWeatherParticles implements Disposable {
                     shader.setUniformMatrix("u_projView", camera.combined);
                     shader.setUniformf("u_origin", volume.origin);
                     shader.setUniformf("u_extent", volume.extent);
-                    shader.setUniformf("u_right", right);
-                    shader.setUniformf("u_up", camera.up);
                     shader.setUniformf("u_clock", clock);
                     shader.setUniformf("u_level", BoardGeometry.level());
                     shader.setUniformf("u_light", light.r, light.g, light.b);
                     shader.setUniformf("u_wind", volume.windX, volume.windY);
+                    shader.setUniformf("u_pixelHeight", 2f / camera.viewportHeight);
                     mesh.render(shader, GL20.GL_TRIANGLES, 0, count * 6);
                 }
             }

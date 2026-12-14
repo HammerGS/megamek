@@ -39,11 +39,13 @@ class GpuWeatherBaselineSmokeTest {
                 try {
                     BoardCamera camera = new BoardCamera();
                     camera.resize(target.getWidth(), target.getHeight());
-                    camera.setIsometric(true);
                     for (int level : new int[] { 0, 4, -3 }) {
+                        camera.setIsometric(level != 0);
                         BoardScene dry = scene(level, -1);
                         BoardScene deepWater = scene(level, 20);
                         camera.fit(dry);
+                        // Overhead at close range the entire pool projects onto a single patch of ground.
+                        if (level == 0) { camera.camera.zoom = .06f; }
                         camera.center(BoardGeometry.center(new Coords(2, 2), level));
                         for (int kind = 0; kind < 3; kind++) {
                             var effects = effects(kind);
@@ -59,6 +61,8 @@ class GpuWeatherBaselineSmokeTest {
                                     }
                                 }
                                 assertTrue(visible > 100, "Weather must render above level " + level + ", kind " + kind);
+                                assertTrue(visible < reference.getWidth() * reference.getHeight() / 4,
+                                      "Weather obscured the ground at level " + level + ", kind " + kind);
                                 assertEquals(reference.getPixels(), actual.getPixels(),
                                       "Changing only water depth must not move weather: level " + level + ", kind " + kind);
                             } finally {
@@ -119,7 +123,7 @@ class GpuWeatherBaselineSmokeTest {
                     if (pixels.get(at + 3) > pixels.get(sample + 3)) { sample = at; }
                 }
                 float alpha = pixels.get(sample + 3);
-                double authoredRed = kind == 0 ? .62 : .94;
+                double authoredRed = kind == 0 ? .76 : .94;
                 double linearRed = Math.pow((authoredRed + .055) / 1.055, 2.4);
                 assertTrue(alpha > .1 && alpha <= 1, "Precipitation must produce bounded source-over coverage");
                 assertTrue(pixels.get(sample) / GpuSceneRadiance.SCALE > 1,

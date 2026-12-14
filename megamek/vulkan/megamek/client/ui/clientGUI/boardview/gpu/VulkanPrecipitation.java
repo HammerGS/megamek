@@ -53,6 +53,7 @@ final class VulkanPrecipitation implements AutoCloseable {
         parameters[23] = BoardGeometry.level();
         parameters[24] = volume.windX;
         parameters[25] = volume.windY;
+        parameters[26] = 2f / target.height();
         return particles.draw(cmd, target, parameters, counts);
     }
 

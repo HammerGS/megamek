@@ -9,6 +9,7 @@ layout(push_constant) uniform Weather {
     vec3 u_extent;
     float u_level;
     vec2 u_wind;
+    float u_pixelHeight;
     vec3 u_particleLight;
 };
 layout(location=0) out vec2 v_uv;
@@ -20,9 +21,8 @@ in vec2 a_texCoord0;
 uniform mat4 u_projView;
 uniform vec3 u_origin;
 uniform vec3 u_extent;
-uniform vec3 u_right;
-uniform vec3 u_up;
 uniform vec2 u_wind;
+uniform float u_pixelHeight;
 uniform float u_clock;
 uniform float u_level;
 out vec2 v_uv;
@@ -34,33 +34,57 @@ out float v_fade;
 
 void main() {
 #ifdef VK_BOARD
-    // Recover the camera axes before the framebuffer Y flip. Both projections scale these rows positively.
-    vec3 u_right = normalize(vec3(u_projView[0].x, u_projView[1].x, u_projView[2].x));
-    vec3 u_up = normalize(vec3(u_projView[0].y, u_projView[1].y, u_projView[2].y));
     // Four strip corners in the order 1, 2, 0, 3 keep the same diagonal as the indexed mesh.
     vec2 a_texCoord0 = vec2(gl_VertexIndex < 2 ? 1.0 : -1.0, (gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
     v_light = u_particleLight;
 #endif
     float speed = FALL_SPEED * u_level;
     vec3 seed = fract(a_position + vec3(0.173, 0.371, 0.619) * SEED_OFFSET);
+#ifdef RAIN_DROPS
+    float drop = fract(dot(seed.xy, vec2(23.71, 51.13)));
+    speed *= mix(.82, 1.12, drop);
+#endif
+    float fall = seed.z - u_clock * speed / u_extent.z;
+    float height = fract(fall);
+#ifdef RAIN_DROPS
+    // Recycle at zero opacity. Without wind the next drop would otherwise repeat the same path.
+    seed.xy = fract(seed.xy + floor(fall) * fract(seed.yx * vec2(13.53, 31.27)));
+#endif
     // World-anchored motion within a wrapping, camera-bounded volume.
     vec3 center;
     center.xy = u_origin.xy + mod(seed.xy * u_extent.xy - u_origin.xy + u_wind * u_level * u_clock, u_extent.xy);
-    float height = fract(seed.z - u_clock * speed / u_extent.z);
     center.z = u_origin.z + height * u_extent.z;
     vec3 velocity = vec3(u_wind * u_level, -speed);
     float fade = smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(0.85, 1.0, height));
     center.xy += particleDrift(seed);
-    vec2 projected = vec2(dot(velocity, u_right), dot(velocity, u_up));
+    // The lengths of the first two projection rows convert camera-plane distances to clip space.
+    vec3 rowX = vec3(u_projView[0].x, u_projView[1].x, u_projView[2].x);
+    vec3 rowY = vec3(u_projView[0].y, u_projView[1].y, u_projView[2].y);
+    vec2 scale = vec2(length(rowX), length(rowY));
+    gl_Position = u_projView * vec4(center, 1.0);
+    // Differentiate clip.xy / clip.w along the path. Depth motion also moves a perspective
+    // drop towards the vanishing point, while orthographic velocity has zero W.
+    vec4 motion = u_projView * vec4(velocity, 0.0);
+    vec2 projected = (motion.xy - gl_Position.xy * (motion.w / max(gl_Position.w, .0001))) / scale;
     float projectedLength = length(projected);
-    vec2 axis = projectedLength > 0.001 ? projected / projectedLength : vec2(0.0, -1.0);
-    vec3 along = u_right * axis.x + u_up * axis.y;
-    vec3 across = u_right * -axis.y + u_up * axis.x;
-    vec2 size = particleSize(projectedLength);
-    vec3 position = center + across * a_texCoord0.x * size.x + along * a_texCoord0.y * size.y;
+    vec2 axis = projectedLength > .001 ? projected / projectedLength : vec2(0.0, -1.0);
+    // A fixed pool fills a shrinking view as we zoom in. Bound its projected area using the geometric
+    // mean of the two half-spans at the particle's depth, so aspect and resolution do not bias coverage.
+    float span = max(gl_Position.w, 0.0) * inversesqrt(scale.x * scale.y);
+    vec2 size = particleSize(min(projectedLength, length(velocity)));
+#ifdef RAIN_DROPS
+    rainGlint(drop, height, projectedLength, size, fade);
+#endif
+    size *= min(1.0, .105 * span / u_level);
+    // Broaden subpixel drops over a pixel footprint and conserve integrated opacity. Tiny drops
+    // otherwise flash at full brightness when their centres cross a pixel sample.
+    float pixel = max(gl_Position.w, 0.0) * u_pixelHeight / scale.y;
+    vec2 filtered = max(size, vec2(.9 * pixel));
+    fade *= (size.x * size.y) / max(filtered.x * filtered.y, 1e-8);
+    vec2 offset = filtered * a_texCoord0;
+    gl_Position.xy += (vec2(-axis.y, axis.x) * offset.x + axis * offset.y) * scale;
     v_uv = a_texCoord0;
     v_fade = fade;
-    gl_Position = u_projView * vec4(position, 1.0);
 #ifdef VK_BOARD
     gl_Position.y = -gl_Position.y;
 #endif

@@ -64,10 +64,8 @@ final class VulkanWeatherCheck {
                         }
                     }
                 }
-                for (int kind = 0; kind < 3; kind++) {
-                    var effects = new BoardAtmosphere.Effects(kind == 0 ? 1 : 0, kind == 1 ? 1 : 0,
-                          kind == 2 ? 1 : 0, 0, 0, .5f, 45);
-                    var weather = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, effects);
+                for (var kind : GpuWeatherParticles.Kind.values()) {
+                    var weather = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, precipitation(kind, .5f));
                     var first = frame(view, readback, weather, 0);
                     var later = frame(view, readback, weather, .2f);
                     checkGeometry(clear, first);
@@ -79,10 +77,62 @@ final class VulkanWeatherCheck {
                     throw new AssertionError("Clear weather did not restore scene");
                 }
                 System.out.printf("Verified fog, sand, precipitation and surface depth at z=%.2f%n", z);
-                if (!lakes.hasNext()) { checkWaves(view, readback, clear); }
+                if (!lakes.hasNext()) {
+                    checkWaves(view, readback, clear);
+                    checkCloseWeather(view, readback, camera);
+                }
             }
             return lakes.hasNext();
         });
+    }
+
+    private static BoardAtmosphere.Effects precipitation(GpuWeatherParticles.Kind kind, float wind) {
+        return new BoardAtmosphere.Effects(kind == GpuWeatherParticles.Kind.RAIN ? 1 : 0,
+              kind == GpuWeatherParticles.Kind.SNOW ? 1 : 0, kind == GpuWeatherParticles.Kind.HAIL ? 1 : 0,
+              0, 0, wind, 45);
+    }
+
+    /** Hold the water clock fixed and suppress liquid wetness to isolate the airborne particles. */
+    private static void checkCloseWeather(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera) {
+        camera.camera.zoom = .06f;
+        camera.center(BoardGeometry.center(CENTER, 12));
+        var daylight = BoardAtmosphere.DEFAULTS;
+        var clear = frame(view, readback, daylight, 0);
+        for (var kind : GpuWeatherParticles.Kind.values()) {
+            var weather = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, precipitation(kind, 0),
+                  daylight.pressure(), 0);
+            var pixels = frame(view, readback, weather, 0);
+            checkGeometry(clear, pixels);
+            int covered = 0;
+            for (int i = 0; i < COUNT; i++) {
+                if (clear[i] != pixels[i]) { covered++; }
+            }
+            if (covered < 100 || covered > COUNT / 4) {
+                throw new AssertionError("Close-up precipitation " + kind + " covered " + covered + "/" + COUNT);
+            }
+            System.out.printf("Verified close-up %s covers %d/%d pixels%n", kind, covered, COUNT);
+            if (kind == GpuWeatherParticles.Kind.RAIN) {
+                var later = frame(view, readback, weather, 3);
+                checkGeometry(clear, later);
+                checkCalmRain(clear, pixels, later, covered);
+            }
+        }
+    }
+
+    /** Count silhouettes against the frozen background. Vertical streaks have far more side than top edges. */
+    private static void checkCalmRain(int[] clear, int[] first, int[] later, int covered) {
+        int sides = 0, tops = 0, repeated = 0;
+        for (int i = WIDTH; i < COUNT; i++) {
+            if (i % WIDTH == 0 || first[i] == clear[i]) { continue; }
+            if (first[i - 1] == clear[i - 1]) { sides++; }
+            if (first[i - WIDTH] == clear[i - WIDTH]) { tops++; }
+            if (later[i] != clear[i]) { repeated++; }
+        }
+        System.out.printf("Windless rain has %d side and %d top edges, %d/%d repeated pixels%n",
+              sides, tops, repeated, covered);
+        if (Math.abs(sides - tops) > .2 * Math.max(sides, tops) || repeated > covered / 4) {
+            throw new AssertionError("Overhead rain is directional or repeats the same paths");
+        }
     }
 
     /** Advance the wind while keeping both surface animation clocks frozen. A global dimmer cannot
